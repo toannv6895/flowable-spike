@@ -1,9 +1,12 @@
-import { DragEvent, useCallback, useEffect, useRef, useState } from 'react';
+import React, { DragEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { GridOverlay } from './GridOverlay';
 import {
   DownloadOutlined, StarFilled, StarOutlined, UploadOutlined,
 } from '@ant-design/icons';
-import { Hint } from './ui';
+import {
+  BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
+  Hint,
+} from './ui';
 import { Identity } from '../api/types';
 import { localizedValue, withLocalizedValue } from '../formspike/builder';
 import { describeError, FormApiError, workApi } from '../formspike/api';
@@ -86,6 +89,19 @@ export function PageBuilder({
   const [busy, setBusy] = useState(false);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [showGrid, setShowGrid] = useState(true);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [canvasZoom, setCanvasZoom] = useState<CanvasZoom>('fit');
+  const [mode, setMode] = useState<'drag' | 'json'>('drag');
+  const [editorText, setEditorText] = useState('');
+  const [jsonError, setJsonError] = useState<string | null>(null);
+  const switchMode = (next: 'drag' | 'json') => {
+    if (next === 'json') {
+      setEditorText(JSON.stringify(page, null, 2));
+      setJsonError(null);
+    }
+    setMode(next);
+  };
   const dragRef = useRef<ColumnDrag | null>(null);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
@@ -349,6 +365,7 @@ export function PageBuilder({
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
         <h3 style={{ margin: 0 }}>Blocks <span className="badge">{blocks.length}</span></h3>
         <span className="builder-history">
+          <BuilderModeToggle mode={mode} onMode={switchMode} />
           <button type="button" className="btn secondary builder-mini"
             aria-pressed={Boolean(page.favorite)}
             onClick={() => apply({ ...page, favorite: page.favorite ? undefined : true })}>
@@ -389,6 +406,29 @@ export function PageBuilder({
           </label>
         </span>
       </div>
+      {mode === 'json' ? (
+        <div>
+          <textarea value={editorText} spellCheck={false} rows={24}
+            aria-label="Page JSON"
+            style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
+            onChange={(event) => {
+              setEditorText(event.target.value);
+              try {
+                const parsed: unknown = JSON.parse(event.target.value);
+                const imported = normalizePageDefinition(parsed, page.key);
+                if (imported) { setJsonError(null); apply(imported); }
+                else setJsonError('JSON page không hợp lệ.');
+              } catch {
+                setJsonError('JSON chưa hợp lệ.');
+              }
+            }} />
+          {jsonError && (
+            <div className="alert error" style={{ marginTop: 10 }}>
+              {jsonError} Preview giữ bản hợp lệ gần nhất.
+            </div>
+          )}
+        </div>
+      ) : (<>
       <div className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
         <Hint text="Kéo hoặc bấm để thêm block." />
         {BLOCK_PALETTE.map((item) => (
@@ -424,8 +464,20 @@ export function PageBuilder({
             })} />
         )}
       </div>
+      <div className="builder-canvas-head">
+        <h3 style={{ margin: 0 }}>Block ({blocks.length})</h3>
+        <BuilderCanvasControls
+          leftCollapsed={leftCollapsed}
+          rightCollapsed={rightCollapsed}
+          onToggleLeft={() => setLeftCollapsed((v) => !v)}
+          onToggleRight={() => setRightCollapsed((v) => !v)}
+          zoom={canvasZoom} onZoom={setCanvasZoom} />
+      </div>
+      <div className="builder-canvas-stage" style={{ marginBottom: 14 }}>
+      <div className={`builder-paper device-${previewDevice}`}
+        style={{ zoom: canvasZoom === 'fit' ? 1 : canvasZoom } as React.CSSProperties}>
       <div className={`builder-canvas${showGrid ? ' grid-on' : ''}`}
-        style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}
+        style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}
         onDragOver={(event) => {
           event.preventDefault();
           if (event.target === event.currentTarget) setBlockDrop(blocks.length);
@@ -511,6 +563,8 @@ export function PageBuilder({
             </span>
           </div>
         ))}
+      </div>
+      </div>
       </div>
       {selectedBlock !== null && blocks[selectedBlock] && (
         <div className="grid-3" style={{ marginBottom: 14 }}>
@@ -618,7 +672,12 @@ export function PageBuilder({
         </div>
       )}
 
-      <div className="builder-layout">
+      <div className={`builder-layout${leftCollapsed ? ' left-collapsed' : ''}`
+        + `${rightCollapsed ? ' right-collapsed' : ''}`}>
+        {leftCollapsed ? (
+          <BuilderPanelRail label="Mở palette cột"
+            onExpand={() => setLeftCollapsed(false)} />
+        ) : (
         <div className="builder-palette">
           <h3 style={{ marginTop: 0 }}>Cột</h3>
           <input aria-label="Tìm cột" className="builder-palette-search"
@@ -722,8 +781,9 @@ export function PageBuilder({
               })} />
           </div>
         </div>
+        )}
 
-        <div>
+        <div className="builder-center">
           <div className="builder-canvas-head">
             <h3 style={{ margin: 0 }}>Cột ({page.columns.length})</h3>
             <span className="builder-history">
@@ -743,6 +803,7 @@ export function PageBuilder({
             </span>
           </div>
           <div className={`builder-canvas${showGrid ? ' grid-on' : ''}`}
+            style={{ zoom: canvasZoom === 'fit' ? 1 : canvasZoom } as React.CSSProperties}
             onDragOver={(event) => {
               event.preventDefault();
               if (event.target === event.currentTarget) {
@@ -942,6 +1003,10 @@ export function PageBuilder({
           </p>
         </div>
 
+        {rightCollapsed ? (
+          <BuilderPanelRail label="Mở thuộc tính cột"
+            onExpand={() => setRightCollapsed(false)} />
+        ) : (
         <div className="builder-properties">
           <h3 style={{ marginTop: 0 }}>Thuộc tính cột</h3>
           {selectedColumn && selected !== null ? (
@@ -1007,8 +1072,10 @@ export function PageBuilder({
             <p className="muted">Chọn cột</p>
           )}
         </div>
+        )}
       </div>
 
+      </>)}
       <div className="row" style={{ marginTop: 14 }}>
         <button type="button" className="btn secondary" disabled={busy}
           onClick={() => void validate()}>Validate</button>

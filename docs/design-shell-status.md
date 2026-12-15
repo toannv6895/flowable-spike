@@ -81,3 +81,21 @@ của nhà cung cấp nào).
 - Kiểm chứng: vitest 72/72, tsc sạch, build pass, browser Chromium thật
   9 PASS / 0 FAIL, evidence `docs/evidence-design/12..15` (PNG local).
   Stack đã dừng, port sạch.
+
+## Canvas rộng + toggle Kéo-thả/JSON (15/12/2026)
+
+- Chẩn đoán canvas hẹp: `.app` bó 1440px, cột model list Design ~380px,
+  palette 240 + properties 340, padding stage/paper — giấy chỉ ~658px ở
+  viewport 1680.
+- Sửa: app nới 1920px; mở form/page editor tự thu cột model list còn rail
+  44px; palette/properties gọn 216/300 và thu gọn được thành rail; giấy
+  desktop dùng hết chiều rộng còn lại, tối đa 1400px; zoom Fit/50/75/100/125%
+  (device tablet/mobile giữ đúng 768/390 trước zoom). Page builder canvas
+  block cũng giấy + zoom/collapse tương tự.
+- Toggle Kéo-thả | JSON dạng segmented icon+label đưa lên toolbar trên của
+  form builder (bỏ tab rời cũ); page builder thêm JSON mode cùng toggle
+  trên hàng Blocks, sửa JSON áp trực tiếp, lỗi giữ preview bản hợp lệ.
+- Kiểm chứng: vitest 72/72, tsc sạch, build pass, browser Chromium +
+  backend thật viewport 1680: giấy form 658 -> 1000px mặc định, thu gọn
+  hai panel 1400px, zoom 50% 700px, giấy page 1400px, 0 pageerror.
+  Screenshot `docs/evidence-design/16-19` (PNG local).

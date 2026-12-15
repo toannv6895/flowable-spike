@@ -20,7 +20,7 @@ import {
   NodeIndexOutlined, PlusOutlined, ProfileOutlined, ReloadOutlined,
   SafetyCertificateOutlined, ThunderboltOutlined, UnorderedListOutlined,
 } from '@ant-design/icons';
-import { Hint, IconBtn } from './ui';
+import { BuilderPanelRail, Hint, IconBtn } from './ui';
 
 const TYPE_ICON: Record<string, React.ReactNode> = {
   form: <FormOutlined />, page: <LayoutOutlined />, service: <ApiOutlined />,
@@ -57,6 +57,8 @@ export function DesignShell({ identity }: { identity: Identity }) {
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<DesignModel | null>(null);
+  // Mở form/page editor thì thu cột model list để canvas thoáng.
+  const [modelsCollapsed, setModelsCollapsed] = useState(false);
   const [utility, setUtility] = useState<UtilityView>('models');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -208,8 +210,12 @@ export function DesignShell({ identity }: { identity: Identity }) {
       )}
 
       {utility === 'models' && (
-        <div className="layout">
-          <section className="card">
+        <div className={`layout design-layout${modelsCollapsed ? ' models-collapsed' : ''}`}>
+          {modelsCollapsed ? (
+            <BuilderPanelRail label="Mở danh sách model"
+              onExpand={() => setModelsCollapsed(false)} />
+          ) : (
+          <section className="card design-models">
             
             <div className="field">
               <label htmlFor="design-workspace">Workspace</label>
@@ -257,7 +263,12 @@ export function DesignShell({ identity }: { identity: Identity }) {
                 <button key={`${model.type}/${model.key}`} type="button"
                   className={`def-item${selected?.key === model.key
                     && selected?.type === model.type ? ' selected' : ''}`}
-                  onClick={() => setSelected(model)}>
+                  onClick={() => {
+                    setSelected(model);
+                    if (model.type === 'form' || model.type === 'page') {
+                      setModelsCollapsed(true);
+                    }
+                  }}>
                   <span className="def-icon" aria-hidden>{TYPE_ICON[model.type] ?? <AppstoreOutlined />}</span>
                   <span className="def-main">
                     <span className="key">{model.name}</span>
@@ -306,8 +317,9 @@ export function DesignShell({ identity }: { identity: Identity }) {
               </div>
             )}
           </section>
+          )}
 
-          <div>
+          <div className="design-editor">
             {selected ? (
               <>
                 <PropertiesPanel model={selected} />

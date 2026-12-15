@@ -13,7 +13,10 @@ import {
   MobileOutlined, RedoOutlined, RocketOutlined, TabletOutlined,
   UndoOutlined,
 } from '@ant-design/icons';
-import { Hint, IconBtn } from './ui';
+import {
+  BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
+  Hint, IconBtn,
+} from './ui';
 import { normalizeDatasource, parseFormDefinition } from '../formspike/antdAdapter';
 import { describeError, FormApiError, workApi } from '../formspike/api';
 import {
@@ -144,6 +147,9 @@ export function FormBuilder({
   const [paletteQuery, setPaletteQuery] = useState('');
   // Lưới nét đứt canh cột/hàng: mặc định bật khi sửa, preview không có lưới.
   const [showGrid, setShowGrid] = useState(true);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [canvasZoom, setCanvasZoom] = useState<CanvasZoom>('fit');
   const [gridHighlight, setGridHighlight] = useState<GridHighlight | null>(null);
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [previewLocale, setPreviewLocale] = useState<Locale>(locale);
@@ -616,6 +622,8 @@ export function FormBuilder({
           </span>
         </div>
         <div className="builder-topbar-tools">
+          <BuilderModeToggle mode={mode} onMode={switchMode} />
+          <span className="builder-topbar-sep" aria-hidden />
           <IconBtn label="Hoàn tác (Ctrl+Z)" disabled={historyCounts.undo === 0} onClick={undo}>
             <UndoOutlined /></IconBtn>
           <IconBtn label="Làm lại (Ctrl+Y)" disabled={historyCounts.redo === 0} onClick={redo}>
@@ -645,13 +653,6 @@ export function FormBuilder({
           )}
         </div>
       </div>
-      <div className="tabs" style={{ marginBottom: 10 }}>
-        <button type="button" className={`tab${mode === 'drag' ? ' active' : ''}`}
-          onClick={() => switchMode('drag')}>Kéo-thả</button>
-        <button type="button" className={`tab${mode === 'json' ? ' active' : ''}`}
-          onClick={() => switchMode('json')}>JSON</button>
-      </div>
-
       {mode === 'json' ? (
         <div>
           <textarea value={editorText} spellCheck={false} rows={24}
@@ -671,7 +672,12 @@ export function FormBuilder({
           )}
         </div>
       ) : (
-        <div className="builder-layout">
+        <div className={`builder-layout${leftCollapsed ? ' left-collapsed' : ''}`
+          + `${rightCollapsed ? ' right-collapsed' : ''}`}>
+          {leftCollapsed ? (
+            <BuilderPanelRail label="Mở palette/cây"
+              onExpand={() => setLeftCollapsed(false)} />
+          ) : (
           <div className="builder-palette">
             <div className="builder-left-tabs" role="tablist" aria-label="Palette hoặc cây cấu trúc">
               <button type="button" role="tab" aria-selected={leftTab === 'palette'}
@@ -737,8 +743,9 @@ export function FormBuilder({
             )}
             </>)}
           </div>
+          )}
 
-          <div>
+          <div className="builder-center">
             <div className="builder-canvas-head">
               <h3 style={{ margin: 0 }}>Canvas <span className="badge">{schema.components.length}</span></h3>
               <span className="builder-history">
@@ -749,6 +756,12 @@ export function FormBuilder({
                   onClick={() => setShowGrid((value) => !value)}>
                   ▦ Lưới
                 </button>
+                <BuilderCanvasControls
+                  leftCollapsed={leftCollapsed}
+                  rightCollapsed={rightCollapsed}
+                  onToggleLeft={() => setLeftCollapsed((v) => !v)}
+                  onToggleRight={() => setRightCollapsed((v) => !v)}
+                  zoom={canvasZoom} onZoom={setCanvasZoom} />
               </span>
             </div>
             {selected && (
@@ -767,7 +780,8 @@ export function FormBuilder({
               </nav>
             )}
             <div className="builder-canvas-stage">
-            <div className={`builder-paper device-${previewDevice}`}>
+            <div className={`builder-paper device-${previewDevice}`}
+              style={{ zoom: canvasZoom === 'fit' ? 1 : canvasZoom } as React.CSSProperties}>
             <BuilderList
               components={schema.components}
               parentId={null}
@@ -819,6 +833,10 @@ export function FormBuilder({
 
           </div>
 
+          {rightCollapsed ? (
+            <BuilderPanelRail label="Mở thuộc tính"
+              onExpand={() => setRightCollapsed(false)} />
+          ) : (
           <div className="builder-properties">
             <div className="builder-settings-tabs" role="tablist" aria-label="Field hoặc Form settings">
               <button type="button" role="tab" aria-selected={settingsTab === 'field'}
@@ -958,6 +976,7 @@ export function FormBuilder({
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 
