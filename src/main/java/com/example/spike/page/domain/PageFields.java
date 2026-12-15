@@ -18,6 +18,15 @@ public final class PageFields {
     public static final String OPTIONS = "options";
     public static final String COLUMNS = "columns";
     public static final String FIELD = "field";
+    public static final String CELL_TYPE = "cellType";
+    public static final String LINK_TEMPLATE = "linkTemplate";
+    public static final String EXPORT_CSV = "exportCsv";
+    public static final String POLLING_SECONDS = "pollingSeconds";
+    public static final String FILTER_FIELD = "filterField";
+    public static final String SEARCH_FIELD = "searchField";
+    public static final String FILTER = "filter";
+    public static final String ITEMS = "items";
+    public static final String TOTAL = "total";
     public static final String VERSION = "version";
     public static final String TENANT_ID = "tenantId";
     public static final String DEPLOYED_AT = "deployedAt";

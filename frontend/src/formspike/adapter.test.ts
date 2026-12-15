@@ -3,8 +3,11 @@ import {
   componentsToAmis,
   datasourceToAmis,
   formToAmis,
+  linkTemplateToAmis,
   normalizeDatasource,
+  pageToAmis,
   parseFormDefinition,
+  parseScriptAction,
 } from './adapter';
 import { conditionNodeToExpression, conditionToAmis } from './condition';
 import { FormSchema, loanForm, resolveLabel } from './schema';
@@ -436,5 +439,252 @@ describe('layout grid 12 cột (span/offset)', () => {
     };
     const grids = loan.body.body.filter((c) => c.type === 'grid');
     expect(grids.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('adapter: base props + component mới (form parity)', () => {
+  const form: FormSchema = {
+    key: 'parityForm', name: 'Parity',
+    components: [
+      {
+        id: 't1', type: 'text', label: { vi: 'Tên', en: 'Name' }, variable: 'name',
+        tooltip: { vi: 'Nhập họ tên', en: 'Enter full name' },
+        description: { vi: 'Như trên giấy tờ', en: 'As on ID' },
+        labelPosition: 'left', tabIndex: 3,
+        enabledWhen: { op: 'eq', variable: 'editable', value: true },
+      },
+      {
+        id: 't2', type: 'text', label: 'Khoá', variable: 'locked', disabled: true,
+        labelPosition: 'top',
+      },
+      {
+        id: 'ig', type: 'text', label: 'Nháp', variable: 'scratch', ignored: true,
+      },
+      {
+        id: 'sl', type: 'slider', label: 'Điểm', variable: 'score',
+        min: 0, max: 10, step: 0.5,
+      },
+      { id: 'pw', type: 'password', label: 'Mật khẩu', variable: 'secret' },
+      {
+        id: 'cg', type: 'checkboxGroup', label: 'Sở thích', variable: 'hobbies',
+        datasource: { type: 'dataObject', definitionKey: 'hobby', labelField: 'name' },
+      },
+      {
+        id: 'ms', type: 'multiSelect', label: 'Kỹ năng', variable: 'skills',
+        datasource: {
+          type: 'static',
+          options: [{ label: 'Java', value: 'java' }],
+        },
+      },
+      {
+        id: 'w', type: 'wizard', label: 'Quy trình',
+        steps: [
+          { label: { vi: 'Bước 1', en: 'Step 1' },
+            components: [{ id: 'w1', type: 'text', label: 'A', variable: 'a' }] },
+          { label: 'Bước 2',
+            components: [{ id: 'w2', type: 'number', label: 'B', variable: 'b' }] },
+        ],
+      },
+      {
+        id: 'acc', type: 'accordion', label: 'Chi tiết',
+        sections: [{ label: 'Mục 1',
+          components: [{ id: 'a1', type: 'text', label: 'C', variable: 'c' }] }],
+      },
+      {
+        id: 'm', type: 'modal', label: 'Địa chỉ',
+        triggerLabel: { vi: 'Nhập địa chỉ', en: 'Enter address' },
+        components: [{ id: 'm1', type: 'text', label: 'Đường', variable: 'street' }],
+      },
+      {
+        id: 'al', type: 'alert', label: 'Lưu ý',
+        text: { vi: 'Kiểm tra lại', en: 'Double-check' }, level: 'warning',
+      },
+      {
+        id: 'ab1', type: 'actionButton', label: 'Đánh dấu xong',
+        action: { kind: 'script', script: "status = 'done'; amount = 100; ok = true" },
+      },
+      {
+        id: 'ab2', type: 'actionButton', label: 'Gọi CRM',
+        action: { kind: 'service', serviceKey: 'crm', operationKey: 'ping' },
+      },
+      {
+        id: 'ab3', type: 'actionButton', label: 'Script xấu',
+        action: { kind: 'script', script: 'alert(document.cookie)' },
+      },
+      {
+        id: 'ch', type: 'chart', label: 'Doanh thu', chartType: 'line',
+        data: [{ label: { vi: 'Tháng 1', en: 'Jan' }, value: 5 }],
+      },
+      { id: 'vp', type: 'validationPanel', label: 'Lỗi' },
+    ],
+    outcomes: [{ value: 'ok', label: 'OK', primary: true }],
+  };
+  const amis = formToAmis(form, 'vi') as {
+    body: {
+      id: string;
+      body: Record<string, unknown>[];
+      api: { data: { variables: Record<string, string> } };
+      actions: Record<string, unknown>[];
+    };
+  };
+  const byName = Object.fromEntries(
+    flattenBody(amis.body.body).map((c) => [c.name, c]));
+
+  it('base props map to amis disabledOn/labelRemark/description/labelAlign', () => {
+    expect(byName.name.disabledOn).toBe('${!(editable === true)}');
+    expect(byName.name.labelRemark).toEqual({ content: 'Nhập họ tên' });
+    expect(byName.name.description).toBe('Như trên giấy tờ');
+    expect(byName.name.mode).toBe('horizontal');
+    expect(byName.name.labelAlign).toBe('left');
+    expect(byName.name.tabIndex).toBe(3);
+    expect(byName.locked.disabled).toBe(true);
+    expect(byName.locked.labelAlign).toBe('top');
+  });
+
+  it('slider/password/checkboxGroup/multiSelect map to amis controls', () => {
+    expect(byName.score).toMatchObject({
+      type: 'input-range', min: 0, max: 10, step: 0.5,
+    });
+    expect(byName.secret.type).toBe('input-password');
+    expect(byName.hobbies).toMatchObject({
+      type: 'checkboxes', joinValues: false, extractValue: true,
+    });
+    expect(byName.hobbies.source).toEqual({
+      method: 'get',
+      url: '/api/forms/datasources/data-object/hobby?labelField=name',
+    });
+    expect(byName.skills).toMatchObject({
+      type: 'select', multiple: true, joinValues: false, extractValue: true,
+    });
+  });
+
+  it('wizard/accordion/modal keep variables flat in submit payload', () => {
+    const wizard = amis.body.body.find((c) => c.type === 'flw-wizard');
+    const steps = wizard?.steps as { title: string; body: Record<string, unknown>[] }[];
+    expect(steps.map((s) => s.title)).toEqual(['Bước 1', 'Bước 2']);
+    expect(steps[0].body[0]).toMatchObject({ type: 'input-text', name: 'a' });
+
+    const accordion = amis.body.body.find((c) => c.type === 'collapse-group');
+    expect(accordion?.accordion).toBe(true);
+    const sections = accordion?.body as Record<string, unknown>[];
+    expect(sections[0]).toMatchObject({ type: 'collapse', header: 'Mục 1' });
+
+    const modal = amis.body.body.find((c) => c.actionType === 'dialog');
+    expect(modal).toMatchObject({ label: 'Nhập địa chỉ', mergeData: true });
+    const dialog = modal?.dialog as {
+      title: string;
+      body: { type: string; body: Record<string, unknown>[] };
+    };
+    expect(dialog.title).toBe('Địa chỉ');
+    expect(dialog.body.type).toBe('form');
+    expect(dialog.body.body[0]).toMatchObject({ name: 'street' });
+
+    expect(Object.keys(amis.body.api.data.variables).sort()).toEqual([
+      'a', 'b', 'c', 'hobbies', 'locked', 'name', 'score', 'secret',
+      'skills', 'street',
+    ]);
+    // ignored vẫn render nhưng không vào payload.
+    expect(byName.scratch.type).toBe('input-text');
+    expect(amis.body.api.data.variables).not.toHaveProperty('scratch');
+  });
+
+  it('alert/chart/validationPanel map to display renderers', () => {
+    const alert = amis.body.body.find((c) => c.type === 'alert');
+    expect(alert).toMatchObject({ level: 'warning', title: 'Lưu ý', body: 'Kiểm tra lại' });
+    const chart = amis.body.body.find((c) => c.type === 'flw-chart');
+    expect(chart).toMatchObject({
+      chartType: 'line', points: [{ label: 'Tháng 1', value: 5 }],
+    });
+    const panel = amis.body.body.find((c) => c.type === 'flw-validation-panel');
+    expect(panel?.title).toBe('Lỗi');
+  });
+
+  it('actionButton script is literal-only setValue, service is ajax', () => {
+    const buttons = amis.body.body.filter((c) => c.className === 'flw-action-btn');
+    const script = buttons.find((b) => b.label === 'Đánh dấu xong');
+    const actions = (script?.onEvent as {
+      click: { actions: Record<string, unknown>[] };
+    }).click.actions;
+    expect(actions).toEqual([{
+      actionType: 'setValue',
+      componentId: amis.body.id,
+      args: { value: { status: 'done', amount: 100, ok: true } },
+    }]);
+
+    const service = buttons.find((b) => b.label === 'Gọi CRM');
+    const serviceActions = (service?.onEvent as {
+      click: { actions: { actionType: string; args: { api: Record<string, unknown> } }[] };
+    }).click.actions;
+    expect(serviceActions[0].actionType).toBe('ajax');
+    expect(serviceActions[0].args.api).toMatchObject({
+      method: 'post',
+      url: '/api/forms/datasources/service-registry',
+      data: { serviceKey: 'crm', operationKey: 'ping', parameters: {} },
+    });
+
+    const bad = buttons.find((b) => b.label === 'Script xấu');
+    expect(bad?.disabled).toBe(true);
+    expect(String(bad?.tooltip)).toContain('chỉ gán literal');
+    expect(bad?.onEvent).toBeUndefined();
+  });
+
+  it('outcome buttons carry accessibility class', () => {
+    expect(amis.body.actions[0].className).toBe('flw-outcome-btn');
+  });
+});
+
+describe('parseScriptAction', () => {
+  it('accepts literal assignments only', () => {
+    expect(parseScriptAction("a = 'x'; b = -1.5\nc = false; d = null"))
+      .toEqual({ a: 'x', b: -1.5, c: false, d: null });
+    expect(parseScriptAction('a = b + 1')).toBeNull();
+    expect(parseScriptAction('foo()')).toBeNull();
+    expect(parseScriptAction('a = `tpl`')).toBeNull();
+    expect(parseScriptAction('')).toBeNull();
+    expect(parseScriptAction(undefined)).toBeNull();
+  });
+});
+
+describe('page adapter: exportCsv/polling/cellType', () => {
+  it('maps export toolbar, polling interval, badge/link cells', () => {
+    const amis = pageToAmis({
+      key: 'customersPage', name: 'Khách hàng',
+      datasource: { type: 'masterData', collectionKey: 'customers' },
+      exportCsv: true,
+      pollingSeconds: 30,
+      columns: [
+        { name: 'key', label: 'Key', sortable: true, cellType: 'link', linkTemplate: '/customers/{key}' },
+        { name: 'status', label: 'Trạng thái', cellType: 'badge' },
+        { name: 'name', label: 'Tên' },
+      ],
+    }, 'vi') as { body: Record<string, unknown> };
+    const crud = amis.body;
+    expect(crud.interval).toBe(30000);
+    expect(crud.silentPolling).toBe(true);
+    const toolbar = crud.headerToolbar as Record<string, unknown>[];
+    expect(toolbar[1]).toMatchObject({
+      type: 'export-csv', filename: 'customersPage.csv',
+    });
+    const columns = crud.columns as Record<string, unknown>[];
+    expect(columns[0]).toMatchObject({ type: 'tpl', sortable: true });
+    expect(String(columns[0].tpl)).toContain('href="/customers/${key}"');
+    expect(columns[1].type).toBe('tpl');
+    expect(String(columns[1].tpl)).toContain('${status}');
+    expect(columns[2].type).toBeUndefined();
+  });
+
+  it('linkTemplate keeps ${field} and converts {field}', () => {
+    expect(linkTemplateToAmis('/a/${id}?x={code}')).toBe('/a/${id}?x=${code}');
+  });
+
+  it('dataObject datasource resolves via data-object endpoint', () => {
+    expect(datasourceToAmis(
+      { type: 'dataObject', definitionKey: 'a/b', valueField: 'id' }, 'vi',
+    )).toEqual({
+      source: {
+        method: 'get',
+        url: '/api/forms/datasources/data-object/a%2Fb?valueField=id',
+      },
+    });
   });
 });

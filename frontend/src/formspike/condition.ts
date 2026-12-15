@@ -145,3 +145,12 @@ export function conditionToAmis(condition?: Condition): string | undefined {
     : trimmed;
   return `\${${translateFlwExpression(unwrapped)}}`;
 }
+
+/** Phủ định điều kiện (enabledWhen -> amis disabledOn). */
+export function negatedConditionToAmis(condition?: Condition): string | undefined {
+  const expression = conditionToAmis(condition);
+  if (!expression) {
+    return undefined;
+  }
+  return `\${!(${expression.slice(2, -1)})}`;
+}

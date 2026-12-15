@@ -72,6 +72,15 @@ describe('pageBuilder: datasource + payload', () => {
       columns: page.columns,
       filterField: 'keyword',
       datasource: { type: 'masterData', collectionKey: 'customers' },
+      // Backend đọc components[datatable]; thiếu mảng này deploy bị 400.
+      components: [{
+        id: 'table',
+        type: 'datatable',
+        label: page.name,
+        columns: page.columns,
+        filterField: 'keyword',
+        datasource: { type: 'masterData', collectionKey: 'customers' },
+      }],
     });
     // Static: items phía frontend -> options theo contract backend.
     expect(pageDefinitionPayload({

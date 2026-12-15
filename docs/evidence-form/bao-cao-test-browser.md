@@ -156,3 +156,91 @@ trước, không chặn luồng); vài chuỗi amis ngoài dictionary vi lùi v�
 tiếng Anh (không còn tiếng Trung); label seed backend Loan vẫn tiếng Anh
 (Applicant/Approver…) nên toggle VI chỉ đổi chuỗi amis + nhãn song ngữ
 của definition, không dịch label seed.
+
+## Form parity 11 component mới + base props (đợt 3, 2026-12-15)
+
+Test Chromium headless (puppeteer-core, chuột thật cho slider/checkbox/
+multiSelect/modal), backend 8080 (heap 640 MB, classpath target/classes +
+jar ~/.m2, cache còn nên không cần resolve_loop) + frontend production
+build phục vụ cổng 5174 (static + proxy /api). Lượt cuối: **45 PASS /
+0 FAIL** theo script kiểm chứng, screenshot 30–46 trong thư mục này
+(PNG local, không push được qua snapshot). Vitest 97/97 sau các sửa dưới
+đây, build pass. Stack đã dừng sau test, port sạch.
+
+Cách mở form demo: deploy qua API ba definition riêng, không đụng seed
+Loan — `parityDemo` (11 component mới + base props + subform),
+`perf100` (100 text field), `parityPage100` (page static 100 dòng,
+exportCsv, pollingSeconds=5). UI chạy form chỉ tải loanApplication nên
+form demo mở bằng Builder → chọn definition theo key → "Mở để sửa",
+kiểm chứng trên preview amis thật (submit preview POST
+/api/forms/parityDemo/submit thật, có submissionId).
+
+### Bug chặn luồng phát hiện và đã sửa trong đợt test
+
+1. **Chart crash, không render**: adapter truyền dữ liệu qua prop `data`,
+   amis ghi đè prop này bằng data scope của form (object) nên renderer
+   chết `(...).filter is not a function`, pageerror x4. Sửa: đổi tên prop
+   thành `points` (`adapter.ts`, `CustomRenderers.tsx`, test adapter) +
+   guard `Array.isArray`.
+2. **Page builder deploy luôn 400**: `pageDefinitionPayload` gửi shape
+   phẳng, backend validator/data service đọc `components[]` chứa
+   datatable như seed. Sửa `pageBuilder.ts`: payload kèm
+   `components:[{id:'table',type:'datatable',columns,datasource,...}]`,
+   giữ field phẳng cho normalize frontend; cập nhật test. Kiểm chứng:
+   deploy qua UI page builder thành công (parityPage100 version mới).
+3. **ActionButton service không truyền được tham số**: schema/adapter
+   không có `parameters` (backend validator đã hỗ trợ), operation seed
+   `customerService/lookupCustomer` cần `customerId` nên luôn 400
+   "Required input parameter customerId is missing". Sửa: thêm
+   `FormAction.parameters` (`schema.ts`), adapter truyền qua, builder
+   thêm ô JSON Parameters (`FormBuilder.tsx`). Sau sửa request qua được
+   validation tham số, backend gọi stub 18080 và fail 500 do sandbox
+   chặn backend→stub (other_tcp, đã biết) — phần gọi service thật
+   BLOCKED trong sandbox, cần kiểm chứng trên máy Olivia.
+4. **ValidationPanel tương phản kém**: class `alert` của app theo theme
+   tối khiến chữ hồng nhạt trên nền hồng nhạt trong vùng amis trắng.
+   Sửa màu chữ tường minh trong `CustomRenderers.tsx`.
+
+### Kết quả từng mục
+
+| # | Mục | Kết quả | Screenshot |
+|---|-----|---------|------------|
+| 1 | Loan VI: label seed dịch hết tiếng Việt, không chữ Trung, nguồn backend v1 | PASS | 30-loan-vi-tieng-viet.png |
+| 2 | Gõ tiếng Việt có dấu vào applicant, payload submit đúng "Nguyễn Thị Hồng Đào" | PASS | 30 |
+| 3 | Keyboard Tab: Người vay → Số tiền → Loại khoản vay → Ngày giải ngân → Có nợ → Người phê duyệt | PASS | — |
+| 4 | Mobile 390px Loan 2 cột xếp dọc, không tràn ngang (scrollW=390) | PASS | 31-loan-mobile-390.png |
+| 5 | Builder mobile 390px render palette/canvas cơ bản | PASS | 32-builder-mobile-390.png |
+| 6 | Alert + validationPanel trống + description + labelPosition left cùng hàng + disabled khóa + password type=password + slider render | PASS | 33-parity-components-base-props.png |
+| 7 | Tooltip icon cạnh label, hover hiện "Nhập họ tên như trên giấy tờ" | PASS | 34-parity-tooltip.png |
+| 8 | Submit thiếu required: validationPanel liệt kê lỗi (fullName/pwd/wizName), focus field lỗi đầu (Họ tên đầy đủ), không phát request | PASS | 35-parity-validation-panel-focus.png |
+| 9 | Slider kéo chuột thật = 70; checkboxGroup chọn read+sport; multiSelect chọn Alpha+Beta | PASS | 36-parity-slider-checkbox-multiselect.png |
+| 10 | Wizard Tiếp sang bước 2, Trước về bước 1 giữ giá trị, biến phẳng vào payload | PASS | 37-parity-wizard-buoc2.png |
+| 11 | Accordion mục A mở sẵn, mở mục B nhập được, cả hai vào payload | PASS | 38-parity-accordion.png |
+| 12 | Modal mở, nhập, xác nhận đóng, modalNote vào payload (mergeData) | PASS | 39-parity-modal-mo.png |
+| 13 | Chart bar + line render SVG (sau sửa prop points) | PASS | 40-parity-chart-bar-line.png |
+| 14 | Subform thêm 10 dòng, payload rows đủ 10 | PASS | 41-parity-subform-10-dong.png |
+| 15 | ActionButton script setValue status=done, scriptAmount=123 | PASS | 43 |
+| 16 | ActionButton service phát request kèm parameters; backend→stub bị sandbox chặn (500) | BLOCKED (sandbox) | 42-parity-actionbutton-service.png |
+| 17 | Submit parity: payload đủ biến phẳng wizard/accordion/modal, interests/tags là mảng, score=70 số, ignored secretNote không có trong payload | PASS | 43-parity-submit-payload.png |
+| 18 | Form 100 component: mở definition tới field 100 render xong **930 ms** (gồm fetch definition + canvas builder 100 item + preview 100 field) | PASS | 44-perf-100-component.png |
+| 19 | Datatable static 100 dòng hiện dữ liệu, nút Xuất CSV hiện, polling 5s gọi lại /data (1→2 request trong 6,5s) không lỗi console mới | PASS | 45-page-datatable-100-dong-export-polling.png |
+| 20 | Page builder deploy qua UI sau sửa payload components[] | PASS | 46-page-builder-deploy.png |
+
+### Còn lại / ghi nhận
+
+- **Datatable pagination/filter/sort phía backend chưa có**: frontend
+  gửi `page/perPage/orderBy/orderDir/keyword` nhưng
+  `PageController.pageData`/`PageDataService` bỏ qua, trả toàn bộ rows;
+  bảng 100 dòng hiển thị tất cả thay vì 5 dòng/trang. Chưa sửa trong đợt
+  này (việc backend riêng), chữ trong panel đang ghi có pagination là
+  chưa đúng thực tế.
+- Toast lỗi ajax của amis còn tiếng Trung: "ajax 动作执行失败，原因：…"
+  khi actionButton service fail — dictionary vi chưa phủ chuỗi này.
+- Mobile: label cột hẹp nên chữ wrap nhiều dòng ("Loại / khoản vay"),
+  dùng được nhưng chưa đẹp; chuỗi "The maximum file size is 4.77 MB"
+  của input-file còn tiếng Anh.
+- Thanh bước wizard render dạng danh sách dọc đơn giản, chưa giống
+  Steps ngang của Flowable.
+- 3 pageerror mobx-state-tree khi form remount (đã ghi từ đợt trước,
+  không chặn luồng); không request /api nào fail ngoài service-registry
+  bị sandbox chặn nêu trên.

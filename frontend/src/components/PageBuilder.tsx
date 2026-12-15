@@ -276,6 +276,23 @@ export function PageBuilder({
               <code className="muted"> {item.name}</code>
             </button>
           ))}
+          <label className="builder-check" style={{ marginTop: 12 }}>
+            <input type="checkbox" checked={Boolean(page.exportCsv)}
+              onChange={(event) => apply({
+                ...page, exportCsv: event.target.checked || undefined,
+              })} />
+            Nút xuất CSV (trang hiện tại)
+          </label>
+          <div className="field" style={{ marginTop: 12 }}>
+            <label htmlFor="page-polling">Polling (giây, trống = tắt)</label>
+            <input id="page-polling" type="number" min={1}
+              value={page.pollingSeconds ?? ''}
+              onChange={(event) => apply({
+                ...page,
+                pollingSeconds: event.target.value
+                  ? Number(event.target.value) : undefined,
+              })} />
+          </div>
           <div className="field" style={{ marginTop: 12 }}>
             <label htmlFor="page-filter">Filter field</label>
             <input id="page-filter" value={page.filterField ?? 'keyword'}
@@ -336,6 +353,7 @@ export function PageBuilder({
                 </span>
                 <code className="muted">{column.name}</code>
                 {column.sortable && <span className="badge">sortable</span>}
+                {column.cellType && <span className="badge">{column.cellType}</span>}
                 <span className="builder-item-actions">
                   <button type="button" className="btn secondary builder-mini"
                     onClick={(event) => {
@@ -466,9 +484,36 @@ export function PageBuilder({
                   }))} />
                 Sortable
               </label>
+              <div className="field" style={{ marginTop: 12 }}>
+                <label htmlFor="col-celltype">Kiểu ô (cellType)</label>
+                <select id="col-celltype" value={selectedColumn.cellType ?? ''}
+                  onChange={(event) => applyColumns(updateColumn(
+                    page.columns, selected, {
+                      cellType: (event.target.value || undefined) as
+                        typeof selectedColumn.cellType,
+                    }))}>
+                  <option value="">(text thường)</option>
+                  <option value="badge">Badge</option>
+                  <option value="link">Link</option>
+                </select>
+              </div>
+              {selectedColumn.cellType === 'link' && (
+                <div className="field">
+                  <label htmlFor="col-link">Link template</label>
+                  <input id="col-link" value={selectedColumn.linkTemplate ?? ''}
+                    placeholder="/items/{key}"
+                    onChange={(event) => applyColumns(updateColumn(
+                      page.columns, selected, {
+                        linkTemplate: event.target.value || undefined,
+                      }))} />
+                  <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                    {'{field}'} hoặc {'${field}'} lấy giá trị từ dòng.
+                  </p>
+                </div>
+              )}
             </div>
           ) : (
-            <p className="muted">Bấm một cột để sửa name/label/sortable.</p>
+            <p className="muted">Bấm một cột để sửa name/label/sortable/cellType.</p>
           )}
         </div>
       </div>

@@ -205,3 +205,31 @@ remount. Cần kiểm tra lại `npm run dev` trên máy thật sau sửa depend
   (+1 validateLayoutSpanOffset), build pass, dist 9.556.159 bytes,
   browser thật 14 PASS / 0 FAIL, screenshot 23–29 tại
   `docs/evidence-form/` (PNG local). Stack đã dừng, port sạch.
+
+- **Parity component + test bổ sung (đợt 15/12, sau 9bc1f85):** 11 type mới
+  wizard/accordion/modal/slider/password/checkboxGroup/multiSelect/alert/
+  actionButton/chart/validationPanel (tổng 32 type); base props enabledWhen/
+  disabled/tooltip/description/labelPosition/tabIndex/ignored; datasource
+  dataObject; page exportCsv/polling/cell badge-link; seed Loan label vi đầy
+  đủ. Wizard/chart tự xây nhẹ (amis wizard tách FormStore làm rỗng biến,
+  amis chart kéo echarts ~1MB); actionButton script chỉ gán literal an toàn,
+  service gọi SR operation kèm parameters. Condition chuỗi trần ngoài flw.*
+  bị chặn ở deploy (`rawConditionNotSupported`, xem form-backend-notes.md);
+  richText sanitize server chống XSS; ignored loại khỏi payload, disabled
+  không bắt required nhưng giữ giá trị. Accessibility: aria-label outcome,
+  aria-invalid field lỗi, focus field lỗi đầu.
+- **Kiểm chứng đợt này:** mvn 118/118 (+9 FormParityTest gồm XSS, raw
+  condition, unknown variables, claim candidate CMMN, dataObject datasource),
+  vitest 97/97, build pass (form chunk gzip +14KB), browser thật 45 PASS /
+  0 FAIL / 1 BLOCKED (actionButton service backend->stub bị sandbox chặn),
+  screenshot 30-46: wizard/modal mergeData/accordion, slider/checkboxGroup/
+  multiSelect, chart, validationPanel+focus, mobile 390px, tiếng Việt có
+  dấu, Tab order, form 100 component render 930ms, subform 10 dòng,
+  datatable 100 dòng export/polling. Sửa 4 bug browser phát hiện: chart prop
+  data bị amis ghi đè, page builder deploy thiếu components[datatable],
+  actionButton service thiếu parameters, validationPanel tương phản.
+- **Partial còn lại:** multi-sort datatable (amis chỉ 1 orderBy), wizard
+  chưa validate từng bước, tabIndex form item amis không hỗ trợ, export CSV
+  chỉ trang hiện tại, richText lồng subform theo formKey chưa sanitize,
+  dataObject datasource tối đa 200 item, toast lỗi amis còn tiếng Trung,
+  pageerror mobx-state-tree khi remount (không chặn).

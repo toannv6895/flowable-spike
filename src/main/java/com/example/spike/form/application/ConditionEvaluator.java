@@ -19,9 +19,10 @@ import org.springframework.stereotype.Component;
  * The legacy {@code {"type": ...}} node format is accepted too.
  * Raw string expressions in the {@code flw.*} helper grammar
  * ({@link FlwExpressionEvaluator}: flw.isEmpty/flw.isNotEmpty/flw.currentUser)
- * are evaluated server-side; other raw strings cannot be evaluated and are
- * treated as true (visible / required), matching the fail-open rendering on
- * the client.
+ * are evaluated server-side. Other raw strings are rejected at
+ * validate/deploy time ({@code rawConditionNotSupported}); the fail-open
+ * fallback below only still applies to definitions deployed before that
+ * rule, whose stored content is not re-validated on submit.
  */
 @Component
 public class ConditionEvaluator {

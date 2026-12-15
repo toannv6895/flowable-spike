@@ -142,18 +142,36 @@ export function withDatasourceType(
 }
 
 /** Payload deploy/validate: bỏ url suy ra (backend tự resolve /data).
- *  Static: frontend giữ `items`, backend contract là `options`. */
+ *  Static: frontend giữ `items`, backend contract là `options`.
+ *  Backend validator/data service đọc `components[]` chứa một datatable
+ *  (như seed slaDefinitionsPage); giữ thêm field phẳng ở cấp page để
+ *  normalize phía frontend đọc exportCsv/pollingSeconds/filterField. */
 export function pageDefinitionPayload(page: PageSchema): Record<string, unknown> {
   const { url: _url, ...rest } = page.datasource;
   const datasource = rest.type === 'static'
     ? { type: 'static' as const, options: rest.items }
     : rest;
+  const options = {
+    filterField: page.filterField ?? 'keyword',
+    ...(page.exportCsv ? { exportCsv: true } : {}),
+    ...(page.pollingSeconds && page.pollingSeconds > 0
+      ? { pollingSeconds: page.pollingSeconds }
+      : {}),
+  };
   return {
     key: page.key,
     name: page.name,
     columns: page.columns,
-    filterField: page.filterField ?? 'keyword',
+    ...options,
     datasource,
+    components: [{
+      id: 'table',
+      type: 'datatable',
+      label: page.name,
+      columns: page.columns,
+      datasource,
+      ...options,
+    }],
   };
 }
 

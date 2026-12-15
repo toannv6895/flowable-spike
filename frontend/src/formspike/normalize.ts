@@ -143,6 +143,12 @@ function normalizePageColumn(raw: unknown): PageColumn | null {
     label: asLocalizedText(raw.label) ?? asLocalizedText(raw.title)
       ?? asLocalizedText(raw.header) ?? name,
     sortable: raw.sortable === true,
+    ...(raw.cellType === 'badge' || raw.cellType === 'link'
+      ? { cellType: raw.cellType }
+      : {}),
+    ...(asString(raw.linkTemplate)
+      ? { linkTemplate: asString(raw.linkTemplate) }
+      : {}),
   };
 }
 
@@ -187,6 +193,10 @@ export function normalizePageDefinition(
     columns,
     filterField: asString(record.filterField) ?? asString(record.searchField)
       ?? asString(filter?.field) ?? 'keyword',
+    ...(record.exportCsv === true ? { exportCsv: true } : {}),
+    ...(typeof record.pollingSeconds === 'number' && record.pollingSeconds > 0
+      ? { pollingSeconds: record.pollingSeconds }
+      : {}),
   };
 }
 
@@ -381,14 +391,20 @@ export function normalizeInitialVariables(
   const result = { ...variables };
   const applyTo = (components: FormComponent[], target: Record<string, unknown>): void => {
     for (const component of components) {
-      // panel/tabs: biến con phẳng cùng target.
-      if (component.type === 'panel' && component.components) {
+      // Container phẳng (panel/tabs/wizard/accordion/modal): biến con
+      // cùng target.
+      if ((component.type === 'panel' || component.type === 'modal')
+        && component.components) {
         applyTo(component.components, target);
         continue;
       }
-      if (component.type === 'tabs' && component.tabs) {
-        for (const tab of component.tabs) {
-          applyTo(tab.components, target);
+      const sections = component.type === 'tabs' ? component.tabs
+        : component.type === 'wizard' ? component.steps
+          : component.type === 'accordion' ? component.sections
+            : undefined;
+      if (sections) {
+        for (const section of sections) {
+          applyTo(section.components, target);
         }
         continue;
       }

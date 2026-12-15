@@ -48,6 +48,26 @@ public final class FormFields {
     public static final String TABS = "tabs";
     public static final String SPAN = "span";
     public static final String OFFSET = "offset";
+    // Base props shared by every component
+    public static final String ENABLED_WHEN = "enabledWhen";
+    public static final String DISABLED = "disabled";
+    public static final String TOOLTIP = "tooltip";
+    public static final String LABEL_POSITION = "labelPosition";
+    public static final String TAB_INDEX = "tabIndex";
+    public static final String IGNORED = "ignored";
+    public static final String PLACEHOLDER = "placeholder";
+    // Container / new component fields
+    public static final String STEPS = "steps";
+    public static final String SECTIONS = "sections";
+    public static final String TRIGGER_LABEL = "triggerLabel";
+    public static final String MIN = "min";
+    public static final String MAX = "max";
+    public static final String STEP = "step";
+    public static final String ACTION = "action";
+    public static final String SCRIPT = "script";
+    public static final String CHART_TYPE = "chartType";
+    public static final String DATA = "data";
+    public static final String DEFINITION_KEY = "definitionKey";
 
     private FormFields() {
     }

@@ -456,7 +456,8 @@ class FormWorkPageTest {
         assertThat(problems.size()).isEqualTo(1);
         assertThat(problems.get(0).get("variable").asString()).isEqualTo("applicant");
 
-        // Unsupported flw.* expression is a definition problem, not silent fail-open.
+        // Unsupported flw.* expression is blocked at validate/deploy with
+        // rawConditionNotSupported, not silent fail-open at submit.
         mockMvc.perform(as(post("/api/forms/badFlw/validate"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -465,7 +466,7 @@ class FormWorkPageTest {
                                    "visibleWhen":"flw.bogus(x)"}]}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.validations[?(@.problemId=='invalidCondition')]")
+                .andExpect(jsonPath("$.validations[?(@.problemId=='rawConditionNotSupported')]")
                         .isNotEmpty());
     }
 }

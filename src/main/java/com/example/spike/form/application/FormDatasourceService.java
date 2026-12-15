@@ -4,6 +4,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
+import com.example.spike.dataobject.application.DataObjectInstanceService;
+import com.example.spike.dataobject.domain.DataObjectDefaults;
+import com.example.spike.dataobject.domain.DataObjectException;
+import com.example.spike.dataobject.domain.DataObjectInstance;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.FormException;
 import com.example.spike.masterdata.application.MasterDataService;
@@ -21,23 +25,76 @@ import org.springframework.stereotype.Service;
 
 /**
  * Resolves component datasources to normalized {@code {items:[{label,value}]}}
- * options: master-data collections and Service Registry operations, mapped via
- * the datasource's {@code labelField}/{@code valueField} when configured.
+ * options: master-data collections, data object instances and Service
+ * Registry operations, mapped via the datasource's
+ * {@code labelField}/{@code valueField} when configured.
  */
 @Service
 public class FormDatasourceService {
 
     private final MasterDataService masterDataService;
+    private final DataObjectInstanceService dataObjectInstanceService;
     private final ServiceExecutionService serviceExecutionService;
     private final CurrentUserContext userContext;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormDatasourceService(MasterDataService masterDataService,
+                                 DataObjectInstanceService dataObjectInstanceService,
                                  ServiceExecutionService serviceExecutionService,
                                  CurrentUserContext userContext) {
         this.masterDataService = masterDataService;
+        this.dataObjectInstanceService = dataObjectInstanceService;
         this.serviceExecutionService = serviceExecutionService;
         this.userContext = userContext;
+    }
+
+    /**
+     * Data object datasource ({@code {type:"dataObject", definitionKey}}):
+     * the tenant's instances of the definition (first page, at most
+     * {@link DataObjectDefaults#MAX_PAGE_SIZE}), mapped from each instance's
+     * data via labelField/valueField (dotted paths allowed); without mapping
+     * label falls back to label/name/title, value to value/id/key, then to
+     * the instance externalId/id. Unknown definition is 404, a definition
+     * whose allowedGroups exclude the caller is 403, both as form datasource
+     * errors. Service-backed definitions resolve through their search
+     * operation, like the data object API itself.
+     */
+    public Map<String, Object> dataObjectItems(String userId, String tenantId, Set<String> groups,
+                                               String definitionKey,
+                                               String labelField, String valueField) {
+        if (isBlank(definitionKey)) {
+            throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
+                    "definitionKey is required");
+        }
+        userContext.set(new CurrentUserContext.Principal(userId, tenantId,
+                groups == null ? Set.of() : groups));
+        try {
+            DataObjectInstance.Page page = dataObjectInstanceService.search(
+                    definitionKey, null, Map.of(), 0, DataObjectDefaults.MAX_PAGE_SIZE);
+            ArrayNode items = objectMapper.createArrayNode();
+            for (DataObjectInstance instance : page.items()) {
+                items.add(dataObjectItem(instance, labelField, valueField));
+            }
+            return Map.of("items", items);
+        } catch (DataObjectException e) {
+            throw new FormException(e.getStatus() == 404 ? ErrorCodes.DATASOURCE_NOT_FOUND
+                    : ErrorCodes.DATASOURCE_INVALID, e.getStatus(), e.getMessage());
+        } finally {
+            userContext.clear();
+        }
+    }
+
+    private ObjectNode dataObjectItem(DataObjectInstance instance,
+                                      String labelField, String valueField) {
+        JsonNode data = instance.data();
+        JsonNode value = !isBlank(valueField) ? path(data, valueField)
+                : firstPresent(data, "value", "id", "key");
+        JsonNode label = !isBlank(labelField) ? path(data, labelField)
+                : firstPresent(data, "label", "name", "title");
+        Object fallback = instance.externalId() != null ? instance.externalId() : instance.id();
+        Object valueObject = value != null ? ConditionEvaluator.toJava(value) : fallback;
+        Object labelObject = label != null ? ConditionEvaluator.toJava(label) : valueObject;
+        return itemNode(labelObject, valueObject);
     }
 
     public Map<String, Object> masterDataItems(String tenantId, String collectionKey,

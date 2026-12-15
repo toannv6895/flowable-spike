@@ -171,71 +171,98 @@ public class FormDefinitionService {
 
     private void seedSamples() {
         seedIfAbsent(FormDefaults.SEED_PROCESS_FORM_KEY, """
-                {"key":"loanProcessOverview","name":"Loan process overview",
+                {"key":"loanProcessOverview","name":{"vi":"Tổng quan quy trình vay","en":"Loan process overview"},
                  "components":[
                    {"id":"h1","type":"heading","label":{"vi":"Tổng quan quy trình vay","en":"Loan process overview"}},
                    {"id":"l1","type":"label","text":{"vi":"Cập nhật thông tin tổng quan của quy trình.","en":"Update the overall process information."}},
                    {"id":"d1","type":"divider"},
-                   {"id":"p1","type":"textarea","variable":"processNote","label":"Process note"},
-                   {"id":"p2","type":"select","variable":"priority","label":"Priority",
+                   {"id":"p1","type":"textarea","variable":"processNote","label":{"vi":"Ghi chú quy trình","en":"Process note"}},
+                   {"id":"p2","type":"select","variable":"priority","label":{"vi":"Mức ưu tiên","en":"Priority"},
                     "datasource":{"type":"static","options":[
-                      {"label":"Low","value":"low"},{"label":"Normal","value":"normal"},
-                      {"label":"High","value":"high"}]}},
+                      {"label":{"vi":"Thấp","en":"Low"},"value":"low"},{"label":{"vi":"Bình thường","en":"Normal"},"value":"normal"},
+                      {"label":{"vi":"Cao","en":"High"},"value":"high"}]}},
                    {"id":"d2","type":"divider"}],
                  "outcomes":[
-                   {"value":"save","label":"Save","primary":true}]}
+                   {"value":"save","label":{"vi":"Lưu","en":"Save"},"primary":true}]}
                 """);
         seedIfAbsent(FormDefaults.SEED_CASE_FORM_KEY, """
-                {"key":"loanCaseOverview","name":"Loan case overview",
+                {"key":"loanCaseOverview","name":{"vi":"Tổng quan hồ sơ vay","en":"Loan case overview"},
                  "components":[
                    {"id":"h1","type":"heading","label":{"vi":"Tổng quan hồ sơ vay","en":"Loan case overview"}},
                    {"id":"l1","type":"label","text":{"vi":"Cập nhật thông tin tổng quan của hồ sơ.","en":"Update the overall case information."}},
                    {"id":"d1","type":"divider"},
-                   {"id":"p1","type":"textarea","variable":"caseNote","label":"Case note"},
-                   {"id":"p2","type":"select","variable":"casePriority","label":"Case priority",
+                   {"id":"p1","type":"textarea","variable":"caseNote","label":{"vi":"Ghi chú hồ sơ","en":"Case note"}},
+                   {"id":"p2","type":"select","variable":"casePriority","label":{"vi":"Mức ưu tiên hồ sơ","en":"Case priority"},
                     "datasource":{"type":"static","options":[
-                      {"label":"Low","value":"low"},{"label":"Normal","value":"normal"},
-                      {"label":"High","value":"high"}]}},
+                      {"label":{"vi":"Thấp","en":"Low"},"value":"low"},{"label":{"vi":"Bình thường","en":"Normal"},"value":"normal"},
+                      {"label":{"vi":"Cao","en":"High"},"value":"high"}]}},
                    {"id":"d2","type":"divider"}],
                  "outcomes":[
-                   {"value":"save","label":"Save","primary":true}]}
+                   {"value":"save","label":{"vi":"Lưu","en":"Save"},"primary":true}]}
                 """);
         if (repository.findFirstByTenantIdAndFormKeyOrderByVersionDesc(
                 FormDefaults.DEFAULT_TENANT, FormDefaults.SEED_FORM_KEY).isPresent()) {
             return;
         }
+        // Seed mirrors frontend schema.ts loanForm: every label/placeholder/
+        // outcome carries vi + en LocalizedText.
         JsonNode sample = fromJson("""
-                {"key":"loanApplication","name":"Loan application",
+                {"key":"loanApplication","name":{"vi":"Đơn vay","en":"Loan application"},
                  "components":[
-                   {"id":"c1","span":6,"type":"text","variable":"applicant","label":"Applicant","required":true,"placeholder":"Full name"},
-                   {"id":"c2","span":6,"type":"number","variable":"amount","label":"Amount","required":true},
-                   {"id":"c3","span":6,"type":"select","variable":"loanType","label":"Loan type","required":true,
-                    "datasource":{"kind":"masterData","collectionKey":"businessTypes"}},
-                   {"id":"c6","span":6,"type":"date","variable":"disbursementDate","label":"Disbursement date"},
-                   {"id":"c7","span":6,"type":"radio","variable":"channel","label":"Channel",
-                    "datasource":{"kind":"static","options":[
-                      {"label":"Branch","value":"branch"},{"label":"Online","value":"online"}]}},
-                   {"id":"c8","span":6,"type":"switch","variable":"hasDebt","label":"Has existing debt"},
-                   {"id":"c9","type":"textarea","variable":"debtDetails","label":"Debt details",
+                   {"id":"c0badge","type":"badge","label":{"vi":"Trạng thái","en":"Status"},
+                    "text":{"vi":"Hồ sơ mẫu","en":"Sample application"},"level":"info"},
+                   {"id":"c0progress","type":"progress",
+                    "label":{"vi":"Mức hoàn thiện hồ sơ","en":"Application completeness"},"value":40},
+                   {"id":"c0image","type":"image",
+                    "label":{"vi":"Ảnh minh họa khoản vay","en":"Loan illustration"},
+                    "src":"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22120%22%3E%3Crect width=%22320%22 height=%22120%22 fill=%22%232563eb%22/%3E%3Ctext x=%2216%22 y=%2264%22 fill=%22white%22 font-size=%2220%22%3ELoan%3C/text%3E%3C/svg%3E"},
+                   {"id":"c1","span":6,"type":"text","variable":"applicant",
+                    "label":{"vi":"Người vay","en":"Applicant"},"required":true,
+                    "placeholder":{"vi":"Họ và tên","en":"Full name"}},
+                   {"id":"c2","span":6,"type":"number","variable":"amount",
+                    "label":{"vi":"Số tiền","en":"Amount"},"required":true},
+                   {"id":"c3","span":6,"type":"select","variable":"loanType",
+                    "label":{"vi":"Loại khoản vay","en":"Loan type"},"required":true,
+                    "datasource":{"type":"masterData","collectionKey":"businessTypes"}},
+                   {"id":"c6","span":6,"type":"date","variable":"disbursementDate",
+                    "label":{"vi":"Ngày giải ngân","en":"Disbursement date"}},
+                   {"id":"c7","span":6,"type":"radio","variable":"channel",
+                    "label":{"vi":"Kênh nộp","en":"Channel"},
+                    "datasource":{"type":"static","options":[
+                      {"label":{"vi":"Chi nhánh","en":"Branch"},"value":"branch"},
+                      {"label":{"vi":"Trực tuyến","en":"Online"},"value":"online"}]}},
+                   {"id":"c8","span":6,"type":"switch","variable":"hasDebt",
+                    "label":{"vi":"Có nợ hiện hữu","en":"Has existing debt"}},
+                   {"id":"c9","type":"textarea","variable":"debtDetails",
+                    "label":{"vi":"Chi tiết khoản nợ","en":"Debt details"},
                     "visibleWhen":{"op":"and","conditions":[
                       {"op":"eq","variable":"hasDebt","value":true},
                       {"op":"notEmpty","variable":"applicant"}]},
                     "requiredWhen":{"op":"eq","variable":"hasDebt","value":true}},
-                   {"id":"c10","span":6,"type":"userPicker","variable":"approver","label":"Approver"},
-                   {"id":"c11","span":6,"type":"file","variable":"document","label":"Supporting document","maxSize":5000000},
-                   {"id":"c12","type":"subform","variable":"guarantors","label":"Guarantors","repeat":true,
+                   {"id":"c10","span":6,"type":"userPicker","variable":"approver",
+                    "label":{"vi":"Người phê duyệt","en":"Approver"}},
+                   {"id":"c11","span":6,"type":"file","variable":"document",
+                    "label":{"vi":"Tài liệu kèm theo","en":"Supporting document"},"maxSize":5000000},
+                   {"id":"c12","type":"subform","variable":"guarantors",
+                    "label":{"vi":"Người bảo lãnh","en":"Guarantors"},"repeat":true,
                     "components":[
-                      {"id":"c12a","span":6,"type":"text","variable":"name","label":"Guarantor name","required":true},
-                      {"id":"c12b","span":6,"type":"number","variable":"guaranteedAmount","label":"Guaranteed amount"}]},
-                   {"id":"c13","type":"checkbox","variable":"confirmed","label":"Applicant confirms information is correct","required":true},
-                   {"id":"c4","type":"textarea","variable":"collateral","label":"Collateral description",
+                      {"id":"c12a","span":6,"type":"text","variable":"name",
+                       "label":{"vi":"Tên người bảo lãnh","en":"Guarantor name"},"required":true},
+                      {"id":"c12b","span":6,"type":"number","variable":"guaranteedAmount",
+                       "label":{"vi":"Số tiền bảo lãnh","en":"Guaranteed amount"}}]},
+                   {"id":"c13","type":"checkbox","variable":"confirmed",
+                    "label":{"vi":"Người vay xác nhận thông tin là đúng",
+                             "en":"Applicant confirms information is correct"},"required":true},
+                   {"id":"c4","type":"textarea","variable":"collateral",
+                    "label":{"vi":"Mô tả tài sản thế chấp","en":"Collateral description"},
                     "visibleWhen":{"op":"gt","variable":"amount","value":100000},
                     "requiredWhen":{"op":"gt","variable":"amount","value":100000},
-                    "placeholder":"Required for loans over 100,000"},
+                    "placeholder":{"vi":"Bắt buộc với khoản vay trên 100,000",
+                                   "en":"Required for loans over 100,000"}},
                    {"id":"c5","type":"hidden","variable":"outcome","label":""}],
                  "outcomes":[
-                   {"value":"approve","label":"Approve","primary":true},
-                   {"value":"reject","label":"Reject","ignoreValidation":true}]}
+                   {"value":"approve","label":{"vi":"Phê duyệt","en":"Approve"},"primary":true},
+                   {"value":"reject","label":{"vi":"Từ chối","en":"Reject"},"ignoreValidation":true}]}
                 """);
         store(FormDefaults.DEFAULT_TENANT, FormDefaults.SEED_FORM_KEY, 1, sample);
     }

@@ -41,9 +41,10 @@ public class FormDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_KEY,
                     "Form definition key is required and must be a non-blank string"));
         }
-        if (isBlank(text(content, FormFields.NAME))) {
+        if (!isLocalizedText(content.get(FormFields.NAME))) {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_NAME,
-                    "Form definition name is required and must be a non-blank string"));
+                    "Form definition name is required and must be a non-blank string "
+                            + "or a LocalizedText object {vi, en}"));
         }
         JsonNode components = content.get(FormFields.COMPONENTS);
         if (components == null || !components.isArray()) {
@@ -108,18 +109,17 @@ public class FormDefinitionValidator {
         boolean container = ComponentTypes.isContainer(type);
         String variable = text(component, FormFields.VARIABLE);
         if (isBlank(variable)) {
-            // Display components and panel/tabs containers carry no variable;
-            // their children (containers) bind flat in the same payload.
+            // Display components and containers carry no variable; container
+            // children bind flat in the same payload.
             if (!display && !container) {
                 problems.add(ValidationProblem.of(ProblemIds.MISSING_COMPONENT_VARIABLE,
                         "Every component requires a non-blank string variable"));
             }
-        } else if (!container && !ComponentTypes.PROGRESS.equals(type)
-                && !variables.add(variable)) {
-            // Progress only references a variable for display, and a
-            // container's own variable is meaningless: neither registers a
-            // binding, so neither can duplicate one. Every real binding,
-            // including children of panel/tabs/subform, shares this set.
+        } else if (!container && !display && !variables.add(variable)) {
+            // A display component's variable (progress/chart reference) and a
+            // container's own variable are not bindings: neither registers
+            // one, so neither can duplicate one. Every real binding,
+            // including children of containers/subform, shares this set.
             problems.add(ValidationProblem.of(ProblemIds.DUPLICATE_VARIABLE,
                     "Duplicate component variable: " + variable));
         }
@@ -138,10 +138,14 @@ public class FormDefinitionValidator {
             if (datasource != null && !datasource.isNull()) {
                 validateDatasource(datasource, problems);
             }
+            if (ComponentTypes.SLIDER.equals(type)) {
+                validateSlider(component, problems);
+            }
         }
         validateLayout(component, problems);
+        validateBaseProps(component, problems);
         for (String field : java.util.List.of(FormFields.CONDITION,
-                FormFields.VISIBLE_WHEN, FormFields.REQUIRED_WHEN)) {
+                FormFields.VISIBLE_WHEN, FormFields.REQUIRED_WHEN, FormFields.ENABLED_WHEN)) {
             JsonNode condition = component.get(field);
             if (condition != null && !condition.isNull()) {
                 validateCondition(condition, problems, 0);
@@ -179,6 +183,91 @@ public class FormDefinitionValidator {
             return null;
         }
         return value.asInt();
+    }
+
+    /**
+     * Base props every component may carry: {@code enabledWhen} (condition
+     * tree, validated with the other conditions), {@code disabled} /
+     * {@code ignored} booleans, {@code tooltip} / {@code description} /
+     * {@code placeholder} LocalizedText, {@code labelPosition} top|left and
+     * {@code tabIndex} a non-negative integer. {@code ignored} components
+     * never enter the submission payload or stored variables.
+     */
+    private void validateBaseProps(JsonNode component, List<ValidationProblem> problems) {
+        for (String field : List.of(FormFields.DISABLED, FormFields.IGNORED)) {
+            JsonNode value = component.get(field);
+            if (value != null && !value.isNull() && !value.isBoolean()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + field + " must be a boolean"));
+            }
+        }
+        for (String field : List.of(FormFields.TOOLTIP, FormFields.DESCRIPTION,
+                FormFields.PLACEHOLDER)) {
+            JsonNode value = component.get(field);
+            if (value != null && !value.isNull() && !isLocalizedTextShape(value)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + field + " must be a string or a LocalizedText object {vi, en}"));
+            }
+        }
+        JsonNode labelPosition = component.get(FormFields.LABEL_POSITION);
+        if (labelPosition != null && !labelPosition.isNull()
+                && (!labelPosition.isString()
+                        || !ComponentTypes.LABEL_POSITIONS.contains(labelPosition.asString()))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component labelPosition must be one of top, left"));
+        }
+        JsonNode tabIndex = component.get(FormFields.TAB_INDEX);
+        if (tabIndex != null && !tabIndex.isNull()
+                && (!tabIndex.isIntegralNumber() || tabIndex.asLong() < 0)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component tabIndex must be a non-negative integer"));
+        }
+    }
+
+    /** LocalizedText shape: a string (possibly blank) or {vi?, en?} strings. */
+    private boolean isLocalizedTextShape(JsonNode value) {
+        if (value.isString()) {
+            return true;
+        }
+        if (!value.isObject()) {
+            return false;
+        }
+        for (String locale : List.of("vi", "en")) {
+            JsonNode text = value.get(locale);
+            if (text != null && !text.isNull() && !text.isString()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Slider: numeric {@code min} < {@code max} (defaults 0/100), {@code step} > 0. */
+    private void validateSlider(JsonNode component, List<ValidationProblem> problems) {
+        Double min = sliderNumber(component, FormFields.MIN, 0, problems);
+        Double max = sliderNumber(component, FormFields.MAX, 100, problems);
+        if (min != null && max != null && min >= max) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_SLIDER,
+                    "Slider min must be less than max"));
+        }
+        JsonNode step = component.get(FormFields.STEP);
+        if (step != null && !step.isNull() && (!step.isNumber() || step.asDouble() <= 0)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_SLIDER,
+                    "Slider step must be a positive number"));
+        }
+    }
+
+    private Double sliderNumber(JsonNode component, String field, double fallback,
+                                List<ValidationProblem> problems) {
+        JsonNode value = component.get(field);
+        if (value == null || value.isNull()) {
+            return fallback;
+        }
+        if (!value.isNumber()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_SLIDER,
+                    "Slider " + field + " must be a number"));
+            return null;
+        }
+        return value.asDouble();
     }
 
     /**
@@ -226,54 +315,176 @@ public class FormDefinitionValidator {
                             "Progress value must be a number between 0 and 100"));
                 }
             }
+            case ComponentTypes.ALERT -> {
+                if (!isLocalizedText(component.get(FormFields.TEXT))
+                        && !isLocalizedText(component.get(FormFields.LABEL))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Alert component requires text (string or {vi, en})"));
+                }
+                JsonNode level = component.get(FormFields.LEVEL);
+                if (level != null && !level.isNull()
+                        && (!level.isString() || !ComponentTypes.BADGE_LEVELS.contains(level.asString()))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Alert level must be one of info, success, warning, danger"));
+                }
+            }
+            case ComponentTypes.ACTION_BUTTON -> validateAction(component, problems);
+            case ComponentTypes.CHART -> validateChart(component, problems);
             default -> {
-                // heading/label/divider: label/text shape already checked
+                // heading/label/divider/validationPanel: label/text shape already checked
             }
         }
     }
 
     /**
-     * Panel/tabs containers: panel requires a {@code components} array,
-     * tabs requires a non-empty {@code tabs} array whose entries each carry
-     * a {@code components} array. Children are validated recursively with
-     * the shared component-id/variable sets, so duplicates across
-     * panel/tabs/subform boundaries are caught.
+     * Action button: {@code action:{kind:"script", script}} needs a
+     * non-blank script, {@code {kind:"service", serviceKey, operationKey}}
+     * needs both keys. The button is display-only: nothing is submitted.
+     */
+    private void validateAction(JsonNode component, List<ValidationProblem> problems) {
+        JsonNode triggerLabel = component.get(FormFields.TRIGGER_LABEL);
+        if (triggerLabel != null && !triggerLabel.isNull() && !isLocalizedTextShape(triggerLabel)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "Action button triggerLabel must be a string or a LocalizedText object {vi, en}"));
+        }
+        JsonNode action = component.get(FormFields.ACTION);
+        if (action == null || !action.isObject()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "Action button requires an action object {kind: script|service, ...}"));
+            return;
+        }
+        String kind = text(action, FormFields.KIND);
+        if (isBlank(kind) || !ComponentTypes.ACTION_KINDS.contains(kind)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "Action kind must be one of script, service"));
+            return;
+        }
+        if ("script".equals(kind)) {
+            if (isBlank(text(action, FormFields.SCRIPT))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                        "Script action requires a non-blank script"));
+            }
+        } else if (isBlank(text(action, FormFields.SERVICE_KEY))
+                || isBlank(text(action, FormFields.OPERATION_KEY))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "Service action requires serviceKey and operationKey"));
+        }
+        JsonNode parameters = action.get(FormFields.PARAMETERS);
+        if (parameters != null && !parameters.isNull() && !parameters.isObject()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "Action parameters must be an object"));
+        }
+    }
+
+    /**
+     * Chart: {@code chartType} bar|line (default bar) with static
+     * {@code data:[{label, value}]} and/or a datasource; at least one of
+     * data/datasource is required.
+     */
+    private void validateChart(JsonNode component, List<ValidationProblem> problems) {
+        JsonNode chartType = component.get(FormFields.CHART_TYPE);
+        if (chartType != null && !chartType.isNull()
+                && (!chartType.isString()
+                        || !ComponentTypes.CHART_TYPES.contains(chartType.asString()))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_CHART,
+                    "Chart chartType must be one of bar, line"));
+        }
+        JsonNode data = component.get(FormFields.DATA);
+        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        boolean hasData = data != null && !data.isNull();
+        boolean hasDatasource = datasource != null && !datasource.isNull();
+        if (!hasData && !hasDatasource) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_CHART,
+                    "Chart requires static data or a datasource"));
+        }
+        if (hasData) {
+            if (!data.isArray()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_CHART,
+                        "Chart data must be an array of {label, value}"));
+            } else {
+                for (JsonNode point : data) {
+                    JsonNode value = point == null ? null : point.get(FormFields.VALUE);
+                    if (point == null || !point.isObject() || value == null || !value.isNumber()) {
+                        problems.add(ValidationProblem.of(ProblemIds.INVALID_CHART,
+                                "Chart data points must be objects with a numeric value"));
+                        break;
+                    }
+                    JsonNode label = point.get(FormFields.LABEL);
+                    if (label != null && !label.isNull() && !isLocalizedTextShape(label)) {
+                        problems.add(ValidationProblem.of(ProblemIds.INVALID_CHART,
+                                "Chart data label must be a string or a LocalizedText object {vi, en}"));
+                        break;
+                    }
+                }
+            }
+        }
+        if (hasDatasource) {
+            validateDatasource(datasource, problems);
+        }
+    }
+
+    /**
+     * Containers: panel/modal require a {@code components} array (modal also
+     * takes an optional {@code triggerLabel}); tabs/wizard/accordion require
+     * a non-empty {@code tabs}/{@code steps}/{@code sections} array whose
+     * entries each carry a {@code components} array. Children are validated
+     * recursively with the shared component-id/variable sets, so duplicates
+     * across container/subform boundaries are caught.
      */
     private void validateContainer(JsonNode component, String type,
                                    List<ValidationProblem> problems,
                                    Set<String> componentIds, Set<String> variables, int depth) {
-        if (ComponentTypes.PANEL.equals(type)) {
+        if (ComponentTypes.PANEL.equals(type) || ComponentTypes.MODAL.equals(type)) {
+            if (ComponentTypes.MODAL.equals(type)) {
+                JsonNode triggerLabel = component.get(FormFields.TRIGGER_LABEL);
+                if (triggerLabel != null && !triggerLabel.isNull()
+                        && !isLocalizedTextShape(triggerLabel)) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Modal triggerLabel must be a string or a LocalizedText object {vi, en}"));
+                }
+            }
             JsonNode nested = component.get(FormFields.COMPONENTS);
             if (nested == null || !nested.isArray()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
-                        "Panel component requires a components array"));
+                        type + " component requires a components array"));
             } else {
                 validateComponents(nested, problems, componentIds, variables, depth + 1);
             }
             return;
         }
-        JsonNode tabs = component.get(FormFields.TABS);
-        if (tabs == null || !tabs.isArray() || tabs.isEmpty()) {
+        String field = switch (type) {
+            case ComponentTypes.WIZARD -> FormFields.STEPS;
+            case ComponentTypes.ACCORDION -> FormFields.SECTIONS;
+            default -> FormFields.TABS;
+        };
+        JsonNode groups = component.get(field);
+        if (groups == null || !groups.isArray() || groups.isEmpty()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
-                    "Tabs component requires a non-empty tabs array"));
+                    type + " component requires a non-empty " + field + " array"));
             return;
         }
-        for (int i = 0; i < tabs.size(); i++) {
-            JsonNode tab = tabs.get(i);
-            if (tab == null || !tab.isObject()) {
+        for (int i = 0; i < groups.size(); i++) {
+            JsonNode group = groups.get(i);
+            if (group == null || !group.isObject()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
-                        "tabs[" + i + "] must be an object"));
+                        field + "[" + i + "] must be an object"));
                 continue;
             }
-            JsonNode label = tab.get(FormFields.LABEL);
+            JsonNode label = group.get(FormFields.LABEL);
             if (label != null && !label.isNull() && !isLocalizedText(label)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
-                        "tabs[" + i + "] label must be a string or an i18n object"));
+                        field + "[" + i + "] label must be a string or an i18n object"));
             }
-            JsonNode nested = tab.get(FormFields.COMPONENTS);
+            for (String conditionField : List.of(FormFields.VISIBLE_WHEN, FormFields.ENABLED_WHEN)) {
+                JsonNode condition = group.get(conditionField);
+                if (condition != null && !condition.isNull()) {
+                    validateCondition(condition, problems, 0);
+                }
+            }
+            JsonNode nested = group.get(FormFields.COMPONENTS);
             if (nested == null || !nested.isArray()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
-                        "tabs[" + i + "] requires a components array"));
+                        field + "[" + i + "] requires a components array"));
             } else {
                 validateComponents(nested, problems, componentIds, variables, depth + 1);
             }
@@ -311,6 +522,7 @@ public class FormDefinitionValidator {
     /**
      * Datasource: {type:"masterData", collectionKey} |
      * {type:"serviceRegistry", serviceKey, operationKey, parameters?} |
+     * {type:"dataObject", definitionKey, labelField?, valueField?} |
      * {type:"static", options:[{label,value}]}. Legacy "kind" accepted as type.
      * Optional labelField/valueField must be non-blank strings.
      */
@@ -326,10 +538,16 @@ public class FormDefinitionValidator {
         }
         if (isBlank(type) || !DatasourceTypes.VALUES.contains(type)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
-                    "Datasource type must be one of static, masterData, serviceRegistry"));
+                    "Datasource type must be one of static, masterData, serviceRegistry, dataObject"));
             return;
         }
         switch (type) {
+            case DatasourceTypes.DATA_OBJECT -> {
+                if (isBlank(text(datasource, FormFields.DEFINITION_KEY))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "dataObject datasource requires a definitionKey"));
+                }
+            }
             case DatasourceTypes.MASTER_DATA -> {
                 if (isBlank(text(datasource, FormFields.COLLECTION_KEY))) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
@@ -432,17 +650,23 @@ public class FormDefinitionValidator {
     }
 
     private void validateCondition(JsonNode condition, List<ValidationProblem> problems, int depth) {
-        // Raw string expressions are accepted for spike-era schemas; a string
-        // using the flw.* namespace must fit the supported grammar, otherwise
-        // it would silently fail open at submit time.
+        // Raw string conditions are only supported in the flw.* helper
+        // grammar (flw.isEmpty/flw.isNotEmpty/flw.currentUser), which the
+        // server evaluates for real. Any other raw string is rejected here
+        // at validate/deploy time (rawConditionNotSupported) instead of
+        // silently failing open (treated as true) at submit time; use a
+        // condition tree for anything else. Definitions deployed before
+        // this rule keep their stored content, but re-deploying them with
+        // a raw string now fails validation.
         if (condition != null && condition.isString()) {
             String expression = condition.asString();
             if (expression.isBlank()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
                         "Condition expression must not be blank"));
-            } else if (expression.contains("flw.") && !flwEvaluator.isSupported(expression)) {
-                problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
-                        "Unsupported flw.* condition expression: " + expression));
+            } else if (!flwEvaluator.isSupported(expression)) {
+                problems.add(ValidationProblem.of(ProblemIds.RAW_CONDITION_NOT_SUPPORTED,
+                        "Raw string condition is not supported: " + expression
+                                + " (use a condition tree or a flw.* helper expression)"));
             }
             return;
         }

@@ -43,6 +43,8 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>GET/POST /api/forms/case-instances/{caseInstanceId}[/submit]: same
  *       shape with scopeType:"case" and caseDefinitionKey</li>
  *   <li>GET /api/forms/datasources/master-data/{collectionKey} -&gt; {items:[{label,value}]}</li>
+ *   <li>GET /api/forms/datasources/data-object/{definitionKey}?labelField&amp;valueField
+ *       -&gt; {items:[{label,value}]} from the tenant's data object instances</li>
  *   <li>POST /api/forms/datasources/service-registry
  *       {serviceKey, operationKey, parameters, labelField?, valueField?}
  *       -&gt; {items:[{label,value}]}</li>
@@ -191,6 +193,19 @@ public class FormRuntimeController {
         var identity = requireAccess(user, tenant, groups);
         return datasourceService.masterDataItems(identity.effectiveTenant(), collectionKey,
                 labelField, valueField);
+    }
+
+    @GetMapping(ApiPaths.DATASOURCE_DATA_OBJECT)
+    public Map<String, Object> dataObjectDatasource(
+            @PathVariable String definitionKey,
+            @RequestParam(required = false) String labelField,
+            @RequestParam(required = false) String valueField,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return datasourceService.dataObjectItems(identity.userId(), identity.effectiveTenant(),
+                identity.groups(), definitionKey, labelField, valueField);
     }
 
     @PostMapping(ApiPaths.DATASOURCE_SERVICE_REGISTRY)

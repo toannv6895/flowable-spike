@@ -38,9 +38,10 @@ public class PageDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_KEY,
                     "Page definition key is required and must be a non-blank string"));
         }
-        if (isBlank(text(content, PageFields.NAME))) {
+        if (!isLocalizedText(content.get(PageFields.NAME))) {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_NAME,
-                    "Page definition name is required and must be a non-blank string"));
+                    "Page definition name is required and must be a non-blank string "
+                            + "or a LocalizedText object {vi, en}"));
         }
         JsonNode components = content.get(PageFields.COMPONENTS);
         if (components == null || !components.isArray() || components.isEmpty()) {
@@ -49,6 +50,10 @@ public class PageDefinitionValidator {
         } else {
             validateComponents(components, problems);
         }
+        // PageSchema-level options/columns (the flat frontend shape) are
+        // validated wherever they appear, top level or on a datatable.
+        validatePageOptions(content, problems);
+        validateColumns(content.get(PageFields.COLUMNS), problems);
         return problems;
     }
 
@@ -88,7 +93,37 @@ public class PageDefinitionValidator {
                 validateDatasource(datasource, problems);
             }
             validateColumns(component.get(PageFields.COLUMNS), problems);
+            validatePageOptions(component, problems);
         }
+    }
+
+    /** {@code exportCsv} boolean, {@code pollingSeconds} a number >= 0 (0 = off). */
+    private void validatePageOptions(JsonNode node, List<ValidationProblem> problems) {
+        JsonNode exportCsv = node.get(PageFields.EXPORT_CSV);
+        if (exportCsv != null && !exportCsv.isNull() && !exportCsv.isBoolean()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_PAGE_OPTION,
+                    "exportCsv must be a boolean"));
+        }
+        JsonNode pollingSeconds = node.get(PageFields.POLLING_SECONDS);
+        if (pollingSeconds != null && !pollingSeconds.isNull()
+                && (!pollingSeconds.isNumber() || pollingSeconds.asDouble() < 0)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_PAGE_OPTION,
+                    "pollingSeconds must be a number >= 0"));
+        }
+    }
+
+    /** LocalizedText: a non-blank string or an object with a non-blank vi/en. */
+    private boolean isLocalizedText(JsonNode value) {
+        if (value == null || value.isNull()) {
+            return false;
+        }
+        if (value.isString()) {
+            return !value.asString().isBlank();
+        }
+        if (value.isObject()) {
+            return !isBlank(text(value, "vi")) || !isBlank(text(value, "en"));
+        }
+        return false;
     }
 
     private void validateDatasource(JsonNode datasource, List<ValidationProblem> problems) {
@@ -138,6 +173,13 @@ public class PageDefinitionValidator {
         }
     }
 
+    /**
+     * Columns: each entry needs a {@code field} (backend shape) or
+     * {@code name} (frontend PageColumn shape); optional {@code cellType}
+     * badge|link, and a link column needs a non-blank {@code linkTemplate}
+     * string (e.g. {@code /cases/{id}}). A linkTemplate without
+     * cellType:"link" must still be a string when present.
+     */
     private void validateColumns(JsonNode columns, List<ValidationProblem> problems) {
         if (columns == null || columns.isNull()) {
             return;
@@ -148,9 +190,28 @@ public class PageDefinitionValidator {
             return;
         }
         for (JsonNode column : columns) {
-            if (column == null || !column.isObject() || isBlank(text(column, PageFields.FIELD))) {
+            if (column == null || !column.isObject()
+                    || (isBlank(text(column, PageFields.FIELD))
+                            && isBlank(text(column, PageFields.NAME)))) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
                         "Each column requires a field"));
+                continue;
+            }
+            JsonNode cellType = column.get(PageFields.CELL_TYPE);
+            String cellTypeValue = cellType != null && cellType.isString()
+                    ? cellType.asString() : null;
+            if (cellType != null && !cellType.isNull()
+                    && !"badge".equals(cellTypeValue) && !"link".equals(cellTypeValue)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "Column cellType must be one of badge, link"));
+            }
+            JsonNode linkTemplate = column.get(PageFields.LINK_TEMPLATE);
+            if ("link".equals(cellTypeValue) && isBlank(text(column, PageFields.LINK_TEMPLATE))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "Link column requires a non-blank linkTemplate"));
+            } else if (linkTemplate != null && !linkTemplate.isNull() && !linkTemplate.isString()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "Column linkTemplate must be a string"));
             }
         }
     }

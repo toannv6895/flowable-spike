@@ -20,11 +20,25 @@ public final class ProblemIds {
     public static final String DUPLICATE_OUTCOME_VALUE = "duplicateOutcomeValue";
     public static final String MULTIPLE_PRIMARY_OUTCOMES = "multiplePrimaryOutcomes";
     public static final String INVALID_CONDITION = "invalidCondition";
+    /**
+     * Raw string condition outside the supported {@code flw.*} grammar:
+     * rejected at deploy/validate time instead of failing open (treated as
+     * true) at submit time. Use a condition tree or a supported
+     * {@code flw.isEmpty/flw.isNotEmpty/flw.currentUser} expression.
+     */
+    public static final String RAW_CONDITION_NOT_SUPPORTED = "rawConditionNotSupported";
     public static final String INVALID_DATASOURCE = "invalidDatasource";
     public static final String INVALID_LAYOUT = "invalidLayout";
+    /** Base props: enabledWhen/disabled/tooltip/description/labelPosition/tabIndex/ignored. */
+    public static final String INVALID_COMPONENT_PROPS = "invalidComponentProps";
+    public static final String INVALID_SLIDER = "invalidSlider";
+    public static final String INVALID_ACTION = "invalidAction";
+    public static final String INVALID_CHART = "invalidChart";
     // Submission (runtime) problems
     public static final String REQUIRED = "required";
     public static final String INVALID_TYPE = "invalidType";
+    /** Slider value outside its [min, max] range. */
+    public static final String OUT_OF_RANGE = "outOfRange";
     public static final String MISSING_OUTCOME = "missingOutcome";
     public static final String UNKNOWN_OUTCOME = "unknownOutcome";
     public static final String INVALID_VARIABLES = "invalidVariables";

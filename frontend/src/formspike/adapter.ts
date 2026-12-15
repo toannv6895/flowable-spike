@@ -1,4 +1,6 @@
-import { conditionToAmis, FLW_CURRENT_USER_VARIABLE } from './condition';
+import {
+  conditionToAmis, FLW_CURRENT_USER_VARIABLE, negatedConditionToAmis,
+} from './condition';
 import { boundComponents } from './builder';
 import { FILE_UPLOAD_URL, formSubmitUrl, pageDataUrl } from './constants';
 import {
@@ -79,6 +81,18 @@ export function datasourceToAmis(
           },
         },
       };
+    case 'dataObject': {
+      const query = new URLSearchParams();
+      if (ds.labelField) query.set('labelField', ds.labelField);
+      if (ds.valueField) query.set('valueField', ds.valueField);
+      const suffix = query.toString() ? `?${query.toString()}` : '';
+      return {
+        source: {
+          method: 'get',
+          url: `/api/forms/datasources/data-object/${encodeURIComponent(ds.definitionKey)}${suffix}`,
+        },
+      };
+    }
   }
 }
 
@@ -90,7 +104,73 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
+/** Ngữ cảnh render: id form amis để action setValue/submit nhắm đúng form. */
+export interface AdapterContext {
+  formId?: string;
+}
+
+/**
+ * Base props dùng chung -> amis:
+ * - disabled / enabledWhen (phủ định thành disabledOn)
+ * - tooltip -> labelRemark, description (escape, amis render HTML)
+ * - labelPosition top -> labelAlign top; left -> mode horizontal +
+ *   labelAlign left (labelAlign chỉ có tác dụng ở mode horizontal)
+ * - tabIndex truyền qua schema: amis Action (button) hỗ trợ thật; form
+ *   item của amis không khai tabIndex nên phần lớn control bỏ qua.
+ */
+export function basePropsToAmis(c: FormComponent, locale: Locale): AmisSchema {
+  const tooltip = c.tooltip === undefined ? '' : resolveLabel(c.tooltip, locale);
+  const description = c.description === undefined
+    ? '' : resolveLabel(c.description, locale);
+  return {
+    ...(c.disabled ? { disabled: true } : {}),
+    ...(c.enabledWhen ? { disabledOn: negatedConditionToAmis(c.enabledWhen) } : {}),
+    ...(tooltip ? { labelRemark: { content: tooltip } } : {}),
+    ...(description ? { description: escapeHtml(description) } : {}),
+    ...(c.labelPosition === 'left'
+      ? { mode: 'horizontal', labelAlign: 'left' }
+      : c.labelPosition === 'top' ? { labelAlign: 'top' } : {}),
+    ...(c.tabIndex !== undefined ? { tabIndex: c.tabIndex } : {}),
+  };
+}
+
+/**
+ * Script actionButton giới hạn an toàn: chỉ các phép gán literal
+ * `variable = 'text' | 123 | true | false | null` cách nhau bởi `;`
+ * hoặc xuống dòng. Không eval, không gọi hàm/biểu thức; ngoài dạng này
+ * trả null để adapter render nút disabled kèm tooltip giải thích.
+ */
+export function parseScriptAction(
+  script: string | undefined,
+): Record<string, string | number | boolean | null> | null {
+  if (!script || !script.trim()) {
+    return null;
+  }
+  const assignments: Record<string, string | number | boolean | null> = {};
+  const pattern = /^\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|(-?\d+(?:\.\d+)?)|(true|false|null))\s*$/;
+  for (const part of script.split(/[;\n]/)) {
+    if (!part.trim()) continue;
+    const match = pattern.exec(part);
+    if (!match) {
+      return null;
+    }
+    const [, variable, single, double, number, keyword] = match;
+    assignments[variable] = single !== undefined
+      ? single.replace(/\\(.)/g, '$1')
+      : double !== undefined
+        ? double.replace(/\\(.)/g, '$1')
+        : number !== undefined
+          ? Number(number)
+          : keyword === 'null' ? null : keyword === 'true';
+  }
+  return Object.keys(assignments).length > 0 ? assignments : null;
+}
+
+function componentToAmis(
+  c: FormComponent,
+  locale: Locale,
+  context: AdapterContext = {},
+): AmisSchema {
   // Display-only: tpl/divider của amis, không name/variable/required,
   // chỉ giữ visibleOn. Label được escape vì tpl render HTML.
   if (c.type === 'heading' || c.type === 'label') {
@@ -155,7 +235,7 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
     return {
       type: 'panel',
       title: resolveLabel(c.label, locale),
-      body: componentsToAmis(c.components ?? [], locale),
+      body: componentsToAmis(c.components ?? [], locale, context),
       visibleOn: conditionToAmis(c.visibleWhen),
     };
   }
@@ -164,8 +244,166 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
       type: 'tabs',
       tabs: (c.tabs ?? []).map((tab) => ({
         title: resolveLabel(tab.label, locale),
-        body: componentsToAmis(tab.components, locale),
+        body: componentsToAmis(tab.components, locale, context),
       })),
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'wizard') {
+    // KHÔNG dùng amis wizard: mỗi bước của amis wizard là một FormStore
+    // riêng, giá trị không nằm phẳng trong form ngoài nên submitData
+    // ${var} sẽ rỗng. Custom renderer flw-wizard (CustomRenderers.tsx)
+    // vẽ thanh bước bằng amis Steps + nút Trước/Tiếp, component con vẫn
+    // đăng ký vào form ngoài như panel/tabs. Đánh đổi: không validate
+    // riêng từng bước khi bấm Tiếp; submit validate toàn form (bước chưa
+    // mở chưa mount nên field bắt buộc ở đó chỉ validate khi đã mở —
+    // người dùng đi qua các bước theo thứ tự nên thực tế đã mount).
+    return {
+      type: 'flw-wizard',
+      title: resolveLabel(c.label, locale),
+      steps: (c.steps ?? []).map((step) => ({
+        title: resolveLabel(step.label, locale),
+        body: componentsToAmis(step.components, locale, context),
+      })),
+      prevLabel: locale === 'vi' ? 'Trước' : 'Previous',
+      nextLabel: locale === 'vi' ? 'Tiếp' : 'Next',
+      visibleOn: conditionToAmis(c.visibleWhen),
+      ...basePropsToAmis(c, locale),
+    };
+  }
+  if (c.type === 'accordion') {
+    return {
+      type: 'collapse-group',
+      accordion: true,
+      activeKey: [0],
+      body: (c.sections ?? []).map((section, index) => ({
+        type: 'collapse',
+        key: index,
+        header: resolveLabel(section.label, locale),
+        body: componentsToAmis(section.components, locale, context),
+      })),
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'modal') {
+    // Nút mở amis dialog chứa form con (không api): xác nhận dialog thì
+    // mergeData gộp giá trị form con vào data scope cha, biến phẳng cấp
+    // form như panel/tabs. Chưa kiểm chứng bằng browser thật trong đợt
+    // này — cần test tay xác nhận merge vào submit payload.
+    return {
+      type: 'button',
+      className: 'flw-action-btn',
+      label: resolveLabel(c.triggerLabel ?? c.label, locale),
+      actionType: 'dialog',
+      mergeData: true,
+      dialog: {
+        title: resolveLabel(c.label, locale),
+        body: {
+          type: 'form',
+          title: '',
+          body: componentsToAmis(c.components ?? [], locale, context),
+        },
+      },
+      visibleOn: conditionToAmis(c.visibleWhen),
+      ...basePropsToAmis(c, locale),
+    };
+  }
+  if (c.type === 'alert') {
+    const text = resolveLabel(c.text ?? c.label, locale);
+    const title = c.text ? resolveLabel(c.label, locale) : '';
+    return {
+      type: 'alert',
+      level: c.level ?? 'info',
+      showIcon: true,
+      ...(title && title !== text ? { title } : {}),
+      body: text,
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'actionButton') {
+    const action = c.action ?? { kind: 'script' as const };
+    const button: AmisSchema = {
+      type: 'button',
+      className: 'flw-action-btn',
+      label: resolveLabel(c.label, locale),
+      visibleOn: conditionToAmis(c.visibleWhen),
+      ...basePropsToAmis(c, locale),
+    };
+    if (action.kind === 'service') {
+      return {
+        ...button,
+        onEvent: {
+          click: {
+            actions: [{
+              actionType: 'ajax',
+              args: {
+                api: {
+                  method: 'post',
+                  url: '/api/forms/datasources/service-registry',
+                  data: {
+                    serviceKey: action.serviceKey ?? '',
+                    operationKey: action.operationKey ?? '',
+                    parameters: action.parameters ?? {},
+                  },
+                },
+              },
+            }],
+          },
+        },
+      };
+    }
+    const assignments = parseScriptAction(action.script);
+    if (!assignments) {
+      // Script ngoài dạng gán literal an toàn: không eval, nút disabled
+      // và tooltip nói rõ giới hạn thay vì chạy lặng lẽ sai.
+      return {
+        ...button,
+        disabled: true,
+        tooltip: locale === 'vi'
+          ? 'Script không hỗ trợ: chỉ gán literal dạng biến = giá trị '
+            + "(vd status = 'done'; amount = 100)."
+          : 'Unsupported script: only literal assignments like '
+            + "status = 'done'; amount = 100.",
+      };
+    }
+    return {
+      ...button,
+      onEvent: {
+        click: {
+          actions: [{
+            actionType: 'setValue',
+            ...(context.formId ? { componentId: context.formId } : {}),
+            args: { value: assignments },
+          }],
+        },
+      },
+    };
+  }
+  if (c.type === 'chart') {
+    // Custom SVG nhẹ (flw-chart) thay amis chart: renderer chart của amis
+    // kéo echarts (~1 MB minified) vào bundle form vốn đã ~2.5 MB.
+    return {
+      type: 'flw-chart',
+      title: resolveLabel(c.label, locale),
+      chartType: c.chartType ?? 'bar',
+      // KHÔNG đặt tên prop là `data`: amis ghi đè bằng data scope của form
+      // (object) khiến renderer crash .filter (test browser 2026-12-15).
+      points: (c.data ?? []).map((point) => ({
+        label: resolveLabel(point.label, locale),
+        value: point.value,
+      })),
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'validationPanel') {
+    // Custom renderer đọc lỗi từ formStore của amis (items[].errors) và
+    // tự cập nhật qua mobx observer; không có lỗi thì hiện emptyText.
+    return {
+      type: 'flw-validation-panel',
+      title: resolveLabel(c.label, locale),
+      emptyText: locale === 'vi'
+        ? 'Chưa có lỗi validation.'
+        : 'No validation errors.',
       visibleOn: conditionToAmis(c.visibleWhen),
     };
   }
@@ -178,6 +416,7 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
     placeholder: c.placeholder === undefined
       ? undefined
       : resolveLabel(c.placeholder, locale),
+    ...basePropsToAmis(c, locale),
   };
   switch (c.type) {
     case 'text':
@@ -196,6 +435,28 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
       return { type: 'hidden', name: c.variable };
     case 'select':
       return { ...base, type: 'select', ...datasourceToAmis(c.datasource, locale) };
+    case 'multiSelect':
+      // joinValues/extractValue để biến giữ mảng giá trị, không phải
+      // chuỗi nối dấu phẩy mặc định của amis select multiple.
+      return {
+        ...base, type: 'select', multiple: true,
+        joinValues: false, extractValue: true,
+        ...datasourceToAmis(c.datasource, locale),
+      };
+    case 'checkboxGroup':
+      return {
+        ...base, type: 'checkboxes',
+        joinValues: false, extractValue: true,
+        ...datasourceToAmis(c.datasource, locale),
+      };
+    case 'slider':
+      return {
+        ...base, type: 'input-range',
+        min: c.min ?? 0, max: c.max ?? 100, step: c.step ?? 1,
+        tooltipVisible: true,
+      };
+    case 'password':
+      return { ...base, type: 'input-password' };
     case 'radio':
       return { ...base, type: 'radios', ...datasourceToAmis(c.datasource, locale) };
     case 'file':
@@ -232,7 +493,7 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
         addable: c.repeat ?? false,
         removable: c.repeat ?? false,
         items: (c.components ?? []).map((child) => ({
-          ...componentToAmis(child, locale),
+          ...componentToAmis(child, locale, context),
           // Combo không nhận grid lồng; bề rộng con qua className
           // flw-col-* + CSS trong styles.css (columnClassName bị combo
           // bỏ qua ở mode normal — kiểm chứng browser 2026-12-15).
@@ -259,6 +520,7 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
 export function componentsToAmis(
   components: FormComponent[],
   locale: Locale,
+  context: AdapterContext = {},
 ): AmisSchema[] {
   const out: AmisSchema[] = [];
   let columns: AmisSchema[] = [];
@@ -275,7 +537,7 @@ export function componentsToAmis(
     const offset = layoutOffset(component);
     if (component.type === 'hidden' || (span >= 12 && offset === 0)) {
       flush();
-      out.push(componentToAmis(component, locale));
+      out.push(componentToAmis(component, locale, context));
       continue;
     }
     if (used + offset + span > 12) {
@@ -287,7 +549,7 @@ export function componentsToAmis(
         ? { style: { marginLeft: `${(offset / 12) * 100}%` } }
         : {}),
       visibleOn: conditionToAmis(component.visibleWhen),
-      body: [componentToAmis(component, locale)],
+      body: [componentToAmis(component, locale, context)],
     });
     used += offset + span;
     if (used >= 12) {
@@ -300,8 +562,8 @@ export function componentsToAmis(
 
 /** Mọi biến của form (kể cả subform là một biến mảng) cho payload outcome. */
 export function formVariables(form: FormSchema): string[] {
-  // Biến phẳng cấp form: gồm con của panel/tabs, richText/signature;
-  // display (kể cả progress đọc variable) không vào payload submit.
+  // Biến phẳng cấp form: gồm con của container phẳng (panel/tabs/wizard/
+  // accordion/modal); display và component ignored không vào payload.
   return boundComponents(form.components).map((ref) => ref.variable);
 }
 
@@ -341,6 +603,9 @@ function outcomeToAmis(
 ): AmisSchema {
   const base: AmisSchema = {
     type: 'button',
+    // amis Button không forward aria-label từ schema; AmisFormView gắn
+    // aria-label theo text + focus field lỗi đầu tiên qua class này.
+    className: 'flw-outcome-btn',
     label: resolveLabel(outcome.label, locale),
     level: outcome.primary ? 'primary' : 'default',
   };
@@ -422,7 +687,7 @@ export function formToAmis(
         // nên không bị gửi thành process variable).
         [FLW_CURRENT_USER_VARIABLE]: options.currentUser ?? '',
       },
-      body: componentsToAmis(form.components, locale),
+      body: componentsToAmis(form.components, locale, { formId }),
       actions: form.outcomes.map((o) => outcomeToAmis(form, o, locale, targetSubmitUrl, formId)),
     },
   };
@@ -447,20 +712,52 @@ export function parseFormDefinition(
   }
 }
 
+/** linkTemplate {field} -> ${field} của amis; ${field} giữ nguyên. */
+export function linkTemplateToAmis(template: string): string {
+  return template.replace(/(?<!\$)\{([A-Za-z_$][A-Za-z0-9_$]*)\}/g, '${$1}');
+}
+
 export function pageToAmis(page: PageSchema, locale: Locale = 'vi'): AmisSchema {
   const dataUrl = page.datasource.url ?? pageDataUrl(page.key);
   const separator = dataUrl.includes('?') ? '&' : '?';
+  const pollingMs = page.pollingSeconds && page.pollingSeconds > 0
+    ? Math.round(page.pollingSeconds * 1000)
+    : undefined;
   return {
     type: 'page',
     title: resolveLabel(page.name, locale),
     body: {
       type: 'crud',
       // Data từ /api/pages/{key}/data trả {items,total}; query params
-      // để backend filter/sort/paginate.
+      // để backend filter/sort/paginate. Multi-sort: amis CRUD/Table chỉ
+      // có một orderBy/orderDir (bấm cột khác thay cột sort cũ), không
+      // hỗ trợ sort nhiều cột đồng thời — chưa làm, cần backend + UI riêng.
       api: `get:${dataUrl}${separator}page=\${page}&perPage=\${perPage}&orderBy=\${orderBy}&orderDir=\${orderDir}&keyword=\${keyword}`,
       syncLocation: false,
       perPage: 5,
       filterTogglable: true,
+      ...(pollingMs
+        ? {
+            interval: pollingMs,
+            silentPolling: true,
+            stopAutoRefreshWhenModalIsOpen: true,
+          }
+        : {}),
+      ...(page.exportCsv
+        ? {
+            // export-csv của amis CRUD xuất dữ liệu đang tải (trang hiện
+            // tại theo filter/sort), không tự gọi backend lấy toàn bộ.
+            headerToolbar: [
+              'bulkActions',
+              {
+                type: 'export-csv',
+                label: locale === 'vi' ? 'Xuất CSV' : 'Export CSV',
+                filename: `${page.key}.csv`,
+                align: 'right',
+              },
+            ],
+          }
+        : {}),
       filter: {
         title: '',
         body: [{
@@ -470,11 +767,33 @@ export function pageToAmis(page: PageSchema, locale: Locale = 'vi'): AmisSchema 
           clearable: true,
         }],
       },
-      columns: page.columns.map((c) => ({
-        name: c.name,
-        label: resolveLabel(c.label, locale),
-        sortable: c.sortable ?? false,
-      })),
+      columns: page.columns.map((c) => {
+        const column: AmisSchema = {
+          name: c.name,
+          label: resolveLabel(c.label, locale),
+          sortable: c.sortable ?? false,
+        };
+        if (c.cellType === 'badge') {
+          // tpl span thay renderer tag: label của tag sẽ đè tiêu đề cột.
+          return {
+            ...column,
+            type: 'tpl',
+            tpl: '<span style="display:inline-block;padding:1px 8px;'
+              + 'border-radius:999px;background:#2563eb;color:#fff;'
+              + `font-size:12px">\${${c.name}}</span>`,
+          };
+        }
+        if (c.cellType === 'link') {
+          const href = linkTemplateToAmis(c.linkTemplate ?? '#')
+            .replace(/"/g, '&quot;');
+          return {
+            ...column,
+            type: 'tpl',
+            tpl: `<a href="${href}">\${${c.name}}</a>`,
+          };
+        }
+        return column;
+      }),
     },
   };
 }

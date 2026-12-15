@@ -16,14 +16,18 @@ export type ComponentType =
   | 'text' | 'number' | 'select' | 'textarea' | 'hidden'
   | 'date' | 'radio' | 'checkbox' | 'switch' | 'file'
   | 'userPicker' | 'subform' | 'richText' | 'signature'
+  | 'slider' | 'password' | 'checkboxGroup' | 'multiSelect'
   // Display-only: chỉ hiển thị, không vào payload submit. progress có thể
-  // đọc variable (0-100) nhưng không ghi; panel/tabs là container, biến
-  // của component con nằm phẳng ở cấp form.
+  // đọc variable (0-100) nhưng không ghi; panel/tabs/wizard/accordion/modal
+  // là container, biến của component con nằm phẳng ở cấp form.
   | 'heading' | 'label' | 'divider' | 'image' | 'badge' | 'progress'
-  | 'panel' | 'tabs';
+  | 'panel' | 'tabs' | 'wizard' | 'accordion' | 'modal'
+  | 'alert' | 'actionButton' | 'chart' | 'validationPanel';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
+  'wizard', 'accordion', 'modal', 'alert', 'actionButton', 'chart',
+  'validationPanel',
 ];
 
 export function isDisplayComponent(type: ComponentType): boolean {
@@ -31,9 +35,9 @@ export function isDisplayComponent(type: ComponentType): boolean {
 }
 
 /** Container chứa component con: subform (scope riêng, repeat được),
- *  panel/tabs (biến con phẳng ở cấp form). */
+ *  panel/tabs/wizard/accordion/modal (biến con phẳng ở cấp form). */
 export const CONTAINER_COMPONENT_TYPES: readonly ComponentType[] = [
-  'subform', 'panel', 'tabs',
+  'subform', 'panel', 'tabs', 'wizard', 'accordion', 'modal',
 ];
 
 export function isContainerComponent(type: ComponentType): boolean {
@@ -46,6 +50,30 @@ export interface FormTab {
   label: LocalizedText;
   components: FormComponent[];
 }
+
+/** Một bước wizard / một mục accordion: biến con phẳng ở cấp form. */
+export interface FormStepSection {
+  label: LocalizedText;
+  components: FormComponent[];
+}
+
+/** Hành động của actionButton: script giới hạn (chỉ gán literal cho biến,
+ *  xem adapter.parseScriptAction) hoặc gọi service registry qua backend. */
+export interface FormAction {
+  kind: 'script' | 'service';
+  script?: string;
+  serviceKey?: string;
+  operationKey?: string;
+  /** Tham số tĩnh gửi kèm operation (backend validator đã hỗ trợ). */
+  parameters?: Record<string, unknown>;
+}
+
+export interface ChartPoint {
+  label: LocalizedText;
+  value: number;
+}
+
+export type LabelPosition = 'top' | 'left';
 
 /** Nhãn song ngữ: chuỗi trần (mọi locale) hoặc {vi, en}. */
 export type Locale = 'vi' | 'en';
@@ -74,6 +102,12 @@ export type Datasource =
       parameters?: Record<string, unknown>;
       labelField?: string;
       valueField?: string;
+    }
+  | {
+      type: 'dataObject';
+      definitionKey: string;
+      labelField?: string;
+      valueField?: string;
     };
 
 /** Định dạng cũ ({kind: ...}) còn trong definition đã deploy trước đây. */
@@ -93,6 +127,17 @@ export interface FormComponent {
   required?: boolean;
   visibleWhen?: Condition;
   requiredWhen?: Condition;
+  /** Bật (enabled) khi điều kiện đúng; sai thì disabled. */
+  enabledWhen?: Condition;
+  disabled?: boolean;
+  /** Tooltip cạnh label (amis labelRemark). */
+  tooltip?: LocalizedText;
+  /** Mô tả dưới field (amis description, text thuần). */
+  description?: LocalizedText;
+  labelPosition?: LabelPosition;
+  tabIndex?: number;
+  /** Vẫn render + giữ giá trị trong form nhưng loại khỏi payload submit. */
+  ignored?: boolean;
   placeholder?: LocalizedText;
   datasource?: Datasource | LegacyDatasource;
   /** userPicker: mặc định 'userGroup'. */
@@ -103,9 +148,24 @@ export interface FormComponent {
   repeat?: boolean;
   /** tabs: các tab, biến của component con trong mọi tab nằm phẳng. */
   tabs?: FormTab[];
+  /** wizard: các bước, biến con phẳng. accordion: các mục, biến con phẳng. */
+  steps?: FormStepSection[];
+  sections?: FormStepSection[];
+  /** modal: nhãn nút mở dialog (mặc định dùng label); component con ở
+   *  `components`, biến phẳng. */
+  triggerLabel?: LocalizedText;
+  /** slider: khoảng giá trị. */
+  min?: number;
+  max?: number;
+  step?: number;
+  /** actionButton: hành động khi bấm. */
+  action?: FormAction;
+  /** chart: loại biểu đồ + dữ liệu tĩnh. */
+  chartType?: 'bar' | 'line';
+  data?: ChartPoint[];
   /** image: URL/data URL ảnh; label là alt text. */
   src?: string;
-  /** badge: nội dung hiển thị + mức độ. */
+  /** badge/alert: nội dung hiển thị + mức độ. */
   text?: LocalizedText;
   level?: BadgeLevel;
   /** progress: giá trị tĩnh 0-100 khi không bind variable. */
@@ -153,6 +213,10 @@ export interface PageColumn {
   name: string;
   label: LocalizedText;
   sortable?: boolean;
+  /** Cách render ô: badge (tag) hoặc link (anchor theo linkTemplate). */
+  cellType?: 'badge' | 'link';
+  /** Mẫu URL cho cellType link; {field} hoặc ${field} lấy từ dòng. */
+  linkTemplate?: string;
 }
 
 /** Datasource của page: backend resolve tại GET /api/pages/{key}/data.
@@ -177,6 +241,10 @@ export interface PageSchema {
   datasource: PageDatasource;
   columns: PageColumn[];
   filterField?: string;
+  /** Nút xuất CSV (amis CRUD export-csv, dữ liệu trang hiện tại). */
+  exportCsv?: boolean;
+  /** Tự refresh data mỗi N giây (amis CRUD interval). */
+  pollingSeconds?: number;
 }
 
 export const loanForm: FormSchema = {

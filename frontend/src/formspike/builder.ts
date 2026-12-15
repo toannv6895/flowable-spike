@@ -37,8 +37,19 @@ export const PALETTE: PaletteItem[] = [
   { type: 'subform', label: { vi: 'Subform / lặp', en: 'Subform / repeat' }, variableBase: 'items' },
   { type: 'richText', label: { vi: 'Văn bản giàu (rich text)', en: 'Rich text' }, variableBase: 'richText' },
   { type: 'signature', label: { vi: 'Chữ ký', en: 'Signature' }, variableBase: 'signature' },
+  { type: 'slider', label: { vi: 'Thanh trượt (slider)', en: 'Slider' }, variableBase: 'slider' },
+  { type: 'password', label: { vi: 'Mật khẩu', en: 'Password' }, variableBase: 'password' },
+  { type: 'checkboxGroup', label: { vi: 'Nhóm checkbox', en: 'Checkbox group' }, variableBase: 'choices' },
+  { type: 'multiSelect', label: { vi: 'Chọn nhiều (multi-select)', en: 'Multi-select' }, variableBase: 'selection' },
   { type: 'panel', label: { vi: 'Panel (nhóm)', en: 'Panel' } },
   { type: 'tabs', label: { vi: 'Tabs', en: 'Tabs' } },
+  { type: 'wizard', label: { vi: 'Wizard (các bước)', en: 'Wizard' } },
+  { type: 'accordion', label: { vi: 'Accordion (gập/mở)', en: 'Accordion' } },
+  { type: 'modal', label: { vi: 'Modal (dialog)', en: 'Modal' } },
+  { type: 'alert', label: { vi: 'Cảnh báo (alert)', en: 'Alert' } },
+  { type: 'actionButton', label: { vi: 'Nút hành động', en: 'Action button' } },
+  { type: 'chart', label: { vi: 'Biểu đồ', en: 'Chart' } },
+  { type: 'validationPanel', label: { vi: 'Panel lỗi validation', en: 'Validation panel' } },
   { type: 'image', label: { vi: 'Ảnh', en: 'Image' } },
   { type: 'badge', label: { vi: 'Badge', en: 'Badge' } },
   { type: 'progress', label: { vi: 'Tiến độ', en: 'Progress' } },
@@ -47,13 +58,54 @@ export const PALETTE: PaletteItem[] = [
   { type: 'divider', label: { vi: 'Đường kẻ', en: 'Divider' } },
 ];
 
-/** Mọi danh sách con trực tiếp của một component (panel/subform: components;
- *  tabs: components của từng tab). */
+/** Các danh sách con có nhãn (tabs/steps/sections) của một component. */
+export type SectionListKey = 'tabs' | 'steps' | 'sections';
+
+export function sectionListKey(component: FormComponent): SectionListKey | null {
+  if (component.type === 'tabs') return 'tabs';
+  if (component.type === 'wizard') return 'steps';
+  if (component.type === 'accordion') return 'sections';
+  return null;
+}
+
+/** Mọi danh sách con trực tiếp của một component (panel/subform/modal:
+ *  components; tabs/wizard/accordion: components của từng mục). */
 export function childLists(component: FormComponent): FormComponent[][] {
   const lists: FormComponent[][] = [];
   if (component.components) lists.push(component.components);
   for (const tab of component.tabs ?? []) lists.push(tab.components);
+  for (const step of component.steps ?? []) lists.push(step.components);
+  for (const section of component.sections ?? []) lists.push(section.components);
   return lists;
+}
+
+/** Container biến phẳng (con nằm cùng scope form): panel/tabs/wizard/
+ *  accordion/modal. Subform là scope riêng. */
+export function isFlatContainer(component: FormComponent): boolean {
+  return component.type === 'panel' || component.type === 'tabs'
+    || component.type === 'wizard' || component.type === 'accordion'
+    || component.type === 'modal';
+}
+
+/** Áp dụng hàm lên mọi danh sách con, trả component mới (không mutate). */
+function mapChildren(
+  component: FormComponent,
+  fn: (list: FormComponent[]) => FormComponent[],
+): FormComponent {
+  let next = component;
+  if (component.components) {
+    next = { ...next, components: fn(component.components) };
+  }
+  const key = sectionListKey(component);
+  if (key && component[key]) {
+    next = {
+      ...next,
+      [key]: component[key]!.map((section) => ({
+        ...section, components: fn(section.components),
+      })),
+    };
+  }
+  return next;
 }
 
 function collectIds(components: FormComponent[], into = new Set<string>()): Set<string> {
@@ -76,14 +128,16 @@ export function uniqueId(components: FormComponent[], base = 'c'): string {
 }
 
 /**
- * Variable phẳng cấp form: component thường + con của panel/tabs (đệ quy)
- * + chính subform (mảng). Không gồm variable con của subform (scope riêng)
- * và không gồm progress (display đọc variable, không ghi payload).
+ * Variable phẳng cấp form: component thường + con của container phẳng
+ * panel/tabs/wizard/accordion/modal (đệ quy) + chính subform (mảng).
+ * Không gồm variable con của subform (scope riêng) và không gồm progress
+ * (display đọc variable, không ghi payload). Component ignored vẫn tính
+ * (giá trị còn trong form, điều kiện tham chiếu được, tên phải duy nhất).
  */
 export function collectVariables(components: FormComponent[]): string[] {
   const variables: string[] = [];
   for (const component of components) {
-    if (component.type === 'panel' || component.type === 'tabs') {
+    if (isFlatContainer(component)) {
       for (const list of childLists(component)) {
         variables.push(...collectVariables(list));
       }
@@ -107,10 +161,10 @@ export function uniqueVariable(components: FormComponent[], base: string): strin
 }
 
 /**
- * Quy tắc lồng container: không lồng subform trong subform; panel/tabs
- * cũng không vào subform (combo của amis chỉ chứa form item, biến con của
- * panel/tabs phải phẳng cấp form nên không có nghĩa trong một dòng lặp).
- * Subform trong panel/tabs được phép (variable mảng vẫn phẳng).
+ * Quy tắc lồng container: không lồng container nào trong subform (combo
+ * của amis chỉ chứa form item, biến con của container phẳng phải nằm cấp
+ * form nên không có nghĩa trong một dòng lặp). Subform trong container
+ * phẳng (panel/tabs/wizard/accordion/modal) được phép.
  */
 export function canInsertInto(
   parentType: ComponentType | null,
@@ -172,6 +226,58 @@ export function createComponent(
           { label: { vi: 'Tab 2', en: 'Tab 2' }, components: [] },
         ];
         break;
+      case 'wizard':
+        component.steps = [
+          {
+            label: { vi: 'Bước 1', en: 'Step 1' },
+            components: [{
+              id: uniqueId([...existing, component]),
+              type: 'text',
+              label: { vi: 'Trường bước 1', en: 'Step 1 field' },
+              variable: uniqueVariable(existing, 'stepField'),
+            }],
+          },
+          { label: { vi: 'Bước 2', en: 'Step 2' }, components: [] },
+        ];
+        break;
+      case 'accordion':
+        component.sections = [
+          {
+            label: { vi: 'Mục 1', en: 'Section 1' },
+            components: [{
+              id: uniqueId([...existing, component]),
+              type: 'text',
+              label: { vi: 'Trường mục 1', en: 'Section 1 field' },
+              variable: uniqueVariable(existing, 'sectionField'),
+            }],
+          },
+          { label: { vi: 'Mục 2', en: 'Section 2' }, components: [] },
+        ];
+        break;
+      case 'modal':
+        component.triggerLabel = { vi: 'Mở dialog', en: 'Open dialog' };
+        component.components = [{
+          id: uniqueId([...existing, component]),
+          type: 'text',
+          label: { vi: 'Trường trong modal', en: 'Modal field' },
+          variable: uniqueVariable(existing, 'modalField'),
+        }];
+        break;
+      case 'alert':
+        component.text = { vi: 'Nội dung cảnh báo', en: 'Alert message' };
+        component.level = 'info';
+        break;
+      case 'actionButton':
+        component.action = { kind: 'script', script: "status = 'done'" };
+        break;
+      case 'chart':
+        component.chartType = 'bar';
+        component.data = [
+          { label: { vi: 'Mục A', en: 'A' }, value: 10 },
+          { label: { vi: 'Mục B', en: 'B' }, value: 25 },
+          { label: { vi: 'Mục C', en: 'C' }, value: 15 },
+        ];
+        break;
       default:
         break;
     }
@@ -181,6 +287,8 @@ export function createComponent(
   switch (type) {
     case 'select':
     case 'radio':
+    case 'checkboxGroup':
+    case 'multiSelect':
       component.datasource = {
         type: 'static',
         options: [
@@ -188,6 +296,11 @@ export function createComponent(
           { label: { vi: 'Lựa chọn 2', en: 'Option 2' }, value: 'option2' },
         ],
       };
+      break;
+    case 'slider':
+      component.min = 0;
+      component.max = 100;
+      component.step = 1;
       break;
     case 'userPicker':
       component.pickerKind = 'userGroup';
@@ -291,7 +404,7 @@ export function componentPath(
 export interface ParentList {
   /** Component cha chứa danh sách; null = cấp gốc của form. */
   parent: FormComponent | null;
-  /** Chỉ số tab khi cha là tabs. */
+  /** Chỉ số mục khi cha là tabs/wizard/accordion. */
   tabIndex?: number;
   list: FormComponent[];
   index: number;
@@ -316,8 +429,9 @@ export function findParentList(
         const found = search(component.components, component);
         if (found) return found;
       }
-      for (const [i, tab] of (component.tabs ?? []).entries()) {
-        const found = search(tab.components, component, i);
+      const key = sectionListKey(component);
+      for (const [i, section] of (key ? component[key] ?? [] : []).entries()) {
+        const found = search(section.components, component, i);
         if (found) return found;
       }
     }
@@ -338,33 +452,19 @@ function applyList(
   }
   return components.map((component) => {
     if (component.id === parentId) {
-      if (component.type === 'tabs' && tabIndex !== undefined) {
+      const key = sectionListKey(component);
+      if (key && tabIndex !== undefined) {
         return {
           ...component,
-          tabs: (component.tabs ?? []).map((tab, i) => (i === tabIndex
-            ? { ...tab, components: nextList }
-            : tab)),
+          [key]: (component[key] ?? []).map((section, i) => (i === tabIndex
+            ? { ...section, components: nextList }
+            : section)),
         };
       }
       return { ...component, components: nextList };
     }
-    let next = component;
-    if (component.components) {
-      next = {
-        ...next,
-        components: applyList(component.components, parentId, tabIndex, nextList),
-      };
-    }
-    if (component.tabs) {
-      next = {
-        ...next,
-        tabs: component.tabs.map((tab) => ({
-          ...tab,
-          components: applyList(tab.components, parentId, tabIndex, nextList),
-        })),
-      };
-    }
-    return next;
+    return mapChildren(component, (list) =>
+      applyList(list, parentId, tabIndex, nextList));
   });
 }
 
@@ -380,8 +480,9 @@ function listOf(
   if (!parent) {
     return null;
   }
-  if (parent.type === 'tabs') {
-    return parent.tabs?.[tabIndex ?? 0]?.components ?? null;
+  const key = sectionListKey(parent);
+  if (key) {
+    return parent[key]?.[tabIndex ?? 0]?.components ?? null;
   }
   return parent.components ?? [];
 }
@@ -452,22 +553,7 @@ export function removeComponent(
 ): FormComponent[] {
   return components
     .filter((c) => c.id !== id)
-    .map((component) => {
-      let next = component;
-      if (component.components) {
-        next = { ...next, components: removeComponent(component.components, id) };
-      }
-      if (component.tabs) {
-        next = {
-          ...next,
-          tabs: component.tabs.map((tab) => ({
-            ...tab,
-            components: removeComponent(tab.components, id),
-          })),
-        };
-      }
-      return next;
-    });
+    .map((component) => mapChildren(component, (list) => removeComponent(list, id)));
 }
 
 function cloneWithNewIds(
@@ -483,8 +569,9 @@ function cloneWithNewIds(
     }
     node.id = `c${n}`;
     taken.add(node.id);
-    node.components?.forEach(reassign);
-    node.tabs?.forEach((tab) => tab.components.forEach(reassign));
+    for (const list of childLists(node)) {
+      list.forEach(reassign);
+    }
   };
   reassign(clone);
   return clone;
@@ -534,20 +621,7 @@ export function updateComponent(
       }
       return next as unknown as FormComponent;
     }
-    let next = component;
-    if (component.components) {
-      next = { ...next, components: updateComponent(component.components, id, patch) };
-    }
-    if (component.tabs) {
-      next = {
-        ...next,
-        tabs: component.tabs.map((tab) => ({
-          ...tab,
-          components: updateComponent(tab.components, id, patch),
-        })),
-      };
-    }
-    return next;
+    return mapChildren(component, (list) => updateComponent(list, id, patch));
   });
 }
 
@@ -563,15 +637,24 @@ export interface BoundComponentRef {
   type: ComponentType;
 }
 
-/** Component bind variable phẳng cấp form (panel/tabs đệ quy, subform là một biến). */
-export function boundComponents(components: FormComponent[]): BoundComponentRef[] {
+/**
+ * Component bind variable phẳng cấp form (container phẳng đệ quy, subform
+ * là một biến). Component ignored bị loại khỏi payload submit nên mặc
+ * định không tính; preview dữ liệu nhập thử truyền includeIgnored để giữ
+ * giá trị đang nhập khi sửa thuộc tính.
+ */
+export function boundComponents(
+  components: FormComponent[],
+  includeIgnored = false,
+): BoundComponentRef[] {
   const refs: BoundComponentRef[] = [];
   for (const component of components) {
-    if (component.type === 'panel' || component.type === 'tabs') {
+    if (isFlatContainer(component)) {
       for (const list of childLists(component)) {
-        refs.push(...boundComponents(list));
+        refs.push(...boundComponents(list, includeIgnored));
       }
-    } else if (component.variable && !isDisplayComponent(component.type)) {
+    } else if (component.variable && !isDisplayComponent(component.type)
+      && (includeIgnored || !component.ignored)) {
       refs.push({ id: component.id, variable: component.variable, type: component.type });
     }
   }
@@ -584,7 +667,7 @@ export function previewDataFromValues(
   schema: FormSchema,
 ): Record<string, unknown> {
   const data: Record<string, unknown> = {};
-  for (const ref of boundComponents(schema.components)) {
+  for (const ref of boundComponents(schema.components, true)) {
     if (ref.variable in values) {
       data[ref.variable] = values[ref.variable];
     }
@@ -601,9 +684,9 @@ export function reconcilePreviewData(
     return {};
   }
   const previousById = new Map(
-    boundComponents(previousSchema.components).map((ref) => [ref.id, ref]));
+    boundComponents(previousSchema.components, true).map((ref) => [ref.id, ref]));
   const data: Record<string, unknown> = {};
-  for (const ref of boundComponents(nextSchema.components)) {
+  for (const ref of boundComponents(nextSchema.components, true)) {
     const previous = previousById.get(ref.id);
     if (previous
       && previous.variable === ref.variable

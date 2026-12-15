@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { Identity } from '../api/types';
 import { pageToAmis, formToAmis } from '../formspike/adapter';
 import { render as amisRender } from '../formspike/amis-selective';
@@ -19,6 +19,63 @@ registerCustomRenderers();
 // Memo để panel rerender (upload/submit state) không remount form amis
 // làm mất dữ liệu đang nhập; handler luôn gọi bản mới nhất qua ref.
 // Lỗi adapter (vd flw.* không hỗ trợ) hiển thị tại chỗ, không crash panel.
+
+/**
+ * Accessibility bù cho amis (Button không forward aria-label, form item
+ * không gắn aria-invalid, submit fail không focus field lỗi):
+ * - nút outcome/action (class flw-outcome-btn/flw-action-btn) nhận
+ *   aria-label theo text hiển thị;
+ * - control trong .is-error nhận aria-invalid="true", gỡ khi hết lỗi;
+ * - bấm outcome mà validation fail thì focus control lỗi đầu tiên
+ *   (kiểm tra sau 300ms cho amis validate xong; validator async chậm
+ *   hơn có thể trễ nhịp này).
+ */
+function useFormAccessibility(rootRef: React.RefObject<HTMLDivElement>) {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+    const sync = () => {
+      root.querySelectorAll('.flw-outcome-btn, .flw-action-btn')
+        .forEach((button) => {
+          const label = button.textContent?.trim();
+          if (label && button.getAttribute('aria-label') !== label) {
+            button.setAttribute('aria-label', label);
+          }
+        });
+      root.querySelectorAll('.is-error').forEach((item) => {
+        item.querySelector('input, select, textarea, [contenteditable]')
+          ?.setAttribute('aria-invalid', 'true');
+      });
+      root.querySelectorAll('[aria-invalid="true"]').forEach((control) => {
+        if (!control.closest('.is-error')) {
+          control.removeAttribute('aria-invalid');
+        }
+      });
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, {
+      subtree: true, childList: true,
+      attributes: true, attributeFilter: ['class'],
+    });
+    const onClick = (event: Event) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest('.flw-outcome-btn')) return;
+      window.setTimeout(() => {
+        sync();
+        const first = root.querySelector<HTMLElement>(
+          '.is-error input, .is-error select, .is-error textarea, '
+          + '.is-error [contenteditable]');
+        first?.focus();
+      }, 300);
+    };
+    root.addEventListener('click', onClick, true);
+    return () => {
+      observer.disconnect();
+      root.removeEventListener('click', onClick, true);
+    };
+  }, [rootRef]);
+}
 
 function useStableEnv(identity: Identity, handlers?: AmisEnvHandlers) {
   const handlersRef = useRef(handlers);
@@ -54,6 +111,8 @@ export const AmisFormView = memo(function AmisFormView({
   onDataChange,
 }: AmisFormViewProps) {
   const env = useStableEnv(identity, handlers);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useFormAccessibility(rootRef);
   const onDataChangeRef = useRef(onDataChange);
   onDataChangeRef.current = onDataChange;
   try {
@@ -67,7 +126,7 @@ export const AmisFormView = memo(function AmisFormView({
         : undefined,
       currentUser: identity.user,
     });
-    return <div>{amisRender(amisSchema as never, { locale: amisLocale(locale) } as never, env as never)}</div>;
+    return <div ref={rootRef}>{amisRender(amisSchema as never, { locale: amisLocale(locale) } as never, env as never)}</div>;
   } catch (error) {
     return (
       <div className="alert error">

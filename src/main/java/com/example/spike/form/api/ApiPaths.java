@@ -15,6 +15,7 @@ public final class ApiPaths {
     public static final String CASE_INSTANCE_FORM = "/case-instances/{caseInstanceId}";
     public static final String CASE_INSTANCE_SUBMIT = "/case-instances/{caseInstanceId}/submit";
     public static final String DATASOURCE_MASTER_DATA = "/datasources/master-data/{collectionKey}";
+    public static final String DATASOURCE_DATA_OBJECT = "/datasources/data-object/{definitionKey}";
     public static final String DATASOURCE_SERVICE_REGISTRY = "/datasources/service-registry";
     public static final String START_FORM = "/start/{processDefinitionKey}";
     public static final String START_FORM_SUBMIT = "/start/{processDefinitionKey}/submit";

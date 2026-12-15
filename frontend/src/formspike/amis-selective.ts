@@ -34,3 +34,14 @@ import 'amis/lib/renderers/Panel';
 import 'amis/lib/renderers/Tabs';
 import 'amis/lib/renderers/Wrapper';
 import 'amis/lib/renderers/Grid';
+// Form parity: alert/accordion/modal/slider/checkboxGroup + thanh bước
+// wizard. KHÔNG import amis Chart (kéo echarts ~1 MB) — chart dùng SVG
+// tự vẽ flw-chart; KHÔNG import amis Wizard (FormStore riêng từng bước,
+// biến không phẳng) — wizard dùng flw-wizard + Steps.
+import 'amis/lib/renderers/Alert';
+import 'amis/lib/renderers/Collapse';
+import 'amis/lib/renderers/CollapseGroup';
+import 'amis/lib/renderers/Dialog';
+import 'amis/lib/renderers/Steps';
+import 'amis/lib/renderers/Form/Checkboxes';
+import 'amis/lib/renderers/Form/InputRange';

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { formToAmis, formVariables, submitData } from './adapter';
 import {
+  boundComponents,
   buildSimpleCondition,
+  collectVariables,
   createComponent,
   createOutcome,
   duplicateComponent,
@@ -28,7 +30,10 @@ describe('builder: createComponent', () => {
     expect(PALETTE.map((item) => item.type)).toEqual([
       'text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox',
       'switch', 'file', 'userPicker', 'subform', 'richText', 'signature',
-      'panel', 'tabs', 'image', 'badge', 'progress', 'heading', 'label', 'divider',
+      'slider', 'password', 'checkboxGroup', 'multiSelect',
+      'panel', 'tabs', 'wizard', 'accordion', 'modal', 'alert',
+      'actionButton', 'chart', 'validationPanel',
+      'image', 'badge', 'progress', 'heading', 'label', 'divider',
     ]);
   });
 
@@ -360,5 +365,98 @@ describe('builder: preview data preservation', () => {
     expect(previewDataFromValues(
       { ...data, outcome: 'ok', __super: {}, stray: 1 }, schema,
     )).toEqual(data);
+  });
+});
+
+describe('builder: wizard/accordion/modal + ignored', () => {
+  const form: FormSchema = {
+    key: 'parity', name: 'Parity',
+    components: [
+      {
+        id: 'w', type: 'wizard', label: 'Wizard',
+        steps: [
+          { label: 'Một', components: [text('w1', 'stepOne')] },
+          { label: 'Hai', components: [text('w2', 'stepTwo')] },
+        ],
+      },
+      {
+        id: 'acc', type: 'accordion', label: 'Accordion',
+        sections: [{ label: 'Mục', components: [text('a1', 'sectionField')] }],
+      },
+      {
+        id: 'm', type: 'modal', label: 'Modal',
+        components: [text('m1', 'modalField')],
+      },
+      { id: 'ig', type: 'text', label: 'Ignored', variable: 'scratch', ignored: true },
+      { id: 'al', type: 'alert', label: 'Alert', text: 'Hi', level: 'warning' },
+      { id: 'ch', type: 'chart', label: 'Chart', chartType: 'line', data: [] },
+      { id: 'vp', type: 'validationPanel', label: 'Errors' },
+      { id: 'ab', type: 'actionButton', label: 'Run', action: { kind: 'script', script: "x = 1" } },
+    ],
+    outcomes: [{ value: 'ok', label: 'OK', primary: true }],
+  };
+
+  it('bound variables are flat through new containers, ignored/display out', () => {
+    expect(boundComponents(form.components).map((ref) => ref.variable))
+      .toEqual(['stepOne', 'stepTwo', 'sectionField', 'modalField']);
+    expect(boundComponents(form.components, true).map((ref) => ref.variable))
+      .toContain('scratch');
+    expect(formVariables(form))
+      .toEqual(['stepOne', 'stepTwo', 'sectionField', 'modalField']);
+    // collectVariables vẫn gồm ignored (điều kiện tham chiếu được).
+    expect(collectVariables(form.components)).toContain('scratch');
+  });
+
+  it('createComponent defaults for new types', () => {
+    const wizard = createComponent('wizard', []);
+    expect(wizard.steps).toHaveLength(2);
+    expect(wizard.steps?.[0].components[0].variable).toBe('stepField');
+    const accordion = createComponent('accordion', []);
+    expect(accordion.sections).toHaveLength(2);
+    const modal = createComponent('modal', []);
+    expect(modal.triggerLabel).toBeDefined();
+    expect(modal.components?.[0].variable).toBe('modalField');
+    expect(createComponent('slider', [])).toMatchObject({ min: 0, max: 100, step: 1 });
+    expect(createComponent('checkboxGroup', []).datasource).toMatchObject({ type: 'static' });
+    expect(createComponent('multiSelect', []).datasource).toMatchObject({ type: 'static' });
+    expect(createComponent('alert', [])).toMatchObject({ level: 'info' });
+    expect(createComponent('actionButton', []).action?.kind).toBe('script');
+    expect(createComponent('chart', []).data).toHaveLength(3);
+    expect(createComponent('password', []).variable).toBe('password');
+  });
+
+  it('insert/move/remove/update/duplicate work inside steps/sections/modal', () => {
+    const inserted = insertComponentAt(
+      form.components, text('new1', 'extra'), 'w', 0, 1);
+    expect(findComponent(inserted, 'new1')?.variable).toBe('extra');
+    expect(form.components[0].steps?.[1].components).toHaveLength(1);
+
+    const moved = moveComponentTo(form.components, 'a1', 'm', 0);
+    expect(findComponent(moved, 'a1')).not.toBeNull();
+    expect(boundComponents(moved).map((ref) => ref.variable))
+      .toContain('sectionField');
+
+    const updated = updateComponent(form.components, 'w2', { label: 'Đổi' });
+    expect(findComponent(updated, 'w2')?.label).toBe('Đổi');
+
+    const removed = removeComponent(form.components, 'm1');
+    expect(findComponent(removed, 'm1')).toBeNull();
+
+    const { components: duplicated, duplicateId } =
+      duplicateComponent(form.components, 'w');
+    expect(duplicateId).not.toBeNull();
+    const copy = findComponent(duplicated, duplicateId!);
+    expect(copy?.type).toBe('wizard');
+    const ids = copy?.steps?.flatMap((step) => step.components.map((c) => c.id));
+    expect(ids).not.toContain('w1');
+  });
+
+  it('containers cannot nest inside subform, subform can nest in wizard', () => {
+    expect(canInsertInto('subform', 'wizard')).toBe(false);
+    expect(canInsertInto('subform', 'modal')).toBe(false);
+    expect(canInsertInto('subform', 'accordion')).toBe(false);
+    expect(canInsertInto('wizard', 'subform')).toBe(true);
+    expect(canInsertInto('modal', 'text')).toBe(true);
+    expect(canInsertInto(null, 'chart')).toBe(true);
   });
 });

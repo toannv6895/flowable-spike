@@ -23,11 +23,19 @@ import org.springframework.stereotype.Component;
 /**
  * Server-side submission validation against a form definition: outcome must
  * exist, visible fields honour {@code required}/{@code requiredWhen} and basic
- * type checks (number/boolean/date/string), hidden fields
+ * type checks (number/boolean/date/string/array), hidden fields
  * ({@code visibleWhen} false) are neither required nor kept in the cleaned
- * variables, and unknown variables are dropped. An outcome with
- * {@code ignoreValidation} skips required/type checks (hidden/unknown
- * variables are still dropped). Numeric/boolean strings are coerced.
+ * variables, and unknown variables are dropped. Display components
+ * (heading/label/divider/image/badge/progress/alert/actionButton/chart/
+ * validationPanel) submit nothing. Container children
+ * (panel/tabs/wizard/accordion/modal) bind flat. {@code ignored} components
+ * are neither required nor kept (not in the payload, not stored);
+ * {@code disabled} / {@code enabledWhen} false components are never
+ * required but a submitted value is kept (type-checked). {@code richText}
+ * HTML is sanitized server-side on every submit. An outcome with
+ * {@code ignoreValidation} skips required/type checks (hidden/ignored/
+ * unknown variables are still dropped, richText is still sanitized).
+ * Numeric/boolean strings are coerced.
  */
 @Component
 public class FormSubmissionValidator {
@@ -37,10 +45,13 @@ public class FormSubmissionValidator {
     }
 
     private final ConditionEvaluator conditionEvaluator;
+    private final RichTextSanitizer richTextSanitizer;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public FormSubmissionValidator(ConditionEvaluator conditionEvaluator) {
+    public FormSubmissionValidator(ConditionEvaluator conditionEvaluator,
+                                   RichTextSanitizer richTextSanitizer) {
         this.conditionEvaluator = conditionEvaluator;
+        this.richTextSanitizer = richTextSanitizer;
     }
 
     public Result validate(JsonNode definition, String outcome, JsonNode variablesNode) {
@@ -69,7 +80,8 @@ public class FormSubmissionValidator {
         ObjectNode cleaned = objectMapper.createObjectNode();
         JsonNode components = definition.get(FormFields.COMPONENTS);
         if (components != null && components.isArray()) {
-            cleanComponents(components, submitted, context, cleaned, problems, ignoreValidation, "", actor);
+            cleanComponents(components, submitted, context, cleaned, problems, ignoreValidation,
+                    false, "", actor);
         }
         return new Result(outcome, ignoreValidation, cleaned, problems);
     }
@@ -95,25 +107,32 @@ public class FormSubmissionValidator {
 
     private void cleanComponents(JsonNode components, ObjectNode submitted, Map<String, Object> context,
                                  ObjectNode cleaned, List<ValidationProblem> problems,
-                                 boolean ignoreValidation, String pathPrefix, String actor) {
+                                 boolean ignoreValidation, boolean suppressRequired,
+                                 String pathPrefix, String actor) {
         for (JsonNode component : components) {
             String variable = text(component, FormFields.VARIABLE);
             String type = text(component, FormFields.TYPE);
-            // Display components (heading/label/divider/image/badge/progress)
-            // submit nothing: never required, never kept as a variable. A
-            // progress variable present in the payload is dropped here like
-            // any unknown variable.
+            // Display components (heading/label/divider/image/badge/progress/
+            // alert/actionButton/chart/validationPanel) submit nothing: never
+            // required, never kept as a variable. A display variable present
+            // in the payload is dropped here like any unknown variable.
             if (ComponentTypes.isDisplay(type)) {
                 continue;
             }
-            // Panel/tabs containers bind nothing themselves; their children
-            // validate flat against the same payload, honouring each
-            // child's own visibleWhen/requiredWhen. A hidden container
-            // hides its whole subtree.
+            // Ignored components never enter the payload or stored variables
+            // and are never required; an ignored container drops its subtree.
+            if (component.path(FormFields.IGNORED).asBoolean(false)) {
+                continue;
+            }
+            boolean enabled = isEnabled(component, context, actor);
+            // Containers bind nothing themselves; their children validate
+            // flat against the same payload, honouring each child's own
+            // visibleWhen/requiredWhen. A hidden container hides its whole
+            // subtree; a disabled container suppresses required inside it.
             if (ComponentTypes.isContainer(type)) {
                 if (isVisible(component, context, actor)) {
                     cleanContainer(component, type, submitted, context, cleaned, problems,
-                            ignoreValidation, pathPrefix, actor);
+                            ignoreValidation, suppressRequired || !enabled, pathPrefix, actor);
                 }
                 continue;
             }
@@ -124,10 +143,12 @@ public class FormSubmissionValidator {
                 continue;
             }
             JsonNode value = submitted.get(variable);
-            boolean required = !ignoreValidation && isRequired(component, context, actor);
+            boolean required = !ignoreValidation && !suppressRequired && enabled
+                    && isRequired(component, context, actor);
             String path = pathPrefix + variable;
             if (ComponentTypes.SUBFORM.equals(type)) {
-                cleanSubform(component, value, context, cleaned, problems, ignoreValidation, required, path, actor);
+                cleanSubform(component, value, context, cleaned, problems, ignoreValidation,
+                        suppressRequired || !enabled, required, path, actor);
                 continue;
             }
             if (isEmptyValue(value)) {
@@ -143,44 +164,61 @@ public class FormSubmissionValidator {
                         "Variable " + path + " must be checked"));
                 continue;
             }
-            JsonNode coerced = ignoreValidation ? value : checkType(type, value, path, problems);
+            JsonNode coerced = ignoreValidation ? value
+                    : checkType(component, type, value, path, problems);
             if (coerced != null) {
-                cleaned.set(variable, coerced.deepCopy());
+                cleaned.set(variable, sanitizeIfRichText(type, coerced));
             }
         }
+    }
+
+    /** richText HTML is sanitized on every submit, ignoreValidation included. */
+    private JsonNode sanitizeIfRichText(String type, JsonNode value) {
+        if (ComponentTypes.RICH_TEXT.equals(type) && value.isString()) {
+            return objectMapper.getNodeFactory().textNode(
+                    richTextSanitizer.sanitize(value.asString()));
+        }
+        return value.deepCopy();
     }
 
     private void cleanContainer(JsonNode component, String type, ObjectNode submitted,
                                 Map<String, Object> context, ObjectNode cleaned,
                                 List<ValidationProblem> problems, boolean ignoreValidation,
-                                String pathPrefix, String actor) {
-        if (ComponentTypes.PANEL.equals(type)) {
+                                boolean suppressRequired, String pathPrefix, String actor) {
+        if (ComponentTypes.PANEL.equals(type) || ComponentTypes.MODAL.equals(type)) {
             JsonNode nested = component.get(FormFields.COMPONENTS);
             if (nested != null && nested.isArray()) {
                 cleanComponents(nested, submitted, context, cleaned, problems,
-                        ignoreValidation, pathPrefix, actor);
+                        ignoreValidation, suppressRequired, pathPrefix, actor);
             }
             return;
         }
-        JsonNode tabs = component.get(FormFields.TABS);
-        if (tabs == null || !tabs.isArray()) {
+        String field = switch (type) {
+            case ComponentTypes.WIZARD -> FormFields.STEPS;
+            case ComponentTypes.ACCORDION -> FormFields.SECTIONS;
+            default -> FormFields.TABS;
+        };
+        JsonNode groups = component.get(field);
+        if (groups == null || !groups.isArray()) {
             return;
         }
-        for (JsonNode tab : tabs) {
-            if (tab == null || !tab.isObject() || !isVisible(tab, context, actor)) {
+        for (JsonNode group : groups) {
+            if (group == null || !group.isObject() || !isVisible(group, context, actor)) {
                 continue;
             }
-            JsonNode nested = tab.get(FormFields.COMPONENTS);
+            JsonNode nested = group.get(FormFields.COMPONENTS);
             if (nested != null && nested.isArray()) {
                 cleanComponents(nested, submitted, context, cleaned, problems,
-                        ignoreValidation, pathPrefix, actor);
+                        ignoreValidation, suppressRequired || !isEnabled(group, context, actor),
+                        pathPrefix, actor);
             }
         }
     }
 
     private void cleanSubform(JsonNode component, JsonNode value, Map<String, Object> context,
                               ObjectNode cleaned, List<ValidationProblem> problems,
-                              boolean ignoreValidation, boolean required, String path, String actor) {
+                              boolean ignoreValidation, boolean suppressRequired,
+                              boolean required, String path, String actor) {
         String variable = text(component, FormFields.VARIABLE);
         boolean repeat = component.path(FormFields.REPEAT).asBoolean(false);
         JsonNode nested = component.get(FormFields.COMPONENTS);
@@ -215,7 +253,7 @@ public class FormSubmissionValidator {
             }
             for (int i = 0; i < rowNodes.size(); i++) {
                 rows.add(cleanRow(nested, rowNodes.get(i), context, problems, ignoreValidation,
-                        path + "[" + i + "].", actor));
+                        suppressRequired, path + "[" + i + "].", actor));
             }
             cleaned.set(variable, rows);
         } else {
@@ -228,13 +266,14 @@ public class FormSubmissionValidator {
                 }
                 return;
             }
-            cleaned.set(variable, cleanRow(nested, value, context, problems, ignoreValidation, path + ".", actor));
+            cleaned.set(variable, cleanRow(nested, value, context, problems, ignoreValidation,
+                    suppressRequired, path + ".", actor));
         }
     }
 
     private ObjectNode cleanRow(JsonNode nested, JsonNode row, Map<String, Object> outerContext,
-                                List<ValidationProblem> problems, boolean ignoreValidation, String pathPrefix,
-                                String actor) {
+                                List<ValidationProblem> problems, boolean ignoreValidation,
+                                boolean suppressRequired, String pathPrefix, String actor) {
         ObjectNode cleanedRow = objectMapper.createObjectNode();
         if (row == null || !row.isObject()) {
             if (!ignoreValidation) {
@@ -245,21 +284,28 @@ public class FormSubmissionValidator {
         }
         Map<String, Object> context = new LinkedHashMap<>(outerContext);
         context.putAll(toContext((ObjectNode) row));
-        cleanComponents(nested, (ObjectNode) row, context, cleanedRow, problems, ignoreValidation, pathPrefix, actor);
+        cleanComponents(nested, (ObjectNode) row, context, cleanedRow, problems, ignoreValidation,
+                suppressRequired, pathPrefix, actor);
         return cleanedRow;
     }
 
     /** Returns the (possibly coerced) value, or null after recording a problem. */
-    private JsonNode checkType(String type, JsonNode value, String path, List<ValidationProblem> problems) {
+    private JsonNode checkType(JsonNode component, String type, JsonNode value, String path,
+                               List<ValidationProblem> problems) {
+        if (ComponentTypes.SLIDER.equals(type)) {
+            return checkSlider(component, value, path, problems);
+        }
         JsonNode result = switch (type) {
             case ComponentTypes.NUMBER -> coerceNumber(value);
             case ComponentTypes.CHECKBOX, ComponentTypes.SWITCH -> coerceBoolean(value);
             case ComponentTypes.DATE -> isValidDate(value) ? value : null;
             case ComponentTypes.TEXT, ComponentTypes.TEXTAREA, ComponentTypes.HIDDEN,
-                    ComponentTypes.RICH_TEXT, ComponentTypes.SIGNATURE ->
+                    ComponentTypes.RICH_TEXT, ComponentTypes.SIGNATURE, ComponentTypes.PASSWORD ->
                     value.isString() ? value : null;
             case ComponentTypes.SELECT, ComponentTypes.RADIO ->
                     value.isString() || value.isNumber() || value.isBoolean() ? value : null;
+            case ComponentTypes.CHECKBOX_GROUP, ComponentTypes.MULTI_SELECT ->
+                    isScalarArray(value) ? value : null;
             case ComponentTypes.USER_PICKER ->
                     value.isString() || value.isObject() ? value : null;
             case ComponentTypes.FILE ->
@@ -271,6 +317,45 @@ public class FormSubmissionValidator {
                     "Variable " + path + " has an invalid value for type " + type));
         }
         return result;
+    }
+
+    /** checkboxGroup/multiSelect bind an array of scalar option values. */
+    private boolean isScalarArray(JsonNode value) {
+        if (!value.isArray()) {
+            return false;
+        }
+        for (JsonNode element : value) {
+            if (element == null || !(element.isString() || element.isNumber() || element.isBoolean())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Slider binds a number within [min, max] (defaults 0/100); numeric
+     * strings coerce like number. Step alignment is a UI concern and is not
+     * enforced server-side.
+     */
+    private JsonNode checkSlider(JsonNode component, JsonNode value, String path,
+                                 List<ValidationProblem> problems) {
+        JsonNode number = coerceNumber(value);
+        if (number == null) {
+            problems.add(ValidationProblem.ofVariable(ProblemIds.INVALID_TYPE, path,
+                    "Variable " + path + " has an invalid value for type slider"));
+            return null;
+        }
+        double min = component.path(FormFields.MIN).isNumber()
+                ? component.path(FormFields.MIN).asDouble() : 0;
+        double max = component.path(FormFields.MAX).isNumber()
+                ? component.path(FormFields.MAX).asDouble() : 100;
+        double actual = number.asDouble();
+        if (actual < min || actual > max) {
+            problems.add(ValidationProblem.ofVariable(ProblemIds.OUT_OF_RANGE, path,
+                    "Variable " + path + " must be between " + min + " and " + max));
+            return null;
+        }
+        return number;
     }
 
     private JsonNode coerceNumber(JsonNode value) {
@@ -336,6 +421,16 @@ public class FormSubmissionValidator {
         JsonNode visibleWhen = component.get(FormFields.VISIBLE_WHEN);
         return visibleWhen == null || visibleWhen.isNull()
                 || conditionEvaluator.evaluate(visibleWhen, context, actor);
+    }
+
+    /** Enabled unless {@code disabled} or {@code enabledWhen} evaluates false. */
+    private boolean isEnabled(JsonNode component, Map<String, Object> context, String actor) {
+        if (component.path(FormFields.DISABLED).asBoolean(false)) {
+            return false;
+        }
+        JsonNode enabledWhen = component.get(FormFields.ENABLED_WHEN);
+        return enabledWhen == null || enabledWhen.isNull()
+                || conditionEvaluator.evaluate(enabledWhen, context, actor);
     }
 
     private boolean isRequired(JsonNode component, Map<String, Object> context, String actor) {
