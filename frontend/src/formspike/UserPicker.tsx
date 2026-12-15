@@ -1,44 +1,65 @@
 import { useEffect, useState } from 'react';
 import { registerRenderer } from './amis-selective';
+import { IDENTITY_GROUPS_URL, IDENTITY_USERS_URL } from './constants';
+import { IdentityOption } from './normalize';
+import { PickerKind } from './schema';
 
-// Custom renderer đặc thù: user/group picker.
-// Chưa có API identity thật: datasource đi qua env.fetcher tới /spike/users,
-// panel trả mock có ghi rõ. Khi có API user/group thật chỉ đổi URL.
-
-interface PickerOption {
-  label: string;
-  value: string;
-}
+// Custom renderer: user/group picker lấy từ API identity thật
+// (GET /api/identity/users|groups -> {items:[{id,label}]}; env.fetcher
+// chuyển thành options, group mang tiền tố group:). Lỗi API hiển thị
+// trong select thay vì crash form.
 
 interface UserPickerProps {
   value?: string;
   onChange?: (value: string) => void;
+  pickerKind?: PickerKind;
   env?: {
     fetcher?: (config: { url: string; method?: string }) => Promise<{
-      data?: { data?: { options?: PickerOption[] } };
+      status?: number;
+      data?: { status?: number; msg?: string; data?: { options?: IdentityOption[] } };
     }>;
   };
   disabled?: boolean;
 }
 
 function UserPicker(props: UserPickerProps) {
-  const [options, setOptions] = useState<PickerOption[]>([]);
+  const kind = props.pickerKind ?? 'userGroup';
+  const [options, setOptions] = useState<IdentityOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const fetcher = props.env?.fetcher;
     if (!fetcher) {
       setLoading(false);
+      setError('Không có fetcher để tải user/group.');
       return;
     }
-    fetcher({ url: '/spike/users', method: 'get' })
-      .then((result) => {
+    const urls = kind === 'user'
+      ? [IDENTITY_USERS_URL]
+      : kind === 'group'
+        ? [IDENTITY_GROUPS_URL]
+        : [IDENTITY_USERS_URL, IDENTITY_GROUPS_URL];
+    Promise.all(urls.map(async (url) => {
+      const result = await fetcher({ url, method: 'get' });
+      if ((result.data?.status ?? 0) !== 0) {
+        throw new Error(result.data?.msg ?? `HTTP ${result.status ?? '?'}`);
+      }
+      return result.data?.data?.options ?? [];
+    }))
+      .then((lists) => {
         if (!cancelled) {
-          setOptions(result.data?.data?.options ?? []);
+          setOptions(lists.flat());
+          setError(null);
         }
       })
-      .catch(() => undefined)
+      .catch((loadError: unknown) => {
+        if (!cancelled) {
+          setOptions([]);
+          setError(loadError instanceof Error ? loadError.message : String(loadError));
+        }
+      })
       .finally(() => {
         if (!cancelled) {
           setLoading(false);
@@ -47,8 +68,18 @@ function UserPicker(props: UserPickerProps) {
     return () => {
       cancelled = true;
     };
+    // Fetcher ổn định theo identity ở panel; chỉ tải lại khi đổi loại picker.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [kind]);
+
+  // Giá trị hiện tại có thể không nằm trong options (user đã bị xóa...):
+  // vẫn hiện để không mất dữ liệu khi submit.
+  const knownValues = new Set(options.map((option) => option.value));
+  const placeholder = loading
+    ? 'Đang tải user/group…'
+    : error
+      ? `Lỗi tải user/group: ${error}`
+      : 'Chọn user/group';
 
   return (
     <select
@@ -58,7 +89,10 @@ function UserPicker(props: UserPickerProps) {
       disabled={props.disabled || loading}
       onChange={(event) => props.onChange?.(event.target.value)}
     >
-      <option value="">{loading ? 'Loading users…' : 'Select user/group'}</option>
+      <option value="">{placeholder}</option>
+      {props.value && !knownValues.has(props.value) && (
+        <option value={props.value}>{props.value}</option>
+      )}
       {options.map((option) => (
         <option key={option.value} value={option.value}>
           {option.label}

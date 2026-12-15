@@ -95,6 +95,20 @@ public class FormTaskService {
         return submission;
     }
 
+    /**
+     * Form key attached to a task (form:reference, else flowable:formKey),
+     * or null when the task has no form. Used by the Work inbox listing,
+     * which shows tasks with and without forms.
+     */
+    public String formKeyFor(Task task) {
+        boolean cmmn = task.getScopeDefinitionId() != null && task.getProcessDefinitionId() == null;
+        FormReference reference = cmmn ? cmmnReference(task) : bpmnReference(task);
+        String formKey = reference != null && reference.key() != null && !reference.key().isBlank()
+                ? reference.key()
+                : standardFormKey(task, cmmn);
+        return formKey == null || formKey.isBlank() ? null : formKey;
+    }
+
     private JsonNode definition(String tenantId, ResolvedTask resolved) {
         Integer version = resolved.reference() == null ? null : resolved.reference().version();
         return definitionService.getRequired(tenantId, resolved.formKey(), version);

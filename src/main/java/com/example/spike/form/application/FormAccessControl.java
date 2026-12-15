@@ -34,6 +34,11 @@ public class FormAccessControl {
         return new Identity(blankToNull(user), blankToNull(tenant), groups);
     }
 
+    /** True when the identity may use access-forms endpoints (system bypasses). */
+    public boolean hasAccessForms(Identity identity) {
+        return identity.isSystem() || identity.groups().contains(FormDefaults.PERMISSION_ACCESS_FORMS);
+    }
+
     public void requireAccessForms(Identity identity) {
         if (identity.isSystem() || identity.groups().contains(FormDefaults.PERMISSION_ACCESS_FORMS)) {
             return;

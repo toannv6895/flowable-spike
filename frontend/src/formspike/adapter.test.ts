@@ -21,9 +21,9 @@ describe('condition translator', () => {
     expect(conditionNodeToExpression({ op: 'eq', variable: 'channel', value: 'online' }))
       .toBe("channel === 'online'");
     expect(conditionNodeToExpression({ op: 'empty', variable: 'applicant' }))
-      .toBe("(applicant == null || applicant === '')");
+      .toBe("(applicant == null || applicant === '' || (Array.isArray(applicant) && applicant.length === 0))");
     expect(conditionNodeToExpression({ op: 'notEmpty', variable: 'applicant' }))
-      .toBe("(applicant != null && applicant !== '')");
+      .toBe("(applicant != null && applicant !== '' && !(Array.isArray(applicant) && applicant.length === 0))");
   });
 
   it('translates nested and/or/not trees', () => {
@@ -41,7 +41,7 @@ describe('condition translator', () => {
       ],
     });
     expect(expression).toBe(
-      "(hasDebt === true && (amount > 50000 || !(collateral == null || collateral === '')))",
+      "(hasDebt === true && (amount > 50000 || !(collateral == null || collateral === '' || (Array.isArray(collateral) && collateral.length === 0))))",
     );
   });
 
@@ -78,7 +78,7 @@ describe('form adapter', () => {
     expect(byName.approver.type).toBe('flw-user-picker');
     expect(byName.collateral.visibleOn).toBe('${amount > 100000}');
     expect(byName.debtDetails.visibleOn)
-      .toBe('${(hasDebt === true && (applicant != null && applicant !== \'\'))}');
+      .toBe('${(hasDebt === true && (applicant != null && applicant !== \'\' && !(Array.isArray(applicant) && applicant.length === 0)))}');
   });
 
   it('maps subform repeat to combo', () => {

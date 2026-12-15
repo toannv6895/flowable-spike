@@ -74,22 +74,45 @@ Schema của mình là nguồn sự thật; amis là renderer sau lớp adapter.
   theo outcome, formKey chuẩn, CMMN human task, SR datasource), vitest 20/20,
   `npm run build` pass heap mặc định (~30s). Dev stack không bật, port sạch.
 
+- **Work UI + start form + page backend + upload + identity + flw.* (đợt 15/12 chiều):**
+  Tab Work: deploy/start process mẫu `loanApprovalSample` qua start form
+  (`GET/POST /api/forms/start/{key}`), danh sách task thật `GET /api/work/tasks`
+  kèm dueDate + SLA state/due/breached, mở form từ task và submit outcome
+  hoàn thành task. Seed process: start form + user task form:reference +
+  sla:reference, gateway Approve/Reject, deploy idempotent startup +
+  `POST /api/work/sample-process/deploy`.
+  Page definition versioned bảng `page_definition`, API `/api/pages`
+  CRUD/validate/data, seed `slaDefinitionsPage`, datasource
+  masterData/serviceRegistry/slaDefinitions/static; panel tải definition+data
+  từ backend (fallback ghi rõ nguồn).
+  File upload thật `POST /api/forms/files` (filesystem cấu hình
+  `spike.form.files.directory`, 10MB, allowlist extension, metadata
+  `form_file`), download tenant check; biến form lưu fileId/metadata.
+  Identity stand-in `GET /api/identity/users|groups` từ cấu hình/seed
+  (chờ OIDC), picker bỏ mock.
+  `flw.isEmpty/isNotEmpty/currentUser` cả translator frontend lẫn evaluator
+  server nhất quán; flw.* sai grammar bị validator chặn.
+  amis-editor đánh giá không tích hợp: 6.13.0 ISC nhưng unpacked 8,68 MB,
+  +122 packages, xung đột mobx4/react16 peer với React 19/mobx 7, và editor
+  sửa amis schema trong khi nguồn sự thật là schema riêng (cần reverse
+  adapter mất mát) — giữ builder JSON.
+- **Kiểm chứng đợt này:** mvn test 92/92 (FormWorkPageTest 10 +
+  FlwConditionTest 4 mới), vitest 38/38, build pass heap mặc định,
+  dist 9.678.214 bytes, chunk amis 2,60 MB/gzip ~743 KB. Port sạch.
+
 ## Partial
 
 - Chunk form JS vẫn lớn (2,60 MB / gzip 740 KB) dù CSS đã cắt còn 1,00 MB;
   chưa thử loại Table/CRUD khỏi form chunk (page datatable dùng chung panel),
   monaco/exceljs vẫn là chunk lazy riêng.
-- User picker datasource là mock; file upload chưa lưu thật.
+- Identity là stand-in cấu hình/seed, chưa OIDC, chưa theo tenant; Work inbox chưa lọc candidate groups (tenant + ?assignee=).
 - Condition dạng chuỗi trần không evaluate được phía server (coi như true:
   field hiện + bắt required); cần condition tree để validate đúng.
-- Unknown variables khi submit bị loại; file upload vẫn chưa lưu thật nên
-  biến file chỉ lưu metadata như frontend gửi.
+- Unknown variables khi submit bị loại; file chưa có endpoint xoá/list, lỗi DB sau ghi bytes có thể để file mồ côi.
 - Chưa chạy thật trên trình duyệt trong sandbox; cần Olivia mở tab Form spike
   trên máy thật kiểm tra theme, Reject không validation, subform repeat.
 
 ## Blocked / chưa làm
 
-- Builder kéo-thả Design (amis-editor chưa đánh giá; hiện mới builder JSON),
-  `flw.*` helper trong điều kiện, page schema lưu backend như form,
-  start form (gắn form vào start event), form cho case/process scope,
-  UI mở form từ task thật trong Work (API task đã có, panel chưa nối).
+- Builder kéo-thả Design (amis-editor đã đánh giá, chưa tích hợp — xem Done),
+  form cho case/process scope, builder page kéo-thả.

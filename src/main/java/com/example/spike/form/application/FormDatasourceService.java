@@ -61,6 +61,13 @@ public class FormDatasourceService {
     public Map<String, Object> serviceRegistryItems(String userId, String tenantId, Set<String> groups,
                                                     String serviceKey, String operationKey,
                                                     JsonNode parameters, String labelField, String valueField) {
+        JsonNode result = executeServiceRegistry(userId, tenantId, groups, serviceKey, operationKey,
+                parameters);
+        return Map.of("items", normalize(result, labelField, valueField));
+    }
+
+    private JsonNode executeServiceRegistry(String userId, String tenantId, Set<String> groups,
+                                            String serviceKey, String operationKey, JsonNode parameters) {
         if (isBlank(serviceKey) || isBlank(operationKey)) {
             throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
                     "serviceKey and operationKey are required");
@@ -74,33 +81,63 @@ public class FormDatasourceService {
             inputs = objectMapper.convertValue(parameters, new TypeReference<Map<String, Object>>() {
             });
         }
-        JsonNode result;
         userContext.set(new CurrentUserContext.Principal(userId, tenantId,
                 groups == null ? Set.of() : groups));
         try {
-            result = serviceExecutionService.executeRaw(serviceKey, operationKey, inputs);
+            return serviceExecutionService.executeRaw(serviceKey, operationKey, inputs);
         } catch (ServiceRegistryException e) {
             throw new FormException(e.getStatus() == 404 ? ErrorCodes.DATASOURCE_NOT_FOUND
                     : ErrorCodes.DATASOURCE_INVALID, e.getStatus(), e.getMessage());
         } finally {
             userContext.clear();
         }
-        return Map.of("items", normalize(result, labelField, valueField));
+    }
+
+    /**
+     * Raw rows of a Service Registry operation for page datatables: the array
+     * result (or the array wrapped under items/results/data/content) as-is,
+     * scalar rows wrapped as {value}. Same tenant/identity handling and error
+     * mapping as {@link #serviceRegistryItems}.
+     */
+    public ArrayNode serviceRegistryRows(String userId, String tenantId, java.util.Set<String> groups,
+                                         String serviceKey, String operationKey, JsonNode parameters) {
+        JsonNode result = executeServiceRegistry(userId, tenantId, groups, serviceKey, operationKey,
+                parameters);
+        ArrayNode rows = objectMapper.createArrayNode();
+        JsonNode raw = rowsOf(result);
+        if (raw == null || raw.isNull()) {
+            return rows;
+        }
+        if (raw.isArray()) {
+            raw.forEach(row -> rows.add(row.isObject() ? row.deepCopy() : scalarRow(row)));
+        } else {
+            rows.add(raw.isObject() ? raw.deepCopy() : scalarRow(raw));
+        }
+        return rows;
+    }
+
+    private ObjectNode scalarRow(JsonNode row) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.set("value", row == null ? objectMapper.nullNode() : row.deepCopy());
+        return node;
     }
 
     /** Array result, or an object wrapping one under items/results/data/content. */
-    private ArrayNode normalize(JsonNode result, String labelField, String valueField) {
-        ArrayNode items = objectMapper.createArrayNode();
-        JsonNode rows = result;
+    private JsonNode rowsOf(JsonNode result) {
         if (result != null && result.isObject()) {
             for (String wrapper : new String[]{"items", "results", "data", "content"}) {
                 JsonNode wrapped = result.get(wrapper);
                 if (wrapped != null && wrapped.isArray()) {
-                    rows = wrapped;
-                    break;
+                    return wrapped;
                 }
             }
         }
+        return result;
+    }
+
+    private ArrayNode normalize(JsonNode result, String labelField, String valueField) {
+        ArrayNode items = objectMapper.createArrayNode();
+        JsonNode rows = rowsOf(result);
         if (rows == null || rows.isNull()) {
             return items;
         }

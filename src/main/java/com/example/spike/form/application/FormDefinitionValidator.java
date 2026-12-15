@@ -25,6 +25,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class FormDefinitionValidator {
 
+    private final FlwExpressionEvaluator flwEvaluator = new FlwExpressionEvaluator();
+
     private static final int MAX_COMPONENT_DEPTH = 5;
     private static final int MAX_CONDITION_DEPTH = 20;
 
@@ -255,11 +257,17 @@ public class FormDefinitionValidator {
     }
 
     private void validateCondition(JsonNode condition, List<ValidationProblem> problems, int depth) {
-        // Raw string expressions are accepted for spike-era schemas.
+        // Raw string expressions are accepted for spike-era schemas; a string
+        // using the flw.* namespace must fit the supported grammar, otherwise
+        // it would silently fail open at submit time.
         if (condition != null && condition.isString()) {
-            if (condition.asString().isBlank()) {
+            String expression = condition.asString();
+            if (expression.isBlank()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
                         "Condition expression must not be blank"));
+            } else if (expression.contains("flw.") && !flwEvaluator.isSupported(expression)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                        "Unsupported flw.* condition expression: " + expression));
             }
             return;
         }

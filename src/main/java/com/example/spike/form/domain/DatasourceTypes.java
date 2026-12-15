@@ -14,8 +14,13 @@ public final class DatasourceTypes {
     public static final String STATIC = "static";
     public static final String MASTER_DATA = "masterData";
     public static final String SERVICE_REGISTRY = "serviceRegistry";
+    /** Page datatable datasource: rows are the tenant's SLA definitions. */
+    public static final String SLA_DEFINITIONS = "slaDefinitions";
 
     public static final Set<String> VALUES = Set.of(STATIC, MASTER_DATA, SERVICE_REGISTRY);
+    /** Datasource types a page datatable may use (form components use VALUES). */
+    public static final Set<String> PAGE_VALUES = Set.of(STATIC, MASTER_DATA, SERVICE_REGISTRY,
+            SLA_DEFINITIONS);
 
     private DatasourceTypes() {
     }

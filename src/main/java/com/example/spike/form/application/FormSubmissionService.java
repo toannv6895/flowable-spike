@@ -59,7 +59,7 @@ public class FormSubmissionService {
                                     JsonNode variables, String actor, String taskId) {
         String formKey = definition.path(FormFields.KEY).asString();
         int version = definition.path(FormFields.VERSION).asInt(0);
-        var result = submissionValidator.validate(definition, outcome, variables);
+        var result = submissionValidator.validate(definition, outcome, variables, actor);
         if (!result.problems().isEmpty()) {
             throw new FormException(ErrorCodes.SUBMISSION_INVALID, 422,
                     "Form submission is invalid", result.problems());

@@ -1,0 +1,328 @@
+import { fileDownloadUrl, pageDataUrl } from './constants';
+import {
+  FormComponent,
+  FormOutcome,
+  FormSchema,
+  LocalizedText,
+  PageColumn,
+  PageSchema,
+} from './schema';
+
+// Chuẩn hóa payload backend (definition bọc trong content/definition,
+// cột page dạng field/title, file variable dạng string/object...) về
+// schema của mình. Thuần hàm, không fetch, để unit test được.
+
+export interface FormProblem {
+  problemId?: string;
+  variable?: string;
+  description?: string;
+}
+
+export interface FileRef {
+  fileId: string;
+  name?: string;
+  size?: number;
+  contentType?: string;
+}
+
+export interface WorkTaskSla {
+  state?: string | null;
+  completionDue?: string | null;
+  reactionDue?: string | null;
+  breached?: boolean | null;
+}
+
+export interface WorkTask {
+  taskId: string;
+  name: string;
+  assignee?: string | null;
+  createTime?: string | null;
+  dueDate?: string | null;
+  processInstanceId?: string | null;
+  formKey?: string | null;
+  sla?: WorkTaskSla | null;
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+function asLocalizedText(value: unknown): LocalizedText | undefined {
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (isRecord(value) && (typeof value.vi === 'string' || typeof value.en === 'string')) {
+    return {
+      ...(typeof value.vi === 'string' ? { vi: value.vi } : {}),
+      ...(typeof value.en === 'string' ? { en: value.en } : {}),
+    };
+  }
+  return undefined;
+}
+
+/** Definition có thể nằm thẳng ở body hoặc bọc trong content/definition/
+ *  schema/page; key/name/version ở lớp ngoài được giữ làm fallback. */
+export function unwrapDefinition(payload: unknown): Record<string, unknown> | null {
+  if (!isRecord(payload)) {
+    return null;
+  }
+  for (const field of ['content', 'definition', 'schema', 'page', 'form']) {
+    const inner = payload[field];
+    if (isRecord(inner)) {
+      return {
+        key: payload.key,
+        name: payload.name,
+        version: payload.version,
+        ...inner,
+      };
+    }
+  }
+  return payload;
+}
+
+export function normalizeFormDefinition(
+  payload: unknown,
+  fallbackKey?: string,
+): FormSchema | null {
+  const record = unwrapDefinition(payload);
+  if (!record || !Array.isArray(record.components)) {
+    return null;
+  }
+  const key = asString(record.key) ?? fallbackKey;
+  if (!key) {
+    return null;
+  }
+  return {
+    key,
+    name: asLocalizedText(record.name) ?? key,
+    components: record.components as FormComponent[],
+    outcomes: Array.isArray(record.outcomes) ? (record.outcomes as FormOutcome[]) : [],
+  };
+}
+
+/** Payload GET task/start form: {definition, variables, outcomes, formKey}. */
+export function normalizeRuntimeForm(
+  payload: unknown,
+  fallbackKey?: string,
+): { schema: FormSchema | null; variables: Record<string, unknown>; formKey?: string } {
+  const record = isRecord(payload) ? payload : {};
+  const formKey = asString(record.formKey) ?? fallbackKey;
+  const schema = normalizeFormDefinition(record.definition ?? payload, formKey);
+  if (schema && Array.isArray(record.outcomes) && record.outcomes.length > 0) {
+    schema.outcomes = record.outcomes as FormOutcome[];
+  }
+  return {
+    schema,
+    variables: isRecord(record.variables) ? record.variables : {},
+    formKey,
+  };
+}
+
+function normalizePageColumn(raw: unknown): PageColumn | null {
+  if (typeof raw === 'string') {
+    return { name: raw, label: raw };
+  }
+  if (!isRecord(raw)) {
+    return null;
+  }
+  const name = asString(raw.name) ?? asString(raw.field) ?? asString(raw.key);
+  if (!name) {
+    return null;
+  }
+  return {
+    name,
+    label: asLocalizedText(raw.label) ?? asLocalizedText(raw.title)
+      ?? asLocalizedText(raw.header) ?? name,
+    sortable: raw.sortable === true,
+  };
+}
+
+/**
+ * Page definition từ GET /api/pages/{key}. Data luôn lấy từ contract
+ * GET /api/pages/{key}/data (trừ khi definition khai dataUrl tường minh),
+ * không phụ thuộc datasource.url cũ trong definition.
+ */
+export function normalizePageDefinition(
+  payload: unknown,
+  fallbackKey: string,
+): PageSchema | null {
+  const unwrapped = unwrapDefinition(payload);
+  // Definition có thể lồng bảng trong datatable/table/body.
+  const nested = unwrapped && !Array.isArray(unwrapped.columns)
+    ? [unwrapped.datatable, unwrapped.table, unwrapped.body].find(isRecord)
+    : undefined;
+  const record = unwrapped && nested ? { ...unwrapped, ...nested } : unwrapped;
+  if (!record || !Array.isArray(record.columns)) {
+    return null;
+  }
+  const columns = record.columns
+    .map(normalizePageColumn)
+    .filter((column): column is PageColumn => column !== null);
+  if (columns.length === 0) {
+    return null;
+  }
+  const key = asString(record.key) ?? fallbackKey;
+  const filter = isRecord(record.filter) ? record.filter : undefined;
+  return {
+    key,
+    name: asLocalizedText(record.name) ?? asLocalizedText(record.title) ?? key,
+    datasource: { url: asString(record.dataUrl) ?? pageDataUrl(key) },
+    columns,
+    filterField: asString(record.filterField) ?? asString(record.searchField)
+      ?? asString(filter?.field) ?? 'keyword',
+  };
+}
+
+export function normalizeWorkTasks(payload: unknown): WorkTask[] {
+  const items = Array.isArray(payload)
+    ? payload
+    : isRecord(payload) && Array.isArray(payload.items)
+      ? payload.items
+      : [];
+  return items.filter(isRecord).map((item) => ({
+    taskId: String(item.taskId ?? item.id ?? ''),
+    name: asString(item.name) ?? asString(item.taskName) ?? '(không tên)',
+    assignee: asString(item.assignee) ?? null,
+    createTime: asString(item.createTime) ?? null,
+    dueDate: asString(item.dueDate) ?? null,
+    processInstanceId: asString(item.processInstanceId) ?? null,
+    formKey: asString(item.formKey) ?? null,
+    sla: isRecord(item.sla)
+      ? {
+          state: asString(item.sla.state) ?? null,
+          completionDue: asString(item.sla.completionDue) ?? null,
+          reactionDue: asString(item.sla.reactionDue) ?? null,
+          breached: typeof item.sla.breached === 'boolean' ? item.sla.breached : null,
+        }
+      : null,
+  })).filter((task) => task.taskId !== '');
+}
+
+export interface IdentityOption {
+  label: string;
+  value: string;
+}
+
+/** {items:[{id,label}]} -> options amis; group mang tiền tố group: để
+ *  phân biệt với user id trùng tên (giữ quy ước mock cũ). */
+export function identityItemsToOptions(
+  payload: unknown,
+  kind: 'user' | 'group',
+): IdentityOption[] {
+  const items = isRecord(payload) && Array.isArray(payload.items) ? payload.items : [];
+  return items.filter(isRecord).flatMap((item) => {
+    const id = asString(item.id) ?? asString(item.value) ?? asString(item.key);
+    if (!id) {
+      return [];
+    }
+    const label = asString(item.label) ?? asString(item.name) ?? asString(item.displayName) ?? id;
+    return [{
+      label: kind === 'group' ? `${label} (group)` : label,
+      value: kind === 'group' && !id.startsWith('group:') ? `group:${id}` : id,
+    }];
+  });
+}
+
+export function toFileRef(value: unknown): FileRef | null {
+  if (typeof value === 'string' && value !== '') {
+    // Chuỗi trần chỉ coi là fileId khi trông giống id, tránh nhặt mọi text.
+    return /^[A-Za-z0-9][A-Za-z0-9._-]{2,}$/.test(value) && !value.includes(' ')
+      ? { fileId: value }
+      : null;
+  }
+  if (!isRecord(value)) {
+    return null;
+  }
+  const fileId = asString(value.fileId)
+    ?? (typeof value.fileId === 'number' ? String(value.fileId) : undefined);
+  if (!fileId) {
+    return null;
+  }
+  return {
+    fileId,
+    name: asString(value.name),
+    size: typeof value.size === 'number' ? value.size : undefined,
+    contentType: asString(value.contentType),
+  };
+}
+
+/** Mọi fileId lồng trong variables/submission để hiện link download. */
+export function extractFileRefs(value: unknown): FileRef[] {
+  const refs = new Map<string, FileRef>();
+  const visit = (node: unknown, depth: number): void => {
+    if (depth > 6 || node === null || node === undefined) {
+      return;
+    }
+    if (Array.isArray(node)) {
+      node.forEach((item) => visit(item, depth + 1));
+      return;
+    }
+    if (isRecord(node)) {
+      const ref = toFileRef(node);
+      if (ref && !refs.has(ref.fileId)) {
+        refs.set(ref.fileId, ref);
+      }
+      Object.values(node).forEach((item) => visit(item, depth + 1));
+    }
+  };
+  visit(value, 0);
+  return [...refs.values()];
+}
+
+/** Biến file từ task có thể là fileId trần hoặc metadata object; amis
+ *  input-file cần {value,url,name} để hiện tên + click được. */
+export function normalizeFileValue(value: unknown): unknown {
+  const ref = toFileRef(value);
+  if (!ref) {
+    return value;
+  }
+  const base = isRecord(value) ? value : {};
+  return {
+    ...base,
+    fileId: ref.fileId,
+    name: ref.name ?? ref.fileId,
+    ...(ref.size !== undefined ? { size: ref.size } : {}),
+    ...(ref.contentType ? { contentType: ref.contentType } : {}),
+    value: ref.fileId,
+    url: fileDownloadUrl(ref.fileId),
+  };
+}
+
+export function normalizeInitialVariables(
+  schema: FormSchema,
+  variables: Record<string, unknown>,
+): Record<string, unknown> {
+  const result = { ...variables };
+  const applyTo = (components: FormComponent[], target: Record<string, unknown>): void => {
+    for (const component of components) {
+      if (component.type === 'file' && component.variable in target) {
+        target[component.variable] = normalizeFileValue(target[component.variable]);
+      }
+      if (component.type === 'subform' && component.components) {
+        const rows = target[component.variable];
+        if (Array.isArray(rows)) {
+          target[component.variable] = rows.map((row) => {
+            if (!isRecord(row)) return row;
+            const copy = { ...row };
+            applyTo(component.components ?? [], copy);
+            return copy;
+          });
+        }
+      }
+    }
+  };
+  applyTo(schema.components, result);
+  return result;
+}
+
+export function extractProblems(body: unknown): FormProblem[] {
+  if (!isRecord(body)) {
+    return [];
+  }
+  const list = body.problems ?? body.validations;
+  return Array.isArray(list) ? (list as FormProblem[]) : [];
+}

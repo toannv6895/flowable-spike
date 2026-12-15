@@ -1,0 +1,195 @@
+package com.example.spike.page.application;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.example.spike.page.domain.ErrorCodes;
+import com.example.spike.page.domain.PageDefaults;
+import com.example.spike.page.domain.PageException;
+import com.example.spike.page.domain.PageFields;
+import com.example.spike.page.domain.ProblemIds;
+import com.example.spike.page.domain.ValidationProblem;
+import com.example.spike.page.infrastructure.persistence.PageDefinitionEntity;
+import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Versioned page definition management, mirroring the form definition
+ * service: the stored document is the submitted content enriched with
+ * version, tenantId and deployedAt; every deploy creates a new version under
+ * the caller's tenant and other tenants cannot see it (404). Seeds
+ * {@code slaDefinitionsPage} (datatable over the slaDefinitions datasource)
+ * in the default tenant.
+ */
+@Service
+public class PageDefinitionService {
+
+    private final PageDefinitionRepository repository;
+    private final PageDefinitionValidator validator;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public PageDefinitionService(PageDefinitionRepository repository,
+                                 PageDefinitionValidator validator) {
+        this.repository = repository;
+        this.validator = validator;
+        seedSample();
+    }
+
+    public List<ValidationProblem> validate(JsonNode content) {
+        return validator.validate(content);
+    }
+
+    @Transactional
+    public JsonNode deploy(String tenantId, JsonNode content) {
+        List<ValidationProblem> problems = validator.validate(content);
+        if (!problems.isEmpty()) {
+            throw new PageException(ErrorCodes.DEFINITION_INVALID, 400,
+                    "Page definition is invalid", problems);
+        }
+        String tenant = effectiveTenant(tenantId);
+        String key = content.get(PageFields.KEY).asString();
+        int nextVersion = repository
+                .findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, key)
+                .map(e -> e.getVersion() + 1)
+                .orElse(1);
+        return store(tenant, key, nextVersion, content);
+    }
+
+    /**
+     * PUT semantics: deploy a new version under the path key. A missing key in
+     * the body is filled from the path; a different key is rejected.
+     */
+    @Transactional
+    public JsonNode deployForKey(String tenantId, String key, JsonNode content) {
+        if (content != null && content.isObject()) {
+            JsonNode bodyKey = content.get(PageFields.KEY);
+            if (bodyKey == null || bodyKey.isNull()) {
+                ObjectNode copy = ((ObjectNode) content).deepCopy();
+                copy.put(PageFields.KEY, key);
+                return deploy(tenantId, copy);
+            }
+            if (bodyKey.isString() && !key.equals(bodyKey.asString())) {
+                throw new PageException(ErrorCodes.DEFINITION_INVALID, 400,
+                        "Page definition key does not match the path key",
+                        List.of(ValidationProblem.of(ProblemIds.KEY_MISMATCH,
+                                "Body key " + bodyKey.asString() + " does not match path key " + key)));
+            }
+        }
+        return deploy(tenantId, content);
+    }
+
+    public JsonNode getRequired(String tenantId, String key, Integer version) {
+        String tenant = effectiveTenant(tenantId);
+        var entity = version != null
+                ? repository.findByTenantIdAndPageKeyAndVersion(tenant, key, version)
+                : repository.findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, key);
+        return entity.map(this::toView)
+                .orElseThrow(() -> notFound(tenant, key));
+    }
+
+    public List<JsonNode> list(String tenantId) {
+        Map<String, JsonNode> latest = new LinkedHashMap<>();
+        // Ordered by key asc, version desc: the first row per key is its latest.
+        repository.findByTenantIdOrderByPageKeyAscVersionDesc(effectiveTenant(tenantId))
+                .forEach(e -> latest.putIfAbsent(e.getPageKey(), toView(e)));
+        return List.copyOf(latest.values());
+    }
+
+    public List<JsonNode> versions(String tenantId, String key) {
+        String tenant = effectiveTenant(tenantId);
+        List<JsonNode> versions = repository
+                .findByTenantIdAndPageKeyOrderByVersionDesc(tenant, key).stream()
+                .map(this::toView)
+                .toList();
+        if (versions.isEmpty()) {
+            throw notFound(tenant, key);
+        }
+        return versions;
+    }
+
+    @Transactional
+    public void delete(String tenantId, String key) {
+        String tenant = effectiveTenant(tenantId);
+        if (repository.findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, key).isEmpty()) {
+            throw notFound(tenant, key);
+        }
+        repository.deleteByTenantIdAndPageKey(tenant, key);
+    }
+
+    private JsonNode store(String tenant, String key, int version, JsonNode content) {
+        Instant deployedAt = Instant.now();
+        ObjectNode stored = ((ObjectNode) content).deepCopy();
+        stored.put(PageFields.VERSION, version);
+        stored.put(PageFields.TENANT_ID, tenant);
+        stored.put(PageFields.DEPLOYED_AT, deployedAt.toString());
+        repository.save(new PageDefinitionEntity(tenant, key, version, toJson(stored), deployedAt));
+        return stored;
+    }
+
+    private JsonNode toView(PageDefinitionEntity entity) {
+        JsonNode node = fromJson(entity.getDefinitionJson());
+        if (node instanceof ObjectNode object) {
+            object.put(PageFields.VERSION, entity.getVersion());
+            object.put(PageFields.TENANT_ID, entity.getTenantId());
+            object.put(PageFields.DEPLOYED_AT, entity.getDeployedAt().toString());
+        }
+        return node;
+    }
+
+    private PageException notFound(String tenant, String key) {
+        return new PageException(ErrorCodes.DEFINITION_NOT_FOUND, 404, ProblemIds.PAGE_NOT_FOUND,
+                "Page definition " + key + " not found in tenant " + tenant);
+    }
+
+    private JsonNode fromJson(String json) {
+        try {
+            return objectMapper.readTree(json);
+        } catch (Exception e) {
+            throw new PageException(ErrorCodes.DEFINITION_INVALID, 500,
+                    "Stored page definition cannot be parsed: " + e.getMessage());
+        }
+    }
+
+    private String toJson(JsonNode node) {
+        try {
+            return objectMapper.writeValueAsString(node);
+        } catch (Exception e) {
+            throw new PageException(ErrorCodes.DEFINITION_INVALID, 500,
+                    "Page definition cannot be serialized: " + e.getMessage());
+        }
+    }
+
+    private String effectiveTenant(String tenantId) {
+        return tenantId == null || tenantId.isBlank() ? PageDefaults.DEFAULT_TENANT : tenantId;
+    }
+
+    private void seedSample() {
+        if (repository.findFirstByTenantIdAndPageKeyOrderByVersionDesc(
+                PageDefaults.DEFAULT_TENANT, PageDefaults.SEED_PAGE_KEY).isPresent()) {
+            return;
+        }
+        JsonNode sample = fromJson("""
+                {"key":"slaDefinitionsPage","name":"SLA definitions",
+                 "description":"Datatable over the tenant SLA definitions",
+                 "components":[
+                   {"id":"title","type":"heading","label":"SLA definitions"},
+                   {"id":"slaTable","type":"datatable","label":"SLA definitions",
+                    "datasource":{"type":"slaDefinitions"},
+                    "columns":[
+                      {"field":"key","label":"Key"},
+                      {"field":"name","label":"Name"},
+                      {"field":"version","label":"Version"},
+                      {"field":"slaType","label":"Type"},
+                      {"field":"businessCalendarType","label":"Calendar"},
+                      {"field":"completionDueDateValue","label":"Completion due"},
+                      {"field":"completionDueDateTimeUnit","label":"Unit"}]}]}
+                """);
+        store(PageDefaults.DEFAULT_TENANT, PageDefaults.SEED_PAGE_KEY, 1, sample);
+    }
+}

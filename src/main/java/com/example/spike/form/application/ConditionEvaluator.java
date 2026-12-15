@@ -17,18 +17,33 @@ import org.springframework.stereotype.Component;
  * {@code empty} = null or "", {@code notEmpty} its inverse, and
  * {@code in} = strict membership. A missing variable reads as null.
  * The legacy {@code {"type": ...}} node format is accepted too.
- * Raw string expressions cannot be evaluated server-side and are treated as
- * true (visible / required), matching the fail-open rendering on the client.
+ * Raw string expressions in the {@code flw.*} helper grammar
+ * ({@link FlwExpressionEvaluator}: flw.isEmpty/flw.isNotEmpty/flw.currentUser)
+ * are evaluated server-side; other raw strings cannot be evaluated and are
+ * treated as true (visible / required), matching the fail-open rendering on
+ * the client.
  */
 @Component
 public class ConditionEvaluator {
 
+    private final FlwExpressionEvaluator flwEvaluator;
+
+    public ConditionEvaluator(FlwExpressionEvaluator flwEvaluator) {
+        this.flwEvaluator = flwEvaluator;
+    }
+
     public boolean evaluate(JsonNode condition, Map<String, Object> variables) {
+        return evaluate(condition, variables, null);
+    }
+
+    /** Actor feeds {@code flw.currentUser} in raw-string conditions. */
+    public boolean evaluate(JsonNode condition, Map<String, Object> variables, String actor) {
         if (condition == null || condition.isNull()) {
             return true;
         }
         if (condition.isString()) {
-            return true;
+            Boolean flw = flwEvaluator.evaluate(condition.asString(), variables, actor);
+            return flw == null || flw;
         }
         if (!condition.isObject()) {
             return true;
@@ -48,10 +63,10 @@ public class ConditionEvaluator {
         }
         return switch (op) {
             case ConditionTypes.AND -> children(condition).stream()
-                    .allMatch(child -> evaluate(child, variables));
+                    .allMatch(child -> evaluate(child, variables, actor));
             case ConditionTypes.OR -> children(condition).stream()
-                    .anyMatch(child -> evaluate(child, variables));
-            case ConditionTypes.NOT -> !evaluate(child(condition), variables);
+                    .anyMatch(child -> evaluate(child, variables, actor));
+            case ConditionTypes.NOT -> !evaluate(child(condition), variables, actor);
             case ConditionTypes.EMPTY -> isEmpty(variables.get(text(condition, FormFields.VARIABLE)));
             case ConditionTypes.NOT_EMPTY -> !isEmpty(variables.get(text(condition, FormFields.VARIABLE)));
             case ConditionTypes.OP_IN -> {

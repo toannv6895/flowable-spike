@@ -14,9 +14,12 @@ import { SlaPanel } from './components/SlaPanel';
 const FormSpikePanel = lazy(() =>
   import('./components/FormSpikePanel').then((m) => ({ default: m.FormSpikePanel })),
 );
+const WorkPanel = lazy(() =>
+  import('./components/WorkPanel').then((m) => ({ default: m.WorkPanel })),
+);
 import { TestPanel } from './components/TestPanel';
 
-type Tab = 'definitions' | 'dictionary' | 'dataObjects' | 'masterData' | 'sla' | 'formSpike' | 'logs' | 'import';
+type Tab = 'definitions' | 'dictionary' | 'dataObjects' | 'masterData' | 'sla' | 'work' | 'formSpike' | 'logs' | 'import';
 type Mode = 'view' | 'edit' | 'test';
 
 const IDENTITY_STORAGE_KEY = 'service-registry-identity';
@@ -129,6 +132,9 @@ export default function App() {
         <button className={`tab${tab === 'sla' ? ' active' : ''}`} onClick={() => setTab('sla')}>
           SLA
         </button>
+        <button className={`tab${tab === 'work' ? ' active' : ''}`} onClick={() => setTab('work')}>
+          Work
+        </button>
         <button className={`tab${tab === 'formSpike' ? ' active' : ''}`} onClick={() => setTab('formSpike')}>
           Form spike
         </button>
@@ -147,6 +153,11 @@ export default function App() {
       {tab === 'dataObjects' && <DataObjectsPanel identity={identity} />}
       {tab === 'masterData' && <MasterDataPanel identity={identity} />}
       {tab === 'sla' && <SlaPanel identity={identity} />}
+      {tab === 'work' && (
+        <Suspense fallback={<p className="muted">Loading work…</p>}>
+          <WorkPanel identity={identity} />
+        </Suspense>
+      )}
       {tab === 'formSpike' && (
         <Suspense fallback={<p className="muted">Loading form spike…</p>}>
           <FormSpikePanel identity={identity} />

@@ -1,0 +1,144 @@
+import { Identity } from '../api/types';
+import {
+  DEPLOY_SAMPLE_PROCESS_URL,
+  fileDownloadUrl,
+  FORM_API_BASE,
+  pageDefinitionUrl,
+  startFormUrl,
+  taskFormUrl,
+  WORK_TASKS_URL,
+} from './constants';
+import {
+  extractProblems,
+  FileRef,
+  FormProblem,
+  isRecord,
+  normalizeWorkTasks,
+  WorkTask,
+} from './normalize';
+
+// Client HTTP cho Form/Work/Page/Identity: gắn identity header như api
+// client hiện tại (X-Tenant/X-User/X-Groups), lỗi mang theo problems 422
+// để UI hiển thị thay vì crash.
+
+export class FormApiError extends Error {
+  constructor(
+    public errorCode: string,
+    message: string,
+    public status: number,
+    public problems: FormProblem[] = [],
+  ) {
+    super(message);
+  }
+}
+
+export function identityHeaders(identity: Identity): Record<string, string> {
+  return {
+    'X-Tenant': identity.tenant || 'default',
+    'X-User': identity.user || 'anonymous',
+    ...(identity.groups ? { 'X-Groups': identity.groups } : {}),
+  };
+}
+
+export function describeError(error: unknown): string {
+  if (error instanceof FormApiError) {
+    return `${error.errorCode} (HTTP ${error.status}): ${error.message}`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+export async function requestJson<T>(
+  identity: Identity,
+  url: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        ...(init.body && !isFormData ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.headers as Record<string, string> | undefined),
+        ...identityHeaders(identity),
+      },
+    });
+  } catch {
+    throw new FormApiError(
+      'NETWORK_ERROR',
+      'Không kết nối được backend. Kiểm tra ứng dụng Spring Boot ở cổng 8080.',
+      0,
+    );
+  }
+  const text = await response.text().catch(() => '');
+  const body: unknown = text ? safeParse(text) : null;
+  if (!response.ok) {
+    const record = isRecord(body) ? body : {};
+    throw new FormApiError(
+      typeof record.errorCode === 'string' ? record.errorCode : `HTTP_${response.status}`,
+      typeof record.message === 'string' ? record.message : text || response.statusText,
+      response.status,
+      extractProblems(body),
+    );
+  }
+  return body as T;
+}
+
+function safeParse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+export const workApi = {
+  listTasks: async (identity: Identity): Promise<WorkTask[]> =>
+    normalizeWorkTasks(await requestJson<unknown>(identity, WORK_TASKS_URL)),
+
+  deploySampleProcess: (identity: Identity) =>
+    requestJson<Record<string, unknown>>(identity, DEPLOY_SAMPLE_PROCESS_URL, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  getTaskForm: (identity: Identity, taskId: string) =>
+    requestJson<unknown>(identity, taskFormUrl(taskId)),
+
+  getStartForm: (identity: Identity, processKey: string) =>
+    requestJson<unknown>(identity, startFormUrl(processKey)),
+
+  getFormDefinition: (identity: Identity, formKey: string) =>
+    requestJson<unknown>(identity, `${FORM_API_BASE}/${encodeURIComponent(formKey)}`),
+
+  getPageDefinition: (identity: Identity, pageKey: string) =>
+    requestJson<unknown>(identity, pageDefinitionUrl(pageKey)),
+};
+
+/** Tải file qua fetch để gắn identity header (link <a> trần không gửi được). */
+export async function downloadFile(identity: Identity, file: FileRef): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(fileDownloadUrl(file.fileId), {
+      headers: identityHeaders(identity),
+    });
+  } catch {
+    throw new FormApiError('NETWORK_ERROR', 'Không kết nối được backend để tải file.', 0);
+  }
+  if (!response.ok) {
+    throw new FormApiError(
+      `HTTP_${response.status}`,
+      `Tải file ${file.name ?? file.fileId} thất bại.`,
+      response.status,
+    );
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = file.name ?? file.fileId;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
+}

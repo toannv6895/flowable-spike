@@ -44,6 +44,11 @@ public class FormSubmissionValidator {
     }
 
     public Result validate(JsonNode definition, String outcome, JsonNode variablesNode) {
+        return validate(definition, outcome, variablesNode, null);
+    }
+
+    /** Actor feeds {@code flw.currentUser} conditions during validation. */
+    public Result validate(JsonNode definition, String outcome, JsonNode variablesNode, String actor) {
         List<ValidationProblem> problems = new ArrayList<>();
         JsonNode outcomeNode = findOutcome(definition, outcome, problems);
         boolean ignoreValidation = outcomeNode != null
@@ -64,7 +69,7 @@ public class FormSubmissionValidator {
         ObjectNode cleaned = objectMapper.createObjectNode();
         JsonNode components = definition.get(FormFields.COMPONENTS);
         if (components != null && components.isArray()) {
-            cleanComponents(components, submitted, context, cleaned, problems, ignoreValidation, "");
+            cleanComponents(components, submitted, context, cleaned, problems, ignoreValidation, "", actor);
         }
         return new Result(outcome, ignoreValidation, cleaned, problems);
     }
@@ -90,21 +95,21 @@ public class FormSubmissionValidator {
 
     private void cleanComponents(JsonNode components, ObjectNode submitted, Map<String, Object> context,
                                  ObjectNode cleaned, List<ValidationProblem> problems,
-                                 boolean ignoreValidation, String pathPrefix) {
+                                 boolean ignoreValidation, String pathPrefix, String actor) {
         for (JsonNode component : components) {
             String variable = text(component, FormFields.VARIABLE);
             String type = text(component, FormFields.TYPE);
             if (variable == null || type == null) {
                 continue;
             }
-            if (!isVisible(component, context)) {
+            if (!isVisible(component, context, actor)) {
                 continue;
             }
             JsonNode value = submitted.get(variable);
-            boolean required = !ignoreValidation && isRequired(component, context);
+            boolean required = !ignoreValidation && isRequired(component, context, actor);
             String path = pathPrefix + variable;
             if (ComponentTypes.SUBFORM.equals(type)) {
-                cleanSubform(component, value, context, cleaned, problems, ignoreValidation, required, path);
+                cleanSubform(component, value, context, cleaned, problems, ignoreValidation, required, path, actor);
                 continue;
             }
             if (isEmptyValue(value)) {
@@ -129,7 +134,7 @@ public class FormSubmissionValidator {
 
     private void cleanSubform(JsonNode component, JsonNode value, Map<String, Object> context,
                               ObjectNode cleaned, List<ValidationProblem> problems,
-                              boolean ignoreValidation, boolean required, String path) {
+                              boolean ignoreValidation, boolean required, String path, String actor) {
         String variable = text(component, FormFields.VARIABLE);
         boolean repeat = component.path(FormFields.REPEAT).asBoolean(false);
         JsonNode nested = component.get(FormFields.COMPONENTS);
@@ -164,7 +169,7 @@ public class FormSubmissionValidator {
             }
             for (int i = 0; i < rowNodes.size(); i++) {
                 rows.add(cleanRow(nested, rowNodes.get(i), context, problems, ignoreValidation,
-                        path + "[" + i + "]."));
+                        path + "[" + i + "].", actor));
             }
             cleaned.set(variable, rows);
         } else {
@@ -177,12 +182,13 @@ public class FormSubmissionValidator {
                 }
                 return;
             }
-            cleaned.set(variable, cleanRow(nested, value, context, problems, ignoreValidation, path + "."));
+            cleaned.set(variable, cleanRow(nested, value, context, problems, ignoreValidation, path + ".", actor));
         }
     }
 
     private ObjectNode cleanRow(JsonNode nested, JsonNode row, Map<String, Object> outerContext,
-                                List<ValidationProblem> problems, boolean ignoreValidation, String pathPrefix) {
+                                List<ValidationProblem> problems, boolean ignoreValidation, String pathPrefix,
+                                String actor) {
         ObjectNode cleanedRow = objectMapper.createObjectNode();
         if (row == null || !row.isObject()) {
             if (!ignoreValidation) {
@@ -193,7 +199,7 @@ public class FormSubmissionValidator {
         }
         Map<String, Object> context = new LinkedHashMap<>(outerContext);
         context.putAll(toContext((ObjectNode) row));
-        cleanComponents(nested, (ObjectNode) row, context, cleanedRow, problems, ignoreValidation, pathPrefix);
+        cleanComponents(nested, (ObjectNode) row, context, cleanedRow, problems, ignoreValidation, pathPrefix, actor);
         return cleanedRow;
     }
 
@@ -279,19 +285,19 @@ public class FormSubmissionValidator {
         }
     }
 
-    private boolean isVisible(JsonNode component, Map<String, Object> context) {
+    private boolean isVisible(JsonNode component, Map<String, Object> context, String actor) {
         JsonNode visibleWhen = component.get(FormFields.VISIBLE_WHEN);
         return visibleWhen == null || visibleWhen.isNull()
-                || conditionEvaluator.evaluate(visibleWhen, context);
+                || conditionEvaluator.evaluate(visibleWhen, context, actor);
     }
 
-    private boolean isRequired(JsonNode component, Map<String, Object> context) {
+    private boolean isRequired(JsonNode component, Map<String, Object> context, String actor) {
         if (component.path(FormFields.REQUIRED).asBoolean(false)) {
             return true;
         }
         JsonNode requiredWhen = component.get(FormFields.REQUIRED_WHEN);
         return requiredWhen != null && !requiredWhen.isNull()
-                && conditionEvaluator.evaluate(requiredWhen, context);
+                && conditionEvaluator.evaluate(requiredWhen, context, actor);
     }
 
     private boolean isEmptyValue(JsonNode value) {

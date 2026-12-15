@@ -10,6 +10,14 @@ public final class FormDefaults {
     public static final String SYSTEM_ACTOR = "system";
     public static final String VALIDATION_STATUS_VALID = "valid";
     public static final String VALIDATION_STATUS_ERROR = "error";
+    /** File upload defaults; overridable via spike.form.files.* properties. */
+    public static final String FILE_DIRECTORY_PROPERTY = "spike.form.files.directory";
+    public static final String FILE_MAX_SIZE_PROPERTY = "spike.form.files.max-size-bytes";
+    public static final String FILE_ALLOWED_EXTENSIONS_PROPERTY = "spike.form.files.allowed-extensions";
+    public static final String DEFAULT_FILE_DIRECTORY = "./data/form-files";
+    public static final long DEFAULT_FILE_MAX_SIZE_BYTES = 10L * 1024 * 1024;
+    public static final String DEFAULT_FILE_ALLOWED_EXTENSIONS =
+            "pdf,png,jpg,jpeg,gif,txt,csv,doc,docx,xls,xlsx";
 
     private FormDefaults() {
     }

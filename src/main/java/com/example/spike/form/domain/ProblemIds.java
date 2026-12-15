@@ -29,6 +29,14 @@ public final class ProblemIds {
     public static final String INVALID_VARIABLES = "invalidVariables";
     public static final String TASK_NOT_FOUND = "taskNotFound";
     public static final String TASK_HAS_NO_FORM = "taskHasNoForm";
+    // Start-form problems
+    public static final String PROCESS_DEFINITION_NOT_FOUND = "processDefinitionNotFound";
+    public static final String PROCESS_HAS_NO_START_FORM = "processHasNoStartForm";
+    // File upload problems
+    public static final String FILE_NOT_FOUND = "fileNotFound";
+    public static final String FILE_EMPTY = "fileEmpty";
+    public static final String FILE_TOO_LARGE = "fileTooLarge";
+    public static final String FILE_TYPE_NOT_ALLOWED = "fileTypeNotAllowed";
 
     private ProblemIds() {
     }

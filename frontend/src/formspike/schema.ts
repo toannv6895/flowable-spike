@@ -51,6 +51,9 @@ export type LegacyDatasource =
   | { kind: 'static'; options: { label: LocalizedText; value: string }[] }
   | { kind: 'masterData'; collectionKey: string; labelField?: string; valueField?: string };
 
+/** userPicker lấy từ /api/identity/users, /api/identity/groups, hoặc cả hai. */
+export type PickerKind = 'user' | 'group' | 'userGroup';
+
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -61,6 +64,8 @@ export interface FormComponent {
   requiredWhen?: Condition;
   placeholder?: LocalizedText;
   datasource?: Datasource | LegacyDatasource;
+  /** userPicker: mặc định 'userGroup'. */
+  pickerKind?: PickerKind;
   /** subform: component con; repeat=true cho phép nhiều dòng. */
   components?: FormComponent[];
   repeat?: boolean;
@@ -190,10 +195,12 @@ export const loanForm: FormSchema = {
   ],
 };
 
+/** Fallback khi GET /api/pages/slaDefinitionsPage lỗi; data vẫn lấy từ
+ *  /api/pages/slaDefinitionsPage/data theo contract. */
 export const slaDefinitionsPage: PageSchema = {
-  key: 'slaDefinitions',
+  key: 'slaDefinitionsPage',
   name: { vi: 'Định nghĩa SLA', en: 'SLA definitions' },
-  datasource: { url: '/api/sla/definitions' },
+  datasource: { url: '/api/pages/slaDefinitionsPage/data' },
   filterField: 'keyword',
   columns: [
     { name: 'key', label: 'Key', sortable: true },

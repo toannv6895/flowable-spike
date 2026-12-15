@@ -1,4 +1,5 @@
-import { conditionToAmis } from './condition';
+import { conditionToAmis, FLW_CURRENT_USER_VARIABLE } from './condition';
+import { FILE_UPLOAD_URL, formSubmitUrl } from './constants';
 import {
   Datasource,
   FormComponent,
@@ -109,18 +110,23 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
     case 'radio':
       return { ...base, type: 'radios', ...datasourceToAmis(c.datasource, locale) };
     case 'file':
-      // Chưa có backend upload: fetcher chặn receiver, trả metadata file.
+      // Upload thật POST /api/forms/files (multipart); fetcher chuyển
+      // {fileId,name,size,contentType} thành value=fileId + metadata,
+      // biến form giữ cả object nên submit lưu fileId/metadata.
       return {
         ...base,
         type: 'input-file',
-        receiver: 'post:/spike/upload',
+        receiver: `post:${FILE_UPLOAD_URL}`,
         accept: c.accept,
         maxSize: c.maxSize,
         asBase64: false,
+        extractValue: false,
+        joinValues: false,
       };
     case 'userPicker':
-      // Custom renderer đăng ký trong UserPicker.tsx.
-      return { ...base, type: 'flw-user-picker' };
+      // Custom renderer đăng ký trong UserPicker.tsx, datasource
+      // /api/identity/users|groups theo pickerKind.
+      return { ...base, type: 'flw-user-picker', pickerKind: c.pickerKind ?? 'userGroup' };
     case 'subform':
       return {
         ...base,
@@ -152,10 +158,23 @@ export function submitData(form: FormSchema, outcomeValue: string): AmisSchema {
 }
 
 export function submitUrl(form: FormSchema): string {
-  return `/api/forms/${encodeURIComponent(form.key)}/submit`;
+  return formSubmitUrl(form.key);
 }
 
-function outcomeToAmis(form: FormSchema, outcome: FormOutcome, locale: Locale): AmisSchema {
+/** Tùy chọn render theo ngữ cảnh: form thường / task form / start form
+ *  chỉ khác endpoint submit, dữ liệu đầu và currentUser cho flw.*. */
+export interface FormToAmisOptions {
+  submitUrl?: string;
+  initialData?: Record<string, unknown>;
+  currentUser?: string;
+}
+
+function outcomeToAmis(
+  form: FormSchema,
+  outcome: FormOutcome,
+  locale: Locale,
+  targetSubmitUrl: string,
+): AmisSchema {
   const base: AmisSchema = {
     type: 'button',
     label: resolveLabel(outcome.label, locale),
@@ -174,7 +193,7 @@ function outcomeToAmis(form: FormSchema, outcome: FormOutcome, locale: Locale): 
               args: {
                 api: {
                   method: 'post',
-                  url: submitUrl(form),
+                  url: targetSubmitUrl,
                   data: submitData(form, outcome.value),
                 },
               },
@@ -197,26 +216,39 @@ function outcomeToAmis(form: FormSchema, outcome: FormOutcome, locale: Locale): 
   };
 }
 
-export function formToAmis(form: FormSchema, locale: Locale = 'vi'): AmisSchema {
+export function formToAmis(
+  form: FormSchema,
+  locale: Locale = 'vi',
+  options: FormToAmisOptions = {},
+): AmisSchema {
   const primaryOutcome = form.outcomes.find((o) => o.primary)?.value
     ?? form.outcomes[0]?.value;
+  const targetSubmitUrl = options.submitUrl ?? submitUrl(form);
   return {
     type: 'page',
     title: resolveLabel(form.name, locale),
     body: {
       type: 'form',
       title: '',
-      // Submit thật: POST /api/forms/{key}/submit {outcome, variables}.
-      // Outcome thường đi qua form submit (validate đầy đủ) với data-mapping
-      // lấy outcome từ biến hidden; fetcher hiển thị submissionId/problems.
+      // Submit thật {outcome, variables} tới endpoint theo ngữ cảnh:
+      // /api/forms/{key}/submit | /api/forms/tasks/{taskId}/submit |
+      // /api/forms/start/{processKey}/submit. Outcome thường đi qua form
+      // submit (validate đầy đủ) với data-mapping lấy outcome từ biến
+      // hidden; outcome ignoreValidation gọi ajax trực tiếp.
       api: {
         method: 'post',
-        url: submitUrl(form),
+        url: targetSubmitUrl,
         data: { ...submitData(form, primaryOutcome ?? ''), outcome: '${outcome}' },
       },
-      data: { outcome: primaryOutcome },
+      data: {
+        ...options.initialData,
+        outcome: primaryOutcome,
+        // flw.currentUser dịch sang biến này (không nằm trong submitData
+        // nên không bị gửi thành process variable).
+        [FLW_CURRENT_USER_VARIABLE]: options.currentUser ?? '',
+      },
       body: form.components.map((c) => componentToAmis(c, locale)),
-      actions: form.outcomes.map((o) => outcomeToAmis(form, o, locale)),
+      actions: form.outcomes.map((o) => outcomeToAmis(form, o, locale, targetSubmitUrl)),
     },
   };
 }
@@ -241,12 +273,15 @@ export function parseFormDefinition(
 }
 
 export function pageToAmis(page: PageSchema, locale: Locale = 'vi'): AmisSchema {
+  const separator = page.datasource.url.includes('?') ? '&' : '?';
   return {
     type: 'page',
     title: resolveLabel(page.name, locale),
     body: {
       type: 'crud',
-      api: `get:${page.datasource.url}?page=\${page}&perPage=\${perPage}&orderBy=\${orderBy}&orderDir=\${orderDir}&keyword=\${keyword}`,
+      // Data từ /api/pages/{key}/data trả {items,total}; query params
+      // để backend filter/sort/paginate.
+      api: `get:${page.datasource.url}${separator}page=\${page}&perPage=\${perPage}&orderBy=\${orderBy}&orderDir=\${orderDir}&keyword=\${keyword}`,
       syncLocation: false,
       perPage: 5,
       filterTogglable: true,

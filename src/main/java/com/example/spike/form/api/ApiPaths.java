@@ -12,6 +12,10 @@ public final class ApiPaths {
     public static final String TASK_SUBMIT = "/tasks/{taskId}/submit";
     public static final String DATASOURCE_MASTER_DATA = "/datasources/master-data/{collectionKey}";
     public static final String DATASOURCE_SERVICE_REGISTRY = "/datasources/service-registry";
+    public static final String START_FORM = "/start/{processDefinitionKey}";
+    public static final String START_FORM_SUBMIT = "/start/{processDefinitionKey}/submit";
+    public static final String FILES = "/files";
+    public static final String FILE = "/files/{fileId}";
 
     private ApiPaths() {
     }

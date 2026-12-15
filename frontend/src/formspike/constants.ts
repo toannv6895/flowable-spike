@@ -1,0 +1,43 @@
+// Endpoint/key dùng chung cho Form Engine + Work. Gom tại đây để đổi
+// contract backend chỉ sửa một chỗ, không rải chuỗi khắp component.
+
+export const FORM_API_BASE = '/api/forms';
+export const WORK_API_BASE = '/api/work';
+export const PAGE_API_BASE = '/api/pages';
+export const IDENTITY_API_BASE = '/api/identity';
+
+export const SAMPLE_PROCESS_KEY = 'loanApprovalSample';
+export const SAMPLE_PAGE_KEY = 'slaDefinitionsPage';
+export const LOAN_FORM_KEY = 'loanApplication';
+
+export const formSubmitUrl = (formKey: string): string =>
+  `${FORM_API_BASE}/${encodeURIComponent(formKey)}/submit`;
+
+export const taskFormUrl = (taskId: string): string =>
+  `${FORM_API_BASE}/tasks/${encodeURIComponent(taskId)}`;
+
+export const taskSubmitUrl = (taskId: string): string =>
+  `${taskFormUrl(taskId)}/submit`;
+
+export const startFormUrl = (processKey: string): string =>
+  `${FORM_API_BASE}/start/${encodeURIComponent(processKey)}`;
+
+export const startSubmitUrl = (processKey: string): string =>
+  `${startFormUrl(processKey)}/submit`;
+
+export const pageDefinitionUrl = (pageKey: string): string =>
+  `${PAGE_API_BASE}/${encodeURIComponent(pageKey)}`;
+
+export const pageDataUrl = (pageKey: string): string =>
+  `${pageDefinitionUrl(pageKey)}/data`;
+
+export const FILE_UPLOAD_URL = `${FORM_API_BASE}/files`;
+
+export const fileDownloadUrl = (fileId: string): string =>
+  `${FILE_UPLOAD_URL}/${encodeURIComponent(fileId)}`;
+
+export const WORK_TASKS_URL = `${WORK_API_BASE}/tasks`;
+export const DEPLOY_SAMPLE_PROCESS_URL = `${WORK_API_BASE}/sample-process/deploy`;
+
+export const IDENTITY_USERS_URL = `${IDENTITY_API_BASE}/users`;
+export const IDENTITY_GROUPS_URL = `${IDENTITY_API_BASE}/groups`;
