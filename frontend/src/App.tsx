@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { api } from './api/client';
 import { ApiError, Identity, ServiceDefinition } from './api/types';
 import { DataDictionaryPanel } from './components/DataDictionaryPanel';
@@ -11,9 +11,12 @@ import { LogsPanel } from './components/LogsPanel';
 import { MasterDataPanel } from './components/MasterDataPanel';
 import { OpenApiImport } from './components/OpenApiImport';
 import { SlaPanel } from './components/SlaPanel';
+const FormSpikePanel = lazy(() =>
+  import('./components/FormSpikePanel').then((m) => ({ default: m.FormSpikePanel })),
+);
 import { TestPanel } from './components/TestPanel';
 
-type Tab = 'definitions' | 'dictionary' | 'dataObjects' | 'masterData' | 'sla' | 'logs' | 'import';
+type Tab = 'definitions' | 'dictionary' | 'dataObjects' | 'masterData' | 'sla' | 'formSpike' | 'logs' | 'import';
 type Mode = 'view' | 'edit' | 'test';
 
 const IDENTITY_STORAGE_KEY = 'service-registry-identity';
@@ -126,6 +129,9 @@ export default function App() {
         <button className={`tab${tab === 'sla' ? ' active' : ''}`} onClick={() => setTab('sla')}>
           SLA
         </button>
+        <button className={`tab${tab === 'formSpike' ? ' active' : ''}`} onClick={() => setTab('formSpike')}>
+          Form spike
+        </button>
         <button className={`tab${tab === 'logs' ? ' active' : ''}`} onClick={() => setTab('logs')}>
           Logs &amp; metrics
         </button>
@@ -141,6 +147,11 @@ export default function App() {
       {tab === 'dataObjects' && <DataObjectsPanel identity={identity} />}
       {tab === 'masterData' && <MasterDataPanel identity={identity} />}
       {tab === 'sla' && <SlaPanel identity={identity} />}
+      {tab === 'formSpike' && (
+        <Suspense fallback={<p className="muted">Loading form spike…</p>}>
+          <FormSpikePanel identity={identity} />
+        </Suspense>
+      )}
       {tab === 'logs' && <LogsPanel identity={identity} />}
       {tab === 'import' && (
         <OpenApiImport

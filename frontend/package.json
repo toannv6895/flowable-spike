@@ -9,6 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "amis": "^6.13.0",
+    "mobx": "^7.1.8",
+    "mobx-react-lite": "^5.1.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
