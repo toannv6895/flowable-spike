@@ -99,3 +99,23 @@ của nhà cung cấp nào).
   backend thật viewport 1680: giấy form 658 -> 1000px mặc định, thu gọn
   hai panel 1400px, zoom 50% 700px, giấy page 1400px, 0 pageerror.
   Screenshot `docs/evidence-design/16-19` (PNG local).
+
+## Palette lưới icon + canvas tối giản (15/12/2026)
+
+- Palette form builder: 6 nhóm collapsible (Nhập liệu/Lựa chọn/Hiển thị/
+  Container/Dữ liệu/Hành động), mỗi component ô lưới 3 cột icon antd trên
+  + text ngắn vi/en dưới (tên đầy đủ ở tooltip), hover/kéo rõ, tìm kiếm
+  không dấu giữ nguyên (đang tìm thì nhóm tự mở). Panel trái 252px vừa
+  lưới, thu gọn rail 44px giữ nguyên.
+- Page builder cùng pattern: palette block 8 ô lưới icon+text ngắn,
+  palette cột lưới 3 cột.
+- Canvas tối giản như ảnh mẫu: component chỉ label + control mock như form
+  thật, bỏ badge mã type/variable/điều kiện/repeat/span trên component
+  (chi tiết ở Field Settings khi click, tooltip giữ type/variable).
+  Giữ outline chọn, toolbar nổi icon khi chọn/hover, resize handle,
+  lưới nét đứt. Page block/cột tương tự.
+- Kiểm chứng: vitest 73/73, tsc sạch, build pass, browser Chromium +
+  backend thật 13 PASS / 0 FAIL (grid 3 cột, 58 tile, 6 nhóm, gập nhóm,
+  search "chu ky", kéo palette->canvas 16->17, click mở Field Settings,
+  page block/cột tile, 0 pageerror). Screenshot
+  `docs/evidence-design/20-23` (PNG local). Stack đã dừng, port sạch.

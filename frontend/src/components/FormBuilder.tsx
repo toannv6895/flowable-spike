@@ -10,8 +10,9 @@ import React, {
 import { Identity } from '../api/types';
 import {
   CheckCircleOutlined, CloseOutlined, DeleteOutlined, DesktopOutlined,
-  MobileOutlined, RedoOutlined, RocketOutlined, TabletOutlined,
-  UndoOutlined,
+  ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined as DeleteIcon,
+  DownOutlined, MobileOutlined, RedoOutlined, RightOutlined,
+  RocketOutlined, TabletOutlined, UndoOutlined,
 } from '@ant-design/icons';
 import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
@@ -44,6 +45,7 @@ import {
   removeComponent,
   removeOutcome,
   searchPalette,
+  shortPaletteLabel,
   SIMPLE_CONDITION_OPS,
   SimpleConditionOp,
   updateComponent,
@@ -75,6 +77,7 @@ import {
 import { AntdFormView } from './AntdFormView';
 import { GridOverlay, GridHighlight } from './GridOverlay';
 import { FormProblems } from './FormProblems';
+import { PaletteTypeIcon } from './PaletteIcons';
 
 // Builder kéo-thả tự xây trên schema riêng (KHÔNG editor ngoài: editor đó sửa
 // antd schema, còn nguồn sự thật ở đây là schema của mình). HTML5 drag-drop
@@ -145,6 +148,7 @@ export function FormBuilder({
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const dragRef = useRef<DragPayload | null>(null);
   const [paletteQuery, setPaletteQuery] = useState('');
+  const [collapsedPaletteGroups, setCollapsedPaletteGroups] = useState<Set<string>>(new Set());
   // Lưới nét đứt canh cột/hàng: mặc định bật khi sửa, preview không có lưới.
   const [showGrid, setShowGrid] = useState(true);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
@@ -716,23 +720,43 @@ export function FormBuilder({
               const items = searchPalette(paletteQuery)
                 .filter((item) => paletteGroupOf(item.type) === group.id);
               if (items.length === 0) return null;
+              // Đang tìm kiếm thì luôn mở nhóm để thấy kết quả.
+              const collapsed = !paletteQuery.trim()
+                && collapsedPaletteGroups.has(group.id);
               return (
                 <div key={group.id} className="builder-palette-group">
-                  <div className="builder-palette-group-title">
-                    {resolveLabel(group.label, locale)}
-                    <span className="muted"> ({items.length})</span>
-                  </div>
-                  {items.map((item) => (
-                    <button key={item.type} type="button" className="builder-palette-item"
-                      draggable
-                      title={`${resolveLabel(item.label, locale)} (${item.type}) — kéo hoặc bấm để thêm`}
-                      onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })}
-                      onDragEnd={endDrag}
-                      onClick={() => addFromPalette(item.type)}>
-                      <span className="builder-palette-icon" aria-hidden>{paletteIcon(item.type)}</span>
-                      <span>{resolveLabel(item.label, locale)}</span>
-                    </button>
-                  ))}
+                  <button type="button" className="builder-palette-group-title"
+                    aria-expanded={!collapsed}
+                    onClick={() => setCollapsedPaletteGroups((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(group.id)) next.delete(group.id);
+                      else next.add(group.id);
+                      return next;
+                    })}>
+                    <span>{resolveLabel(group.label, locale)}</span>
+                    <span className="muted">({items.length})</span>
+                    {collapsed ? <RightOutlined /> : <DownOutlined />}
+                  </button>
+                  {!collapsed && (
+                    <div className="builder-palette-grid">
+                      {items.map((item) => (
+                        <button key={item.type} type="button" className="builder-palette-tile"
+                          draggable
+                          aria-label={resolveLabel(item.label, locale)}
+                          title={`${resolveLabel(item.label, locale)} (${item.type}) — kéo hoặc bấm để thêm`}
+                          onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })}
+                          onDragEnd={endDrag}
+                          onClick={() => addFromPalette(item.type)}>
+                          <span className="builder-palette-tile-icon" aria-hidden>
+                            <PaletteTypeIcon type={item.type} />
+                          </span>
+                          <span className="builder-palette-tile-label">
+                            {shortPaletteLabel(item, locale)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -2414,6 +2438,7 @@ function BuilderItem(props: BuilderListProps & {
         flex: `0 0 calc(${(span / 12) * 100}% - ${8 * (1 - span / 12)}px)`,
         marginLeft: offset > 0 ? `${(offset / 12) * 100}%` : undefined,
       }}
+      title={`${resolveLabel(component.label, locale)} · ${component.type}${component.variable ? ` · ${component.variable}` : ''}`}
       draggable={resizingSpan === null}
       onDragStart={(event) => {
         event.stopPropagation();
@@ -2445,8 +2470,6 @@ function BuilderItem(props: BuilderListProps & {
           {offset > 0 ? `offset ${offset} · ` : ''}span {span}/12
         </span>
       ) : null}
-      <span className="builder-grip" aria-hidden>⋮⋮</span>
-      <span className="badge">{paletteIcon(component.type)} {component.type}</span>
       {editingLabel !== null ? (
         <input className="builder-inline-label" autoFocus
           aria-label="Sửa label inline"
@@ -2459,7 +2482,9 @@ function BuilderItem(props: BuilderListProps & {
             if (event.key === 'Escape') setEditingLabel(null);
             event.stopPropagation();
           }} />
-      ) : (
+      ) : ['heading','label','textDisplay','divider','blankSpace','checkbox','switch',
+        'button','actionButton','createInstanceButton','userEventListenerButton',
+        'expressionButton','serviceButton','link','badge','alert'].includes(component.type) ? null : (
         <span className="builder-item-label"
           title="Nhấp đúp để sửa label"
           onDoubleClick={(event) => {
@@ -2471,29 +2496,15 @@ function BuilderItem(props: BuilderListProps & {
         </span>
       )}
       <CanvasMock component={component} locale={locale} />
-      {component.variable
-        ? <code className="muted">{component.variable}</code>
-        : <span className="muted">(display)</span>}
-      {(component.visibleWhen || component.requiredWhen) && (
-        <span className="badge">điều kiện</span>
-      )}
-      {component.type === 'subform' && component.repeat && (
-        <span className="badge">repeat</span>
-      )}
-      {(span < 12 || offset > 0) && (
-        <span className="badge" title="Layout lưới 12 cột">
-          {offset > 0 ? `+${offset} · ` : ''}{span}/12
-        </span>
-      )}
-      {isSelected && (
+      {(
         <span className="builder-floating-toolbar" role="toolbar"
           aria-label="Thao tác component">
           <button type="button" title="Di chuyển lên" aria-label="Di chuyển lên"
             disabled={index === 0}
-            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, -1); }}>↑</button>
+            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, -1); }}><ArrowUpOutlined /></button>
           <button type="button" title="Di chuyển xuống" aria-label="Di chuyển xuống"
             disabled={index === props.listLength - 1}
-            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, 1); }}>↓</button>
+            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, 1); }}><ArrowDownOutlined /></button>
           {[12, 6, 4, 3].map((quickSpan) => (
             <button key={quickSpan} type="button"
               className={span === quickSpan ? 'active' : ''}
@@ -2503,10 +2514,10 @@ function BuilderItem(props: BuilderListProps & {
             </button>
           ))}
           <button type="button" title="Nhân bản (Ctrl+D)" aria-label="Nhân bản"
-            onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }}>⧉</button>
+            onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }}><CopyOutlined /></button>
           <button type="button" title="Xoá (Delete)" aria-label="Xoá"
             className="danger"
-            onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }}>🗑</button>
+            onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }}><DeleteIcon /></button>
         </span>
       )}
       {(component.type === 'subform' || component.type === 'panel'
@@ -2526,7 +2537,7 @@ function BuilderItem(props: BuilderListProps & {
       {component.type === 'masterDetail' && (
         <div style={{ flexBasis: '100%' }}>
           <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
-            Detail fields (variable = tên field trong dòng master):
+            Detail
           </div>
           <BuilderList
             {...props}

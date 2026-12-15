@@ -96,6 +96,48 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton'] },
 ];
+/** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
+const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: string }>> = {
+  text: { vi: 'Văn bản', en: 'Text' }, textarea: { vi: 'Đoạn dài', en: 'Textarea' },
+  number: { vi: 'Số', en: 'Number' }, date: { vi: 'Ngày', en: 'Date' },
+  password: { vi: 'Mật khẩu', en: 'Password' }, richText: { vi: 'Rich text', en: 'Rich text' },
+  signature: { vi: 'Chữ ký', en: 'Signature' }, slider: { vi: 'Thanh trượt', en: 'Slider' },
+  file: { vi: 'Tệp', en: 'File' }, userPicker: { vi: 'Người/nhóm', en: 'User picker' },
+  person: { vi: 'Người', en: 'Person' }, groupOfPeople: { vi: 'Nhóm người', en: 'People group' },
+  select: { vi: 'Chọn một', en: 'Select' }, radio: { vi: 'Radio', en: 'Radio' },
+  checkbox: { vi: 'Checkbox', en: 'Checkbox' }, switch: { vi: 'Công tắc', en: 'Switch' },
+  checkboxGroup: { vi: 'Nhóm chọn', en: 'Checkbox grp' },
+  multiSelect: { vi: 'Chọn nhiều', en: 'Multi-select' },
+  dataObjectSelect: { vi: 'Data object', en: 'Data object' },
+  serviceModelSelect: { vi: 'Service', en: 'Service' },
+  heading: { vi: 'Tiêu đề', en: 'Heading' }, label: { vi: 'Nhãn', en: 'Label' },
+  divider: { vi: 'Đường kẻ', en: 'Divider' }, blankSpace: { vi: 'Khoảng trống', en: 'Blank space' },
+  image: { vi: 'Ảnh', en: 'Image' }, badge: { vi: 'Badge', en: 'Badge' },
+  progress: { vi: 'Tiến độ', en: 'Progress' }, alert: { vi: 'Cảnh báo', en: 'Alert' },
+  textDisplay: { vi: 'Text', en: 'Text' }, textList: { vi: 'List text', en: 'Text list' },
+  list: { vi: 'Danh sách', en: 'List' }, chart: { vi: 'Biểu đồ', en: 'Chart' },
+  validationPanel: { vi: 'Panel lỗi', en: 'Validation' }, iframe: { vi: 'Iframe', en: 'Iframe' },
+  panel: { vi: 'Panel', en: 'Panel' }, tabs: { vi: 'Tabs', en: 'Tabs' },
+  wizard: { vi: 'Wizard', en: 'Wizard' }, accordion: { vi: 'Accordion', en: 'Accordion' },
+  modal: { vi: 'Modal', en: 'Modal' }, subform: { vi: 'Subform', en: 'Subform' },
+  masterDetail: { vi: 'Master-detail', en: 'Master-detail' },
+  taskList: { vi: 'Task', en: 'Tasks' }, processList: { vi: 'Process', en: 'Processes' },
+  caseList: { vi: 'Case', en: 'Cases' }, queryTable: { vi: 'Query table', en: 'Query table' },
+  dataObjectTable: { vi: 'Bảng data', en: 'Data table' },
+  serviceModelTable: { vi: 'Bảng service', en: 'Service table' },
+  documentGallery: { vi: 'Tài liệu', en: 'Documents' }, pdfViewer: { vi: 'PDF', en: 'PDF' },
+  attachmentList: { vi: 'Đính kèm', en: 'Attachments' },
+  imageGallery: { vi: 'Gallery ảnh', en: 'Image gallery' },
+  button: { vi: 'Nút', en: 'Button' }, link: { vi: 'Liên kết', en: 'Link' },
+  actionButton: { vi: 'Hành động', en: 'Action' },
+  createInstanceButton: { vi: 'Tạo instance', en: 'Create instance' },
+  userEventListenerButton: { vi: 'User event', en: 'User event' },
+  expressionButton: { vi: 'Expression', en: 'Expression' },
+  serviceButton: { vi: 'Gọi service', en: 'Service call' },
+};
+export function shortPaletteLabel(item: PaletteItem, locale: Locale): string {
+  return PALETTE_SHORT_LABELS[item.type]?.[locale] ?? item.label[locale];
+}
 const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   text:'T', textarea:'¶', number:'#', date:'▦', password:'••', richText:'B', signature:'✎', slider:'↔', file:'⇪',
   userPicker:'◎', person:'◎', groupOfPeople:'◎◎', select:'▾', radio:'◉', checkbox:'☑', switch:'⏻', checkboxGroup:'☑☑', multiSelect:'▾▾',

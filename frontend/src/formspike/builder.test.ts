@@ -496,7 +496,7 @@ describe('builder: parity +14 defaults', () => {
 
 import {
   componentBreadcrumb, moveSibling, PALETTE_GROUPS, paletteGroupOf,
-  paletteIcon, searchPalette,
+  paletteIcon, searchPalette, shortPaletteLabel,
 } from './builder';
 
 describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
@@ -508,6 +508,18 @@ describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
       expect(paletteIcon(item.type).length).toBeGreaterThan(0);
       expect(PALETTE_GROUPS.some((g) => g.id === paletteGroupOf(item.type))).toBe(true);
     }
+  });
+  it('nhãn ngắn ô palette lưới vi/en, không dài quá 2 dòng ô', () => {
+    for (const item of PALETTE) {
+      for (const locale of ['vi', 'en'] as const) {
+        const short = shortPaletteLabel(item, locale);
+        expect(short.length).toBeGreaterThan(0);
+        expect(short.length).toBeLessThanOrEqual(16);
+        expect(short).not.toContain('(');
+      }
+    }
+    const signature = PALETTE.find((i) => i.type === 'signature')!;
+    expect(shortPaletteLabel(signature, 'vi')).toBe('Chữ ký');
   });
   it('search không dấu theo vi/en/type', () => {
     expect(searchPalette('chu ky').map((i) => i.type)).toContain('signature');

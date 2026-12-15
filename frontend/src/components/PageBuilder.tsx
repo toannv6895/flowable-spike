@@ -1,8 +1,11 @@
 import React, { DragEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { GridOverlay } from './GridOverlay';
 import {
-  DownloadOutlined, StarFilled, StarOutlined, UploadOutlined,
+  ColumnWidthOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined,
+  StarFilled, StarOutlined,
+  UploadOutlined,
 } from '@ant-design/icons';
+import { PaletteBlockIcon } from './PaletteIcons';
 import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
   Hint,
@@ -429,11 +432,14 @@ export function PageBuilder({
           )}
         </div>
       ) : (<>
-      <div className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
+      <div className="row" style={{ marginBottom: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <Hint text="Kéo hoặc bấm để thêm block." />
+        <div className="builder-block-palette-grid">
         {BLOCK_PALETTE.map((item) => (
-          <button key={item.type} type="button" className="btn secondary builder-mini"
+          <button key={item.type} type="button" className="builder-palette-tile"
             draggable
+            aria-label={resolveLabel(item.label, locale)}
+            title={`${resolveLabel(item.label, locale)} — kéo hoặc bấm để thêm`}
             onDragStart={(event) => {
               blockDragRef.current = { kind: 'palette', item };
               event.dataTransfer.setData('text/plain', item.type);
@@ -444,9 +450,15 @@ export function PageBuilder({
               applyBlocks(insertBlock(blocks, block, blocks.length));
               setSelectedBlock(blocks.length);
             }}>
-            {item.icon} {resolveLabel(item.label, locale)}
+            <span className="builder-palette-tile-icon" aria-hidden>
+              <PaletteBlockIcon type={item.type} />
+            </span>
+            <span className="builder-palette-tile-label">
+              {resolveLabel(item.label, locale).split('/')[0].trim()}
+            </span>
           </button>
         ))}
+        </div>
         <select aria-label="Scope page" value={page.scopeType ?? 'none'}
           onChange={(event) => apply({
             ...page,
@@ -532,34 +544,35 @@ export function PageBuilder({
                 applyBlocks(moveBlockTo(blocks, drag.from, at));
               }
             }}
+            title={`${resolveLabel(block.label, locale)} · ${block.type} · ${block.span ?? 12}/12`}
             onClick={() => setSelectedBlock(index)}>
-            <span className="builder-grip" aria-hidden>⋮⋮</span>
             <span className="builder-item-label">
               {resolveLabel(block.label, locale)}
             </span>
-            <code className="muted">{block.type} · {block.span ?? 12}/12</code>
-            <span className="builder-item-actions">
+            <span className="builder-floating-toolbar" role="toolbar"
+              aria-label="Thao tác block">
               {[12, 6, 4, 3].map((span) => (
-                <button key={span} type="button" className="btn secondary builder-mini"
-                  title={`Span ${span}`}
+                <button key={span} type="button"
+                  className={(block.span ?? 12) === span ? 'active' : ''}
+                  title={`Span ${span}/12`} aria-label={`Span ${span}`}
                   onClick={(event) => {
                     event.stopPropagation();
                     applyBlocks(updateBlock(blocks, index, { span }));
                   }}>{span}</button>
               ))}
-              <button type="button" className="btn secondary builder-mini"
+              <button type="button" title="Nhân bản" aria-label="Nhân bản block"
                 onClick={(event) => {
                   event.stopPropagation();
                   const result = duplicateBlock(blocks, index);
                   applyBlocks(result.blocks);
                   setSelectedBlock(result.index);
-                }}>Nhân bản</button>
-              <button type="button" className="btn danger builder-mini"
+                }}><CopyOutlined /></button>
+              <button type="button" className="danger" title="Xoá" aria-label="Xoá block"
                 onClick={(event) => {
                   event.stopPropagation();
                   applyBlocks(removeBlock(blocks, index));
                   setSelectedBlock(null);
-                }}>Xoá</button>
+                }}><DeleteOutlined /></button>
             </span>
           </div>
         ))}
@@ -685,20 +698,28 @@ export function PageBuilder({
             value={paletteQuery}
             onChange={(event) => setPaletteQuery(event.target.value)} />
           <Hint text="Kéo hoặc bấm để thêm cột. Ctrl+Z/Y, Ctrl+D nhân bản, Delete xoá." />
+          <div className="builder-palette-grid">
           {COLUMN_PALETTE.filter((item) => {
             const q = paletteQuery.trim().toLowerCase();
             return !q || `${item.label.vi} ${item.label.en} ${item.name}`
               .toLowerCase().includes(q);
           }).map((item) => (
-            <button key={item.name} type="button" className="builder-palette-item"
+            <button key={item.name} type="button" className="builder-palette-tile"
               draggable
+              aria-label={resolveLabel(item.label, locale)}
+              title={`${resolveLabel(item.label, locale)} (${item.name}) — kéo hoặc bấm để thêm`}
               onDragStart={(event) => startDrag(event, { kind: 'palette', palette: item })}
               onDragEnd={() => { dragRef.current = null; setDropIndex(null); }}
               onClick={() => addColumn(item)}>
-              <span className="builder-palette-icon" aria-hidden>▦</span>
-              <span>{resolveLabel(item.label, locale)}</span>
+              <span className="builder-palette-tile-icon" aria-hidden>
+                <ColumnWidthOutlined />
+              </span>
+              <span className="builder-palette-tile-label">
+                {resolveLabel(item.label, locale)}
+              </span>
             </button>
           ))}
+          </div>
           <label className="builder-check" style={{ marginTop: 12 }}>
             <input type="checkbox" checked={Boolean(page.exportCsv)}
               onChange={(event) => apply({
@@ -849,28 +870,26 @@ export function PageBuilder({
                   const rect = event.currentTarget.getBoundingClientRect();
                   onDropAt(event.clientY < rect.top + rect.height / 2 ? index : index + 1);
                 }}
+                title={`${resolveLabel(column.label, locale)} · ${column.name}`}
                 onClick={() => setSelected(index)}>
-                <span className="builder-grip" aria-hidden>⋮⋮</span>
                 <span className="builder-item-label">
                   {resolveLabel(column.label, locale) || '(không nhãn)'}
                 </span>
-                <code className="muted">{column.name}</code>
-                {column.sortable && <span className="badge">sortable</span>}
-                {column.cellType && <span className="badge">{column.cellType}</span>}
-                <span className="builder-item-actions">
-                  <button type="button" className="btn secondary builder-mini"
+                <span className="builder-floating-toolbar" role="toolbar"
+                  aria-label="Thao tác cột">
+                  <button type="button" title="Nhân bản" aria-label="Nhân bản cột"
                     onClick={(event) => {
                       event.stopPropagation();
                       const result = duplicateColumn(page.columns, index);
                       applyColumns(result.columns);
                       setSelected(result.index);
-                    }}>Nhân bản</button>
-                  <button type="button" className="btn danger builder-mini"
+                    }}><CopyOutlined /></button>
+                  <button type="button" className="danger" title="Xoá" aria-label="Xoá cột"
                     onClick={(event) => {
                       event.stopPropagation();
                       applyColumns(removeColumn(page.columns, index));
                       setSelected(null);
-                    }}>Xoá</button>
+                    }}><DeleteOutlined /></button>
                 </span>
               </div>
             ))}
