@@ -13,10 +13,12 @@ import {
   ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined as DeleteIcon,
   DownOutlined, MobileOutlined, RedoOutlined, RightOutlined,
   RocketOutlined, TabletOutlined, UndoOutlined,
+  EyeInvisibleOutlined, EyeOutlined, SettingOutlined,
 } from '@ant-design/icons';
+import { Drawer } from 'antd';
 import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
-  Hint, IconBtn,
+  Hint, IconBtn, StatusDot,
 } from './ui';
 import { normalizeDatasource, parseFormDefinition } from '../formspike/antdAdapter';
 import { describeError, FormApiError, workApi } from '../formspike/api';
@@ -27,6 +29,8 @@ import {
   collectVariables,
   createComponent,
   createOutcome,
+  singleTextValue,
+  withSingleText,
   duplicateComponent,
   findComponent,
   findParentList,
@@ -156,17 +160,17 @@ export function FormBuilder({
   const [canvasZoom, setCanvasZoom] = useState<CanvasZoom>('fit');
   const [gridHighlight, setGridHighlight] = useState<GridHighlight | null>(null);
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
-  const [previewLocale, setPreviewLocale] = useState<Locale>(locale);
+  const previewLocale: Locale = 'vi'; // tạm bỏ chọn ngôn ngữ, chờ UI Dictionary
   // 4 điểm UX từ ảnh mẫu: tree panel, top bar, Field/Form settings, giấy.
   const [leftTab, setLeftTab] = useState<'palette' | 'tree'>('palette');
-  const [settingsTab, setSettingsTab] = useState<'field' | 'form'>('form');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [propQuery, setPropQuery] = useState('');
+  const [previewMode, setPreviewMode] = useState(false);
   const [treeQuery, setTreeQuery] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [treeDropId, setTreeDropId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [deployedVersion, setDeployedVersion] = useState<unknown>(null);
-  // Chọn component (canvas/cây/palette) tự chuyển sang Field Settings.
-  useEffect(() => { if (selectedId) setSettingsTab('field'); }, [selectedId]);
   // Undo/redo: stack schema trước mỗi thay đổi; gõ liên tục (<700ms) gộp một bước.
   const undoStack = useRef<FormSchema[]>([]);
   const redoStack = useRef<FormSchema[]>([]);
@@ -177,6 +181,17 @@ export function FormBuilder({
   });
 
   const previewSchema = useDeferredValue(schema);
+  // Property search: lọc field panel phải theo tên label.
+  useEffect(() => {
+    const q = propQuery.trim().toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    document.querySelectorAll<HTMLElement>('.builder-properties .field')
+      .forEach((field) => {
+        const text = (field.querySelector('label')?.textContent ?? '')
+          .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        field.style.display = !q || text.includes(q) ? '' : 'none';
+      });
+  }, [propQuery, selectedId]);
   const selected = findComponent(schema.components, selectedId);
   const selectedParent = selectedId
     ? findParentList(schema.components, selectedId)
@@ -618,12 +633,7 @@ export function FormBuilder({
         <div className="builder-topbar-title">
           <strong>{resolveLabel(schema.name, locale) || schema.key}</strong>
           <code className="muted">{schema.key}</code>
-          <span className="badge">
-            {deployedVersion !== null ? `v${deployedVersion}` : 'chưa deploy'}
-          </span>
-          <span className={`builder-dirty${dirty ? ' is-dirty' : ''}`}>
-            {dirty ? '● Chưa lưu' : '○ Đã lưu'}
-          </span>
+          <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         </div>
         <div className="builder-topbar-tools">
           <BuilderModeToggle mode={mode} onMode={switchMode} />
@@ -641,15 +651,14 @@ export function FormBuilder({
                 onClick={() => setPreviewDevice(id)}>{icon}</IconBtn>
             ))}
           <span className="builder-topbar-sep" aria-hidden />
-          {(['vi', 'en'] as const).map((loc) => (
-            <button key={loc} type="button"
-              className={`btn secondary builder-mini${previewLocale === loc ? ' builder-tool-active' : ''}`}
-              aria-pressed={previewLocale === loc}
-              onClick={() => setPreviewLocale(loc)}>{loc.toUpperCase()}</button>
-          ))}
+          <IconBtn label={previewMode ? 'Quay lại sửa' : 'Preview (con mắt)'}
+            active={previewMode} onClick={() => setPreviewMode((v) => !v)}>
+            {previewMode ? <EyeInvisibleOutlined /> : <EyeOutlined />}</IconBtn>
+          <IconBtn label="Form Settings" active={settingsOpen}
+            onClick={() => setSettingsOpen(true)}><SettingOutlined /></IconBtn>
           <span className="builder-topbar-sep" aria-hidden />
-          <button type="button" className="btn secondary builder-mini" disabled={busy}
-            onClick={() => void validate()}><CheckCircleOutlined aria-hidden /> Validate</button>
+          <IconBtn label="Validate" disabled={busy}
+            onClick={() => void validate()}><CheckCircleOutlined /></IconBtn>
           <button type="button" className="btn builder-deploy" disabled={busy}
             onClick={() => void deploy()}><RocketOutlined aria-hidden /> Deploy</button>
           {onClose && (
@@ -657,7 +666,7 @@ export function FormBuilder({
           )}
         </div>
       </div>
-      {mode === 'json' ? (
+      {previewMode ? null : mode === 'json' ? (
         <div>
           <textarea value={editorText} spellCheck={false} rows={24}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
@@ -700,7 +709,7 @@ export function FormBuilder({
                 <Hint text="Kéo node thả lên node khác để chèn trước, thả lên container để đưa vào trong." />
                 <button type="button"
                   className={`builder-tree-label builder-tree-root${selectedId === null ? ' selected' : ''}`}
-                  onClick={() => { setSelectedId(null); setSettingsTab('form'); }}>
+                  onClick={() => { setSelectedId(null); setSettingsOpen(true); }}>
                   ▦ {resolveLabel(schema.name, locale) || schema.key} (form)
                 </button>
                 {renderTreeList(schema.components, null, undefined, undefined, 0)}
@@ -776,9 +785,9 @@ export function FormBuilder({
                 <button type="button"
                   className={`btn secondary builder-mini${showGrid ? ' builder-tool-active' : ''}`}
                   aria-pressed={showGrid}
-                  title="Bật/tắt lưới nét đứt 12 cột để canh column/row"
+                  aria-label="Lưới" title="Bật/tắt lưới nét đứt 12 cột để canh column/row"
                   onClick={() => setShowGrid((value) => !value)}>
-                  ▦ Lưới
+                  ▦
                 </button>
                 <BuilderCanvasControls
                   leftCollapsed={leftCollapsed}
@@ -862,55 +871,56 @@ export function FormBuilder({
               onExpand={() => setRightCollapsed(false)} />
           ) : (
           <div className="builder-properties">
-            <div className="builder-settings-tabs" role="tablist" aria-label="Field hoặc Form settings">
-              <button type="button" role="tab" aria-selected={settingsTab === 'field'}
-                className={`builder-settings-tab${settingsTab === 'field' ? ' active' : ''}`}
-                onClick={() => setSettingsTab('field')}>Field Settings</button>
-              <button type="button" role="tab" aria-selected={settingsTab === 'form'}
-                className={`builder-settings-tab${settingsTab === 'form' ? ' active' : ''}`}
-                onClick={() => setSettingsTab('form')}>Form Settings</button>
-            </div>
-            {settingsTab === 'field' ? (
-              selected ? (
-                <PropertyPanel
-                  component={selected}
-                  variables={variables.filter((v) => v !== selected.variable)}
-                  onPatch={patchSelected}
-                />
-              ) : (
-                <p className="muted">Chọn component</p>
-              )
+            <h3 style={{ marginTop: 0 }}>Field Settings</h3>
+            <input aria-label="Tìm property" className="builder-palette-search"
+              placeholder="Tìm property… (vd: label, variable)"
+              value={propQuery}
+              onChange={(event) => setPropQuery(event.target.value)} />
+            {selected ? (
+              <PropertyPanel
+                component={selected}
+                variables={variables.filter((v) => v !== selected.variable)}
+                onPatch={patchSelected}
+              />
             ) : (
+              <p className="muted">Chọn component</p>
+            )}
+          </div>
+          )}
+        </div>
+      )}
+
+      <Drawer title="Form Settings" placement="right" width={420}
+        open={settingsOpen} onClose={() => setSettingsOpen(false)}>
               <div>
+                <div className="alert info builder-info-box">
+                  Cài đặt cấp form: key/tên, outcomes hoàn thành task và
+                  definition. Sửa field/component ở panel phải.
+                </div>
                 <div className="field">
-                  <label htmlFor="builder-key">Key</label>
+                  <label htmlFor="builder-key">Key
+                    <Hint text="Định danh form, dùng khi gắn vào task/case/process và deploy version." />
+                  </label>
                   <input id="builder-key" value={schema.key}
                     onChange={(event) => applySchema({ ...schema, key: event.target.value })} />
                 </div>
                 <div className="field">
-                  <label htmlFor="builder-name-vi">Tên form (VI)</label>
-                  <input id="builder-name-vi" value={localizedValue(schema.name, 'vi')}
+                  <label htmlFor="builder-name">Tên form
+                    <Hint text="Tên hiển thị trong Design/Work. Đa ngôn ngữ sẽ qua UI Dictionary." />
+                  </label>
+                  <input id="builder-name" value={singleTextValue(schema.name)}
                     onChange={(event) => applySchema({
-                      ...schema, name: withLocalizedValue(schema.name, 'vi', event.target.value),
+                      ...schema, name: withSingleText(event.target.value),
                     })} />
                 </div>
-                <div className="field">
-                  <label htmlFor="builder-name-en">Tên form (EN)</label>
-                  <input id="builder-name-en" value={localizedValue(schema.name, 'en')}
-                    onChange={(event) => applySchema({
-                      ...schema, name: withLocalizedValue(schema.name, 'en', event.target.value),
-                    })} />
+                <h3>Outcomes
+                  <Hint text="Outcome là nút hoàn thành task (vd Phê duyệt/Từ chối); value ghi vào biến outcome để gateway rẽ nhánh." />
+                </h3>
+                <div className="alert info builder-info-box">
+                  Primary là nút chính. Bỏ qua validation cho phép gửi khi
+                  form chưa hợp lệ (vd Từ chối). Visible/enabled/navigation
+                  chưa hỗ trợ — xem docs/form-editor-gap.md.
                 </div>
-                <div className="field">
-                  <label htmlFor="builder-default-locale">Ngôn ngữ mặc định (preview)</label>
-                  <select id="builder-default-locale" value={previewLocale}
-                    onChange={(event) => setPreviewLocale(event.target.value as Locale)}>
-                    <option value="vi">Tiếng Việt</option>
-                    <option value="en">English</option>
-                  </select>
-                  <Hint text="Chỉ áp cho preview; end user theo locale tài khoản." />
-                </div>
-                <h3>Outcomes</h3>
             {schema.outcomes.map((outcome, index) => (
               <div key={index} className="builder-outcome">
                 <input aria-label="Outcome value" value={outcome.value}
@@ -919,19 +929,12 @@ export function FormBuilder({
                     outcomes: updateOutcome(schema.outcomes, index,
                       { value: event.target.value }),
                   })} />
-                <input aria-label="Outcome label VI"
-                  value={localizedValue(outcome.label, 'vi')} placeholder="Label VI"
+                <input aria-label="Outcome label"
+                  value={singleTextValue(outcome.label)} placeholder="Label"
                   onChange={(event) => applySchema({
                     ...schema,
                     outcomes: updateOutcome(schema.outcomes, index,
-                      { label: withLocalizedValue(outcome.label, 'vi', event.target.value) }),
-                  })} />
-                <input aria-label="Outcome label EN"
-                  value={localizedValue(outcome.label, 'en')} placeholder="Label EN"
-                  onChange={(event) => applySchema({
-                    ...schema,
-                    outcomes: updateOutcome(schema.outcomes, index,
-                      { label: withLocalizedValue(outcome.label, 'en', event.target.value) }),
+                      { label: withSingleText(event.target.value) }),
                   })} />
                 <label className="builder-check">
                   <input type="checkbox" checked={Boolean(outcome.primary)}
@@ -998,11 +1001,7 @@ export function FormBuilder({
                   Tạo form mới
                 </button>
               </div>
-            )}
-          </div>
-          )}
-        </div>
-      )}
+      </Drawer>
 
       {message && <div className="alert info" style={{ marginTop: 10 }}>{message}</div>}
       {problems !== null && problems.length > 0 && (
@@ -1012,16 +1011,11 @@ export function FormBuilder({
         </div>
       )}
 
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h3>Preview</h3>
-        <span className="builder-preview-tools">
-          <button type="button" className="btn secondary builder-mini"
-            onClick={resetPreviewData}>
-            <DeleteOutlined aria-hidden /> Xoá nhập thử
-          </button>
-        </span>
+      {previewMode && (<>
+      <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <IconBtn label="Xoá nhập thử" onClick={resetPreviewData}>
+          <DeleteOutlined /></IconBtn>
       </div>
-      <Hint text="Dữ liệu nhập thử giữ khi sửa label/required/điều kiện; đổi variable thì reset phần liên quan." />
       <div className={`builder-preview-frame device-${previewDevice}`}>
       <AntdFormView
         key={`builder-preview-${previewNonce}-${previewLocale}-${identity.tenant}-${identity.user}-${identity.groups}`}
@@ -1036,6 +1030,7 @@ export function FormBuilder({
         }}
       />
       </div>
+      </>)}
     </div>
   );
 }
@@ -1202,38 +1197,20 @@ function PropertyPanel({ component, variables, onPatch }: {
       {component.type === 'validationPanel' && (
         <Hint text="Hiển thị lỗi validation hiện tại của form (đọc từ form antd); label là tiêu đề panel." />
       )}
-      <div className="grid-2">
-        <div className="field">
-          <label htmlFor="prop-label-vi">Label (VI)</label>
-          <input id="prop-label-vi" value={localizedValue(component.label, 'vi')}
-            onChange={(event) => onPatch({
-              label: withLocalizedValue(component.label, 'vi', event.target.value),
-            })} />
-        </div>
-        <div className="field">
-          <label htmlFor="prop-label-en">Label (EN)</label>
-          <input id="prop-label-en" value={localizedValue(component.label, 'en')}
-            onChange={(event) => onPatch({
-              label: withLocalizedValue(component.label, 'en', event.target.value),
-            })} />
-        </div>
+      <div className="field">
+        <label htmlFor="prop-label">Label<Hint text="Nhãn hiển thị cho người dùng; 1 text tạm thời, đa ngôn ngữ qua UI Dictionary sau." /></label>
+        <input id="prop-label" value={singleTextValue(component.label)}
+          onChange={(event) => onPatch({
+            label: withSingleText(event.target.value),
+          })} />
       </div>
       {hasPlaceholder && (
-        <div className="grid-2">
-          <div className="field">
-            <label htmlFor="prop-ph-vi">Placeholder (VI)</label>
-            <input id="prop-ph-vi" value={localizedValue(component.placeholder, 'vi')}
-              onChange={(event) => onPatch({
-                placeholder: withLocalizedValue(component.placeholder, 'vi', event.target.value),
-              })} />
-          </div>
-          <div className="field">
-            <label htmlFor="prop-ph-en">Placeholder (EN)</label>
-            <input id="prop-ph-en" value={localizedValue(component.placeholder, 'en')}
-              onChange={(event) => onPatch({
-                placeholder: withLocalizedValue(component.placeholder, 'en', event.target.value),
-              })} />
-          </div>
+        <div className="field">
+          <label htmlFor="prop-placeholder">Placeholder<Hint text="Text gợi ý khi field trống, không phải giá trị." /></label>
+          <input id="prop-placeholder" value={singleTextValue(component.placeholder)}
+            onChange={(event) => onPatch({
+              placeholder: withSingleText(event.target.value),
+            })} />
         </div>
       )}
       {!display && component.type !== 'hidden' && (
@@ -1335,39 +1312,19 @@ function PropertyPanel({ component, variables, onPatch }: {
       {propTab === 'advanced' && (<>
       <div className="grid-2">
         <div className="field">
-          <label htmlFor="prop-tooltip-vi">Tooltip (VI)</label>
-          <input id="prop-tooltip-vi" value={localizedValue(component.tooltip, 'vi')}
+          <label htmlFor="prop-tooltip">Tooltip<Hint text="Hiện icon ? cạnh label; hover để xem giải thích cho người dùng." /></label>
+          <input id="prop-tooltip" value={singleTextValue(component.tooltip)}
             onChange={(event) => onPatch({
               tooltip: event.target.value
-                ? withLocalizedValue(component.tooltip, 'vi', event.target.value)
-                : undefined,
+                ? withSingleText(event.target.value) : undefined,
             })} />
         </div>
         <div className="field">
-          <label htmlFor="prop-tooltip-en">Tooltip (EN)</label>
-          <input id="prop-tooltip-en" value={localizedValue(component.tooltip, 'en')}
-            onChange={(event) => onPatch({
-              tooltip: event.target.value
-                ? withLocalizedValue(component.tooltip, 'en', event.target.value)
-                : undefined,
-            })} />
-        </div>
-        <div className="field">
-          <label htmlFor="prop-desc-vi">Mô tả (VI)</label>
-          <input id="prop-desc-vi" value={localizedValue(component.description, 'vi')}
+          <label htmlFor="prop-desc">Mô tả<Hint text="Text phụ dưới field, vd định dạng nhập hoặc cách dùng giá trị." /></label>
+          <input id="prop-desc" value={singleTextValue(component.description)}
             onChange={(event) => onPatch({
               description: event.target.value
-                ? withLocalizedValue(component.description, 'vi', event.target.value)
-                : undefined,
-            })} />
-        </div>
-        <div className="field">
-          <label htmlFor="prop-desc-en">Mô tả (EN)</label>
-          <input id="prop-desc-en" value={localizedValue(component.description, 'en')}
-            onChange={(event) => onPatch({
-              description: event.target.value
-                ? withLocalizedValue(component.description, 'en', event.target.value)
-                : undefined,
+                ? withSingleText(event.target.value) : undefined,
             })} />
         </div>
         <div className="field">

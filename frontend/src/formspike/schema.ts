@@ -98,7 +98,9 @@ export type LabelPosition = 'top' | 'left';
 export type Locale = 'vi' | 'en';
 export type LocalizedText = string | { vi?: string; en?: string };
 
-/** Chọn nhãn theo locale; thiếu bản dịch thì lùi về locale còn lại. */
+/** Chọn nhãn theo locale; thiếu bản dịch thì lùi về locale còn lại.
+ * Builder hiện nhập 1 text ghi cả vi/en (tạm bỏ chọn ngôn ngữ, chờ
+ * UI Dictionary); label cũ {vi,en} vẫn đọc đúng, ưu tiên vi khi sửa. */
 export function resolveLabel(label: LocalizedText | undefined, locale: Locale): string {
   if (label === undefined || label === null) {
     return '';

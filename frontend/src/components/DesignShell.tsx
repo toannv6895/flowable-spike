@@ -170,6 +170,8 @@ export function DesignShell({ identity }: { identity: Identity }) {
       setQuery('');
       await reloadModels(workspaceKey, appKey);
       setSelected(created);
+      if (newType === 'form' || newType === 'page') setModelsCollapsed(true);
+      setCreating(false);
       setNotice(warning
         ? `Đã tạo model ${key} (${newType}) v${created.version}. Lưu ý: ${warning}`
         : `Đã tạo model ${key} (${newType}) v${created.version} và definition tối thiểu ở module gốc.`);
@@ -288,13 +290,23 @@ export function DesignShell({ identity }: { identity: Identity }) {
             ) : (
               <div style={{ marginTop: 8 }}>
                 <div className="field">
-                  <label htmlFor="new-model-type">Loại</label>
-                  <select id="new-model-type" value={newType}
-                    onChange={(e) => setNewType(e.target.value as ModelType)}>
+                  <label>Loại model</label>
+                  <div className="create-type-grid" role="radiogroup"
+                    aria-label="Loại model">
                     {MODEL_TYPES.map(({ type, label }) => (
-                      <option key={type} value={type}>{label}</option>
+                      <button key={type} type="button" role="radio"
+                        aria-checked={newType === type}
+                        aria-label={`Tạo ${label}`}
+                        className={`create-type-tile${newType === type ? ' active' : ''}`}
+                        onClick={() => setNewType(type)}>
+                        <span className="create-type-icon" aria-hidden>
+                          {TYPE_ICON[type] ?? <AppstoreOutlined />}
+                        </span>
+                        <span>{label}</span>
+                      </button>
                     ))}
-                  </select>
+                  </div>
+                  <Hint text="Form và Page phân biệt ngay lúc tạo; vào edit không chuyển type." />
                 </div>
                 <div className="field">
                   <label htmlFor="new-model-key">Key</label>

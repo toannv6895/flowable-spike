@@ -414,3 +414,70 @@ button.builder-palette-group-title .anticon { margin-left: auto; font-size: 11px
 .builder-item:focus-within .builder-floating-toolbar {
   opacity: 1; visibility: visible; pointer-events: auto;
 }
+
+/* Toolbar review 15/12: header một thanh thẳng hàng, status dot,
+   locale combobox, gear drawer, mắt preview. */
+.topbar {
+  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  min-height: 52px; margin-bottom: 12px; padding: 6px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.brand h1 { font-size: 18px; line-height: 36px; white-space: nowrap; }
+.topbar-nav { margin: 0; flex: 0 0 auto; }
+.topbar .tab { height: 36px; padding: 0 16px; }
+.identity { display: flex; gap: 8px; margin-left: auto; align-items: center; }
+.identity input { width: 130px; height: 36px; padding: 0 10px; }
+.identity input#groups { width: 190px; }
+.tabs .tab { height: 36px; display: inline-flex; align-items: center; }
+.locale-select {
+  width: auto; height: 32px; padding: 0 26px 0 10px; font-weight: 600;
+  border-radius: 8px; background: var(--surface-2);
+}
+.status-dot {
+  width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto;
+  display: inline-block; cursor: help;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent);
+}
+.status-dot.clean { background: var(--success); color: var(--success); }
+.status-dot.dirty { background: var(--warning); color: var(--warning); }
+.status-dot.new { background: var(--danger); color: var(--danger); }
+.builder-topbar { min-height: 52px; padding: 8px 14px; }
+.builder-topbar-title, .builder-topbar-tools { align-items: center; }
+.builder-topbar .btn.builder-mini, .builder-topbar .btn.builder-deploy { height: 32px; }
+.ant-drawer-content, .ant-drawer-header { background: var(--surface) !important; color: var(--text); }
+.ant-drawer-title, .ant-drawer-close { color: var(--text) !important; }
+.ant-drawer-header { border-bottom: 1px solid var(--border) !important; }
+.ant-drawer-section, .ant-drawer-body, .ant-drawer-mask + .ant-drawer-content-wrapper .ant-drawer-content {
+  background: var(--surface) !important; color: var(--text);
+}
+.ant-drawer-body .grid-3, .ant-drawer-body .grid-2 { grid-template-columns: 1fr; }
+.ant-drawer-body select, .ant-drawer-body input { width: 100%; }
+
+/* UI Dictionary select suggestion id | vi | en. */
+.dict-select { position: relative; }
+.dict-suggestions {
+  border: 1px solid var(--border); border-radius: 10px; margin-top: 6px;
+  background: var(--surface-2); padding: 6px; display: flex;
+  flex-direction: column; gap: 2px; max-height: 260px; overflow: auto;
+}
+.dict-suggestion {
+  display: flex; gap: 8px; align-items: center; text-align: left;
+  background: transparent; border: none; color: var(--text);
+  padding: 7px 9px; border-radius: 7px; font-size: 13px;
+}
+.dict-suggestion:hover, .dict-suggestion[aria-selected="true"] { background: var(--surface); }
+.dict-suggestion code { color: var(--accent); }
+.dict-create { display: flex; flex-direction: column; gap: 6px; padding: 4px; }
+.builder-info-box { font-size: 12.5px; padding: 9px 11px; margin-bottom: 12px; }
+
+/* Create model: chọn type icon+label, form/page rõ ràng từ đầu. */
+.create-type-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.create-type-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 9px 4px; background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px; font-size: 11.5px;
+}
+.create-type-tile:hover { border-color: var(--accent); }
+.create-type-tile.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.create-type-icon { font-size: 18px; color: var(--accent); }
+.builder-mode-toggle button { padding: 5px 10px; }

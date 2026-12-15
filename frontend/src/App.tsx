@@ -43,19 +43,18 @@ export default function App() {
         <div className="brand">
           <h1><PartitionOutlined aria-hidden /> Orchestrate Studio</h1>
         </div>
+        <nav className="tabs topbar-nav" aria-label="Khu vực chính">
+          <button type="button" className={`tab${area === 'design' ? ' active' : ''}`}
+            onClick={() => setArea('design')}>
+            <AppstoreOutlined aria-hidden /> Design
+          </button>
+          <button type="button" className={`tab${area === 'work' ? ' active' : ''}`}
+            onClick={() => setArea('work')}>
+            <InboxOutlined aria-hidden /> Work
+          </button>
+        </nav>
         <IdentityBar identity={identity} onChange={setIdentity} />
       </header>
-
-      <nav className="tabs" aria-label="Khu vực chính">
-        <button type="button" className={`tab${area === 'design' ? ' active' : ''}`}
-          onClick={() => setArea('design')}>
-          <AppstoreOutlined aria-hidden /> Design
-        </button>
-        <button type="button" className={`tab${area === 'work' ? ' active' : ''}`}
-          onClick={() => setArea('work')}>
-          <InboxOutlined aria-hidden /> Work
-        </button>
-      </nav>
 
       {area === 'design' && <DesignShell identity={identity} />}
       {area === 'work' && (

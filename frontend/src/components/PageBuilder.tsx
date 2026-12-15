@@ -1,17 +1,22 @@
 import React, { DragEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { GridOverlay } from './GridOverlay';
 import {
-  ColumnWidthOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined,
-  StarFilled, StarOutlined,
+  CheckCircleOutlined, ColumnWidthOutlined, CopyOutlined, DeleteOutlined,
+  DesktopOutlined, DownloadOutlined, EyeInvisibleOutlined, EyeOutlined,
+  MobileOutlined, RedoOutlined, RocketOutlined, SettingOutlined,
+  StarFilled, StarOutlined, TabletOutlined, UndoOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
+import { Drawer } from 'antd';
 import { PaletteBlockIcon } from './PaletteIcons';
 import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
-  Hint,
+  Hint, IconBtn, StatusDot,
 } from './ui';
 import { Identity } from '../api/types';
-import { localizedValue, withLocalizedValue } from '../formspike/builder';
+import {
+  localizedValue, singleTextValue, withLocalizedValue, withSingleText,
+} from '../formspike/builder';
 import { describeError, FormApiError, workApi } from '../formspike/api';
 import {
   extractProblems,
@@ -108,7 +113,11 @@ export function PageBuilder({
   const dragRef = useRef<ColumnDrag | null>(null);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
-  const [previewLocale, setPreviewLocale] = useState<Locale>(locale);
+  const previewLocale: Locale = 'vi'; // tạm bỏ chọn ngôn ngữ, chờ UI Dictionary
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [deployedVersion, setDeployedVersion] = useState<unknown>(null);
   const undoStack = useRef<PageSchema[]>([]);
   const redoStack = useRef<PageSchema[]>([]);
   const lastHistoryPush = useRef(0);
@@ -147,6 +156,7 @@ export function PageBuilder({
       syncHistoryCounts();
     }
     lastHistoryPush.current = now;
+    setDirty(true);
     onPageChange(next, { dirty: true });
   };
   const undo = useCallback(() => {
@@ -156,6 +166,7 @@ export function PageBuilder({
     redoStack.current = [...redoStack.current, page];
     lastHistoryPush.current = 0;
     syncHistoryCounts();
+    setDirty(true);
     onPageChange(previous, { dirty: true });
   }, [page, onPageChange]);
   const redo = useCallback(() => {
@@ -165,6 +176,7 @@ export function PageBuilder({
     undoStack.current = [...undoStack.current, page];
     lastHistoryPush.current = 0;
     syncHistoryCounts();
+    setDirty(true);
     onPageChange(next, { dirty: true });
   }, [page, onPageChange]);
   useEffect(() => {
@@ -229,6 +241,8 @@ export function PageBuilder({
         setMessage(`Page ${openKey}: backend trả payload không có columns[].`);
         return;
       }
+      setDirty(false);
+      setDeployedVersion((payload as { version?: unknown })?.version ?? null);
       onPageChange(definition, { dirty: false });
       setSelected(null);
       setProblems(null);
@@ -294,6 +308,8 @@ export function PageBuilder({
       const body = await workApi.deployPageDefinition(identity, page);
       const deployed = normalizePageDefinition(body, page.key) ?? page;
       const version = (body as { version?: unknown })?.version;
+      setDirty(false);
+      setDeployedVersion(version ?? null);
       onPageChange(deployed, { dirty: false });
       setProblems([]);
       setMessage(`Đã deploy page ${deployed.key} version ${version ?? 'mới'}.`);
@@ -314,6 +330,41 @@ export function PageBuilder({
 
   return (
     <div>
+      <div className="builder-topbar">
+        <div className="builder-topbar-title">
+          <strong>{resolveLabel(page.name, locale) || page.key}</strong>
+          <code className="muted">{page.key}</code>
+          <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
+        </div>
+        <div className="builder-topbar-tools">
+          <BuilderModeToggle mode={mode} onMode={switchMode} />
+          <span className="builder-topbar-sep" aria-hidden />
+          <IconBtn label="Hoàn tác (Ctrl+Z)" disabled={historyCounts.undo === 0} onClick={undo}>
+            <UndoOutlined /></IconBtn>
+          <IconBtn label="Làm lại (Ctrl+Y)" disabled={historyCounts.redo === 0} onClick={redo}>
+            <RedoOutlined /></IconBtn>
+          <span className="builder-topbar-sep" aria-hidden />
+          {([['desktop', 'Desktop', <DesktopOutlined key="d" />],
+             ['tablet', 'Tablet', <TabletOutlined key="t" />],
+             ['mobile', 'Mobile', <MobileOutlined key="m" />]] as const)
+            .map(([id, label, icon]) => (
+              <IconBtn key={id} label={label} active={previewDevice === id}
+                onClick={() => setPreviewDevice(id)}>{icon}</IconBtn>
+            ))}
+          <IconBtn label={previewMode ? 'Quay lại sửa' : 'Preview (con mắt)'}
+            active={previewMode} onClick={() => setPreviewMode((v) => !v)}>
+            {previewMode ? <EyeInvisibleOutlined /> : <EyeOutlined />}</IconBtn>
+          <IconBtn label="Page Settings" active={settingsOpen}
+            onClick={() => setSettingsOpen(true)}><SettingOutlined /></IconBtn>
+          <span className="builder-topbar-sep" aria-hidden />
+          <IconBtn label="Validate" disabled={busy}
+            onClick={() => void validate()}><CheckCircleOutlined /></IconBtn>
+          <button type="button" className="btn builder-deploy" disabled={busy}
+            onClick={() => void deploy()}><RocketOutlined aria-hidden /> Deploy</button>
+        </div>
+      </div>
+      <Drawer title="Page Settings" placement="right" width={420}
+        open={settingsOpen} onClose={() => setSettingsOpen(false)}>
       <div className="row" style={{ marginBottom: 10 }}>
         <select aria-label="Page definition có sẵn" style={{ width: 240 }}
           value={openKey} onChange={(event) => setOpenKey(event.target.value)}>
@@ -349,26 +400,34 @@ export function PageBuilder({
             onChange={(event) => apply({ ...page, key: event.target.value })} />
         </div>
         <div className="field">
-          <label htmlFor="page-name-vi">Tên (VI)</label>
-          <input id="page-name-vi" value={localizedValue(page.name, 'vi')}
+          <label htmlFor="page-name">Tên</label>
+          <input id="page-name" value={singleTextValue(page.name)}
             onChange={(event) => apply({
-              ...page, name: withLocalizedValue(page.name, 'vi', event.target.value),
-            })} />
-        </div>
-        <div className="field">
-          <label htmlFor="page-name-en">Tên (EN)</label>
-          <input id="page-name-en" value={localizedValue(page.name, 'en')}
-            onChange={(event) => apply({
-              ...page, name: withLocalizedValue(page.name, 'en', event.target.value),
+              ...page, name: withSingleText(event.target.value),
             })} />
         </div>
       </div>
 
 
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-        <h3 style={{ margin: 0 }}>Blocks <span className="badge">{blocks.length}</span></h3>
-        <span className="builder-history">
-          <BuilderModeToggle mode={mode} onMode={switchMode} />
+        <div className="field"><label>Scope</label>
+        <select aria-label="Scope page" value={page.scopeType ?? 'none'}
+          onChange={(event) => apply({
+            ...page,
+            scopeType: event.target.value as PageSchema['scopeType'],
+          })}>
+          <option value="none">Không scope</option>
+          <option value="case">Case page</option>
+          <option value="process">Process page</option>
+        </select>
+        {page.scopeType && page.scopeType !== 'none' && (
+          <input aria-label="Scope form key" placeholder="scope form key"
+            style={{ width: 180 }} value={page.scopeFormKey ?? ''}
+            onChange={(event) => apply({
+              ...page, scopeFormKey: event.target.value || undefined,
+            })} />
+        )}
+        </div>
+        <div className="row">
           <button type="button" className="btn secondary builder-mini"
             aria-pressed={Boolean(page.favorite)}
             onClick={() => apply({ ...page, favorite: page.favorite ? undefined : true })}>
@@ -407,9 +466,9 @@ export function PageBuilder({
                 });
               }} />
           </label>
-        </span>
-      </div>
-      {mode === 'json' ? (
+        </div>
+      </Drawer>
+      {previewMode ? null : mode === 'json' ? (
         <div>
           <textarea value={editorText} spellCheck={false} rows={24}
             aria-label="Page JSON"
@@ -459,22 +518,6 @@ export function PageBuilder({
           </button>
         ))}
         </div>
-        <select aria-label="Scope page" value={page.scopeType ?? 'none'}
-          onChange={(event) => apply({
-            ...page,
-            scopeType: event.target.value as PageSchema['scopeType'],
-          })}>
-          <option value="none">Không scope</option>
-          <option value="case">Case page</option>
-          <option value="process">Process page</option>
-        </select>
-        {page.scopeType && page.scopeType !== 'none' && (
-          <input aria-label="Scope form key" placeholder="scope form key"
-            style={{ width: 180 }} value={page.scopeFormKey ?? ''}
-            onChange={(event) => apply({
-              ...page, scopeFormKey: event.target.value || undefined,
-            })} />
-        )}
       </div>
       <div className="builder-canvas-head">
         <h3 style={{ margin: 0 }}>Block ({blocks.length})</h3>
@@ -1036,21 +1079,13 @@ export function PageBuilder({
                   onChange={(event) => applyColumns(updateColumn(
                     page.columns, selected, { name: event.target.value }))} />
               </div>
-              <div className="grid-2">
-                <div className="field">
-                  <label htmlFor="col-label-vi">Label (VI)</label>
-                  <input id="col-label-vi" value={localizedValue(selectedColumn.label, 'vi')}
-                    onChange={(event) => applyColumns(updateColumn(page.columns, selected, {
-                      label: withLocalizedValue(selectedColumn.label, 'vi', event.target.value),
+              <div className="field">
+                <label htmlFor="col-label">Label</label>
+                <input id="col-label" value={singleTextValue(selectedColumn.label)}
+                  onChange={(event) => applyColumns(updateColumn(
+                    page.columns, selected, {
+                      label: withSingleText(event.target.value),
                     }))} />
-                </div>
-                <div className="field">
-                  <label htmlFor="col-label-en">Label (EN)</label>
-                  <input id="col-label-en" value={localizedValue(selectedColumn.label, 'en')}
-                    onChange={(event) => applyColumns(updateColumn(page.columns, selected, {
-                      label: withLocalizedValue(selectedColumn.label, 'en', event.target.value),
-                    }))} />
-                </div>
               </div>
               <label className="builder-check">
                 <input type="checkbox" checked={Boolean(selectedColumn.sortable)}
@@ -1095,15 +1130,6 @@ export function PageBuilder({
       </div>
 
       </>)}
-      <div className="row" style={{ marginTop: 14 }}>
-        <button type="button" className="btn secondary" disabled={busy}
-          onClick={() => void validate()}>Validate</button>
-        <button type="button" className="btn" disabled={busy}
-          onClick={() => void deploy()}>Deploy version mới</button>
-        <span className="muted" style={{ fontSize: 12 }}>
-          Validate POST /api/pages/{'{key}'}/validate · Deploy PUT /api/pages/{'{key}'}
-        </span>
-      </div>
       {message && <div className="alert info" style={{ marginTop: 10 }}>{message}</div>}
       {problems !== null && problems.length > 0 && (
         <div className="alert error" style={{ marginTop: 10 }}>
@@ -1112,25 +1138,7 @@ export function PageBuilder({
         </div>
       )}
 
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h3>Preview page (block layout)</h3>
-        <span className="builder-preview-tools">
-          {([['desktop', 'Desktop'], ['tablet', 'Tablet 768'], ['mobile', 'Mobile 390']] as const)
-            .map(([id, label]) => (
-              <button key={id} type="button"
-                className={"btn secondary builder-mini" + (previewDevice === id ? " builder-tool-active" : "")}
-                aria-pressed={previewDevice === id}
-                onClick={() => setPreviewDevice(id)}>{label}</button>
-            ))}
-          <span aria-hidden>|</span>
-          {(['vi', 'en'] as const).map((loc) => (
-            <button key={loc} type="button"
-              className={"btn secondary builder-mini" + (previewLocale === loc ? " builder-tool-active" : "")}
-              aria-pressed={previewLocale === loc}
-              onClick={() => setPreviewLocale(loc)}>{loc.toUpperCase()}</button>
-          ))}
-        </span>
-      </div>
+      {previewMode && (
       <div className={"builder-preview-frame device-" + previewDevice}>
       <AntdPageView
         key={"page-preview-" + previewLocale + "-" + identity.tenant + "-" + identity.user
@@ -1140,6 +1148,7 @@ export function PageBuilder({
         locale={previewLocale}
       />
       </div>
+      )}
     </div>
   );
 }

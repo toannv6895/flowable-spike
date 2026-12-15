@@ -27,9 +27,9 @@ import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
 import { UploadedFilesPanel } from './UploadedFilesPanel';
 import {
-  InboxOutlined, PlayCircleOutlined, ReloadOutlined, RocketOutlined,
+  PlayCircleOutlined, ReloadOutlined, RocketOutlined,
 } from '@ant-design/icons';
-import { IconBtn } from './ui';
+import { IconBtn, LocaleSelect } from './ui';
 
 // Work UI: deploy + start process mẫu qua start form, danh sách task thật
 // (GET /api/work/tasks) kèm dueDate/SLA, mở form từ task; form scope theo
@@ -365,12 +365,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0 }}>Work</h2>
-          <div className="tabs" style={{ marginBottom: 0 }}>
-            <button type="button" className={`tab${locale === 'vi' ? ' active' : ''}`}
-              onClick={() => setLocale('vi')}>VI</button>
-            <button type="button" className={`tab${locale === 'en' ? ' active' : ''}`}
-              onClick={() => setLocale('en')}>EN</button>
-          </div>
+          <LocaleSelect value={locale} onChange={setLocale} />
         </div>
         <div className="row">
           <button type="button" className="btn" disabled={deploying || startLoading}
@@ -426,15 +421,15 @@ export function WorkPanel({ identity }: { identity: Identity }) {
 
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0 }}><InboxOutlined aria-hidden /> Task <span className="badge">{tasks.length}</span></h2>
+          <h2 style={{ margin: 0 }}>Task ({tasks.length})</h2>
           <label className="builder-check">
             <input type="checkbox" checked={mineOnly}
               onChange={(event) => setMineOnly(event.target.checked)} />
-            Của tôi
+            Của tôi (mine=true: assignee/candidate của {identity.user})
           </label>
         </div>
         {tasks.length === 0 && !loadingTasks && (
-          <div className="empty-state"><InboxOutlined aria-hidden /><span>Chưa có task</span></div>
+          <p className="muted">Chưa có task nào. Deploy + start process mẫu ở trên, hoặc Refresh.</p>
         )}
         {tasks.length > 0 && (
           <div style={{ overflowX: 'auto' }}>

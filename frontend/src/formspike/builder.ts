@@ -1011,6 +1011,18 @@ export function withLocalizedValue(
   return { ...(text ?? {}), [locale]: value };
 }
 
+/** Text đơn của nhãn: ưu tiên vi (label cũ), rồi en, rồi chuỗi trần. */
+export function singleTextValue(text: LocalizedText | undefined): string {
+  if (text === undefined || text === null) return '';
+  return typeof text === 'string' ? text : (text.vi ?? text.en ?? '');
+}
+
+/** Ghi text đơn vào cả vi/en để renderer/seed cũ không vỡ;
+ * khi có UI Dictionary sẽ thay bằng tham chiếu id. */
+export function withSingleText(value: string): LocalizedText {
+  return { vi: value, en: value };
+}
+
 // --- Điều kiện đơn giản cho panel thuộc tính -------------------------------
 // Chỉ một phép so sánh: variable + toán tử + giá trị. Điều kiện phức tạp
 // (and/or/not/in/gte/lte/chuỗi trần) không parse được thành dạng đơn giản

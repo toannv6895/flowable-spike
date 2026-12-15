@@ -119,3 +119,17 @@ của nhà cung cấp nào).
   search "chu ky", kéo palette->canvas 16->17, click mở Field Settings,
   page block/cột tile, 0 pageerror). Screenshot
   `docs/evidence-design/20-23` (PNG local). Stack đã dừng, port sạch.
+
+## Toolbar review + 1 text label (15/12/2026 tối)
+- Review 6 điểm trong `docs/ui-ux-notes.md`: gear Form/Page Settings mở
+  drawer phải (panel phải chỉ Field Settings), icon mắt toggle
+  edit/preview toàn canvas, gộp button trùng (bỏ hàng header Form +
+  Chạy/Builder/Page + VI/EN và hàng Preview dưới builder; page builder có
+  topbar như form, Validate/Deploy lên toolbar), status chấm tròn
+  xanh/vàng/đỏ + tooltip, header một thanh brand/Design/Work/identity
+  cao 36px thẳng hàng.
+- Ngôn ngữ builder: tạm bỏ chọn VI/EN, label/placeholder/tooltip/mô tả
+  nhập 1 text ghi cả vi/en, đọc label cũ ưu tiên vi. UI Dictionary chỉ
+  là kế hoạch trong ui-ux-notes, chưa triển khai.
+- Kiểm chứng: vitest 74/74, tsc sạch, build pass, browser thật 15 PASS /
+  0 FAIL, evidence `docs/evidence-design/24..30`. Stack dừng, port sạch.

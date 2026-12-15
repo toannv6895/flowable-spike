@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Tooltip } from 'antd';
+import type { Locale } from '../formspike/schema';
 import {
   CodeOutlined, DragOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
   QuestionCircleOutlined,
@@ -60,8 +61,7 @@ export function BuilderCanvasControls({ leftCollapsed, rightCollapsed,
         {rightCollapsed ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />}
       </IconBtn>
       <label className="builder-zoom-label">
-        Zoom
-        <select aria-label="Zoom canvas" value={String(zoom)}
+        <select aria-label="Zoom canvas" title="Zoom canvas" value={String(zoom)}
           onChange={(event) => onZoom(event.target.value === 'fit'
             ? 'fit' : Number(event.target.value) as CanvasZoom)}>
           <option value="fit">Fit</option>
@@ -87,23 +87,57 @@ export function BuilderPanelRail({ label, onExpand }: {
   );
 }
 
-/** Toggle Kéo-thả | JSON dạng segmented trên toolbar editor. */
+/** Toggle Kéo-thả | JSON: icon segmented, tooltip thay text.
+ * Mode sửa cùng model, không phải chuyển type form/page. */
 export function BuilderModeToggle({ mode, onMode }: {
   mode: 'drag' | 'json';
   onMode: (mode: 'drag' | 'json') => void;
 }) {
   return (
     <span className="builder-mode-toggle" role="group" aria-label="Chế độ sửa">
-      <button type="button" aria-pressed={mode === 'drag'}
-        className={mode === 'drag' ? 'active' : ''}
-        onClick={() => onMode('drag')}>
-        <DragOutlined aria-hidden /> Kéo-thả
-      </button>
-      <button type="button" aria-pressed={mode === 'json'}
-        className={mode === 'json' ? 'active' : ''}
-        onClick={() => onMode('json')}>
-        <CodeOutlined aria-hidden /> JSON
-      </button>
+      <Tooltip title="Kéo-thả">
+        <button type="button" aria-label="Kéo-thả" aria-pressed={mode === 'drag'}
+          className={mode === 'drag' ? 'active' : ''}
+          onClick={() => onMode('drag')}>
+          <DragOutlined aria-hidden />
+        </button>
+      </Tooltip>
+      <Tooltip title="JSON">
+        <button type="button" aria-label="JSON" aria-pressed={mode === 'json'}
+          className={mode === 'json' ? 'active' : ''}
+          onClick={() => onMode('json')}>
+          <CodeOutlined aria-hidden />
+        </button>
+      </Tooltip>
     </span>
+  );
+}
+
+/** Locale VI/EN dạng combobox chọn 1 thay 2 button (Work; builder tạm bỏ). */
+export function LocaleSelect({ value, onChange, label = 'Ngôn ngữ' }: {
+  value: Locale; onChange: (locale: Locale) => void; label?: string;
+}) {
+  return (
+    <select aria-label={label} title={label} className="locale-select"
+      value={value} onChange={(e) => onChange(e.target.value as Locale)}>
+      <option value="vi">VI</option>
+      <option value="en">EN</option>
+    </select>
+  );
+}
+
+/** Status chấm tròn: xanh đã deploy sạch, vàng chưa lưu, đỏ chưa deploy.
+ * Màu không đứng một mình: tooltip + aria-label ghi rõ trạng thái. */
+export function StatusDot({ dirty, deployedVersion }: {
+  dirty: boolean; deployedVersion: unknown;
+}) {
+  const state = dirty ? 'dirty' : deployedVersion != null ? 'clean' : 'new';
+  const label = dirty
+    ? `Chưa lưu thay đổi${deployedVersion != null ? ` (đã deploy v${deployedVersion})` : ' · chưa deploy'}`
+    : deployedVersion != null ? `Đã lưu · đã deploy v${deployedVersion}` : 'Chưa deploy lần nào';
+  return (
+    <Tooltip title={label}>
+      <span className={`status-dot ${state}`} role="img" aria-label={label} title={label} />
+    </Tooltip>
   );
 }

@@ -45,8 +45,8 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   formKey?: string;
   pageKey?: string;
 }) {
-  const [locale, setLocale] = useState<Locale>('vi');
-  const [mode, setMode] = useState<'run' | 'builder' | 'page'>(initialMode);
+  const [locale] = useState<Locale>('vi');
+  const [mode] = useState<'run' | 'builder' | 'page'>(initialMode);
   const initialForm: FormSchema = formKey === LOAN_FORM_KEY ? loanForm
     : { ...loanForm, key: formKey, name: formKey };
   const initialPage: PageSchema = pageKey === SAMPLE_PAGE_KEY ? slaDefinitionsPage
@@ -148,51 +148,6 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   return (
     <div>
       <section className="card" style={{ marginBottom: 16 }}>
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0 }}>Form</h2>
-          <div className="row">
-            <div className="tabs" style={{ marginBottom: 0 }}>
-              <button
-                type="button"
-                className={`tab${mode === 'run' ? ' active' : ''}`}
-                onClick={() => setMode('run')}
-              >
-                Chạy
-              </button>
-              <button
-                type="button"
-                className={`tab${mode === 'builder' ? ' active' : ''}`}
-                onClick={() => setMode('builder')}
-              >
-                Builder
-              </button>
-              <button
-                type="button"
-                className={`tab${mode === 'page' ? ' active' : ''}`}
-                onClick={() => setMode('page')}
-              >
-                Page
-              </button>
-            </div>
-            <div className="tabs" style={{ marginBottom: 0 }}>
-              <button
-                type="button"
-                className={`tab${locale === 'vi' ? ' active' : ''}`}
-                onClick={() => setLocale('vi')}
-              >
-                VI
-              </button>
-              <button
-                type="button"
-                className={`tab${locale === 'en' ? ' active' : ''}`}
-                onClick={() => setLocale('en')}
-              >
-                EN
-              </button>
-            </div>
-          </div>
-        </div>
-
         {mode === 'page' ? (
           <>
             <PageBuilder
@@ -231,7 +186,6 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 setBuilderSchema(next);
               }}
               handlers={handlers}
-              onClose={() => setMode('run')}
               onDeployed={(deployed, version) => {
                 setFormSchema(deployed);
                 setFormSource(`backend /api/forms/${deployed.key} v${version ?? '?'}`);
