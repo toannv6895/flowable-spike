@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:flowable="http://flowable.org/bpmn"
+             xmlns:evt="http://example.com/event-registry"
+             targetNamespace="http://example.com/event-registry-seed">
+
+  <!-- Publishes loanApproved to the internal outbound channel via the
+       internalEventTask delegate with variable-to-payload mapping. -->
+  <process id="loanNotifier" name="Loan Notifier" isExecutable="true">
+    <startEvent id="start"/>
+    <sequenceFlow id="flowStartPublish" sourceRef="start" targetRef="publishLoanApproved"/>
+
+    <serviceTask id="publishLoanApproved" name="Publish loan approved"
+                 flowable:delegateExpression="${internalEventTask}">
+      <extensionElements>
+        <evt:publish eventKey="loanApproved" channelKey="loanInternalOutbound"/>
+        <evt:mapping>[{"payloadField":"loanId","variable":"loanId"},{"payloadField":"approvedBy","variable":"approvedBy"},{"payloadField":"amount","variable":"loanAmount"}]</evt:mapping>
+      </extensionElements>
+    </serviceTask>
+    <sequenceFlow id="flowPublishEnd" sourceRef="publishLoanApproved" targetRef="end"/>
+
+    <endEvent id="end"/>
+  </process>
+</definitions>

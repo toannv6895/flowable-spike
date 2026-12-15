@@ -92,3 +92,20 @@ tab SLA trong React. Timer hiện chạy trên bảng `sla_timer` sau interface
 `EMAIL_QUEUED` chưa gửi SMTP thật. Test: 52/52 pass; chi tiết ở
 `docs/sla-status.md`, hướng dẫn test tay + Postman ở
 `docs/huong-dan-test-sla.md` và `docs/flowable-sla.postman_collection.json`.
+
+## Channel / Event epic (15/12/2026, branch `channel-event`)
+
+Module `eventregistry` (EVT-01..05 vertical slice): event/channel definition
+versioned theo tenant/key + validate problemId + permission
+`access-events`/`access-channels`, adapter sinh `.event`/`.channel` JSON
+deploy vào OSS Event Registry engine thật (internal/rest đăng ký thành
+channel type của engine), REST webhook inbound auth API key/HMAC qua
+`secret://`, outbound REST webhook, Kafka/RabbitMQ/JMS ở mức config
+(`CONFIG_ONLY`, test-connection `BLOCKED` trung thực — chưa có broker thật),
+mapping BPMN/CMMN độc lập + seed process/case chạy correlation thật, audit
+event instance + dedup/idempotency, tab Event & Channel (antd, VI/EN),
+actionButton form publish event nội bộ. Backlog thêm epic EVT-01..07
+(117 hạng mục, 74.2–116.6 PM). Test: backend 156/156, vitest 72/72, build
+pass, browser thật 10 PASS/0 FAIL. Chi tiết done/partial/blocked:
+`docs/channel-event-status.md`; test tay: `docs/huong-dan-test-channel-event.md`;
+Postman: `docs/flowable-channel-event.postman_collection.json`.

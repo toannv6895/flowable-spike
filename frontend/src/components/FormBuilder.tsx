@@ -2074,15 +2074,41 @@ function ActionEditor({ component, onPatch }: {
           ? undefined
           : event.target.value === 'service'
             ? { kind: 'service', serviceKey: '', operationKey: '' }
-            : { kind: 'script', script: "status = 'done'" })}>
+            : event.target.value === 'event'
+              ? { kind: 'event', channelKey: '', eventKey: '' }
+              : { kind: 'script', script: "status = 'done'" })}>
         {component.type === 'button' && (
           <option value="">Không hành động (nút thường)</option>
         )}
         <option value="script">Script (gán literal)</option>
         <option value="service">Service registry</option>
+        <option value="event">Publish event (channel nội bộ)</option>
       </select>
       {component.type === 'button' && !component.action ? null
-        : action.kind === 'script' ? (
+        : action.kind === 'event' ? (
+        <div className="grid-2">
+          <div className="field">
+            <label htmlFor="prop-action-channel">Channel key</label>
+            <input id="prop-action-channel" value={action.channelKey ?? ''}
+              placeholder="loanInternalInbound"
+              onChange={(event) => setAction({
+                ...action, channelKey: event.target.value,
+              })} />
+          </div>
+          <div className="field">
+            <label htmlFor="prop-action-event">Event key</label>
+            <input id="prop-action-event" value={action.eventKey ?? ''}
+              placeholder="loanApproved"
+              onChange={(event) => setAction({
+                ...action, eventKey: event.target.value,
+              })} />
+          </div>
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            Bấm nút sẽ publish event với payload là giá trị form hiện tại
+            vào channel nội bộ (cần quyền access-events).
+          </p>
+        </div>
+      ) : action.kind === 'script' ? (
         <>
           <textarea aria-label="Script gán literal" rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}

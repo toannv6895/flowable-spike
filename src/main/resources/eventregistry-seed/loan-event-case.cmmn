@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/cmmn"
+             targetNamespace="http://example.com/event-registry-seed">
+
+  <!-- Case waiting for a loanApproved event with matching loanId
+       correlation; the human task becomes available when it arrives. -->
+  <case id="loanEventCase" name="Loan Event Case">
+    <casePlanModel id="casePlanModel" name="Loan Event Case Plan">
+      <planItem id="planItemLoanApproved" definitionRef="loanApprovedListener"/>
+      <planItem id="planItemReview" definitionRef="reviewCaseTask">
+        <entryCriterion id="entryReview" sentryRef="sentryLoanApproved"/>
+      </planItem>
+
+      <sentry id="sentryLoanApproved">
+        <planItemOnPart id="onPartLoanApproved" sourceRef="planItemLoanApproved">
+          <standardEvent>occur</standardEvent>
+        </planItemOnPart>
+      </sentry>
+
+      <eventListener id="loanApprovedListener" name="Loan approved">
+        <extensionElements>
+          <flowable:eventType>loanApproved</flowable:eventType>
+          <flowable:channelKey>loanInternalInbound</flowable:channelKey>
+          <flowable:eventCorrelationParameter name="loanId" type="string" value="${loanId}"/>
+          <flowable:eventOutParameter source="approvedBy" sourceType="string" target="approvedBy"/>
+        </extensionElements>
+      </eventListener>
+
+      <humanTask id="reviewCaseTask" name="Review loan case"/>
+    </casePlanModel>
+  </case>
+</definitions>

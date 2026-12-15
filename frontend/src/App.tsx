@@ -14,12 +14,17 @@ import { SlaPanel } from './components/SlaPanel';
 const FormSpikePanel = lazy(() =>
   import('./components/FormSpikePanel').then((m) => ({ default: m.FormSpikePanel })),
 );
+const EventRegistryPanel = lazy(() =>
+  import('./components/eventregistry/EventRegistryPanel').then((m) => ({
+    default: m.EventRegistryPanel,
+  })),
+);
 const WorkPanel = lazy(() =>
   import('./components/WorkPanel').then((m) => ({ default: m.WorkPanel })),
 );
 import { TestPanel } from './components/TestPanel';
 
-type Tab = 'definitions' | 'dictionary' | 'dataObjects' | 'masterData' | 'sla' | 'work' | 'formSpike' | 'logs' | 'import';
+type Tab = 'definitions' | 'dictionary' | 'dataObjects' | 'masterData' | 'sla' | 'events' | 'work' | 'formSpike' | 'logs' | 'import';
 type Mode = 'view' | 'edit' | 'test';
 
 const IDENTITY_STORAGE_KEY = 'service-registry-identity';
@@ -27,13 +32,13 @@ const IDENTITY_STORAGE_KEY = 'service-registry-identity';
 function loadIdentity(): Identity {
   try {
     const raw = localStorage.getItem(IDENTITY_STORAGE_KEY);
-    if (raw) return { tenant: 'default', user: 'olivia', groups: 'access-forms,approvers', ...JSON.parse(raw) };
+    if (raw) return { tenant: 'default', user: 'olivia', groups: 'access-forms,access-slas,access-events,access-channels,approvers', ...JSON.parse(raw) };
   } catch {
     // fall through to defaults
   }
   // Mặc định khớp identity seed backend (olivia thuộc access-forms + approvers)
   // để inbox mine/claim thấy task candidateGroups=approvers ngay.
-  return { tenant: 'default', user: 'olivia', groups: 'access-forms,approvers' };
+  return { tenant: 'default', user: 'olivia', groups: 'access-forms,access-slas,access-events,access-channels,approvers' };
 }
 
 export default function App() {
@@ -134,6 +139,9 @@ export default function App() {
         <button className={`tab${tab === 'sla' ? ' active' : ''}`} onClick={() => setTab('sla')}>
           SLA
         </button>
+        <button className={`tab${tab === 'events' ? ' active' : ''}`} onClick={() => setTab('events')}>
+          Event &amp; Channel
+        </button>
         <button className={`tab${tab === 'work' ? ' active' : ''}`} onClick={() => setTab('work')}>
           Work
         </button>
@@ -155,6 +163,11 @@ export default function App() {
       {tab === 'dataObjects' && <DataObjectsPanel identity={identity} />}
       {tab === 'masterData' && <MasterDataPanel identity={identity} />}
       {tab === 'sla' && <SlaPanel identity={identity} />}
+      {tab === 'events' && (
+        <Suspense fallback={<p className="muted">Loading event &amp; channel…</p>}>
+          <EventRegistryPanel identity={identity} />
+        </Suspense>
+      )}
       {tab === 'work' && (
         <Suspense fallback={<p className="muted">Loading work…</p>}>
           <WorkPanel identity={identity} />
