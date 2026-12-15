@@ -55,3 +55,15 @@ kéo resize cạnh phải thật 12→10 cột với dải cột highlight + nh�
 toggle tắt lưới, preview không có lưới, page builder có lưới + toggle.
 Screenshot 25–28 cùng thư mục (PNG local): lưới nét đứt, đang kéo resize
 trên lưới, tắt lưới, page builder có lưới.
+
+## 4 điểm UX editor từ ảnh mẫu (15/12/2026)
+
+Chromium headless-shell + backend thật 8080 + frontend production preview
+5173: **12 PASS / 0 FAIL**, 0 pageerror. Top bar sticky (tên/key/version/
+Đã lưu-Chưa lưu/undo-redo/thiết bị/locale/Validate/Deploy-Publish/Đóng),
+canvas tờ giấy trên nền xám + lưới nét đứt, Form Settings
+(key/name/outcomes/locale), tree panel (node/root, click đồng bộ canvas +
+Field Settings, tìm kiếm lọc, toggle expand/collapse), giấy Mobile 390,
+undo top bar, đóng editor về Chạy form.
+Screenshot 29–33 cùng thư mục (PNG local): topbar+giấy, Form Settings,
+tree panel, giấy mobile, top bar Chưa lưu.

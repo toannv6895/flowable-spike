@@ -243,6 +243,7 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
                 setBuilderSchema(next);
               }}
               handlers={handlers}
+              onClose={() => setMode('run')}
               onDeployed={(deployed, version) => {
                 setFormSchema(deployed);
                 setFormSource(`backend /api/forms/${deployed.key} v${version ?? '?'}`);

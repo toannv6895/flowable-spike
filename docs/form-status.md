@@ -352,3 +352,28 @@ Kiểm chứng: vitest **65/65**, build pass, browser Chromium + backend thật
 badge+tay nắm hai cạnh, kéo resize thật 12→10 cột highlight đúng dải,
 toggle tắt, preview không lưới, page builder có lưới+toggle, 0 pageerror),
 screenshot `docs/evidence-antd/25–28` (PNG local). Stack đã dừng, port sạch.
+
+## 4 điểm UX editor từ ảnh mẫu (15/12/2026)
+
+- **Tree panel:** tab Palette | Cây cấu trúc bên trái; cây component lồng
+  container/section (tabs/wizard/accordion/masterDetail detail), click chọn
+  đồng bộ canvas + tự sang Field Settings, expand/collapse, tìm kiếm không
+  dấu giữ tổ tiên, kéo node thả lên node khác = chèn trước, thả lên
+  container = đưa vào trong.
+- **Top bar editor (sticky):** tên form + key + badge version/chưa deploy +
+  trạng thái Đã lưu/Chưa lưu, undo/redo, Desktop/Tablet/Mobile, VI/EN,
+  Validate, Deploy/Publish nổi bật, ✕ Đóng về Chạy form.
+- **Field/Form Settings:** panel phải tách hai tab; chọn component tự chuyển
+  Field Settings, bấm root form trong cây về Form Settings (key, tên vi/en,
+  ngôn ngữ mặc định preview, Outcomes, mở/tạo definition). Schema chưa có
+  defaultLocale/dialog size riêng — ghi rõ trong UI, locale chỉ áp preview.
+- **Canvas tờ giấy:** nền xám đậm, form là card giấy căn giữa có bóng,
+  chiều rộng theo thiết bị (Desktop 100% / Tablet 768 / Mobile 390), lưới
+  nét đứt giữ nguyên trên giấy.
+
+Kiểm chứng: vitest **65/65**, tsc sạch, build pass, browser Chromium
+headless-shell + backend thật **12 PASS / 0 FAIL** (top bar, giấy+lưới,
+Form Settings, tree node/root, click cây đồng bộ + Field Settings, tìm
+kiếm cây, toggle expand/collapse, giấy Mobile 390, Chưa lưu khi sửa, undo
+top bar, đóng editor, 0 pageerror), screenshot `docs/evidence-antd/29–33`
+(PNG local). Không đụng backend. Stack đã dừng, port sạch.

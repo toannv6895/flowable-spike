@@ -1,4 +1,4 @@
-import {
+import React, {
   DragEvent,
   useCallback,
   useDeferredValue,
@@ -114,10 +114,12 @@ export interface FormBuilderProps {
   onSchemaChange: (schema: FormSchema, options?: { dirty?: boolean }) => void;
   handlers?: FormHandlers;
   onDeployed?: (schema: FormSchema, version: unknown) => void;
+  /** Đóng editor (top bar ✕): panel cha chuyển về tab Chạy form. */
+  onClose?: () => void;
 }
 
 export function FormBuilder({
-  identity, locale, schema, onSchemaChange, handlers, onDeployed,
+  identity, locale, schema, onSchemaChange, handlers, onDeployed, onClose,
 }: FormBuilderProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mode, setMode] = useState<'drag' | 'json'>('drag');
@@ -139,6 +141,16 @@ export function FormBuilder({
   const [gridHighlight, setGridHighlight] = useState<GridHighlight | null>(null);
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [previewLocale, setPreviewLocale] = useState<Locale>(locale);
+  // 4 điểm UX từ ảnh mẫu: tree panel, top bar, Field/Form settings, giấy.
+  const [leftTab, setLeftTab] = useState<'palette' | 'tree'>('palette');
+  const [settingsTab, setSettingsTab] = useState<'field' | 'form'>('form');
+  const [treeQuery, setTreeQuery] = useState('');
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [treeDropId, setTreeDropId] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [deployedVersion, setDeployedVersion] = useState<unknown>(null);
+  // Chọn component (canvas/cây/palette) tự chuyển sang Field Settings.
+  useEffect(() => { if (selectedId) setSettingsTab('field'); }, [selectedId]);
   // Undo/redo: stack schema trước mỗi thay đổi; gõ liên tục (<700ms) gộp một bước.
   const undoStack = useRef<FormSchema[]>([]);
   const redoStack = useRef<FormSchema[]>([]);
@@ -209,6 +221,7 @@ export function FormBuilder({
       syncHistoryCounts();
     }
     lastHistoryPush.current = now;
+    setDirty(true);
     onSchemaChange(next, { dirty: true });
   };
   const undo = useCallback(() => {
@@ -218,6 +231,7 @@ export function FormBuilder({
     redoStack.current = [...redoStack.current, schema];
     lastHistoryPush.current = 0;
     syncHistoryCounts();
+    setDirty(true);
     onSchemaChange(previous, { dirty: true });
     setSelectedId((current) => (current
       && findComponent(previous.components, current) ? current : null));
@@ -229,6 +243,7 @@ export function FormBuilder({
     undoStack.current = [...undoStack.current, schema];
     lastHistoryPush.current = 0;
     syncHistoryCounts();
+    setDirty(true);
     onSchemaChange(next, { dirty: true });
   }, [schema, onSchemaChange]);
   const duplicateSelected = useCallback(() => {
@@ -378,6 +393,8 @@ export function FormBuilder({
         return;
       }
       undoStack.current = []; redoStack.current = []; syncHistoryCounts();
+      setDirty(false);
+      setDeployedVersion((payload as { version?: unknown })?.version ?? null);
       onSchemaChange(definition, { dirty: false });
       resetPreviewData();
       setSelectedId(null);
@@ -404,6 +421,7 @@ export function FormBuilder({
       components: [createComponent('text', [])],
       outcomes: [{ value: 'submit', label: { vi: 'Gửi', en: 'Submit' }, primary: true }],
     };
+    setDeployedVersion(null);
     applySchema(blank);
     resetPreviewData();
     setSelectedId(blank.components[0].id);
@@ -441,6 +459,7 @@ export function FormBuilder({
       const deployed = normalizeFormDefinition(body, schema.key) ?? schema;
       const version = (body as { version?: unknown })?.version;
       undoStack.current = []; redoStack.current = []; syncHistoryCounts();
+      setDirty(false); setDeployedVersion(version ?? null);
       onSchemaChange(deployed, { dirty: false });
       setProblems([]);
       setMessage(`Đã deploy ${deployed.key} version ${version ?? 'mới'}.`);
@@ -464,62 +483,170 @@ export function FormBuilder({
     setMode(next);
   };
 
+
+  // Tree panel: cây cấu trúc component, click chọn đồng bộ canvas,
+  // expand/collapse container, tìm kiếm không dấu (giữ tổ tiên của kết quả),
+  // kéo node thả lên node khác = chèn trước, thả lên container = đưa vào trong.
+  const fold = (v: string) => v.toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  const treeMatches = (component: FormComponent): boolean => {
+    const q = fold(treeQuery.trim());
+    if (!q) return true;
+    const self = fold(`${resolveLabel(component.label, 'vi')} `
+      + `${resolveLabel(component.label, 'en')} ${component.type} `
+      + `${component.variable ?? ''}`).includes(q);
+    if (self) return true;
+    const lists = [component.components ?? [], component.detailComponents ?? [],
+      ...sectionListOf(component).map((sec) => sec.components)];
+    return lists.some((list) => list.some(treeMatches));
+  };
+  const toggleCollapsed = (id: string) => setCollapsed((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const renderTreeList = (
+    components: FormComponent[],
+    parentId: string | null,
+    tabIndex: number | undefined,
+    listKey: 'components' | 'detailComponents' | undefined,
+    depth: number,
+  ): React.ReactNode[] => components.filter(treeMatches).map((component) => {
+    const index = components.indexOf(component);
+    const sections = sectionListOf(component);
+    const hasChildren = Boolean(component.components?.length
+      || component.detailComponents?.length || sections.length);
+    const isCollapsed = collapsed.has(component.id) && !treeQuery.trim();
+    const dropHere = () => {
+      // Thả lên container: đưa vào trong; node thường: chèn trước node này.
+      if (isContainerComponent(component.type) && dragRef.current
+        && dragRef.current.kind === 'move'
+        && dragRef.current.id !== component.id) {
+        onDropAt({
+          parentId: component.id,
+          tabIndex: sections.length ? 0 : undefined,
+          listKey: component.type === 'masterDetail'
+            ? 'detailComponents' : undefined,
+          index: Number.MAX_SAFE_INTEGER,
+        });
+      } else {
+        onDropAt({ parentId, tabIndex, listKey, index });
+      }
+      setTreeDropId(null);
+    };
+    return (
+      <div key={component.id} className="builder-tree-node"
+        style={{ marginLeft: depth * 14 }}>
+        <div
+          className={`builder-tree-row${selectedId === component.id ? ' selected' : ''}`
+            + `${treeDropId === component.id ? ' drop' : ''}`}
+          draggable
+          onDragStart={(event) => startDrag(event, {
+            kind: 'move', id: component.id, type: component.type,
+          })}
+          onDragEnd={() => { endDrag(); setTreeDropId(null); }}
+          onDragOver={(event) => {
+            event.preventDefault(); event.stopPropagation();
+            setTreeDropId(component.id);
+          }}
+          onDragLeave={() => setTreeDropId(null)}
+          onDrop={(event) => {
+            event.preventDefault(); event.stopPropagation(); dropHere();
+          }}
+        >
+          {hasChildren ? (
+            <button type="button" className="builder-tree-toggle"
+              aria-label={isCollapsed ? 'Mở rộng' : 'Thu gọn'}
+              onClick={() => toggleCollapsed(component.id)}>
+              {isCollapsed ? '▸' : '▾'}
+            </button>
+          ) : <span className="builder-tree-toggle" aria-hidden>·</span>}
+          <button type="button" className="builder-tree-label"
+            title={`${component.type}${component.variable ? ` · ${component.variable}` : ''}`}
+            onClick={() => setSelectedId(component.id)}>
+            <span aria-hidden>{paletteIcon(component.type)}</span>
+            <span>{resolveLabel(component.label, locale) || component.type}</span>
+            {component.variable && <code className="muted">{component.variable}</code>}
+          </button>
+        </div>
+        {!isCollapsed && sections.map((section, sectionIndex) => (
+          <div key={sectionIndex} style={{ marginLeft: 14 }}>
+            <div className="builder-tree-section">
+              {sectionNoun(component.type)} {sectionIndex + 1}:{' '}
+              {resolveLabel(section.label, locale)}
+            </div>
+            {renderTreeList(section.components, component.id,
+              sectionIndex, undefined, depth + 1)}
+          </div>
+        ))}
+        {!isCollapsed && component.components && renderTreeList(
+          component.components, component.id, undefined, undefined, depth + 1)}
+        {!isCollapsed && component.detailComponents && (
+          <>
+            <div className="builder-tree-section" style={{ marginLeft: 14 }}>
+              Chi tiết (detail)
+            </div>
+            {renderTreeList(component.detailComponents, component.id,
+              undefined, 'detailComponents', depth + 1)}
+          </>
+        )}
+      </div>
+    );
+  });
+
   return (
     <div>
-      <div className="row" style={{ marginBottom: 10 }}>
-        <div className="tabs" style={{ marginBottom: 0 }}>
-          <button type="button" className={`tab${mode === 'drag' ? ' active' : ''}`}
-            onClick={() => switchMode('drag')}>Kéo-thả</button>
-          <button type="button" className={`tab${mode === 'json' ? ' active' : ''}`}
-            onClick={() => switchMode('json')}>JSON (nâng cao)</button>
+      {/* Top bar editor: tên/version/trạng thái, undo/redo, thiết bị/locale,
+          Validate, Deploy nổi bật, đóng editor. */}
+      <div className="builder-topbar">
+        <div className="builder-topbar-title">
+          <strong>{resolveLabel(schema.name, locale) || schema.key}</strong>
+          <code className="muted">{schema.key}</code>
+          <span className="badge">
+            {deployedVersion !== null ? `v${deployedVersion}` : 'chưa deploy'}
+          </span>
+          <span className={`builder-dirty${dirty ? ' is-dirty' : ''}`}>
+            {dirty ? '● Chưa lưu' : '○ Đã lưu'}
+          </span>
         </div>
-        <select aria-label="Definition có sẵn" style={{ width: 240 }}
-          value={openKey} onChange={(event) => setOpenKey(event.target.value)}>
-          <option value="">— definition có sẵn —</option>
-          {definitions.map((definition) => (
-            <option key={definition.key} value={definition.key}>
-              {definition.key}
-              {definition.version !== undefined ? ` v${definition.version}` : ''}
-              {` · ${resolveLabel(definition.name, locale)}`}
-            </option>
+        <div className="builder-topbar-tools">
+          <button type="button" className="btn secondary builder-mini"
+            disabled={historyCounts.undo === 0} onClick={undo}
+            title="Hoàn tác (Ctrl+Z)">↶</button>
+          <button type="button" className="btn secondary builder-mini"
+            disabled={historyCounts.redo === 0} onClick={redo}
+            title="Làm lại (Ctrl+Y)">↷</button>
+          <span className="builder-topbar-sep" aria-hidden />
+          {([['desktop', 'Desktop'], ['tablet', 'Tablet'], ['mobile', 'Mobile']] as const)
+            .map(([id, label]) => (
+              <button key={id} type="button"
+                className={`btn secondary builder-mini${previewDevice === id ? ' builder-tool-active' : ''}`}
+                aria-pressed={previewDevice === id}
+                onClick={() => setPreviewDevice(id)}>{label}</button>
+            ))}
+          <span className="builder-topbar-sep" aria-hidden />
+          {(['vi', 'en'] as const).map((loc) => (
+            <button key={loc} type="button"
+              className={`btn secondary builder-mini${previewLocale === loc ? ' builder-tool-active' : ''}`}
+              aria-pressed={previewLocale === loc}
+              onClick={() => setPreviewLocale(loc)}>{loc.toUpperCase()}</button>
           ))}
-        </select>
-        <button type="button" className="btn secondary" disabled={busy || !openKey}
-          onClick={() => void openDefinition()}>Mở để sửa</button>
-        <button type="button" className="btn secondary" disabled={busy}
-          onClick={() => void refreshDefinitions()}>Tải lại danh sách</button>
+          <span className="builder-topbar-sep" aria-hidden />
+          <button type="button" className="btn secondary builder-mini" disabled={busy}
+            onClick={() => void validate()}>Validate</button>
+          <button type="button" className="btn builder-deploy" disabled={busy}
+            onClick={() => void deploy()}>Deploy / Publish</button>
+          {onClose && (
+            <button type="button" className="btn secondary builder-mini"
+              title="Đóng editor, về Chạy form" onClick={onClose}>✕ Đóng</button>
+          )}
+        </div>
       </div>
-      <div className="row" style={{ marginBottom: 10 }}>
-        <input aria-label="Key form mới" placeholder="key form mới (vd: leaveRequest)"
-          style={{ width: 240 }} value={newKey}
-          onChange={(event) => setNewKey(event.target.value)} />
-        <input aria-label="Tên form mới" placeholder="Tên form mới"
-          style={{ width: 240 }} value={newName}
-          onChange={(event) => setNewName(event.target.value)} />
-        <button type="button" className="btn secondary" onClick={createNew}>
-          Tạo form mới
-        </button>
-      </div>
-      <div className="grid-3" style={{ marginBottom: 10 }}>
-        <div className="field">
-          <label htmlFor="builder-key">Key</label>
-          <input id="builder-key" value={schema.key}
-            onChange={(event) => applySchema({ ...schema, key: event.target.value })} />
-        </div>
-        <div className="field">
-          <label htmlFor="builder-name-vi">Tên (VI)</label>
-          <input id="builder-name-vi" value={localizedValue(schema.name, 'vi')}
-            onChange={(event) => applySchema({
-              ...schema, name: withLocalizedValue(schema.name, 'vi', event.target.value),
-            })} />
-        </div>
-        <div className="field">
-          <label htmlFor="builder-name-en">Tên (EN)</label>
-          <input id="builder-name-en" value={localizedValue(schema.name, 'en')}
-            onChange={(event) => applySchema({
-              ...schema, name: withLocalizedValue(schema.name, 'en', event.target.value),
-            })} />
-        </div>
+      <div className="tabs" style={{ marginBottom: 10 }}>
+        <button type="button" className={`tab${mode === 'drag' ? ' active' : ''}`}
+          onClick={() => switchMode('drag')}>Kéo-thả</button>
+        <button type="button" className={`tab${mode === 'json' ? ' active' : ''}`}
+          onClick={() => switchMode('json')}>JSON (nâng cao)</button>
       </div>
 
       {mode === 'json' ? (
@@ -543,7 +670,37 @@ export function FormBuilder({
       ) : (
         <div className="builder-layout">
           <div className="builder-palette">
-            <h3 style={{ marginTop: 0 }}>Palette</h3>
+            <div className="builder-left-tabs" role="tablist" aria-label="Palette hoặc cây cấu trúc">
+              <button type="button" role="tab" aria-selected={leftTab === 'palette'}
+                className={`builder-left-tab${leftTab === 'palette' ? ' active' : ''}`}
+                onClick={() => setLeftTab('palette')}>Palette</button>
+              <button type="button" role="tab" aria-selected={leftTab === 'tree'}
+                className={`builder-left-tab${leftTab === 'tree' ? ' active' : ''}`}
+                onClick={() => setLeftTab('tree')}>Cây cấu trúc</button>
+            </div>
+            {leftTab === 'tree' ? (
+              <div className="builder-tree">
+                <input aria-label="Tìm trong cây" className="builder-palette-search"
+                  placeholder="Tìm component trong cây…"
+                  value={treeQuery}
+                  onChange={(event) => setTreeQuery(event.target.value)} />
+                <p className="muted" style={{ fontSize: 12 }}>
+                  Bấm để chọn (đồng bộ canvas). Kéo node thả lên node khác để
+                  chèn trước, thả lên container để đưa vào trong.
+                </p>
+                <button type="button"
+                  className={`builder-tree-label builder-tree-root${selectedId === null ? ' selected' : ''}`}
+                  onClick={() => { setSelectedId(null); setSettingsTab('form'); }}>
+                  ▦ {resolveLabel(schema.name, locale) || schema.key} (form)
+                </button>
+                {renderTreeList(schema.components, null, undefined, undefined, 0)}
+                {schema.components.filter(treeMatches).length === 0 && (
+                  <p className="muted" style={{ fontSize: 12 }}>
+                    Không có component khớp “{treeQuery}”.
+                  </p>
+                )}
+              </div>
+            ) : (<>
             <input aria-label="Tìm component" className="builder-palette-search"
               placeholder={locale === 'vi' ? 'Tìm component… (vd: bảng, chọn, chữ ký)' : 'Search components…'}
               value={paletteQuery}
@@ -582,6 +739,7 @@ export function FormBuilder({
                 Không có component khớp “{paletteQuery}”.
               </p>
             )}
+            </>)}
           </div>
 
           <div>
@@ -595,12 +753,6 @@ export function FormBuilder({
                   onClick={() => setShowGrid((value) => !value)}>
                   ▦ Lưới
                 </button>
-                <button type="button" className="btn secondary builder-mini"
-                  disabled={historyCounts.undo === 0} onClick={undo}
-                  title="Hoàn tác (Ctrl+Z)">↶ Hoàn tác</button>
-                <button type="button" className="btn secondary builder-mini"
-                  disabled={historyCounts.redo === 0} onClick={redo}
-                  title="Làm lại (Ctrl+Y)">↷ Làm lại</button>
               </span>
             </div>
             {selected && (
@@ -618,6 +770,8 @@ export function FormBuilder({
                 ))}
               </nav>
             )}
+            <div className="builder-canvas-stage">
+            <div className={`builder-paper device-${previewDevice}`}>
             <BuilderList
               components={schema.components}
               parentId={null}
@@ -664,7 +818,66 @@ export function FormBuilder({
                 }
               }}
             />
+            </div>
+            </div>
 
+          </div>
+
+          <div className="builder-properties">
+            <div className="builder-settings-tabs" role="tablist" aria-label="Field hoặc Form settings">
+              <button type="button" role="tab" aria-selected={settingsTab === 'field'}
+                className={`builder-settings-tab${settingsTab === 'field' ? ' active' : ''}`}
+                onClick={() => setSettingsTab('field')}>Field Settings</button>
+              <button type="button" role="tab" aria-selected={settingsTab === 'form'}
+                className={`builder-settings-tab${settingsTab === 'form' ? ' active' : ''}`}
+                onClick={() => setSettingsTab('form')}>Form Settings</button>
+            </div>
+            {settingsTab === 'field' ? (
+              selected ? (
+                <PropertyPanel
+                  component={selected}
+                  variables={variables.filter((v) => v !== selected.variable)}
+                  onPatch={patchSelected}
+                />
+              ) : (
+                <p className="muted">Bấm một component trên canvas hoặc trong
+                  cây cấu trúc để sửa thuộc tính. Cài đặt chung của form ở
+                  tab Form Settings.</p>
+              )
+            ) : (
+              <div>
+                <div className="field">
+                  <label htmlFor="builder-key">Key</label>
+                  <input id="builder-key" value={schema.key}
+                    onChange={(event) => applySchema({ ...schema, key: event.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="builder-name-vi">Tên form (VI)</label>
+                  <input id="builder-name-vi" value={localizedValue(schema.name, 'vi')}
+                    onChange={(event) => applySchema({
+                      ...schema, name: withLocalizedValue(schema.name, 'vi', event.target.value),
+                    })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="builder-name-en">Tên form (EN)</label>
+                  <input id="builder-name-en" value={localizedValue(schema.name, 'en')}
+                    onChange={(event) => applySchema({
+                      ...schema, name: withLocalizedValue(schema.name, 'en', event.target.value),
+                    })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="builder-default-locale">Ngôn ngữ mặc định (preview)</label>
+                  <select id="builder-default-locale" value={previewLocale}
+                    onChange={(event) => setPreviewLocale(event.target.value as Locale)}>
+                    <option value="vi">Tiếng Việt</option>
+                    <option value="en">English</option>
+                  </select>
+                  <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>
+                    Schema chưa có defaultLocale/dialog size riêng; locale này
+                    chỉ áp cho preview trong editor, end user theo locale tài khoản.
+                  </p>
+                </div>
+                <h3>Outcomes</h3>
             <h3>Outcome</h3>
             {schema.outcomes.map((outcome, index) => (
               <div key={index} className="builder-outcome">
@@ -716,32 +929,52 @@ export function FormBuilder({
               })}>
               Thêm outcome
             </button>
-          </div>
-
-          <div className="builder-properties">
-            <h3 style={{ marginTop: 0 }}>Thuộc tính</h3>
-            {selected ? (
-              <PropertyPanel
-                component={selected}
-                variables={variables.filter((v) => v !== selected.variable)}
-                onPatch={patchSelected}
-              />
-            ) : (
-              <p className="muted">Bấm một component trên canvas để sửa thuộc tính.</p>
+                <h3>Definition</h3>
+                <div className="field">
+                  <label htmlFor="builder-open">Mở definition có sẵn</label>
+                  <select id="builder-open" value={openKey}
+                    onChange={(event) => setOpenKey(event.target.value)}>
+                    <option value="">— definition có sẵn —</option>
+                    {definitions.map((definition) => (
+                      <option key={definition.key} value={definition.key}>
+                        {definition.key}
+                        {definition.version !== undefined ? ` v${definition.version}` : ''}
+                        {` · ${resolveLabel(definition.name, locale)}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="row" style={{ marginBottom: 12 }}>
+                  <button type="button" className="btn secondary" disabled={busy || !openKey}
+                    onClick={() => void openDefinition()}>Mở để sửa</button>
+                  <button type="button" className="btn secondary" disabled={busy}
+                    onClick={() => void refreshDefinitions()}>Tải lại danh sách</button>
+                </div>
+                <div className="field">
+                  <label htmlFor="builder-new-key">Tạo form mới (key)</label>
+                  <input id="builder-new-key" placeholder="vd: leaveRequest"
+                    value={newKey}
+                    onChange={(event) => setNewKey(event.target.value)} />
+                </div>
+                <div className="field">
+                  <label htmlFor="builder-new-name">Tên form mới</label>
+                  <input id="builder-new-name" placeholder="Tên form mới"
+                    value={newName}
+                    onChange={(event) => setNewName(event.target.value)} />
+                </div>
+                <button type="button" className="btn secondary" onClick={createNew}>
+                  Tạo form mới
+                </button>
+              </div>
             )}
           </div>
         </div>
       )}
 
-      <div className="row" style={{ marginTop: 14 }}>
-        <button type="button" className="btn secondary" disabled={busy}
-          onClick={() => void validate()}>Validate</button>
-        <button type="button" className="btn" disabled={busy}
-          onClick={() => void deploy()}>Deploy version mới</button>
-        <span className="muted" style={{ fontSize: 12 }}>
-          Validate POST /api/forms/{'{key}'}/validate · Deploy PUT /api/forms/{'{key}'}
-        </span>
-      </div>
+      <p className="muted" style={{ fontSize: 12, marginTop: 14 }}>
+        Validate/Deploy ở top bar · Validate POST /api/forms/{'{key}'}/validate
+        · Deploy PUT /api/forms/{'{key}'}
+      </p>
       {message && <div className="alert info" style={{ marginTop: 10 }}>{message}</div>}
       {problems !== null && problems.length > 0 && (
         <div className="alert error" style={{ marginTop: 10 }}>
@@ -753,20 +986,9 @@ export function FormBuilder({
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h3>Preview (antd, cập nhật trực tiếp)</h3>
         <span className="builder-preview-tools">
-          {([['desktop', 'Desktop'], ['tablet', 'Tablet 768'], ['mobile', 'Mobile 390']] as const)
-            .map(([id, label]) => (
-              <button key={id} type="button"
-                className={`btn secondary builder-mini${previewDevice === id ? ' builder-tool-active' : ''}`}
-                aria-pressed={previewDevice === id}
-                onClick={() => setPreviewDevice(id)}>{label}</button>
-            ))}
-          <span aria-hidden>|</span>
-          {(['vi', 'en'] as const).map((loc) => (
-            <button key={loc} type="button"
-              className={`btn secondary builder-mini${previewLocale === loc ? ' builder-tool-active' : ''}`}
-              aria-pressed={previewLocale === loc}
-              onClick={() => setPreviewLocale(loc)}>{loc.toUpperCase()}</button>
-          ))}
+          <span className="muted" style={{ fontSize: 12 }}>
+            Thiết bị/ngôn ngữ chọn ở top bar
+          </span>
           <button type="button" className="btn secondary builder-mini"
             onClick={resetPreviewData}>
             Xoá dữ liệu nhập thử
