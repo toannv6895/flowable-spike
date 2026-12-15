@@ -19,6 +19,12 @@ public final class ErrorCodes {
     public static final String PROCESS_HAS_NO_FORM = "FORM_PROCESS_HAS_NO_FORM";
     public static final String CASE_INSTANCE_NOT_FOUND = "FORM_CASE_INSTANCE_NOT_FOUND";
     public static final String CASE_HAS_NO_FORM = "FORM_CASE_HAS_NO_FORM";
+    /** Malformed create-instance / user-event action request (HTTP 400). */
+    public static final String ACTION_INVALID = "FORM_ACTION_INVALID";
+    public static final String CASE_DEFINITION_NOT_FOUND = "FORM_CASE_DEFINITION_NOT_FOUND";
+    public static final String USER_EVENT_NOT_FOUND = "FORM_USER_EVENT_NOT_FOUND";
+    /** Plan item exists but cannot be triggered now (HTTP 409). */
+    public static final String USER_EVENT_NOT_TRIGGERABLE = "FORM_USER_EVENT_NOT_TRIGGERABLE";
 
     private ErrorCodes() {
     }

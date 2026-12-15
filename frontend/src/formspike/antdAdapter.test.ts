@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ALL_COMPONENT_TYPES, collectPayload, fieldNames, formVariables,
-  isDisabled, isRequired, isVisible, normalizeDatasource, pageSortsParam,
-  parseFormDefinition, parseScriptAction,
+  ALL_COMPONENT_TYPES, collectPayload, createInstancePayload,
+  effectiveDatasource, fieldNames, formVariables, isDisabled, isRequired,
+  isVisible, normalizeDatasource, pageSortsParam, parseFormDefinition,
+  parseScriptAction, safeHref, serviceRequestBody, userEventPayload,
 } from './antdAdapter';
 import { FormSchema, loanForm } from './schema';
 import { classifySubmitUrl } from './env';
@@ -71,9 +72,16 @@ describe('antd adapter: condition semantics', () => {
 });
 
 describe('antd adapter: misc', () => {
-  it('covers 45 component types (44 palette + hidden)', () => {
-    expect(ALL_COMPONENT_TYPES).toHaveLength(45);
-    expect(new Set(ALL_COMPONENT_TYPES).size).toBe(45);
+  it('covers 59 component types (58 palette + hidden)', () => {
+    expect(ALL_COMPONENT_TYPES).toHaveLength(59);
+    expect(new Set(ALL_COMPONENT_TYPES).size).toBe(59);
+    for (const type of ['button', 'link', 'list', 'person',
+      'createInstanceButton', 'userEventListenerButton', 'expressionButton',
+      'serviceButton', 'dataObjectSelect', 'dataObjectTable',
+      'serviceModelSelect', 'serviceModelTable', 'attachmentList',
+      'imageGallery']) {
+      expect(ALL_COMPONENT_TYPES).toContain(type);
+    }
   });
   it('parseScriptAction only literal assignments', () => {
     expect(parseScriptAction("status = 'done'; amount = 100; ok = true"))
@@ -102,5 +110,100 @@ describe('antd adapter: misc', () => {
     expect(classifySubmitUrl('/api/forms/start/p/submit')).toBe('start');
     expect(classifySubmitUrl('/api/forms/case-instances/c1/submit')).toBe('caseScope');
     expect(classifySubmitUrl('/api/pages/x/data')).toBeNull();
+  });
+});
+
+describe('antd adapter: parity +14 payload semantics', () => {
+  const form: FormSchema = {
+    key: 'parity14', name: 'Parity 14', outcomes: [],
+    components: [
+      { id: 'p', type: 'person', label: 'Person', variable: 'assignee' },
+      { id: 'd', type: 'dataObjectSelect', label: 'DO', variable: 'recordId',
+        datasource: { type: 'dataObject', definitionKey: 'customer' } },
+      { id: 's', type: 'serviceModelSelect', label: 'SM', variable: 'modelId',
+        datasource: { type: 'serviceRegistry', serviceKey: 'svc',
+          operationKey: 'list' } },
+      // Display: dù có variable đọc, không vào payload.
+      { id: 'b', type: 'button', label: 'Button', variable: 'btn' },
+      { id: 'l', type: 'link', label: 'Link', href: 'https://example.com' },
+      { id: 'li', type: 'list', label: 'List', variable: 'itemsVar' },
+      { id: 'ci', type: 'createInstanceButton', label: 'Create',
+        instanceKind: 'case', definitionKey: 'loanCase' },
+      { id: 'ue', type: 'userEventListenerButton', label: 'Event',
+        planItemDefinitionId: 'plan1' },
+      { id: 'eb', type: 'expressionButton', label: 'Expr',
+        expression: "status = 'done'" },
+      { id: 'sb', type: 'serviceButton', label: 'Service',
+        datasource: { type: 'serviceRegistry', serviceKey: 'svc',
+          operationKey: 'run' } },
+      { id: 'dt', type: 'dataObjectTable', label: 'DO table',
+        definitionKey: 'customer' },
+      { id: 'st', type: 'serviceModelTable', label: 'SM table',
+        datasource: { type: 'serviceRegistry', serviceKey: 'svc',
+          operationKey: 'list' } },
+      { id: 'al', type: 'attachmentList', label: 'Files',
+        variable: 'attachments' },
+      { id: 'ig', type: 'imageGallery', label: 'Images',
+        variable: 'images' },
+    ],
+  };
+
+  it('person/dataObjectSelect/serviceModelSelect bind string, rest display', () => {
+    expect(formVariables(form)).toEqual(['assignee', 'recordId', 'modelId']);
+    expect(collectPayload(form, {
+      assignee: 'user1', recordId: 'r1', modelId: 'm1',
+      btn: 'x', itemsVar: ['a'], attachments: ['f1'], images: ['f2'],
+    })).toEqual({ assignee: 'user1', recordId: 'r1', modelId: 'm1' });
+    expect(fieldNames(form.components, {}))
+      .toEqual(['assignee', 'recordId', 'modelId']);
+  });
+
+  it('safeHref allows safe schemes/relative, blocks dangerous, substitutes', () => {
+    expect(safeHref('https://example.com/x')).toBe('https://example.com/x');
+    expect(safeHref('/cases/{caseId}', { caseId: 'a b' })).toBe('/cases/a%20b');
+    expect(safeHref('mailto:a@example.com')).toBe('mailto:a@example.com');
+    expect(safeHref('javascript:alert(1)')).toBeNull();
+    expect(safeHref('data:text/html,hi')).toBeNull();
+    expect(safeHref('//evil.example.com')).toBeNull();
+    expect(safeHref('')).toBeNull();
+    expect(safeHref(undefined)).toBeNull();
+  });
+
+  it('createInstance/userEvent payloads follow backend contract', () => {
+    const create = form.components.find((c) => c.type === 'createInstanceButton')!;
+    expect(createInstancePayload(create, { amount: 10 }))
+      .toEqual({ kind: 'case', key: 'loanCase', variables: { amount: 10 } });
+    expect(createInstancePayload(
+      { id: 'x', type: 'createInstanceButton', label: 'X' }, {})).toBeNull();
+    expect(createInstancePayload(
+      { id: 'x', type: 'createInstanceButton', label: 'X',
+        definitionKey: 'proc' }, {})?.kind).toBe('process');
+
+    const event = form.components.find(
+      (c) => c.type === 'userEventListenerButton')!;
+    expect(userEventPayload(event, { caseInstanceId: 'case-1' }))
+      .toEqual({ caseInstanceId: 'case-1', planItemDefinitionId: 'plan1' });
+    expect(userEventPayload(
+      { ...event, caseInstanceIdVariable: 'myCase' },
+      { myCase: 'case-2', caseInstanceId: 'case-1' })?.caseInstanceId)
+      .toBe('case-2');
+    expect(userEventPayload(event, {})).toBeNull();
+  });
+
+  it('serviceRequestBody/effectiveDatasource', () => {
+    const service = form.components.find((c) => c.type === 'serviceButton')!;
+    expect(serviceRequestBody(service))
+      .toEqual({ serviceKey: 'svc', operationKey: 'run', parameters: {} });
+    expect(serviceRequestBody({
+      id: 'x', type: 'button', label: 'X',
+      action: { kind: 'service', serviceKey: 'a', operationKey: 'b',
+        parameters: { k: 1 } },
+    })).toEqual({ serviceKey: 'a', operationKey: 'b', parameters: { k: 1 } });
+    expect(serviceRequestBody({ id: 'x', type: 'button', label: 'X' }))
+      .toBeNull();
+    expect(effectiveDatasource({
+      id: 'x', type: 'dataObjectSelect', label: 'X',
+      definitionKey: 'customer',
+    })).toEqual({ type: 'dataObject', definitionKey: 'customer' });
   });
 });

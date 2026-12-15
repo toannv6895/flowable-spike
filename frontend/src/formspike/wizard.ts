@@ -156,6 +156,8 @@ function typeError(
       return null;
     }
     case 'select':
+    case 'dataObjectSelect':
+    case 'serviceModelSelect':
     case 'radio': {
       const ds = normalizeDatasource(component.datasource);
       if (ds?.type === 'static'

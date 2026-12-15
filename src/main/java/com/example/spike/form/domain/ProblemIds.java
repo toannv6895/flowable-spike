@@ -40,6 +40,17 @@ public final class ProblemIds {
     public static final String INVALID_IFRAME = "invalidIframe";
     /** List columns: not an array, bad/duplicate name, bad sortable/cellType. */
     public static final String INVALID_COLUMNS = "invalidColumns";
+    /** Link href missing or not http/https/mailto/tel/relative. */
+    public static final String INVALID_LINK = "invalidLink";
+    /** Expression button expression/script missing or not literal assignments. */
+    public static final String INVALID_EXPRESSION = "invalidExpression";
+    // Form action (create-instance / user-event) problems
+    public static final String INVALID_CREATE_INSTANCE_REQUEST = "invalidCreateInstanceRequest";
+    public static final String CASE_DEFINITION_NOT_FOUND = "caseDefinitionNotFound";
+    public static final String INVALID_USER_EVENT_REQUEST = "invalidUserEventRequest";
+    public static final String USER_EVENT_LISTENER_NOT_FOUND = "userEventListenerNotFound";
+    public static final String USER_EVENT_LISTENER_NOT_TRIGGERABLE =
+            "userEventListenerNotTriggerable";
     // Submission (runtime) problems
     public static final String REQUIRED = "required";
     public static final String INVALID_TYPE = "invalidType";

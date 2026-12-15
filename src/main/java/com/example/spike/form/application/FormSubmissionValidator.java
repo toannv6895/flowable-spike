@@ -27,11 +27,18 @@ import org.springframework.stereotype.Component;
  * ({@code visibleWhen} false) are neither required nor kept in the cleaned
  * variables, and unknown variables are dropped. Display components
  * (heading/label/divider/image/badge/progress/alert/actionButton/chart/
- * validationPanel and the list/viewer/layout types taskList/processList/
+ * validationPanel, the list/viewer/layout types taskList/processList/
  * caseList/documentGallery/pdfViewer/queryTable/blankSpace/textDisplay/
- * textList/iframe/masterDetail) submit nothing; masterDetail detail
+ * textList/iframe/masterDetail and the action/table types button/link/
+ * list/createInstanceButton/userEventListenerButton/expressionButton/
+ * serviceButton/dataObjectTable/serviceModelTable/attachmentList/
+ * imageGallery) submit nothing; masterDetail detail
  * children are display templates and never enter the payload either.
- * {@code groupOfPeople} binds an array of non-blank user-id strings. Container children
+ * {@code groupOfPeople} binds an array of non-blank user-id strings;
+ * {@code person}/{@code dataObjectSelect}/{@code serviceModelSelect} bind
+ * a single string (user id / selected record value), honouring
+ * {@code required}/{@code ignored}/{@code disabled} like every binding.
+ * Container children
  * (panel/tabs/wizard/accordion/modal) bind flat. {@code ignored} components
  * are neither required nor kept (not in the payload, not stored);
  * {@code disabled} / {@code enabledWhen} false components are never
@@ -312,7 +319,9 @@ public class FormSubmissionValidator {
             case ComponentTypes.CHECKBOX, ComponentTypes.SWITCH -> coerceBoolean(value);
             case ComponentTypes.DATE -> isValidDate(value) ? value : null;
             case ComponentTypes.TEXT, ComponentTypes.TEXTAREA, ComponentTypes.HIDDEN,
-                    ComponentTypes.RICH_TEXT, ComponentTypes.SIGNATURE, ComponentTypes.PASSWORD ->
+                    ComponentTypes.RICH_TEXT, ComponentTypes.SIGNATURE, ComponentTypes.PASSWORD,
+                    ComponentTypes.PERSON, ComponentTypes.DATA_OBJECT_SELECT,
+                    ComponentTypes.SERVICE_MODEL_SELECT ->
                     value.isString() ? value : null;
             case ComponentTypes.SELECT, ComponentTypes.RADIO ->
                     value.isString() || value.isNumber() || value.isBoolean() ? value : null;

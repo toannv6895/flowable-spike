@@ -26,3 +26,12 @@ page ProTable, builder, Work), bộ component giàu 12 PASS / 0 FAIL
 (screenshot 16–17: taskList/query/chart/gallery/tabs/accordion/wizard/
 richText/masterDetail, wizard Next bị chặn). Không chữ Trung, không
 pageerror. Chi tiết: `docs/antd-migration.md`.
+
+## Đợt component parity 59 type (15/12/2026)
+Browser Chromium headless + backend thật: Form spike render Loan PASS,
+builder palette hiện đủ 14 type mới (person/dataObjectSelect/
+serviceModelSelect/button/link/list/createInstanceButton/
+userEventListenerButton/expressionButton/serviceButton/dataObjectTable/
+serviceModelTable/attachmentList/imageGallery), 0 pageerror.
+Screenshot 18-parity-components.png, 19-builder-palette-59.png (local).
+API live PASS: deploy parityDemo, submit semantics, create-instance.

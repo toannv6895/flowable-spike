@@ -262,3 +262,38 @@ UserPicker.tsx, adapter.ts, adapter.test.ts, amis-locale.ts,
 amis-selective.ts, amis-theme.scss, condition.ts, formParity.test.ts,
 amis-subpaths.d.ts) vẫn còn trên branch `form` phía GitHub cho tới khi
 xóa tay qua GitHub UI; code local/build không còn dùng chúng.
+
+## Component parity đợt 2 — 59 type (15/12/2026, branch form)
+
+Đối chiếu danh sách ~60 component Flowable (deep dive §1.5) với 45 type
+trước đợt: thiếu button/link/list/person/createInstanceButton/
+userEventListenerButton/expressionButton/serviceButton/dataObjectSelect/
+dataObjectTable/serviceModelSelect/serviceModelTable/attachmentList/
+imageGallery. Đã triển khai đủ 14 type này (tổng **59 type** gồm hidden,
+palette 58): schema + validator backend + antd renderer + builder
+palette/property + submission semantics + i18n vi/en. Bind string:
+person/dataObjectSelect/serviceModelSelect; 11 type còn lại display-only.
+API mới: `POST /api/forms/actions/create-instance` (start process/case
+theo tenant) và `POST /api/forms/actions/user-event` (trigger user event
+listener CMMN thật qua `triggerPlanItemInstance`, lỗi 400/404/409 rõ).
+Expression/script button chỉ gán literal an toàn, không eval.
+
+| Nhóm Flowable | Trạng thái |
+|---|---|
+| Input lõi (text/number/date/select/radio/checkbox/switch/password/slider/file/richText/signature) | Có |
+| Container (subform/panel/tabs/wizard/accordion/modal/masterDetail) | Có |
+| Display (heading/label/divider/image/badge/progress/alert/textDisplay/textList/blankSpace/iframe/chart/validationPanel) | Có |
+| Action (actionButton/button/link/expressionButton/serviceButton/createInstanceButton/userEventListenerButton) | Có (service thật BLOCKED trong sandbox) |
+| Data (task/process/case list, queryTable, dataObjectSelect/Table, serviceModelSelect/Table, documentGallery, pdfViewer, attachmentList, imageGallery, list) | Có |
+| People (userPicker/groupOfPeople/person) | Có (identity stand-in chờ OIDC) |
+| Connector riêng (ABBYY Manual Review...), Engage/AI agent component | Out-of-scope theo scope đã chốt, không làm giả |
+
+Kiểm chứng: mvn **142/142** (+9 FormActionComponentsTest: registry 59,
+validate/submit 14 type, create-instance process/case + tenant,
+user-event thật), vitest **61/61**, build pass, browser thật Chromium:
+builder palette đủ 14 type mới + form Loan render, 0 pageerror, screenshot
+`docs/evidence-antd/18–19` (PNG local); API live: deploy form parityDemo
+đủ component mới + submit giữ bind/drop display junk + create-instance
+process thật PASS. Partial: serviceButton/serviceModel gọi SR thật cần
+máy Olivia (sandbox chặn backend→stub); expression chỉ gán literal;
+person nhãn phụ thuộc identity options; ProComponents beta antd 6.

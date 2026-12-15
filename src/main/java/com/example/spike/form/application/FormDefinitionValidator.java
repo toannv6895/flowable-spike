@@ -135,9 +135,16 @@ public class FormDefinitionValidator {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                         "Component options must be an array"));
             }
-            JsonNode datasource = component.get(FormFields.DATASOURCE);
-            if (datasource != null && !datasource.isNull()) {
-                validateDatasource(datasource, problems);
+            if (ComponentTypes.DATA_OBJECT_SELECT.equals(type)
+                    || ComponentTypes.SERVICE_MODEL_SELECT.equals(type)) {
+                // Typed selects carry their own datasource contract (below);
+                // the generic datasource check would accept the wrong kind.
+                validateTypedSelect(component, type, problems);
+            } else {
+                JsonNode datasource = component.get(FormFields.DATASOURCE);
+                if (datasource != null && !datasource.isNull()) {
+                    validateDatasource(datasource, problems);
+                }
             }
             if (ComponentTypes.SLIDER.equals(type)) {
                 validateSlider(component, problems);
@@ -333,12 +340,23 @@ public class FormDefinitionValidator {
             }
             case ComponentTypes.ACTION_BUTTON -> validateAction(component, problems);
             case ComponentTypes.CHART -> validateChart(component, problems);
+            case ComponentTypes.BUTTON -> validateButton(component, problems);
+            case ComponentTypes.LINK -> validateLink(component, problems);
+            case ComponentTypes.CREATE_INSTANCE_BUTTON ->
+                    validateCreateInstanceButton(component, problems);
+            case ComponentTypes.USER_EVENT_LISTENER_BUTTON ->
+                    validateUserEventListenerButton(component, problems);
+            case ComponentTypes.EXPRESSION_BUTTON ->
+                    validateExpressionButton(component, problems);
+            case ComponentTypes.SERVICE_BUTTON -> validateServiceButton(component, problems);
             case ComponentTypes.TASK_LIST, ComponentTypes.PROCESS_LIST,
                     ComponentTypes.CASE_LIST, ComponentTypes.DOCUMENT_GALLERY,
                     ComponentTypes.PDF_VIEWER, ComponentTypes.QUERY_TABLE,
                     ComponentTypes.BLANK_SPACE, ComponentTypes.TEXT_DISPLAY,
                     ComponentTypes.TEXT_LIST, ComponentTypes.IFRAME,
-                    ComponentTypes.MASTER_DETAIL ->
+                    ComponentTypes.MASTER_DETAIL, ComponentTypes.LIST,
+                    ComponentTypes.DATA_OBJECT_TABLE, ComponentTypes.SERVICE_MODEL_TABLE,
+                    ComponentTypes.ATTACHMENT_LIST, ComponentTypes.IMAGE_GALLERY ->
                     validateParityDisplay(component, type, problems, componentIds, variables, depth);
             default -> {
                 // heading/label/divider/validationPanel: label/text shape already checked
@@ -350,7 +368,8 @@ public class FormDefinitionValidator {
     /**
      * List/viewer/layout display components (taskList/processList/caseList/
      * documentGallery/pdfViewer/queryTable/blankSpace/textDisplay/textList/
-     * iframe/masterDetail): none binds a variable or is required. Shared
+     * iframe/masterDetail/list/dataObjectTable/serviceModelTable/
+     * attachmentList/imageGallery): none binds a variable or is required. Shared
      * optional fields are shape-checked wherever they appear ({@code columns},
      * {@code mineOnly}, {@code maxRows}, {@code height}, {@code fileIds},
      * {@code query}, {@code datasource}); type-specific rules: iframe needs a
@@ -384,18 +403,27 @@ public class FormDefinitionValidator {
                     type + " height must be a positive number"));
         }
         JsonNode definitionKey = component.get(FormFields.DEFINITION_KEY);
-        if (definitionKey != null && !definitionKey.isNull()
+        if (!ComponentTypes.DATA_OBJECT_TABLE.equals(type)
+                && definitionKey != null && !definitionKey.isNull()
                 && (!definitionKey.isString() || definitionKey.asString().isBlank())) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                     type + " definitionKey must be a non-blank string"));
         }
         JsonNode datasource = component.get(FormFields.DATASOURCE);
-        if (datasource != null && !datasource.isNull()) {
+        boolean typedTable = ComponentTypes.DATA_OBJECT_TABLE.equals(type)
+                || ComponentTypes.SERVICE_MODEL_TABLE.equals(type);
+        if (!typedTable && datasource != null && !datasource.isNull()) {
+            // Typed tables validate their datasource against their own
+            // contract below (bare definitionKey / service keys also count).
             validateDatasource(datasource, problems);
         }
         JsonNode query = component.get(FormFields.QUERY);
         if (query != null && !query.isNull()) {
-            validateQuery(query, problems);
+            // A dataObjectTable may carry the key on the component while the
+            // query only holds filters; that key satisfies the query too.
+            validateQuery(query, problems,
+                    ComponentTypes.DATA_OBJECT_TABLE.equals(type)
+                            ? text(component, FormFields.DEFINITION_KEY) : null);
         }
         switch (type) {
             case ComponentTypes.IFRAME -> {
@@ -424,6 +452,16 @@ public class FormDefinitionValidator {
                 }
             }
             case ComponentTypes.TEXT_LIST -> validateTextItems(component, problems);
+            case ComponentTypes.LIST -> validateList(component, problems);
+            case ComponentTypes.DATA_OBJECT_TABLE ->
+                    validateDataObjectTable(component, problems);
+            case ComponentTypes.SERVICE_MODEL_TABLE ->
+                    validateServiceModelTable(component, problems);
+            case ComponentTypes.ATTACHMENT_LIST -> {
+                validateFileIds(component, type, problems);
+                validateVariableReference(component, type, problems);
+            }
+            case ComponentTypes.IMAGE_GALLERY -> validateImageGallery(component, problems);
             case ComponentTypes.MASTER_DETAIL -> {
                 JsonNode detail = component.get(FormFields.DETAIL_COMPONENTS);
                 if (detail != null && !detail.isNull()) {
@@ -500,6 +538,16 @@ public class FormDefinitionValidator {
      * every operator except empty/notEmpty requires a scalar value.
      */
     private void validateQuery(JsonNode query, List<ValidationProblem> problems) {
+        validateQuery(query, problems, null);
+    }
+
+    /**
+     * @param fallbackDefinitionKey component-level definitionKey that also
+     *        satisfies a dataObject query whose own definitionKey is blank
+     *        (dataObjectTable carries the key in either place)
+     */
+    private void validateQuery(JsonNode query, List<ValidationProblem> problems,
+                               String fallbackDefinitionKey) {
         if (!query.isObject()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
                     "Component query must be an object {source, definitionKey?, filters[]}"));
@@ -511,12 +559,17 @@ public class FormDefinitionValidator {
                     "Query source must be one of dataObject, processVariables"));
         }
         String definitionKey = text(query, FormFields.DEFINITION_KEY);
+        if (isBlank(definitionKey)) {
+            definitionKey = fallbackDefinitionKey;
+        }
         if (QueryTypes.SOURCE_DATA_OBJECT.equals(source) && isBlank(definitionKey)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
                     "dataObject query requires a definitionKey"));
         }
         JsonNode definitionKeyNode = query.get(FormFields.DEFINITION_KEY);
-        if (definitionKeyNode != null && !definitionKeyNode.isNull() && isBlank(definitionKey)) {
+        if (definitionKeyNode != null && !definitionKeyNode.isNull()
+                && isBlank(text(query, FormFields.DEFINITION_KEY))
+                && isBlank(fallbackDefinitionKey)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
                     "Query definitionKey must be a non-blank string"));
         }
@@ -651,13 +704,25 @@ public class FormDefinitionValidator {
      * needs both keys. The button is display-only: nothing is submitted.
      */
     private void validateAction(JsonNode component, List<ValidationProblem> problems) {
+        validateAction(component, problems, true);
+    }
+
+    private void validateAction(JsonNode component, List<ValidationProblem> problems,
+                                boolean required) {
         JsonNode triggerLabel = component.get(FormFields.TRIGGER_LABEL);
         if (triggerLabel != null && !triggerLabel.isNull() && !isLocalizedTextShape(triggerLabel)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
                     "Action button triggerLabel must be a string or a LocalizedText object {vi, en}"));
         }
         JsonNode action = component.get(FormFields.ACTION);
-        if (action == null || !action.isObject()) {
+        if (action == null || action.isNull()) {
+            if (required) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                        "Action button requires an action object {kind: script|service, ...}"));
+            }
+            return;
+        }
+        if (!action.isObject()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
                     "Action button requires an action object {kind: script|service, ...}"));
             return;
@@ -683,6 +748,399 @@ public class FormDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
                     "Action parameters must be an object"));
         }
+    }
+
+    /** Plain button: display-only, {@code action} optional (script|service). */
+    private void validateButton(JsonNode component, List<ValidationProblem> problems) {
+        validateAction(component, problems, false);
+    }
+
+    /**
+     * Link: {@code href} required and safe - http/https/mailto/tel or a
+     * relative path ({@code /}, {@code #}, {@code ?}, {@code ./},
+     * {@code ../}); {@code {variable}}/{@code ${variable}} placeholders are
+     * substituted (encoded) by the renderer. Rejects javascript:/data:/any
+     * other scheme, protocol-relative {@code //host}, backslashes and
+     * whitespace/control characters, mirroring the frontend safeHref.
+     */
+    private void validateLink(JsonNode component, List<ValidationProblem> problems) {
+        if (!isSafeHref(text(component, FormFields.HREF))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_LINK,
+                    "Link href is required and must be an http/https/mailto/tel URL "
+                            + "or a relative path"));
+        }
+    }
+
+    private boolean isSafeHref(String href) {
+        if (isBlank(href) || !href.trim().equals(href) || href.contains("\\")) {
+            return false;
+        }
+        for (int i = 0; i < href.length(); i++) {
+            char c = href.charAt(i);
+            if (c <= ' ' || c == 0x7f) {
+                return false;
+            }
+        }
+        String lower = href.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            return href.length() > lower.indexOf("://") + 3;
+        }
+        if (lower.startsWith("mailto:") || lower.startsWith("tel:")) {
+            return href.length() > href.indexOf(':') + 1;
+        }
+        if (href.startsWith("//")) {
+            return false;
+        }
+        return href.startsWith("/") || href.startsWith("#") || href.startsWith("?")
+                || href.startsWith("./") || href.startsWith("../");
+    }
+
+    /**
+     * Create-instance button: {@code definitionKey} required,
+     * {@code instanceKind} process|case when present (default process),
+     * optional static {@code variables} object merged into the action call.
+     */
+    private void validateCreateInstanceButton(JsonNode component,
+                                              List<ValidationProblem> problems) {
+        JsonNode instanceKind = component.get(FormFields.INSTANCE_KIND);
+        if (instanceKind != null && !instanceKind.isNull()
+                && (!instanceKind.isString()
+                        || !ComponentTypes.INSTANCE_KINDS.contains(instanceKind.asString()))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "Create instance button instanceKind must be one of process, case"));
+        }
+        if (isBlank(text(component, FormFields.DEFINITION_KEY))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "Create instance button requires a non-blank definitionKey"));
+        }
+        JsonNode variables = component.get(FormFields.VARIABLES);
+        if (variables != null && !variables.isNull() && !variables.isObject()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "Create instance button variables must be an object"));
+        }
+    }
+
+    /**
+     * User-event-listener button: {@code planItemDefinitionId} required;
+     * {@code caseInstanceIdVariable} optionally names the form variable
+     * holding the case instance id (default {@code caseInstanceId}).
+     */
+    private void validateUserEventListenerButton(JsonNode component,
+                                                 List<ValidationProblem> problems) {
+        if (isBlank(text(component, FormFields.PLAN_ITEM_DEFINITION_ID))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "User event listener button requires a non-blank planItemDefinitionId"));
+        }
+        JsonNode variable = component.get(FormFields.CASE_INSTANCE_ID_VARIABLE);
+        if (variable != null && !variable.isNull()
+                && (!variable.isString() || variable.asString().isBlank())) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "User event listener button caseInstanceIdVariable "
+                            + "must be a non-blank string"));
+        }
+    }
+
+    /**
+     * Expression button: {@code expression} (or legacy {@code script})
+     * required and restricted to literal assignments
+     * ({@code status = 'done'; amount = 100; ok = true}), the same grammar
+     * the renderer parses without eval. Anything else (calls, arithmetic,
+     * member access) is rejected at deploy time instead of silently
+     * no-opping in the browser.
+     */
+    private void validateExpressionButton(JsonNode component,
+                                          List<ValidationProblem> problems) {
+        boolean any = false;
+        for (String field : List.of(FormFields.EXPRESSION, FormFields.SCRIPT)) {
+            JsonNode value = component.get(field);
+            if (value == null || value.isNull()) {
+                continue;
+            }
+            any = true;
+            if (!value.isString() || !isLiteralAssignmentScript(value.asString())) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_EXPRESSION,
+                        "Expression button " + field + " must be literal assignments only "
+                                + "(variable = 'text' | number | true | false | null, "
+                                + "separated by ';')"));
+            }
+        }
+        if (!any) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_EXPRESSION,
+                    "Expression button requires an expression (literal assignments)"));
+        }
+    }
+
+    /** Literal-assignment grammar shared with the frontend parseScriptAction. */
+    private boolean isLiteralAssignmentScript(String script) {
+        if (script == null || script.isBlank()) {
+            return false;
+        }
+        java.util.regex.Pattern assignment = java.util.regex.Pattern.compile(
+                "^\\s*[A-Za-z_$][A-Za-z0-9_$]*\\s*=\\s*"
+                        + "(?:'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\""
+                        + "|-?\\d+(?:\\.\\d+)?|true|false|null)\\s*$");
+        int count = 0;
+        for (String part : script.split("[;\\n]")) {
+            if (part.isBlank()) {
+                continue;
+            }
+            if (!assignment.matcher(part).matches()) {
+                return false;
+            }
+            count++;
+        }
+        return count > 0;
+    }
+
+    /**
+     * Service button: effective {@code serviceKey} + {@code operationKey}
+     * required, taken from the top level, an {@code action{kind:"service"}}
+     * or a {@code serviceRegistry} datasource (the builder writes the
+     * datasource form). A present action/datasource is shape-checked.
+     */
+    private void validateServiceButton(JsonNode component, List<ValidationProblem> problems) {
+        JsonNode action = component.get(FormFields.ACTION);
+        if (action != null && !action.isNull()) {
+            validateAction(component, problems, false);
+        }
+        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        String serviceKey = text(component, FormFields.SERVICE_KEY);
+        String operationKey = text(component, FormFields.OPERATION_KEY);
+        if (action != null && action.isObject()
+                && "service".equals(text(action, FormFields.KIND))) {
+            serviceKey = firstNonBlank(serviceKey, text(action, FormFields.SERVICE_KEY));
+            operationKey = firstNonBlank(operationKey, text(action, FormFields.OPERATION_KEY));
+        }
+        if (datasource != null && !datasource.isNull()) {
+            if (!datasource.isObject()
+                    || !DatasourceTypes.SERVICE_REGISTRY.equals(datasourceType(datasource))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                        "Service button datasource must be of type serviceRegistry"));
+            } else {
+                serviceKey = firstNonBlank(serviceKey, text(datasource, FormFields.SERVICE_KEY));
+                operationKey = firstNonBlank(operationKey,
+                        text(datasource, FormFields.OPERATION_KEY));
+                JsonNode parameters = datasource.get(FormFields.PARAMETERS);
+                if (parameters != null && !parameters.isNull() && !parameters.isObject()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "serviceRegistry datasource parameters must be an object"));
+                }
+            }
+        }
+        if (isBlank(serviceKey) || isBlank(operationKey)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "Service button requires serviceKey and operationKey "
+                            + "(top-level, action or serviceRegistry datasource)"));
+        }
+    }
+
+    /**
+     * Typed selects binding a string variable: dataObjectSelect takes a
+     * {@code dataObject} datasource or a bare {@code definitionKey};
+     * serviceModelSelect takes a {@code serviceRegistry} datasource or bare
+     * {@code serviceKey} + {@code operationKey}. A datasource of the wrong
+     * kind is rejected; a datasource whose key fields are blank still
+     * counts when the bare fields supply them (builder defaults).
+     */
+    private void validateTypedSelect(JsonNode component, String type,
+                                     List<ValidationProblem> problems) {
+        boolean dataObject = ComponentTypes.DATA_OBJECT_SELECT.equals(type);
+        String expected = dataObject ? DatasourceTypes.DATA_OBJECT
+                : DatasourceTypes.SERVICE_REGISTRY;
+        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        String definitionKey = text(component, FormFields.DEFINITION_KEY);
+        String serviceKey = text(component, FormFields.SERVICE_KEY);
+        String operationKey = text(component, FormFields.OPERATION_KEY);
+        if (datasource != null && !datasource.isNull()) {
+            if (!datasource.isObject() || !expected.equals(datasourceType(datasource))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                        type + " datasource must be of type " + expected));
+                return;
+            }
+            definitionKey = firstNonBlank(definitionKey,
+                    text(datasource, FormFields.DEFINITION_KEY));
+            serviceKey = firstNonBlank(serviceKey, text(datasource, FormFields.SERVICE_KEY));
+            operationKey = firstNonBlank(operationKey,
+                    text(datasource, FormFields.OPERATION_KEY));
+            JsonNode parameters = datasource.get(FormFields.PARAMETERS);
+            if (parameters != null && !parameters.isNull() && !parameters.isObject()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                        "serviceRegistry datasource parameters must be an object"));
+            }
+            for (String field : List.of(FormFields.LABEL_FIELD, FormFields.VALUE_FIELD)) {
+                JsonNode mapping = datasource.get(field);
+                if (mapping != null && !mapping.isNull()
+                        && (!mapping.isString() || mapping.asString().isBlank())) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "Datasource " + field + " must be a non-blank string"));
+                }
+            }
+        }
+        if (dataObject && isBlank(definitionKey)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    "dataObjectSelect requires a dataObject datasource "
+                            + "or a definitionKey"));
+        }
+        if (!dataObject && (isBlank(serviceKey) || isBlank(operationKey))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    "serviceModelSelect requires a serviceRegistry datasource "
+                            + "or serviceKey and operationKey"));
+        }
+    }
+
+    /** Datasource type, accepting the legacy {@code kind} field. */
+    private String datasourceType(JsonNode datasource) {
+        String type = text(datasource, FormFields.TYPE);
+        return isBlank(type) ? text(datasource, FormFields.KIND) : type;
+    }
+
+    private String firstNonBlank(String first, String second) {
+        return isBlank(first) ? second : first;
+    }
+
+    /**
+     * List: display-only rows from {@code items[]} (strings/LocalizedText),
+     * a datasource, and/or a {@code variable} reference read at render
+     * time; at least one source is required.
+     */
+    private void validateList(JsonNode component, List<ValidationProblem> problems) {
+        validateTextItems(component, problems);
+        validateVariableReference(component, ComponentTypes.LIST, problems);
+        JsonNode items = component.get(FormFields.ITEMS);
+        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        boolean hasItems = items != null && items.isArray() && !items.isEmpty();
+        boolean hasDatasource = datasource != null && !datasource.isNull();
+        boolean hasVariable = !isBlank(text(component, FormFields.VARIABLE));
+        if (!hasItems && !hasDatasource && !hasVariable) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    "List requires items, a datasource or a variable reference"));
+        }
+    }
+
+    /** Display variable reference: non-blank string when present, never a binding. */
+    private void validateVariableReference(JsonNode component, String type,
+                                           List<ValidationProblem> problems) {
+        JsonNode variable = component.get(FormFields.VARIABLE);
+        if (variable != null && !variable.isNull()
+                && (!variable.isString() || variable.asString().isBlank())) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    type + " variable must be a non-blank string when present"));
+        }
+    }
+
+    /**
+     * Data object table: rows come from a {@code dataObject} datasource, a
+     * {@code query{source:"dataObject"}} or a bare {@code definitionKey}
+     * (the builder writes definitionKey + query together); columns/maxRows
+     * are checked with the shared list rules.
+     */
+    private void validateDataObjectTable(JsonNode component, List<ValidationProblem> problems) {
+        String definitionKey = text(component, FormFields.DEFINITION_KEY);
+        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        if (datasource != null && !datasource.isNull()) {
+            if (!datasource.isObject()
+                    || !DatasourceTypes.DATA_OBJECT.equals(datasourceType(datasource))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                        "dataObjectTable datasource must be of type dataObject"));
+            } else {
+                definitionKey = firstNonBlank(definitionKey,
+                        text(datasource, FormFields.DEFINITION_KEY));
+            }
+        }
+        JsonNode query = component.get(FormFields.QUERY);
+        if (query != null && query.isObject()) {
+            definitionKey = firstNonBlank(definitionKey,
+                    text(query, FormFields.DEFINITION_KEY));
+        }
+        if (isBlank(definitionKey)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    "dataObjectTable requires a dataObject datasource, "
+                            + "a dataObject query or a definitionKey"));
+        }
+    }
+
+    /**
+     * Service model table: rows are the items of a {@code serviceRegistry}
+     * datasource or bare {@code serviceKey} + {@code operationKey}.
+     */
+    private void validateServiceModelTable(JsonNode component,
+                                           List<ValidationProblem> problems) {
+        String serviceKey = text(component, FormFields.SERVICE_KEY);
+        String operationKey = text(component, FormFields.OPERATION_KEY);
+        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        if (datasource != null && !datasource.isNull()) {
+            if (!datasource.isObject()
+                    || !DatasourceTypes.SERVICE_REGISTRY.equals(datasourceType(datasource))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                        "serviceModelTable datasource must be of type serviceRegistry"));
+            } else {
+                serviceKey = firstNonBlank(serviceKey,
+                        text(datasource, FormFields.SERVICE_KEY));
+                operationKey = firstNonBlank(operationKey,
+                        text(datasource, FormFields.OPERATION_KEY));
+                JsonNode parameters = datasource.get(FormFields.PARAMETERS);
+                if (parameters != null && !parameters.isNull() && !parameters.isObject()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "serviceRegistry datasource parameters must be an object"));
+                }
+            }
+        }
+        if (isBlank(serviceKey) || isBlank(operationKey)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    "serviceModelTable requires a serviceRegistry datasource "
+                            + "or serviceKey and operationKey"));
+        }
+    }
+
+    /**
+     * Image gallery: {@code fileIds[]} / {@code srcs[]} / {@code items[]}
+     * (static image URLs) / {@code src} / variable reference are all
+     * optional; whatever is present must be well-formed and URL-safe
+     * (http/https/relative or a {@code data:image/} URL).
+     */
+    private void validateImageGallery(JsonNode component, List<ValidationProblem> problems) {
+        validateFileIds(component, ComponentTypes.IMAGE_GALLERY, problems);
+        validateVariableReference(component, ComponentTypes.IMAGE_GALLERY, problems);
+        JsonNode src = component.get(FormFields.SRC);
+        if (src != null && !src.isNull() && !isSafeImageSrc(text(component, FormFields.SRC))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    "Image gallery src must be an http/https URL, a relative path "
+                            + "or a data:image URL"));
+        }
+        for (String field : List.of(FormFields.SRCS, FormFields.ITEMS)) {
+            JsonNode urls = component.get(field);
+            if (urls == null || urls.isNull()) {
+                continue;
+            }
+            if (!urls.isArray()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "Image gallery " + field + " must be an array of image URLs"));
+                continue;
+            }
+            for (JsonNode url : urls) {
+                boolean ok = url != null && url.isString() && isSafeImageSrc(url.asString());
+                if (!ok && FormFields.ITEMS.equals(field) && url != null
+                        && isLocalizedTextShape(url)) {
+                    // items is the shared LocalizedText[] field; a localized
+                    // entry is tolerated even though URLs are the norm here.
+                    ok = true;
+                }
+                if (!ok) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Image gallery " + field + " must contain http/https URLs, "
+                                    + "relative paths or data:image URLs"));
+                    break;
+                }
+            }
+        }
+    }
+
+    private boolean isSafeImageSrc(String src) {
+        if (src != null && src.toLowerCase(java.util.Locale.ROOT).startsWith("data:image/")) {
+            return src.length() > "data:image/".length()
+                    && src.chars().noneMatch(c -> c <= ' ' || c == 0x7f);
+        }
+        return isSafeIframeSrc(src);
     }
 
     /**

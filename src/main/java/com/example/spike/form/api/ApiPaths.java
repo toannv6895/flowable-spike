@@ -20,6 +20,8 @@ public final class ApiPaths {
     public static final String START_FORM = "/start/{processDefinitionKey}";
     public static final String START_FORM_SUBMIT = "/start/{processDefinitionKey}/submit";
     public static final String QUERY_TABLE = "/query-table";
+    public static final String ACTION_CREATE_INSTANCE = "/actions/create-instance";
+    public static final String ACTION_USER_EVENT = "/actions/user-event";
     public static final String FILES = "/files";
     public static final String FILE = "/files/{fileId}";
 

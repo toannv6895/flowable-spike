@@ -185,6 +185,10 @@ export const ALL_COMPONENT_TYPES = [
   'validationPanel', 'taskList', 'processList', 'caseList',
   'documentGallery', 'pdfViewer', 'queryTable', 'blankSpace', 'textDisplay',
   'textList', 'groupOfPeople', 'iframe', 'masterDetail',
+  'button', 'link', 'list', 'person', 'createInstanceButton',
+  'userEventListenerButton', 'expressionButton', 'serviceButton',
+  'dataObjectSelect', 'dataObjectTable', 'serviceModelSelect',
+  'serviceModelTable', 'attachmentList', 'imageGallery',
 ] as const;
 
 export function staticOptions(
@@ -212,4 +216,98 @@ export function formVariables(schema: FormSchema): string[] {
   };
   collect(schema.components);
   return Object.keys(probe);
+}
+
+/** link an toàn: chỉ http/https/mailto/tel hoặc đường dẫn tương đối
+ *  (/ # ? ./ ../). {variable}/${variable} thay bằng giá trị form (encode).
+ *  Trả null nếu href rỗng hoặc scheme nguy hiểm (javascript:/data:...). */
+export function safeHref(
+  href: string | undefined, values: Values = {},
+): string | null {
+  if (!href || !href.trim()) return null;
+  const substituted = href.trim().replace(
+    /\$\{(\w+)\}|\{(\w+)\}/g,
+    (_match, a: string | undefined, b: string | undefined) =>
+      encodeURIComponent(String(values[a ?? b ?? ''] ?? '')),
+  );
+  if (/^(https?:\/\/|mailto:|tel:)/i.test(substituted)) return substituted;
+  if (/^(\/(?!\/)|#|\?|\.\/|\.\.\/)/.test(substituted)) return substituted;
+  return null;
+}
+
+/** Body POST /api/forms/actions/create-instance; null khi chưa cấu hình
+ *  definitionKey. variables đã lọc sẵn bằng collectPayload ở renderer. */
+export function createInstancePayload(
+  component: FormComponent, variables: Values,
+): { kind: 'process' | 'case'; key: string; variables: Values } | null {
+  const key = component.definitionKey?.trim();
+  if (!key) return null;
+  return {
+    kind: component.instanceKind === 'case' ? 'case' : 'process',
+    key,
+    variables,
+  };
+}
+
+/** Body POST /api/forms/actions/user-event; caseInstanceId lấy từ biến
+ *  cấu hình (caseInstanceIdVariable) hoặc biến 'caseInstanceId'.
+ *  Null khi thiếu caseInstanceId hoặc planItemDefinitionId. */
+export function userEventPayload(
+  component: FormComponent, values: Values,
+): { caseInstanceId: string; planItemDefinitionId: string } | null {
+  const planItemDefinitionId = component.planItemDefinitionId?.trim();
+  const raw = values[component.caseInstanceIdVariable?.trim() || 'caseInstanceId'];
+  const caseInstanceId = raw === null || raw === undefined ? '' : String(raw).trim();
+  if (!planItemDefinitionId || !caseInstanceId) return null;
+  return { caseInstanceId, planItemDefinitionId };
+}
+
+/** Body gọi service registry (endpoint datasource hiện có) cho
+ *  serviceButton/button action service: ưu tiên action, sau đó datasource
+ *  serviceRegistry. Null khi chưa cấu hình đủ service/operation key. */
+export function serviceRequestBody(
+  component: FormComponent,
+): { serviceKey: string; operationKey: string; parameters: Record<string, unknown> } | null {
+  const action = component.action;
+  if (action?.kind === 'service' && action.serviceKey && action.operationKey) {
+    return {
+      serviceKey: action.serviceKey,
+      operationKey: action.operationKey,
+      parameters: action.parameters ?? {},
+    };
+  }
+  const ds = normalizeDatasource(component.datasource);
+  if (ds?.type === 'serviceRegistry' && ds.serviceKey && ds.operationKey) {
+    return {
+      serviceKey: ds.serviceKey,
+      operationKey: ds.operationKey,
+      parameters: ds.parameters ?? {},
+    };
+  }
+  return null;
+}
+
+/** Datasource hiệu dụng của component select/table: dataObjectSelect/
+ *  dataObjectTable chỉ khai definitionKey thì suy ra datasource dataObject. */
+export function effectiveDatasource(
+  component: FormComponent,
+): Datasource | undefined {
+  const ds = normalizeDatasource(component.datasource);
+  if (ds) return ds;
+  if ((component.type === 'dataObjectSelect'
+    || component.type === 'dataObjectTable')
+    && component.definitionKey?.trim()) {
+    return { type: 'dataObject', definitionKey: component.definitionKey.trim() };
+  }
+  return undefined;
+}
+
+/** Datasource đã cấu hình đủ key để gọi backend chưa (static luôn đủ);
+ *  chưa đủ thì renderer hiện rỗng thay vì gọi API với key rỗng. */
+export function isDatasourceComplete(ds: Datasource | undefined): boolean {
+  if (!ds) return false;
+  if (ds.type === 'static') return true;
+  if (ds.type === 'masterData') return Boolean(ds.collectionKey?.trim());
+  if (ds.type === 'dataObject') return Boolean(ds.definitionKey?.trim());
+  return Boolean(ds.serviceKey?.trim() && ds.operationKey?.trim());
 }

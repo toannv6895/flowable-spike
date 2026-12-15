@@ -23,12 +23,20 @@ export type ComponentType =
   | 'heading' | 'label' | 'divider' | 'image' | 'badge' | 'progress'
   | 'panel' | 'tabs' | 'wizard' | 'accordion' | 'modal'
   | 'alert' | 'actionButton' | 'chart' | 'validationPanel'
-  // Parity +12 (tổng 44): groupOfPeople bind variable (mảng group id);
+  // Parity +12: groupOfPeople bind variable (mảng group id);
   // 11 type còn lại display-only (documentGallery/pdfViewer/textDisplay
   // có thể đọc variable nhưng không ghi payload, như progress).
   | 'taskList' | 'processList' | 'caseList' | 'documentGallery'
   | 'pdfViewer' | 'queryTable' | 'blankSpace' | 'textDisplay'
-  | 'textList' | 'groupOfPeople' | 'iframe' | 'masterDetail';
+  | 'textList' | 'groupOfPeople' | 'iframe' | 'masterDetail'
+  // Parity +14 (tổng 59 gồm hidden): person/dataObjectSelect/
+  // serviceModelSelect bind variable (chuỗi); 11 type còn lại display-only
+  // (list/attachmentList/imageGallery có thể đọc variable nhưng không ghi
+  // payload, như progress/documentGallery).
+  | 'button' | 'link' | 'list' | 'person' | 'createInstanceButton'
+  | 'userEventListenerButton' | 'expressionButton' | 'serviceButton'
+  | 'dataObjectSelect' | 'dataObjectTable' | 'serviceModelSelect'
+  | 'serviceModelTable' | 'attachmentList' | 'imageGallery';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -36,6 +44,9 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'validationPanel', 'taskList', 'processList', 'caseList',
   'documentGallery', 'pdfViewer', 'queryTable', 'blankSpace',
   'textDisplay', 'textList', 'iframe', 'masterDetail',
+  'button', 'link', 'list', 'createInstanceButton',
+  'userEventListenerButton', 'expressionButton', 'serviceButton',
+  'dataObjectTable', 'serviceModelTable', 'attachmentList', 'imageGallery',
 ];
 
 export function isDisplayComponent(type: ComponentType): boolean {
@@ -194,24 +205,45 @@ export interface FormComponent {
   /** file: giới hạn dung lượng (byte) và accept. */
   maxSize?: number;
   accept?: string;
-  /** taskList/processList/caseList/queryTable/masterDetail: cột bảng. */
+  /** taskList/processList/caseList/queryTable/masterDetail/dataObjectTable/
+   *  serviceModelTable: cột bảng. */
   columns?: PageColumn[];
   /** taskList: chỉ task của user hiện tại (?mine=true). */
   mineOnly?: boolean;
   /** List/queryTable/masterDetail: số dòng tối đa hiển thị
    *  (queryTable dùng làm perPage khi phân trang). */
   maxRows?: number;
-  /** documentGallery/pdfViewer: file id tĩnh (pdfViewer lấy phần tử đầu). */
+  /** documentGallery/pdfViewer/attachmentList/imageGallery: file id tĩnh
+   *  (pdfViewer lấy phần tử đầu). */
   fileIds?: string[];
   /** blankSpace/iframe/pdfViewer/documentGallery: chiều cao px. */
   height?: number;
   /** queryTable: cấu hình truy vấn. */
   query?: FormQuery;
-  /** textList: các dòng text. */
+  /** textList/list: các dòng text; imageGallery: URL ảnh tĩnh (khi không
+   *  có fileIds/variable). */
   items?: LocalizedText[];
   /** masterDetail: field chi tiết của dòng master đang chọn;
    *  variable của mỗi detail component là tên field trong dòng. */
   detailComponents?: FormComponent[];
+  /** link: URL đích (http/https/mailto/tel hoặc đường dẫn tương đối;
+   *  {variable} được thay bằng giá trị form, đã encode). */
+  href?: string;
+  /** createInstanceButton: loại instance tạo mới (mặc định 'process'). */
+  instanceKind?: 'process' | 'case';
+  /** createInstanceButton: key định nghĩa process/case cần tạo;
+   *  dataObjectSelect/dataObjectTable: key định nghĩa data object
+   *  (khi không khai datasource/query riêng). */
+  definitionKey?: string;
+  /** userEventListenerButton: plan item definition id của user event
+   *  listener trong case. */
+  planItemDefinitionId?: string;
+  /** userEventListenerButton: tên biến form chứa caseInstanceId
+   *  (mặc định đọc biến 'caseInstanceId'). */
+  caseInstanceIdVariable?: string;
+  /** expressionButton: script giới hạn chỉ gán literal như actionButton
+   *  (xem adapter.parseScriptAction), không eval biểu thức tùy tiện. */
+  expression?: string;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render

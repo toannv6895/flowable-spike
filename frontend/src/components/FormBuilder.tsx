@@ -608,7 +608,8 @@ function PropertyPanel({ component, variables, onPatch }: {
 }) {
   const display = isDisplayComponent(component.type);
   const hasPlaceholder = ['text', 'textarea', 'number', 'date', 'select',
-    'richText', 'password', 'multiSelect'].includes(component.type);
+    'richText', 'password', 'multiSelect', 'person', 'dataObjectSelect',
+    'serviceModelSelect'].includes(component.type);
   return (
     <div>
       <p className="muted" style={{ marginTop: 0 }}>
@@ -618,7 +619,10 @@ function PropertyPanel({ component, variables, onPatch }: {
       {(!display || component.type === 'progress'
         || component.type === 'documentGallery'
         || component.type === 'pdfViewer'
-        || component.type === 'textDisplay') && (
+        || component.type === 'textDisplay'
+        || component.type === 'list'
+        || component.type === 'attachmentList'
+        || component.type === 'imageGallery') && (
         <div className="field">
           <label htmlFor="prop-variable">
             Variable{component.type === 'progress'
@@ -738,7 +742,7 @@ function PropertyPanel({ component, variables, onPatch }: {
           ))}
         </div>
       )}
-      {component.type === 'actionButton' && (
+      {(component.type === 'actionButton' || component.type === 'button') && (
         <ActionEditor component={component} onPatch={onPatch} />
       )}
       {component.type === 'chart' && (
@@ -820,8 +824,9 @@ function PropertyPanel({ component, variables, onPatch }: {
           </div>
         </div>
       )}
-      {['select', 'radio', 'checkboxGroup', 'multiSelect', 'masterDetail']
-        .includes(component.type) && (
+      {['select', 'radio', 'checkboxGroup', 'multiSelect', 'masterDetail',
+        'dataObjectSelect', 'serviceModelSelect', 'serviceButton',
+        'serviceModelTable', 'list'].includes(component.type) && (
         <DatasourceEditor component={component} onPatch={onPatch} />
       )}
       {component.type === 'subform' && (
@@ -1051,10 +1056,16 @@ function ParityPropertyEditor({ component, onPatch }: {
 }) {
   const type = component.type;
   const isList = type === 'taskList' || type === 'processList'
-    || type === 'caseList' || type === 'queryTable' || type === 'masterDetail';
+    || type === 'caseList' || type === 'queryTable' || type === 'masterDetail'
+    || type === 'dataObjectTable' || type === 'serviceModelTable';
   if (!isList && type !== 'documentGallery' && type !== 'pdfViewer'
     && type !== 'blankSpace' && type !== 'textList' && type !== 'iframe'
-    && type !== 'groupOfPeople') {
+    && type !== 'groupOfPeople' && type !== 'link'
+    && type !== 'createInstanceButton' && type !== 'userEventListenerButton'
+    && type !== 'expressionButton' && type !== 'serviceButton'
+    && type !== 'attachmentList' && type !== 'imageGallery'
+    && type !== 'list' && type !== 'person'
+    && type !== 'dataObjectSelect' && type !== 'serviceModelSelect') {
     return null;
   }
   const query = component.query
@@ -1073,7 +1084,7 @@ function ParityPropertyEditor({ component, onPatch }: {
       {isList && (
         <div className="field">
           <label htmlFor="prop-maxrows">
-            Số dòng tối đa (maxRows{type === 'queryTable' ? ' = perPage' : ''})
+            Số dòng tối đa (maxRows{type === 'queryTable' || type === 'dataObjectTable' ? ' = perPage' : ''})
           </label>
           <input id="prop-maxrows" type="number" min={1}
             value={component.maxRows ?? ''}
@@ -1160,7 +1171,8 @@ function ParityPropertyEditor({ component, onPatch }: {
           </p>
         </div>
       )}
-      {(type === 'documentGallery' || type === 'pdfViewer') && (
+      {(type === 'documentGallery' || type === 'pdfViewer'
+        || type === 'attachmentList' || type === 'imageGallery') && (
         <div className="field">
           <label htmlFor="prop-fileids">
             File IDs{type === 'pdfViewer'
@@ -1180,11 +1192,11 @@ function ParityPropertyEditor({ component, onPatch }: {
         </div>
       )}
       {(type === 'blankSpace' || type === 'iframe' || type === 'pdfViewer'
-        || type === 'documentGallery') && (
+        || type === 'documentGallery' || type === 'imageGallery') && (
         <div className="field">
           <label htmlFor="prop-height">
             Chiều cao px (height{type === 'documentGallery'
-              ? ', kích thước thumbnail' : ''})
+              || type === 'imageGallery' ? ', kích thước thumbnail' : ''})
           </label>
           <input id="prop-height" type="number" min={0}
             value={component.height ?? ''}
@@ -1194,7 +1206,7 @@ function ParityPropertyEditor({ component, onPatch }: {
             })} />
         </div>
       )}
-      {type === 'textList' && (
+      {(type === 'textList' || type === 'list') && (
         <div className="field">
           <label>Dòng text (items)</label>
           {(component.items ?? []).map((item, index) => (
@@ -1226,6 +1238,165 @@ function ParityPropertyEditor({ component, onPatch }: {
             Thêm dòng
           </button>
         </div>
+      )}
+      {type === 'link' && (
+        <div className="field">
+          <label htmlFor="prop-href">Href (URL đích)</label>
+          <input id="prop-href" value={component.href ?? ''}
+            placeholder="https://… hoặc /duong-dan/{variable}"
+            onChange={(event) => onPatch({
+              href: event.target.value || undefined,
+            })} />
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            Chỉ http/https/mailto/tel hoặc đường dẫn tương đối;
+            {'{variable}'} thay bằng giá trị form. Href nguy hiểm
+            (javascript:/data:) hiển thị disabled.
+          </p>
+        </div>
+      )}
+      {type === 'createInstanceButton' && (
+        <>
+          <div className="field">
+            <label htmlFor="prop-instance-kind">Loại instance (instanceKind)</label>
+            <select id="prop-instance-kind"
+              value={component.instanceKind ?? 'process'}
+              onChange={(event) => onPatch({
+                instanceKind: event.target.value as
+                  FormComponent['instanceKind'],
+              })}>
+              <option value="process">Process</option>
+              <option value="case">Case</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="prop-definition-key">
+              Definition key (process/case cần tạo)
+            </label>
+            <input id="prop-definition-key"
+              value={component.definitionKey ?? ''}
+              placeholder="definitionKey"
+              onChange={(event) => onPatch({
+                definitionKey: event.target.value,
+              })} />
+            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+              POST /api/forms/actions/create-instance
+              {' {kind, key, variables}'} — variables lọc từ giá trị form.
+            </p>
+          </div>
+        </>
+      )}
+      {type === 'userEventListenerButton' && (
+        <>
+          <div className="field">
+            <label htmlFor="prop-plan-item">Plan item definition ID</label>
+            <input id="prop-plan-item"
+              value={component.planItemDefinitionId ?? ''}
+              placeholder="planItemDefinitionId"
+              onChange={(event) => onPatch({
+                planItemDefinitionId: event.target.value,
+              })} />
+          </div>
+          <div className="field">
+            <label htmlFor="prop-case-var">
+              Biến chứa caseInstanceId (caseInstanceIdVariable)
+            </label>
+            <input id="prop-case-var"
+              value={component.caseInstanceIdVariable ?? ''}
+              placeholder="caseInstanceId"
+              onChange={(event) => onPatch({
+                caseInstanceIdVariable: event.target.value || undefined,
+              })} />
+            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+              POST /api/forms/actions/user-event
+              {' {caseInstanceId, planItemDefinitionId}'}.
+            </p>
+          </div>
+        </>
+      )}
+      {type === 'expressionButton' && (
+        <div className="field">
+          <label htmlFor="prop-expression">Expression (gán literal)</label>
+          <textarea id="prop-expression" rows={3}
+            style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
+            value={component.expression ?? ''}
+            placeholder={"status = 'done'; amount = 100"}
+            onChange={(event) => onPatch({
+              expression: event.target.value,
+            })} />
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            Chỉ gán literal dạng biến = giá trị như actionButton,
+            không eval biểu thức tùy tiện.
+          </p>
+        </div>
+      )}
+      {type === 'dataObjectTable' && (
+        <div className="field">
+          <label htmlFor="prop-do-table-key">
+            Definition key (data object)
+          </label>
+          <input id="prop-do-table-key"
+            value={component.definitionKey ?? query.definitionKey ?? ''}
+            placeholder="definitionKey"
+            onChange={(event) => onPatch({
+              definitionKey: event.target.value,
+              query: {
+                source: 'dataObject',
+                definitionKey: event.target.value,
+                filters: query.filters,
+              },
+            })} />
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            POST /api/forms/query-table source dataObject;
+            filter chi tiết sửa qua JSON nâng cao.
+          </p>
+        </div>
+      )}
+      {type === 'serviceButton' && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Gọi service registry qua datasource bên dưới (serviceRegistry:
+          serviceKey/operationKey/parameters qua JSON), hoặc khai
+          action {'{kind: "service", …}'} qua JSON nâng cao.
+        </p>
+      )}
+      {type === 'serviceModelTable' && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Bảng từ items của datasource service registry bên dưới;
+          để trống cột thì suy cột từ dòng dữ liệu đầu tiên.
+        </p>
+      )}
+      {type === 'list' && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Ưu tiên mảng trong Variable, rồi datasource bên dưới,
+          cuối cùng items tĩnh ở trên.
+        </p>
+      )}
+      {type === 'person' && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Chọn một user từ /api/identity/users; variable giữ user id (chuỗi).
+        </p>
+      )}
+      {type === 'dataObjectSelect' && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Chọn một bản ghi data object qua datasource bên dưới;
+          variable giữ giá trị đã chọn (chuỗi).
+        </p>
+      )}
+      {type === 'serviceModelSelect' && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Chọn một mục từ service registry qua datasource bên dưới;
+          variable giữ giá trị đã chọn (chuỗi).
+        </p>
+      )}
+      {type === 'attachmentList' && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Danh sách file tải xuống từ File IDs ở trên hoặc Variable file.
+        </p>
+      )}
+      {type === 'imageGallery' && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Ảnh từ File IDs/Variable file, hoặc URL tĩnh trong items/src
+          (JSON nâng cao); bấm ảnh để xem lớn (preview group).
+        </p>
       )}
       {type === 'groupOfPeople' && (
         <p className="muted" style={{ fontSize: 12 }}>
@@ -1455,14 +1626,22 @@ function ActionEditor({ component, onPatch }: {
   return (
     <div className="field">
       <label htmlFor="prop-action-kind">Hành động khi bấm</label>
-      <select id="prop-action-kind" value={action.kind}
-        onChange={(event) => setAction(event.target.value === 'service'
-          ? { kind: 'service', serviceKey: '', operationKey: '' }
-          : { kind: 'script', script: "status = 'done'" })}>
+      <select id="prop-action-kind"
+        value={component.type === 'button' && !component.action
+          ? '' : action.kind}
+        onChange={(event) => setAction(event.target.value === ''
+          ? undefined
+          : event.target.value === 'service'
+            ? { kind: 'service', serviceKey: '', operationKey: '' }
+            : { kind: 'script', script: "status = 'done'" })}>
+        {component.type === 'button' && (
+          <option value="">Không hành động (nút thường)</option>
+        )}
         <option value="script">Script (gán literal)</option>
         <option value="service">Service registry</option>
       </select>
-      {action.kind === 'script' ? (
+      {component.type === 'button' && !component.action ? null
+        : action.kind === 'script' ? (
         <>
           <textarea aria-label="Script gán literal" rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}

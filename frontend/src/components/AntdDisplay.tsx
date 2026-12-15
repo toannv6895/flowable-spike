@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, ConfigProvider, Descriptions, Empty, Image, Input, Space, Spin, Tag, Typography, theme } from 'antd';
+import { Alert, Button, Card, ConfigProvider, Descriptions, Empty, Image, Input, List, Space, Spin, Tag, Typography, theme } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import { ProTable } from '@ant-design/pro-components';
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { Identity } from '../api/types';
-import { identityHeaders, requestJson } from '../formspike/api';
-import { normalizeDatasource, pageSortsParam } from '../formspike/antdAdapter';
+import { downloadFile, identityHeaders, requestJson } from '../formspike/api';
 import {
-  QUERY_TABLE_URL, WORK_CASE_INSTANCES_URL, WORK_PROCESS_INSTANCES_URL,
-  fileDownloadUrl, pageDataUrl, pageExportCsvUrl, workTasksUrl,
+  effectiveDatasource, isDatasourceComplete, isDisabled,
+  normalizeDatasource, pageSortsParam,
+} from '../formspike/antdAdapter';
+import {
+  DATA_OBJECT_DATASOURCE_URL, QUERY_TABLE_URL, SERVICE_REGISTRY_DATASOURCE_URL,
+  WORK_CASE_INSTANCES_URL, WORK_PROCESS_INSTANCES_URL,
+  fileDownloadUrl, masterDataDatasourceUrl, pageDataUrl, pageExportCsvUrl,
+  workTasksUrl,
 } from '../formspike/constants';
 import { FormHandlers } from '../formspike/env';
-import { isRecord, toFileRef } from '../formspike/normalize';
+import { FileRef, isRecord, toFileRef } from '../formspike/normalize';
 import {
-  FormComponent, Locale, PageColumn, PageSchema, resolveLabel,
+  Datasource, FormComponent, Locale, PageColumn, PageSchema, resolveLabel,
 } from '../formspike/schema';
 
 export type Row = Record<string, unknown>;
@@ -164,18 +169,30 @@ export function QueryTableView(props: {
   const c = props.component;
   const [page, setPage] = useState(1);
   const perPage = c.maxRows && c.maxRows > 0 ? c.maxRows : 10;
+  // dataObjectTable: query-table cố định source dataObject, definitionKey
+  // lấy từ config chính, query hoặc datasource dataObject.
+  const ds = effectiveDatasource(c);
+  const definitionKey = c.definitionKey?.trim()
+    || c.query?.definitionKey
+    || (ds?.type === 'dataObject' ? ds.definitionKey : undefined);
+  const source = c.type === 'dataObjectTable'
+    ? 'dataObject' : (c.query?.source ?? 'dataObject');
   const { rows, total, error, loading } = useRows(async () => {
+    if (source === 'dataObject' && !definitionKey) {
+      return { rows: [], total: 0 };
+    }
     const payload = await requestJson<unknown>(props.identity, QUERY_TABLE_URL, {
       method: 'POST',
       body: JSON.stringify({
-        source: c.query?.source ?? 'dataObject',
-        ...(c.query?.definitionKey ? { definitionKey: c.query.definitionKey } : {}),
+        source,
+        ...(definitionKey ? { definitionKey } : {}),
         filters: c.query?.filters ?? [],
         page, perPage,
       }),
     });
     return rowsFromPayload(payload);
-  }, [page, props.identity, JSON.stringify(c.query ?? {})]);
+  }, [page, props.identity, source, definitionKey,
+    JSON.stringify(c.query?.filters ?? [])]);
   return (
     <AntdLocale locale={props.locale}>
     <Card size="small" title={resolveLabel(c.label, props.locale)}>
@@ -183,7 +200,7 @@ export function QueryTableView(props: {
         : (
           <ProTable<Row>
             rowKey={(_row, index) => String(index)}
-            columns={proColumns(c.columns, props.locale)}
+            columns={proColumns(derivedColumns(c.columns, rows), props.locale)}
             dataSource={rows} loading={loading} search={false} options={false}
             pagination={{
               current: page, pageSize: perPage, total,
@@ -191,6 +208,7 @@ export function QueryTableView(props: {
             }}
           />
         )}
+      <DisplayDescription component={c} locale={props.locale} />
     </Card>
     </AntdLocale>
   );
@@ -203,7 +221,7 @@ export function MasterDetailView(props: {
   const [selected, setSelected] = useState<Row | null>(null);
   const { rows, error, loading } = useRows(async () => {
     const ds = normalizeDatasource(c.datasource);
-    if (!ds) return { rows: [], total: 0 };
+    if (!ds || !isDatasourceComplete(ds)) return { rows: [], total: 0 };
     if (ds.type === 'static') {
       const staticRows = ds.options.map((o) => ({
         label: resolveLabel(o.label, props.locale), value: o.value,
@@ -503,6 +521,251 @@ export function AntdPageView(props: {
         }
       }}
     />
+    </AntdLocale>
+  );
+}
+
+/** Mô tả (description) dưới component display; tooltip/labelPosition do
+ *  renderer cha xử lý như các type cũ. */
+export function DisplayDescription(props: {
+  component: FormComponent; locale: Locale;
+}) {
+  if (props.component.description === undefined) return null;
+  return (
+    <Typography.Paragraph type="secondary" style={{ margin: '4px 0 0' }}>
+      {resolveLabel(props.component.description, props.locale)}
+    </Typography.Paragraph>
+  );
+}
+
+/** Cột bảng: dùng columns cấu hình; trống thì suy từ khóa của dòng đầu. */
+function derivedColumns(
+  columns: PageColumn[] | undefined, rows: Row[],
+): PageColumn[] {
+  if (columns && columns.length > 0) return columns;
+  const keys = rows.length > 0 ? Object.keys(rows[0]).slice(0, 8) : [];
+  return keys.map((name) => ({ name, label: name }));
+}
+
+/** Rows từ datasource chuẩn hóa (static/masterData/serviceRegistry/
+ *  dataObject) qua các endpoint datasource hiện có. */
+async function fetchDatasourceRows(
+  identity: Identity, ds: Datasource | undefined, locale: Locale,
+): Promise<{ rows: Row[]; total: number }> {
+  if (!ds || !isDatasourceComplete(ds)) return { rows: [], total: 0 };
+  if (ds.type === 'static') {
+    const rows = ds.options.map((o) => ({
+      label: resolveLabel(o.label, locale), value: o.value,
+    }));
+    return { rows, total: rows.length };
+  }
+  const url = ds.type === 'masterData'
+    ? masterDataDatasourceUrl(ds.collectionKey)
+    : ds.type === 'serviceRegistry'
+      ? SERVICE_REGISTRY_DATASOURCE_URL
+      : DATA_OBJECT_DATASOURCE_URL;
+  const payload = await requestJson<unknown>(identity, url,
+    ds.type === 'masterData' ? {} : { method: 'POST', body: JSON.stringify(ds) });
+  return rowsFromPayload(payload);
+}
+
+/** list: ưu tiên mảng trong variable, rồi datasource, cuối cùng items tĩnh. */
+export function ListView(props: {
+  identity: Identity; component: FormComponent; locale: Locale;
+  values: Record<string, unknown>;
+}) {
+  const c = props.component;
+  const ds = effectiveDatasource(c);
+  const { rows, error, loading } = useRows(
+    () => fetchDatasourceRows(props.identity, ds, props.locale),
+    [props.identity, props.locale, JSON.stringify(c.datasource ?? {})]);
+  const variableValue = c.variable ? props.values[c.variable] : undefined;
+  const fromVariable = Array.isArray(variableValue)
+    ? variableValue.map((item) => (isRecord(item)
+      ? formatCell(item.label ?? item.name ?? item.value ?? item.id)
+      : formatCell(item)))
+    : null;
+  const entries = fromVariable && fromVariable.length > 0
+    ? fromVariable
+    : ds
+      ? rows.map((row) => formatCell(row.label ?? row.name ?? row.value ?? row.id))
+      : (c.items ?? []).map((item) => resolveLabel(item, props.locale));
+  return (
+    <AntdLocale locale={props.locale}>
+      <List
+        size="small" bordered
+        header={resolveLabel(c.label, props.locale) || undefined}
+        loading={Boolean(ds) && loading}
+        dataSource={entries}
+        locale={{
+          emptyText: props.locale === 'vi' ? 'Không có dữ liệu.' : 'No data.',
+        }}
+        renderItem={(entry) => <List.Item>{entry}</List.Item>}
+      />
+      {error && ds ? <Alert type="error" message={error} /> : null}
+      <DisplayDescription component={c} locale={props.locale} />
+    </AntdLocale>
+  );
+}
+
+/** serviceModelTable: bảng từ items của datasource service registry
+ *  (datasource khác cũng chạy qua cùng cơ chế rows). */
+export function ServiceModelTableView(props: {
+  identity: Identity; component: FormComponent; locale: Locale;
+}) {
+  const c = props.component;
+  const ds = effectiveDatasource(c);
+  const { rows, error, loading } = useRows(
+    () => fetchDatasourceRows(props.identity, ds, props.locale),
+    [props.identity, props.locale, JSON.stringify(c.datasource ?? {})]);
+  const max = c.maxRows && c.maxRows > 0 ? c.maxRows : rows.length;
+  return (
+    <AntdLocale locale={props.locale}>
+      <Card size="small" title={resolveLabel(c.label, props.locale)}>
+        {error ? <Alert type="error" message={error} /> : (
+          <ProTable<Row>
+            rowKey={(_row, index) => String(index)}
+            columns={proColumns(derivedColumns(c.columns, rows), props.locale)}
+            dataSource={rows.slice(0, max)} loading={loading}
+            search={false} options={false} pagination={{ pageSize: 5 }}
+            locale={{
+              emptyText: props.locale === 'vi' ? 'Không có dữ liệu.' : 'No data.',
+            }}
+          />
+        )}
+        <DisplayDescription component={c} locale={props.locale} />
+      </Card>
+    </AntdLocale>
+  );
+}
+
+/** File refs từ fileIds tĩnh + variable (giữ tên file nếu variable có). */
+function fileRefsOf(
+  c: FormComponent, values: Record<string, unknown>,
+): FileRef[] {
+  const refs = new Map<string, FileRef>();
+  for (const id of c.fileIds ?? []) {
+    if (id && !refs.has(id)) refs.set(id, { fileId: id });
+  }
+  if (c.variable) {
+    const raw = values[c.variable];
+    for (const item of Array.isArray(raw) ? raw : [raw]) {
+      const ref = toFileRef(item);
+      if (ref) refs.set(ref.fileId, { ...refs.get(ref.fileId), ...ref });
+    }
+  }
+  return [...refs.values()];
+}
+
+/** attachmentList: danh sách file đính kèm, tải xuống qua fetch để gắn
+ *  identity header (như downloadFile của Work). */
+export function AttachmentListView(props: {
+  identity: Identity; component: FormComponent; locale: Locale;
+  values: Record<string, unknown>;
+}) {
+  const c = props.component;
+  const [error, setError] = useState('');
+  const refs = fileRefsOf(c, props.values);
+  return (
+    <AntdLocale locale={props.locale}>
+      <Card size="small" title={resolveLabel(c.label, props.locale)}>
+        {error ? <Alert type="error" message={error} /> : null}
+        {refs.length === 0 ? (
+          <Empty description={props.locale === 'vi'
+            ? 'Chưa có tệp đính kèm.' : 'No attachments.'} />
+        ) : (
+          <List
+            size="small"
+            dataSource={refs}
+            renderItem={(ref) => (
+              <List.Item
+                actions={[
+                  <Button
+                    key="download" size="small" type="link"
+                    disabled={isDisabled(c, props.values)}
+                    onClick={() => {
+                      setError('');
+                      downloadFile(props.identity, ref)
+                        .catch((e) => setError(
+                          e instanceof Error ? e.message : String(e)));
+                    }}
+                  >
+                    {props.locale === 'vi' ? 'Tải xuống' : 'Download'}
+                  </Button>,
+                ]}
+              >
+                <List.Item.Meta
+                  title={ref.name ?? ref.fileId}
+                  description={[
+                    ref.contentType,
+                    typeof ref.size === 'number' ? `${ref.size} B` : undefined,
+                  ].filter(Boolean).join(' · ') || undefined}
+                />
+              </List.Item>
+            )}
+          />
+        )}
+        <DisplayDescription component={c} locale={props.locale} />
+      </Card>
+    </AntdLocale>
+  );
+}
+
+function GalleryImage(props: {
+  identity: Identity; fileId: string; height?: number;
+}) {
+  const { blobUrl, error } = useBlobUrl(
+    props.identity, fileDownloadUrl(props.fileId));
+  if (error) return <Alert type="error" message={`${props.fileId}: ${error}`} />;
+  if (!blobUrl) return <Spin />;
+  return (
+    <Image
+      src={blobUrl} alt={props.fileId}
+      height={props.height ?? 160} style={{ objectFit: 'cover' }}
+    />
+  );
+}
+
+/** imageGallery: ảnh từ fileIds/variable (blob kèm identity header)
+ *  hoặc URL tĩnh trong items/src; xem lớn bằng Image preview group. */
+export function ImageGalleryView(props: {
+  identity: Identity; component: FormComponent; locale: Locale;
+  values: Record<string, unknown>;
+}) {
+  const c = props.component;
+  const refs = fileRefsOf(c, props.values);
+  const urls = refs.length > 0 ? [] : [
+    ...(c.src ? [c.src] : []),
+    ...(c.items ?? [])
+      .map((item) => resolveLabel(item, props.locale))
+      .filter((url) => /^(https?:\/\/|data:image\/)/i.test(url)),
+  ];
+  return (
+    <AntdLocale locale={props.locale}>
+      <Card size="small" title={resolveLabel(c.label, props.locale)}>
+        {refs.length === 0 && urls.length === 0 ? (
+          <Empty description={props.locale === 'vi'
+            ? 'Chưa có ảnh.' : 'No images.'} />
+        ) : (
+          <Image.PreviewGroup>
+            <Space wrap>
+              {refs.map((ref) => (
+                <GalleryImage
+                  key={ref.fileId} identity={props.identity}
+                  fileId={ref.fileId} height={c.height}
+                />
+              ))}
+              {urls.map((url) => (
+                <Image
+                  key={url} src={url} alt={resolveLabel(c.label, props.locale)}
+                  height={c.height ?? 160} style={{ objectFit: 'cover' }}
+                />
+              ))}
+            </Space>
+          </Image.PreviewGroup>
+        )}
+        <DisplayDescription component={c} locale={props.locale} />
+      </Card>
     </AntdLocale>
   );
 }

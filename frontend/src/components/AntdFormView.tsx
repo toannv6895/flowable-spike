@@ -13,10 +13,16 @@ import dayjs from 'dayjs';
 import { Identity } from '../api/types';
 import { identityHeaders, requestJson } from '../formspike/api';
 import {
-  collectPayload, fieldNames, isDisabled, isRequired, isVisible,
-  normalizeDatasource, parseScriptAction, staticOptions, Values,
+  collectPayload, createInstancePayload, effectiveDatasource, fieldNames,
+  isDatasourceComplete, isDisabled, isRequired, isVisible,
+  parseScriptAction, safeHref,
+  serviceRequestBody, staticOptions, userEventPayload, Values,
 } from '../formspike/antdAdapter';
-import { FILE_UPLOAD_URL, formSubmitUrl } from '../formspike/constants';
+import {
+  CREATE_INSTANCE_ACTION_URL, DATA_OBJECT_DATASOURCE_URL, FILE_UPLOAD_URL,
+  SERVICE_REGISTRY_DATASOURCE_URL, USER_EVENT_ACTION_URL, formSubmitUrl,
+  masterDataDatasourceUrl,
+} from '../formspike/constants';
 import { classifySubmitUrl, FormHandlers } from '../formspike/env';
 import {
   extractProblems, FileRef, identityItemsToOptions, isRecord,
@@ -28,8 +34,9 @@ import {
 } from '../formspike/schema';
 import { validateWizardStep } from '../formspike/wizard';
 import {
-  ChartView, DocumentGalleryView, MasterDetailView, PdfViewerView,
-  QueryTableView, WorkListView,
+  AttachmentListView, ChartView, DisplayDescription, DocumentGalleryView,
+  ImageGalleryView, ListView, MasterDetailView, PdfViewerView,
+  QueryTableView, ServiceModelTableView, WorkListView,
 } from './AntdDisplay';
 
 export { AntdPageView } from './AntdDisplay';
@@ -40,6 +47,7 @@ export { AntdPageView } from './AntdDisplay';
 interface Ctx {
   identity: Identity;
   locale: Locale;
+  schema: FormSchema;
   values: Values;
   form: FormInstance;
   handlers?: FormHandlers;
@@ -68,15 +76,15 @@ function useOptions(
 }
 
 function datasourceOptions(ctx: Ctx, c: FormComponent) {
-  const ds = normalizeDatasource(c.datasource);
+  const ds = effectiveDatasource(c);
   return useOptions(ctx.identity, async () => {
-    if (!ds) return [];
+    if (!ds || !isDatasourceComplete(ds)) return [];
     if (ds.type === 'static') return staticOptions(ds, ctx.locale);
     const url = ds.type === 'masterData'
-      ? `/api/forms/datasources/master-data/${encodeURIComponent(ds.collectionKey)}`
+      ? masterDataDatasourceUrl(ds.collectionKey)
       : ds.type === 'serviceRegistry'
-        ? '/api/forms/datasources/service-registry'
-        : '/api/forms/datasources/data-object';
+        ? SERVICE_REGISTRY_DATASOURCE_URL
+        : DATA_OBJECT_DATASOURCE_URL;
     const body = await requestJson<{ items: { label: unknown; value: unknown }[] }>(
       ctx.identity, url,
       ds.type === 'masterData' ? {} : { method: 'POST', body: JSON.stringify(ds) });
@@ -89,6 +97,7 @@ function datasourceOptions(ctx: Ctx, c: FormComponent) {
 
 function PickerField(props: {
   ctx: Ctx; kind: string; multiple?: boolean; disabled?: boolean;
+  tabIndex?: number;
   value?: string | string[]; onChange?: (v: string | string[]) => void;
 }) {
   const { ctx } = props;
@@ -110,7 +119,7 @@ function PickerField(props: {
   }, [ctx.identity, props.kind, props.multiple]);
   return (
     <Select
-      showSearch allowClear disabled={props.disabled}
+      showSearch allowClear disabled={props.disabled} tabIndex={props.tabIndex}
       mode={props.multiple ? 'multiple' : undefined}
       options={options} value={props.value} onChange={props.onChange}
       placeholder={t(ctx.locale, 'Vui lòng chọn', 'Please select')}
@@ -289,49 +298,182 @@ function FileField(props: {
   );
 }
 
-function ActionButtonView(props: { ctx: Ctx; component: FormComponent }) {
-  const { ctx, component: c } = props;
+/** Nút hành động dùng chung: actionButton, button (có action thì như
+ *  actionButton, không thì nút thường), expressionButton (script literal
+ *  trong expression), serviceButton (service registry), createInstanceButton
+ *  và userEventListenerButton (endpoint /api/forms/actions/*). */
+function ActionButtonView(props: {
+  ctx: Ctx; component: FormComponent; scope: Values;
+}) {
+  const { ctx, component: c, scope } = props;
   const [busy, setBusy] = useState(false);
-  const action = c.action ?? { kind: 'script' as const };
-  const assignments = action.kind === 'script' ? parseScriptAction(action.script) : null;
-  const unsupported = action.kind === 'script' && !assignments;
+  const [status, setStatus] = useState<
+    { type: 'success' | 'error'; text: string } | null>(null);
+  const action = c.action;
+  const script = c.type === 'expressionButton'
+    ? (c.expression ?? action?.script)
+    : action?.kind === 'script' ? action.script : undefined;
+  const assignments = script !== undefined ? parseScriptAction(script) : null;
+  const unsupported = script !== undefined && !assignments;
+  const serviceBody = c.type === 'serviceButton' || action?.kind === 'service'
+    ? serviceRequestBody(c) : null;
+  const missingConfig = (c.type === 'expressionButton' && !script)
+    || (c.type === 'serviceButton' && !serviceBody)
+    || (c.type === 'createInstanceButton' && !c.definitionKey?.trim())
+    || (c.type === 'userEventListenerButton'
+      && !c.planItemDefinitionId?.trim())
+    || (action?.kind === 'service' && !serviceBody);
+  const tooltip = unsupported
+    ? t(ctx.locale,
+      'Script không hỗ trợ: chỉ gán literal dạng biến = giá trị.',
+      'Unsupported script: only literal assignments.')
+    : missingConfig
+      ? t(ctx.locale,
+        'Chưa cấu hình đủ cho nút này (definitionKey/planItemDefinitionId/service).',
+        'This button is not fully configured (definitionKey/planItemDefinitionId/service).')
+      : c.tooltip === undefined
+        ? undefined : resolveLabel(c.tooltip, ctx.locale);
+  const fail = (error: unknown) => {
+    const text = error instanceof Error ? error.message : String(error);
+    setStatus({ type: 'error', text });
+    ctx.handlers?.onApiError?.(text);
+  };
+  const currentValues = (): Values => ({
+    ...ctx.values, ...ctx.form.getFieldsValue(true), ...scope,
+  });
+  const onClick = async () => {
+    if (assignments) {
+      ctx.form.setFieldsValue(assignments);
+      ctx.setValues((prev) => ({ ...prev, ...assignments }));
+      return;
+    }
+    if (c.type === 'createInstanceButton') {
+      const variables = collectPayload(
+        ctx.schema, currentValues(), ctx.identity.user);
+      delete variables.outcome;
+      const payload = createInstancePayload(c, variables);
+      if (!payload) return;
+      setBusy(true);
+      setStatus(null);
+      try {
+        const body = await requestJson<Record<string, unknown>>(
+          ctx.identity, CREATE_INSTANCE_ACTION_URL,
+          { method: 'POST', body: JSON.stringify(payload) });
+        const id = body?.instanceId ?? body?.processInstanceId
+          ?? body?.caseInstanceId ?? body?.id;
+        setStatus({
+          type: 'success',
+          text: t(ctx.locale,
+            `Đã tạo ${payload.kind === 'case' ? 'case' : 'process'} instance${id ? ` ${String(id)}` : ''}.`,
+            `Created ${payload.kind} instance${id ? ` ${String(id)}` : ''}.`),
+        });
+      } catch (error) {
+        fail(error);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (c.type === 'userEventListenerButton') {
+      const payload = userEventPayload(c, currentValues());
+      if (!payload) {
+        fail(new Error(t(ctx.locale,
+          'Thiếu caseInstanceId (biến cấu hình hoặc biến caseInstanceId) hoặc planItemDefinitionId.',
+          'Missing caseInstanceId (configured variable or caseInstanceId variable) or planItemDefinitionId.')));
+        return;
+      }
+      setBusy(true);
+      setStatus(null);
+      try {
+        await requestJson(ctx.identity, USER_EVENT_ACTION_URL, {
+          method: 'POST', body: JSON.stringify(payload),
+        });
+        setStatus({
+          type: 'success',
+          text: t(ctx.locale,
+            'Đã kích hoạt user event listener.',
+            'User event listener triggered.'),
+        });
+      } catch (error) {
+        fail(error);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (serviceBody) {
+      setBusy(true);
+      setStatus(null);
+      try {
+        await requestJson(ctx.identity, SERVICE_REGISTRY_DATASOURCE_URL, {
+          method: 'POST', body: JSON.stringify(serviceBody),
+        });
+        if (c.type === 'serviceButton') {
+          setStatus({
+            type: 'success',
+            text: t(ctx.locale, 'Đã gọi service.', 'Service called.'),
+          });
+        }
+      } catch (error) {
+        fail(error);
+      } finally {
+        setBusy(false);
+      }
+    }
+    // button không action: nút thường, không làm gì thêm.
+  };
   return (
-    <Button
-      className="flw-action-btn" loading={busy}
-      disabled={unsupported || isDisabled(c, ctx.values)}
-      title={unsupported
-        ? t(ctx.locale,
-          'Script không hỗ trợ: chỉ gán literal dạng biến = giá trị.',
-          'Unsupported script: only literal assignments.')
-        : undefined}
-      onClick={async () => {
-        if (action.kind === 'script' && assignments) {
-          ctx.form.setFieldsValue(assignments);
-          ctx.setValues((prev) => ({ ...prev, ...assignments }));
-          return;
-        }
-        if (action.kind === 'service') {
-          setBusy(true);
-          try {
-            await requestJson(ctx.identity, '/api/forms/datasources/service-registry', {
-              method: 'POST',
-              body: JSON.stringify({
-                serviceKey: action.serviceKey ?? '',
-                operationKey: action.operationKey ?? '',
-                parameters: action.parameters ?? {},
-              }),
-            });
-          } catch (error) {
-            ctx.handlers?.onApiError?.(
-              error instanceof Error ? error.message : String(error));
-          } finally {
-            setBusy(false);
-          }
-        }
-      }}
-    >
-      {resolveLabel(c.label, ctx.locale)}
-    </Button>
+    <div>
+      <Button
+        className="flw-action-btn" loading={busy} tabIndex={c.tabIndex}
+        disabled={unsupported || missingConfig || isDisabled(c, scope)}
+        title={tooltip}
+        onClick={() => void onClick()}
+      >
+        {resolveLabel(c.label, ctx.locale)}
+      </Button>
+      {status ? (
+        <Alert
+          type={status.type} showIcon message={status.text}
+          style={{ marginTop: 8 }}
+        />
+      ) : null}
+      <DisplayDescription component={c} locale={ctx.locale} />
+    </div>
+  );
+}
+
+/** link: chỉ href an toàn (safeHref); href nguy hiểm/rỗng hiển thị dạng
+ *  disabled kèm thông báo, không render anchor bấm được. */
+function LinkView(props: { ctx: Ctx; component: FormComponent; scope: Values }) {
+  const { ctx, component: c, scope } = props;
+  const href = safeHref(c.href, scope);
+  const label = resolveLabel(c.label, ctx.locale);
+  const disabled = !href || isDisabled(c, scope);
+  return (
+    <div>
+      {disabled ? (
+        <Typography.Text
+          type="secondary" tabIndex={c.tabIndex}
+          title={href ? undefined : t(ctx.locale,
+            'Chưa cấu hình href hợp lệ (http/https/mailto/tel hoặc đường dẫn tương đối).',
+            'No valid href configured (http/https/mailto/tel or a relative path).')}
+        >
+          {label}
+        </Typography.Text>
+      ) : (
+        <Typography.Link
+          href={href} tabIndex={c.tabIndex}
+          title={c.tooltip === undefined
+            ? undefined : resolveLabel(c.tooltip, ctx.locale)}
+          {...(/^https?:\/\//i.test(href)
+            ? { target: '_blank', rel: 'noreferrer' } : {})}
+        >
+          {label}
+        </Typography.Link>
+      )}
+      <DisplayDescription component={c} locale={ctx.locale} />
+    </div>
   );
 }
 
@@ -464,9 +606,15 @@ function FieldControl(props: {
     case 'file':
       return <FileField ctx={ctx} component={c} disabled={props.disabled} />;
     case 'userPicker':
-      return <PickerField ctx={ctx} kind={c.pickerKind ?? 'userGroup'} disabled={props.disabled} />;
+      return <PickerField ctx={ctx} kind={c.pickerKind ?? 'userGroup'} disabled={props.disabled} tabIndex={c.tabIndex} />;
+    case 'person':
+      // Một user duy nhất; Select hiển thị nhãn của user đã chọn.
+      return <PickerField ctx={ctx} kind="user" disabled={props.disabled} tabIndex={c.tabIndex} />;
+    case 'dataObjectSelect':
+    case 'serviceModelSelect':
+      return <Select {...common} showSearch allowClear options={options} />;
     case 'groupOfPeople':
-      return <PickerField ctx={ctx} kind="group" multiple disabled={props.disabled} />;
+      return <PickerField ctx={ctx} kind="group" multiple disabled={props.disabled} tabIndex={c.tabIndex} />;
     case 'richText': return <RichTextField disabled={props.disabled} />;
     case 'signature':
       return <SignatureField disabled={props.disabled} locale={ctx.locale} />;
@@ -608,7 +756,50 @@ function renderComponent(
       );
     }
     case 'actionButton':
-      return <ActionButtonView ctx={ctx} component={c} />;
+    case 'button':
+    case 'createInstanceButton':
+    case 'userEventListenerButton':
+    case 'expressionButton':
+    case 'serviceButton':
+      return <ActionButtonView ctx={ctx} component={c} scope={scope} />;
+    case 'link':
+      return <LinkView ctx={ctx} component={c} scope={scope} />;
+    case 'list':
+      return (
+        <div title={c.tooltip === undefined
+          ? undefined : resolveLabel(c.tooltip, ctx.locale)}
+          tabIndex={c.tabIndex}>
+        <ListView
+          identity={ctx.identity} component={c} locale={ctx.locale}
+          values={scope}
+        />
+        </div>
+      );
+    case 'dataObjectTable':
+    case 'serviceModelTable':
+    case 'attachmentList':
+    case 'imageGallery':
+      return (
+        <div title={c.tooltip === undefined
+          ? undefined : resolveLabel(c.tooltip, ctx.locale)}
+          tabIndex={c.tabIndex}>
+          {c.type === 'dataObjectTable' ? (
+            <QueryTableView
+              identity={ctx.identity} component={c} locale={ctx.locale} />
+          ) : c.type === 'serviceModelTable' ? (
+            <ServiceModelTableView
+              identity={ctx.identity} component={c} locale={ctx.locale} />
+          ) : c.type === 'attachmentList' ? (
+            <AttachmentListView
+              identity={ctx.identity} component={c} locale={ctx.locale}
+              values={scope} />
+          ) : (
+            <ImageGalleryView
+              identity={ctx.identity} component={c} locale={ctx.locale}
+              values={scope} />
+          )}
+        </div>
+      );
     case 'taskList':
     case 'processList':
     case 'caseList':
@@ -809,6 +1000,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   const ctx: Ctx = {
     identity: props.identity,
     locale: props.locale,
+    schema: props.schema,
     values,
     form,
     handlers: props.handlers,

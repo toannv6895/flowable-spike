@@ -100,6 +100,61 @@ public final class ComponentTypes {
      * component is display-only: detail children never enter the payload.
      */
     public static final String MASTER_DETAIL = "masterDetail";
+    // --- Action / select / table parity components (59 types in total) ----
+    /** Display-only plain button; optional {@code action} like actionButton. */
+    public static final String BUTTON = "button";
+    /** Display-only link: {@code href} http/https/mailto/tel or relative. */
+    public static final String LINK = "link";
+    /**
+     * Display-only list: {@code items[]} and/or a datasource and/or a
+     * {@code variable} reference read for display, never written.
+     */
+    public static final String LIST = "list";
+    /** Single-person picker; binds a string variable holding the user id. */
+    public static final String PERSON = "person";
+    /**
+     * Display-only button creating a process/case instance:
+     * {@code instanceKind} process|case + {@code definitionKey}, posted to
+     * {@code POST /api/forms/actions/create-instance}.
+     */
+    public static final String CREATE_INSTANCE_BUTTON = "createInstanceButton";
+    /**
+     * Display-only button triggering a CMMN user event listener:
+     * {@code planItemDefinitionId} (+ optional {@code caseInstanceIdVariable}
+     * naming the form variable holding the case instance id), posted to
+     * {@code POST /api/forms/actions/user-event}.
+     */
+    public static final String USER_EVENT_LISTENER_BUTTON = "userEventListenerButton";
+    /**
+     * Display-only button running a restricted literal-assignment
+     * {@code expression} (or {@code script}); never eval'd server-side.
+     */
+    public static final String EXPRESSION_BUTTON = "expressionButton";
+    /**
+     * Display-only button calling a service registry operation:
+     * {@code serviceKey} + {@code operationKey} (top-level, in an
+     * {@code action{kind:"service"}} or in a serviceRegistry datasource).
+     */
+    public static final String SERVICE_BUTTON = "serviceButton";
+    /**
+     * Data object picker; binds a string variable. Configured by a
+     * {@code dataObject} datasource or a bare {@code definitionKey}.
+     */
+    public static final String DATA_OBJECT_SELECT = "dataObjectSelect";
+    /** Display-only data object table: columns + dataObject datasource/query/definitionKey. */
+    public static final String DATA_OBJECT_TABLE = "dataObjectTable";
+    /**
+     * Service model picker; binds a string variable. Configured by a
+     * {@code serviceRegistry} datasource or bare
+     * {@code serviceKey} + {@code operationKey}.
+     */
+    public static final String SERVICE_MODEL_SELECT = "serviceModelSelect";
+    /** Display-only service model table: columns + serviceRegistry datasource/keys. */
+    public static final String SERVICE_MODEL_TABLE = "serviceModelTable";
+    /** Display-only attachment list: optional {@code fileIds[]} / variable reference. */
+    public static final String ATTACHMENT_LIST = "attachmentList";
+    /** Display-only image gallery: optional {@code fileIds[]} / {@code srcs[]} / {@code items[]}. */
+    public static final String IMAGE_GALLERY = "imageGallery";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
@@ -108,16 +163,26 @@ public final class ComponentTypes {
             ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
             TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,
             QUERY_TABLE, BLANK_SPACE, TEXT_DISPLAY, TEXT_LIST, GROUP_OF_PEOPLE,
-            IFRAME, MASTER_DETAIL);
+            IFRAME, MASTER_DETAIL,
+            BUTTON, LINK, LIST, PERSON, CREATE_INSTANCE_BUTTON,
+            USER_EVENT_LISTENER_BUTTON, EXPRESSION_BUTTON, SERVICE_BUTTON,
+            DATA_OBJECT_SELECT, DATA_OBJECT_TABLE, SERVICE_MODEL_SELECT,
+            SERVICE_MODEL_TABLE, ATTACHMENT_LIST, IMAGE_GALLERY);
 
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
             TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,
-            QUERY_TABLE, BLANK_SPACE, TEXT_DISPLAY, TEXT_LIST, IFRAME, MASTER_DETAIL);
+            QUERY_TABLE, BLANK_SPACE, TEXT_DISPLAY, TEXT_LIST, IFRAME, MASTER_DETAIL,
+            BUTTON, LINK, LIST, CREATE_INSTANCE_BUTTON, USER_EVENT_LISTENER_BUTTON,
+            EXPRESSION_BUTTON, SERVICE_BUTTON, DATA_OBJECT_TABLE, SERVICE_MODEL_TABLE,
+            ATTACHMENT_LIST, IMAGE_GALLERY);
 
     /** List/viewer display components that may carry {@code columns[]}. */
     public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,
-            CASE_LIST, QUERY_TABLE, MASTER_DETAIL);
+            CASE_LIST, QUERY_TABLE, MASTER_DETAIL, DATA_OBJECT_TABLE, SERVICE_MODEL_TABLE);
+
+    /** Allowed {@code instanceKind} values of a createInstanceButton / create-instance action. */
+    public static final Set<String> INSTANCE_KINDS = Set.of("process", "case");
 
     /** Containers whose children bind variables flat in the same payload. */
     public static final Set<String> CONTAINER_VALUES = Set.of(PANEL, TABS, WIZARD, ACCORDION, MODAL);

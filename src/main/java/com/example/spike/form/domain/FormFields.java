@@ -84,6 +84,15 @@ public final class FormFields {
     public static final String ITEMS = "items";
     public static final String TOTAL = "total";
     public static final String DETAIL_COMPONENTS = "detailComponents";
+    // Action / select / table parity component fields
+    public static final String HREF = "href";
+    public static final String INSTANCE_KIND = "instanceKind";
+    public static final String PLAN_ITEM_DEFINITION_ID = "planItemDefinitionId";
+    public static final String CASE_INSTANCE_ID_VARIABLE = "caseInstanceIdVariable";
+    public static final String EXPRESSION = "expression";
+    public static final String SRCS = "srcs";
+    // Form action request fields (create-instance / user-event)
+    public static final String CASE_INSTANCE_ID = "caseInstanceId";
     // Query-table request fields
     public static final String PAGE = "page";
     public static final String PER_PAGE = "perPage";

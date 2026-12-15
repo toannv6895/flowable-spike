@@ -73,3 +73,13 @@ export const QUERY_TABLE_URL = `${FORM_API_BASE}/query-table`;
 export const pageExportCsvUrl = (pageKey: string): string =>
   `${pageDataUrl(pageKey)}/export.csv`;
 export const fileDeleteUrl = (fileId: string): string => fileDownloadUrl(fileId);
+// Action của createInstanceButton/userEventListenerButton (contract backend).
+export const CREATE_INSTANCE_ACTION_URL = `${FORM_API_BASE}/actions/create-instance`;
+export const USER_EVENT_ACTION_URL = `${FORM_API_BASE}/actions/user-event`;
+// Datasource endpoint dùng chung (select/table/serviceButton).
+export const SERVICE_REGISTRY_DATASOURCE_URL =
+  `${FORM_API_BASE}/datasources/service-registry`;
+export const DATA_OBJECT_DATASOURCE_URL =
+  `${FORM_API_BASE}/datasources/data-object`;
+export const masterDataDatasourceUrl = (collectionKey: string): string =>
+  `${FORM_API_BASE}/datasources/master-data/${encodeURIComponent(collectionKey)}`;

@@ -37,7 +37,13 @@ describe('builder: createComponent', () => {
       'documentGallery', 'pdfViewer', 'textDisplay', 'textList',
       'blankSpace', 'iframe',
       'image', 'badge', 'progress', 'heading', 'label', 'divider',
+      'person', 'dataObjectSelect', 'serviceModelSelect',
+      'button', 'link', 'list', 'createInstanceButton',
+      'userEventListenerButton', 'expressionButton', 'serviceButton',
+      'dataObjectTable', 'serviceModelTable', 'attachmentList',
+      'imageGallery',
     ]);
+    expect(PALETTE).toHaveLength(58);
   });
 
   it('creates unique id/variable and type defaults', () => {
@@ -440,5 +446,50 @@ describe('builder: wizard/accordion/modal + ignored', () => {
     expect(canInsertInto('wizard', 'subform')).toBe(true);
     expect(canInsertInto('modal', 'text')).toBe(true);
     expect(canInsertInto(null, 'chart')).toBe(true);
+  });
+});
+
+describe('builder: parity +14 defaults', () => {
+  it('bound types get unique variable + datasource defaults', () => {
+    expect(createComponent('person', []).variable).toBe('person');
+    const dataObject = createComponent('dataObjectSelect', []);
+    expect(dataObject.variable).toBe('dataObject');
+    expect(dataObject.datasource).toMatchObject({ type: 'dataObject' });
+    const serviceModel = createComponent('serviceModelSelect', []);
+    expect(serviceModel.variable).toBe('serviceModel');
+    expect(serviceModel.datasource).toMatchObject({ type: 'serviceRegistry' });
+  });
+
+  it('display types have no variable and valid config defaults', () => {
+    for (const type of ['button', 'link', 'list', 'createInstanceButton',
+      'userEventListenerButton', 'expressionButton', 'serviceButton',
+      'dataObjectTable', 'serviceModelTable', 'attachmentList',
+      'imageGallery'] as const) {
+      const created = createComponent(type, []);
+      expect(created.variable).toBeUndefined();
+      expect('variable' in created).toBe(false);
+      expect(created.label).toMatchObject({
+        vi: expect.any(String), en: expect.any(String),
+      });
+    }
+    expect(createComponent('link', []).href).toMatch(/^https:\/\//);
+    expect(createComponent('list', []).items).toHaveLength(2);
+    expect(createComponent('createInstanceButton', []))
+      .toMatchObject({ instanceKind: 'process', definitionKey: '' });
+    expect(createComponent('userEventListenerButton', []))
+      .toMatchObject({
+        planItemDefinitionId: '', caseInstanceIdVariable: 'caseInstanceId',
+      });
+    expect(createComponent('expressionButton', []).expression)
+      .toContain('status');
+    expect(createComponent('serviceButton', []).datasource)
+      .toMatchObject({ type: 'serviceRegistry' });
+    expect(createComponent('dataObjectTable', []).query)
+      .toMatchObject({ source: 'dataObject' });
+    expect(createComponent('dataObjectTable', []).columns).toHaveLength(2);
+    expect(createComponent('serviceModelTable', []).datasource)
+      .toMatchObject({ type: 'serviceRegistry' });
+    expect(createComponent('attachmentList', []).fileIds).toEqual([]);
+    expect(createComponent('imageGallery', []).fileIds).toEqual([]);
   });
 });

@@ -68,6 +68,20 @@ export const PALETTE: PaletteItem[] = [
   { type: 'heading', label: { vi: 'Tiêu đề', en: 'Heading' } },
   { type: 'label', label: { vi: 'Nhãn / đoạn text', en: 'Label' } },
   { type: 'divider', label: { vi: 'Đường kẻ', en: 'Divider' } },
+  { type: 'person', label: { vi: 'Người (person)', en: 'Person' }, variableBase: 'person' },
+  { type: 'dataObjectSelect', label: { vi: 'Chọn data object', en: 'Data object select' }, variableBase: 'dataObject' },
+  { type: 'serviceModelSelect', label: { vi: 'Chọn service model', en: 'Service model select' }, variableBase: 'serviceModel' },
+  { type: 'button', label: { vi: 'Nút (button)', en: 'Button' } },
+  { type: 'link', label: { vi: 'Liên kết (link)', en: 'Link' } },
+  { type: 'list', label: { vi: 'Danh sách (list)', en: 'List' } },
+  { type: 'createInstanceButton', label: { vi: 'Nút tạo instance', en: 'Create instance button' } },
+  { type: 'userEventListenerButton', label: { vi: 'Nút user event listener', en: 'User event listener button' } },
+  { type: 'expressionButton', label: { vi: 'Nút expression', en: 'Expression button' } },
+  { type: 'serviceButton', label: { vi: 'Nút gọi service', en: 'Service button' } },
+  { type: 'dataObjectTable', label: { vi: 'Bảng data object', en: 'Data object table' } },
+  { type: 'serviceModelTable', label: { vi: 'Bảng service model', en: 'Service model table' } },
+  { type: 'attachmentList', label: { vi: 'Danh sách đính kèm', en: 'Attachment list' } },
+  { type: 'imageGallery', label: { vi: 'Thư viện ảnh', en: 'Image gallery' } },
 ];
 
 /** Các danh sách con có nhãn (tabs/steps/sections) của một component. */
@@ -382,6 +396,61 @@ export function createComponent(
           { label: { vi: 'Mục C', en: 'C' }, value: 15 },
         ];
         break;
+      case 'button':
+        // Nút thường; thêm action (script/service) trong panel thuộc tính
+        // hoặc JSON nếu muốn hành động như actionButton.
+        break;
+      case 'link':
+        component.href = 'https://example.com';
+        break;
+      case 'list':
+        component.items = [
+          { vi: 'Mục 1', en: 'Item 1' },
+          { vi: 'Mục 2', en: 'Item 2' },
+        ];
+        break;
+      case 'createInstanceButton':
+        component.instanceKind = 'process';
+        component.definitionKey = '';
+        break;
+      case 'userEventListenerButton':
+        component.planItemDefinitionId = '';
+        component.caseInstanceIdVariable = 'caseInstanceId';
+        break;
+      case 'expressionButton':
+        component.expression = "status = 'done'";
+        break;
+      case 'serviceButton':
+        component.datasource = {
+          type: 'serviceRegistry', serviceKey: '', operationKey: '',
+        };
+        break;
+      case 'dataObjectTable':
+        component.definitionKey = '';
+        component.query = { source: 'dataObject', definitionKey: '', filters: [] };
+        component.columns = [
+          { name: 'id', label: { vi: 'ID', en: 'ID' } },
+          { name: 'name', label: { vi: 'Tên', en: 'Name' } },
+        ];
+        component.maxRows = 10;
+        break;
+      case 'serviceModelTable':
+        component.datasource = {
+          type: 'serviceRegistry', serviceKey: '', operationKey: '',
+        };
+        component.columns = [
+          { name: 'label', label: { vi: 'Tên', en: 'Label' } },
+          { name: 'value', label: { vi: 'Giá trị', en: 'Value' } },
+        ];
+        component.maxRows = 10;
+        break;
+      case 'attachmentList':
+        component.fileIds = [];
+        break;
+      case 'imageGallery':
+        component.fileIds = [];
+        component.height = 160;
+        break;
       default:
         break;
     }
@@ -408,6 +477,14 @@ export function createComponent(
       break;
     case 'userPicker':
       component.pickerKind = 'userGroup';
+      break;
+    case 'dataObjectSelect':
+      component.datasource = { type: 'dataObject', definitionKey: '' };
+      break;
+    case 'serviceModelSelect':
+      component.datasource = {
+        type: 'serviceRegistry', serviceKey: '', operationKey: '',
+      };
       break;
     case 'file':
       component.maxSize = 5_000_000;
