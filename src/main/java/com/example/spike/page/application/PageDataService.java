@@ -1,0 +1,385 @@
+package com.example.spike.page.application;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.example.spike.form.application.FormDatasourceService;
+import com.example.spike.form.domain.DatasourceTypes;
+import com.example.spike.form.domain.FormException;
+import com.example.spike.masterdata.application.MasterDataService;
+import com.example.spike.masterdata.domain.MasterDataCollection;
+import com.example.spike.masterdata.domain.MasterDataException;
+import com.example.spike.page.domain.ErrorCodes;
+import com.example.spike.page.domain.PageComponentTypes;
+import com.example.spike.page.domain.PageDataQuery;
+import com.example.spike.page.domain.PageDefaults;
+import com.example.spike.page.domain.PageException;
+import com.example.spike.page.domain.PageFields;
+import com.example.spike.page.domain.ProblemIds;
+import com.example.spike.sla.application.SlaDefinitionService;
+import com.example.spike.sla.domain.SlaDefinition;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+import org.springframework.stereotype.Service;
+
+/**
+ * Resolves a page datatable datasource to rows: {@code {items:[rows],
+ * total}}. The component is chosen by {@code componentId} when given, else
+ * the first datatable component with a datasource. Supported datasources:
+ * masterData (collection items), serviceRegistry (raw operation rows),
+ * slaDefinitions (tenant SLA definitions) and static options. A missing
+ * datasource target is a 404 with problemId {@code datasourceNotFound}.
+ *
+ * <p>Whichever datasource produced the rows, the amis CRUD query
+ * ({@code page/perPage/orderBy/orderDir/keyword}, plus multi-sort
+ * {@code sorts=field:asc,field2:desc} which wins over orderBy) is applied
+ * to them by {@link PageRowQuery}: keyword filter (on the definition's
+ * filterField when it names a row field, else every string value), sort,
+ * then pagination, with {@code total} counted after filtering and before
+ * pagination. {@link #exportCsv} applies the same filter/sort without
+ * pagination (capped at {@link PageDefaults#EXPORT_MAX_ROWS} rows).
+ */
+@Service
+public class PageDataService {
+
+    private final PageDefinitionService definitionService;
+    private final MasterDataService masterDataService;
+    private final SlaDefinitionService slaDefinitionService;
+    private final FormDatasourceService formDatasourceService;
+    private final PageRowQuery rowQuery;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public PageDataService(PageDefinitionService definitionService,
+                           MasterDataService masterDataService,
+                           SlaDefinitionService slaDefinitionService,
+                           FormDatasourceService formDatasourceService,
+                           PageRowQuery rowQuery) {
+        this.definitionService = definitionService;
+        this.masterDataService = masterDataService;
+        this.slaDefinitionService = slaDefinitionService;
+        this.formDatasourceService = formDatasourceService;
+        this.rowQuery = rowQuery;
+    }
+
+    public Map<String, Object> data(String userId, String tenantId, Set<String> groups,
+                                    String pageKey, String componentId, PageDataQuery query) {
+        JsonNode definition = definitionService.getRequired(tenantId, pageKey, null);
+        JsonNode component = resolveComponent(definition, pageKey, componentId);
+        JsonNode datasource = component.get(PageFields.DATASOURCE);
+        ArrayNode rows = resolveRows(userId, tenantId, groups, datasource);
+        List<JsonNode> rowList = new ArrayList<>();
+        rows.forEach(rowList::add);
+        PageRowQuery.Result result = rowQuery.apply(rowList,
+                filterField(definition, component), query);
+        ArrayNode items = objectMapper.createArrayNode();
+        result.items().forEach(items::add);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put(PageFields.ITEMS, items);
+        view.put(PageFields.TOTAL, result.total());
+        return view;
+    }
+
+    /**
+     * Full CSV export of a datatable: same component/datasource resolution,
+     * keyword filter and sort (multi-sort {@code sorts} included) as
+     * {@link #data}, but no pagination - every filtered row up to
+     * {@link PageDefaults#EXPORT_MAX_ROWS}. Columns come from the component
+     * {@code columns:[{field|name, label}]} (header is the label, LocalizedText
+     * prefers vi then en, else the field name); without declared columns the
+     * union of row keys in first-seen order is used. Cells: dotted field
+     * paths resolve into nested objects, scalars render plainly, nested
+     * objects/arrays as compact JSON, missing/null as empty. RFC 4180
+     * quoting (quote when the cell contains comma/quote/CR/LF, double inner
+     * quotes), CRLF line endings, a UTF-8 BOM so Excel renders Vietnamese
+     * correctly, and a leading apostrophe guard on string cells starting
+     * with {@code =}, {@code +} or {@code @} (spreadsheet formula
+     * injection).
+     */
+    public String exportCsv(String userId, String tenantId, Set<String> groups,
+                            String pageKey, String componentId, PageDataQuery query) {
+        JsonNode definition = definitionService.getRequired(tenantId, pageKey, null);
+        JsonNode component = resolveComponent(definition, pageKey, componentId);
+        JsonNode datasource = component.get(PageFields.DATASOURCE);
+        ArrayNode rows = resolveRows(userId, tenantId, groups, datasource);
+        List<JsonNode> rowList = new ArrayList<>();
+        rows.forEach(rowList::add);
+        List<JsonNode> sorted = rowQuery.filterAndSort(rowList,
+                filterField(definition, component), query);
+        if (sorted.size() > PageDefaults.EXPORT_MAX_ROWS) {
+            sorted = sorted.subList(0, PageDefaults.EXPORT_MAX_ROWS);
+        }
+        List<String[]> columns = exportColumns(component, sorted);
+        StringBuilder csv = new StringBuilder("\uFEFF");
+        appendCsvRow(csv, columns.stream().map(column -> column[1]).toList());
+        for (JsonNode row : sorted) {
+            List<String> cells = new ArrayList<>();
+            for (String[] column : columns) {
+                cells.add(csvCell(path(row, column[0])));
+            }
+            appendCsvRow(csv, cells);
+        }
+        return csv.toString();
+    }
+
+    /** [field, header] pairs from declared columns, else union of row keys. */
+    private List<String[]> exportColumns(JsonNode component, List<JsonNode> rows) {
+        List<String[]> columns = new ArrayList<>();
+        JsonNode declared = component.get(PageFields.COLUMNS);
+        if (declared != null && declared.isArray()) {
+            for (JsonNode column : declared) {
+                if (column == null || !column.isObject()) {
+                    continue;
+                }
+                String field = text(column, PageFields.FIELD);
+                if (field == null || field.isBlank()) {
+                    field = text(column, PageFields.NAME);
+                }
+                if (field == null || field.isBlank()) {
+                    continue;
+                }
+                String header = localizedLabel(column.get(PageFields.LABEL));
+                columns.add(new String[] {field.trim(),
+                        header == null || header.isBlank() ? field.trim() : header});
+            }
+        }
+        if (!columns.isEmpty()) {
+            return columns;
+        }
+        java.util.LinkedHashSet<String> keys = new java.util.LinkedHashSet<>();
+        for (JsonNode row : rows) {
+            if (row != null && row.isObject()) {
+                row.properties().forEach(entry -> keys.add(entry.getKey()));
+            }
+        }
+        keys.forEach(key -> columns.add(new String[] {key, key}));
+        return columns;
+    }
+
+    /** LocalizedText label: plain string, else vi, else en. */
+    private String localizedLabel(JsonNode label) {
+        if (label == null || label.isNull()) {
+            return null;
+        }
+        if (label.isString()) {
+            return label.asString();
+        }
+        if (label.isObject()) {
+            String vi = text(label, "vi");
+            return vi != null && !vi.isBlank() ? vi : text(label, "en");
+        }
+        return null;
+    }
+
+    private String csvCell(JsonNode value) {
+        if (value == null || value.isNull()) {
+            return "";
+        }
+        if (value.isString()) {
+            String text = value.asString();
+            String trimmed = text.stripLeading();
+            if (trimmed.startsWith("=") || trimmed.startsWith("+")
+                    || trimmed.startsWith("@")) {
+                return "'" + text;
+            }
+            return text;
+        }
+        // Numbers/booleans plainly; nested objects/arrays as compact JSON.
+        return value.toString();
+    }
+
+    private void appendCsvRow(StringBuilder csv, List<String> cells) {
+        for (int i = 0; i < cells.size(); i++) {
+            if (i > 0) {
+                csv.append(',');
+            }
+            String cell = cells.get(i) == null ? "" : cells.get(i);
+            if (cell.contains(",") || cell.contains("\"")
+                    || cell.contains("\n") || cell.contains("\r")) {
+                csv.append('"').append(cell.replace("\"", "\"\"")).append('"');
+            } else {
+                csv.append(cell);
+            }
+        }
+        csv.append("\r\n");
+    }
+
+    /** Dotted-path lookup for export column fields. */
+    private JsonNode path(JsonNode row, String fieldPath) {
+        JsonNode current = row;
+        for (String segment : fieldPath.split("\\.")) {
+            if (current == null || !current.isObject()) {
+                return null;
+            }
+            current = current.get(segment);
+        }
+        return current;
+    }
+
+    /**
+     * The keyword filter field declared on the datatable component, else on
+     * the page definition (the frontend builder writes it in both places);
+     * legacy {@code searchField} and {@code filter:{field}} shapes are read
+     * too, mirroring the frontend normalize step.
+     */
+    private String filterField(JsonNode definition, JsonNode component) {
+        String fromComponent = filterFieldOf(component);
+        return fromComponent != null ? fromComponent : filterFieldOf(definition);
+    }
+
+    private String filterFieldOf(JsonNode node) {
+        String filterField = text(node, PageFields.FILTER_FIELD);
+        if (filterField == null) {
+            filterField = text(node, PageFields.SEARCH_FIELD);
+        }
+        if (filterField == null && node != null) {
+            filterField = text(node.get(PageFields.FILTER), PageFields.FIELD);
+        }
+        return filterField;
+    }
+
+    private JsonNode resolveComponent(JsonNode definition, String pageKey, String componentId) {
+        JsonNode components = definition.get(PageFields.COMPONENTS);
+        if (componentId != null && !componentId.isBlank()) {
+            if (components != null && components.isArray()) {
+                for (JsonNode component : components) {
+                    if (componentId.equals(text(component, PageFields.ID))) {
+                        if (!hasDatasource(component)) {
+                            throw noDatasource(pageKey);
+                        }
+                        return component;
+                    }
+                }
+            }
+            throw new PageException(ErrorCodes.DEFINITION_NOT_FOUND, 404,
+                    ProblemIds.COMPONENT_NOT_FOUND,
+                    "Component " + componentId + " not found on page " + pageKey);
+        }
+        if (components != null && components.isArray()) {
+            for (JsonNode component : components) {
+                if (PageComponentTypes.DATATABLE.equals(text(component, PageFields.TYPE))
+                        && hasDatasource(component)) {
+                    return component;
+                }
+            }
+            for (JsonNode component : components) {
+                if (hasDatasource(component)) {
+                    return component;
+                }
+            }
+        }
+        throw noDatasource(pageKey);
+    }
+
+    private PageException noDatasource(String pageKey) {
+        return new PageException(ErrorCodes.DATASOURCE_INVALID, 404,
+                ProblemIds.PAGE_HAS_NO_DATASOURCE,
+                "Page " + pageKey + " has no datatable datasource to resolve");
+    }
+
+    private boolean hasDatasource(JsonNode component) {
+        JsonNode datasource = component == null ? null : component.get(PageFields.DATASOURCE);
+        return datasource != null && datasource.isObject();
+    }
+
+    private ArrayNode resolveRows(String userId, String tenantId, Set<String> groups,
+                                  JsonNode datasource) {
+        String type = text(datasource, PageFields.TYPE);
+        if (type == null || type.isBlank()) {
+            type = text(datasource, PageFields.KIND);
+        }
+        if (type == null) {
+            type = "";
+        }
+        return switch (type) {
+            case DatasourceTypes.SLA_DEFINITIONS -> slaDefinitionRows(tenantId);
+            case DatasourceTypes.MASTER_DATA -> masterDataRows(tenantId,
+                    text(datasource, PageFields.COLLECTION_KEY));
+            case DatasourceTypes.SERVICE_REGISTRY -> serviceRegistryRows(userId, tenantId, groups,
+                    datasource);
+            case DatasourceTypes.STATIC -> staticRows(datasource.get(PageFields.OPTIONS));
+            default -> throw new PageException(ErrorCodes.DATASOURCE_INVALID, 400,
+                    ProblemIds.INVALID_DATASOURCE, "Unsupported datasource type " + type);
+        };
+    }
+
+    private ArrayNode slaDefinitionRows(String tenantId) {
+        ArrayNode rows = objectMapper.createArrayNode();
+        for (SlaDefinition definition : slaDefinitionService.list(tenantId)) {
+            ObjectNode row = objectMapper.createObjectNode();
+            row.put("key", definition.key());
+            row.put("name", definition.name());
+            row.put("description", definition.description());
+            row.put("tenantId", definition.effectiveTenant());
+            row.put("version", definition.version());
+            row.put("slaType", definition.effectiveSlaType());
+            row.put("businessCalendarType", definition.effectiveCalendarType());
+            row.put("businessCalendarValue", definition.businessCalendarValue());
+            row.put("timezone", definition.timezone());
+            row.put("completionDueDateValue", definition.completionDueDateValue());
+            row.put("completionDueDateTimeUnit", definition.completionDueDateTimeUnit());
+            row.put("inProgressStartDueDateValue", definition.inProgressStartDueDateValue());
+            row.put("inProgressStartDueDateTimeUnit", definition.inProgressStartDueDateTimeUnit());
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private ArrayNode masterDataRows(String tenantId, String collectionKey) {
+        ArrayNode rows = objectMapper.createArrayNode();
+        try {
+            for (MasterDataCollection.Item item : masterDataService.items(tenantId, collectionKey)) {
+                ObjectNode row = objectMapper.createObjectNode();
+                row.put("id", item.id());
+                row.put("label", item.label());
+                row.put("value", item.value() != null ? item.value() : item.id());
+                row.put("sortOrder", item.sortOrder());
+                row.put("favorite", item.favorite());
+                row.set("attributes", objectMapper.valueToTree(
+                        item.attributes() == null ? Map.of() : item.attributes()));
+                rows.add(row);
+            }
+        } catch (MasterDataException e) {
+            throw datasourceError(e.getStatus(), e.getMessage());
+        }
+        return rows;
+    }
+
+    private ArrayNode serviceRegistryRows(String userId, String tenantId, Set<String> groups,
+                                          JsonNode datasource) {
+        try {
+            return formDatasourceService.serviceRegistryRows(userId, tenantId, groups,
+                    text(datasource, PageFields.SERVICE_KEY),
+                    text(datasource, PageFields.OPERATION_KEY),
+                    datasource.get(PageFields.PARAMETERS));
+        } catch (FormException e) {
+            throw datasourceError(e.getStatus(), e.getMessage());
+        }
+    }
+
+    private ArrayNode staticRows(JsonNode options) {
+        ArrayNode rows = objectMapper.createArrayNode();
+        if (options != null && options.isArray()) {
+            options.forEach(option -> rows.add(option.isObject()
+                    ? option.deepCopy()
+                    : objectMapper.createObjectNode().set("value", option.deepCopy())));
+        }
+        return rows;
+    }
+
+    private PageException datasourceError(int status, String message) {
+        return new PageException(status == 404 ? ErrorCodes.DATASOURCE_NOT_FOUND
+                : ErrorCodes.DATASOURCE_INVALID, status,
+                status == 404 ? ProblemIds.DATASOURCE_NOT_FOUND : ProblemIds.INVALID_DATASOURCE,
+                message);
+    }
+
+    private String text(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        return value != null && value.isString() ? value.asString() : null;
+    }
+}

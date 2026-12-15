@@ -1,0 +1,67 @@
+[
+  {
+    "name": "form Loan render từ backend",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "label Approver hiện",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "không chữ Trung",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "collateral hiện khi amount > 100000 (dependency)",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Approve validate chặn khi thiếu required",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Reject bỏ validation, submit backend OK",
+    "ok": true,
+    "detail": "reject: OK submissionId=7 variables={\"applicant\":\"Nguyễn Văn A\",\"amount\":150000,\"outcome\":\"reject\"}"
+  },
+  {
+    "name": "select loanType options từ masterData",
+    "ok": true,
+    "detail": "[\"Sản xuất\",\"Bán lẻ\",\"Dịch vụ\"]"
+  },
+  {
+    "name": "user picker options từ /api/identity",
+    "ok": true,
+    "detail": "[\"Sản xuất\",\"Bán lẻ\",\"Dịch vụ\",\"olivia\",\"reviewer\"]"
+  },
+  {
+    "name": "subform formList thêm dòng guarantor",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "wizard StepsForm render + nút Next",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "ProTable SLA definitions data thật",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "toggle EN: label Approver + không chữ Trung",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "không pageerror",
+    "ok": true,
+    "detail": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  }
+]

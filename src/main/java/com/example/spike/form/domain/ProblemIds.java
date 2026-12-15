@@ -1,0 +1,80 @@
+package com.example.spike.form.domain;
+
+/** Validation problem ids returned by the form definition validator. */
+public final class ProblemIds {
+    public static final String INVALID_DEFINITION = "invalidDefinition";
+    public static final String MISSING_KEY = "missingKey";
+    public static final String MISSING_NAME = "missingName";
+    public static final String KEY_MISMATCH = "keyMismatch";
+    public static final String INVALID_COMPONENTS = "invalidComponents";
+    public static final String INVALID_COMPONENT = "invalidComponent";
+    public static final String MISSING_COMPONENT_ID = "missingComponentId";
+    public static final String DUPLICATE_COMPONENT_ID = "duplicateComponentId";
+    public static final String MISSING_COMPONENT_TYPE = "missingComponentType";
+    public static final String INVALID_COMPONENT_TYPE = "invalidComponentType";
+    public static final String MISSING_COMPONENT_VARIABLE = "missingComponentVariable";
+    public static final String DUPLICATE_VARIABLE = "duplicateVariable";
+    public static final String INVALID_OUTCOMES = "invalidOutcomes";
+    public static final String INVALID_OUTCOME = "invalidOutcome";
+    public static final String MISSING_OUTCOME_VALUE = "missingOutcomeValue";
+    public static final String DUPLICATE_OUTCOME_VALUE = "duplicateOutcomeValue";
+    public static final String MULTIPLE_PRIMARY_OUTCOMES = "multiplePrimaryOutcomes";
+    public static final String INVALID_CONDITION = "invalidCondition";
+    /**
+     * Raw string condition outside the supported {@code flw.*} grammar:
+     * rejected at deploy/validate time instead of failing open (treated as
+     * true) at submit time. Use a condition tree or a supported
+     * {@code flw.isEmpty/flw.isNotEmpty/flw.currentUser} expression.
+     */
+    public static final String RAW_CONDITION_NOT_SUPPORTED = "rawConditionNotSupported";
+    public static final String INVALID_DATASOURCE = "invalidDatasource";
+    public static final String INVALID_LAYOUT = "invalidLayout";
+    /** Base props: enabledWhen/disabled/tooltip/description/labelPosition/tabIndex/ignored. */
+    public static final String INVALID_COMPONENT_PROPS = "invalidComponentProps";
+    public static final String INVALID_SLIDER = "invalidSlider";
+    public static final String INVALID_ACTION = "invalidAction";
+    public static final String INVALID_CHART = "invalidChart";
+    /** Query-table query: bad source/operator/field or missing definitionKey. */
+    public static final String INVALID_QUERY = "invalidQuery";
+    /** Iframe src missing or not http/https/relative. */
+    public static final String INVALID_IFRAME = "invalidIframe";
+    /** List columns: not an array, bad/duplicate name, bad sortable/cellType. */
+    public static final String INVALID_COLUMNS = "invalidColumns";
+    /** Link href missing or not http/https/mailto/tel/relative. */
+    public static final String INVALID_LINK = "invalidLink";
+    /** Expression button expression/script missing or not literal assignments. */
+    public static final String INVALID_EXPRESSION = "invalidExpression";
+    // Form action (create-instance / user-event) problems
+    public static final String INVALID_CREATE_INSTANCE_REQUEST = "invalidCreateInstanceRequest";
+    public static final String CASE_DEFINITION_NOT_FOUND = "caseDefinitionNotFound";
+    public static final String INVALID_USER_EVENT_REQUEST = "invalidUserEventRequest";
+    public static final String USER_EVENT_LISTENER_NOT_FOUND = "userEventListenerNotFound";
+    public static final String USER_EVENT_LISTENER_NOT_TRIGGERABLE =
+            "userEventListenerNotTriggerable";
+    // Submission (runtime) problems
+    public static final String REQUIRED = "required";
+    public static final String INVALID_TYPE = "invalidType";
+    /** Slider value outside its [min, max] range. */
+    public static final String OUT_OF_RANGE = "outOfRange";
+    public static final String MISSING_OUTCOME = "missingOutcome";
+    public static final String UNKNOWN_OUTCOME = "unknownOutcome";
+    public static final String INVALID_VARIABLES = "invalidVariables";
+    public static final String TASK_NOT_FOUND = "taskNotFound";
+    public static final String TASK_HAS_NO_FORM = "taskHasNoForm";
+    // Start-form problems
+    public static final String PROCESS_DEFINITION_NOT_FOUND = "processDefinitionNotFound";
+    public static final String PROCESS_HAS_NO_START_FORM = "processHasNoStartForm";
+    // Process/case scope form problems
+    public static final String PROCESS_INSTANCE_NOT_FOUND = "processInstanceNotFound";
+    public static final String PROCESS_HAS_NO_FORM = "processHasNoForm";
+    public static final String CASE_INSTANCE_NOT_FOUND = "caseInstanceNotFound";
+    public static final String CASE_HAS_NO_FORM = "caseHasNoForm";
+    // File upload problems
+    public static final String FILE_NOT_FOUND = "fileNotFound";
+    public static final String FILE_EMPTY = "fileEmpty";
+    public static final String FILE_TOO_LARGE = "fileTooLarge";
+    public static final String FILE_TYPE_NOT_ALLOWED = "fileTypeNotAllowed";
+
+    private ProblemIds() {
+    }
+}
