@@ -26,6 +26,10 @@ import { AntdFormView } from './AntdFormView';
 import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
 import { UploadedFilesPanel } from './UploadedFilesPanel';
+import {
+  InboxOutlined, PlayCircleOutlined, ReloadOutlined, RocketOutlined,
+} from '@ant-design/icons';
+import { IconBtn } from './ui';
 
 // Work UI: deploy + start process mẫu qua start form, danh sách task thật
 // (GET /api/work/tasks) kèm dueDate/SLA, mở form từ task; form scope theo
@@ -368,36 +372,25 @@ export function WorkPanel({ identity }: { identity: Identity }) {
               onClick={() => setLocale('en')}>EN</button>
           </div>
         </div>
-        <p className="muted">
-          Deploy process mẫu <code>{SAMPLE_PROCESS_KEY}</code> rồi khởi tạo qua start form
-          (GET/POST /api/forms/start/{SAMPLE_PROCESS_KEY}); task thật từ GET /api/work/tasks,
-          mở form qua GET /api/forms/tasks/{'{taskId}'} và submit outcome để hoàn thành task.
-          Form scope theo instance: GET /api/work/process-instances | case-instances,
-          mở form GET /api/forms/process-instances/{'{id}'} | case-instances/{'{id}'},
-          submit POST .../submit {'{outcome, variables}'}. Case mẫu:
-          POST {START_SAMPLE_CASE_URL}.
-        </p>
         <div className="row">
           <button type="button" className="btn" disabled={deploying || startLoading}
             onClick={() => void deployAndStart()}>
-            {deploying ? 'Đang deploy…' : 'Deploy + mở start form process mẫu'}
+            <RocketOutlined aria-hidden /> {deploying ? 'Đang deploy…' : 'Start process mẫu'}
           </button>
           <button type="button" className="btn secondary" disabled={startLoading}
             onClick={() => void loadStartForm()}>
-            Chỉ tải start form
+            <PlayCircleOutlined aria-hidden /> Start form
           </button>
-          <button type="button" className="btn secondary" disabled={loadingTasks}
+          <IconBtn label="Tải lại task" disabled={loadingTasks}
             onClick={() => void refreshTasks()}>
-            {loadingTasks ? 'Đang tải task…' : 'Refresh task'}
-          </button>
+            <ReloadOutlined spin={loadingTasks} /></IconBtn>
           <button type="button" className="btn secondary" disabled={startingCase}
             onClick={() => void startSampleCase()}>
-            {startingCase ? 'Đang start case…' : 'Start case mẫu'}
+            <PlayCircleOutlined aria-hidden /> {startingCase ? 'Đang start…' : 'Case mẫu'}
           </button>
-          <button type="button" className="btn secondary" disabled={loadingInstances}
+          <IconBtn label="Tải lại instance" disabled={loadingInstances}
             onClick={() => void refreshInstances()}>
-            {loadingInstances ? 'Đang tải instance…' : 'Refresh instance'}
-          </button>
+            <ReloadOutlined spin={loadingInstances} /></IconBtn>
         </div>
         {notice && <div className="alert success" style={{ marginTop: 12 }}>{notice}</div>}
         {error && <div className="alert error" style={{ marginTop: 12 }}>{error}</div>}
@@ -433,15 +426,15 @@ export function WorkPanel({ identity }: { identity: Identity }) {
 
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0 }}>Task ({tasks.length})</h2>
+          <h2 style={{ margin: 0 }}><InboxOutlined aria-hidden /> Task <span className="badge">{tasks.length}</span></h2>
           <label className="builder-check">
             <input type="checkbox" checked={mineOnly}
               onChange={(event) => setMineOnly(event.target.checked)} />
-            Của tôi (mine=true: assignee/candidate của {identity.user})
+            Của tôi
           </label>
         </div>
         {tasks.length === 0 && !loadingTasks && (
-          <p className="muted">Chưa có task nào. Deploy + start process mẫu ở trên, hoặc Refresh.</p>
+          <div className="empty-state"><InboxOutlined aria-hidden /><span>Chưa có task</span></div>
         )}
         {tasks.length > 0 && (
           <div style={{ overflowX: 'auto' }}>

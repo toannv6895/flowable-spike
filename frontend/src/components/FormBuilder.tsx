@@ -8,6 +8,12 @@ import React, {
   useState,
 } from 'react';
 import { Identity } from '../api/types';
+import {
+  CheckCircleOutlined, CloseOutlined, DeleteOutlined, DesktopOutlined,
+  MobileOutlined, RedoOutlined, RocketOutlined, TabletOutlined,
+  UndoOutlined,
+} from '@ant-design/icons';
+import { Hint, IconBtn } from './ui';
 import { normalizeDatasource, parseFormDefinition } from '../formspike/antdAdapter';
 import { describeError, FormApiError, workApi } from '../formspike/api';
 import {
@@ -610,19 +616,17 @@ export function FormBuilder({
           </span>
         </div>
         <div className="builder-topbar-tools">
-          <button type="button" className="btn secondary builder-mini"
-            disabled={historyCounts.undo === 0} onClick={undo}
-            title="Hoàn tác (Ctrl+Z)">↶</button>
-          <button type="button" className="btn secondary builder-mini"
-            disabled={historyCounts.redo === 0} onClick={redo}
-            title="Làm lại (Ctrl+Y)">↷</button>
+          <IconBtn label="Hoàn tác (Ctrl+Z)" disabled={historyCounts.undo === 0} onClick={undo}>
+            <UndoOutlined /></IconBtn>
+          <IconBtn label="Làm lại (Ctrl+Y)" disabled={historyCounts.redo === 0} onClick={redo}>
+            <RedoOutlined /></IconBtn>
           <span className="builder-topbar-sep" aria-hidden />
-          {([['desktop', 'Desktop'], ['tablet', 'Tablet'], ['mobile', 'Mobile']] as const)
-            .map(([id, label]) => (
-              <button key={id} type="button"
-                className={`btn secondary builder-mini${previewDevice === id ? ' builder-tool-active' : ''}`}
-                aria-pressed={previewDevice === id}
-                onClick={() => setPreviewDevice(id)}>{label}</button>
+          {([['desktop', 'Desktop', <DesktopOutlined key="d" />],
+             ['tablet', 'Tablet', <TabletOutlined key="t" />],
+             ['mobile', 'Mobile', <MobileOutlined key="m" />]] as const)
+            .map(([id, label, icon]) => (
+              <IconBtn key={id} label={label} active={previewDevice === id}
+                onClick={() => setPreviewDevice(id)}>{icon}</IconBtn>
             ))}
           <span className="builder-topbar-sep" aria-hidden />
           {(['vi', 'en'] as const).map((loc) => (
@@ -633,12 +637,11 @@ export function FormBuilder({
           ))}
           <span className="builder-topbar-sep" aria-hidden />
           <button type="button" className="btn secondary builder-mini" disabled={busy}
-            onClick={() => void validate()}>Validate</button>
+            onClick={() => void validate()}><CheckCircleOutlined aria-hidden /> Validate</button>
           <button type="button" className="btn builder-deploy" disabled={busy}
-            onClick={() => void deploy()}>Deploy / Publish</button>
+            onClick={() => void deploy()}><RocketOutlined aria-hidden /> Deploy</button>
           {onClose && (
-            <button type="button" className="btn secondary builder-mini"
-              title="Đóng editor, về Chạy form" onClick={onClose}>✕ Đóng</button>
+            <IconBtn label="Đóng editor" onClick={onClose}><CloseOutlined /></IconBtn>
           )}
         </div>
       </div>
@@ -646,7 +649,7 @@ export function FormBuilder({
         <button type="button" className={`tab${mode === 'drag' ? ' active' : ''}`}
           onClick={() => switchMode('drag')}>Kéo-thả</button>
         <button type="button" className={`tab${mode === 'json' ? ' active' : ''}`}
-          onClick={() => switchMode('json')}>JSON (nâng cao)</button>
+          onClick={() => switchMode('json')}>JSON</button>
       </div>
 
       {mode === 'json' ? (
@@ -676,7 +679,7 @@ export function FormBuilder({
                 onClick={() => setLeftTab('palette')}>Palette</button>
               <button type="button" role="tab" aria-selected={leftTab === 'tree'}
                 className={`builder-left-tab${leftTab === 'tree' ? ' active' : ''}`}
-                onClick={() => setLeftTab('tree')}>Cây cấu trúc</button>
+                onClick={() => setLeftTab('tree')}>Cây</button>
             </div>
             {leftTab === 'tree' ? (
               <div className="builder-tree">
@@ -684,10 +687,7 @@ export function FormBuilder({
                   placeholder="Tìm component trong cây…"
                   value={treeQuery}
                   onChange={(event) => setTreeQuery(event.target.value)} />
-                <p className="muted" style={{ fontSize: 12 }}>
-                  Bấm để chọn (đồng bộ canvas). Kéo node thả lên node khác để
-                  chèn trước, thả lên container để đưa vào trong.
-                </p>
+                <Hint text="Kéo node thả lên node khác để chèn trước, thả lên container để đưa vào trong." />
                 <button type="button"
                   className={`builder-tree-label builder-tree-root${selectedId === null ? ' selected' : ''}`}
                   onClick={() => { setSelectedId(null); setSettingsTab('form'); }}>
@@ -705,10 +705,7 @@ export function FormBuilder({
               placeholder={locale === 'vi' ? 'Tìm component… (vd: bảng, chọn, chữ ký)' : 'Search components…'}
               value={paletteQuery}
               onChange={(event) => setPaletteQuery(event.target.value)} />
-            <p className="muted" style={{ fontSize: 12 }}>
-              Kéo vào canvas/container, hoặc bấm để thêm. Phím tắt: Ctrl+Z/Y
-              hoàn tác/làm lại, Ctrl+D nhân bản, Delete xoá component đang chọn.
-            </p>
+            <Hint text="Kéo hoặc bấm để thêm. Ctrl+Z/Y hoàn tác/làm lại, Ctrl+D nhân bản, Delete xoá." />
             {PALETTE_GROUPS.map((group) => {
               const items = searchPalette(paletteQuery)
                 .filter((item) => paletteGroupOf(item.type) === group.id);
@@ -728,7 +725,6 @@ export function FormBuilder({
                       onClick={() => addFromPalette(item.type)}>
                       <span className="builder-palette-icon" aria-hidden>{paletteIcon(item.type)}</span>
                       <span>{resolveLabel(item.label, locale)}</span>
-                      <code className="muted">{item.type}</code>
                     </button>
                   ))}
                 </div>
@@ -744,7 +740,7 @@ export function FormBuilder({
 
           <div>
             <div className="builder-canvas-head">
-              <h3 style={{ margin: 0 }}>Canvas ({schema.components.length} component)</h3>
+              <h3 style={{ margin: 0 }}>Canvas <span className="badge">{schema.components.length}</span></h3>
               <span className="builder-history">
                 <button type="button"
                   className={`btn secondary builder-mini${showGrid ? ' builder-tool-active' : ''}`}
@@ -840,9 +836,7 @@ export function FormBuilder({
                   onPatch={patchSelected}
                 />
               ) : (
-                <p className="muted">Bấm một component trên canvas hoặc trong
-                  cây cấu trúc để sửa thuộc tính. Cài đặt chung của form ở
-                  tab Form Settings.</p>
+                <p className="muted">Chọn component</p>
               )
             ) : (
               <div>
@@ -872,13 +866,9 @@ export function FormBuilder({
                     <option value="vi">Tiếng Việt</option>
                     <option value="en">English</option>
                   </select>
-                  <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>
-                    Schema chưa có defaultLocale/dialog size riêng; locale này
-                    chỉ áp cho preview trong editor, end user theo locale tài khoản.
-                  </p>
+                  <Hint text="Chỉ áp cho preview; end user theo locale tài khoản." />
                 </div>
                 <h3>Outcomes</h3>
-            <h3>Outcome</h3>
             {schema.outcomes.map((outcome, index) => (
               <div key={index} className="builder-outcome">
                 <input aria-label="Outcome value" value={outcome.value}
@@ -971,10 +961,6 @@ export function FormBuilder({
         </div>
       )}
 
-      <p className="muted" style={{ fontSize: 12, marginTop: 14 }}>
-        Validate/Deploy ở top bar · Validate POST /api/forms/{'{key}'}/validate
-        · Deploy PUT /api/forms/{'{key}'}
-      </p>
       {message && <div className="alert info" style={{ marginTop: 10 }}>{message}</div>}
       {problems !== null && problems.length > 0 && (
         <div className="alert error" style={{ marginTop: 10 }}>
@@ -984,21 +970,15 @@ export function FormBuilder({
       )}
 
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h3>Preview (antd, cập nhật trực tiếp)</h3>
+        <h3>Preview</h3>
         <span className="builder-preview-tools">
-          <span className="muted" style={{ fontSize: 12 }}>
-            Thiết bị/ngôn ngữ chọn ở top bar
-          </span>
           <button type="button" className="btn secondary builder-mini"
             onClick={resetPreviewData}>
-            Xoá dữ liệu nhập thử
+            <DeleteOutlined aria-hidden /> Xoá nhập thử
           </button>
         </span>
       </div>
-      <p className="muted" style={{ fontSize: 12 }}>
-        Dữ liệu nhập thử được giữ khi sửa label/required/điều kiện; đổi
-        variable, xoá component hoặc mở definition khác thì phần liên quan reset.
-      </p>
+      <Hint text="Dữ liệu nhập thử giữ khi sửa label/required/điều kiện; đổi variable thì reset phần liên quan." />
       <div className={`builder-preview-frame device-${previewDevice}`}>
       <AntdFormView
         key={`builder-preview-${previewNonce}-${previewLocale}-${identity.tenant}-${identity.user}-${identity.groups}`}
@@ -1126,10 +1106,7 @@ function PropertyPanel({ component, variables, onPatch }: {
         </div>
       )}
       {component.type === 'panel' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Label là tiêu đề panel. Kéo component vào panel trên canvas;
-          biến của component con nằm phẳng cấp form.
-        </p>
+        <Hint text="Label là tiêu đề panel. Kéo component vào panel trên canvas; biến của component con nằm phẳng cấp form." />
       )}
       {(component.type === 'tabs' || component.type === 'wizard'
         || component.type === 'accordion') && (
@@ -1180,10 +1157,7 @@ function PropertyPanel({ component, variables, onPatch }: {
       )}
       <ParityPropertyEditor component={component} onPatch={onPatch} />
       {component.type === 'validationPanel' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Hiển thị lỗi validation hiện tại của form (đọc từ form antd);
-          label là tiêu đề panel.
-        </p>
+        <Hint text="Hiển thị lỗi validation hiện tại của form (đọc từ form antd); label là tiêu đề panel." />
       )}
       <div className="grid-2">
         <div className="field">
@@ -1272,11 +1246,7 @@ function PropertyPanel({ component, variables, onPatch }: {
               onChange={(event) => onPatch({ repeat: event.target.checked || undefined })} />
             Lặp nhiều dòng (repeat)
           </label>
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            Component con sửa trực tiếp trên canvas: kéo từ palette vào subform,
-            kéo sắp xếp, bấm để sửa thuộc tính. Không lồng subform/panel/tabs
-            trong subform.
-          </p>
+          <Hint text="Component con sửa trực tiếp trên canvas: kéo từ palette vào subform, kéo sắp xếp, bấm để sửa thuộc tính. Không lồng subform/panel/tabs trong subform." />
         </div>
       )}
       <div className="field">
@@ -1316,10 +1286,7 @@ function PropertyPanel({ component, variables, onPatch }: {
             </button>
           ))}
         </div>
-        <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-          Hoặc kéo cạnh phải của component trên canvas để resize.
-          span + offset không vượt quá 12.
-        </p>
+        <Hint text="Hoặc kéo cạnh phải của component trên canvas để resize. span + offset không vượt quá 12." />
       </div>
       </>)}
       {propTab === 'advanced' && (<>
@@ -1627,9 +1594,7 @@ function ParityPropertyEditor({ component, onPatch }: {
               fileIds: event.target.value
                 .split(/[\n,]/).map((id) => id.trim()).filter(Boolean),
             })} />
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            Hoặc để trống và bind Variable file ở trên.
-          </p>
+          <Hint text="Hoặc để trống và bind Variable file ở trên." />
         </div>
       )}
       {(type === 'blankSpace' || type === 'iframe' || type === 'pdfViewer'
@@ -1764,10 +1729,7 @@ function ParityPropertyEditor({ component, onPatch }: {
             onChange={(event) => onPatch({
               expression: event.target.value,
             })} />
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            Chỉ gán literal dạng biến = giá trị như actionButton,
-            không eval biểu thức tùy tiện.
-          </p>
+          <Hint text="Chỉ gán literal dạng biến = giá trị như actionButton, không eval biểu thức tùy tiện." />
         </div>
       )}
       {type === 'dataObjectTable' && (
@@ -1786,10 +1748,7 @@ function ParityPropertyEditor({ component, onPatch }: {
                 filters: query.filters,
               },
             })} />
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            POST /api/forms/query-table source dataObject;
-            filter chi tiết sửa qua JSON nâng cao.
-          </p>
+          <Hint text="POST /api/forms/query-table source dataObject; filter chi tiết sửa qua JSON nâng cao." />
         </div>
       )}
       {type === 'serviceButton' && (
@@ -1800,56 +1759,31 @@ function ParityPropertyEditor({ component, onPatch }: {
         </p>
       )}
       {type === 'serviceModelTable' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Bảng từ items của datasource service registry bên dưới;
-          để trống cột thì suy cột từ dòng dữ liệu đầu tiên.
-        </p>
+        <Hint text="Bảng từ items của datasource service registry bên dưới; để trống cột thì suy cột từ dòng dữ liệu đầu tiên." />
       )}
       {type === 'list' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Ưu tiên mảng trong Variable, rồi datasource bên dưới,
-          cuối cùng items tĩnh ở trên.
-        </p>
+        <Hint text="Ưu tiên mảng trong Variable, rồi datasource bên dưới, cuối cùng items tĩnh ở trên." />
       )}
       {type === 'person' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Chọn một user từ /api/identity/users; variable giữ user id (chuỗi).
-        </p>
+        <Hint text="Chọn một user từ /api/identity/users; variable giữ user id (chuỗi)." />
       )}
       {type === 'dataObjectSelect' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Chọn một bản ghi data object qua datasource bên dưới;
-          variable giữ giá trị đã chọn (chuỗi).
-        </p>
+        <Hint text="Chọn một bản ghi data object qua datasource bên dưới; variable giữ giá trị đã chọn (chuỗi)." />
       )}
       {type === 'serviceModelSelect' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Chọn một mục từ service registry qua datasource bên dưới;
-          variable giữ giá trị đã chọn (chuỗi).
-        </p>
+        <Hint text="Chọn một mục từ service registry qua datasource bên dưới; variable giữ giá trị đã chọn (chuỗi)." />
       )}
       {type === 'attachmentList' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Danh sách file tải xuống từ File IDs ở trên hoặc Variable file.
-        </p>
+        <Hint text="Danh sách file tải xuống từ File IDs ở trên hoặc Variable file." />
       )}
       {type === 'imageGallery' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Ảnh từ File IDs/Variable file, hoặc URL tĩnh trong items/src
-          (JSON nâng cao); bấm ảnh để xem lớn (preview group).
-        </p>
+        <Hint text="Ảnh từ File IDs/Variable file, hoặc URL tĩnh trong items/src (JSON nâng cao); bấm ảnh để xem lớn (preview group)." />
       )}
       {type === 'groupOfPeople' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Chọn nhiều group từ /api/identity/groups; variable giữ mảng group id.
-        </p>
+        <Hint text="Chọn nhiều group từ /api/identity/groups; variable giữ mảng group id." />
       )}
       {type === 'masterDetail' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Master list lấy từ datasource bên dưới (static/masterData/dataObject);
-          detail fields kéo-thả trên canvas trong masterDetail, variable của
-          detail field là tên field trong dòng master.
-        </p>
+        <Hint text="Master list lấy từ datasource bên dưới (static/masterData/dataObject); detail fields kéo-thả trên canvas trong masterDetail, variable của detail field là tên field trong dòng master." />
       )}
       {isList && <ColumnsEditor component={component} onPatch={onPatch} />}
     </div>
@@ -1975,9 +1909,7 @@ function DatasourceEditor({ component, onPatch }: {
               })} />
           </div>
           <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
-          <p className="muted" style={{ fontSize: 12 }}>
-            Parameters cố định (nếu có) sửa qua chế độ JSON nâng cao.
-          </p>
+          <Hint text="Parameters cố định (nếu có) sửa qua chế độ JSON nâng cao." />
         </div>
       )}
     </div>
@@ -2091,11 +2023,7 @@ function ActionEditor({ component, onPatch }: {
             onChange={(event) => setAction({
               kind: 'script', script: event.target.value,
             })} />
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            Chỉ hỗ trợ gán literal dạng biến = giá trị (chuỗi/số/true/false/
-            null), cách nhau bởi ; — không eval biểu thức tùy tiện. Script
-            ngoài dạng này nút sẽ disabled kèm tooltip.
-          </p>
+          <Hint text="Chỉ hỗ trợ gán literal dạng biến = giá trị (chuỗi/số/true/false/ null), cách nhau bởi ; — không eval biểu thức tùy tiện. Script ngoài dạng này nút sẽ disabled kèm tooltip." />
         </>
       ) : (
         <div className="grid-2">
@@ -2199,10 +2127,7 @@ function ConditionEditor({ title, condition, variables, onChange }: {
     return (
       <div className="field">
         <label>{title}</label>
-        <p className="muted" style={{ fontSize: 12, margin: '4px 0' }}>
-          Điều kiện phức tạp hiện tại được giữ nguyên nếu không sửa tại đây
-          (sửa chi tiết qua JSON nâng cao).
-        </p>
+        <Hint text="Điều kiện phức tạp hiện tại được giữ nguyên nếu không sửa tại đây (sửa chi tiết qua JSON nâng cao)." />
         <pre style={{ maxHeight: 120 }}>
           {typeof condition === 'string' ? condition : JSON.stringify(condition, null, 2)}
         </pre>

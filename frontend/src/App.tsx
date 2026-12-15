@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Identity } from './api/types';
 import { DesignShell } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
+import { AppstoreOutlined, InboxOutlined, PartitionOutlined } from '@ant-design/icons';
 
 const WorkPanel = lazy(() =>
   import('./components/WorkPanel').then((m) => ({ default: m.WorkPanel })),
@@ -40,8 +41,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <h1>Orchestrate Studio</h1>
-          <p>Thiết kế quy trình, form, dịch vụ và SLA trong Design; vận hành task/case trong Work</p>
+          <h1><PartitionOutlined aria-hidden /> Orchestrate Studio</h1>
         </div>
         <IdentityBar identity={identity} onChange={setIdentity} />
       </header>
@@ -49,11 +49,11 @@ export default function App() {
       <nav className="tabs" aria-label="Khu vực chính">
         <button type="button" className={`tab${area === 'design' ? ' active' : ''}`}
           onClick={() => setArea('design')}>
-          Design
+          <AppstoreOutlined aria-hidden /> Design
         </button>
         <button type="button" className={`tab${area === 'work' ? ' active' : ''}`}
           onClick={() => setArea('work')}>
-          Work
+          <InboxOutlined aria-hidden /> Work
         </button>
       </nav>
 

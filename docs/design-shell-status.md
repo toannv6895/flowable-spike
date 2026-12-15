@@ -68,3 +68,16 @@ của nhà cung cấp nào).
   (preview builder hiện hướng dẫn); form scope chưa nhúng trực tiếp trong
   page; chart tự vẽ SVG/CSS nhẹ, chưa thư viện chart; favorite là cờ trên
   definition, chưa danh sách favorite theo user.
+
+## UI gọn chữ, icon toolbar (15/12/2026, branch dev)
+- Tham khảo Retool/Appsmith/Jotform/Figma-like toolbar, nguyên tắc tại
+  `docs/ui-ux-notes.md` (clean-room).
+- Xóa đoạn giải thích dài/API trong Design shell, form/page builder, Work;
+  hint chuyển vào tooltip icon `?` (`Hint`), hành động phụ thành icon
+  button có tooltip + aria-label (`IconBtn`, @ant-design/icons 6.3.4).
+- Model list icon theo type, properties panel thu gọn `<details>`,
+  palette bỏ mã type, top bar thiết bị/undo/redo/đóng dạng icon,
+  nút chính giữ chữ ngắn (Deploy/Validate/Start).
+- Kiểm chứng: vitest 72/72, tsc sạch, build pass, browser Chromium thật
+  9 PASS / 0 FAIL, evidence `docs/evidence-design/12..15` (PNG local).
+  Stack đã dừng, port sạch.

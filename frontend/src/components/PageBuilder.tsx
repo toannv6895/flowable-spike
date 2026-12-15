@@ -1,5 +1,9 @@
 import { DragEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { GridOverlay } from './GridOverlay';
+import {
+  DownloadOutlined, StarFilled, StarOutlined, UploadOutlined,
+} from '@ant-design/icons';
+import { Hint } from './ui';
 import { Identity } from '../api/types';
 import { localizedValue, withLocalizedValue } from '../formspike/builder';
 import { describeError, FormApiError, workApi } from '../formspike/api';
@@ -343,15 +347,12 @@ export function PageBuilder({
 
 
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-        <h3 style={{ margin: 0 }}>
-          Block trang ({blocks.length}) — lưới 12 cột
-          {page.favorite ? ' · ★ yêu thích' : ''}
-        </h3>
+        <h3 style={{ margin: 0 }}>Blocks <span className="badge">{blocks.length}</span></h3>
         <span className="builder-history">
           <button type="button" className="btn secondary builder-mini"
             aria-pressed={Boolean(page.favorite)}
             onClick={() => apply({ ...page, favorite: page.favorite ? undefined : true })}>
-            {page.favorite ? '★ Bỏ yêu thích' : '☆ Yêu thích'}
+            {page.favorite ? <StarFilled aria-hidden /> : <StarOutlined aria-hidden />}
           </button>
           <button type="button" className="btn secondary builder-mini"
             onClick={() => {
@@ -363,9 +364,9 @@ export function PageBuilder({
               anchor.download = `${page.key || 'page'}-config.json`;
               anchor.click();
               URL.revokeObjectURL(url);
-            }}>Xuất cấu hình</button>
-          <label className="btn secondary builder-mini" style={{ cursor: 'pointer' }}>
-            Nhập cấu hình
+            }}><DownloadOutlined aria-hidden /> JSON</button>
+          <label className="btn secondary builder-mini" style={{ cursor: 'pointer' }} title="Nhập cấu hình JSON">
+            <UploadOutlined aria-hidden /> JSON
             <input type="file" accept="application/json" hidden
               onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -389,7 +390,7 @@ export function PageBuilder({
         </span>
       </div>
       <div className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
-        <span className="muted" style={{ fontSize: 12 }}>Palette block (kéo hoặc bấm):</span>
+        <Hint text="Kéo hoặc bấm để thêm block." />
         {BLOCK_PALETTE.map((item) => (
           <button key={item.type} type="button" className="btn secondary builder-mini"
             draggable
@@ -619,15 +620,12 @@ export function PageBuilder({
 
       <div className="builder-layout">
         <div className="builder-palette">
-          <h3 style={{ marginTop: 0 }}>Palette cột</h3>
+          <h3 style={{ marginTop: 0 }}>Cột</h3>
           <input aria-label="Tìm cột" className="builder-palette-search"
             placeholder="Tìm cột…"
             value={paletteQuery}
             onChange={(event) => setPaletteQuery(event.target.value)} />
-          <p className="muted" style={{ fontSize: 12 }}>
-            Kéo vào danh sách cột, hoặc bấm để thêm cuối bảng.
-            Ctrl+Z/Y hoàn tác/làm lại, Ctrl+D nhân bản, Delete xoá cột chọn.
-          </p>
+          <Hint text="Kéo hoặc bấm để thêm cột. Ctrl+Z/Y, Ctrl+D nhân bản, Delete xoá." />
           {COLUMN_PALETTE.filter((item) => {
             const q = paletteQuery.trim().toLowerCase();
             return !q || `${item.label.vi} ${item.label.en} ${item.name}`
@@ -640,7 +638,6 @@ export function PageBuilder({
               onClick={() => addColumn(item)}>
               <span className="builder-palette-icon" aria-hidden>▦</span>
               <span>{resolveLabel(item.label, locale)}</span>
-              <code className="muted">{item.name}</code>
             </button>
           ))}
           <label className="builder-check" style={{ marginTop: 12 }}>
@@ -648,7 +645,7 @@ export function PageBuilder({
               onChange={(event) => apply({
                 ...page, exportCsv: event.target.checked || undefined,
               })} />
-            Nút xuất CSV (toàn bộ, backend export.csv)
+            Xuất CSV
           </label>
           <div className="field" style={{ marginTop: 12 }}>
             <label htmlFor="page-polling">Polling (giây, trống = tắt)</label>
@@ -714,10 +711,7 @@ export function PageBuilder({
               })}>
               Thêm cột sort phụ
             </button>
-            <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>
-              Gửi kèm data/export dạng sorts=field:asc,field2:desc; cột sort
-              chính vẫn là cột bấm tiêu đề trong bảng.
-            </p>
+            <Hint text="Gửi kèm data/export dạng sorts=field:asc,field2:desc; cột sort chính vẫn là cột bấm tiêu đề trong bảng." />
           </div>
           <div className="field" style={{ marginTop: 12 }}>
             <label htmlFor="page-filter">Filter field</label>
@@ -1010,7 +1004,7 @@ export function PageBuilder({
               )}
             </div>
           ) : (
-            <p className="muted">Bấm một cột để sửa name/label/sortable/cellType.</p>
+            <p className="muted">Chọn cột</p>
           )}
         </div>
       </div>

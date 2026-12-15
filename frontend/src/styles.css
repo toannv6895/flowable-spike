@@ -280,3 +280,32 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-paper.device-tablet { max-width: 768px; }
 .builder-paper.device-mobile { max-width: 390px; }
 .builder-paper .builder-canvas { border: none; background: transparent; padding: 6px; }
+
+/* Giảm chữ, icon toolbar gọn (ui-ux-notes.md). */
+.app { max-width: 1440px; padding: 14px 16px 40px; }
+.topbar { margin-bottom: 10px; }
+.brand h1 { font-size: 19px; display: flex; gap: 8px; align-items: center; }
+.tabs { margin-bottom: 12px; }
+.tab { padding: 7px 14px; display: inline-flex; gap: 7px; align-items: center; }
+.card { padding: 14px; }
+.card h2 { font-size: 15px; margin-bottom: 10px; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 15px; }
+.icon-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.icon-btn.active { background: var(--accent); border-color: transparent; color: #fff; }
+.icon-btn.danger { color: var(--danger); }
+.icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+.hint-icon { color: var(--muted); font-size: 13px; margin-left: 5px; cursor: help; vertical-align: middle; }
+.hint-icon:hover { color: var(--accent); }
+.def-item { padding: 8px 11px; margin-bottom: 6px; display: flex; align-items: center; gap: 9px; }
+.def-item .def-icon { color: var(--accent); font-size: 16px; flex: 0 0 auto; }
+.def-item .def-main { flex: 1; min-width: 0; }
+.def-item .meta { margin-top: 1px; font-size: 12px; }
+.builder-palette-item { padding: 7px 9px; margin-bottom: 5px; }
+.builder-properties { padding: 12px; }
+.field { margin-bottom: 9px; }
+.btn { padding: 8px 14px; display: inline-flex; gap: 7px; align-items: center; }
+.btn.builder-mini { padding: 4px 10px; }
+.empty-state { text-align: center; padding: 28px 16px; color: var(--muted); display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.empty-state .anticon { font-size: 30px; color: var(--accent); }
+.props-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; font-size: 13px; }
+.props-grid label { margin-bottom: 0; }

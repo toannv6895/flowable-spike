@@ -149,7 +149,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
     <div>
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0 }}>Form Engine (antd)</h2>
+          <h2 style={{ margin: 0 }}>Form</h2>
           <div className="row">
             <div className="tabs" style={{ marginBottom: 0 }}>
               <button
@@ -157,7 +157,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 className={`tab${mode === 'run' ? ' active' : ''}`}
                 onClick={() => setMode('run')}
               >
-                Chạy form
+                Chạy
               </button>
               <button
                 type="button"
@@ -171,7 +171,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 className={`tab${mode === 'page' ? ' active' : ''}`}
                 onClick={() => setMode('page')}
               >
-                Page builder
+                Page
               </button>
             </div>
             <div className="tabs" style={{ marginBottom: 0 }}>
@@ -195,12 +195,6 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
 
         {mode === 'page' ? (
           <>
-            <p className="muted">
-              Page builder kéo-thả: palette cột, kéo sắp xếp cột, sửa
-              name/label/sortable, filter field và datasource
-              (masterData/serviceRegistry/slaDefinitions/static), preview
-              datatable ProTable trực tiếp, validate/deploy qua /api/pages.
-            </p>
             <PageBuilder
               identity={identity}
               locale={locale}
@@ -218,15 +212,6 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
           </>
         ) : mode === 'run' ? (
           <>
-            <p className="muted">
-              Form Loan từ schema của mình qua adapter. Amount trên 100,000 sẽ hiện field
-              Collateral và bắt buộc nhập. Loan type lấy từ datasource masterData
-              (businessTypes) qua endpoint resolve; approver từ /api/identity/users|groups;
-              file upload thật POST /api/forms/files, biến form lưu fileId/metadata.
-              Approve validate đầy đủ, Reject bỏ qua validation; cả hai
-              POST /api/forms/{formSchema.key}/submit thật.
-              Nguồn schema: {formSource}.
-            </p>
             <AntdFormView
               key={`run-${locale}-${formSource}-${identityKey}`}
               identity={identity}
@@ -237,13 +222,6 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
           </>
         ) : (
           <>
-            <p className="muted">
-              Builder kéo-thả trên schema của mình (không editor ngoài): kéo từ
-              palette vào canvas, kéo sắp xếp lại, bấm để sửa thuộc tính,
-              preview antd cập nhật trực tiếp. Mở definition có sẵn từ
-              GET /api/forms, tạo mới, validate/deploy version mới; JSON là
-              chế độ nâng cao.
-            </p>
             <FormBuilder
               identity={identity}
               locale={locale}
@@ -284,12 +262,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
         )}
       </section>
       <section className="card">
-        <h2>Page datatable (ProTable)</h2>
-        <p className="muted">
-          Definition từ GET /api/pages/{pageKey}, data từ
-          GET /api/pages/{pageKey}/data {'{items,total}'}, có filter keyword,
-          sort cột và pagination. Nguồn definition: {pageSource}.
-        </p>
+        <h2>Page</h2>
         <AntdPageView
           key={`page-${locale}-${pageSource}-${identityKey}`}
           identity={identity}

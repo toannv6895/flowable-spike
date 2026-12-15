@@ -14,6 +14,21 @@ import { MasterDataPanel } from './MasterDataPanel';
 import { OpenApiImport } from './OpenApiImport';
 import { SlaPanel } from './SlaPanel';
 import { TestPanel } from './TestPanel';
+import {
+  ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
+  DatabaseOutlined, FormOutlined, ImportOutlined, LayoutOutlined,
+  NodeIndexOutlined, PlusOutlined, ProfileOutlined, ReloadOutlined,
+  SafetyCertificateOutlined, ThunderboltOutlined, UnorderedListOutlined,
+} from '@ant-design/icons';
+import { Hint, IconBtn } from './ui';
+
+const TYPE_ICON: Record<string, React.ReactNode> = {
+  form: <FormOutlined />, page: <LayoutOutlined />, service: <ApiOutlined />,
+  dataDictionary: <BookOutlined />, dataObject: <DatabaseOutlined />,
+  masterData: <UnorderedListOutlined />, sla: <SafetyCertificateOutlined />,
+  bpmn: <NodeIndexOutlined />, cmmn: <BranchesOutlined />,
+  dmn: <ProfileOutlined />, channel: <ThunderboltOutlined />,
+};
 
 const FormSpikePanel = lazy(() =>
   import('./FormSpikePanel').then((m) => ({ default: m.FormSpikePanel })),
@@ -166,15 +181,15 @@ export function DesignShell({ identity }: { identity: Identity }) {
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
         <div className="tabs" style={{ marginBottom: 0 }}>
           <button type="button" className={`tab${utility === 'models' ? ' active' : ''}`}
-            onClick={() => setUtility('models')}>Models</button>
+            onClick={() => setUtility('models')}><AppstoreOutlined aria-hidden /> Models</button>
           <button type="button" className={`tab${utility === 'logs' ? ' active' : ''}`}
-            onClick={() => setUtility('logs')}>Logs &amp; metrics</button>
+            onClick={() => setUtility('logs')}><UnorderedListOutlined aria-hidden /> Logs</button>
           <button type="button" className={`tab${utility === 'import' ? ' active' : ''}`}
-            onClick={() => setUtility('import')}>Import OpenAPI</button>
+            onClick={() => setUtility('import')}><ImportOutlined aria-hidden /> OpenAPI</button>
         </div>
-        <button type="button" className="btn secondary" onClick={() => void refresh()}>
-          {loading ? 'Đang tải…' : 'Tải lại'}
-        </button>
+        <IconBtn label="Tải lại" disabled={loading} onClick={() => void refresh()}>
+          <ReloadOutlined spin={loading} />
+        </IconBtn>
       </div>
 
       {error && <div className="alert error">{error}</div>}
@@ -195,7 +210,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
       {utility === 'models' && (
         <div className="layout">
           <section className="card">
-            <h2>Design</h2>
+            
             <div className="field">
               <label htmlFor="design-workspace">Workspace</label>
               <select id="design-workspace" value={workspaceKey}
@@ -236,21 +251,20 @@ export function DesignShell({ identity }: { identity: Identity }) {
 
             <div>
               {visibleModels.length === 0 && (
-                <p className="muted">
-                  {loading ? 'Đang tải model…'
-                    : 'Không có model nào khớp. Kiểm tra backend /api/design và tenant ở identity bar.'}
-                </p>
+                <p className="muted">{loading ? 'Đang tải…' : 'Không có model.'}</p>
               )}
               {visibleModels.map((model) => (
                 <button key={`${model.type}/${model.key}`} type="button"
                   className={`def-item${selected?.key === model.key
                     && selected?.type === model.type ? ' selected' : ''}`}
                   onClick={() => setSelected(model)}>
-                  <span className="key">{model.name}</span>
-                  <span className="meta">
-                    <span className="badge">{TYPE_LABEL.get(model.type) ?? model.type}</span>
-                    <code>{model.key}</code>
-                    <span>v{model.version}</span>
+                  <span className="def-icon" aria-hidden>{TYPE_ICON[model.type] ?? <AppstoreOutlined />}</span>
+                  <span className="def-main">
+                    <span className="key">{model.name}</span>
+                    <span className="meta">
+                      <span>{TYPE_LABEL.get(model.type) ?? model.type}</span>
+                      <code>{model.key}</code><span>v{model.version}</span>
+                    </span>
                   </span>
                 </button>
               ))}
@@ -258,7 +272,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
 
             {!creating ? (
               <button type="button" className="btn" onClick={() => setCreating(true)}>
-                + Tạo model mới
+                <PlusOutlined aria-hidden /> Model
               </button>
             ) : (
               <div style={{ marginTop: 8 }}>
@@ -288,10 +302,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
                   <button type="button" className="btn secondary"
                     onClick={() => setCreating(false)}>Hủy</button>
                 </div>
-                <p className="muted" style={{ fontSize: 13 }}>
-                  Form/Page/Service/SLA được tạo kèm definition tối thiểu ở module gốc;
-                  loại khác tạo metadata trong registry.
-                </p>
+                <Hint text="Form/Page/Service/SLA tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
               </div>
             )}
           </section>
@@ -304,9 +315,8 @@ export function DesignShell({ identity }: { identity: Identity }) {
                   identity={identity} model={selected} />
               </>
             ) : (
-              <section className="card">
-                <h2>Chưa chọn model</h2>
-                <p className="muted">Chọn một model ở danh sách bên trái hoặc tạo model mới.</p>
+              <section className="card empty-state">
+                <AppstoreOutlined aria-hidden /><span>Chọn model</span>
               </section>
             )}
           </div>
@@ -330,9 +340,11 @@ function PropertiesPanel({ model }: { model: DesignModel }) {
     ['Tenant', model.tenantId],
   ];
   return (
-    <section className="card" style={{ marginBottom: 16 }}>
-      <h2 style={{ marginBottom: 8 }}>Properties — {model.name}</h2>
-      <div className="grid-3">
+    <details className="card" style={{ marginBottom: 12 }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 700 }}>{model.name}
+        <span className="badge" style={{ marginLeft: 8 }}>v{model.version}</span>
+      </summary>
+      <div className="props-grid">
         {rows.map(([label, value]) => (
           <div key={label}>
             <label>{label}</label>
@@ -341,7 +353,7 @@ function PropertiesPanel({ model }: { model: DesignModel }) {
         ))}
       </div>
       {model.description && <p className="muted">{model.description}</p>}
-    </section>
+    </details>
   );
 }
 
@@ -433,7 +445,7 @@ function ServiceModelEditor({ identity, model }: { identity: Identity; model: De
         <>
           <div className="row" style={{ marginBottom: 12 }}>
             <button type="button" className="btn secondary" onClick={() => setMode('view')}>
-              ← Quay lại chi tiết
+              ←
             </button>
           </div>
           <TestPanel identity={identity} definition={definition} initialOperation={testOperation} />
@@ -444,13 +456,9 @@ function ServiceModelEditor({ identity, model }: { identity: Identity; model: De
           onDelete={() => void remove()}
           onTest={(operationKey) => { setTestOperation(operationKey); setMode('test'); }} />
       ) : (
-        <section className="card">
-          <h2>Service definition chưa có</h2>
-          <p className="muted">
-            Model <code>{model.key}</code> tham chiếu definition <code>{model.refKey}</code> nhưng
-            chưa tải được từ Service Registry (xem lỗi phía trên nếu có).
-          </p>
-          <button type="button" className="btn secondary" onClick={() => void load()}>Tải lại</button>
+        <section className="card empty-state">
+          <ApiOutlined aria-hidden /><span>Chưa có definition <code>{model.refKey}</code></span>
+          <IconBtn label="Tải lại" onClick={() => void load()}><ReloadOutlined /></IconBtn>
         </section>
       )}
     </div>
@@ -472,13 +480,9 @@ function PlaceholderEditor({ identity, model }: { identity: Identity; model: Des
 
   return (
     <section className="card">
-      <h2>{TYPE_LABEL.get(model.type) ?? model.type} editor — chưa có visual editor</h2>
-      <p className="muted">
-        Model <code>{model.key}</code> hiện chỉ có metadata trong registry
-        {content ? ' kèm nội dung XML/JSON seed bên dưới (chỉ xem).' : ' và chưa có nội dung seed.'}
-        {' '}Visual editor cho loại này nằm trong roadmap (xem docs/design-shell-prd.md);
-        runtime vẫn chạy definition mẫu đã deploy ở engine.
-      </p>
+      <h2>{TYPE_LABEL.get(model.type) ?? model.type}
+        <Hint text="Chưa có visual editor; chỉ xem metadata/nội dung seed. Runtime chạy definition đã deploy." />
+      </h2>
       {error && <div className="alert error">{error}</div>}
       {content && <pre>{content}</pre>}
     </section>
