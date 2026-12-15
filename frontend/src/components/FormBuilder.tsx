@@ -90,11 +90,13 @@ function sectionNoun(type: ComponentType): string {
 interface DropTarget {
   parentId: string | null;
   tabIndex?: number;
+  listKey?: 'components' | 'detailComponents';
   index: number;
 }
 
 const dropKey = (target: DropTarget): string =>
-  `${target.parentId ?? 'root'}:${target.tabIndex ?? ''}:${target.index}`;
+  `${target.parentId ?? 'root'}:${target.tabIndex ?? ''}`
+  + `:${target.listKey ?? ''}:${target.index}`;
 
 export interface FormBuilderProps {
   identity: Identity;
@@ -198,6 +200,8 @@ export function FormBuilder({
       ? {
           parentId: selected.id,
           tabIndex: ['tabs', 'wizard', 'accordion'].includes(selected.type) ? 0 : undefined,
+          listKey: selected.type === 'masterDetail'
+            ? 'detailComponents' as const : undefined,
           index: Number.MAX_SAFE_INTEGER,
         }
       : { parentId: null, index: schema.components.length };
@@ -212,7 +216,8 @@ export function FormBuilder({
     }
     const component = createComponent(type, schema.components);
     applyComponents(insertComponentAt(
-      schema.components, component, drop.parentId, drop.index, drop.tabIndex));
+      schema.components, component, drop.parentId, drop.index, drop.tabIndex,
+      drop.listKey));
     setSelectedId(component.id);
   };
 
@@ -237,7 +242,8 @@ export function FormBuilder({
       return;
     }
     const next = moveComponentTo(
-      schema.components, drag.id, target.parentId, target.index, target.tabIndex);
+      schema.components, drag.id, target.parentId, target.index,
+      target.tabIndex, target.listKey);
     if (next === schema.components) {
       setMessage('Không thả được vào vị trí này (container không thể chứa chính nó).');
       return;
@@ -609,10 +615,17 @@ function PropertyPanel({ component, variables, onPatch }: {
         <span className="badge">{component.type}</span> <code>{component.id}</code>
         {display ? ' · display, không bind variable' : ''}
       </p>
-      {(!display || component.type === 'progress') && (
+      {(!display || component.type === 'progress'
+        || component.type === 'documentGallery'
+        || component.type === 'pdfViewer'
+        || component.type === 'textDisplay') && (
         <div className="field">
           <label htmlFor="prop-variable">
-            Variable{component.type === 'progress' ? ' (đọc 0-100, để trống dùng value tĩnh)' : ''}
+            Variable{component.type === 'progress'
+              ? ' (đọc 0-100, để trống dùng value tĩnh)'
+              : display
+                ? ' (đọc giá trị hiển thị, không vào payload)'
+                : ''}
           </label>
           <input id="prop-variable" value={component.variable ?? ''}
             onChange={(event) => onPatch({
@@ -620,15 +633,23 @@ function PropertyPanel({ component, variables, onPatch }: {
             })} />
         </div>
       )}
-      {component.type === 'image' && (
+      {(component.type === 'image' || component.type === 'iframe'
+        || component.type === 'pdfViewer') && (
         <div className="field">
-          <label htmlFor="prop-src">Src ảnh (URL/data URL) — label là alt text</label>
+          <label htmlFor="prop-src">
+            {component.type === 'image'
+              ? 'Src ảnh (URL/data URL) — label là alt text'
+              : component.type === 'iframe'
+                ? 'Src iframe (http/https, sandbox allow-scripts)'
+                : 'Src PDF (URL; để trống nếu dùng file/variable)'}
+          </label>
           <input id="prop-src" value={component.src ?? ''}
             placeholder="https://… hoặc data:image/…"
             onChange={(event) => onPatch({ src: event.target.value })} />
         </div>
       )}
-      {(component.type === 'badge' || component.type === 'alert') && (
+      {(component.type === 'badge' || component.type === 'alert'
+        || component.type === 'textDisplay') && (
         <>
           <div className="grid-2">
             <div className="field">
@@ -646,6 +667,7 @@ function PropertyPanel({ component, variables, onPatch }: {
                 })} />
             </div>
           </div>
+          {component.type !== 'textDisplay' && (
           <div className="field">
             <label htmlFor="prop-badge-level">Level</label>
             <select id="prop-badge-level" value={component.level ?? 'info'}
@@ -656,6 +678,7 @@ function PropertyPanel({ component, variables, onPatch }: {
               <option value="danger">danger</option>
             </select>
           </div>
+          )}
         </>
       )}
       {component.type === 'progress' && (
@@ -721,6 +744,7 @@ function PropertyPanel({ component, variables, onPatch }: {
       {component.type === 'chart' && (
         <ChartEditor component={component} onPatch={onPatch} />
       )}
+      <ParityPropertyEditor component={component} onPatch={onPatch} />
       {component.type === 'validationPanel' && (
         <p className="muted" style={{ fontSize: 12 }}>
           Hiển thị lỗi validation hiện tại của form (đọc từ formStore amis);
@@ -796,7 +820,7 @@ function PropertyPanel({ component, variables, onPatch }: {
           </div>
         </div>
       )}
-      {['select', 'radio', 'checkboxGroup', 'multiSelect']
+      {['select', 'radio', 'checkboxGroup', 'multiSelect', 'masterDetail']
         .includes(component.type) && (
         <DatasourceEditor component={component} onPatch={onPatch} />
       )}
@@ -946,6 +970,280 @@ function PropertyPanel({ component, variables, onPatch }: {
     </div>
   );
 }
+
+
+/** Editor cột bảng dùng chung cho list/queryTable/masterDetail. */
+function ColumnsEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const columns = component.columns ?? [];
+  const setColumns = (next: FormComponent['columns']) =>
+    onPatch({ columns: next });
+  return (
+    <div className="field">
+      <label>Cột bảng (name = field trong dòng dữ liệu)</label>
+      {columns.map((column, index) => (
+        <div key={index} className="builder-option" style={{ marginTop: 6 }}>
+          <input aria-label="Tên cột (field)" placeholder="field"
+            value={column.name}
+            onChange={(event) => setColumns(columns.map((c, i) => i === index
+              ? { ...c, name: event.target.value } : c))} />
+          <input aria-label="Label cột VI" placeholder="Label VI"
+            value={localizedValue(column.label, 'vi')}
+            onChange={(event) => setColumns(columns.map((c, i) => i === index
+              ? { ...c, label: withLocalizedValue(c.label, 'vi', event.target.value) }
+              : c))} />
+          <input aria-label="Label cột EN" placeholder="Label EN"
+            value={localizedValue(column.label, 'en')}
+            onChange={(event) => setColumns(columns.map((c, i) => i === index
+              ? { ...c, label: withLocalizedValue(c.label, 'en', event.target.value) }
+              : c))} />
+          <select aria-label="Kiểu ô cột" value={column.cellType ?? ''}
+            onChange={(event) => setColumns(columns.map((c, i) => i === index
+              ? {
+                  ...c,
+                  cellType: (event.target.value || undefined) as
+                    typeof column.cellType,
+                }
+              : c))}>
+            <option value="">text</option>
+            <option value="badge">badge</option>
+            <option value="link">link</option>
+          </select>
+          {column.cellType === 'link' && (
+            <input aria-label="Link template cột" placeholder="/items/{id}"
+              value={column.linkTemplate ?? ''}
+              onChange={(event) => setColumns(columns.map((c, i) => i === index
+                ? { ...c, linkTemplate: event.target.value || undefined }
+                : c))} />
+          )}
+          <button type="button" className="btn danger builder-mini"
+            onClick={() => setColumns(columns.filter((_, i) => i !== index))}>
+            Xoá
+          </button>
+        </div>
+      ))}
+      <button type="button" className="btn secondary builder-mini"
+        style={{ marginTop: 6 }}
+        onClick={() => setColumns([...columns, {
+          name: `column${columns.length + 1}`,
+          label: { vi: 'Cột mới', en: 'New column' },
+        }])}>
+        Thêm cột
+      </button>
+    </div>
+  );
+}
+
+function coerceFilterValue(value: string): unknown {
+  const trimmed = value.trim();
+  if (trimmed === 'true') return true;
+  if (trimmed === 'false') return false;
+  if (trimmed !== '' && !Number.isNaN(Number(trimmed))) return Number(trimmed);
+  return value;
+}
+
+/** Thuộc tính tối thiểu cho 12 component parity mới. */
+function ParityPropertyEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const type = component.type;
+  const isList = type === 'taskList' || type === 'processList'
+    || type === 'caseList' || type === 'queryTable' || type === 'masterDetail';
+  if (!isList && type !== 'documentGallery' && type !== 'pdfViewer'
+    && type !== 'blankSpace' && type !== 'textList' && type !== 'iframe'
+    && type !== 'groupOfPeople') {
+    return null;
+  }
+  const query = component.query
+    ?? { source: 'dataObject' as const, definitionKey: '', filters: [] };
+  return (
+    <div>
+      {type === 'taskList' && (
+        <label className="builder-check" style={{ marginBottom: 12 }}>
+          <input type="checkbox" checked={Boolean(component.mineOnly)}
+            onChange={(event) => onPatch({
+              mineOnly: event.target.checked || undefined,
+            })} />
+          Chỉ task của tôi (mineOnly, ?mine=true)
+        </label>
+      )}
+      {isList && (
+        <div className="field">
+          <label htmlFor="prop-maxrows">
+            Số dòng tối đa (maxRows{type === 'queryTable' ? ' = perPage' : ''})
+          </label>
+          <input id="prop-maxrows" type="number" min={1}
+            value={component.maxRows ?? ''}
+            onChange={(event) => onPatch({
+              maxRows: event.target.value
+                ? Number(event.target.value) : undefined,
+            })} />
+        </div>
+      )}
+      {type === 'queryTable' && (
+        <div className="field">
+          <label htmlFor="prop-query-source">Nguồn truy vấn (query.source)</label>
+          <select id="prop-query-source" value={query.source}
+            onChange={(event) => onPatch({
+              query: {
+                ...query,
+                source: event.target.value as typeof query.source,
+              },
+            })}>
+            <option value="dataObject">Data object</option>
+            <option value="processVariables">Process variables</option>
+          </select>
+          <div className="field" style={{ marginTop: 8 }}>
+            <label htmlFor="prop-query-key">Definition key</label>
+            <input id="prop-query-key" value={query.definitionKey ?? ''}
+              placeholder="definitionKey"
+              onChange={(event) => onPatch({
+                query: { ...query, definitionKey: event.target.value },
+              })} />
+          </div>
+          <label>Bộ lọc (field / operator / value)</label>
+          {query.filters.map((filter, index) => (
+            <div key={index} className="builder-option" style={{ marginTop: 6 }}>
+              <input aria-label="Filter field" placeholder="field"
+                value={filter.field}
+                onChange={(event) => onPatch({
+                  query: {
+                    ...query,
+                    filters: query.filters.map((f, i) => i === index
+                      ? { ...f, field: event.target.value } : f),
+                  },
+                })} />
+              <input aria-label="Filter operator" placeholder="eq"
+                value={filter.operator}
+                onChange={(event) => onPatch({
+                  query: {
+                    ...query,
+                    filters: query.filters.map((f, i) => i === index
+                      ? { ...f, operator: event.target.value } : f),
+                  },
+                })} />
+              <input aria-label="Filter value" placeholder="value"
+                value={String(filter.value ?? '')}
+                onChange={(event) => onPatch({
+                  query: {
+                    ...query,
+                    filters: query.filters.map((f, i) => i === index
+                      ? { ...f, value: coerceFilterValue(event.target.value) }
+                      : f),
+                  },
+                })} />
+              <button type="button" className="btn danger builder-mini"
+                onClick={() => onPatch({
+                  query: {
+                    ...query,
+                    filters: query.filters.filter((_, i) => i !== index),
+                  },
+                })}>Xoá</button>
+            </div>
+          ))}
+          <button type="button" className="btn secondary builder-mini"
+            style={{ marginTop: 6 }}
+            onClick={() => onPatch({
+              query: {
+                ...query,
+                filters: [...query.filters,
+                  { field: '', operator: 'eq', value: '' }],
+              },
+            })}>
+            Thêm filter
+          </button>
+          <p className="muted" style={{ fontSize: 12 }}>
+            POST /api/forms/query-table {'{source, definitionKey, filters, page, perPage}'}.
+          </p>
+        </div>
+      )}
+      {(type === 'documentGallery' || type === 'pdfViewer') && (
+        <div className="field">
+          <label htmlFor="prop-fileids">
+            File IDs{type === 'pdfViewer'
+              ? ' (lấy phần tử đầu)' : ' (mỗi dòng/mục một id)'}
+          </label>
+          <textarea id="prop-fileids" rows={3}
+            style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
+            value={(component.fileIds ?? []).join('\n')}
+            placeholder={'fileId1\nfileId2'}
+            onChange={(event) => onPatch({
+              fileIds: event.target.value
+                .split(/[\n,]/).map((id) => id.trim()).filter(Boolean),
+            })} />
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            Hoặc để trống và bind Variable file ở trên.
+          </p>
+        </div>
+      )}
+      {(type === 'blankSpace' || type === 'iframe' || type === 'pdfViewer'
+        || type === 'documentGallery') && (
+        <div className="field">
+          <label htmlFor="prop-height">
+            Chiều cao px (height{type === 'documentGallery'
+              ? ', kích thước thumbnail' : ''})
+          </label>
+          <input id="prop-height" type="number" min={0}
+            value={component.height ?? ''}
+            onChange={(event) => onPatch({
+              height: event.target.value
+                ? Number(event.target.value) : undefined,
+            })} />
+        </div>
+      )}
+      {type === 'textList' && (
+        <div className="field">
+          <label>Dòng text (items)</label>
+          {(component.items ?? []).map((item, index) => (
+            <div key={index} className="builder-option" style={{ marginTop: 6 }}>
+              <input aria-label="Dòng text VI" placeholder="VI"
+                value={localizedValue(item, 'vi')}
+                onChange={(event) => onPatch({
+                  items: (component.items ?? []).map((it, i) => i === index
+                    ? withLocalizedValue(it, 'vi', event.target.value) : it),
+                })} />
+              <input aria-label="Dòng text EN" placeholder="EN"
+                value={localizedValue(item, 'en')}
+                onChange={(event) => onPatch({
+                  items: (component.items ?? []).map((it, i) => i === index
+                    ? withLocalizedValue(it, 'en', event.target.value) : it),
+                })} />
+              <button type="button" className="btn danger builder-mini"
+                onClick={() => onPatch({
+                  items: (component.items ?? []).filter((_, i) => i !== index),
+                })}>Xoá</button>
+            </div>
+          ))}
+          <button type="button" className="btn secondary builder-mini"
+            style={{ marginTop: 6 }}
+            onClick={() => onPatch({
+              items: [...(component.items ?? []),
+                { vi: 'Dòng mới', en: 'New item' }],
+            })}>
+            Thêm dòng
+          </button>
+        </div>
+      )}
+      {type === 'groupOfPeople' && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Chọn nhiều group từ /api/identity/groups; variable giữ mảng group id.
+        </p>
+      )}
+      {type === 'masterDetail' && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Master list lấy từ datasource bên dưới (static/masterData/dataObject);
+          detail fields kéo-thả trên canvas trong masterDetail, variable của
+          detail field là tên field trong dòng master.
+        </p>
+      )}
+      {isList && <ColumnsEditor component={component} onPatch={onPatch} />}
+    </div>
+  );
+}
+
 
 function DatasourceEditor({ component, onPatch }: {
   component: FormComponent;
@@ -1348,6 +1646,7 @@ interface BuilderListProps {
   parentId: string | null;
   parentType?: ComponentType;
   tabIndex?: number;
+  listKey?: 'components' | 'detailComponents';
   depth: number;
   locale: Locale;
   selectedId: string | null;
@@ -1365,10 +1664,13 @@ interface BuilderListProps {
 
 function BuilderList(props: BuilderListProps) {
   const {
-    components, parentId, parentType, tabIndex, depth, dropTarget, dragType,
+    components, parentId, parentType, tabIndex, listKey, depth,
+    dropTarget, dragType,
   } = props;
   const blocked = dragType !== null && !canInsertInto(parentType ?? null, dragType);
-  const endTarget: DropTarget = { parentId, tabIndex, index: components.length };
+  const endTarget: DropTarget = {
+    parentId, tabIndex, listKey, index: components.length,
+  };
   return (
     <div
       className={depth === 0 ? 'builder-canvas' : 'builder-nested'}
@@ -1386,6 +1688,7 @@ function BuilderList(props: BuilderListProps) {
         props.onDropTarget(dropTarget
           && dropTarget.parentId === parentId
           && dropTarget.tabIndex === tabIndex
+          && dropTarget.listKey === listKey
           ? dropTarget
           : endTarget);
       }}
@@ -1420,9 +1723,12 @@ function BuilderItem(props: BuilderListProps & {
   index: number;
   listLength: number;
 }) {
-  const { component, index, parentId, tabIndex, locale, selectedId, dropTarget } = props;
-  const before: DropTarget = { parentId, tabIndex, index };
-  const after: DropTarget = { parentId, tabIndex, index: index + 1 };
+  const {
+    component, index, parentId, tabIndex, listKey, locale, selectedId,
+    dropTarget,
+  } = props;
+  const before: DropTarget = { parentId, tabIndex, listKey, index };
+  const after: DropTarget = { parentId, tabIndex, listKey, index: index + 1 };
   const isDropBefore = dropTarget !== null && dropKey(dropTarget) === dropKey(before);
   const isDropAfter = dropTarget !== null
     && dropKey(dropTarget) === dropKey(after)
@@ -1537,6 +1843,23 @@ function BuilderItem(props: BuilderListProps & {
             parentId={component.id}
             parentType={component.type}
             tabIndex={undefined}
+            listKey={undefined}
+            depth={props.depth + 1}
+          />
+        </div>
+      )}
+      {component.type === 'masterDetail' && (
+        <div style={{ flexBasis: '100%' }}>
+          <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
+            Detail fields (variable = tên field trong dòng master):
+          </div>
+          <BuilderList
+            {...props}
+            components={component.detailComponents ?? []}
+            parentId={component.id}
+            parentType={component.type}
+            tabIndex={undefined}
+            listKey="detailComponents"
             depth={props.depth + 1}
           />
         </div>
@@ -1557,6 +1880,7 @@ function BuilderItem(props: BuilderListProps & {
                 parentId={component.id}
                 parentType={component.type}
                 tabIndex={sectionIdx}
+                listKey={undefined}
                 depth={props.depth + 1}
               />
             </div>

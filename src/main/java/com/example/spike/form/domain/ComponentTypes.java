@@ -67,15 +67,57 @@ public final class ComponentTypes {
     public static final String CHART = "chart";
     /** Display-only validation summary panel; never in the payload. */
     public static final String VALIDATION_PANEL = "validationPanel";
+    // --- List / viewer / layout parity components -------------------------
+    /** Display-only task list: {@code columns[]}, {@code mineOnly}, {@code maxRows}. */
+    public static final String TASK_LIST = "taskList";
+    /** Display-only process instance list: {@code columns[]}, {@code maxRows}. */
+    public static final String PROCESS_LIST = "processList";
+    /** Display-only case instance list: {@code columns[]}, {@code maxRows}. */
+    public static final String CASE_LIST = "caseList";
+    /** Display-only document gallery: {@code fileIds[]} and/or a datasource. */
+    public static final String DOCUMENT_GALLERY = "documentGallery";
+    /** Display-only PDF viewer: {@code fileIds[]} and/or {@code src}, {@code height}. */
+    public static final String PDF_VIEWER = "pdfViewer";
+    /**
+     * Display-only query table: {@code columns[]} plus
+     * {@code query:{source, definitionKey?, filters[]}} resolved through
+     * {@code POST /api/forms/query-table}; never in the payload.
+     */
+    public static final String QUERY_TABLE = "queryTable";
+    /** Display-only spacer: {@code height} (positive number). */
+    public static final String BLANK_SPACE = "blankSpace";
+    /** Display-only static text: {@code text}/{@code label} (LocalizedText). */
+    public static final String TEXT_DISPLAY = "textDisplay";
+    /** Display-only text list: {@code items[]} and/or a datasource. */
+    public static final String TEXT_LIST = "textList";
+    /** People picker binding an array-of-string variable (user ids). */
+    public static final String GROUP_OF_PEOPLE = "groupOfPeople";
+    /** Display-only iframe: {@code src} http/https or relative, {@code height}. */
+    public static final String IFRAME = "iframe";
+    /**
+     * Display-only master/detail: {@code columns[]} for the master rows and
+     * {@code detailComponents[]} rendered per selected row. The whole
+     * component is display-only: detail children never enter the payload.
+     */
+    public static final String MASTER_DETAIL = "masterDetail";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
             HEADING, LABEL, DIVIDER, IMAGE, BADGE, PROGRESS, PANEL, TABS,
             WIZARD, ACCORDION, MODAL, SLIDER, PASSWORD, CHECKBOX_GROUP, MULTI_SELECT,
-            ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL);
+            ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
+            TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,
+            QUERY_TABLE, BLANK_SPACE, TEXT_DISPLAY, TEXT_LIST, GROUP_OF_PEOPLE,
+            IFRAME, MASTER_DETAIL);
 
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
-            IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL);
+            IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
+            TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,
+            QUERY_TABLE, BLANK_SPACE, TEXT_DISPLAY, TEXT_LIST, IFRAME, MASTER_DETAIL);
+
+    /** List/viewer display components that may carry {@code columns[]}. */
+    public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,
+            CASE_LIST, QUERY_TABLE, MASTER_DETAIL);
 
     /** Containers whose children bind variables flat in the same payload. */
     public static final Set<String> CONTAINER_VALUES = Set.of(PANEL, TABS, WIZARD, ACCORDION, MODAL);

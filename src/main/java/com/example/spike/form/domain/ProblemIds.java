@@ -34,6 +34,12 @@ public final class ProblemIds {
     public static final String INVALID_SLIDER = "invalidSlider";
     public static final String INVALID_ACTION = "invalidAction";
     public static final String INVALID_CHART = "invalidChart";
+    /** Query-table query: bad source/operator/field or missing definitionKey. */
+    public static final String INVALID_QUERY = "invalidQuery";
+    /** Iframe src missing or not http/https/relative. */
+    public static final String INVALID_IFRAME = "invalidIframe";
+    /** List columns: not an array, bad/duplicate name, bad sortable/cellType. */
+    public static final String INVALID_COLUMNS = "invalidColumns";
     // Submission (runtime) problems
     public static final String REQUIRED = "required";
     public static final String INVALID_TYPE = "invalidType";

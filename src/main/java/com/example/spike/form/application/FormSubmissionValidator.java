@@ -27,7 +27,11 @@ import org.springframework.stereotype.Component;
  * ({@code visibleWhen} false) are neither required nor kept in the cleaned
  * variables, and unknown variables are dropped. Display components
  * (heading/label/divider/image/badge/progress/alert/actionButton/chart/
- * validationPanel) submit nothing. Container children
+ * validationPanel and the list/viewer/layout types taskList/processList/
+ * caseList/documentGallery/pdfViewer/queryTable/blankSpace/textDisplay/
+ * textList/iframe/masterDetail) submit nothing; masterDetail detail
+ * children are display templates and never enter the payload either.
+ * {@code groupOfPeople} binds an array of non-blank user-id strings. Container children
  * (panel/tabs/wizard/accordion/modal) bind flat. {@code ignored} components
  * are neither required nor kept (not in the payload, not stored);
  * {@code disabled} / {@code enabledWhen} false components are never
@@ -112,8 +116,9 @@ public class FormSubmissionValidator {
         for (JsonNode component : components) {
             String variable = text(component, FormFields.VARIABLE);
             String type = text(component, FormFields.TYPE);
-            // Display components (heading/label/divider/image/badge/progress/
-            // alert/actionButton/chart/validationPanel) submit nothing: never
+            // Display components (incl. taskList/processList/caseList/
+            // documentGallery/pdfViewer/queryTable/blankSpace/textDisplay/
+            // textList/iframe/masterDetail) submit nothing: never
             // required, never kept as a variable. A display variable present
             // in the payload is dropped here like any unknown variable.
             if (ComponentTypes.isDisplay(type)) {
@@ -172,7 +177,14 @@ public class FormSubmissionValidator {
         }
     }
 
-    /** richText HTML is sanitized on every submit, ignoreValidation included. */
+    /**
+     * richText HTML is sanitized on every submit, ignoreValidation included.
+     * Subform rows recurse through cleanComponents (cleanSubform -&gt; cleanRow),
+     * so a richText nested in a repeat/non-repeat subform - at any depth,
+     * inside containers too - is sanitized row by row exactly like a
+     * top-level one. (A formKey-referenced subform has no nested schema
+     * here, so its value is kept as-is; see cleanSubform.)
+     */
     private JsonNode sanitizeIfRichText(String type, JsonNode value) {
         if (ComponentTypes.RICH_TEXT.equals(type) && value.isString()) {
             return objectMapper.getNodeFactory().textNode(
@@ -306,6 +318,8 @@ public class FormSubmissionValidator {
                     value.isString() || value.isNumber() || value.isBoolean() ? value : null;
             case ComponentTypes.CHECKBOX_GROUP, ComponentTypes.MULTI_SELECT ->
                     isScalarArray(value) ? value : null;
+            case ComponentTypes.GROUP_OF_PEOPLE ->
+                    isStringArray(value) ? value : null;
             case ComponentTypes.USER_PICKER ->
                     value.isString() || value.isObject() ? value : null;
             case ComponentTypes.FILE ->
@@ -326,6 +340,19 @@ public class FormSubmissionValidator {
         }
         for (JsonNode element : value) {
             if (element == null || !(element.isString() || element.isNumber() || element.isBoolean())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** groupOfPeople binds an array of non-blank user-id strings. */
+    private boolean isStringArray(JsonNode value) {
+        if (!value.isArray()) {
+            return false;
+        }
+        for (JsonNode element : value) {
+            if (element == null || !element.isString() || element.asString().isBlank()) {
                 return false;
             }
         }

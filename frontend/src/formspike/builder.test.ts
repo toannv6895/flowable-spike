@@ -30,9 +30,12 @@ describe('builder: createComponent', () => {
     expect(PALETTE.map((item) => item.type)).toEqual([
       'text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox',
       'switch', 'file', 'userPicker', 'subform', 'richText', 'signature',
-      'slider', 'password', 'checkboxGroup', 'multiSelect',
+      'slider', 'password', 'checkboxGroup', 'multiSelect', 'groupOfPeople',
       'panel', 'tabs', 'wizard', 'accordion', 'modal', 'alert',
       'actionButton', 'chart', 'validationPanel',
+      'taskList', 'processList', 'caseList', 'queryTable', 'masterDetail',
+      'documentGallery', 'pdfViewer', 'textDisplay', 'textList',
+      'blankSpace', 'iframe',
       'image', 'badge', 'progress', 'heading', 'label', 'divider',
     ]);
   });

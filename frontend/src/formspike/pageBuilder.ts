@@ -154,6 +154,7 @@ export function pageDefinitionPayload(page: PageSchema): Record<string, unknown>
   const options = {
     filterField: page.filterField ?? 'keyword',
     ...(page.exportCsv ? { exportCsv: true } : {}),
+    ...(page.sorts && page.sorts.length > 0 ? { sorts: page.sorts } : {}),
     ...(page.pollingSeconds && page.pollingSeconds > 0
       ? { pollingSeconds: page.pollingSeconds }
       : {}),
@@ -192,6 +193,15 @@ export function localPageProblems(page: PageSchema): string[] {
       problems.push(`Cột "${column.name}" bị trùng name.`);
     }
     names.add(column.name);
+  }
+  const sortFields = new Set<string>();
+  for (const sort of page.sorts ?? []) {
+    if (!page.columns.some((column) => column.name === sort.field)) {
+      problems.push(`Cột sort phụ "${sort.field}" không có trong danh sách cột.`);
+    } else if (sortFields.has(sort.field)) {
+      problems.push(`Cột sort phụ "${sort.field}" bị trùng.`);
+    }
+    sortFields.add(sort.field);
   }
   const ds = page.datasource;
   if (ds.type === 'masterData' && !ds.collectionKey.trim()) {

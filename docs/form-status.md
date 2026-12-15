@@ -233,3 +233,34 @@ remount. Cần kiểm tra lại `npm run dev` trên máy thật sau sửa depend
   chỉ trang hiện tại, richText lồng subform theo formKey chưa sanitize,
   dataObject datasource tối đa 200 item, toast lỗi amis còn tiếng Trung,
   pageerror mobx-state-tree khi remount (không chặn).
+
+- **Parity đợt 2 (15/12, sau 6fd6f33):** +12 type (tổng **44**):
+  taskList/processList/caseList (cột cấu hình, nút Mở nối WorkPanel mở
+  form task/scope), documentGallery (thumbnail + tải blob kèm identity),
+  pdfViewer (nhúng object PDF), queryTable (`POST /api/forms/query-table`
+  an toàn: source dataObject/processVariables, operator whitelist,
+  không SQL tự do, tenant isolation), blankSpace, textDisplay, textList,
+  groupOfPeople (bind mảng group id), iframe (sandbox allow-scripts,
+  không allow-same-origin, src http/https/relative), masterDetail cơ bản.
+  Wizard validate từng bước (Next chặn required/type/requiredWhen của
+  bước hiện tại, lỗi hiện tại bước; Back không validate). Export CSV
+  toàn bộ qua `GET /api/pages/{key}/data/export.csv` (cap 10000, escape
+  RFC4180, BOM, guard formula-injection); multi-sort backend
+  `sorts=field:asc,field2:desc` + UI chọn cột phụ trong page builder.
+  RichText lồng subform sanitize mọi dòng kể cả ignoreValidation (test
+  phủ); amis locale bổ sung ~90 khóa vi cho toast/lỗi + khóa zh không có
+  trong en-US.
+- **Kiểm chứng đợt này:** mvn **133/133** (+10 FormParityComponentsTest:
+  validator 12 type, iframe/query xấu, richText subform, query-table
+  dataObject/processVariables + tenant, multi-sort, export CSV 30 dòng),
+  vitest **115/115** (+18 formParity), build pass (form chunk gzip
+  737.87 KB), browser thật Chromium production build **8 PASS / 0 FAIL**
+  (deploy form parity, export/multi-sort/query endpoint, list component
+  render dữ liệu thật, textDisplay/textList, không chữ Trung, wizard
+  Next bị chặn required), screenshot 47-48. Stack đã dừng, port sạch.
+- **Partial còn lại:** subform tham chiếu formKey chưa sanitize richText;
+  query processVariables quét toàn bộ instance khớp (chưa cap/index);
+  export CSV không kèm keyword filter hiện tại trên UI; masterDetail
+  detail phụ thuộc field backend trả; groupOfPeople layout checkbox chưa
+  đẹp; pageerror mobx-state-tree khi remount (không chặn); actionButton
+  service thật vẫn BLOCKED trong sandbox.

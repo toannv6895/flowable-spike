@@ -12,6 +12,9 @@ public final class PageDefaults {
     /** Upper clamp for perPage, matching the data object page size cap. */
     public static final int MAX_PER_PAGE = 200;
     public static final String ORDER_DIR_DESC = "desc";
+    public static final String ORDER_DIR_ASC = "asc";
+    /** Row cap for the CSV export endpoint (filter+sort applied, no paging). */
+    public static final int EXPORT_MAX_ROWS = 10000;
     /**
      * Frontend default filterField: the name of the keyword filter input,
      * not a row field, so it means "search every string value".

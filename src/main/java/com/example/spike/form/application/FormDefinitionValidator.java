@@ -10,6 +10,7 @@ import com.example.spike.form.domain.ConditionTypes;
 import com.example.spike.form.domain.DatasourceTypes;
 import com.example.spike.form.domain.FormFields;
 import com.example.spike.form.domain.ProblemIds;
+import com.example.spike.form.domain.QueryTypes;
 import com.example.spike.form.domain.ValidationProblem;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
@@ -125,7 +126,7 @@ public class FormDefinitionValidator {
         }
         if (display) {
             validateDisplayText(component, problems);
-            validateDisplayComponent(component, type, problems);
+            validateDisplayComponent(component, type, problems, componentIds, variables, depth);
         } else if (container) {
             validateContainer(component, type, problems, componentIds, variables, depth);
         } else {
@@ -278,7 +279,9 @@ public class FormDefinitionValidator {
      * static numeric {@code value} in 0-100 and is never required.
      */
     private void validateDisplayComponent(JsonNode component, String type,
-                                          List<ValidationProblem> problems) {
+                                          List<ValidationProblem> problems,
+                                          Set<String> componentIds, Set<String> variables,
+                                          int depth) {
         if (type == null) {
             return;
         }
@@ -330,10 +333,316 @@ public class FormDefinitionValidator {
             }
             case ComponentTypes.ACTION_BUTTON -> validateAction(component, problems);
             case ComponentTypes.CHART -> validateChart(component, problems);
+            case ComponentTypes.TASK_LIST, ComponentTypes.PROCESS_LIST,
+                    ComponentTypes.CASE_LIST, ComponentTypes.DOCUMENT_GALLERY,
+                    ComponentTypes.PDF_VIEWER, ComponentTypes.QUERY_TABLE,
+                    ComponentTypes.BLANK_SPACE, ComponentTypes.TEXT_DISPLAY,
+                    ComponentTypes.TEXT_LIST, ComponentTypes.IFRAME,
+                    ComponentTypes.MASTER_DETAIL ->
+                    validateParityDisplay(component, type, problems, componentIds, variables, depth);
             default -> {
                 // heading/label/divider/validationPanel: label/text shape already checked
             }
         }
+    }
+
+
+    /**
+     * List/viewer/layout display components (taskList/processList/caseList/
+     * documentGallery/pdfViewer/queryTable/blankSpace/textDisplay/textList/
+     * iframe/masterDetail): none binds a variable or is required. Shared
+     * optional fields are shape-checked wherever they appear ({@code columns},
+     * {@code mineOnly}, {@code maxRows}, {@code height}, {@code fileIds},
+     * {@code query}, {@code datasource}); type-specific rules: iframe needs a
+     * safe {@code src}, queryTable needs a {@code query} (or datasource),
+     * textList {@code items} must be strings/LocalizedText objects, and
+     * masterDetail {@code detailComponents} are validated recursively with
+     * the shared id/variable sets (they render per row and never submit).
+     */
+    private void validateParityDisplay(JsonNode component, String type,
+                                       List<ValidationProblem> problems,
+                                       Set<String> componentIds, Set<String> variables,
+                                       int depth) {
+        if (ComponentTypes.COLUMN_VALUES.contains(type)) {
+            validateColumns(component.get(FormFields.COLUMNS), problems);
+        }
+        JsonNode mineOnly = component.get(FormFields.MINE_ONLY);
+        if (mineOnly != null && !mineOnly.isNull() && !mineOnly.isBoolean()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    type + " mineOnly must be a boolean"));
+        }
+        JsonNode maxRows = component.get(FormFields.MAX_ROWS);
+        if (maxRows != null && !maxRows.isNull()
+                && (!maxRows.isIntegralNumber() || maxRows.asLong() <= 0)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    type + " maxRows must be a positive integer"));
+        }
+        JsonNode height = component.get(FormFields.HEIGHT);
+        if (height != null && !height.isNull()
+                && (!height.isNumber() || height.asDouble() <= 0)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    type + " height must be a positive number"));
+        }
+        JsonNode definitionKey = component.get(FormFields.DEFINITION_KEY);
+        if (definitionKey != null && !definitionKey.isNull()
+                && (!definitionKey.isString() || definitionKey.asString().isBlank())) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    type + " definitionKey must be a non-blank string"));
+        }
+        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        if (datasource != null && !datasource.isNull()) {
+            validateDatasource(datasource, problems);
+        }
+        JsonNode query = component.get(FormFields.QUERY);
+        if (query != null && !query.isNull()) {
+            validateQuery(query, problems);
+        }
+        switch (type) {
+            case ComponentTypes.IFRAME -> {
+                if (!isSafeIframeSrc(text(component, FormFields.SRC))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_IFRAME,
+                            "Iframe src is required and must be an http/https URL "
+                                    + "or a relative path"));
+                }
+            }
+            case ComponentTypes.PDF_VIEWER -> {
+                validateFileIds(component, type, problems);
+                JsonNode src = component.get(FormFields.SRC);
+                if (src != null && !src.isNull() && !isSafeIframeSrc(text(component, FormFields.SRC))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_IFRAME,
+                            "Pdf viewer src must be an http/https URL or a relative path"));
+                }
+            }
+            case ComponentTypes.DOCUMENT_GALLERY -> validateFileIds(component, type, problems);
+            case ComponentTypes.QUERY_TABLE -> {
+                boolean hasQuery = query != null && !query.isNull();
+                boolean hasDatasource = datasource != null && !datasource.isNull();
+                if (!hasQuery && !hasDatasource) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                            "Query table requires a query {source, definitionKey?, filters[]} "
+                                    + "or a datasource"));
+                }
+            }
+            case ComponentTypes.TEXT_LIST -> validateTextItems(component, problems);
+            case ComponentTypes.MASTER_DETAIL -> {
+                JsonNode detail = component.get(FormFields.DETAIL_COMPONENTS);
+                if (detail != null && !detail.isNull()) {
+                    if (!detail.isArray()) {
+                        problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
+                                "Master detail detailComponents must be an array"));
+                    } else {
+                        validateComponents(detail, problems, componentIds, variables, depth + 1);
+                    }
+                }
+            }
+            default -> {
+                // taskList/processList/caseList/blankSpace/textDisplay: shared checks above
+            }
+        }
+    }
+
+    /**
+     * Columns of a list component: optional array of
+     * {@code {name, label?, sortable?, cellType?, linkTemplate?}} with unique,
+     * regex-valid names (dotted paths allowed).
+     */
+    private void validateColumns(JsonNode columns, List<ValidationProblem> problems) {
+        if (columns == null || columns.isNull()) {
+            return;
+        }
+        if (!columns.isArray()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                    "Component columns must be an array of {name, label, sortable, cellType}"));
+            return;
+        }
+        Set<String> names = new HashSet<>();
+        for (int i = 0; i < columns.size(); i++) {
+            JsonNode column = columns.get(i);
+            if (column == null || !column.isObject()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "columns[" + i + "] must be an object"));
+                continue;
+            }
+            String name = text(column, FormFields.NAME);
+            if (isBlank(name) || !name.matches(QueryTypes.FIELD_NAME_REGEX)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "columns[" + i + "] name must be an identifier or dotted path"));
+            } else if (!names.add(name)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "Duplicate column name: " + name));
+            }
+            JsonNode label = column.get(FormFields.LABEL);
+            if (label != null && !label.isNull() && !isLocalizedTextShape(label)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "columns[" + i + "] label must be a string or a LocalizedText object {vi, en}"));
+            }
+            JsonNode sortable = column.get(FormFields.SORTABLE);
+            if (sortable != null && !sortable.isNull() && !sortable.isBoolean()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "columns[" + i + "] sortable must be a boolean"));
+            }
+            for (String field : List.of(FormFields.CELL_TYPE, FormFields.LINK_TEMPLATE)) {
+                JsonNode value = column.get(field);
+                if (value != null && !value.isNull()
+                        && (!value.isString() || value.asString().isBlank())) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                            "columns[" + i + "] " + field + " must be a non-blank string"));
+                }
+            }
+        }
+    }
+
+    /**
+     * Query-table query: {@code {source: dataObject|processVariables,
+     * definitionKey?, filters?:[{field, operator, value}]}}. dataObject
+     * requires definitionKey; processVariables takes it optionally (process
+     * definition key). Operators are whitelisted, fields regex-checked, and
+     * every operator except empty/notEmpty requires a scalar value.
+     */
+    private void validateQuery(JsonNode query, List<ValidationProblem> problems) {
+        if (!query.isObject()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                    "Component query must be an object {source, definitionKey?, filters[]}"));
+            return;
+        }
+        String source = text(query, FormFields.SOURCE);
+        if (isBlank(source) || !QueryTypes.SOURCES.contains(source)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                    "Query source must be one of dataObject, processVariables"));
+        }
+        String definitionKey = text(query, FormFields.DEFINITION_KEY);
+        if (QueryTypes.SOURCE_DATA_OBJECT.equals(source) && isBlank(definitionKey)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                    "dataObject query requires a definitionKey"));
+        }
+        JsonNode definitionKeyNode = query.get(FormFields.DEFINITION_KEY);
+        if (definitionKeyNode != null && !definitionKeyNode.isNull() && isBlank(definitionKey)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                    "Query definitionKey must be a non-blank string"));
+        }
+        JsonNode filters = query.get(FormFields.FILTERS);
+        if (filters == null || filters.isNull()) {
+            return;
+        }
+        if (!filters.isArray()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                    "Query filters must be an array of {field, operator, value}"));
+            return;
+        }
+        for (int i = 0; i < filters.size(); i++) {
+            JsonNode filter = filters.get(i);
+            if (filter == null || !filter.isObject()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                        "filters[" + i + "] must be an object {field, operator, value}"));
+                continue;
+            }
+            String field = text(filter, FormFields.FIELD);
+            if (isBlank(field) || !field.matches(QueryTypes.FIELD_NAME_REGEX)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                        "filters[" + i + "] field must be an identifier or dotted path"));
+            }
+            String operator = text(filter, FormFields.OPERATOR);
+            if (isBlank(operator) || !QueryTypes.OPERATORS.contains(operator)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                        "filters[" + i + "] operator must be one of "
+                                + "eq, ne, gt, gte, lt, lte, contains, empty, notEmpty"));
+            } else if (!QueryTypes.VALUELESS_OPERATORS.contains(operator)) {
+                JsonNode value = filter.get(FormFields.VALUE);
+                if (value == null || value.isObject() || value.isArray()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
+                            "filters[" + i + "] requires a scalar value"));
+                }
+            }
+        }
+    }
+
+    /** fileIds: optional array of non-blank string file ids. */
+    private void validateFileIds(JsonNode component, String type,
+                                 List<ValidationProblem> problems) {
+        JsonNode fileIds = component.get(FormFields.FILE_IDS);
+        if (fileIds == null || fileIds.isNull()) {
+            return;
+        }
+        if (!fileIds.isArray()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    type + " fileIds must be an array of file id strings"));
+            return;
+        }
+        for (JsonNode fileId : fileIds) {
+            if (fileId == null || !fileId.isString() || fileId.asString().isBlank()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        type + " fileIds must be non-blank strings"));
+                return;
+            }
+        }
+    }
+
+    /** textList items: optional array of strings / LocalizedText objects. */
+    private void validateTextItems(JsonNode component, List<ValidationProblem> problems) {
+        JsonNode items = component.get(FormFields.ITEMS);
+        if (items == null || items.isNull()) {
+            return;
+        }
+        if (!items.isArray()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    "Text list items must be an array"));
+            return;
+        }
+        for (JsonNode item : items) {
+            boolean ok = item != null && (item.isString() || isLocalizedTextShape(item)
+                    || (item.isObject()
+                            && (isLocalizedTextShape(item.path(FormFields.LABEL))
+                                    || isLocalizedTextShape(item.path(FormFields.TEXT)))));
+            if (!ok) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "Text list items must be strings or LocalizedText objects {vi, en}"));
+                return;
+            }
+        }
+    }
+
+    /**
+     * Iframe/pdf src safety: absolute http/https URLs and relative paths
+     * only. Rejects javascript:/data:/any other scheme, protocol-relative
+     * {@code //host} (an external URL in disguise), backslashes, whitespace
+     * and control characters.
+     */
+    private boolean isSafeIframeSrc(String src) {
+        if (isBlank(src)) {
+            return false;
+        }
+        String trimmed = src.trim();
+        if (!trimmed.equals(src) || trimmed.contains("\\")) {
+            return false;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c <= ' ' || c == 0x7f) {
+                return false;
+            }
+        }
+        String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            return trimmed.length() > lower.indexOf("://") + 3;
+        }
+        if (trimmed.startsWith("//")) {
+            return false;
+        }
+        // Relative: no scheme colon before any '/', '?' or '#'.
+        int colon = trimmed.indexOf(':');
+        if (colon >= 0) {
+            int firstDelimiter = trimmed.length();
+            for (char delimiter : new char[] {'/', '?', '#'}) {
+                int at = trimmed.indexOf(delimiter);
+                if (at >= 0) {
+                    firstDelimiter = Math.min(firstDelimiter, at);
+                }
+            }
+            if (colon < firstDelimiter) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

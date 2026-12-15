@@ -334,6 +334,26 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       setFilesNonce((nonce) => nonce + 1);
     },
     onApiError: (message) => setError(message),
+    // taskList/processList/caseList trong form bấm Mở -> mở form thật
+    // tại đây (task form / scope form) như danh sách Work bên dưới.
+    onOpenWorkItem: (item) => {
+      if (item.kind === 'task') {
+        const task = tasks.find((t) => t.taskId === item.id) ?? {
+          taskId: item.id,
+          name: typeof item.row?.name === 'string' ? item.row.name : item.id,
+          candidateUsers: [],
+          candidateGroups: [],
+        };
+        void openTask(task);
+      } else {
+        void openScopeForm({
+          id: item.id,
+          scopeType: item.kind,
+          definitionKey: '',
+          name: typeof item.row?.name === 'string' ? item.row.name : item.id,
+        });
+      }
+    },
   };
 
   return (

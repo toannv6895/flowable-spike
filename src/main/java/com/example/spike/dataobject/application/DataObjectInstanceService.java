@@ -124,6 +124,27 @@ public class DataObjectInstanceService {
         return new DataObjectInstance.Page(all.subList(from, to), pageIndex, pageSize, all.size());
     }
 
+    /**
+     * Every instance of a definition in the caller's tenant, oldest first,
+     * for server-side filtering/sorting callers (form query table) that need
+     * the full set rather than one search page. Same definition existence,
+     * allowedGroups and service-backed delegation as {@link #search}; the
+     * caller is responsible for bounding what it returns to clients.
+     */
+    public List<DataObjectInstance> listAll(String definitionKey) {
+        String tenant = userContext.tenantOrDefault();
+        DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
+        checkAllowed(definition);
+        if (definition.serviceBacked()) {
+            JsonNode result = callService(definition, Actions.SEARCH, Map.of());
+            return serviceItems(definition, result);
+        }
+        return instanceRepository
+                .findByTenantIdAndDefinitionKeyOrderByIdAsc(tenant, definitionKey).stream()
+                .map(this::toInstance)
+                .toList();
+    }
+
     @Transactional
     public DataObjectInstance update(String definitionKey, Long id, JsonNode data) {
         String tenant = userContext.tenantOrDefault();

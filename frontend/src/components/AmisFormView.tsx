@@ -85,6 +85,15 @@ function useStableEnv(identity: Identity, handlers?: AmisEnvHandlers) {
       onSubmit: (result) => handlersRef.current?.onSubmit?.(result),
       onUpload: (file) => handlersRef.current?.onUpload?.(file),
       onApiError: (message) => handlersRef.current?.onApiError?.(message),
+      // Chỉ khai khi panel thật sự có handler, để renderer list biết
+      // mà dùng link API fallback khi không ai mở form hộ.
+      ...(handlers?.onOpenWorkItem
+        ? {
+            onOpenWorkItem: (item: Parameters<
+              NonNullable<AmisEnvHandlers['onOpenWorkItem']>>[0]) =>
+              handlersRef.current?.onOpenWorkItem?.(item),
+          }
+        : {}),
     }),
     [identity],
   );

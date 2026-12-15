@@ -29,10 +29,19 @@ export interface SubmitResult {
   problems: FormProblem[];
 }
 
+export interface OpenWorkItem {
+  kind: 'task' | 'process' | 'case';
+  id: string;
+  row?: Record<string, unknown>;
+}
+
 export interface AmisEnvHandlers {
   onSubmit?: (result: SubmitResult) => void;
   onUpload?: (file: FileRef) => void;
   onApiError?: (message: string) => void;
+  /** taskList/processList/caseList bấm Mở: panel cha mở form tương ứng.
+   *  Không có handler thì renderer dùng link API form làm fallback. */
+  onOpenWorkItem?: (item: OpenWorkItem) => void;
 }
 
 interface FetcherConfig {
@@ -61,6 +70,18 @@ function amisError(status: number, message: string, problems: FormProblem[] = []
 
 export function createAmisEnv(identity: Identity, handlers: AmisEnvHandlers = {}) {
   return {
+    // Custom renderer (documentGallery/pdfViewer/export CSV) tải blob
+    // kèm identity header — <img>/<a> trần không gửi được header.
+    fetchBlob: async (url: string): Promise<Blob> => {
+      const response = await fetch(url, { headers: identityHeaders(identity) });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      return response.blob();
+    },
+    flwOpenWorkItem: handlers.onOpenWorkItem
+      ? (item: OpenWorkItem) => handlers.onOpenWorkItem?.(item)
+      : undefined,
     fetcher: async (config: FetcherConfig) => {
       const method = (config.method ?? 'get').toLowerCase();
       const isFormData = typeof FormData !== 'undefined' && config.data instanceof FormData;
@@ -191,12 +212,18 @@ export function createAmisEnv(identity: Identity, handlers: AmisEnvHandlers = {}
       // Datasource resolve (masterData/serviceRegistry) -> select options.
       if (config.url.includes('/api/forms/datasources/')
         && isRecord(body) && Array.isArray(body.items)) {
-        const items = body.items as { label: string; value: unknown }[];
+        const items = body.items as Record<string, unknown>[];
         return {
           status: 200,
           data: {
             status: 0,
-            data: { options: items.map((item) => ({ label: item.label, value: item.value })) },
+            // Giữ field phụ của item (masterDetail hiện detail fields);
+            // select của amis chỉ đọc label/value nên không ảnh hưởng.
+            data: {
+              options: items.map((item) => ({
+                ...item, label: item.label, value: item.value,
+              })),
+            },
           },
         };
       }

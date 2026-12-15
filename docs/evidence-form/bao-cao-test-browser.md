@@ -244,3 +244,22 @@ kiểm chứng trên preview amis thật (submit preview POST
 - 3 pageerror mobx-state-tree khi form remount (đã ghi từ đợt trước,
   không chặn luồng); không request /api nào fail ngoài service-registry
   bị sandbox chặn nêu trên.
+
+## Parity đợt 2 — 15/12/2026 (sau 6fd6f33)
+
+Chromium headless + production build + backend thật, form parity deploy
+tạm vào loanApplication (H2 local): **8 PASS / 0 FAIL**.
+
+| # | Kiểm tra | Kết quả | Evidence |
+|---|---|---|---|
+| 1 | Deploy form 12 component mới | PASS | 47-parity2-form.png |
+| 2 | Export CSV toàn bộ + multi-sort endpoint | PASS | — |
+| 3 | Query-table processVariables | PASS | — |
+| 4 | taskList/processList/caseList render dữ liệu thật + nút Mở | PASS | 47-parity2-form.png |
+| 5 | documentGallery/pdfViewer/textDisplay/textList/groupOfPeople/iframe/masterDetail render | PASS | 47-parity2-form.png |
+| 6 | Không chữ Trung trên UI | PASS | 47-parity2-form.png |
+| 7 | Wizard Next bị chặn khi required trống | PASS | 48-parity2-wizard-validate.png |
+
+Ghi nhận: groupOfPeople checkbox layout chưa đẹp; pdfViewer trong test
+dùng src tương đối nên hiện JSON list (test artifact, không phải bug);
+pageerror mobx-state-tree khi remount vẫn còn, không chặn.
