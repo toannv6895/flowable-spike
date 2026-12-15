@@ -5,6 +5,8 @@ import {
   FormSchema,
   LocalizedText,
   PageColumn,
+  PageBlock,
+  PageBlockType,
   PageDatasource,
   PageSchema,
   PageSort,
@@ -175,16 +177,21 @@ export function normalizePageDefinition(
       .find(isRecord)
     : undefined;
   const record = unwrapped && nested ? { ...unwrapped, ...nested } : unwrapped;
-  if (!record || !Array.isArray(record.columns)) {
-    return null;
-  }
-  const columns = record.columns
-    .map(normalizePageColumn)
-    .filter((column): column is PageColumn => column !== null);
-  if (columns.length === 0) {
+  if (!record) {
     return null;
   }
   const key = asString(record.key) ?? fallbackKey;
+  const blocks = normalizePageBlocks(
+    (unwrapped as Record<string, unknown> | null)?.components, key);
+  const tableBlock = blocks.find((block) => block.type === 'datatable');
+  const rawColumns = Array.isArray(record.columns) ? record.columns
+    : tableBlock?.columns ?? [];
+  const columns = rawColumns
+    .map(normalizePageColumn)
+    .filter((column): column is PageColumn => column !== null);
+  if (columns.length === 0 && blocks.length === 0) {
+    return null;
+  }
   const filter = isRecord(record.filter) ? record.filter : undefined;
   return {
     key,
@@ -200,6 +207,18 @@ export function normalizePageDefinition(
       : {}),
     ...(typeof record.pollingSeconds === 'number' && record.pollingSeconds > 0
       ? { pollingSeconds: record.pollingSeconds }
+      : {}),
+    ...(blocks.length > 0 ? { blocks } : {}),
+    ...((unwrapped as Record<string, unknown> | null)?.favorite === true
+      ? { favorite: true } : {}),
+    ...(['case', 'process'].includes(
+      String((unwrapped as Record<string, unknown> | null)?.scopeType))
+      ? {
+          scopeType: (unwrapped as Record<string, unknown>).scopeType as 'case' | 'process',
+          ...(asString((unwrapped as Record<string, unknown>).scopeFormKey)
+            ? { scopeFormKey: asString((unwrapped as Record<string, unknown>).scopeFormKey) }
+            : {}),
+        }
       : {}),
   };
 }
@@ -260,9 +279,83 @@ export function normalizePageDatasource(raw: unknown, dataUrl: string): PageData
         url: dataUrl,
       };
     }
+    case 'dataObject':
+      return {
+        type: 'dataObject',
+        definitionKey: asString(record.definitionKey) ?? '',
+        ...(asString(record.labelField) ? { labelField: asString(record.labelField) } : {}),
+        ...(asString(record.valueField) ? { valueField: asString(record.valueField) } : {}),
+        url: dataUrl,
+      };
+    case 'query': {
+      const query = isRecord(record.query) ? record.query : {};
+      return {
+        type: 'query',
+        query: {
+          source: query.source === 'processVariables' ? 'processVariables' : 'dataObject',
+          ...(asString(query.definitionKey)
+            ? { definitionKey: asString(query.definitionKey) } : {}),
+          filters: Array.isArray(query.filters) ? query.filters.filter(isRecord)
+            .map((f) => ({
+              field: asString(f.field) ?? '',
+              operator: asString(f.operator) ?? 'eq',
+              value: f.value,
+            })) : [],
+        },
+        url: dataUrl,
+      };
+    }
+    case 'tasks':
+    case 'cases':
+    case 'processes':
+      return { type, url: dataUrl };
     default:
       return { type: 'slaDefinitions', url: dataUrl };
   }
+}
+
+const PAGE_BLOCK_TYPES: PageBlockType[] = [
+  'datatable', 'chart', 'kpi', 'list', 'detail', 'filterBar', 'heading', 'text',
+];
+
+export function normalizePageBlocks(
+  raw: unknown, pageKey: string,
+): PageBlock[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item, index): PageBlock[] => {
+    if (!isRecord(item)) return [];
+    const type = PAGE_BLOCK_TYPES.includes(item.type as PageBlockType)
+      ? item.type as PageBlockType : null;
+    if (!type) return [];
+    const columns = Array.isArray(item.columns)
+      ? item.columns.map(normalizePageColumn)
+        .filter((c): c is PageColumn => c !== null)
+      : undefined;
+    return [{
+      id: asString(item.id) ?? `block${index + 1}`,
+      type,
+      label: asLocalizedText(item.label) ?? asLocalizedText(item.title) ?? type,
+      ...(typeof item.span === 'number' ? { span: item.span } : {}),
+      ...(typeof item.offset === 'number' ? { offset: item.offset } : {}),
+      ...(asLocalizedText(item.text) ? { text: asLocalizedText(item.text) } : {}),
+      ...(isRecord(item.datasource)
+        ? { datasource: normalizePageDatasource(item.datasource, pageDataUrl(pageKey)) }
+        : {}),
+      ...(columns && columns.length > 0 ? { columns } : {}),
+      ...(asString(item.filterField) ? { filterField: asString(item.filterField) } : {}),
+      ...(item.exportCsv === true ? { exportCsv: true } : {}),
+      ...(normalizePageSorts(item.sorts).length > 0
+        ? { sorts: normalizePageSorts(item.sorts) } : {}),
+      ...(typeof item.pollingSeconds === 'number' && item.pollingSeconds > 0
+        ? { pollingSeconds: item.pollingSeconds } : {}),
+      ...(item.chartType === 'bar' || item.chartType === 'line' || item.chartType === 'pie'
+        ? { chartType: item.chartType } : {}),
+      ...(asString(item.labelField) ? { labelField: asString(item.labelField) } : {}),
+      ...(asString(item.valueField) ? { valueField: asString(item.valueField) } : {}),
+      ...(item.aggregate === 'count' || item.aggregate === 'sum' || item.aggregate === 'avg'
+        ? { aggregate: item.aggregate } : {}),
+    }];
+  });
 }
 
 function asStringList(value: unknown): string[] {

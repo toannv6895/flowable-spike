@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, ConfigProvider, Descriptions, Empty, Image, Input, List, Space, Spin, Tag, Typography, theme } from 'antd';
+import { Alert, Button, Card, Col, ConfigProvider, Descriptions, Empty, Image, Input, List, Row as AntRow, Space, Spin, Statistic, Tag, Typography, theme } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import { ProTable } from '@ant-design/pro-components';
@@ -19,8 +19,9 @@ import {
 import { FormHandlers } from '../formspike/env';
 import { FileRef, isRecord, toFileRef } from '../formspike/normalize';
 import {
-  Datasource, FormComponent, Locale, PageColumn, PageSchema, resolveLabel,
+  Datasource, FormComponent, Locale, PageBlock, PageColumn, PageSchema, resolveLabel,
 } from '../formspike/schema';
+import { aggregateRows, chartPoints, effectiveBlocks } from '../formspike/pageBuilder';
 
 export type Row = Record<string, unknown>;
 
@@ -440,7 +441,14 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
 /** Page datatable: ProTable + backend pagination/filter/sort + export + polling. */
 export function AntdPageView(props: {
   identity: Identity; page: PageSchema; locale: Locale; handlers?: FormHandlers;
+  componentId?: string; scopeId?: string; keyword?: string;
 }) {
+  const blocks = effectiveBlocks(props.page);
+  const isBlockPage = !props.componentId
+    && (blocks.length > 1 || blocks[0]?.type !== 'datatable');
+  if (isBlockPage) {
+    return <AntdPageBlocksView {...props} blocks={blocks} />;
+  }
   const { page, locale, identity } = props;
   const actionRef = useRef<ActionType>(null);
   const [keyword, setKeyword] = useState('');
@@ -504,10 +512,11 @@ export function AntdPageView(props: {
         const orderDir = orderBy
           ? (sort[orderBy] === 'descend' ? 'desc' : 'asc') : 'asc';
         const query = new URLSearchParams({
+          ...(props.componentId ? { componentId: props.componentId } : {}),
           page: String(params.current ?? 1),
           perPage: String(params.pageSize ?? 5),
           orderBy, orderDir,
-          keyword: keywordRef.current || keyword,
+          keyword: props.keyword ?? keywordRef.current ?? keyword,
           ...(sorts ? { sorts } : {}),
         });
         try {
@@ -766,6 +775,267 @@ export function ImageGalleryView(props: {
         )}
         <DisplayDescription component={c} locale={props.locale} />
       </Card>
+    </AntdLocale>
+  );
+}
+
+// ---------- Page blocks (layout nhiều block, lưới 12 cột) ----------
+
+function useBlockRows(
+  identity: Identity, pageKey: string, block: PageBlock, keyword: string,
+  enabled = true,
+) {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    try {
+      const query = new URLSearchParams({
+        componentId: block.id, page: '1', perPage: '200',
+        ...(keyword ? { keyword } : {}),
+      });
+      const payload = await requestJson<unknown>(
+        identity, `${pageDataUrl(pageKey)}?${query.toString()}`);
+      setRows(rowsFromPayload(payload).rows);
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [identity, pageKey, block.id, keyword]);
+  useEffect(() => { if (enabled) void load(); }, [load, enabled]);
+  useEffect(() => {
+    if (!enabled || !block.pollingSeconds || block.pollingSeconds <= 0) return undefined;
+    const timer = window.setInterval(() => void load(), block.pollingSeconds * 1000);
+    return () => window.clearInterval(timer);
+  }, [block.pollingSeconds, load, enabled]);
+  return { rows, error };
+}
+
+function BlockChart(props: { block: PageBlock; rows: Row[] }) {
+  const points = chartPoints(props.rows, props.block.labelField, props.block.valueField);
+  const max = Math.max(1, ...points.map((point) => point.value));
+  if (points.length === 0) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />;
+  if (props.block.chartType === 'pie') {
+    const total = points.reduce((a, point) => a + point.value, 0) || 1;
+    let acc = 0;
+    const colors = ['#1677ff', '#52c41a', '#faad14', '#f5222d', '#722ed1', '#13c2c2'];
+    const slices = points.map((point, index) => {
+      const start = (acc / total) * 360;
+      acc += point.value;
+      const end = (acc / total) * 360;
+      return `${colors[index % colors.length]} ${start}deg ${end}deg`;
+    });
+    return (
+      <Space align="center" size={16}>
+        <div aria-label="pie chart" style={{
+          width: 140, height: 140, borderRadius: '50%',
+          background: `conic-gradient(${slices.join(',')})`,
+        }} />
+        <div>{points.map((point) => (
+          <div key={point.label}>{point.label}: {point.value}</div>))}</div>
+      </Space>
+    );
+  }
+  if (props.block.chartType === 'line') {
+    const width = 520; const height = 180;
+    const coords = points.map((point, index) => [
+      points.length === 1 ? width / 2 : (index / (points.length - 1)) * (width - 20) + 10,
+      height - 20 - (point.value / max) * (height - 40),
+    ]);
+    return (
+      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%' }} role="img"
+        aria-label="line chart">
+        <polyline fill="none" stroke="#1677ff" strokeWidth="2"
+          points={coords.map(([x, y]) => `${x},${y}`).join(' ')} />
+        {coords.map(([x, y], index) => (
+          <g key={points[index].label}>
+            <circle cx={x} cy={y} r="4" fill="#1677ff" />
+            <text x={x} y={height - 4} textAnchor="middle" fontSize="11"
+              fill="currentColor">{points[index].label}</text>
+          </g>
+        ))}
+      </svg>
+    );
+  }
+  return (
+    <div>
+      {points.map((point) => (
+        <div key={point.label} style={{
+          display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6,
+        }}>
+          <span style={{ width: 140, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {point.label}</span>
+          <div style={{
+            height: 18, borderRadius: 4, background: '#1677ff',
+            width: `${Math.max(2, (point.value / max) * 60)}%`,
+          }} />
+          <strong>{point.value}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PageBlockView(props: {
+  identity: Identity; page: PageSchema; block: PageBlock; locale: Locale;
+  handlers?: FormHandlers; keyword: string; onKeyword: (value: string) => void;
+  scopeId?: string;
+}) {
+  const { block, locale } = props;
+  const needsRows = ['chart', 'kpi', 'list'].includes(block.type);
+  const { rows, error } = useBlockRows(
+    props.identity, props.page.key, block, needsRows ? props.keyword : '', needsRows);
+  const [scopeVars, setScopeVars] = useState<Row | null>(null);
+  const [scopeError, setScopeError] = useState('');
+  useEffect(() => {
+    if (block.type !== 'detail') return;
+    const scopeType = props.page.scopeType;
+    if (!props.scopeId || !scopeType || scopeType === 'none') {
+      setScopeVars(null);
+      return;
+    }
+    const url = scopeType === 'case'
+      ? `/api/forms/case-instances/${encodeURIComponent(props.scopeId)}`
+      : `/api/forms/process-instances/${encodeURIComponent(props.scopeId)}`;
+    requestJson<Record<string, unknown>>(props.identity, url)
+      .then((body) => {
+        setScopeVars(isRecord(body.variables) ? body.variables : {});
+        setScopeError('');
+      })
+      .catch((e) => setScopeError(e instanceof Error ? e.message : String(e)));
+  }, [block.type, props.identity, props.page.scopeType, props.scopeId]);
+
+  const title = resolveLabel(block.label, locale);
+  let body: React.ReactNode;
+  switch (block.type) {
+    case 'heading':
+      body = <Typography.Title level={3} style={{ margin: 0 }}>{title}</Typography.Title>;
+      break;
+    case 'text':
+      body = <Typography.Paragraph style={{ margin: 0 }}>
+        {resolveLabel(block.text ?? block.label, locale)}</Typography.Paragraph>;
+      break;
+    case 'filterBar':
+      body = (
+        <Input.Search
+          placeholder={locale === 'vi' ? 'Lọc toàn trang…' : 'Filter page…'}
+          allowClear
+          onSearch={props.onKeyword}
+          onChange={(event) => {
+            if (!event.target.value) props.onKeyword('');
+          }}
+        />
+      );
+      break;
+    case 'kpi':
+      body = (
+        <Statistic
+          title={title}
+          value={aggregateRows(rows, block.aggregate, block.valueField)}
+          precision={block.aggregate === 'avg' ? 2 : 0}
+        />
+      );
+      break;
+    case 'chart':
+      body = <BlockChart block={block} rows={rows} />;
+      break;
+    case 'list':
+      body = (
+        <List
+          size="small"
+          dataSource={rows.slice(0, 10)}
+          locale={{ emptyText: locale === 'vi' ? 'Chưa có dữ liệu' : 'No data' }}
+          renderItem={(row) => (
+            <List.Item>
+              {(block.columns?.length ? block.columns : [{ name: 'name', label: 'Name' }])
+                .map((column) => formatCell(row[column.name]))
+                .filter(Boolean).join(' · ')}
+            </List.Item>
+          )}
+        />
+      );
+      break;
+    case 'detail':
+      body = scopeError
+        ? <Alert type="warning" showIcon message={scopeError} />
+        : scopeVars
+          ? (
+            <Descriptions size="small" column={1} bordered
+              items={Object.entries(scopeVars).map(([key, value]) => ({
+                key, label: key, children: formatCell(value),
+              }))} />
+          )
+          : (
+            <Alert type="info" showIcon message={locale === 'vi'
+              ? 'Mở page kèm scopeId (case/process) để xem biến và form scope'
+                + (props.page.scopeFormKey ? ` (${props.page.scopeFormKey})` : '')
+              : 'Open this page with a scopeId to see scope variables'} />
+          );
+      break;
+    case 'datatable':
+    default:
+      body = (
+        <AntdPageView
+          identity={props.identity}
+          locale={locale}
+          handlers={props.handlers}
+          componentId={block.id}
+          keyword={props.keyword}
+          page={{
+            ...props.page,
+            name: block.label,
+            datasource: block.datasource ?? props.page.datasource,
+            columns: block.columns?.length ? block.columns : props.page.columns,
+            filterField: block.filterField ?? props.page.filterField,
+            exportCsv: block.exportCsv,
+            sorts: block.sorts,
+            pollingSeconds: block.pollingSeconds,
+            blocks: undefined,
+          }}
+        />
+      );
+  }
+  return (
+    <Card
+      size="small"
+      title={block.type === 'heading' || block.type === 'kpi' ? undefined : title}
+      data-testid={`page-block-${block.id}`}
+      style={{ height: '100%' }}
+    >
+      {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 8 }} />}
+      {body}
+    </Card>
+  );
+}
+
+export function AntdPageBlocksView(props: {
+  identity: Identity; page: PageSchema; locale: Locale; handlers?: FormHandlers;
+  blocks: PageBlock[]; scopeId?: string;
+}) {
+  const [keyword, setKeyword] = useState('');
+  return (
+    <AntdLocale locale={props.locale}>
+      <AntRow gutter={[12, 12]}>
+        {props.blocks.map((block) => (
+          <Col
+            key={block.id}
+            xs={24}
+            md={Math.min(24, (block.span ?? 12) * 2)}
+            lg={(block.span ?? 12) * 2}
+            offset={(block.offset ?? 0) * 2}
+          >
+            <PageBlockView
+              identity={props.identity}
+              page={props.page}
+              block={block}
+              locale={props.locale}
+              handlers={props.handlers}
+              keyword={keyword}
+              onKeyword={setKeyword}
+              scopeId={props.scopeId}
+            />
+          </Col>
+        ))}
+      </AntRow>
     </AntdLocale>
   );
 }

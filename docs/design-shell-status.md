@@ -43,3 +43,28 @@ của nhà cung cấp nào).
   stand-in), chưa khóa sửa đồng thời/diff version/where-used.
 - Tạo model SLA cần group quyền SLA ở identity bar; thiếu quyền thì chỉ tạo
   metadata + cảnh báo.
+
+## Page Builder block layout (15/12/2026, branch dev)
+- Page schema mở rộng tương thích ngược: page cũ một datatable vẫn chạy;
+  page mới gồm nhiều block xếp lưới 12 cột (span/offset): heading, text,
+  kpi (count/sum/avg), chart (bar/line/pie), datatable, list, detail
+  (scope case/process), filterBar (lọc toàn trang).
+- Builder: palette block kéo/bấm thêm, canvas kéo-thả sắp xếp trên lưới nét
+  đứt, resize span nhanh 12/6/4/3 + span/offset số, nhân bản/xoá, panel
+  thuộc tính block (label, polling từng block, chart type/label/value field,
+  KPI aggregate, datasource block), preview desktop/tablet/mobile + VI/EN,
+  validate/deploy version như cũ. Favorite ★, xuất/nhập cấu hình JSON.
+- Datasource block mới: dataObject, query (dataObject/processVariables),
+  tasks, cases, processes — backend resolve qua /api/pages/{key}/data
+  ?componentId=, tenant isolation giữ nguyên. Validator: span/offset,
+  chartType, KPI aggregate, favorite/scopeType.
+- Seed: `operationsDashboard` (heading + 3 KPI + chart + task list +
+  datatable, favorite) và `loanCasePage` (scopeType case, detail biến case
+  + task list, scopeFormKey loanCaseOverview).
+- Kiểm chứng: mvn 150/150 (PageBlockTest 4 mới), vitest 72/72 (+4 block),
+  build pass, browser Chromium thật 7 PASS / 0 FAIL, evidence
+  `docs/evidence-design/07..11` (PNG local).
+- Partial: detail block cần scopeId truyền từ Work để hiện biến thật
+  (preview builder hiện hướng dẫn); form scope chưa nhúng trực tiếp trong
+  page; chart tự vẽ SVG/CSS nhẹ, chưa thư viện chart; favorite là cờ trên
+  definition, chưa danh sách favorite theo user.

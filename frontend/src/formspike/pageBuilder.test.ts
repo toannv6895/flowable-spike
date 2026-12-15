@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aggregateRows,
   blankPage,
+  BLOCK_PALETTE,
+  chartPoints,
   COLUMN_PALETTE,
+  createBlock,
+  duplicateBlock,
+  effectiveBlocks,
+  insertBlock,
+  moveBlockTo,
+  removeBlock,
+  updateBlock,
   createColumn,
   duplicateColumn,
   insertColumn,
@@ -76,6 +86,7 @@ describe('pageBuilder: datasource + payload', () => {
       components: [{
         id: 'table',
         type: 'datatable',
+        span: 12,
         label: page.name,
         columns: page.columns,
         filterField: 'keyword',
@@ -139,5 +150,60 @@ describe('normalize page datasource', () => {
     }, 'p3')?.datasource).toMatchObject({ type: 'static', items: [{ key: 'a' }] });
     expect(normalizePageDefinition({ key: 'p4', columns }, 'p4')?.datasource)
       .toEqual({ type: 'slaDefinitions', url: '/api/pages/p4/data' });
+  });
+});
+
+describe('page blocks', () => {
+  it('legacy page becomes one datatable block; payload keeps components', () => {
+    const blocks = effectiveBlocks(page);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].type).toBe('datatable');
+    const payload = pageDefinitionPayload(page);
+    expect((payload.components as unknown[]).length).toBe(1);
+  });
+
+  it('create/insert/move/update/duplicate/remove blocks', () => {
+    const kpi = createBlock(effectiveBlocks(page),
+      BLOCK_PALETTE.find((item) => item.type === 'kpi')!, page);
+    expect(kpi).toMatchObject({ type: 'kpi', span: 4, aggregate: 'count' });
+    let blocks = insertBlock(effectiveBlocks(page), kpi, 0);
+    blocks = moveBlockTo(blocks, 0, 2);
+    expect(blocks[1].id).toBe(kpi.id);
+    blocks = updateBlock(blocks, 1, { span: 6, offset: 3 });
+    expect(blocks[1]).toMatchObject({ span: 6, offset: 3 });
+    const dup = duplicateBlock(blocks, 1);
+    expect(dup.blocks[dup.index].id).not.toBe(kpi.id);
+    expect(removeBlock(dup.blocks, dup.index)).toHaveLength(blocks.length);
+  });
+
+  it('aggregate and chart points', () => {
+    const rows = [
+      { name: 'A', amount: 10 }, { name: 'A', amount: 20 }, { name: 'B', amount: 5 },
+    ];
+    expect(aggregateRows(rows, 'count', undefined)).toBe(3);
+    expect(aggregateRows(rows, 'sum', 'amount')).toBe(35);
+    expect(aggregateRows(rows, 'avg', 'amount')).toBeCloseTo(35 / 3);
+    expect(chartPoints(rows, 'name', 'amount')).toEqual([
+      { label: 'A', value: 30 }, { label: 'B', value: 5 },
+    ]);
+  });
+
+  it('normalize block page with favorite and scope', () => {
+    const normalized = normalizePageDefinition({
+      key: 'dash', name: 'Dash', favorite: true, scopeType: 'case',
+      scopeFormKey: 'loanCaseOverview',
+      components: [
+        { id: 'k', type: 'kpi', span: 4, label: 'K', aggregate: 'count',
+          datasource: { type: 'tasks' } },
+        { id: 't', type: 'datatable', span: 12, label: 'T',
+          datasource: { type: 'dataObject', definitionKey: 'customer' },
+          columns: [{ field: 'name', label: 'Name' }] },
+      ],
+    }, 'dash');
+    expect(normalized?.favorite).toBe(true);
+    expect(normalized?.scopeType).toBe('case');
+    expect(normalized?.blocks).toHaveLength(2);
+    expect(normalized?.blocks?.[0].datasource?.type).toBe('tasks');
+    expect(normalized?.columns[0].name).toBe('name');
   });
 });

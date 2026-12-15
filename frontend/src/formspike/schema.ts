@@ -294,6 +294,9 @@ export interface PageColumn {
  *  url là endpoint data suy ra từ key (normalize điền), không deploy lên. */
 export type PageDatasource =
   | { type: 'slaDefinitions'; url?: string }
+  | { type: 'dataObject'; definitionKey: string; labelField?: string; valueField?: string; url?: string }
+  | { type: 'query'; query: FormQuery; url?: string }
+  | { type: 'tasks' | 'cases' | 'processes'; url?: string }
   | { type: 'masterData'; collectionKey: string; url?: string }
   | {
       type: 'serviceRegistry';
@@ -314,6 +317,31 @@ export interface PageSort {
   direction: 'asc' | 'desc';
 }
 
+export type PageBlockType =
+  | 'datatable' | 'chart' | 'kpi' | 'list' | 'detail' | 'filterBar'
+  | 'heading' | 'text';
+
+/** Một block trên page: xếp lưới 12 cột (span/offset như form).
+ *  Page cũ chỉ datatable = một block datatable span 12. */
+export interface PageBlock {
+  id: string;
+  type: PageBlockType;
+  label: LocalizedText;
+  span?: number;
+  offset?: number;
+  text?: LocalizedText;
+  datasource?: PageDatasource;
+  columns?: PageColumn[];
+  filterField?: string;
+  exportCsv?: boolean;
+  sorts?: PageSort[];
+  pollingSeconds?: number;
+  chartType?: 'bar' | 'line' | 'pie';
+  labelField?: string;
+  valueField?: string;
+  aggregate?: 'count' | 'sum' | 'avg';
+}
+
 export interface PageSchema {
   key: string;
   name: LocalizedText;
@@ -327,6 +355,11 @@ export interface PageSchema {
   sorts?: PageSort[];
   /** Tự refresh data mỗi N giây (antd CRUD interval). */
   pollingSeconds?: number;
+  /** Block layout; vắng mặt = page cũ một datatable (normalize tự suy). */
+  blocks?: PageBlock[];
+  favorite?: boolean;
+  scopeType?: 'none' | 'case' | 'process';
+  scopeFormKey?: string;
 }
 
 export const loanForm: FormSchema = {

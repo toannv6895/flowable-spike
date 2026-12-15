@@ -10,6 +10,16 @@ import {
   normalizePageDefinition,
 } from '../formspike/normalize';
 import {
+  BLOCK_PALETTE,
+  BlockPaletteItem,
+  createBlock,
+  duplicateBlock,
+  effectiveBlocks,
+  exportPageConfig,
+  insertBlock,
+  moveBlockTo,
+  removeBlock,
+  updateBlock,
   blankPage,
   COLUMN_PALETTE,
   ColumnPaletteItem,
@@ -26,6 +36,7 @@ import {
 } from '../formspike/pageBuilder';
 import {
   Locale,
+  PageBlock,
   PageDatasourceType,
   PageSchema,
   resolveLabel,
@@ -56,6 +67,12 @@ export function PageBuilder({
   identity, locale, page, onPageChange, onDeployed,
 }: PageBuilderProps) {
   const [selected, setSelected] = useState<number | null>(null);
+  const [selectedBlock, setSelectedBlock] = useState<number | null>(null);
+  const [blockDrop, setBlockDrop] = useState<number | null>(null);
+  const blockDragRef = useRef<{ kind: 'palette'; item: BlockPaletteItem }
+    | { kind: 'move'; from: number } | null>(null);
+  const blocks = effectiveBlocks(page);
+  const applyBlocks = (next: PageBlock[]) => apply({ ...page, blocks: next });
   const [definitions, setDefinitions] = useState<FormDefinitionSummary[]>([]);
   const [openKey, setOpenKey] = useState('');
   const [newKey, setNewKey] = useState('');
@@ -324,6 +341,282 @@ export function PageBuilder({
         </div>
       </div>
 
+
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+        <h3 style={{ margin: 0 }}>
+          Block trang ({blocks.length}) — lưới 12 cột
+          {page.favorite ? ' · ★ yêu thích' : ''}
+        </h3>
+        <span className="builder-history">
+          <button type="button" className="btn secondary builder-mini"
+            aria-pressed={Boolean(page.favorite)}
+            onClick={() => apply({ ...page, favorite: page.favorite ? undefined : true })}>
+            {page.favorite ? '★ Bỏ yêu thích' : '☆ Yêu thích'}
+          </button>
+          <button type="button" className="btn secondary builder-mini"
+            onClick={() => {
+              const blob = new Blob([exportPageConfig(page)],
+                { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const anchor = document.createElement('a');
+              anchor.href = url;
+              anchor.download = `${page.key || 'page'}-config.json`;
+              anchor.click();
+              URL.revokeObjectURL(url);
+            }}>Xuất cấu hình</button>
+          <label className="btn secondary builder-mini" style={{ cursor: 'pointer' }}>
+            Nhập cấu hình
+            <input type="file" accept="application/json" hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                void file.text().then((text) => {
+                  try {
+                    const parsed: unknown = JSON.parse(text);
+                    const imported = normalizePageDefinition(parsed, page.key);
+                    if (imported) {
+                      apply(imported);
+                      setMessage('Đã nhập cấu hình page từ file.');
+                    } else {
+                      setMessage('File cấu hình không hợp lệ.');
+                    }
+                  } catch {
+                    setMessage('File cấu hình không phải JSON hợp lệ.');
+                  }
+                });
+              }} />
+          </label>
+        </span>
+      </div>
+      <div className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
+        <span className="muted" style={{ fontSize: 12 }}>Palette block (kéo hoặc bấm):</span>
+        {BLOCK_PALETTE.map((item) => (
+          <button key={item.type} type="button" className="btn secondary builder-mini"
+            draggable
+            onDragStart={(event) => {
+              blockDragRef.current = { kind: 'palette', item };
+              event.dataTransfer.setData('text/plain', item.type);
+            }}
+            onDragEnd={() => { blockDragRef.current = null; setBlockDrop(null); }}
+            onClick={() => {
+              const block = createBlock(blocks, item, page);
+              applyBlocks(insertBlock(blocks, block, blocks.length));
+              setSelectedBlock(blocks.length);
+            }}>
+            {item.icon} {resolveLabel(item.label, locale)}
+          </button>
+        ))}
+        <select aria-label="Scope page" value={page.scopeType ?? 'none'}
+          onChange={(event) => apply({
+            ...page,
+            scopeType: event.target.value as PageSchema['scopeType'],
+          })}>
+          <option value="none">Không scope</option>
+          <option value="case">Case page</option>
+          <option value="process">Process page</option>
+        </select>
+        {page.scopeType && page.scopeType !== 'none' && (
+          <input aria-label="Scope form key" placeholder="scope form key"
+            style={{ width: 180 }} value={page.scopeFormKey ?? ''}
+            onChange={(event) => apply({
+              ...page, scopeFormKey: event.target.value || undefined,
+            })} />
+        )}
+      </div>
+      <div className={`builder-canvas${showGrid ? ' grid-on' : ''}`}
+        style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}
+        onDragOver={(event) => {
+          event.preventDefault();
+          if (event.target === event.currentTarget) setBlockDrop(blocks.length);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          const drag = blockDragRef.current;
+          blockDragRef.current = null;
+          const at = blockDrop ?? blocks.length;
+          setBlockDrop(null);
+          if (!drag) return;
+          if (drag.kind === 'palette') {
+            applyBlocks(insertBlock(blocks, createBlock(blocks, drag.item, page), at));
+            setSelectedBlock(at);
+          } else {
+            applyBlocks(moveBlockTo(blocks, drag.from, at));
+          }
+        }}>
+        {showGrid && <GridOverlay />}
+        {blocks.map((block, index) => (
+          <div key={block.id}
+            className={`builder-item${index === selectedBlock ? ' selected' : ''}`
+              + `${blockDrop === index ? ' drop-before' : ''}`}
+            style={{ flex: `0 0 calc(${(block.span ?? 12) / 12 * 100}% - 8px)`,
+              marginLeft: block.offset ? `${block.offset / 12 * 100}%` : undefined }}
+            draggable
+            onDragStart={(event) => {
+              event.stopPropagation();
+              blockDragRef.current = { kind: 'move', from: index };
+              event.dataTransfer.setData('text/plain', block.id);
+            }}
+            onDragEnd={() => { blockDragRef.current = null; setBlockDrop(null); }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              const rect = event.currentTarget.getBoundingClientRect();
+              setBlockDrop(event.clientX < rect.left + rect.width / 2 ? index : index + 1);
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              const drag = blockDragRef.current;
+              blockDragRef.current = null;
+              const rect = event.currentTarget.getBoundingClientRect();
+              const at = event.clientX < rect.left + rect.width / 2 ? index : index + 1;
+              setBlockDrop(null);
+              if (!drag) return;
+              if (drag.kind === 'palette') {
+                applyBlocks(insertBlock(blocks, createBlock(blocks, drag.item, page), at));
+                setSelectedBlock(at);
+              } else {
+                applyBlocks(moveBlockTo(blocks, drag.from, at));
+              }
+            }}
+            onClick={() => setSelectedBlock(index)}>
+            <span className="builder-grip" aria-hidden>⋮⋮</span>
+            <span className="builder-item-label">
+              {resolveLabel(block.label, locale)}
+            </span>
+            <code className="muted">{block.type} · {block.span ?? 12}/12</code>
+            <span className="builder-item-actions">
+              {[12, 6, 4, 3].map((span) => (
+                <button key={span} type="button" className="btn secondary builder-mini"
+                  title={`Span ${span}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    applyBlocks(updateBlock(blocks, index, { span }));
+                  }}>{span}</button>
+              ))}
+              <button type="button" className="btn secondary builder-mini"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  const result = duplicateBlock(blocks, index);
+                  applyBlocks(result.blocks);
+                  setSelectedBlock(result.index);
+                }}>Nhân bản</button>
+              <button type="button" className="btn danger builder-mini"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  applyBlocks(removeBlock(blocks, index));
+                  setSelectedBlock(null);
+                }}>Xoá</button>
+            </span>
+          </div>
+        ))}
+      </div>
+      {selectedBlock !== null && blocks[selectedBlock] && (
+        <div className="grid-3" style={{ marginBottom: 14 }}>
+          <div className="field">
+            <label>Block label (VI)</label>
+            <input value={localizedValue(blocks[selectedBlock].label, 'vi')}
+              onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
+                label: withLocalizedValue(
+                  blocks[selectedBlock].label, 'vi', event.target.value),
+              }))} />
+          </div>
+          <div className="field">
+            <label>Span / Offset</label>
+            <span className="row">
+              <input type="number" min={1} max={12} aria-label="Span block"
+                value={blocks[selectedBlock].span ?? 12}
+                onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
+                  span: Number(event.target.value),
+                }))} />
+              <input type="number" min={0} max={11} aria-label="Offset block"
+                value={blocks[selectedBlock].offset ?? 0}
+                onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
+                  offset: Number(event.target.value) || undefined,
+                }))} />
+            </span>
+          </div>
+          <div className="field">
+            <label>Polling block (giây)</label>
+            <input type="number" min={1} aria-label="Polling block"
+              value={blocks[selectedBlock].pollingSeconds ?? ''}
+              onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
+                pollingSeconds: event.target.value
+                  ? Number(event.target.value) : undefined,
+              }))} />
+          </div>
+          {blocks[selectedBlock].type === 'chart' && (
+            <>
+              <div className="field">
+                <label>Chart type</label>
+                <select value={blocks[selectedBlock].chartType ?? 'bar'}
+                  onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
+                    chartType: event.target.value as PageBlock['chartType'],
+                  }))}>
+                  <option value="bar">Bar</option>
+                  <option value="line">Line</option>
+                  <option value="pie">Pie</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Label / Value field</label>
+                <span className="row">
+                  <input aria-label="Label field" value={blocks[selectedBlock].labelField ?? ''}
+                    onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
+                      labelField: event.target.value,
+                    }))} />
+                  <input aria-label="Value field" value={blocks[selectedBlock].valueField ?? ''}
+                    onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
+                      valueField: event.target.value,
+                    }))} />
+                </span>
+              </div>
+            </>
+          )}
+          {blocks[selectedBlock].type === 'kpi' && (
+            <div className="field">
+              <label>Aggregate / Value field</label>
+              <span className="row">
+                <select value={blocks[selectedBlock].aggregate ?? 'count'}
+                  onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
+                    aggregate: event.target.value as PageBlock['aggregate'],
+                  }))}>
+                  <option value="count">Count</option>
+                  <option value="sum">Sum</option>
+                  <option value="avg">Avg</option>
+                </select>
+                <input aria-label="KPI value field"
+                  value={blocks[selectedBlock].valueField ?? ''}
+                  onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
+                    valueField: event.target.value || undefined,
+                  }))} />
+              </span>
+            </div>
+          )}
+          {blocks[selectedBlock].datasource && (
+            <div className="field">
+              <label>Datasource block</label>
+              <select value={blocks[selectedBlock].datasource?.type}
+                onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
+                  datasource: withDatasourceType(
+                    blocks[selectedBlock].datasource!,
+                    event.target.value as PageDatasourceType),
+                }))}>
+                <option value="slaDefinitions">SLA definitions</option>
+                <option value="masterData">Master data</option>
+                <option value="serviceRegistry">Service registry</option>
+                <option value="dataObject">Data object</option>
+                <option value="query">Query</option>
+                <option value="tasks">Tasks</option>
+                <option value="cases">Cases</option>
+                <option value="processes">Processes</option>
+                <option value="static">Static</option>
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="builder-layout">
         <div className="builder-palette">
           <h3 style={{ marginTop: 0 }}>Palette cột</h3>
@@ -541,6 +834,11 @@ export function PageBuilder({
               <option value="masterData">Master data</option>
               <option value="serviceRegistry">Service registry</option>
               <option value="static">Static items</option>
+              <option value="dataObject">Data object</option>
+              <option value="query">Query</option>
+              <option value="tasks">Tasks</option>
+              <option value="cases">Cases</option>
+              <option value="processes">Processes</option>
             </select>
           </div>
           {datasource.type === 'masterData' && (
@@ -587,6 +885,50 @@ export function PageBuilder({
                 })}
               />
             </>
+          )}
+          {datasource.type === 'dataObject' && (
+            <div className="field">
+              <label htmlFor="page-ds-definition">Definition key</label>
+              <input id="page-ds-definition" value={datasource.definitionKey}
+                placeholder="customer"
+                onChange={(event) => apply({
+                  ...page,
+                  datasource: { ...datasource, definitionKey: event.target.value },
+                })} />
+            </div>
+          )}
+          {datasource.type === 'query' && (
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="page-ds-query-source">Query source</label>
+                <select id="page-ds-query-source" value={datasource.query.source}
+                  onChange={(event) => apply({
+                    ...page,
+                    datasource: {
+                      ...datasource,
+                      query: {
+                        ...datasource.query,
+                        source: event.target.value as 'dataObject' | 'processVariables',
+                      },
+                    },
+                  })}>
+                  <option value="dataObject">Data object</option>
+                  <option value="processVariables">Process variables</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="page-ds-query-key">Definition key</label>
+                <input id="page-ds-query-key"
+                  value={datasource.query.definitionKey ?? ''}
+                  onChange={(event) => apply({
+                    ...page,
+                    datasource: {
+                      ...datasource,
+                      query: { ...datasource.query, definitionKey: event.target.value },
+                    },
+                  })} />
+              </div>
+            </div>
           )}
           {datasource.type === 'static' && (
             <JsonField
@@ -691,7 +1033,7 @@ export function PageBuilder({
       )}
 
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h3>Preview datatable (ProTable)</h3>
+        <h3>Preview page (block layout)</h3>
         <span className="builder-preview-tools">
           {([['desktop', 'Desktop'], ['tablet', 'Tablet 768'], ['mobile', 'Mobile 390']] as const)
             .map(([id, label]) => (

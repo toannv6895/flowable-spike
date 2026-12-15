@@ -170,11 +170,76 @@ public class PageDefinitionService {
     }
 
     private void seedSample() {
+        seedIfAbsent(PageDefaults.SEED_PAGE_KEY, sampleJson());
+        seedIfAbsent("operationsDashboard", dashboardJson());
+        seedIfAbsent("loanCasePage", casePageJson());
+    }
+
+    private void seedIfAbsent(String key, String json) {
         if (repository.findFirstByTenantIdAndPageKeyOrderByVersionDesc(
-                PageDefaults.DEFAULT_TENANT, PageDefaults.SEED_PAGE_KEY).isPresent()) {
+                PageDefaults.DEFAULT_TENANT, key).isPresent()) {
             return;
         }
-        JsonNode sample = fromJson("""
+        store(PageDefaults.DEFAULT_TENANT, key, 1, fromJson(json));
+    }
+
+    private String dashboardJson() {
+        return """
+                {"key":"operationsDashboard",
+                 "name":{"vi":"Bảng điều hành vận hành","en":"Operations dashboard"},
+                 "favorite":true,
+                 "components":[
+                   {"id":"title","type":"heading","span":12,
+                    "label":{"vi":"Vận hành khoản vay","en":"Loan operations"}},
+                   {"id":"kpiTasks","type":"kpi","span":4,
+                    "label":{"vi":"Task đang mở","en":"Open tasks"},
+                    "aggregate":"count","datasource":{"type":"tasks"},
+                    "pollingSeconds":30},
+                   {"id":"kpiCases","type":"kpi","span":4,
+                    "label":{"vi":"Case đang chạy","en":"Running cases"},
+                    "aggregate":"count","datasource":{"type":"cases"}},
+                   {"id":"kpiSla","type":"kpi","span":4,
+                    "label":{"vi":"Định nghĩa SLA","en":"SLA definitions"},
+                    "aggregate":"count","datasource":{"type":"slaDefinitions"}},
+                   {"id":"chartSla","type":"chart","span":6,"chartType":"bar",
+                    "label":{"vi":"SLA theo loại","en":"SLA by type"},
+                    "labelField":"slaType","valueField":"version",
+                    "datasource":{"type":"slaDefinitions"}},
+                   {"id":"taskList","type":"list","span":6,
+                    "label":{"vi":"Task gần đây","en":"Recent tasks"},
+                    "datasource":{"type":"tasks"},
+                    "columns":[{"field":"name","label":{"vi":"Task","en":"Task"}},
+                               {"field":"assignee","label":{"vi":"Người xử lý","en":"Assignee"}}]},
+                   {"id":"slaTable","type":"datatable","span":12,"exportCsv":true,
+                    "label":{"vi":"Định nghĩa SLA","en":"SLA definitions"},
+                    "datasource":{"type":"slaDefinitions"},
+                    "columns":[{"field":"key","label":"Key"},
+                               {"field":"name","label":{"vi":"Tên","en":"Name"}},
+                               {"field":"slaType","label":{"vi":"Loại SLA","en":"SLA type"}},
+                               {"field":"version","label":{"vi":"Phiên bản","en":"Version"}}]}]}
+                """;
+    }
+
+    private String casePageJson() {
+        return """
+                {"key":"loanCasePage",
+                 "name":{"vi":"Trang case khoản vay","en":"Loan case page"},
+                 "scopeType":"case","scopeFormKey":"loanCaseOverview",
+                 "components":[
+                   {"id":"title","type":"heading","span":12,
+                    "label":{"vi":"Chi tiết case","en":"Case detail"}},
+                   {"id":"detail","type":"detail","span":8,
+                    "label":{"vi":"Biến của case","en":"Case variables"}},
+                   {"id":"caseTasks","type":"list","span":4,
+                    "label":{"vi":"Task của case","en":"Case tasks"},
+                    "datasource":{"type":"tasks"},
+                    "columns":[{"field":"name","label":{"vi":"Task","en":"Task"}},
+                               {"field":"assignee","label":{"vi":"Người xử lý","en":"Assignee"}}]}]}
+                """;
+    }
+
+    private String sampleJson() {
+        return """
                 {"key":"slaDefinitionsPage","name":"SLA definitions",
                  "description":"Datatable over the tenant SLA definitions",
                  "components":[
@@ -189,7 +254,6 @@ public class PageDefinitionService {
                       {"field":"businessCalendarType","label":"Calendar"},
                       {"field":"completionDueDateValue","label":"Completion due"},
                       {"field":"completionDueDateTimeUnit","label":"Unit"}]}]}
-                """);
-        store(PageDefaults.DEFAULT_TENANT, PageDefaults.SEED_PAGE_KEY, 1, sample);
+                """;
     }
 }

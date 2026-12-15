@@ -54,6 +54,16 @@ public class PageDefinitionValidator {
         // validated wherever they appear, top level or on a datatable.
         validatePageOptions(content, problems);
         validateColumns(content.get(PageFields.COLUMNS), problems);
+        JsonNode favorite = content.get(PageFields.FAVORITE);
+        if (favorite != null && !favorite.isNull() && !favorite.isBoolean()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_PAGE_OPTION,
+                    "favorite must be a boolean"));
+        }
+        String scopeType = text(content, PageFields.SCOPE_TYPE);
+        if (scopeType != null && !Set.of("none", "case", "process").contains(scopeType)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_PAGE_OPTION,
+                    "scopeType must be one of none, case, process"));
+        }
         return problems;
     }
 
@@ -84,16 +94,63 @@ public class PageDefinitionValidator {
                         "Component type " + type + " is not supported"));
                 continue;
             }
+            validateLayout(component, problems);
+            validateBlockOptions(component, type, problems);
             JsonNode datasource = component.get(PageFields.DATASOURCE);
-            if (PageComponentTypes.DATATABLE.equals(type)
+            if (PageComponentTypes.DATA_VALUES.contains(type)
                     && (datasource == null || datasource.isNull())) {
                 problems.add(ValidationProblem.of(ProblemIds.MISSING_DATASOURCE,
-                        "Datatable component " + id + " requires a datasource"));
+                        "Component " + id + " requires a datasource"));
             } else if (datasource != null && !datasource.isNull()) {
                 validateDatasource(datasource, problems);
             }
             validateColumns(component.get(PageFields.COLUMNS), problems);
             validatePageOptions(component, problems);
+        }
+    }
+
+    /** span 1..12, offset 0..11, span+offset <= 12 (12-column grid). */
+    private void validateLayout(JsonNode component, List<ValidationProblem> problems) {
+        Integer span = intValue(component.get(PageFields.SPAN));
+        Integer offset = intValue(component.get(PageFields.OFFSET));
+        if (component.has(PageFields.SPAN) && (span == null || span < 1 || span > 12)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_LAYOUT,
+                    "span must be an integer 1..12"));
+        }
+        if (component.has(PageFields.OFFSET) && (offset == null || offset < 0 || offset > 11)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_LAYOUT,
+                    "offset must be an integer 0..11"));
+        }
+        if (span != null && offset != null && span + offset > 12) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_LAYOUT,
+                    "span + offset must be <= 12"));
+        }
+    }
+
+    private Integer intValue(JsonNode node) {
+        return node != null && node.isIntegralNumber() ? node.asInt() : null;
+    }
+
+    private void validateBlockOptions(JsonNode component, String type,
+                                      List<ValidationProblem> problems) {
+        if (PageComponentTypes.CHART.equals(type)) {
+            String chartType = text(component, PageFields.CHART_TYPE);
+            if (chartType != null && !Set.of("bar", "line", "pie").contains(chartType)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_BLOCK_OPTION,
+                        "chartType must be one of bar, line, pie"));
+            }
+        }
+        if (PageComponentTypes.KPI.equals(type)) {
+            String aggregate = text(component, PageFields.AGGREGATE);
+            if (aggregate != null && !Set.of("count", "sum", "avg").contains(aggregate)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_BLOCK_OPTION,
+                        "aggregate must be one of count, sum, avg"));
+            }
+            if (aggregate != null && !"count".equals(aggregate)
+                    && isBlank(text(component, PageFields.VALUE_FIELD))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_BLOCK_OPTION,
+                        "KPI sum/avg requires valueField"));
+            }
         }
     }
 
@@ -138,7 +195,8 @@ public class PageDefinitionValidator {
         }
         if (isBlank(type) || !DatasourceTypes.PAGE_VALUES.contains(type)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
-                    "datasource type must be one of masterData, serviceRegistry, slaDefinitions, static"));
+                    "datasource type must be one of masterData, serviceRegistry, "
+                            + "slaDefinitions, static, dataObject, query, tasks, cases, processes"));
             return;
         }
         switch (type) {
@@ -167,8 +225,22 @@ public class PageDefinitionValidator {
                             "static datasource requires an options array"));
                 }
             }
+            case DatasourceTypes.DATA_OBJECT -> {
+                if (isBlank(text(datasource, PageFields.DEFINITION_KEY))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "dataObject datasource requires definitionKey"));
+                }
+            }
+            case DatasourceTypes.QUERY -> {
+                JsonNode query = datasource.get(PageFields.QUERY);
+                if (query == null || !query.isObject()
+                        || isBlank(text(query, "source"))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "query datasource requires query.source"));
+                }
+            }
             default -> {
-                // slaDefinitions needs no extra fields
+                // slaDefinitions/tasks/cases/processes need no extra fields
             }
         }
     }
