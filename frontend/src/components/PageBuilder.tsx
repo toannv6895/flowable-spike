@@ -29,12 +29,12 @@ import {
   PageSchema,
   resolveLabel,
 } from '../formspike/schema';
-import { AmisPageView } from './AmisFormView';
+import { AntdPageView } from './AntdFormView';
 import { FormProblems } from './FormProblems';
 
 // Page builder kéo-thả: palette cột + kéo sắp xếp cột, sửa name/label
 // vi/en/sortable, filter field, datasource (masterData/serviceRegistry/
-// slaDefinitions/static), preview datatable amis trực tiếp, validate +
+// slaDefinitions/static), preview datatable ProTable trực tiếp, validate +
 // deploy version mới qua /api/pages, mở page definition có sẵn.
 // Data preview lấy từ GET /api/pages/{key}/data (bản đã deploy); cột/
 // filter/label sửa là thấy ngay, đổi datasource cần deploy mới đổi data.
@@ -65,7 +65,7 @@ export function PageBuilder({
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const dragRef = useRef<ColumnDrag | null>(null);
 
-  // Preview debounce + remount theo nội dung để amis CRUD nhận cột mới;
+  // Preview debounce + remount theo nội dung để antd CRUD nhận cột mới;
   // gõ label không refetch data liên tục.
   const [previewPage, setPreviewPage] = useState(page);
   useEffect(() => {
@@ -594,8 +594,8 @@ export function PageBuilder({
         </div>
       )}
 
-      <h3>Preview datatable (amis CRUD)</h3>
-      <AmisPageView
+      <h3>Preview datatable (ProTable)</h3>
+      <AntdPageView
         key={`page-preview-${locale}-${identity.tenant}-${identity.user}-${identity.groups}`
           + `-${JSON.stringify(previewPage)}`}
         identity={identity}

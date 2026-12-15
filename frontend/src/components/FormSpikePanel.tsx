@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Identity } from '../api/types';
 import { describeError, workApi } from '../formspike/api';
 import { LOAN_FORM_KEY, SAMPLE_PAGE_KEY } from '../formspike/constants';
-import { AmisEnvHandlers, SubmitResult } from '../formspike/env';
+import { FormHandlers, SubmitResult } from '../formspike/env';
 import {
   extractFileRefs,
   FileRef,
@@ -17,13 +17,13 @@ import {
   PageSchema,
   slaDefinitionsPage,
 } from '../formspike/schema';
-import { AmisFormView, AmisPageView } from './AmisFormView';
+import { AntdFormView, AntdPageView } from './AntdFormView';
 import { FormBuilder } from './FormBuilder';
 import { PageBuilder } from './PageBuilder';
 import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
 
-// Form Engine: schema của mình -> adapter -> amis render.
+// Form Engine: schema của mình -> adapter -> antd render.
 // Outcome gọi POST /api/forms/{key}/submit thật; file upload POST
 // /api/forms/files; user/group picker /api/identity/users|groups;
 // datasource masterData/serviceRegistry resolve qua /api/forms/datasources/*;
@@ -127,7 +127,7 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
     }
   }, []);
 
-  const handlers: AmisEnvHandlers = useMemo(() => ({
+  const handlers: FormHandlers = useMemo(() => ({
     onSubmit: handleSubmit,
     onUpload: (file) => setUploadedFiles((current) => mergeFiles(current, [file])),
     onApiError: (message) => setApiError(message),
@@ -139,7 +139,7 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
     <div>
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0 }}>Form Engine (amis)</h2>
+          <h2 style={{ margin: 0 }}>Form Engine (antd)</h2>
           <div className="row">
             <div className="tabs" style={{ marginBottom: 0 }}>
               <button
@@ -189,7 +189,7 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
               Page builder kéo-thả: palette cột, kéo sắp xếp cột, sửa
               name/label/sortable, filter field và datasource
               (masterData/serviceRegistry/slaDefinitions/static), preview
-              datatable amis trực tiếp, validate/deploy qua /api/pages.
+              datatable ProTable trực tiếp, validate/deploy qua /api/pages.
             </p>
             <PageBuilder
               identity={identity}
@@ -217,7 +217,7 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
               POST /api/forms/{formSchema.key}/submit thật.
               Nguồn schema: {formSource}.
             </p>
-            <AmisFormView
+            <AntdFormView
               key={`run-${locale}-${formSource}-${identityKey}`}
               identity={identity}
               schema={formSchema}
@@ -228,9 +228,9 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
         ) : (
           <>
             <p className="muted">
-              Builder kéo-thả trên schema của mình (không amis-editor): kéo từ
+              Builder kéo-thả trên schema của mình (không editor ngoài): kéo từ
               palette vào canvas, kéo sắp xếp lại, bấm để sửa thuộc tính,
-              preview amis cập nhật trực tiếp. Mở definition có sẵn từ
+              preview antd cập nhật trực tiếp. Mở definition có sẵn từ
               GET /api/forms, tạo mới, validate/deploy version mới; JSON là
               chế độ nâng cao.
             </p>
@@ -273,13 +273,13 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
         )}
       </section>
       <section className="card">
-        <h2>Page datatable (amis CRUD)</h2>
+        <h2>Page datatable (ProTable)</h2>
         <p className="muted">
           Definition từ GET /api/pages/{SAMPLE_PAGE_KEY}, data từ
           GET /api/pages/{SAMPLE_PAGE_KEY}/data {'{items,total}'}, có filter keyword,
           sort cột và pagination. Nguồn definition: {pageSource}.
         </p>
-        <AmisPageView
+        <AntdPageView
           key={`page-${locale}-${pageSource}-${identityKey}`}
           identity={identity}
           page={pageSchema}

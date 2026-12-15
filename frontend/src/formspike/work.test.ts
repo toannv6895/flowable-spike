@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formToAmis, pageToAmis } from './adapter';
-import { conditionToAmis, translateFlwExpression } from './condition';
-import { classifySubmitUrl, createAmisEnv } from './env';
+import { classifySubmitUrl } from './env';
 import {
   extractFileRefs,
   identityItemsToOptions,
@@ -14,98 +12,10 @@ import {
   normalizeWorkInstances,
   normalizeWorkTasks,
 } from './normalize';
-import { loanForm, slaDefinitionsPage } from './schema';
-
-/** Mở phẳng hàng grid layout thành danh sách component để tra theo name. */
-function flattenBody(body: Record<string, unknown>[]): Record<string, unknown>[] {
-  return body.flatMap((c) => c.type === 'grid'
-    ? (c.columns as { body: Record<string, unknown>[] }[]).flatMap((col) => col.body)
-    : [c]);
-}
+import { loanForm } from './schema';
 
 
-const identity = { tenant: 'default', user: 'olivia', groups: 'approvers' };
 
-describe('flw.* condition translation', () => {
-  it('translates flw.isEmpty / flw.isNotEmpty like condition tree empty ops', () => {
-    expect(conditionToAmis('flw.isEmpty(collateral)'))
-      .toBe('${(collateral == null || collateral === \'\' || (Array.isArray(collateral) && collateral.length === 0))}');
-    expect(conditionToAmis('flw.isNotEmpty(applicant)'))
-      .toBe('${(applicant != null && applicant !== \'\' && !(Array.isArray(applicant) && applicant.length === 0))}');
-    expect(conditionToAmis({ op: 'empty', variable: 'collateral' }))
-      .toBe(conditionToAmis('flw.isEmpty(collateral)'));
-  });
-
-  it('translates flw.currentUser comparisons to the injected variable', () => {
-    expect(conditionToAmis("flw.currentUser == 'olivia'"))
-      .toBe("${__flwCurrentUser == 'olivia'}");
-    expect(conditionToAmis('flw.currentUser !== "admin" && amount > 0'))
-      .toBe('${__flwCurrentUser !== "admin" && amount > 0}');
-  });
-
-  it('combines helpers with boolean logic and unwraps ${...}', () => {
-    expect(conditionToAmis('${flw.isNotEmpty(applicant) && !flw.isEmpty(guarantors)}'))
-      .toContain('applicant != null');
-    expect(conditionToAmis('${flw.isNotEmpty(applicant) && !flw.isEmpty(guarantors)}'))
-      .toContain('!(guarantors == null');
-  });
-
-  it('does not touch flw.* inside string literals or other identifiers', () => {
-    expect(translateFlwExpression("note === 'flw.isEmpty(x)'")).toBe("note === 'flw.isEmpty(x)'");
-    expect(translateFlwExpression('xflw.isEmpty(a)')).toBe('xflw.isEmpty(a)');
-    expect(translateFlwExpression('amount > 100000')).toBe('amount > 100000');
-  });
-
-  it('rejects unsupported flw helpers clearly', () => {
-    expect(() => translateFlwExpression('flw.today() > dueDate'))
-      .toThrow(/Unsupported flw helper.*flw\.today/);
-    expect(() => conditionToAmis('flw.isEmpty(a;evil())'))
-      .toThrow(/Unsupported flw helper/);
-  });
-});
-
-describe('adapter: task/start form, file, picker, page', () => {
-  it('submitUrl override applies to form api and ignoreValidation outcome', () => {
-    const amis = formToAmis(loanForm, 'vi', {
-      submitUrl: '/api/forms/tasks/task-1/submit',
-      initialData: { applicant: 'Olivia', amount: 5000 },
-      currentUser: 'olivia',
-    }) as {
-      body: {
-        api: { url: string };
-        data: Record<string, unknown>;
-        body: Record<string, unknown>[];
-        actions: { onEvent: { click: { actions: Record<string, unknown>[] } } }[];
-      };
-    };
-    expect(amis.body.api.url).toBe('/api/forms/tasks/task-1/submit');
-    const rejectApi = (amis.body.actions[1].onEvent.click.actions[0].args as {
-      api: { url: string };
-    }).api;
-    expect(rejectApi.url).toBe('/api/forms/tasks/task-1/submit');
-    expect(amis.body.data.applicant).toBe('Olivia');
-    expect(amis.body.data.__flwCurrentUser).toBe('olivia');
-  });
-
-  it('file component uploads to the real endpoint, picker defaults to userGroup', () => {
-    const amis = formToAmis(loanForm, 'vi') as {
-      body: { body: Record<string, unknown>[] };
-    };
-    const byName = Object.fromEntries(flattenBody(amis.body.body).map((c) => [c.name, c]));
-    expect(byName.document.receiver).toBe('post:/api/forms/files');
-    expect(byName.document.extractValue).toBe(false);
-    expect(byName.approver.pickerKind).toBe('userGroup');
-  });
-
-  it('page CRUD reads {items,total} from the page data endpoint', () => {
-    const amis = pageToAmis(slaDefinitionsPage, 'vi') as {
-      body: { api: string; columns: { name: string }[] };
-    };
-    expect(slaDefinitionsPage.key).toBe('slaDefinitionsPage');
-    expect(amis.body.api).toContain('get:/api/pages/slaDefinitionsPage/data?page=');
-    expect(amis.body.columns.map((c) => c.name)).toContain('key');
-  });
-});
 
 describe('normalize backend payloads', () => {
   it('page definition unwraps content, maps field/title, forces /data endpoint', () => {
@@ -192,25 +102,11 @@ describe('normalize backend payloads', () => {
   });
 });
 
-describe('amis env fetcher', () => {
+describe('submit url classification', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  function stubFetch(handler: (url: string, init: RequestInit) => unknown) {
-    const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
-      const result = handler(url, init) as { status?: number; body?: unknown };
-      const status = result.status ?? 200;
-      return {
-        ok: status >= 200 && status < 300,
-        status,
-        statusText: '',
-        text: async () => JSON.stringify(result.body ?? null),
-      };
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    return fetchMock;
-  }
 
   it('classifies submit urls', () => {
     expect(classifySubmitUrl('/api/forms/loanApplication/submit')).toBe('form');
@@ -221,80 +117,6 @@ describe('amis env fetcher', () => {
     expect(classifySubmitUrl('/api/work/tasks')).toBeNull();
   });
 
-  it('upload posts multipart with identity headers and maps fileId to value', async () => {
-    const onUpload = vi.fn();
-    const fetchMock = stubFetch(() => ({
-      body: { fileId: 'f1', name: 'a.pdf', size: 12, contentType: 'application/pdf' },
-    }));
-    const env = createAmisEnv(identity, { onUpload });
-    const formData = new FormData();
-    formData.append('file', new Blob(['x']), 'a.pdf');
-    const result = await env.fetcher({ url: '/api/forms/files', method: 'post', data: formData }) as { data: { data: unknown } };
-
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.body).toBe(formData);
-    expect(init.headers).toMatchObject({ 'X-Tenant': 'default', 'X-User': 'olivia' });
-    expect((init.headers as Record<string, string>)['Content-Type']).toBeUndefined();
-    expect(result.data.data).toEqual({
-      fileId: 'f1', name: 'a.pdf', size: 12, contentType: 'application/pdf',
-      value: 'f1', url: '/api/forms/files/f1',
-    });
-    expect(onUpload).toHaveBeenCalledWith(expect.objectContaining({ fileId: 'f1' }));
-  });
-
-  it('identity and page data responses are mapped for amis', async () => {
-    stubFetch((url) => url.startsWith('/api/identity/groups')
-      ? { body: { items: [{ id: 'approvers', label: 'Approvers' }] } }
-      : { body: { items: [{ key: 'sla1' }], total: 1 } });
-    const env = createAmisEnv(identity);
-    const groups = await env.fetcher({ url: '/api/identity/groups', method: 'get' }) as { data: { data: { options: unknown } } };
-    expect(groups.data.data.options).toEqual([{ label: 'Approvers (group)', value: 'group:approvers' }]);
-    const page = await env.fetcher({
-      url: '/api/pages/slaDefinitionsPage/data?page=1&perPage=5', method: 'get',
-    }) as { data: { data: unknown } };
-    expect(page.data.data).toEqual({ items: [{ key: 'sla1' }], total: 1 });
-  });
-
-  it('start submit success and task submit 422 problems reach handlers', async () => {
-    const onSubmit = vi.fn();
-    stubFetch((url) => url.includes('/start/')
-      ? { body: { processInstanceId: 'p1' } }
-      : { status: 422, body: { problems: [{ problemId: 'required', variable: 'amount' }] } });
-    const env = createAmisEnv(identity, { onSubmit });
-
-    const start = await env.fetcher({
-      url: '/api/forms/start/loanApprovalSample/submit', method: 'post',
-      data: { outcome: 'submit', variables: {} },
-    }) as { data: { status: number } };
-    expect(start.data.status).toBe(0);
-    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
-      kind: 'start', ok: true, body: { processInstanceId: 'p1' },
-    }));
-
-    const task = await env.fetcher({
-      url: '/api/forms/tasks/t1/submit', method: 'post',
-      data: { outcome: 'approve', variables: {} },
-    }) as { data: { status: number } };
-    expect(task.data.status).toBe(422);
-    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
-      kind: 'task', ok: false,
-      problems: [{ problemId: 'required', variable: 'amount' }],
-    }));
-  });
-
-  it('network failure on submit reports NETWORK_ERROR instead of throwing', async () => {
-    const onSubmit = vi.fn();
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('down'); }));
-    const env = createAmisEnv(identity, { onSubmit });
-    const result = await env.fetcher({
-      url: '/api/forms/tasks/t1/submit', method: 'post', data: {},
-    }) as { data: { status: number } };
-    expect(result.data.status).toBe(500);
-    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
-      kind: 'task', ok: false,
-      problems: [expect.objectContaining({ problemId: 'NETWORK_ERROR' })],
-    }));
-  });
 });
 
 
@@ -359,14 +181,6 @@ describe('work form scope contract (process/case instance)', () => {
     expect(normalizeFormDefinitionList(null)).toEqual([]);
   });
 
-  it('scope submit urls carry {outcome, variables} via adapter data mapping', () => {
-    const amis = formToAmis(loanForm, 'vi', {
-      submitUrl: '/api/forms/case-instances/c1/submit',
-    }) as { body: { api: { url: string; data: Record<string, unknown> } } };
-    expect(amis.body.api.url).toBe('/api/forms/case-instances/c1/submit');
-    expect(amis.body.api.data.outcome).toBe('${outcome}');
-    expect(amis.body.api.data.variables).toMatchObject({ applicant: '${applicant}' });
-  });
 });
 
 describe('work claim/candidates/files contract', () => {

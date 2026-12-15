@@ -9,7 +9,7 @@ import {
   startSubmitUrl,
   taskSubmitUrl,
 } from '../formspike/constants';
-import { AmisEnvHandlers, SubmitResult } from '../formspike/env';
+import { FormHandlers, SubmitResult } from '../formspike/env';
 import {
   extractFileRefs,
   FileRef,
@@ -22,7 +22,7 @@ import {
   WorkTask,
 } from '../formspike/normalize';
 import { FormSchema, Locale } from '../formspike/schema';
-import { AmisFormView } from './AmisFormView';
+import { AntdFormView } from './AntdFormView';
 import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
 import { UploadedFilesPanel } from './UploadedFilesPanel';
@@ -327,7 +327,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
     }
   }, [refreshInstances, refreshTasks, scopeInstance, selectedTask]);
 
-  const handlers: AmisEnvHandlers = {
+  const handlers: FormHandlers = {
     onSubmit: handleSubmit,
     onUpload: (file) => {
       setUploadedFiles((current) => mergeFiles(current, [file]));
@@ -407,7 +407,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
         {startSchema && (
           <div style={{ marginTop: 16 }}>
             <h3>Start form — {SAMPLE_PROCESS_KEY}</h3>
-            <AmisFormView
+            <AntdFormView
               key={`start-${locale}-${startNonce}-${identity.tenant}-${identity.user}-${identity.groups}`}
               identity={identity}
               schema={startSchema}
@@ -567,7 +567,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           </p>
           {scopeLoading && <p className="muted">Đang tải form scope…</p>}
           {scopeSchema && (
-            <AmisFormView
+            <AntdFormView
               key={`scope-${scopeInstance.scopeType}-${scopeInstance.id}-${locale}`
                 + `-${identity.tenant}-${identity.user}-${identity.groups}`}
               identity={identity}
@@ -623,7 +623,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           </p>
           {taskLoading && <p className="muted">Đang tải form của task…</p>}
           {taskSchema && (
-            <AmisFormView
+            <AntdFormView
               key={`task-${selectedTask.taskId}-${locale}-${identity.tenant}-${identity.user}-${identity.groups}`}
               identity={identity}
               schema={taskSchema}

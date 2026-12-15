@@ -1,5 +1,5 @@
 // Schema form/page của mình (stencil-like) — nguồn sự thật.
-// Adapter chuyển sang amis schema; đổi renderer sau này không đổi model này.
+// Adapter chuyển sang antd schema; đổi renderer sau này không đổi model này.
 
 /** Cây điều kiện kiểu condition builder của Flowable. Chuỗi trần vẫn được
  *  chấp nhận để tương thích schema spike ban đầu. */
@@ -151,9 +151,9 @@ export interface FormComponent {
   /** Bật (enabled) khi điều kiện đúng; sai thì disabled. */
   enabledWhen?: Condition;
   disabled?: boolean;
-  /** Tooltip cạnh label (amis labelRemark). */
+  /** Tooltip cạnh label (antd labelRemark). */
   tooltip?: LocalizedText;
-  /** Mô tả dưới field (amis description, text thuần). */
+  /** Mô tả dưới field (antd description, text thuần). */
   description?: LocalizedText;
   labelPosition?: LabelPosition;
   tabIndex?: number;
@@ -214,7 +214,7 @@ export interface FormComponent {
   detailComponents?: FormComponent[];
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
-   *  tiếp thành hàng grid amis; definition cũ không có layout render
+   *  tiếp thành hàng grid antd; definition cũ không có layout render
    *  như cũ (mỗi component một hàng). span+offset không được vượt 12. */
   span?: number;
   offset?: number;
@@ -276,7 +276,7 @@ export type PageDatasourceType = PageDatasource['type'];
 
 /** Một cột sort phụ của page (multi-sort): backend nhận
  *  sorts=field:asc,field2:desc; cột sort chính vẫn là orderBy/orderDir
- *  khi người dùng bấm tiêu đề cột trong amis CRUD. */
+ *  khi người dùng bấm tiêu đề cột trong antd CRUD. */
 export interface PageSort {
   field: string;
   direction: 'asc' | 'desc';
@@ -293,7 +293,7 @@ export interface PageSchema {
   exportCsv?: boolean;
   /** Cột sort phụ (multi-sort) gửi kèm data/export qua param sorts. */
   sorts?: PageSort[];
-  /** Tự refresh data mỗi N giây (amis CRUD interval). */
+  /** Tự refresh data mỗi N giây (antd CRUD interval). */
   pollingSeconds?: number;
 }
 

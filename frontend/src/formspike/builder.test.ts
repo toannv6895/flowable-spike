@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formToAmis, formVariables, submitData } from './adapter';
+import { collectPayload, formVariables } from './antdAdapter';
 import {
   boundComponents,
   buildSimpleCondition,
@@ -183,31 +183,10 @@ describe('adapter: display components', () => {
     outcomes: [{ value: 'submit', label: 'Submit', primary: true }],
   };
 
-  it('renders heading/label as tpl (escaped) and divider as amis divider', () => {
-    const amis = formToAmis(form, 'vi') as {
-      body: { body: Record<string, unknown>[] };
-    };
-    const [heading, label, divider, bareDivider, input] = amis.body.body;
-    expect(heading).toMatchObject({
-      type: 'tpl', tpl: '<h3>Thông tin &lt;b&gt;chung&lt;/b&gt;</h3>',
-    });
-    expect(label).toMatchObject({ type: 'tpl', tpl: '<p>Điền đầy đủ</p>' });
-    expect(divider).toMatchObject({ type: 'divider', title: 'Chi tiết' });
-    expect(bareDivider.type).toBe('divider');
-    expect(bareDivider.title).toBeUndefined();
-    for (const display of [heading, label, divider]) {
-      expect(display.name).toBeUndefined();
-      expect(display.required).toBeUndefined();
-    }
-    expect(input).toMatchObject({ type: 'input-text', name: 'applicant' });
-  });
-
   it('display components do not enter submit variables', () => {
     expect(formVariables(form)).toEqual(['applicant']);
-    expect(submitData(form, 'submit')).toEqual({
-      outcome: 'submit',
-      variables: { applicant: '${applicant}' },
-    });
+    expect(collectPayload(form, { applicant: 'An' }))
+      .toEqual({ applicant: 'An' });
   });
 });
 

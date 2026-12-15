@@ -1,7 +1,8 @@
 # Form Engine — trạng thái (branch `form`)
 
 Ngày: 15/12/2026. Branch `form` tách từ main tại commit 4dac215 (spike amis).
-Schema của mình là nguồn sự thật; amis là renderer sau lớp adapter.
+Schema của mình là nguồn sự thật; **antd + ProComponents là renderer chính
+thức** sau lớp adapter (amis/mobx đã gỡ, xem mục cuối file).
 
 ## Done
 
@@ -234,33 +235,30 @@ remount. Cần kiểm tra lại `npm run dev` trên máy thật sau sửa depend
   dataObject datasource tối đa 200 item, toast lỗi amis còn tiếng Trung,
   pageerror mobx-state-tree khi remount (không chặn).
 
-- **Parity đợt 2 (15/12, sau 6fd6f33):** +12 type (tổng **44**):
-  taskList/processList/caseList (cột cấu hình, nút Mở nối WorkPanel mở
-  form task/scope), documentGallery (thumbnail + tải blob kèm identity),
-  pdfViewer (nhúng object PDF), queryTable (`POST /api/forms/query-table`
-  an toàn: source dataObject/processVariables, operator whitelist,
-  không SQL tự do, tenant isolation), blankSpace, textDisplay, textList,
-  groupOfPeople (bind mảng group id), iframe (sandbox allow-scripts,
-  không allow-same-origin, src http/https/relative), masterDetail cơ bản.
-  Wizard validate từng bước (Next chặn required/type/requiredWhen của
-  bước hiện tại, lỗi hiện tại bước; Back không validate). Export CSV
-  toàn bộ qua `GET /api/pages/{key}/data/export.csv` (cap 10000, escape
-  RFC4180, BOM, guard formula-injection); multi-sort backend
-  `sorts=field:asc,field2:desc` + UI chọn cột phụ trong page builder.
-  RichText lồng subform sanitize mọi dòng kể cả ignoreValidation (test
-  phủ); amis locale bổ sung ~90 khóa vi cho toast/lỗi + khóa zh không có
-  trong en-US.
-- **Kiểm chứng đợt này:** mvn **133/133** (+10 FormParityComponentsTest:
-  validator 12 type, iframe/query xấu, richText subform, query-table
-  dataObject/processVariables + tenant, multi-sort, export CSV 30 dòng),
-  vitest **115/115** (+18 formParity), build pass (form chunk gzip
-  737.87 KB), browser thật Chromium production build **8 PASS / 0 FAIL**
-  (deploy form parity, export/multi-sort/query endpoint, list component
-  render dữ liệu thật, textDisplay/textList, không chữ Trung, wizard
-  Next bị chặn required), screenshot 47-48. Stack đã dừng, port sạch.
-- **Partial còn lại:** subform tham chiếu formKey chưa sanitize richText;
-  query processVariables quét toàn bộ instance khớp (chưa cap/index);
-  export CSV không kèm keyword filter hiện tại trên UI; masterDetail
-  detail phụ thuộc field backend trả; groupOfPeople layout checkbox chưa
-  đẹp; pageerror mobx-state-tree khi remount (không chặn); actionButton
-  service thật vẫn BLOCKED trong sandbox.
+## Quyết định chuyển antd + ProComponents (15/12/2026, branch spike-antd)
+
+Olivia quyết chuyển Form Engine từ amis sang antd + ProComponents sau
+spike so sánh SurveyJS/antd. Đã migrate hoàn toàn trên branch
+`spike-antd`: renderer antd phủ 45 type (44 palette + hidden), ProTable
+cho page/list/query, builder/Work preview antd, gỡ amis/mobx, React 19.
+Chi tiết + số đo: `docs/antd-migration.md`. Kiểm chứng: vitest 55/55,
+mvn 133/133, build dist 2,16 MB, browser thật 11 + 12 PASS / 0 FAIL,
+evidence `docs/evidence-antd/10–17`. Partial: ProComponents beta cho
+antd 6, chưa chạy lại toàn bộ bộ browser amis, actionButton service
+thật BLOCKED trong sandbox.
+
+## Bản antd thành branch `form` chính (15/12/2026)
+
+Olivia duyệt đưa bản antd thành branch `form` chính. Source từ branch
+`spike-antd` commit 697f169 đã đồng bộ sang bản chính và push lên branch
+`form`; từ nay phát triển Form Engine trên `form` với renderer
+antd + ProComponents (React 19), amis/mobx đã gỡ khỏi code và
+`package.json`. Branch `spike-antd` và `spike-surveyjs` giữ làm tham
+khảo lịch sử spike, không phát triển tiếp.
+
+Lưu ý: snapshot push qua GitHub connector không xóa file, nên 11 file
+amis-only đã xóa local (AmisFormView.tsx, CustomRenderers.tsx,
+UserPicker.tsx, adapter.ts, adapter.test.ts, amis-locale.ts,
+amis-selective.ts, amis-theme.scss, condition.ts, formParity.test.ts,
+amis-subpaths.d.ts) vẫn còn trên branch `form` phía GitHub cho tới khi
+xóa tay qua GitHub UI; code local/build không còn dùng chúng.
