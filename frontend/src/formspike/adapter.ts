@@ -1,5 +1,6 @@
 import { conditionToAmis, FLW_CURRENT_USER_VARIABLE } from './condition';
-import { FILE_UPLOAD_URL, formSubmitUrl } from './constants';
+import { boundComponents } from './builder';
+import { FILE_UPLOAD_URL, formSubmitUrl, pageDataUrl } from './constants';
 import {
   Datasource,
   FormComponent,
@@ -106,6 +107,66 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
       visibleOn: conditionToAmis(c.visibleWhen),
     };
   }
+  if (c.type === 'image') {
+    // Renderer image của amis; label là alt text theo contract.
+    return {
+      type: 'image',
+      src: c.src ?? '',
+      alt: resolveLabel(c.label, locale),
+      enlargeAble: false,
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'badge') {
+    // amis không có renderer badge độc lập; tag là renderer gần nhất.
+    const colors = {
+      info: '#2563eb', success: '#16a34a', warning: '#d97706', danger: '#dc2626',
+    } as const;
+    return {
+      type: 'tag',
+      label: resolveLabel(c.text ?? c.label, locale),
+      color: colors[c.level ?? 'info'],
+      displayMode: 'normal',
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'progress') {
+    // Bind variable (đọc 0-100 từ dữ liệu form) hoặc value tĩnh.
+    // Renderer progress của amis không hiện label nên bọc wrapper + tpl.
+    const label = resolveLabel(c.label, locale);
+    const progress: AmisSchema = {
+      type: 'progress',
+      ...(c.variable ? { name: c.variable } : {}),
+      value: Math.max(0, Math.min(100, c.value ?? 0)),
+      showLabel: true,
+    };
+    return {
+      type: 'wrapper',
+      body: [
+        ...(label ? [{ type: 'tpl', tpl: `<div>${escapeHtml(label)}</div>` }] : []),
+        progress,
+      ],
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'panel') {
+    return {
+      type: 'panel',
+      title: resolveLabel(c.label, locale),
+      body: (c.components ?? []).map((child) => componentToAmis(child, locale)),
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'tabs') {
+    return {
+      type: 'tabs',
+      tabs: (c.tabs ?? []).map((tab) => ({
+        title: resolveLabel(tab.label, locale),
+        body: tab.components.map((child) => componentToAmis(child, locale)),
+      })),
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
   const base: AmisSchema = {
     name: c.variable,
     label: resolveLabel(c.label, locale),
@@ -149,6 +210,13 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
         extractValue: false,
         joinValues: false,
       };
+    case 'richText':
+      // Custom renderer nhẹ contentEditable (CustomRenderers.tsx), giá trị
+      // là chuỗi HTML; tránh input-rich-text của amis kéo tinymce nặng.
+      return { ...base, type: 'flw-rich-text' };
+    case 'signature':
+      // Custom renderer canvas, giá trị là data URL PNG.
+      return { ...base, type: 'flw-signature' };
     case 'userPicker':
       // Custom renderer đăng ký trong UserPicker.tsx, datasource
       // /api/identity/users|groups theo pickerKind.
@@ -168,10 +236,9 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
 
 /** Mọi biến của form (kể cả subform là một biến mảng) cho payload outcome. */
 export function formVariables(form: FormSchema): string[] {
-  // Display component không có variable nên không vào payload submit.
-  return form.components
-    .map((c) => c.variable)
-    .filter((variable): variable is string => Boolean(variable));
+  // Biến phẳng cấp form: gồm con của panel/tabs, richText/signature;
+  // display (kể cả progress đọc variable) không vào payload submit.
+  return boundComponents(form.components).map((ref) => ref.variable);
 }
 
 /** Body submit chuẩn: {outcome, variables: {...}} dạng data-mapping amis
@@ -196,6 +263,9 @@ export interface FormToAmisOptions {
   submitUrl?: string;
   initialData?: Record<string, unknown>;
   currentUser?: string;
+  /** Nhận dữ liệu form mỗi lần thay đổi (amis form onChange) — builder
+   *  dùng để giữ dữ liệu nhập thử của preview khi sửa thuộc tính. */
+  onDataChange?: (values: Record<string, unknown>) => void;
 }
 
 function outcomeToAmis(
@@ -271,6 +341,9 @@ export function formToAmis(
         url: targetSubmitUrl,
         data: { ...submitData(form, primaryOutcome ?? ''), outcome: '${outcome}' },
       },
+      ...(options.onDataChange
+        ? { onChange: (values: Record<string, unknown>) => options.onDataChange?.(values) }
+        : {}),
       data: {
         ...options.initialData,
         outcome: primaryOutcome,
@@ -304,7 +377,8 @@ export function parseFormDefinition(
 }
 
 export function pageToAmis(page: PageSchema, locale: Locale = 'vi'): AmisSchema {
-  const separator = page.datasource.url.includes('?') ? '&' : '?';
+  const dataUrl = page.datasource.url ?? pageDataUrl(page.key);
+  const separator = dataUrl.includes('?') ? '&' : '?';
   return {
     type: 'page',
     title: resolveLabel(page.name, locale),
@@ -312,7 +386,7 @@ export function pageToAmis(page: PageSchema, locale: Locale = 'vi'): AmisSchema 
       type: 'crud',
       // Data từ /api/pages/{key}/data trả {items,total}; query params
       // để backend filter/sort/paginate.
-      api: `get:${page.datasource.url}${separator}page=\${page}&perPage=\${perPage}&orderBy=\${orderBy}&orderDir=\${orderDir}&keyword=\${keyword}`,
+      api: `get:${dataUrl}${separator}page=\${page}&perPage=\${perPage}&orderBy=\${orderBy}&orderDir=\${orderDir}&keyword=\${keyword}`,
       syncLocation: false,
       perPage: 5,
       filterTogglable: true,

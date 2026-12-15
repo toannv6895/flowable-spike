@@ -122,21 +122,56 @@ Schema của mình là nguồn sự thật; amis là renderer sau lớp adapter.
   9.678.214 → 9.712.167 bytes, chunk amis 2,61 MB/gzip ~744 KB. Port sạch.
   Chưa chạy browser thật: kéo-thả/preview/submit scope cần test tay.
 
+- **Phần còn lại (đợt 15/12, sau 57c5035):** builder kéo-thả component con
+  trong subform/panel/tabs (logic đệ quy builder.ts, chặn container trong
+  subform, sửa thuộc tính con); preview giữ dữ liệu nhập thử khi sửa
+  label/required/điều kiện, reset khi đổi variable/type/mở definition khác.
+  Page builder kéo-thả: palette cột, sắp xếp cột, label vi/en/sortable,
+  filter, datasource masterData/serviceRegistry/slaDefinitions/static
+  (static gửi `options` theo contract backend), preview datatable amis,
+  validate/deploy qua /api/pages.
+  Submit scope ghi `outcome_<formKey>` (sanitize), không đè biến `outcome`
+  chung; task/start outcome giữ nguyên cho gateway; response thêm
+  `outcomeVariable`.
+  Inbox `?mine=true` lọc assignee/candidate user/group theo identity,
+  response thêm candidateUsers/Groups, `POST /api/work/tasks/{id}/claim`
+  (candidate mới claim được, không candidate ai trong tenant cũng claim,
+  đã có assignee khác 409, tự claim lại idempotent); seed rework đổi sang
+  candidateGroups=approvers, identity mặc định UI groups
+  `access-forms,approvers`.
+  Identity users/groups gắn tenant, chỉ trả tenant hiện tại (seed tenant
+  other để chứng minh không lộ), vẫn stand-in chờ OIDC.
+  File `GET /api/forms/files` list + `DELETE /api/forms/files/{id}` xoá
+  bytes+metadata, tenant check; UI list/download/xoá.
+  Component parity mới: richText (custom contentEditable, toolbar cơ bản,
+  paste plain-text), signature (custom canvas, data URL PNG), image,
+  badge (amis tag), progress, panel, tabs — validator + submission
+  validator đệ quy panel/tabs, biến con phẳng, display không vào payload.
+- **Kiểm chứng đợt này:** mvn test 108/108 (+7 FormBackendBatchTest, +1
+  sanitize outcome; chạy qua resolve_loop round cuối, surefire reports
+  trong target — cache /root/.m2 bị xoá sau restart nên không chạy lại
+  lệnh trần đối chứng), vitest 77/77, build pass heap mặc định ~32s,
+  dist 9.712.167 -> 9.780.941 bytes, chunk amis 2.660.069 bytes/gzip
+  ~756 KB. Port sạch, dev stack không bật. Chưa chạy browser thật.
+
 ## Partial
 
 - Chunk form JS vẫn lớn (2,60 MB / gzip 740 KB) dù CSS đã cắt còn 1,00 MB;
   chưa thử loại Table/CRUD khỏi form chunk (page datatable dùng chung panel),
   monaco/exceljs vẫn là chunk lazy riêng.
-- Identity là stand-in cấu hình/seed, chưa OIDC, chưa theo tenant; Work inbox chưa lọc candidate groups (tenant + ?assignee=).
+- Identity là stand-in cấu hình/seed theo tenant, chưa OIDC (tenant từ header chỉ là scoping picker, không phải security boundary).
 - Condition dạng chuỗi trần không evaluate được phía server (coi như true:
   field hiện + bắt required); cần condition tree để validate đúng.
-- Unknown variables khi submit bị loại; file chưa có endpoint xoá/list, lỗi DB sau ghi bytes có thể để file mồ côi.
+- Unknown variables khi submit bị loại; lỗi DB sau ghi bytes upload có thể để file mồ côi (delete dọn được metadata mồ côi).
 - Chưa chạy thật trên trình duyệt trong sandbox; cần Olivia mở tab Form spike
   trên máy thật kiểm tra theme, Reject không validation, subform repeat,
-  kéo-thả builder và submit form scope. Subform chưa kéo-thả component con
-  (sửa tối thiểu/JSON); preview reset dữ liệu nhập thử khi sửa thuộc tính.
-  Submit scope ghi đè biến outcome của process/case.
+  kéo-thả builder nested/page, preview giữ dữ liệu, claim, file list/xoá,
+  richText/signature/panel/tabs. Rich text mức cơ bản (execCommand, không
+  bảng/ảnh); HTML lưu trữ cần sanitize khi hiển thị nơi khác. Page preview
+  data lấy từ bản đã deploy: đổi datasource cần deploy mới thấy data mới.
+  Claim/mine mới test BPMN task, chưa test candidate CMMN riêng.
 
 ## Blocked / chưa làm
 
-- Builder page kéo-thả.
+- (Không còn mục blocked trong danh sách partial cũ; các giới hạn còn lại
+  nằm ở mục Partial phía trên.)

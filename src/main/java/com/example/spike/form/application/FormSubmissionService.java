@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.form.domain.ComponentTypes;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.form.domain.FormException;
@@ -118,7 +119,11 @@ public class FormSubmissionService {
     }
 
     private boolean hasComponentVariable(JsonNode definition, String variable) {
-        JsonNode components = definition.get(FormFields.COMPONENTS);
+        return hasComponentVariableIn(definition.get(FormFields.COMPONENTS), variable);
+    }
+
+    /** Top-level and panel/tabs children bind flat; subform rows do not. */
+    private boolean hasComponentVariableIn(JsonNode components, String variable) {
         if (components == null || !components.isArray()) {
             return false;
         }
@@ -127,6 +132,21 @@ public class FormSubmissionService {
             if (componentVariable != null && componentVariable.isString()
                     && variable.equals(componentVariable.asString())) {
                 return true;
+            }
+            String type = component.path(FormFields.TYPE).asString("");
+            if (ComponentTypes.PANEL.equals(type)
+                    && hasComponentVariableIn(component.get(FormFields.COMPONENTS), variable)) {
+                return true;
+            }
+            if (ComponentTypes.TABS.equals(type)) {
+                JsonNode tabs = component.get(FormFields.TABS);
+                if (tabs != null && tabs.isArray()) {
+                    for (JsonNode tab : tabs) {
+                        if (hasComponentVariableIn(tab.get(FormFields.COMPONENTS), variable)) {
+                            return true;
+                        }
+                    }
+                }
             }
         }
         return false;

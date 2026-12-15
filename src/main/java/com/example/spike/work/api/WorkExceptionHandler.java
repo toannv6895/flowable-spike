@@ -17,6 +17,9 @@ public class WorkExceptionHandler {
     public ResponseEntity<Map<String, Object>> handle(WorkException e) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("errorCode", e.getErrorCode());
+        if (e.getProblemId() != null) {
+            body.put("problemId", e.getProblemId());
+        }
         body.put("message", e.getMessage());
         int status = e.getStatus() > 0 ? e.getStatus() : 500;
         return ResponseEntity.status(HttpStatus.valueOf(status)).body(body);

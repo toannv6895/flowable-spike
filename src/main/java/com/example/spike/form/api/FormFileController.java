@@ -12,12 +12,15 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -28,8 +31,14 @@ import org.springframework.web.multipart.MultipartFile;
  *       -&gt; {fileId, name, size, contentType}; the fileId is what the form
  *       variable keeps on submit. Oversize / disallowed type -&gt; problemId
  *       {@code fileTooLarge} / {@code fileTypeNotAllowed}.</li>
+ *   <li>GET /api/forms/files -&gt; {items:[{fileId, name, size, contentType,
+ *       actor, tenantId, createdAt}]}, the caller's tenant only, newest
+ *       first.</li>
  *   <li>GET /api/forms/files/{fileId} -&gt; file bytes as attachment;
  *       another tenant's file -&gt; 404 problemId {@code fileNotFound}.</li>
+ *   <li>DELETE /api/forms/files/{fileId} -&gt; 204, deletes bytes +
+ *       metadata; another tenant's or unknown file -&gt; 404
+ *       {@code fileNotFound}.</li>
  * </ul>
  * Same identity/permission/tenant semantics as the rest of the Form API.
  */
@@ -59,6 +68,26 @@ public class FormFileController {
         view.put("size", stored.size());
         view.put("contentType", stored.contentType());
         return view;
+    }
+
+    @GetMapping(ApiPaths.FILES)
+    public Map<String, Object> list(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return fileService.list(identity.effectiveTenant());
+    }
+
+    @DeleteMapping(ApiPaths.FILE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(
+            @PathVariable String fileId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        fileService.delete(identity.effectiveTenant(), fileId);
     }
 
     @GetMapping(ApiPaths.FILE)

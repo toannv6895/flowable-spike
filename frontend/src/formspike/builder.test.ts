@@ -27,7 +27,8 @@ describe('builder: createComponent', () => {
   it('palette covers the required types including display types', () => {
     expect(PALETTE.map((item) => item.type)).toEqual([
       'text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox',
-      'switch', 'file', 'userPicker', 'subform', 'heading', 'label', 'divider',
+      'switch', 'file', 'userPicker', 'subform', 'richText', 'signature',
+      'panel', 'tabs', 'image', 'badge', 'progress', 'heading', 'label', 'divider',
     ]);
   });
 
@@ -51,7 +52,8 @@ describe('builder: createComponent', () => {
   });
 
   it('display components have no variable', () => {
-    for (const type of ['heading', 'label', 'divider'] as const) {
+    for (const type of ['heading', 'label', 'divider', 'image', 'badge',
+      'progress', 'panel', 'tabs'] as const) {
       const created = createComponent(type, []);
       expect(created.variable).toBeUndefined();
       expect('variable' in created).toBe(false);
@@ -198,5 +200,165 @@ describe('adapter: display components', () => {
       outcome: 'submit',
       variables: { applicant: '${applicant}' },
     });
+  });
+});
+
+import {
+  canInsertInto,
+  componentPath,
+  findComponent,
+  insertComponentAt,
+  moveComponentTo,
+  previewDataFromValues,
+  reconcilePreviewData,
+} from './builder';
+
+describe('builder: nested containers (subform/panel/tabs)', () => {
+  const subform: FormComponent = {
+    id: 'sub', type: 'subform', label: 'Items', variable: 'items', repeat: true,
+    components: [text('a', 'name'), text('b', 'qty')],
+  };
+  const panel: FormComponent = {
+    id: 'pan', type: 'panel', label: 'Panel',
+    components: [text('p1', 'panelField')],
+  };
+  const tabs: FormComponent = {
+    id: 'tab', type: 'tabs', label: 'Tabs',
+    tabs: [
+      { label: 'One', components: [text('t1', 'first')] },
+      { label: 'Two', components: [] },
+    ],
+  };
+  const tree = [text('root', 'applicant'), subform, panel, tabs];
+
+  it('find/update/remove work recursively with path addressing', () => {
+    expect(findComponent(tree, 'b')?.variable).toBe('qty');
+    expect(findComponent(tree, 't1')?.variable).toBe('first');
+    expect(componentPath(tree, 't1')).toEqual(['tab', 't1']);
+    const updated = updateComponent(tree, 'b', { label: 'Số lượng', required: true });
+    expect(findComponent(updated, 'b')).toMatchObject({ label: 'Số lượng', required: true });
+    expect(findComponent(tree, 'b')?.required).toBeUndefined();
+    const removed = removeComponent(tree, 'a');
+    expect(findComponent(removed, 'a')).toBeNull();
+    expect(findComponent(removed, 'sub')?.components).toHaveLength(1);
+  });
+
+  it('palette insert into subform/panel/tab at position', () => {
+    const child = createComponent('number', tree);
+    const intoSub = insertComponentAt(tree, child, 'sub', 1);
+    expect(findComponent(intoSub, 'sub')?.components?.map((c) => c.id))
+      .toEqual(['a', child.id, 'b']);
+    const intoTab = insertComponentAt(tree, text('x', 'extra'), 'tab', 0, 1);
+    expect(findComponent(intoTab, 'tab')?.tabs?.[1].components.map((c) => c.id))
+      .toEqual(['x']);
+    const intoPanel = insertComponentAt(tree, text('y', 'more'), 'pan', 99);
+    expect(findComponent(intoPanel, 'pan')?.components?.map((c) => c.id))
+      .toEqual(['p1', 'y']);
+  });
+
+  it('blocks subform/panel/tabs inside subform, allows subform in panel', () => {
+    expect(canInsertInto('subform', 'subform')).toBe(false);
+    expect(canInsertInto('subform', 'panel')).toBe(false);
+    expect(canInsertInto('subform', 'tabs')).toBe(false);
+    expect(canInsertInto('subform', 'richText')).toBe(true);
+    expect(canInsertInto('panel', 'subform')).toBe(true);
+    expect(canInsertInto(null, 'subform')).toBe(true);
+    const nested = createComponent('subform', tree);
+    expect(insertComponentAt(tree, nested, 'sub', 0)).toBe(tree);
+    expect(moveComponentTo(tree, 'pan', 'sub', 0)).toBe(tree);
+  });
+
+  it('move reorders inside a container and across containers', () => {
+    const reordered = moveComponentTo(tree, 'b', 'sub', 0);
+    expect(findComponent(reordered, 'sub')?.components?.map((c) => c.id))
+      .toEqual(['b', 'a']);
+    const movedOut = moveComponentTo(tree, 'a', null, 0);
+    expect(movedOut[0].id).toBe('a');
+    expect(findComponent(movedOut, 'sub')?.components?.map((c) => c.id)).toEqual(['b']);
+    const intoTab = moveComponentTo(tree, 'root', 'tab', 0, 1);
+    expect(findComponent(intoTab, 'tab')?.tabs?.[1].components[0].id).toBe('root');
+    // Không thả container vào chính hậu duệ của nó.
+    expect(moveComponentTo(tree, 'pan', 'p1', 0)).toBe(tree);
+  });
+
+  it('duplicate inside subform renames variable in sibling scope only', () => {
+    const { components, duplicateId } = duplicateComponent(tree, 'a');
+    const children = findComponent(components, 'sub')?.components ?? [];
+    expect(children.map((c) => c.variable)).toEqual(['name', 'nameCopy', 'qty']);
+    expect(duplicateId).not.toBe('a');
+    const panelDup = duplicateComponent(tree, 'p1');
+    expect(findComponent(panelDup.components, 'pan')?.components
+      ?.map((c) => c.variable)).toEqual(['panelField', 'panelFieldCopy']);
+  });
+
+  it('createComponent defaults for the new types', () => {
+    expect(createComponent('richText', []).variable).toBe('richText');
+    expect(createComponent('signature', []).variable).toBe('signature');
+    expect(createComponent('badge', [])).toMatchObject({ level: 'info' });
+    expect(createComponent('badge', []).text).toBeDefined();
+    expect(createComponent('progress', []).value).toBe(50);
+    expect(createComponent('image', []).src).toContain('data:image/svg+xml');
+    expect(createComponent('panel', []).components).toHaveLength(1);
+    expect(createComponent('tabs', []).tabs).toHaveLength(2);
+  });
+});
+
+describe('builder: preview data preservation', () => {
+  const schema: FormSchema = {
+    key: 'demo', name: 'Demo',
+    components: [
+      text('c1', 'applicant'),
+      { id: 'c2', type: 'number', label: 'Amount', variable: 'amount' },
+      {
+        id: 'c3', type: 'panel', label: 'Panel',
+        components: [text('c3a', 'note')],
+      },
+      { id: 'c4', type: 'progress', label: 'Done', variable: 'amount' },
+    ],
+    outcomes: [{ value: 'ok', label: 'OK', primary: true }],
+  };
+  const data = { applicant: 'An', amount: 100, note: 'hi' };
+
+  it('keeps data when label/required/condition change', () => {
+    const edited: FormSchema = {
+      ...schema,
+      components: updateComponent(schema.components, 'c1', {
+        label: 'Người vay mới', required: true,
+        visibleWhen: { op: 'notEmpty', variable: 'amount' },
+      }),
+    };
+    expect(reconcilePreviewData(data, schema, edited)).toEqual(data);
+  });
+
+  it('drops renamed variable, removed component and type change', () => {
+    const renamed: FormSchema = {
+      ...schema,
+      components: updateComponent(schema.components, 'c1', { variable: 'borrower' }),
+    };
+    expect(reconcilePreviewData(data, schema, renamed))
+      .toEqual({ amount: 100, note: 'hi' });
+    const removed: FormSchema = {
+      ...schema, components: removeComponent(schema.components, 'c3a'),
+    };
+    expect(reconcilePreviewData(data, schema, removed))
+      .toEqual({ applicant: 'An', amount: 100 });
+    const retyped: FormSchema = {
+      ...schema,
+      components: updateComponent(schema.components, 'c2', { type: 'text' }),
+    };
+    expect(reconcilePreviewData(data, schema, retyped))
+      .toEqual({ applicant: 'An', note: 'hi' });
+  });
+
+  it('resets when opening another definition (key change)', () => {
+    expect(reconcilePreviewData(data, schema, { ...schema, key: 'other' }))
+      .toEqual({});
+    expect(reconcilePreviewData(data, null, schema)).toEqual({});
+  });
+
+  it('previewDataFromValues keeps only bound flat variables', () => {
+    expect(previewDataFromValues(
+      { ...data, outcome: 'ok', __super: {}, stray: 1 }, schema,
+    )).toEqual(data);
   });
 });

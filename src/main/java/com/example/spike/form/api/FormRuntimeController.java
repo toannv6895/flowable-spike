@@ -36,9 +36,10 @@ import org.springframework.web.bind.annotation.RestController;
  *       -&gt; {scopeType:"process", scopeId, processInstanceId,
  *       processDefinitionKey, formKey, definition, variables, outcomes}</li>
  *   <li>POST /api/forms/process-instances/{processInstanceId}/submit
- *       {outcome, variables} -&gt; {submissionId, outcome, scopeType:"process",
- *       scopeId, variables, definitionVersion} (writes variables to the
- *       process scope, completes no task)</li>
+ *       {outcome, variables} -&gt; {submissionId, outcome, outcomeVariable,
+ *       scopeType:"process", scopeId, variables, definitionVersion} (writes
+ *       variables plus {@code outcome_<formKey>} to the process scope,
+ *       completes no task, never overwrites the shared {@code outcome})</li>
  *   <li>GET/POST /api/forms/case-instances/{caseInstanceId}[/submit]: same
  *       shape with scopeType:"case" and caseDefinitionKey</li>
  *   <li>GET /api/forms/datasources/master-data/{collectionKey} -&gt; {items:[{label,value}]}</li>
@@ -171,6 +172,7 @@ public class FormRuntimeController {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("submissionId", submission.submissionId());
         view.put("outcome", submission.outcome());
+        view.put("outcomeVariable", FormScopeService.outcomeVariable(submission.formKey()));
         view.put("scopeType", submission.scopeType());
         view.put("scopeId", submission.scopeId());
         view.put("variables", submission.variables());

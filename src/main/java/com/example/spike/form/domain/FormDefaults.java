@@ -11,6 +11,13 @@ public final class FormDefaults {
     public static final String SEED_CASE_FORM_KEY = "loanCaseOverview";
     /** Process variable the chosen outcome is written to on task completion. */
     public static final String OUTCOME_VARIABLE = "outcome";
+    /**
+     * Prefix of the namespaced outcome variable a process/case scope form
+     * submit writes ({@code outcome_<formKey>}, formKey sanitized to
+     * [A-Za-z0-9_]), so a scope submit never overwrites the shared
+     * {@code outcome} variable gateways branch on.
+     */
+    public static final String OUTCOME_VARIABLE_PREFIX = "outcome_";
     public static final String SYSTEM_ACTOR = "system";
     public static final String VALIDATION_STATUS_VALID = "valid";
     public static final String VALIDATION_STATUS_ERROR = "error";

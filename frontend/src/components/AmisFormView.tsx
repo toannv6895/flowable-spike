@@ -7,9 +7,11 @@ import 'amis/sdk/iconfont.css';
 import { AmisEnvHandlers, createAmisEnv } from '../formspike/env';
 import { normalizeInitialVariables } from '../formspike/normalize';
 import { FormSchema, Locale, PageSchema } from '../formspike/schema';
+import { registerCustomRenderers } from '../formspike/CustomRenderers';
 import { registerUserPicker } from '../formspike/UserPicker';
 
 registerUserPicker();
+registerCustomRenderers();
 
 // Render schema của mình qua adapter + amis với env dùng chung.
 // Memo để panel rerender (upload/submit state) không remount form amis
@@ -36,6 +38,8 @@ export interface AmisFormViewProps {
   submitUrl?: string;
   initialData?: Record<string, unknown>;
   handlers?: AmisEnvHandlers;
+  /** Dữ liệu form thay đổi (builder preview giữ dữ liệu nhập thử). */
+  onDataChange?: (values: Record<string, unknown>) => void;
 }
 
 export const AmisFormView = memo(function AmisFormView({
@@ -45,10 +49,16 @@ export const AmisFormView = memo(function AmisFormView({
   submitUrl,
   initialData,
   handlers,
+  onDataChange,
 }: AmisFormViewProps) {
   const env = useStableEnv(identity, handlers);
+  const onDataChangeRef = useRef(onDataChange);
+  onDataChangeRef.current = onDataChange;
   try {
     const amisSchema = formToAmis(schema, locale, {
+      onDataChange: onDataChange
+        ? (values) => onDataChangeRef.current?.(values)
+        : undefined,
       submitUrl,
       initialData: initialData
         ? normalizeInitialVariables(schema, initialData)

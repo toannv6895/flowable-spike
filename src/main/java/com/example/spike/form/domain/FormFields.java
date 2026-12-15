@@ -43,6 +43,9 @@ public final class FormFields {
     public static final String VALUE_FIELD = "valueField";
     public static final String OUTCOME = "outcome";
     public static final String VARIABLES = "variables";
+    public static final String SRC = "src";
+    public static final String LEVEL = "level";
+    public static final String TABS = "tabs";
 
     private FormFields() {
     }

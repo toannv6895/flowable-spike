@@ -14,6 +14,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import org.flowable.bpmn.model.BpmnModel;
+import org.flowable.bpmn.model.UserTask;
 import org.flowable.engine.RepositoryService;
 import org.flowable.engine.repository.Deployment;
 import org.flowable.engine.repository.ProcessDefinition;
@@ -31,8 +32,10 @@ import org.springframework.stereotype.Service;
  * with the same
  * form plus {@code sla:reference} to the seed SLA {@code loanApplicationSLA}
  * (completion 4h, 24_7), and an Approve/Reject gateway on the
- * {@code outcome} variable (reject goes to a rework task), mirroring the
- * runtime tests.
+ * {@code outcome} variable (reject goes to an unassigned rework task with
+ * candidate group {@code approvers}, claimable from the Work inbox; the
+ * review task stays assigned to {@code olivia}), mirroring the runtime
+ * tests.
  *
  * <p>Usage: deployed idempotently at startup for the default tenant (blank
  * Flowable tenant, matching the rest of the spike), or on demand via
@@ -88,7 +91,7 @@ public class SampleProcessService implements ApplicationRunner {
                 <sequenceFlow id="fReject" sourceRef="decision" targetRef="rework">
                   <conditionExpression xsi:type="tFormalExpression">${outcome == 'reject'}</conditionExpression>
                 </sequenceFlow>
-                <userTask id="rework" name="Rework loan application" flowable:assignee="olivia"/>
+                <userTask id="rework" name="Rework loan application" flowable:candidateGroups="approvers"/>
                 <sequenceFlow id="f3" sourceRef="rework" targetRef="rejectedEnd"/>
                 <endEvent id="approvedEnd" name="Approved"/>
                 <endEvent id="rejectedEnd" name="Rejected"/>
@@ -127,7 +130,7 @@ public class SampleProcessService implements ApplicationRunner {
         String tenant = tenantId == null || tenantId.isBlank()
                 ? WorkDefaults.DEFAULT_TENANT : tenantId;
         ProcessDefinition existing = existingDefinition(tenant);
-        if (existing != null && hasProcessScopeForm(existing)) {
+        if (existing != null && hasProcessScopeForm(existing) && hasCandidateRework(existing)) {
             return view(existing, tenant, false);
         }
         ensureSeedDefinitions(tenant, actor);
@@ -174,6 +177,23 @@ public class SampleProcessService implements ApplicationRunner {
             slaDefinitionService.deploy(tenant, copy,
                     actor == null || actor.isBlank() ? WorkDefaults.SYSTEM_ACTOR : actor);
         }
+    }
+
+    /**
+     * True when the rework task is already the claimable candidate-group
+     * variant; older deployments (rework assigned to olivia) are redeployed
+     * as a new version so the claim flow works on existing databases too.
+     */
+    private boolean hasCandidateRework(ProcessDefinition definition) {
+        BpmnModel model = repositoryService.getBpmnModel(definition.getId());
+        if (model == null || model.getMainProcess() == null) {
+            return false;
+        }
+        var element = model.getMainProcess().getFlowElement("rework");
+        return element instanceof UserTask rework
+                && (rework.getAssignee() == null || rework.getAssignee().isBlank())
+                && rework.getCandidateGroups() != null
+                && rework.getCandidateGroups().contains(WorkDefaults.SAMPLE_CANDIDATE_GROUP);
     }
 
     /** True when the deployed definition already carries the process-scope form. */

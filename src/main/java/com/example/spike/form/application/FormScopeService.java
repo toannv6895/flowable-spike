@@ -39,8 +39,12 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Submitting validates server-side like a task form, persists the
  * submission with scopeType/scopeId, and writes the cleaned variables plus
- * the {@code outcome} variable back to the process/case scope in one
- * transaction. No task is completed. Instances of another tenant, unknown
+ * a namespaced outcome variable {@code outcome_<formKey>} (see
+ * {@link #outcomeVariable(String)}) back to the process/case scope in one
+ * transaction. The shared {@code outcome} variable is deliberately NOT
+ * written here: gateways branch on it after a task submit, and a scope
+ * submit must not overwrite it. No task is completed. Instances of another
+ * tenant, unknown
  * instances and instances whose definition carries no scope form all read
  * as 404 with a distinct problemId.
  */
@@ -190,11 +194,27 @@ public class FormScopeService {
         return definitionService.getRequired(tenantId, resolved.formKey(), version);
     }
 
+    /**
+     * Namespaced scope outcome variable for a form key:
+     * {@code outcome_<formKey>} with every character outside [A-Za-z0-9_]
+     * replaced by {@code _}. Task submits keep writing the plain
+     * {@code outcome} variable (gateway conditions depend on it); only
+     * process/case scope submits are namespaced.
+     */
+    public static String outcomeVariable(String formKey) {
+        String sanitized = formKey == null ? "" : formKey.replaceAll("[^A-Za-z0-9_]", "_");
+        return FormDefaults.OUTCOME_VARIABLE_PREFIX + sanitized;
+    }
+
     private Map<String, Object> scopeVariables(FormSubmissionService.Submission submission, String outcome) {
         Map<String, Object> variables = new LinkedHashMap<>(
                 objectMapper.convertValue(submission.variables(), new TypeReference<Map<String, Object>>() {
                 }));
-        variables.put(FormDefaults.OUTCOME_VARIABLE, outcome);
+        // Never overwrite the shared outcome variable from a scope submit,
+        // even when the form carries a hidden "outcome" component whose
+        // synced value landed in the cleaned variables.
+        variables.remove(FormDefaults.OUTCOME_VARIABLE);
+        variables.put(outcomeVariable(submission.formKey()), outcome);
         return variables;
     }
 

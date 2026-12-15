@@ -14,8 +14,8 @@ Frontend:
 cd frontend && npm install && npm run dev
 ```
 
-Mở http://localhost:5173, identity mặc định trong UI cần groups chứa
-`access-forms` (và `access-slas` cho tab SLA).
+Mở http://localhost:5173, identity mặc định groups `access-forms,approvers`
+(thêm `access-slas` nếu dùng tab SLA).
 
 ## Luồng Work mẫu
 
@@ -46,8 +46,8 @@ Mở http://localhost:5173, identity mặc định trong UI cần groups chứa
 
 ## Giới hạn đã biết
 
-Identity là seed cấu hình; file chưa có xoá/list; inbox chưa lọc
-candidate groups; subform chưa kéo-thả component con.
+Identity là seed cấu hình theo tenant, chưa OIDC; chưa chạy browser thật
+trong sandbox nên kéo-thả/preview/claim cần test tay theo các mục dưới.
 
 ## Builder kéo-thả
 
@@ -70,3 +70,27 @@ candidate groups; subform chưa kéo-thả component con.
   `GET/POST /api/forms/case-instances/{id}[/submit]`,
   `GET /api/work/process-instances`, `GET /api/work/case-instances`,
   `POST /api/work/sample-case/start`.
+
+## Đợt phần còn lại (builder nested/page, claim, file, component mới)
+
+- Builder: kéo palette vào trong subform/panel/từng tab, sắp xếp component
+  con, sửa thuộc tính con; subform/panel/tabs không thả được vào subform
+  (viền đỏ). Nhập thử ở preview rồi sửa label/required/điều kiện: dữ liệu
+  nhập thử được giữ; đổi variable/type hoặc mở definition khác thì reset.
+- Page builder: tab riêng trong Form spike — kéo sắp xếp cột, sửa
+  name/label VI/EN/sortable, filter field, datasource
+  masterData/serviceRegistry/slaDefinitions/static, preview datatable,
+  validate, deploy version mới. Đổi datasource cần deploy mới thấy data mới.
+- Work: toggle "Của tôi" lọc assignee/candidate theo identity (groups mặc
+  định `access-forms,approvers`); task rework là candidateGroups=approvers,
+  bấm Claim để nhận; đã có người claim thì báo 409.
+- File: section file đã upload liệt kê, tải xuống, xoá (cả metadata + bytes).
+- Component mới trong palette: richText (toolbar cơ bản), signature (vẽ
+  canvas), image, badge, progress, panel, tabs. Form Loan mẫu có
+  badge/progress/image ở đầu (bản fallback frontend).
+- Submit form scope ghi biến `outcome_<formKey>` (vd
+  `outcome_loanProcessOverview`), không đè biến `outcome` chung; task
+  outcome giữ nguyên cho gateway.
+- API thêm: `GET /api/work/tasks?mine=true`,
+  `POST /api/work/tasks/{taskId}/claim`, `GET /api/forms/files`,
+  `DELETE /api/forms/files/{fileId}`. Identity users/groups lọc theo tenant.

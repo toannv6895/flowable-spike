@@ -25,6 +25,7 @@ import { FormSchema, Locale } from '../formspike/schema';
 import { AmisFormView } from './AmisFormView';
 import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
+import { UploadedFilesPanel } from './UploadedFilesPanel';
 
 // Work UI: deploy + start process mẫu qua start form, danh sách task thật
 // (GET /api/work/tasks) kèm dueDate/SLA, mở form từ task; form scope theo
@@ -100,22 +101,42 @@ export function WorkPanel({ identity }: { identity: Identity }) {
   const [scopeResult, setScopeResult] = useState<Record<string, unknown> | null>(null);
 
   const [uploadedFiles, setUploadedFiles] = useState<FileRef[]>([]);
+  const [mineOnly, setMineOnly] = useState(false);
+  const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [filesNonce, setFilesNonce] = useState(0);
 
   const refreshTasks = useCallback(async (clearErrorOnSuccess = true) => {
     setLoadingTasks(true);
     try {
-      setTasks(await workApi.listTasks(identity));
+      setTasks(await workApi.listTasks(identity, mineOnly));
       if (clearErrorOnSuccess) setError(null);
     } catch (loadError) {
       setError(`Tải danh sách task thất bại: ${describeError(loadError)}`);
     } finally {
       setLoadingTasks(false);
     }
-  }, [identity]);
+  }, [identity, mineOnly]);
 
   useEffect(() => {
     void refreshTasks();
   }, [refreshTasks]);
+
+  const claimTask = async (task: WorkTask) => {
+    setClaimingId(task.taskId);
+    setError(null);
+    setNotice(null);
+    try {
+      await workApi.claimTask(identity, task.taskId);
+      setNotice(`Đã claim task ${task.taskId} cho ${identity.user}.`);
+      await refreshTasks(false);
+    } catch (claimError) {
+      // 409: task đã có assignee (người khác claim trước) — hiện rõ lỗi.
+      setError(`Claim task ${task.taskId} thất bại: ${describeError(claimError)}`);
+      await refreshTasks(false);
+    } finally {
+      setClaimingId(null);
+    }
+  };
 
   const refreshInstances = useCallback(async () => {
     setLoadingInstances(true);
@@ -308,7 +329,10 @@ export function WorkPanel({ identity }: { identity: Identity }) {
 
   const handlers: AmisEnvHandlers = {
     onSubmit: handleSubmit,
-    onUpload: (file) => setUploadedFiles((current) => mergeFiles(current, [file])),
+    onUpload: (file) => {
+      setUploadedFiles((current) => mergeFiles(current, [file]));
+      setFilesNonce((nonce) => nonce + 1);
+    },
     onApiError: (message) => setError(message),
   };
 
@@ -388,7 +412,14 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       </section>
 
       <section className="card" style={{ marginBottom: 16 }}>
-        <h2>Task ({tasks.length})</h2>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2 style={{ margin: 0 }}>Task ({tasks.length})</h2>
+          <label className="builder-check">
+            <input type="checkbox" checked={mineOnly}
+              onChange={(event) => setMineOnly(event.target.checked)} />
+            Của tôi (mine=true: assignee/candidate của {identity.user})
+          </label>
+        </div>
         {tasks.length === 0 && !loadingTasks && (
           <p className="muted">Chưa có task nào. Deploy + start process mẫu ở trên, hoặc Refresh.</p>
         )}
@@ -399,6 +430,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
                 <tr>
                   <th>Task</th>
                   <th>Assignee</th>
+                  <th>Candidate</th>
                   <th>Tạo lúc</th>
                   <th>Due date</th>
                   <th>SLA</th>
@@ -415,6 +447,16 @@ export function WorkPanel({ identity }: { identity: Identity }) {
                       <code className="muted">{task.taskId}</code>
                     </td>
                     <td>{task.assignee ?? '—'}</td>
+                    <td>
+                      {task.candidateUsers.length > 0 && (
+                        <div>user: {task.candidateUsers.join(', ')}</div>
+                      )}
+                      {task.candidateGroups.length > 0 && (
+                        <div>group: {task.candidateGroups.join(', ')}</div>
+                      )}
+                      {task.candidateUsers.length === 0
+                        && task.candidateGroups.length === 0 && '—'}
+                    </td>
                     <td>{formatDate(task.createTime)}</td>
                     <td>{formatDate(task.dueDate)}</td>
                     <td>
@@ -435,11 +477,20 @@ export function WorkPanel({ identity }: { identity: Identity }) {
                     <td><code>{task.processInstanceId ?? '—'}</code></td>
                     <td>{task.formKey ?? '—'}</td>
                     <td>
-                      <button type="button" className="btn secondary"
-                        disabled={taskLoading && selectedTask?.taskId === task.taskId}
-                        onClick={() => void openTask(task)}>
-                        Mở form
-                      </button>
+                      <div className="row">
+                        {!task.assignee && (
+                          <button type="button" className="btn"
+                            disabled={claimingId === task.taskId}
+                            onClick={() => void claimTask(task)}>
+                            {claimingId === task.taskId ? 'Đang claim…' : 'Claim'}
+                          </button>
+                        )}
+                        <button type="button" className="btn secondary"
+                          disabled={taskLoading && selectedTask?.taskId === task.taskId}
+                          onClick={() => void openTask(task)}>
+                          Mở form
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -448,6 +499,8 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           </div>
         )}
       </section>
+
+      <UploadedFilesPanel identity={identity} refreshNonce={filesNonce} />
 
       <InstanceSection
         title={`Process instance (${processInstances.length})`}

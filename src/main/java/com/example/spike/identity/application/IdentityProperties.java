@@ -10,7 +10,8 @@ import org.springframework.stereotype.Component;
  * configuration for the identity stand-in directory (see
  * {@link com.example.spike.identity.domain.IdentityDefaults} — replace with
  * OIDC/user-directory integration later). Empty configuration falls back to
- * the seed directory.
+ * the seed directory. Each entry carries a {@code tenantId} (blank reads as
+ * the default tenant); the API only returns the caller's tenant.
  */
 @Component
 @ConfigurationProperties(prefix = "spike.identity")
@@ -21,15 +22,17 @@ public class IdentityProperties {
         private String label;
         private String email;
         private List<String> groups = List.of();
+        private String tenantId;
 
         public User() {
         }
 
-        public User(String id, String label, String email, List<String> groups) {
+        public User(String id, String label, String email, List<String> groups, String tenantId) {
             this.id = id;
             this.label = label;
             this.email = email;
             this.groups = groups == null ? List.of() : groups;
+            this.tenantId = tenantId;
         }
 
         public String getId() {
@@ -63,18 +66,28 @@ public class IdentityProperties {
         public void setGroups(List<String> groups) {
             this.groups = groups == null ? List.of() : groups;
         }
+
+        public String getTenantId() {
+            return tenantId;
+        }
+
+        public void setTenantId(String tenantId) {
+            this.tenantId = tenantId;
+        }
     }
 
     public static class Group {
         private String id;
         private String label;
+        private String tenantId;
 
         public Group() {
         }
 
-        public Group(String id, String label) {
+        public Group(String id, String label, String tenantId) {
             this.id = id;
             this.label = label;
+            this.tenantId = tenantId;
         }
 
         public String getId() {
@@ -91,6 +104,14 @@ public class IdentityProperties {
 
         public void setLabel(String label) {
             this.label = label;
+        }
+
+        public String getTenantId() {
+            return tenantId;
+        }
+
+        public void setTenantId(String tenantId) {
+            this.tenantId = tenantId;
         }
     }
 

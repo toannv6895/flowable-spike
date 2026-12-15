@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.Map;
 
 import com.example.spike.form.application.FormDefinitionService;
+import com.example.spike.form.application.FormScopeService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.flowable.cmmn.api.CmmnRepositoryService;
@@ -33,7 +34,9 @@ import org.springframework.web.context.WebApplicationContext;
  * {@code <casePlanModel>} fallback), submit writing variables back to the
  * scope without completing any task, tenant isolation, no-form 404s,
  * display components, and the seeded sample process/case scope forms with
- * the Work instance lists.
+ * the Work instance lists. Scope submits write the namespaced
+ * {@code outcome_<formKey>} variable and never overwrite the shared
+ * {@code outcome} variable (task submits keep writing plain {@code outcome}).
  */
 @SpringBootTest
 class FormScopeTest {
@@ -129,6 +132,7 @@ class FormScopeTest {
     @Test
     void processScopeFormSubmitWritesProcessVariablesWithoutCompletingTask() throws Exception {
         String processInstanceId = startScopeProcess();
+        runtimeService.setVariable(processInstanceId, "outcome", "keep");
 
         mockMvc.perform(as(get("/api/forms/process-instances/" + processInstanceId),
                         "olivia", "default"))
@@ -155,13 +159,17 @@ class FormScopeTest {
                 .andExpect(jsonPath("$.scopeType").value("process"))
                 .andExpect(jsonPath("$.scopeId").value(processInstanceId))
                 .andExpect(jsonPath("$.variables.overviewNote").value("looks good"))
+                .andExpect(jsonPath("$.outcomeVariable").value("outcome_scopeProcessForm"))
                 .andExpect(jsonPath("$.definitionVersion").isNumber());
 
         assertThat(runtimeService.getVariable(processInstanceId, "overviewNote"))
                 .isEqualTo("looks good");
         assertThat(runtimeService.getVariable(processInstanceId, "overviewAmount"))
                 .isEqualTo(12345);
-        assertThat(runtimeService.getVariable(processInstanceId, "outcome")).isEqualTo("save");
+        // Namespaced outcome only: the shared outcome variable is untouched.
+        assertThat(runtimeService.getVariable(processInstanceId, "outcome")).isEqualTo("keep");
+        assertThat(runtimeService.getVariable(processInstanceId, "outcome_scopeProcessForm"))
+                .isEqualTo("save");
         // The review task is untouched: scope submit completes no task.
         assertThat(taskService.createTaskQuery()
                 .processInstanceId(processInstanceId).singleResult()).isNotNull();
@@ -177,6 +185,7 @@ class FormScopeTest {
     void caseScopeFormSubmitWritesCaseVariables() throws Exception {
         String caseInstanceId = startScopeCase("scopeCase",
                 "<extensionElements><form:reference key=\"scopeCaseForm\"/></extensionElements>", "");
+        cmmnRuntimeService.setVariable(caseInstanceId, "outcome", "keep");
 
         mockMvc.perform(as(get("/api/forms/case-instances/" + caseInstanceId), "olivia", "default"))
                 .andExpect(status().isOk())
@@ -198,11 +207,14 @@ class FormScopeTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.scopeType").value("case"))
                 .andExpect(jsonPath("$.scopeId").value(caseInstanceId))
+                .andExpect(jsonPath("$.outcomeVariable").value("outcome_scopeCaseForm"))
                 .andExpect(jsonPath("$.variables.caseOverviewNote").value("case ok"));
 
         assertThat(cmmnRuntimeService.getVariable(caseInstanceId, "caseOverviewNote"))
                 .isEqualTo("case ok");
-        assertThat(cmmnRuntimeService.getVariable(caseInstanceId, "outcome")).isEqualTo("save");
+        assertThat(cmmnRuntimeService.getVariable(caseInstanceId, "outcome")).isEqualTo("keep");
+        assertThat(cmmnRuntimeService.getVariable(caseInstanceId, "outcome_scopeCaseForm"))
+                .isEqualTo("save");
         assertThat(cmmnTaskService.createTaskQuery()
                 .caseInstanceId(caseInstanceId).list()).hasSize(1);
 
@@ -375,7 +387,10 @@ class FormScopeTest {
                                   {"processNote":"sample note","priority":"high"}}
                                 """))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcomeVariable").value("outcome_loanProcessOverview"))
                 .andExpect(jsonPath("$.scopeType").value("process"));
+        assertThat(runtimeService.getVariable(processInstanceId, "outcome_loanProcessOverview"))
+                .isEqualTo("save");
         assertThat(runtimeService.getVariable(processInstanceId, "processNote"))
                 .isEqualTo("sample note");
         assertThat(runtimeService.getVariable(processInstanceId, "priority")).isEqualTo("high");
@@ -406,7 +421,10 @@ class FormScopeTest {
                                   {"caseNote":"sample case note","casePriority":"normal"}}
                                 """))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcomeVariable").value("outcome_loanCaseOverview"))
                 .andExpect(jsonPath("$.scopeType").value("case"));
+        assertThat(cmmnRuntimeService.getVariable(caseInstanceId, "outcome_loanCaseOverview"))
+                .isEqualTo("save");
         assertThat(cmmnRuntimeService.getVariable(caseInstanceId, "caseNote"))
                 .isEqualTo("sample case note");
 
@@ -449,6 +467,14 @@ class FormScopeTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString()).get("items");
         assertThat(findById(otherCases, caseInstanceId)).isNull();
+    }
+
+    @Test
+    void outcomeVariableSanitizesFormKey() {
+        assertThat(FormScopeService.outcomeVariable("loanProcessOverview"))
+                .isEqualTo("outcome_loanProcessOverview");
+        assertThat(FormScopeService.outcomeVariable("my-form.v2/x y"))
+                .isEqualTo("outcome_my_form_v2_x_y");
     }
 
     private JsonNode findById(JsonNode items, String id) {

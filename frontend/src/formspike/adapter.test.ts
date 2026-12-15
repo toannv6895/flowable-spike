@@ -280,3 +280,80 @@ describe('builder JSON parse', () => {
     expect(parseFormDefinition('null').schema).toBeNull();
   });
 });
+
+describe('adapter: richText/signature/image/badge/progress/panel/tabs', () => {
+  const form: FormSchema = {
+    key: 'demo2', name: 'Demo 2',
+    components: [
+      { id: 'r', type: 'richText', label: 'Mô tả', variable: 'description', required: true },
+      { id: 's', type: 'signature', label: 'Chữ ký', variable: 'signature' },
+      { id: 'i', type: 'image', label: 'Ảnh bìa', src: 'https://example.com/a.png' },
+      {
+        id: 'b', type: 'badge', label: 'Trạng thái',
+        text: { vi: 'Đã duyệt', en: 'Approved' }, level: 'success',
+      },
+      { id: 'p1', type: 'progress', label: 'Tiến độ', value: 140 },
+      { id: 'p2', type: 'progress', label: 'Hoàn thành', variable: 'percent' },
+      {
+        id: 'pan', type: 'panel', label: { vi: 'Thông tin', en: 'Info' },
+        components: [{ id: 'pan1', type: 'text', label: 'Tên', variable: 'fullName' }],
+      },
+      {
+        id: 'tab', type: 'tabs', label: 'Tabs',
+        tabs: [
+          {
+            label: { vi: 'Một', en: 'One' },
+            components: [{ id: 't1', type: 'number', label: 'Tuổi', variable: 'age' }],
+          },
+          { label: 'Two', components: [] },
+        ],
+      },
+    ],
+    outcomes: [{ value: 'ok', label: 'OK', primary: true }],
+  };
+  const amis = formToAmis(form, 'vi') as {
+    body: {
+      body: Record<string, unknown>[];
+      api: { data: { variables: Record<string, string> } };
+    };
+  };
+
+  it('maps custom and amis renderers', () => {
+    const [rich, signature, image, badge, progressStatic, progressBound, panel, tabs] =
+      amis.body.body;
+    expect(rich).toMatchObject({ type: 'flw-rich-text', name: 'description', required: true });
+    expect(signature).toMatchObject({ type: 'flw-signature', name: 'signature' });
+    expect(image).toMatchObject({
+      type: 'image', src: 'https://example.com/a.png', alt: 'Ảnh bìa',
+    });
+    expect(badge).toMatchObject({ type: 'tag', label: 'Đã duyệt', color: '#16a34a' });
+    expect(progressStatic.type).toBe('wrapper');
+    const staticBar = (progressStatic.body as Record<string, unknown>[])[1];
+    expect(staticBar).toMatchObject({ type: 'progress', value: 100 });
+    expect(staticBar.name).toBeUndefined();
+    const boundBar = (progressBound.body as Record<string, unknown>[])[1];
+    expect(boundBar).toMatchObject({ type: 'progress', name: 'percent' });
+    expect(panel).toMatchObject({ type: 'panel', title: 'Thông tin' });
+    expect((panel.body as Record<string, unknown>[])[0])
+      .toMatchObject({ type: 'input-text', name: 'fullName' });
+    expect(tabs.type).toBe('tabs');
+    const tabList = tabs.tabs as { title: string; body: Record<string, unknown>[] }[];
+    expect(tabList[0].title).toBe('Một');
+    expect(tabList[0].body[0]).toMatchObject({ type: 'input-number', name: 'age' });
+  });
+
+  it('submit variables are flat through panel/tabs, display excluded', () => {
+    expect(Object.keys(amis.body.api.data.variables).sort())
+      .toEqual(['age', 'description', 'fullName', 'signature']);
+  });
+
+  it('loan seed shows badge/progress/image display components', () => {
+    const loan = formToAmis(loanForm, 'vi') as {
+      body: { body: Record<string, unknown>[] };
+    };
+    const types = loan.body.body.map((c) => c.type);
+    expect(types).toContain('tag');
+    expect(types).toContain('wrapper');
+    expect(types).toContain('image');
+  });
+});

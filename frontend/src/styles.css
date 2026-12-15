@@ -135,3 +135,10 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
   width: auto; flex: 1 1 110px;
 }
 .builder-outcome .builder-check, .builder-option .builder-check { flex: 0 0 auto; }
+.builder-nested {
+  border: 1px dashed var(--border); border-radius: 9px;
+  padding: 8px; min-height: 44px; background: var(--bg);
+}
+.builder-nested .builder-item { margin-bottom: 6px; }
+.badge.info { color: #7db4ff; } .badge.warning { color: var(--warning); }
+.badge.danger { color: var(--danger); }

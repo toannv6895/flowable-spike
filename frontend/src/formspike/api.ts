@@ -7,14 +7,19 @@ import {
   FORM_DEFINITIONS_URL,
   formDefinitionUrl,
   formValidateUrl,
+  FILES_URL,
+  fileDeleteUrl,
+  PAGE_DEFINITIONS_URL,
   pageDefinitionUrl,
+  pageValidateUrl,
   processInstanceFormUrl,
   START_SAMPLE_CASE_URL,
   startFormUrl,
+  taskClaimUrl,
   taskFormUrl,
   WORK_CASE_INSTANCES_URL,
   WORK_PROCESS_INSTANCES_URL,
-  WORK_TASKS_URL,
+  workTasksUrl,
 } from './constants';
 import {
   extractProblems,
@@ -22,13 +27,16 @@ import {
   FormDefinitionSummary,
   FormProblem,
   isRecord,
+  normalizeFileList,
   normalizeFormDefinitionList,
+  normalizePageDefinitionList,
   normalizeWorkInstances,
   normalizeWorkTasks,
   WorkInstance,
   WorkTask,
 } from './normalize';
-import { FormSchema } from './schema';
+import { FormSchema, PageSchema } from './schema';
+import { pageDefinitionPayload } from './pageBuilder';
 
 // Client HTTP cho Form/Work/Page/Identity: gắn identity header như api
 // client hiện tại (X-Tenant/X-User/X-Groups), lỗi mang theo problems 422
@@ -106,8 +114,21 @@ function safeParse(text: string): unknown {
 }
 
 export const workApi = {
-  listTasks: async (identity: Identity): Promise<WorkTask[]> =>
-    normalizeWorkTasks(await requestJson<unknown>(identity, WORK_TASKS_URL)),
+  listTasks: async (identity: Identity, mine = false): Promise<WorkTask[]> =>
+    normalizeWorkTasks(await requestJson<unknown>(identity, workTasksUrl(mine))),
+
+  /** Nhận task chưa có assignee; 409 nếu đã có người nhận trước. */
+  claimTask: (identity: Identity, taskId: string) =>
+    requestJson<Record<string, unknown>>(identity, taskClaimUrl(taskId), {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  listFiles: async (identity: Identity): Promise<FileRef[]> =>
+    normalizeFileList(await requestJson<unknown>(identity, FILES_URL)),
+
+  deleteFile: (identity: Identity, fileId: string) =>
+    requestJson<unknown>(identity, fileDeleteUrl(fileId), { method: 'DELETE' }),
 
   deploySampleProcess: (identity: Identity) =>
     requestJson<Record<string, unknown>>(identity, DEPLOY_SAMPLE_PROCESS_URL, {
@@ -126,6 +147,23 @@ export const workApi = {
 
   getPageDefinition: (identity: Identity, pageKey: string) =>
     requestJson<unknown>(identity, pageDefinitionUrl(pageKey)),
+
+  // Page builder: danh sách, validate, deploy version mới (PUT /api/pages/{key}).
+  listPageDefinitions: async (identity: Identity): Promise<FormDefinitionSummary[]> =>
+    normalizePageDefinitionList(
+      await requestJson<unknown>(identity, PAGE_DEFINITIONS_URL)),
+
+  validatePageDefinition: (identity: Identity, page: PageSchema) =>
+    requestJson<unknown>(identity, pageValidateUrl(page.key), {
+      method: 'POST',
+      body: JSON.stringify(pageDefinitionPayload(page)),
+    }),
+
+  deployPageDefinition: (identity: Identity, page: PageSchema) =>
+    requestJson<unknown>(identity, pageDefinitionUrl(page.key), {
+      method: 'PUT',
+      body: JSON.stringify(pageDefinitionPayload(page)),
+    }),
 
   // Builder: danh sách definition, validate, deploy version mới (PUT).
   listFormDefinitions: async (identity: Identity): Promise<FormDefinitionSummary[]> =>

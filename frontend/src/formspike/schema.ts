@@ -15,16 +15,36 @@ export type Condition = string | ConditionNode;
 export type ComponentType =
   | 'text' | 'number' | 'select' | 'textarea' | 'hidden'
   | 'date' | 'radio' | 'checkbox' | 'switch' | 'file'
-  | 'userPicker' | 'subform'
-  // Display-only: chỉ hiển thị, không bind variable, không vào payload submit.
-  | 'heading' | 'label' | 'divider';
+  | 'userPicker' | 'subform' | 'richText' | 'signature'
+  // Display-only: chỉ hiển thị, không vào payload submit. progress có thể
+  // đọc variable (0-100) nhưng không ghi; panel/tabs là container, biến
+  // của component con nằm phẳng ở cấp form.
+  | 'heading' | 'label' | 'divider' | 'image' | 'badge' | 'progress'
+  | 'panel' | 'tabs';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
-  'heading', 'label', 'divider',
+  'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
 ];
 
 export function isDisplayComponent(type: ComponentType): boolean {
   return DISPLAY_COMPONENT_TYPES.includes(type);
+}
+
+/** Container chứa component con: subform (scope riêng, repeat được),
+ *  panel/tabs (biến con phẳng ở cấp form). */
+export const CONTAINER_COMPONENT_TYPES: readonly ComponentType[] = [
+  'subform', 'panel', 'tabs',
+];
+
+export function isContainerComponent(type: ComponentType): boolean {
+  return CONTAINER_COMPONENT_TYPES.includes(type);
+}
+
+export type BadgeLevel = 'info' | 'success' | 'warning' | 'danger';
+
+export interface FormTab {
+  label: LocalizedText;
+  components: FormComponent[];
 }
 
 /** Nhãn song ngữ: chuỗi trần (mọi locale) hoặc {vi, en}. */
@@ -77,9 +97,19 @@ export interface FormComponent {
   datasource?: Datasource | LegacyDatasource;
   /** userPicker: mặc định 'userGroup'. */
   pickerKind?: PickerKind;
-  /** subform: component con; repeat=true cho phép nhiều dòng. */
+  /** subform/panel: component con. subform repeat=true cho phép nhiều dòng;
+   *  panel label là tiêu đề, biến con phẳng. */
   components?: FormComponent[];
   repeat?: boolean;
+  /** tabs: các tab, biến của component con trong mọi tab nằm phẳng. */
+  tabs?: FormTab[];
+  /** image: URL/data URL ảnh; label là alt text. */
+  src?: string;
+  /** badge: nội dung hiển thị + mức độ. */
+  text?: LocalizedText;
+  level?: BadgeLevel;
+  /** progress: giá trị tĩnh 0-100 khi không bind variable. */
+  value?: number;
   /** file: giới hạn dung lượng (byte) và accept. */
   maxSize?: number;
   accept?: string;
@@ -106,10 +136,26 @@ export interface PageColumn {
   sortable?: boolean;
 }
 
+/** Datasource của page: backend resolve tại GET /api/pages/{key}/data.
+ *  url là endpoint data suy ra từ key (normalize điền), không deploy lên. */
+export type PageDatasource =
+  | { type: 'slaDefinitions'; url?: string }
+  | { type: 'masterData'; collectionKey: string; url?: string }
+  | {
+      type: 'serviceRegistry';
+      serviceKey: string;
+      operationKey: string;
+      parameters?: Record<string, unknown>;
+      url?: string;
+    }
+  | { type: 'static'; items: Record<string, unknown>[]; url?: string };
+
+export type PageDatasourceType = PageDatasource['type'];
+
 export interface PageSchema {
   key: string;
   name: LocalizedText;
-  datasource: { url: string };
+  datasource: PageDatasource;
   columns: PageColumn[];
   filterField?: string;
 }
@@ -118,6 +164,23 @@ export const loanForm: FormSchema = {
   key: 'loanApplication',
   name: { vi: 'Đơn vay', en: 'Loan application' },
   components: [
+    {
+      id: 'c0badge', type: 'badge', label: { vi: 'Trạng thái', en: 'Status' },
+      text: { vi: 'Hồ sơ mẫu', en: 'Sample application' }, level: 'info',
+    },
+    {
+      id: 'c0progress', type: 'progress',
+      label: { vi: 'Mức hoàn thiện hồ sơ', en: 'Application completeness' }, value: 40,
+    },
+    {
+      id: 'c0image', type: 'image',
+      label: { vi: 'Ảnh minh họa khoản vay', en: 'Loan illustration' },
+      src: 'data:image/svg+xml;utf8,'
+        + '%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22120%22%3E'
+        + '%3Crect width=%22320%22 height=%22120%22 fill=%22%232563eb%22/%3E'
+        + '%3Ctext x=%2216%22 y=%2264%22 fill=%22white%22 font-size=%2220%22%3ELoan%3C/text%3E'
+        + '%3C/svg%3E',
+    },
     {
       id: 'c1', type: 'text', label: { vi: 'Người vay', en: 'Applicant' },
       variable: 'applicant', required: true,
@@ -211,7 +274,7 @@ export const loanForm: FormSchema = {
 export const slaDefinitionsPage: PageSchema = {
   key: 'slaDefinitionsPage',
   name: { vi: 'Định nghĩa SLA', en: 'SLA definitions' },
-  datasource: { url: '/api/pages/slaDefinitionsPage/data' },
+  datasource: { type: 'slaDefinitions', url: '/api/pages/slaDefinitionsPage/data' },
   filterField: 'keyword',
   columns: [
     { name: 'key', label: 'Key', sortable: true },

@@ -5,6 +5,7 @@ import {
   FormSchema,
   LocalizedText,
   PageColumn,
+  PageDatasource,
   PageSchema,
 } from './schema';
 
@@ -23,6 +24,8 @@ export interface FileRef {
   name?: string;
   size?: number;
   contentType?: string;
+  uploadedBy?: string;
+  createdAt?: string;
 }
 
 export interface WorkTaskSla {
@@ -41,6 +44,8 @@ export interface WorkTask {
   processInstanceId?: string | null;
   formKey?: string | null;
   sla?: WorkTaskSla | null;
+  candidateUsers: string[];
+  candidateGroups: string[];
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -170,11 +175,63 @@ export function normalizePageDefinition(
   return {
     key,
     name: asLocalizedText(record.name) ?? asLocalizedText(record.title) ?? key,
-    datasource: { url: asString(record.dataUrl) ?? pageDataUrl(key) },
+    datasource: normalizePageDatasource(
+      record.datasource, asString(record.dataUrl) ?? pageDataUrl(key)),
     columns,
     filterField: asString(record.filterField) ?? asString(record.searchField)
       ?? asString(filter?.field) ?? 'keyword',
   };
+}
+
+/** Datasource page từ definition backend ({type: masterData|serviceRegistry|
+ *  slaDefinitions|static, ...}; legacy {kind} hoặc {url} cũng nhận).
+ *  url luôn là endpoint data suy ra từ key để amis CRUD gọi /data. */
+export function normalizePageDatasource(raw: unknown, dataUrl: string): PageDatasource {
+  const record = isRecord(raw) ? raw : {};
+  const type = asString(record.type) ?? asString(record.kind);
+  switch (type) {
+    case 'masterData':
+      return {
+        type: 'masterData',
+        collectionKey: asString(record.collectionKey) ?? '',
+        url: dataUrl,
+      };
+    case 'serviceRegistry':
+      return {
+        type: 'serviceRegistry',
+        serviceKey: asString(record.serviceKey) ?? '',
+        operationKey: asString(record.operationKey) ?? '',
+        ...(isRecord(record.parameters) ? { parameters: record.parameters } : {}),
+        url: dataUrl,
+      };
+    case 'static': {
+      const items = Array.isArray(record.items) ? record.items
+        : Array.isArray(record.rows) ? record.rows
+          : Array.isArray(record.options) ? record.options : [];
+      return {
+        type: 'static',
+        items: items.filter(isRecord),
+        url: dataUrl,
+      };
+    }
+    default:
+      return { type: 'slaDefinitions', url: dataUrl };
+  }
+}
+
+function asStringList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => {
+      if (typeof item === 'string' && item !== '') return [item];
+      if (isRecord(item)) {
+        const id = asString(item.id) ?? asString(item.userId)
+          ?? asString(item.groupId) ?? asString(item.name);
+        return id ? [id] : [];
+      }
+      return [];
+    });
+  }
+  return typeof value === 'string' && value !== '' ? [value] : [];
 }
 
 export function normalizeWorkTasks(payload: unknown): WorkTask[] {
@@ -191,6 +248,8 @@ export function normalizeWorkTasks(payload: unknown): WorkTask[] {
     dueDate: asString(item.dueDate) ?? null,
     processInstanceId: asString(item.processInstanceId) ?? null,
     formKey: asString(item.formKey) ?? null,
+    candidateUsers: asStringList(item.candidateUsers ?? item.candidateUserIds),
+    candidateGroups: asStringList(item.candidateGroups ?? item.candidateGroupIds),
     sla: isRecord(item.sla)
       ? {
           state: asString(item.sla.state) ?? null,
@@ -237,8 +296,9 @@ export function toFileRef(value: unknown): FileRef | null {
   if (!isRecord(value)) {
     return null;
   }
-  const fileId = asString(value.fileId)
-    ?? (typeof value.fileId === 'number' ? String(value.fileId) : undefined);
+  const fileId = asString(value.fileId) ?? asString(value.id)
+    ?? (typeof value.fileId === 'number' ? String(value.fileId) : undefined)
+    ?? (typeof value.id === 'number' ? String(value.id) : undefined);
   if (!fileId) {
     return null;
   }
@@ -247,7 +307,22 @@ export function toFileRef(value: unknown): FileRef | null {
     name: asString(value.name),
     size: typeof value.size === 'number' ? value.size : undefined,
     contentType: asString(value.contentType),
+    uploadedBy: asString(value.uploadedBy) ?? asString(value.createdBy),
+    createdAt: asString(value.createdAt) ?? asString(value.uploadedAt),
   };
+}
+
+/** GET /api/forms/files: {items:[{fileId|id,name,size,contentType,...}]}. */
+export function normalizeFileList(payload: unknown): FileRef[] {
+  const items = Array.isArray(payload)
+    ? payload
+    : isRecord(payload) && Array.isArray(payload.items)
+      ? payload.items
+      : [];
+  return items.flatMap((item) => {
+    const ref = toFileRef(item);
+    return ref ? [ref] : [];
+  });
 }
 
 /** Mọi fileId lồng trong variables/submission để hiện link download. */
@@ -299,6 +374,17 @@ export function normalizeInitialVariables(
   const result = { ...variables };
   const applyTo = (components: FormComponent[], target: Record<string, unknown>): void => {
     for (const component of components) {
+      // panel/tabs: biến con phẳng cùng target.
+      if (component.type === 'panel' && component.components) {
+        applyTo(component.components, target);
+        continue;
+      }
+      if (component.type === 'tabs' && component.tabs) {
+        for (const tab of component.tabs) {
+          applyTo(tab.components, target);
+        }
+        continue;
+      }
       if (!component.variable) {
         continue;
       }
@@ -394,6 +480,13 @@ export interface FormDefinitionSummary {
 }
 
 /** GET /api/forms: {items:[{key,name,version}]} (mảng trần cũng nhận). */
+/** GET /api/pages: cùng dạng {items:[{key,name,version}]} như /api/forms. */
+export function normalizePageDefinitionList(
+  payload: unknown,
+): FormDefinitionSummary[] {
+  return normalizeFormDefinitionList(payload);
+}
+
 export function normalizeFormDefinitionList(
   payload: unknown,
 ): FormDefinitionSummary[] {

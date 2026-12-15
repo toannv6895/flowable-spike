@@ -19,6 +19,7 @@ import {
 } from '../formspike/schema';
 import { AmisFormView, AmisPageView } from './AmisFormView';
 import { FormBuilder } from './FormBuilder';
+import { PageBuilder } from './PageBuilder';
 import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
 
@@ -39,7 +40,7 @@ interface Submission {
 
 export function FormSpikePanel({ identity }: { identity: Identity }) {
   const [locale, setLocale] = useState<Locale>('vi');
-  const [mode, setMode] = useState<'run' | 'builder'>('run');
+  const [mode, setMode] = useState<'run' | 'builder' | 'page'>('run');
   const [formSchema, setFormSchema] = useState<FormSchema>(loanForm);
   const [formSource, setFormSource] = useState('hardcoded fallback (chưa tải backend)');
   const [submission, setSubmission] = useState<Submission | null>(null);
@@ -54,6 +55,9 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
 
   const [pageSchema, setPageSchema] = useState<PageSchema>(slaDefinitionsPage);
   const [pageSource, setPageSource] = useState('hardcoded fallback (chưa tải backend)');
+  // Page builder giữ schema riêng ở panel như form builder.
+  const [pageBuilderSchema, setPageBuilderSchema] = useState<PageSchema>(slaDefinitionsPage);
+  const pageBuilderDirty = useRef(false);
 
 
   // Form definition từ backend /api/forms nếu có; lỗi thì dùng bản hardcode.
@@ -90,6 +94,9 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
         const page = normalizePageDefinition(definition, SAMPLE_PAGE_KEY);
         if (!cancelled && page) {
           setPageSchema(page);
+          if (!pageBuilderDirty.current) {
+            setPageBuilderSchema(page);
+          }
           setPageSource(`backend /api/pages/${SAMPLE_PAGE_KEY}, data ${page.datasource.url}`);
         } else if (!cancelled) {
           setPageSchema(slaDefinitionsPage);
@@ -149,6 +156,13 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
               >
                 Builder
               </button>
+              <button
+                type="button"
+                className={`tab${mode === 'page' ? ' active' : ''}`}
+                onClick={() => setMode('page')}
+              >
+                Page builder
+              </button>
             </div>
             <div className="tabs" style={{ marginBottom: 0 }}>
               <button
@@ -169,7 +183,30 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
           </div>
         </div>
 
-        {mode === 'run' ? (
+        {mode === 'page' ? (
+          <>
+            <p className="muted">
+              Page builder kéo-thả: palette cột, kéo sắp xếp cột, sửa
+              name/label/sortable, filter field và datasource
+              (masterData/serviceRegistry/slaDefinitions/static), preview
+              datatable amis trực tiếp, validate/deploy qua /api/pages.
+            </p>
+            <PageBuilder
+              identity={identity}
+              locale={locale}
+              page={pageBuilderSchema}
+              onPageChange={(next, options) => {
+                pageBuilderDirty.current = options?.dirty ?? true;
+                setPageBuilderSchema(next);
+              }}
+              onDeployed={(deployed, version) => {
+                setPageSchema(deployed);
+                setPageSource(`backend /api/pages/${deployed.key} v${version ?? '?'}, `
+                  + `data /api/pages/${deployed.key}/data`);
+              }}
+            />
+          </>
+        ) : mode === 'run' ? (
           <>
             <p className="muted">
               Form Loan từ schema của mình qua adapter. Amount trên 100,000 sẽ hiện field

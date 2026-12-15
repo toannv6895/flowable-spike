@@ -3,6 +3,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -11,22 +12,25 @@ import { normalizeDatasource, parseFormDefinition } from '../formspike/adapter';
 import { describeError, FormApiError, workApi } from '../formspike/api';
 import {
   buildSimpleCondition,
+  canInsertInto,
   collectVariables,
   createComponent,
   createOutcome,
   duplicateComponent,
   findComponent,
-  insertComponent,
+  findParentList,
+  insertComponentAt,
   isComplexCondition,
   localizedValue,
-  moveComponent,
+  moveComponentTo,
   PALETTE,
   parseSimpleCondition,
+  previewDataFromValues,
+  reconcilePreviewData,
   removeComponent,
   removeOutcome,
   SIMPLE_CONDITION_OPS,
   SimpleConditionOp,
-  uniqueId,
   updateComponent,
   updateOutcome,
   withLocalizedValue,
@@ -39,11 +43,13 @@ import {
   normalizeFormDefinition,
 } from '../formspike/normalize';
 import {
+  BadgeLevel,
   ComponentType,
   Condition,
   Datasource,
   FormComponent,
   FormSchema,
+  isContainerComponent,
   isDisplayComponent,
   Locale,
   PickerKind,
@@ -62,7 +68,17 @@ import { FormProblems } from './FormProblems';
 
 type DragPayload =
   | { kind: 'palette'; type: ComponentType }
-  | { kind: 'move'; id: string; from: number };
+  | { kind: 'move'; id: string; type: ComponentType };
+
+/** Điểm thả: danh sách gốc (parentId null) hoặc trong container/tab. */
+interface DropTarget {
+  parentId: string | null;
+  tabIndex?: number;
+  index: number;
+}
+
+const dropKey = (target: DropTarget): string =>
+  `${target.parentId ?? 'root'}:${target.tabIndex ?? ''}:${target.index}`;
 
 export interface FormBuilderProps {
   identity: Identity;
@@ -89,12 +105,48 @@ export function FormBuilder({
   const [problems, setProblems] = useState<FormProblem[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const dragRef = useRef<DragPayload | null>(null);
 
   const previewSchema = useDeferredValue(schema);
   const selected = findComponent(schema.components, selectedId);
-  const variables = collectVariables(schema.components);
+  const selectedParent = selectedId
+    ? findParentList(schema.components, selectedId)
+    : null;
+  // Biến cho điều kiện: phẳng cấp form + biến anh em nếu đang trong subform.
+  const variables = [
+    ...collectVariables(schema.components),
+    ...(selectedParent?.parent?.type === 'subform'
+      ? selectedParent.list.map((c) => c.variable).filter(Boolean) as string[]
+      : []),
+  ].filter((variable, index, all) => all.indexOf(variable) === index);
+
+  // Dữ liệu nhập thử của preview: amis báo qua onDataChange vào ref (không
+  // rerender khi gõ); mỗi lần schema preview đổi, reconcile giữ giá trị của
+  // component còn nguyên id+variable+type, bỏ phần đổi variable/xoá/mở
+  // definition khác. initialData mới seed lại vào amis form.
+  const previewDataRef = useRef<Record<string, unknown>>({});
+  const previewSchemaRef = useRef<FormSchema | null>(null);
+  const [previewNonce, setPreviewNonce] = useState(0);
+  const previewInitialData = useMemo(
+    () => reconcilePreviewData(
+      previewDataRef.current, previewSchemaRef.current, previewSchema),
+    // Chỉ tính lại khi schema preview đổi; dữ liệu nhập nằm trong ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [previewSchema, previewNonce],
+  );
+  useEffect(() => {
+    previewSchemaRef.current = previewSchema;
+    previewDataRef.current = previewInitialData;
+    // previewInitialData suy ra từ previewSchema; chỉ chạy khi schema đổi.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewSchema]);
+  const resetPreviewData = () => {
+    previewDataRef.current = {};
+    previewSchemaRef.current = null;
+    setPreviewNonce((nonce) => nonce + 1);
+  };
 
   const refreshDefinitions = useCallback(async () => {
     try {
@@ -119,34 +171,77 @@ export function FormBuilder({
     }
   };
 
-  const addFromPalette = (type: ComponentType, index = schema.components.length) => {
+  const addFromPalette = (
+    type: ComponentType,
+    target?: DropTarget,
+  ) => {
+    // Bấm palette (không kéo): thêm vào container đang chọn nếu hợp lệ,
+    // ngược lại thêm cuối form.
+    const fallback: DropTarget = selected && isContainerComponent(selected.type)
+      && canInsertInto(selected.type, type)
+      ? {
+          parentId: selected.id,
+          tabIndex: selected.type === 'tabs' ? 0 : undefined,
+          index: Number.MAX_SAFE_INTEGER,
+        }
+      : { parentId: null, index: schema.components.length };
+    const drop = target ?? fallback;
+    const parent = drop.parentId
+      ? findComponent(schema.components, drop.parentId)
+      : null;
+    if (!canInsertInto(parent?.type ?? null, type)) {
+      setMessage(`Không thể đặt ${type} vào trong ${parent?.type ?? 'form'} `
+        + '(không lồng subform/panel/tabs trong subform).');
+      return;
+    }
     const component = createComponent(type, schema.components);
-    applyComponents(insertComponent(schema.components, component, index));
+    applyComponents(insertComponentAt(
+      schema.components, component, drop.parentId, drop.index, drop.tabIndex));
     setSelectedId(component.id);
   };
 
-  const onDropAt = (index: number) => {
+  const onDropAt = (target: DropTarget) => {
     const drag = dragRef.current;
     dragRef.current = null;
-    setDropIndex(null);
+    setDragPayload(null);
+    setDropTarget(null);
     if (!drag) {
       return;
     }
     if (drag.kind === 'palette') {
-      addFromPalette(drag.type, index);
-    } else {
-      // index là điểm chèn trong mảng gốc; moveComponent nhận vị trí cuối.
-      const target = drag.from < index ? index - 1 : index;
-      applyComponents(moveComponent(schema.components, drag.from, target));
-      setSelectedId(drag.id);
+      addFromPalette(drag.type, target);
+      return;
     }
+    const parent = target.parentId
+      ? findComponent(schema.components, target.parentId)
+      : null;
+    if (!canInsertInto(parent?.type ?? null, drag.type)) {
+      setMessage(`Không thể đặt ${drag.type} vào trong ${parent?.type ?? 'form'} `
+        + '(không lồng subform/panel/tabs trong subform).');
+      return;
+    }
+    const next = moveComponentTo(
+      schema.components, drag.id, target.parentId, target.index, target.tabIndex);
+    if (next === schema.components) {
+      setMessage('Không thả được vào vị trí này (container không thể chứa chính nó).');
+      return;
+    }
+    applyComponents(next);
+    setSelectedId(drag.id);
   };
 
   const startDrag = (event: DragEvent, payload: DragPayload) => {
     dragRef.current = payload;
+    setDragPayload(payload);
     event.dataTransfer.effectAllowed = payload.kind === 'palette' ? 'copy' : 'move';
     // Firefox cần setData mới bắt đầu kéo.
     event.dataTransfer.setData('text/plain', JSON.stringify(payload));
+  };
+
+  const endDrag = () => {
+    dragRef.current = null;
+    setDragPayload(null);
+    setDropTarget(null);
   };
 
   const openDefinition = async () => {
@@ -161,6 +256,7 @@ export function FormBuilder({
         return;
       }
       onSchemaChange(definition, { dirty: false });
+      resetPreviewData();
       setSelectedId(null);
       setProblems(null);
       const version = (payload as { version?: unknown })?.version;
@@ -186,6 +282,7 @@ export function FormBuilder({
       outcomes: [{ value: 'submit', label: { vi: 'Gửi', en: 'Submit' }, primary: true }],
     };
     applySchema(blank);
+    resetPreviewData();
     setSelectedId(blank.components[0].id);
     setProblems(null);
     setMessage(`Đã tạo form mới "${key}" ở local. Deploy để lưu version đầu tiên `
@@ -324,13 +421,14 @@ export function FormBuilder({
           <div className="builder-palette">
             <h3 style={{ marginTop: 0 }}>Palette</h3>
             <p className="muted" style={{ fontSize: 12 }}>
-              Kéo vào canvas, hoặc bấm để thêm cuối form.
+              Kéo vào canvas hoặc vào trong subform/panel/tab. Bấm để thêm vào
+              container đang chọn, hoặc cuối form. Không lồng subform trong subform.
             </p>
             {PALETTE.map((item) => (
               <button key={item.type} type="button" className="builder-palette-item"
                 draggable
                 onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })}
-                onDragEnd={() => { dragRef.current = null; setDropIndex(null); }}
+                onDragEnd={endDrag}
                 onClick={() => addFromPalette(item.type)}>
                 {resolveLabel(item.label, locale)}
                 <code className="muted"> {item.type}</code>
@@ -340,89 +438,31 @@ export function FormBuilder({
 
           <div>
             <h3 style={{ marginTop: 0 }}>Canvas ({schema.components.length} component)</h3>
-            <div className="builder-canvas"
-              onDragOver={(event) => {
-                event.preventDefault();
-                if (event.target === event.currentTarget) {
-                  setDropIndex(schema.components.length);
-                }
+            <BuilderList
+              components={schema.components}
+              parentId={null}
+              depth={0}
+              locale={locale}
+              selectedId={selectedId}
+              dropTarget={dropTarget}
+              dragType={dragPayload?.type ?? null}
+              onSelect={setSelectedId}
+              onDuplicate={(id) => {
+                const result = duplicateComponent(schema.components, id);
+                applyComponents(result.components);
+                setSelectedId(result.duplicateId);
               }}
-              onDrop={(event) => {
-                event.preventDefault();
-                onDropAt(dropIndex ?? schema.components.length);
+              onRemove={(id) => {
+                applyComponents(removeComponent(schema.components, id));
+                if (selectedId === id) setSelectedId(null);
               }}
-              onDragLeave={(event) => {
-                if (event.target === event.currentTarget) setDropIndex(null);
-              }}>
-              {schema.components.length === 0 && (
-                <p className="muted">Canvas trống — kéo component từ palette vào đây.</p>
-              )}
-              {schema.components.map((component, index) => (
-                <div key={component.id}
-                  className={`builder-item${component.id === selectedId ? ' selected' : ''}`
-                    + `${dropIndex === index ? ' drop-before' : ''}`
-                    + `${dropIndex === index + 1 && index === schema.components.length - 1
-                      ? ' drop-after' : ''}`}
-                  draggable
-                  onDragStart={(event) => {
-                    event.stopPropagation();
-                    startDrag(event, { kind: 'move', id: component.id, from: index });
-                  }}
-                  onDragEnd={() => { dragRef.current = null; setDropIndex(null); }}
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setDropIndex(
-                      event.clientY < rect.top + rect.height / 2 ? index : index + 1);
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    onDropAt(event.clientY < rect.top + rect.height / 2 ? index : index + 1);
-                  }}
-                  onClick={() => setSelectedId(component.id)}>
-                  <span className="builder-grip" aria-hidden>⋮⋮</span>
-                  <span className="badge">{component.type}</span>
-                  <span className="builder-item-label">
-                    {resolveLabel(component.label, locale) || '(không nhãn)'}
-                    {component.required ? ' *' : ''}
-                  </span>
-                  {component.variable
-                    ? <code className="muted">{component.variable}</code>
-                    : <span className="muted">(display)</span>}
-                  {(component.visibleWhen || component.requiredWhen) && (
-                    <span className="badge">điều kiện</span>
-                  )}
-                  <span className="builder-item-actions">
-                    <button type="button" className="btn secondary builder-mini"
-                      title="Nhân bản"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        const result = duplicateComponent(schema.components, component.id);
-                        applyComponents(result.components);
-                        setSelectedId(result.duplicateId);
-                      }}>Nhân bản</button>
-                    <button type="button" className="btn danger builder-mini"
-                      title="Xoá"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        applyComponents(removeComponent(schema.components, component.id));
-                        if (selectedId === component.id) setSelectedId(null);
-                      }}>Xoá</button>
-                  </span>
-                  {component.type === 'subform' && (
-                    <div className="muted" style={{ flexBasis: '100%', fontSize: 12 }}>
-                      {(component.components ?? [])
-                        .map((child) => `${child.type}:${child.variable ?? ''}`)
-                        .join(' · ') || '(chưa có component con)'}
-                      {component.repeat ? ' · repeat' : ''}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+              onDragStartItem={(event, component) => startDrag(event, {
+                kind: 'move', id: component.id, type: component.type,
+              })}
+              onDragEnd={endDrag}
+              onDragOverTarget={setDropTarget}
+              onDropTarget={onDropAt}
+            />
 
             <h3>Outcome</h3>
             {schema.outcomes.map((outcome, index) => (
@@ -482,7 +522,6 @@ export function FormBuilder({
             {selected ? (
               <PropertyPanel
                 component={selected}
-                allComponents={schema.components}
                 variables={variables.filter((v) => v !== selected.variable)}
                 onPatch={patchSelected}
               />
@@ -510,26 +549,40 @@ export function FormBuilder({
         </div>
       )}
 
-      <h3>Preview (amis, cập nhật trực tiếp)</h3>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h3>Preview (amis, cập nhật trực tiếp)</h3>
+        <button type="button" className="btn secondary builder-mini"
+          onClick={resetPreviewData}>
+          Xoá dữ liệu nhập thử
+        </button>
+      </div>
+      <p className="muted" style={{ fontSize: 12 }}>
+        Dữ liệu nhập thử được giữ khi sửa label/required/điều kiện; đổi
+        variable, xoá component hoặc mở definition khác thì phần liên quan reset.
+      </p>
       <AmisFormView
-        key={`builder-preview-${locale}-${identity.tenant}-${identity.user}-${identity.groups}`}
+        key={`builder-preview-${previewNonce}-${locale}-${identity.tenant}-${identity.user}-${identity.groups}`}
         identity={identity}
         schema={previewSchema}
         locale={locale}
         handlers={handlers}
+        initialData={previewInitialData}
+        onDataChange={(values) => {
+          previewDataRef.current = previewDataFromValues(
+            values, previewSchemaRef.current ?? previewSchema);
+        }}
       />
     </div>
   );
 }
 
-function PropertyPanel({ component, allComponents, variables, onPatch }: {
+function PropertyPanel({ component, variables, onPatch }: {
   component: FormComponent;
-  allComponents: FormComponent[];
   variables: string[];
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
   const display = isDisplayComponent(component.type);
-  const hasPlaceholder = ['text', 'textarea', 'number', 'date', 'select']
+  const hasPlaceholder = ['text', 'textarea', 'number', 'date', 'select', 'richText']
     .includes(component.type);
   return (
     <div>
@@ -537,12 +590,73 @@ function PropertyPanel({ component, allComponents, variables, onPatch }: {
         <span className="badge">{component.type}</span> <code>{component.id}</code>
         {display ? ' · display, không bind variable' : ''}
       </p>
-      {!display && (
+      {(!display || component.type === 'progress') && (
         <div className="field">
-          <label htmlFor="prop-variable">Variable</label>
+          <label htmlFor="prop-variable">
+            Variable{component.type === 'progress' ? ' (đọc 0-100, để trống dùng value tĩnh)' : ''}
+          </label>
           <input id="prop-variable" value={component.variable ?? ''}
-            onChange={(event) => onPatch({ variable: event.target.value })} />
+            onChange={(event) => onPatch({
+              variable: event.target.value || undefined,
+            })} />
         </div>
+      )}
+      {component.type === 'image' && (
+        <div className="field">
+          <label htmlFor="prop-src">Src ảnh (URL/data URL) — label là alt text</label>
+          <input id="prop-src" value={component.src ?? ''}
+            placeholder="https://… hoặc data:image/…"
+            onChange={(event) => onPatch({ src: event.target.value })} />
+        </div>
+      )}
+      {component.type === 'badge' && (
+        <>
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="prop-badge-vi">Text badge (VI)</label>
+              <input id="prop-badge-vi" value={localizedValue(component.text, 'vi')}
+                onChange={(event) => onPatch({
+                  text: withLocalizedValue(component.text, 'vi', event.target.value),
+                })} />
+            </div>
+            <div className="field">
+              <label htmlFor="prop-badge-en">Text badge (EN)</label>
+              <input id="prop-badge-en" value={localizedValue(component.text, 'en')}
+                onChange={(event) => onPatch({
+                  text: withLocalizedValue(component.text, 'en', event.target.value),
+                })} />
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="prop-badge-level">Level</label>
+            <select id="prop-badge-level" value={component.level ?? 'info'}
+              onChange={(event) => onPatch({ level: event.target.value as BadgeLevel })}>
+              <option value="info">info</option>
+              <option value="success">success</option>
+              <option value="warning">warning</option>
+              <option value="danger">danger</option>
+            </select>
+          </div>
+        </>
+      )}
+      {component.type === 'progress' && (
+        <div className="field">
+          <label htmlFor="prop-progress-value">Value tĩnh (0-100)</label>
+          <input id="prop-progress-value" type="number" min={0} max={100}
+            value={component.value ?? ''}
+            onChange={(event) => onPatch({
+              value: event.target.value ? Number(event.target.value) : undefined,
+            })} />
+        </div>
+      )}
+      {component.type === 'panel' && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Label là tiêu đề panel. Kéo component vào panel trên canvas;
+          biến của component con nằm phẳng cấp form.
+        </p>
+      )}
+      {component.type === 'tabs' && (
+        <TabsEditor component={component} onPatch={onPatch} />
       )}
       <div className="grid-2">
         <div className="field">
@@ -617,8 +731,18 @@ function PropertyPanel({ component, allComponents, variables, onPatch }: {
         <DatasourceEditor component={component} onPatch={onPatch} />
       )}
       {component.type === 'subform' && (
-        <SubformChildrenEditor
-          component={component} allComponents={allComponents} onPatch={onPatch} />
+        <div className="field">
+          <label className="builder-check" style={{ marginBottom: 8 }}>
+            <input type="checkbox" checked={Boolean(component.repeat)}
+              onChange={(event) => onPatch({ repeat: event.target.checked || undefined })} />
+            Lặp nhiều dòng (repeat)
+          </label>
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            Component con sửa trực tiếp trên canvas: kéo từ palette vào subform,
+            kéo sắp xếp, bấm để sửa thuộc tính. Không lồng subform/panel/tabs
+            trong subform.
+          </p>
+        </div>
       )}
       <ConditionEditor title="Hiện khi (visibleWhen)" condition={component.visibleWhen}
         variables={variables}
@@ -768,61 +892,42 @@ function DatasourceFieldMapping({ datasource, setDatasource }: {
   );
 }
 
-const SUBFORM_CHILD_TYPES: ComponentType[] = [
-  'text', 'textarea', 'number', 'date', 'select', 'checkbox', 'switch',
-];
-
-function SubformChildrenEditor({ component, allComponents, onPatch }: {
+function TabsEditor({ component, onPatch }: {
   component: FormComponent;
-  allComponents: FormComponent[];
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
-  const children = component.components ?? [];
-  const setChildren = (next: FormComponent[]) => onPatch({ components: next });
+  const tabs = component.tabs ?? [];
+  const setTabs = (next: FormComponent['tabs']) => onPatch({ tabs: next });
   return (
     <div className="field">
-      <label className="builder-check" style={{ marginBottom: 8 }}>
-        <input type="checkbox" checked={Boolean(component.repeat)}
-          onChange={(event) => onPatch({ repeat: event.target.checked || undefined })} />
-        Lặp nhiều dòng (repeat)
-      </label>
-      <label>Component con</label>
-      {children.map((child, index) => (
-        <div key={child.id} className="builder-option">
-          <select aria-label="Loại component con" value={child.type}
-            onChange={(event) => setChildren(children.map((c, i) => i === index
-              ? { ...c, type: event.target.value as ComponentType } : c))}>
-            {SUBFORM_CHILD_TYPES.map((type) => (
-              <option key={type} value={type}>{type}</option>
-            ))}
-          </select>
-          <input aria-label="Label con (VI)" placeholder="Label VI"
-            value={localizedValue(child.label, 'vi')}
-            onChange={(event) => setChildren(children.map((c, i) => i === index
-              ? { ...c, label: withLocalizedValue(c.label, 'vi', event.target.value) } : c))} />
-          <input aria-label="Variable con" placeholder="variable"
-            value={child.variable ?? ''}
-            onChange={(event) => setChildren(children.map((c, i) => i === index
-              ? { ...c, variable: event.target.value } : c))} />
+      <label>Tabs (kéo component vào từng tab trên canvas)</label>
+      {tabs.map((tab, index) => (
+        <div key={index} className="builder-option">
+          <input aria-label="Label tab VI" placeholder="Label VI"
+            value={localizedValue(tab.label, 'vi')}
+            onChange={(event) => setTabs(tabs.map((t, i) => i === index
+              ? { ...t, label: withLocalizedValue(t.label, 'vi', event.target.value) }
+              : t))} />
+          <input aria-label="Label tab EN" placeholder="Label EN"
+            value={localizedValue(tab.label, 'en')}
+            onChange={(event) => setTabs(tabs.map((t, i) => i === index
+              ? { ...t, label: withLocalizedValue(t.label, 'en', event.target.value) }
+              : t))} />
+          <span className="muted" style={{ fontSize: 12 }}>
+            {tab.components.length} component
+          </span>
           <button type="button" className="btn danger builder-mini"
-            onClick={() => setChildren(children.filter((_, i) => i !== index))}>
-            Xoá
+            onClick={() => setTabs(tabs.filter((_, i) => i !== index))}>
+            Xoá tab
           </button>
         </div>
       ))}
       <button type="button" className="btn secondary builder-mini"
-        onClick={() => {
-          const taken = new Set(children.map((c) => c.variable));
-          let n = children.length + 1;
-          while (taken.has(`field${n}`)) n += 1;
-          setChildren([...children, {
-            id: uniqueId([...allComponents, ...children]),
-            type: 'text',
-            label: { vi: `Trường ${n}`, en: `Field ${n}` },
-            variable: `field${n}`,
-          }]);
-        }}>
-        Thêm component con
+        onClick={() => setTabs([...tabs, {
+          label: { vi: `Tab ${tabs.length + 1}`, en: `Tab ${tabs.length + 1}` },
+          components: [],
+        }])}>
+        Thêm tab
       </button>
     </div>
   );
@@ -894,6 +999,187 @@ function ConditionEditor({ title, condition, variables, onChange }: {
               onChange={(event) => onChange(buildSimpleCondition({
                 ...simple, value: event.target.value,
               }))} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- Canvas đệ quy: danh sách gốc và danh sách con của subform/panel/tabs ---
+
+interface BuilderListProps {
+  components: FormComponent[];
+  parentId: string | null;
+  parentType?: ComponentType;
+  tabIndex?: number;
+  depth: number;
+  locale: Locale;
+  selectedId: string | null;
+  dropTarget: DropTarget | null;
+  dragType: ComponentType | null;
+  onSelect: (id: string) => void;
+  onDuplicate: (id: string) => void;
+  onRemove: (id: string) => void;
+  onDragStartItem: (event: DragEvent, component: FormComponent) => void;
+  onDragEnd: () => void;
+  onDragOverTarget: (target: DropTarget | null) => void;
+  onDropTarget: (target: DropTarget) => void;
+}
+
+function BuilderList(props: BuilderListProps) {
+  const {
+    components, parentId, parentType, tabIndex, depth, dropTarget, dragType,
+  } = props;
+  const blocked = dragType !== null && !canInsertInto(parentType ?? null, dragType);
+  const endTarget: DropTarget = { parentId, tabIndex, index: components.length };
+  return (
+    <div
+      className={depth === 0 ? 'builder-canvas' : 'builder-nested'}
+      style={blocked ? { outline: '2px dashed var(--danger, #dc2626)' } : undefined}
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.target === event.currentTarget) {
+          props.onDragOverTarget(endTarget);
+        }
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        props.onDropTarget(dropTarget
+          && dropTarget.parentId === parentId
+          && dropTarget.tabIndex === tabIndex
+          ? dropTarget
+          : endTarget);
+      }}
+      onDragLeave={(event) => {
+        if (event.target === event.currentTarget) props.onDragOverTarget(null);
+      }}
+    >
+      {components.length === 0 && (
+        <p className="muted" style={{ margin: '4px 0', fontSize: 12 }}>
+          {blocked
+            ? 'Không thể thả loại component này vào đây.'
+            : depth === 0
+              ? 'Canvas trống — kéo component từ palette vào đây.'
+              : 'Trống — kéo component từ palette vào đây.'}
+        </p>
+      )}
+      {components.map((component, index) => (
+        <BuilderItem
+          key={component.id}
+          {...props}
+          component={component}
+          index={index}
+          listLength={components.length}
+        />
+      ))}
+    </div>
+  );
+}
+
+function BuilderItem(props: BuilderListProps & {
+  component: FormComponent;
+  index: number;
+  listLength: number;
+}) {
+  const { component, index, parentId, tabIndex, locale, selectedId, dropTarget } = props;
+  const before: DropTarget = { parentId, tabIndex, index };
+  const after: DropTarget = { parentId, tabIndex, index: index + 1 };
+  const isDropBefore = dropTarget !== null && dropKey(dropTarget) === dropKey(before);
+  const isDropAfter = dropTarget !== null
+    && dropKey(dropTarget) === dropKey(after)
+    && index === props.listLength - 1;
+  const targetAt = (event: DragEvent): DropTarget => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return event.clientY < rect.top + rect.height / 2 ? before : after;
+  };
+  return (
+    <div
+      className={`builder-item${component.id === selectedId ? ' selected' : ''}`
+        + `${isDropBefore ? ' drop-before' : ''}${isDropAfter ? ' drop-after' : ''}`}
+      draggable
+      onDragStart={(event) => {
+        event.stopPropagation();
+        props.onDragStartItem(event, component);
+      }}
+      onDragEnd={props.onDragEnd}
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        props.onDragOverTarget(targetAt(event));
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        props.onDropTarget(targetAt(event));
+      }}
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onSelect(component.id);
+      }}
+    >
+      <span className="builder-grip" aria-hidden>⋮⋮</span>
+      <span className="badge">{component.type}</span>
+      <span className="builder-item-label">
+        {resolveLabel(component.label, locale) || '(không nhãn)'}
+        {component.required ? ' *' : ''}
+      </span>
+      {component.variable
+        ? <code className="muted">{component.variable}</code>
+        : <span className="muted">(display)</span>}
+      {(component.visibleWhen || component.requiredWhen) && (
+        <span className="badge">điều kiện</span>
+      )}
+      {component.type === 'subform' && component.repeat && (
+        <span className="badge">repeat</span>
+      )}
+      <span className="builder-item-actions">
+        <button type="button" className="btn secondary builder-mini" title="Nhân bản"
+          onClick={(event) => {
+            event.stopPropagation();
+            props.onDuplicate(component.id);
+          }}>Nhân bản</button>
+        <button type="button" className="btn danger builder-mini" title="Xoá"
+          onClick={(event) => {
+            event.stopPropagation();
+            props.onRemove(component.id);
+          }}>Xoá</button>
+      </span>
+      {(component.type === 'subform' || component.type === 'panel') && (
+        <div style={{ flexBasis: '100%' }}>
+          <BuilderList
+            {...props}
+            components={component.components ?? []}
+            parentId={component.id}
+            parentType={component.type}
+            tabIndex={undefined}
+            depth={props.depth + 1}
+          />
+        </div>
+      )}
+      {component.type === 'tabs' && (
+        <div style={{ flexBasis: '100%' }}>
+          {(component.tabs ?? []).map((tab, tabIdx) => (
+            <div key={tabIdx} style={{ marginBottom: 8 }}>
+              <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
+                Tab: {resolveLabel(tab.label, locale) || `(tab ${tabIdx + 1})`}
+              </div>
+              <BuilderList
+                {...props}
+                components={tab.components}
+                parentId={component.id}
+                parentType="tabs"
+                tabIndex={tabIdx}
+                depth={props.depth + 1}
+              />
+            </div>
+          ))}
+          {(component.tabs ?? []).length === 0 && (
+            <p className="muted" style={{ fontSize: 12 }}>
+              Chưa có tab — thêm tab trong panel thuộc tính.
+            </p>
           )}
         </div>
       )}

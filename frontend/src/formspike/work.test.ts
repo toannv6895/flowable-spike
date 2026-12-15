@@ -5,6 +5,7 @@ import { classifySubmitUrl, createAmisEnv } from './env';
 import {
   extractFileRefs,
   identityItemsToOptions,
+  normalizeFileList,
   normalizeFormDefinitionList,
   normalizeInitialVariables,
   normalizePageDefinition,
@@ -357,5 +358,42 @@ describe('work form scope contract (process/case instance)', () => {
     expect(amis.body.api.url).toBe('/api/forms/case-instances/c1/submit');
     expect(amis.body.api.data.outcome).toBe('${outcome}');
     expect(amis.body.api.data.variables).toMatchObject({ applicant: '${applicant}' });
+  });
+});
+
+describe('work claim/candidates/files contract', () => {
+  it('tasks keep candidate users/groups (array, object and string forms)', () => {
+    const tasks = normalizeWorkTasks({
+      items: [{
+        taskId: 't9', name: 'Review', assignee: null,
+        candidateUsers: ['olivia', { id: 'bob' }],
+        candidateGroups: 'approvers',
+      }, { taskId: 't10', name: 'Plain' }],
+    });
+    expect(tasks[0].candidateUsers).toEqual(['olivia', 'bob']);
+    expect(tasks[0].candidateGroups).toEqual(['approvers']);
+    expect(tasks[1].candidateUsers).toEqual([]);
+    expect(tasks[1].candidateGroups).toEqual([]);
+  });
+
+  it('file list normalizes fileId/id and metadata', () => {
+    expect(normalizeFileList({
+      items: [
+        { fileId: 'f1', name: 'a.pdf', size: 10, contentType: 'application/pdf', uploadedBy: 'olivia' },
+        { id: 42, name: 'b.png' },
+        { name: 'no id' },
+      ],
+    })).toEqual([
+      {
+        fileId: 'f1', name: 'a.pdf', size: 10,
+        contentType: 'application/pdf', uploadedBy: 'olivia',
+        createdAt: undefined,
+      },
+      {
+        fileId: '42', name: 'b.png', size: undefined, contentType: undefined,
+        uploadedBy: undefined, createdAt: undefined,
+      },
+    ]);
+    expect(normalizeFileList(null)).toEqual([]);
   });
 });

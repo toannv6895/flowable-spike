@@ -60,3 +60,12 @@ export const caseInstanceFormUrl = (instanceId: string): string =>
   `${FORM_API_BASE}/case-instances/${encodeURIComponent(instanceId)}`;
 export const caseInstanceSubmitUrl = (instanceId: string): string =>
   `${caseInstanceFormUrl(instanceId)}/submit`;
+export const PAGE_DEFINITIONS_URL = PAGE_API_BASE;
+export const pageValidateUrl = (pageKey: string): string =>
+  `${pageDefinitionUrl(pageKey)}/validate`;
+export const workTasksUrl = (mine: boolean): string =>
+  mine ? `${WORK_TASKS_URL}?mine=true` : WORK_TASKS_URL;
+export const taskClaimUrl = (taskId: string): string =>
+  `${WORK_TASKS_URL}/${encodeURIComponent(taskId)}/claim`;
+export const FILES_URL = FILE_UPLOAD_URL;
+export const fileDeleteUrl = (fileId: string): string => fileDownloadUrl(fileId);

@@ -105,19 +105,29 @@ public class FormDefinitionValidator {
                     "Unsupported component type: " + type));
         }
         boolean display = ComponentTypes.isDisplay(type);
+        boolean container = ComponentTypes.isContainer(type);
         String variable = text(component, FormFields.VARIABLE);
         if (isBlank(variable)) {
-            // Display components (heading/label/divider) carry no variable.
-            if (!display) {
+            // Display components and panel/tabs containers carry no variable;
+            // their children (containers) bind flat in the same payload.
+            if (!display && !container) {
                 problems.add(ValidationProblem.of(ProblemIds.MISSING_COMPONENT_VARIABLE,
                         "Every component requires a non-blank string variable"));
             }
-        } else if (!variables.add(variable)) {
+        } else if (!container && !ComponentTypes.PROGRESS.equals(type)
+                && !variables.add(variable)) {
+            // Progress only references a variable for display, and a
+            // container's own variable is meaningless: neither registers a
+            // binding, so neither can duplicate one. Every real binding,
+            // including children of panel/tabs/subform, shares this set.
             problems.add(ValidationProblem.of(ProblemIds.DUPLICATE_VARIABLE,
                     "Duplicate component variable: " + variable));
         }
         if (display) {
             validateDisplayText(component, problems);
+            validateDisplayComponent(component, type, problems);
+        } else if (container) {
+            validateContainer(component, type, problems, componentIds, variables, depth);
         } else {
             JsonNode options = component.get(FormFields.OPTIONS);
             if (options != null && !options.isNull() && !options.isArray()) {
@@ -139,6 +149,119 @@ public class FormDefinitionValidator {
         if (ComponentTypes.SUBFORM.equals(type)) {
             validateSubform(component, problems, componentIds, variables, depth);
         }
+    }
+
+    /**
+     * Type-specific required fields of the newer display components:
+     * image needs a non-blank string {@code src} (label is the alt text),
+     * badge needs {@code text} (LocalizedText) and a valid {@code level}
+     * when present, progress takes an optional variable reference and/or a
+     * static numeric {@code value} in 0-100 and is never required.
+     */
+    private void validateDisplayComponent(JsonNode component, String type,
+                                          List<ValidationProblem> problems) {
+        if (type == null) {
+            return;
+        }
+        switch (type) {
+            case ComponentTypes.IMAGE -> {
+                if (isBlank(text(component, FormFields.SRC))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Image component requires a non-blank string src"));
+                }
+            }
+            case ComponentTypes.BADGE -> {
+                if (!isLocalizedText(component.get(FormFields.TEXT))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Badge component requires text (string or {vi, en})"));
+                }
+                JsonNode level = component.get(FormFields.LEVEL);
+                if (level != null && !level.isNull()
+                        && (!level.isString() || !ComponentTypes.BADGE_LEVELS.contains(level.asString()))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Badge level must be one of info, success, warning, danger"));
+                }
+            }
+            case ComponentTypes.PROGRESS -> {
+                JsonNode variable = component.get(FormFields.VARIABLE);
+                if (variable != null && !variable.isNull()
+                        && (!variable.isString() || variable.asString().isBlank())) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Progress variable must be a non-blank string when present"));
+                }
+                JsonNode value = component.get(FormFields.VALUE);
+                if (value != null && !value.isNull()
+                        && (!value.isNumber() || value.asDouble() < 0 || value.asDouble() > 100)) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Progress value must be a number between 0 and 100"));
+                }
+            }
+            default -> {
+                // heading/label/divider: label/text shape already checked
+            }
+        }
+    }
+
+    /**
+     * Panel/tabs containers: panel requires a {@code components} array,
+     * tabs requires a non-empty {@code tabs} array whose entries each carry
+     * a {@code components} array. Children are validated recursively with
+     * the shared component-id/variable sets, so duplicates across
+     * panel/tabs/subform boundaries are caught.
+     */
+    private void validateContainer(JsonNode component, String type,
+                                   List<ValidationProblem> problems,
+                                   Set<String> componentIds, Set<String> variables, int depth) {
+        if (ComponentTypes.PANEL.equals(type)) {
+            JsonNode nested = component.get(FormFields.COMPONENTS);
+            if (nested == null || !nested.isArray()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
+                        "Panel component requires a components array"));
+            } else {
+                validateComponents(nested, problems, componentIds, variables, depth + 1);
+            }
+            return;
+        }
+        JsonNode tabs = component.get(FormFields.TABS);
+        if (tabs == null || !tabs.isArray() || tabs.isEmpty()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    "Tabs component requires a non-empty tabs array"));
+            return;
+        }
+        for (int i = 0; i < tabs.size(); i++) {
+            JsonNode tab = tabs.get(i);
+            if (tab == null || !tab.isObject()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "tabs[" + i + "] must be an object"));
+                continue;
+            }
+            JsonNode label = tab.get(FormFields.LABEL);
+            if (label != null && !label.isNull() && !isLocalizedText(label)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "tabs[" + i + "] label must be a string or an i18n object"));
+            }
+            JsonNode nested = tab.get(FormFields.COMPONENTS);
+            if (nested == null || !nested.isArray()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
+                        "tabs[" + i + "] requires a components array"));
+            } else {
+                validateComponents(nested, problems, componentIds, variables, depth + 1);
+            }
+        }
+    }
+
+    /** LocalizedText: a non-blank string or an object with a non-blank vi/en. */
+    private boolean isLocalizedText(JsonNode value) {
+        if (value == null || value.isNull()) {
+            return false;
+        }
+        if (value.isString()) {
+            return !value.asString().isBlank();
+        }
+        if (value.isObject()) {
+            return !isBlank(text(value, "vi")) || !isBlank(text(value, "en"));
+        }
+        return false;
     }
 
     /**

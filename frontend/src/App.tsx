@@ -27,11 +27,13 @@ const IDENTITY_STORAGE_KEY = 'service-registry-identity';
 function loadIdentity(): Identity {
   try {
     const raw = localStorage.getItem(IDENTITY_STORAGE_KEY);
-    if (raw) return { tenant: 'default', user: 'olivia', groups: '', ...JSON.parse(raw) };
+    if (raw) return { tenant: 'default', user: 'olivia', groups: 'access-forms,approvers', ...JSON.parse(raw) };
   } catch {
     // fall through to defaults
   }
-  return { tenant: 'default', user: 'olivia', groups: '' };
+  // Mặc định khớp identity seed backend (olivia thuộc access-forms + approvers)
+  // để inbox mine/claim thấy task candidateGroups=approvers ngay.
+  return { tenant: 'default', user: 'olivia', groups: 'access-forms,approvers' };
 }
 
 export default function App() {

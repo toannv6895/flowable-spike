@@ -12,6 +12,7 @@ import com.example.spike.work.application.WorkTaskService;
 import com.example.spike.work.domain.ErrorCodes;
 import com.example.spike.work.domain.WorkException;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,10 +22,18 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Work API (contract with the frontend):
  * <ul>
- *   <li>GET /api/work/tasks[?assignee=...] -&gt; {items:[{taskId, name,
- *       assignee, createTime, dueDate, processInstanceId, formKey,
+ *   <li>GET /api/work/tasks[?assignee=...][&amp;mine=true] -&gt;
+ *       {items:[{taskId, name, assignee, candidateUsers, candidateGroups,
+ *       createTime, dueDate, processInstanceId, formKey,
  *       sla:{state, completionDue, reactionDue, breached}|null}]},
- *       open tasks of the caller's tenant, oldest first</li>
+ *       open tasks of the caller's tenant, oldest first; {@code mine=true}
+ *       keeps only tasks assigned to the caller or whose candidate
+ *       users/groups match the caller's identity</li>
+ *   <li>POST /api/work/tasks/{taskId}/claim -&gt; the claimed task row;
+ *       candidates-only when the task has candidates (403
+ *       {@code taskNotCandidate}), anyone in the tenant when it has none,
+ *       already assigned to someone else 409 {@code taskAlreadyClaimed},
+ *       unknown/other-tenant 404 {@code taskNotFound}</li>
  *   <li>GET /api/work/process-instances -&gt; {items:[{id,
  *       processDefinitionKey, name, startTime}]}, running instances of the
  *       caller's tenant, oldest first</li>
@@ -66,11 +75,24 @@ public class WorkController {
     @GetMapping(ApiPaths.TASKS)
     public Map<String, Object> tasks(
             @RequestParam(required = false) String assignee,
+            @RequestParam(required = false, defaultValue = "false") boolean mine,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return taskService.tasks(identity.effectiveTenant(), assignee);
+        return taskService.tasks(identity.effectiveTenant(), assignee, mine,
+                identity.userId(), identity.groups());
+    }
+
+    @PostMapping(ApiPaths.TASK_CLAIM)
+    public Map<String, Object> claimTask(
+            @PathVariable String taskId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return taskService.claim(identity.effectiveTenant(), identity.userId(),
+                identity.groups(), taskId);
     }
 
     @GetMapping(ApiPaths.PROCESS_INSTANCES)

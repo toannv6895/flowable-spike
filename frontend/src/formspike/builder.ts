@@ -4,6 +4,8 @@ import {
   ConditionNode,
   FormComponent,
   FormOutcome,
+  FormSchema,
+  isContainerComponent,
   isDisplayComponent,
   Locale,
   LocalizedText,
@@ -33,16 +35,32 @@ export const PALETTE: PaletteItem[] = [
   { type: 'file', label: { vi: 'Tệp đính kèm', en: 'File' }, variableBase: 'file' },
   { type: 'userPicker', label: { vi: 'Chọn người/nhóm', en: 'User picker' }, variableBase: 'user' },
   { type: 'subform', label: { vi: 'Subform / lặp', en: 'Subform / repeat' }, variableBase: 'items' },
+  { type: 'richText', label: { vi: 'Văn bản giàu (rich text)', en: 'Rich text' }, variableBase: 'richText' },
+  { type: 'signature', label: { vi: 'Chữ ký', en: 'Signature' }, variableBase: 'signature' },
+  { type: 'panel', label: { vi: 'Panel (nhóm)', en: 'Panel' } },
+  { type: 'tabs', label: { vi: 'Tabs', en: 'Tabs' } },
+  { type: 'image', label: { vi: 'Ảnh', en: 'Image' } },
+  { type: 'badge', label: { vi: 'Badge', en: 'Badge' } },
+  { type: 'progress', label: { vi: 'Tiến độ', en: 'Progress' } },
   { type: 'heading', label: { vi: 'Tiêu đề', en: 'Heading' } },
   { type: 'label', label: { vi: 'Nhãn / đoạn text', en: 'Label' } },
   { type: 'divider', label: { vi: 'Đường kẻ', en: 'Divider' } },
 ];
 
+/** Mọi danh sách con trực tiếp của một component (panel/subform: components;
+ *  tabs: components của từng tab). */
+export function childLists(component: FormComponent): FormComponent[][] {
+  const lists: FormComponent[][] = [];
+  if (component.components) lists.push(component.components);
+  for (const tab of component.tabs ?? []) lists.push(tab.components);
+  return lists;
+}
+
 function collectIds(components: FormComponent[], into = new Set<string>()): Set<string> {
   for (const component of components) {
     into.add(component.id);
-    if (component.components) {
-      collectIds(component.components, into);
+    for (const list of childLists(component)) {
+      collectIds(list, into);
     }
   }
   return into;
@@ -57,11 +75,23 @@ export function uniqueId(components: FormComponent[], base = 'c'): string {
   return `${base}${n}`;
 }
 
-/** Variable của các component cấp trên (display/hidden vẫn tính để tránh trùng). */
+/**
+ * Variable phẳng cấp form: component thường + con của panel/tabs (đệ quy)
+ * + chính subform (mảng). Không gồm variable con của subform (scope riêng)
+ * và không gồm progress (display đọc variable, không ghi payload).
+ */
 export function collectVariables(components: FormComponent[]): string[] {
-  return components
-    .map((c) => c.variable)
-    .filter((variable): variable is string => Boolean(variable));
+  const variables: string[] = [];
+  for (const component of components) {
+    if (component.type === 'panel' || component.type === 'tabs') {
+      for (const list of childLists(component)) {
+        variables.push(...collectVariables(list));
+      }
+    } else if (component.variable && !isDisplayComponent(component.type)) {
+      variables.push(component.variable);
+    }
+  }
+  return variables;
 }
 
 export function uniqueVariable(components: FormComponent[], base: string): string {
@@ -76,6 +106,28 @@ export function uniqueVariable(components: FormComponent[], base: string): strin
   return `${base}${n}`;
 }
 
+/**
+ * Quy tắc lồng container: không lồng subform trong subform; panel/tabs
+ * cũng không vào subform (combo của amis chỉ chứa form item, biến con của
+ * panel/tabs phải phẳng cấp form nên không có nghĩa trong một dòng lặp).
+ * Subform trong panel/tabs được phép (variable mảng vẫn phẳng).
+ */
+export function canInsertInto(
+  parentType: ComponentType | null,
+  childType: ComponentType,
+): boolean {
+  if (parentType === 'subform') {
+    return !isContainerComponent(childType);
+  }
+  return true;
+}
+
+const PLACEHOLDER_IMAGE_SRC = 'data:image/svg+xml;utf8,'
+  + '%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22120%22%3E'
+  + '%3Crect width=%22320%22 height=%22120%22 fill=%22%2364748b%22/%3E'
+  + '%3Ctext x=%2216%22 y=%2264%22 fill=%22white%22 font-size=%2220%22%3EImage%3C/text%3E'
+  + '%3C/svg%3E';
+
 /** Tạo component mặc định từ palette, id/variable không trùng với cây hiện có. */
 export function createComponent(
   type: ComponentType,
@@ -87,6 +139,42 @@ export function createComponent(
     : { vi: type, en: type };
   const component: FormComponent = { id: uniqueId(existing), type, label };
   if (isDisplayComponent(type)) {
+    switch (type) {
+      case 'image':
+        component.src = PLACEHOLDER_IMAGE_SRC;
+        break;
+      case 'badge':
+        component.text = { vi: 'Nhãn', en: 'Badge' };
+        component.level = 'info';
+        break;
+      case 'progress':
+        component.value = 50;
+        break;
+      case 'panel':
+        component.components = [{
+          id: uniqueId([...existing, component]),
+          type: 'text',
+          label: { vi: 'Trường trong panel', en: 'Panel field' },
+          variable: uniqueVariable(existing, 'panelField'),
+        }];
+        break;
+      case 'tabs':
+        component.tabs = [
+          {
+            label: { vi: 'Tab 1', en: 'Tab 1' },
+            components: [{
+              id: uniqueId([...existing, component]),
+              type: 'text',
+              label: { vi: 'Trường tab 1', en: 'Tab 1 field' },
+              variable: uniqueVariable(existing, 'tabField'),
+            }],
+          },
+          { label: { vi: 'Tab 2', en: 'Tab 2' }, components: [] },
+        ];
+        break;
+      default:
+        break;
+    }
     return component;
   }
   component.variable = uniqueVariable(existing, palette?.variableBase ?? type);
@@ -159,11 +247,227 @@ export function moveComponent(
   return next;
 }
 
+/** Tìm component theo id ở mọi cấp (subform/panel/tabs). */
+export function findComponent(
+  components: FormComponent[],
+  id: string | null,
+): FormComponent | null {
+  if (!id) {
+    return null;
+  }
+  for (const component of components) {
+    if (component.id === id) {
+      return component;
+    }
+    for (const list of childLists(component)) {
+      const found = findComponent(list, id);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return null;
+}
+
+/** Đường id từ gốc tới component (địa chỉ đệ quy), null nếu không có. */
+export function componentPath(
+  components: FormComponent[],
+  id: string,
+): string[] | null {
+  for (const component of components) {
+    if (component.id === id) {
+      return [component.id];
+    }
+    for (const list of childLists(component)) {
+      const sub = componentPath(list, id);
+      if (sub) {
+        return [component.id, ...sub];
+      }
+    }
+  }
+  return null;
+}
+
+export interface ParentList {
+  /** Component cha chứa danh sách; null = cấp gốc của form. */
+  parent: FormComponent | null;
+  /** Chỉ số tab khi cha là tabs. */
+  tabIndex?: number;
+  list: FormComponent[];
+  index: number;
+}
+
+/** Danh sách trực tiếp chứa component id (để sắp xếp/nhân bản đúng scope). */
+export function findParentList(
+  components: FormComponent[],
+  id: string,
+): ParentList | null {
+  const search = (
+    list: FormComponent[],
+    parent: FormComponent | null,
+    tabIndex?: number,
+  ): ParentList | null => {
+    const index = list.findIndex((c) => c.id === id);
+    if (index >= 0) {
+      return { parent, tabIndex, list, index };
+    }
+    for (const component of list) {
+      if (component.components) {
+        const found = search(component.components, component);
+        if (found) return found;
+      }
+      for (const [i, tab] of (component.tabs ?? []).entries()) {
+        const found = search(tab.components, component, i);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  return search(components, null);
+}
+
+/** Thay một danh sách con (theo parentId/tabIndex) trong cây, không mutate. */
+function applyList(
+  components: FormComponent[],
+  parentId: string | null,
+  tabIndex: number | undefined,
+  nextList: FormComponent[],
+): FormComponent[] {
+  if (parentId === null) {
+    return nextList;
+  }
+  return components.map((component) => {
+    if (component.id === parentId) {
+      if (component.type === 'tabs' && tabIndex !== undefined) {
+        return {
+          ...component,
+          tabs: (component.tabs ?? []).map((tab, i) => (i === tabIndex
+            ? { ...tab, components: nextList }
+            : tab)),
+        };
+      }
+      return { ...component, components: nextList };
+    }
+    let next = component;
+    if (component.components) {
+      next = {
+        ...next,
+        components: applyList(component.components, parentId, tabIndex, nextList),
+      };
+    }
+    if (component.tabs) {
+      next = {
+        ...next,
+        tabs: component.tabs.map((tab) => ({
+          ...tab,
+          components: applyList(tab.components, parentId, tabIndex, nextList),
+        })),
+      };
+    }
+    return next;
+  });
+}
+
+function listOf(
+  components: FormComponent[],
+  parentId: string | null,
+  tabIndex?: number,
+): FormComponent[] | null {
+  if (parentId === null) {
+    return components;
+  }
+  const parent = findComponent(components, parentId);
+  if (!parent) {
+    return null;
+  }
+  if (parent.type === 'tabs') {
+    return parent.tabs?.[tabIndex ?? 0]?.components ?? null;
+  }
+  return parent.components ?? [];
+}
+
+/**
+ * Chèn component mới vào gốc hoặc vào container (subform/panel/tab cụ thể).
+ * Vi phạm quy tắc lồng (canInsertInto) thì trả nguyên cây để UI báo lỗi.
+ */
+export function insertComponentAt(
+  components: FormComponent[],
+  component: FormComponent,
+  parentId: string | null,
+  index: number,
+  tabIndex?: number,
+): FormComponent[] {
+  const parent = parentId ? findComponent(components, parentId) : null;
+  if (parentId && !parent) {
+    return components;
+  }
+  if (!canInsertInto(parent?.type ?? null, component.type)) {
+    return components;
+  }
+  const list = listOf(components, parentId, tabIndex);
+  if (!list) {
+    return components;
+  }
+  return applyList(
+    components, parentId, tabIndex, insertComponent(list, component, index));
+}
+
+/**
+ * Kéo component có sẵn tới vị trí chèn index trong danh sách đích
+ * (gốc/container/tab). Chặn thả vào chính hậu duệ của nó và chặn lồng
+ * container sai quy tắc; không hợp lệ thì trả nguyên cây.
+ */
+export function moveComponentTo(
+  components: FormComponent[],
+  id: string,
+  parentId: string | null,
+  index: number,
+  tabIndex?: number,
+): FormComponent[] {
+  const moving = findComponent(components, id);
+  const from = findParentList(components, id);
+  if (!moving || !from) {
+    return components;
+  }
+  if (parentId && collectIds([moving]).has(parentId)) {
+    return components;
+  }
+  const parent = parentId ? findComponent(components, parentId) : null;
+  if (parentId && !parent) {
+    return components;
+  }
+  if (!canInsertInto(parent?.type ?? null, moving.type)) {
+    return components;
+  }
+  const sameList = (from.parent?.id ?? null) === parentId
+    && (from.tabIndex ?? undefined) === (tabIndex ?? undefined);
+  const without = removeComponent(components, id);
+  const targetIndex = sameList && from.index < index ? index - 1 : index;
+  return insertComponentAt(without, moving, parentId, targetIndex, tabIndex);
+}
+
 export function removeComponent(
   components: FormComponent[],
   id: string,
 ): FormComponent[] {
-  return components.filter((c) => c.id !== id);
+  return components
+    .filter((c) => c.id !== id)
+    .map((component) => {
+      let next = component;
+      if (component.components) {
+        next = { ...next, components: removeComponent(component.components, id) };
+      }
+      if (component.tabs) {
+        next = {
+          ...next,
+          tabs: component.tabs.map((tab) => ({
+            ...tab,
+            components: removeComponent(tab.components, id),
+          })),
+        };
+      }
+      return next;
+    });
 }
 
 function cloneWithNewIds(
@@ -180,65 +484,135 @@ function cloneWithNewIds(
     node.id = `c${n}`;
     taken.add(node.id);
     node.components?.forEach(reassign);
+    node.tabs?.forEach((tab) => tab.components.forEach(reassign));
   };
   reassign(clone);
   return clone;
 }
 
 /**
- * Nhân bản component ngay sau bản gốc: id mới (kể cả component con của
- * subform), variable mới không trùng (variable con giữ nguyên vì thuộc
- * scope của subform), label giữ nguyên.
+ * Nhân bản component ngay sau bản gốc trong cùng danh sách (gốc hoặc trong
+ * container): id mới đệ quy; variable mới không trùng trong scope của nó
+ * (con subform: scope anh em; còn lại: scope phẳng cấp form).
  */
 export function duplicateComponent(
   components: FormComponent[],
   id: string,
 ): { components: FormComponent[]; duplicateId: string | null } {
-  const index = components.findIndex((c) => c.id === id);
-  if (index < 0) {
+  const found = findParentList(components, id);
+  if (!found) {
     return { components, duplicateId: null };
   }
-  const original = components[index];
+  const original = found.list[found.index];
   const clone = cloneWithNewIds(original, components);
-  if (clone.variable) {
-    clone.variable = uniqueVariable(components, `${clone.variable}Copy`);
+  if (clone.variable && !isDisplayComponent(clone.type)) {
+    const scope = found.parent?.type === 'subform' ? found.list : components;
+    clone.variable = uniqueVariable(scope, `${clone.variable}Copy`);
   }
+  const nextList = insertComponent(found.list, clone, found.index + 1);
   return {
-    components: insertComponent(components, clone, index + 1),
+    components: applyList(components, found.parent?.id ?? null, found.tabIndex, nextList),
     duplicateId: clone.id,
   };
 }
 
-/** Cập nhật thuộc tính một component theo id; patch undefined = xóa field. */
+/** Cập nhật thuộc tính một component theo id ở mọi cấp; patch undefined = xóa field. */
 export function updateComponent(
   components: FormComponent[],
   id: string,
   patch: Partial<FormComponent>,
 ): FormComponent[] {
   return components.map((component) => {
-    if (component.id !== id) {
-      return component;
-    }
-    const next: Record<string, unknown> = { ...component };
-    for (const [field, value] of Object.entries(patch)) {
-      if (value === undefined) {
-        delete next[field];
-      } else {
-        next[field] = value;
+    if (component.id === id) {
+      const next: Record<string, unknown> = { ...component };
+      for (const [field, value] of Object.entries(patch)) {
+        if (value === undefined) {
+          delete next[field];
+        } else {
+          next[field] = value;
+        }
       }
+      return next as unknown as FormComponent;
     }
-    return next as unknown as FormComponent;
+    let next = component;
+    if (component.components) {
+      next = { ...next, components: updateComponent(component.components, id, patch) };
+    }
+    if (component.tabs) {
+      next = {
+        ...next,
+        tabs: component.tabs.map((tab) => ({
+          ...tab,
+          components: updateComponent(tab.components, id, patch),
+        })),
+      };
+    }
+    return next;
   });
 }
 
-export function findComponent(
-  components: FormComponent[],
-  id: string | null,
-): FormComponent | null {
-  if (!id) {
-    return null;
+// --- Dữ liệu nhập thử của preview -------------------------------------------
+// Giữ dữ liệu đã nhập khi sửa thuộc tính (label/required/điều kiện...):
+// chỉ giữ giá trị của component còn tồn tại với cùng id + variable + type.
+// Đổi variable/type, xoá component, hoặc mở definition khác (key khác)
+// thì giá trị tương ứng bị bỏ/reset.
+
+export interface BoundComponentRef {
+  id: string;
+  variable: string;
+  type: ComponentType;
+}
+
+/** Component bind variable phẳng cấp form (panel/tabs đệ quy, subform là một biến). */
+export function boundComponents(components: FormComponent[]): BoundComponentRef[] {
+  const refs: BoundComponentRef[] = [];
+  for (const component of components) {
+    if (component.type === 'panel' || component.type === 'tabs') {
+      for (const list of childLists(component)) {
+        refs.push(...boundComponents(list));
+      }
+    } else if (component.variable && !isDisplayComponent(component.type)) {
+      refs.push({ id: component.id, variable: component.variable, type: component.type });
+    }
   }
-  return components.find((c) => c.id === id) ?? null;
+  return refs;
+}
+
+/** Lọc values amis trả về (kèm outcome/__super...) còn biến của form. */
+export function previewDataFromValues(
+  values: Record<string, unknown>,
+  schema: FormSchema,
+): Record<string, unknown> {
+  const data: Record<string, unknown> = {};
+  for (const ref of boundComponents(schema.components)) {
+    if (ref.variable in values) {
+      data[ref.variable] = values[ref.variable];
+    }
+  }
+  return data;
+}
+
+export function reconcilePreviewData(
+  previousData: Record<string, unknown>,
+  previousSchema: FormSchema | null,
+  nextSchema: FormSchema,
+): Record<string, unknown> {
+  if (!previousSchema || previousSchema.key !== nextSchema.key) {
+    return {};
+  }
+  const previousById = new Map(
+    boundComponents(previousSchema.components).map((ref) => [ref.id, ref]));
+  const data: Record<string, unknown> = {};
+  for (const ref of boundComponents(nextSchema.components)) {
+    const previous = previousById.get(ref.id);
+    if (previous
+      && previous.variable === ref.variable
+      && previous.type === ref.type
+      && ref.variable in previousData) {
+      data[ref.variable] = previousData[ref.variable];
+    }
+  }
+  return data;
 }
 
 /** Đọc một locale của LocalizedText (chuỗi trần coi như cả hai locale). */

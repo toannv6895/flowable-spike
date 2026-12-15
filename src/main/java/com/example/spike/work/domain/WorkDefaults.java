@@ -14,6 +14,8 @@ public final class WorkDefaults {
     /** Case-scope form on the sample case {@code <case>} element. */
     public static final String SAMPLE_CASE_FORM_KEY = "loanCaseOverview";
     public static final String SAMPLE_ASSIGNEE = "olivia";
+    /** Candidate group of the sample rework task (claimable, unassigned). */
+    public static final String SAMPLE_CANDIDATE_GROUP = "approvers";
     public static final String SYSTEM_ACTOR = "system";
 
     private WorkDefaults() {

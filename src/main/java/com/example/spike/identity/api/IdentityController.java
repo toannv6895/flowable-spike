@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Identity directory API for the user/group picker (contract with the
  * frontend): GET /api/identity/users -&gt; {items:[{id, label, email?,
- * groups}]}, GET /api/identity/groups -&gt; {items:[{id, label}]}.
+ * groups, tenantId}]}, GET /api/identity/groups -&gt; {items:[{id, label,
+ * tenantId}]}, scoped to the caller's tenant only.
  * STAND-IN backed by spike.identity.* configuration/seed, waiting for OIDC;
  * same header identity + access-forms permission semantics as the Form API.
  */
@@ -37,8 +38,8 @@ public class IdentityController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        requireAccess(user, tenant, groups);
-        return identityService.users();
+        var identity = requireAccess(user, tenant, groups);
+        return identityService.users(identity.effectiveTenant());
     }
 
     @GetMapping(ApiPaths.GROUPS)
@@ -46,15 +47,16 @@ public class IdentityController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        requireAccess(user, tenant, groups);
-        return identityService.groups();
+        var identity = requireAccess(user, tenant, groups);
+        return identityService.groups(identity.effectiveTenant());
     }
 
-    private void requireAccess(String user, String tenant, String groups) {
+    private FormAccessControl.Identity requireAccess(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         if (!accessControl.hasAccessForms(identity)) {
             throw new IdentityException(ErrorCodes.FORBIDDEN, 403,
                     "Permission " + IdentityDefaults.PERMISSION_ACCESS_FORMS + " is required");
         }
+        return identity;
     }
 }

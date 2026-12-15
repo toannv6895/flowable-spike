@@ -99,9 +99,22 @@ public class FormSubmissionValidator {
         for (JsonNode component : components) {
             String variable = text(component, FormFields.VARIABLE);
             String type = text(component, FormFields.TYPE);
-            // Display components (heading/label/divider) submit nothing:
-            // never required, never kept as a variable.
+            // Display components (heading/label/divider/image/badge/progress)
+            // submit nothing: never required, never kept as a variable. A
+            // progress variable present in the payload is dropped here like
+            // any unknown variable.
             if (ComponentTypes.isDisplay(type)) {
+                continue;
+            }
+            // Panel/tabs containers bind nothing themselves; their children
+            // validate flat against the same payload, honouring each
+            // child's own visibleWhen/requiredWhen. A hidden container
+            // hides its whole subtree.
+            if (ComponentTypes.isContainer(type)) {
+                if (isVisible(component, context, actor)) {
+                    cleanContainer(component, type, submitted, context, cleaned, problems,
+                            ignoreValidation, pathPrefix, actor);
+                }
                 continue;
             }
             if (variable == null || type == null) {
@@ -133,6 +146,34 @@ public class FormSubmissionValidator {
             JsonNode coerced = ignoreValidation ? value : checkType(type, value, path, problems);
             if (coerced != null) {
                 cleaned.set(variable, coerced.deepCopy());
+            }
+        }
+    }
+
+    private void cleanContainer(JsonNode component, String type, ObjectNode submitted,
+                                Map<String, Object> context, ObjectNode cleaned,
+                                List<ValidationProblem> problems, boolean ignoreValidation,
+                                String pathPrefix, String actor) {
+        if (ComponentTypes.PANEL.equals(type)) {
+            JsonNode nested = component.get(FormFields.COMPONENTS);
+            if (nested != null && nested.isArray()) {
+                cleanComponents(nested, submitted, context, cleaned, problems,
+                        ignoreValidation, pathPrefix, actor);
+            }
+            return;
+        }
+        JsonNode tabs = component.get(FormFields.TABS);
+        if (tabs == null || !tabs.isArray()) {
+            return;
+        }
+        for (JsonNode tab : tabs) {
+            if (tab == null || !tab.isObject() || !isVisible(tab, context, actor)) {
+                continue;
+            }
+            JsonNode nested = tab.get(FormFields.COMPONENTS);
+            if (nested != null && nested.isArray()) {
+                cleanComponents(nested, submitted, context, cleaned, problems,
+                        ignoreValidation, pathPrefix, actor);
             }
         }
     }
@@ -214,7 +255,8 @@ public class FormSubmissionValidator {
             case ComponentTypes.NUMBER -> coerceNumber(value);
             case ComponentTypes.CHECKBOX, ComponentTypes.SWITCH -> coerceBoolean(value);
             case ComponentTypes.DATE -> isValidDate(value) ? value : null;
-            case ComponentTypes.TEXT, ComponentTypes.TEXTAREA, ComponentTypes.HIDDEN ->
+            case ComponentTypes.TEXT, ComponentTypes.TEXTAREA, ComponentTypes.HIDDEN,
+                    ComponentTypes.RICH_TEXT, ComponentTypes.SIGNATURE ->
                     value.isString() ? value : null;
             case ComponentTypes.SELECT, ComponentTypes.RADIO ->
                     value.isString() || value.isNumber() || value.isBoolean() ? value : null;
