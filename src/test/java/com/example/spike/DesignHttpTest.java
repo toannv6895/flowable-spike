@@ -1,0 +1,118 @@
+package com.example.spike;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+/** HTTP tests for the design registry: seed, versioning, filters, tenant isolation. */
+@SpringBootTest
+class DesignHttpTest {
+
+    private static final String TENANT = "X-Tenant";
+
+    @Autowired
+    private WebApplicationContext context;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+    }
+
+    @Test
+    void seedWorkspaceAppAndModelsVisible() throws Exception {
+        mockMvc.perform(get("/api/design/workspaces").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.key=='default')].name").isNotEmpty());
+        mockMvc.perform(get("/api/design/apps?workspaceKey=default").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.key=='loanApp')].workspaceKey").value("default"));
+        mockMvc.perform(get("/api/design/models?appKey=loanApp").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.key=='loanApplication')].type").value("form"))
+                .andExpect(jsonPath("$[?(@.key=='customerService')].type").value("service"))
+                .andExpect(jsonPath("$[?(@.key=='loanApplicationSLA')].type").value("sla"))
+                .andExpect(jsonPath("$[?(@.key=='customerOnboarding')].type").value("bpmn"));
+        mockMvc.perform(get("/api/design/models/customerOnboarding?type=bpmn").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isNotEmpty());
+    }
+
+    @Test
+    void modelFiltersByTypeAndQuery() throws Exception {
+        mockMvc.perform(get("/api/design/models?type=form").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.type!='form')]").isEmpty());
+        mockMvc.perform(get("/api/design/models?q=customer").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.key=='customerService')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.key=='loanApplication')]").isEmpty());
+    }
+
+    @Test
+    void createModelVersionsAndRejectsUnknownType() throws Exception {
+        mockMvc.perform(post("/api/design/models").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"designTestForm","name":"Design Test Form","type":"form",
+                                 "workspaceKey":"default","appKey":"loanApp"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.refKey").value("designTestForm"));
+        mockMvc.perform(post("/api/design/models").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"designTestForm","name":"Design Test Form v2","type":"form",
+                                 "workspaceKey":"default","appKey":"loanApp"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(2));
+        mockMvc.perform(get("/api/design/models/designTestForm?type=form").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Design Test Form v2"))
+                .andExpect(jsonPath("$.version").value(2));
+        mockMvc.perform(post("/api/design/models").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"badType","name":"Bad","type":"nope",
+                                 "workspaceKey":"default","appKey":"loanApp"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("DESIGN_INVALID"));
+    }
+
+    @Test
+    void tenantIsolationHidesSeedAndCreatedModels() throws Exception {
+        mockMvc.perform(get("/api/design/workspaces").header(TENANT, "other-tenant"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(get("/api/design/models").header(TENANT, "other-tenant"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(get("/api/design/models/loanApplication?type=form")
+                        .header(TENANT, "other-tenant"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/design/apps/loanApp").header(TENANT, "other-tenant"))
+                .andExpect(status().isNotFound());
+        // Cannot attach a model to another tenant's workspace/app.
+        mockMvc.perform(post("/api/design/models").header(TENANT, "other-tenant")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"sneaky","name":"Sneaky","type":"form",
+                                 "workspaceKey":"default","appKey":"loanApp"}
+                                """))
+                .andExpect(status().isNotFound());
+    }
+}

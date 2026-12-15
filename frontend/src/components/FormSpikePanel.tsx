@@ -38,10 +38,20 @@ interface Submission {
   definitionVersion?: number;
 }
 
-export function FormSpikePanel({ identity }: { identity: Identity }) {
+export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_FORM_KEY,
+  pageKey = SAMPLE_PAGE_KEY }: {
+  identity: Identity;
+  initialMode?: 'run' | 'builder' | 'page';
+  formKey?: string;
+  pageKey?: string;
+}) {
   const [locale, setLocale] = useState<Locale>('vi');
-  const [mode, setMode] = useState<'run' | 'builder' | 'page'>('run');
-  const [formSchema, setFormSchema] = useState<FormSchema>(loanForm);
+  const [mode, setMode] = useState<'run' | 'builder' | 'page'>(initialMode);
+  const initialForm: FormSchema = formKey === LOAN_FORM_KEY ? loanForm
+    : { ...loanForm, key: formKey, name: formKey };
+  const initialPage: PageSchema = pageKey === SAMPLE_PAGE_KEY ? slaDefinitionsPage
+    : { ...slaDefinitionsPage, key: pageKey, name: pageKey };
+  const [formSchema, setFormSchema] = useState<FormSchema>(initialForm);
   const [formSource, setFormSource] = useState('hardcoded fallback (chưa tải backend)');
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [submitProblems, setSubmitProblems] = useState<FormProblem[]>([]);
@@ -50,26 +60,26 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
 
   // Schema builder giữ ở panel để chuyển tab không mất bản sửa dở;
   // definition tải từ backend chỉ ghi đè khi chưa sửa.
-  const [builderSchema, setBuilderSchema] = useState<FormSchema>(loanForm);
+  const [builderSchema, setBuilderSchema] = useState<FormSchema>(initialForm);
   const builderDirty = useRef(false);
 
-  const [pageSchema, setPageSchema] = useState<PageSchema>(slaDefinitionsPage);
+  const [pageSchema, setPageSchema] = useState<PageSchema>(initialPage);
   const [pageSource, setPageSource] = useState('hardcoded fallback (chưa tải backend)');
   // Page builder giữ schema riêng ở panel như form builder.
-  const [pageBuilderSchema, setPageBuilderSchema] = useState<PageSchema>(slaDefinitionsPage);
+  const [pageBuilderSchema, setPageBuilderSchema] = useState<PageSchema>(initialPage);
   const pageBuilderDirty = useRef(false);
 
 
   // Form definition từ backend /api/forms nếu có; lỗi thì dùng bản hardcode.
   useEffect(() => {
     let cancelled = false;
-    workApi.getFormDefinition(identity, LOAN_FORM_KEY)
+    workApi.getFormDefinition(identity, formKey)
       .then((definition) => {
-        const content = normalizeFormDefinition(definition, LOAN_FORM_KEY);
+        const content = normalizeFormDefinition(definition, formKey);
         if (!cancelled && content) {
           const version = (definition as { version?: unknown })?.version;
           setFormSchema(content);
-          setFormSource(`backend /api/forms/${LOAN_FORM_KEY} v${version ?? '?'}`);
+          setFormSource(`backend /api/forms/${formKey} v${version ?? '?'}`);
           if (!builderDirty.current) {
             setBuilderSchema(content);
           }
@@ -83,32 +93,32 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
         }
       });
     return () => { cancelled = true; };
-  }, [identity]);
+  }, [identity, formKey]);
 
   // Page definition từ backend /api/pages/{key}; lỗi thì fallback hardcode
   // (data vẫn từ /api/pages/{key}/data) và ghi rõ nguồn.
   useEffect(() => {
     let cancelled = false;
-    workApi.getPageDefinition(identity, SAMPLE_PAGE_KEY)
+    workApi.getPageDefinition(identity, pageKey)
       .then((definition) => {
-        const page = normalizePageDefinition(definition, SAMPLE_PAGE_KEY);
+        const page = normalizePageDefinition(definition, pageKey);
         if (!cancelled && page) {
           setPageSchema(page);
           if (!pageBuilderDirty.current) {
             setPageBuilderSchema(page);
           }
-          setPageSource(`backend /api/pages/${SAMPLE_PAGE_KEY}, data ${page.datasource.url}`);
+          setPageSource(`backend /api/pages/${pageKey}, data ${page.datasource.url}`);
         } else if (!cancelled) {
-          setPageSchema(slaDefinitionsPage);
+          setPageSchema(initialPage);
           setPageSource('hardcoded fallback (backend trả page definition không có columns[]), '
-            + `data ${slaDefinitionsPage.datasource.url}`);
+            + `data ${initialPage.datasource.url}`);
         }
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setPageSchema(slaDefinitionsPage);
+          setPageSchema(initialPage);
           setPageSource(`hardcoded fallback (lỗi tải backend: ${describeError(error)}), `
-            + `data ${slaDefinitionsPage.datasource.url}`);
+            + `data ${initialPage.datasource.url}`);
         }
       });
     return () => { cancelled = true; };
@@ -276,8 +286,8 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
       <section className="card">
         <h2>Page datatable (ProTable)</h2>
         <p className="muted">
-          Definition từ GET /api/pages/{SAMPLE_PAGE_KEY}, data từ
-          GET /api/pages/{SAMPLE_PAGE_KEY}/data {'{items,total}'}, có filter keyword,
+          Definition từ GET /api/pages/{pageKey}, data từ
+          GET /api/pages/{pageKey}/data {'{items,total}'}, có filter keyword,
           sort cột và pagination. Nguồn definition: {pageSource}.
         </p>
         <AntdPageView

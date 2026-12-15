@@ -1,0 +1,299 @@
+package com.example.spike.design.application;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+import com.example.spike.design.domain.DesignDefaults;
+import com.example.spike.design.domain.DesignException;
+import com.example.spike.design.domain.DesignFields;
+import com.example.spike.design.domain.ErrorCodes;
+import com.example.spike.design.domain.ModelTypes;
+import com.example.spike.design.infrastructure.persistence.DesignAppEntity;
+import com.example.spike.design.infrastructure.persistence.DesignAppRepository;
+import com.example.spike.design.infrastructure.persistence.DesignModelEntity;
+import com.example.spike.design.infrastructure.persistence.DesignModelRepository;
+import com.example.spike.design.infrastructure.persistence.DesignWorkspaceEntity;
+import com.example.spike.design.infrastructure.persistence.DesignWorkspaceRepository;
+import tools.jackson.databind.JsonNode;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Versioned workspace/app/model registry behind the Design shell. The
+ * registry stores metadata and a refKey into the module that owns the real
+ * definition; it never replaces those modules' APIs. Every query is scoped
+ * to the caller's tenant, so another tenant sees empty lists and 404s.
+ * Seeds the default tenant with workspace {@code default}, app
+ * {@code loanApp} and models referencing the existing sample definitions,
+ * plus bpmn/cmmn/dmn sample models carrying this project's own sample XML.
+ */
+@Service
+public class DesignRegistryService {
+
+    private final DesignWorkspaceRepository workspaces;
+    private final DesignAppRepository apps;
+    private final DesignModelRepository models;
+
+    public DesignRegistryService(DesignWorkspaceRepository workspaces, DesignAppRepository apps,
+                                 DesignModelRepository models) {
+        this.workspaces = workspaces;
+        this.apps = apps;
+        this.models = models;
+        seedSamples();
+    }
+
+    // --- workspaces ---
+
+    public List<Map<String, Object>> listWorkspaces(String tenantId) {
+        return latestPerKey(workspaces.findByTenantIdOrderByWorkspaceKeyAscVersionDesc(tenant(tenantId)),
+                DesignWorkspaceEntity::getWorkspaceKey, this::workspaceView);
+    }
+
+    public Map<String, Object> getWorkspace(String tenantId, String key) {
+        return workspaces.findFirstByTenantIdAndWorkspaceKeyOrderByVersionDesc(tenant(tenantId), key)
+                .map(this::workspaceView)
+                .orElseThrow(() -> notFound("Workspace", key));
+    }
+
+    @Transactional
+    public Map<String, Object> saveWorkspace(String tenantId, JsonNode body) {
+        String tenant = tenant(tenantId);
+        String key = requireKey(body);
+        String name = text(body, DesignFields.NAME, key);
+        int version = workspaces.findFirstByTenantIdAndWorkspaceKeyOrderByVersionDesc(tenant, key)
+                .map(e -> e.getVersion() + 1).orElse(1);
+        return workspaceView(workspaces.save(new DesignWorkspaceEntity(tenant, key, name,
+                text(body, DesignFields.DESCRIPTION, null), version, Instant.now())));
+    }
+
+    // --- apps ---
+
+    public List<Map<String, Object>> listApps(String tenantId, String workspaceKey) {
+        List<Map<String, Object>> result = latestPerKey(
+                apps.findByTenantIdOrderByAppKeyAscVersionDesc(tenant(tenantId)),
+                DesignAppEntity::getAppKey, this::appView);
+        if (workspaceKey != null && !workspaceKey.isBlank()) {
+            result.removeIf(app -> !workspaceKey.equals(app.get(DesignFields.WORKSPACE_KEY)));
+        }
+        return result;
+    }
+
+    public Map<String, Object> getApp(String tenantId, String key) {
+        return apps.findFirstByTenantIdAndAppKeyOrderByVersionDesc(tenant(tenantId), key)
+                .map(this::appView)
+                .orElseThrow(() -> notFound("App", key));
+    }
+
+    @Transactional
+    public Map<String, Object> saveApp(String tenantId, JsonNode body) {
+        String tenant = tenant(tenantId);
+        String key = requireKey(body);
+        String workspaceKey = text(body, DesignFields.WORKSPACE_KEY, DesignDefaults.SEED_WORKSPACE_KEY);
+        // The workspace must exist in the caller's tenant (404 otherwise, so
+        // apps cannot be attached across tenants).
+        getWorkspace(tenant, workspaceKey);
+        int version = apps.findFirstByTenantIdAndAppKeyOrderByVersionDesc(tenant, key)
+                .map(e -> e.getVersion() + 1).orElse(1);
+        return appView(apps.save(new DesignAppEntity(tenant, workspaceKey, key,
+                text(body, DesignFields.NAME, key), text(body, DesignFields.DESCRIPTION, null),
+                version, Instant.now())));
+    }
+
+    // --- models ---
+
+    public List<Map<String, Object>> listModels(String tenantId, String workspaceKey, String appKey,
+                                                String type, String query) {
+        List<DesignModelEntity> rows =
+                models.findByTenantIdOrderByModelTypeAscModelKeyAscVersionDesc(tenant(tenantId));
+        Map<String, DesignModelEntity> latest = new LinkedHashMap<>();
+        for (DesignModelEntity row : rows) {
+            latest.putIfAbsent(row.getModelType() + "/" + row.getModelKey(), row);
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        String needle = query == null ? "" : query.trim().toLowerCase();
+        for (DesignModelEntity row : latest.values()) {
+            if (workspaceKey != null && !workspaceKey.isBlank()
+                    && !workspaceKey.equals(row.getWorkspaceKey())) {
+                continue;
+            }
+            if (appKey != null && !appKey.isBlank() && !appKey.equals(row.getAppKey())) {
+                continue;
+            }
+            if (type != null && !type.isBlank() && !type.equals(row.getModelType())) {
+                continue;
+            }
+            if (!needle.isEmpty() && !row.getModelKey().toLowerCase().contains(needle)
+                    && !row.getName().toLowerCase().contains(needle)) {
+                continue;
+            }
+            result.add(modelView(row, false));
+        }
+        return result;
+    }
+
+    public Map<String, Object> getModel(String tenantId, String key, String type) {
+        String tenant = tenant(tenantId);
+        if (type != null && !type.isBlank()) {
+            return models.findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(tenant, type, key)
+                    .map(row -> modelView(row, true))
+                    .orElseThrow(() -> notFound("Model", key));
+        }
+        return models.findByTenantIdAndModelKeyOrderByVersionDesc(tenant, key).stream()
+                .findFirst()
+                .map(row -> modelView(row, true))
+                .orElseThrow(() -> notFound("Model", key));
+    }
+
+    @Transactional
+    public Map<String, Object> saveModel(String tenantId, JsonNode body) {
+        String tenant = tenant(tenantId);
+        String key = requireKey(body);
+        String type = text(body, DesignFields.TYPE, null);
+        if (!ModelTypes.isKnown(type)) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Unknown model type '" + type + "'; known types: " + ModelTypes.ALL);
+        }
+        String workspaceKey = text(body, DesignFields.WORKSPACE_KEY, DesignDefaults.SEED_WORKSPACE_KEY);
+        String appKey = text(body, DesignFields.APP_KEY, DesignDefaults.SEED_APP_KEY);
+        getWorkspace(tenant, workspaceKey);
+        getApp(tenant, appKey);
+        int version = models.findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(tenant, type, key)
+                .map(e -> e.getVersion() + 1).orElse(1);
+        String refKey = text(body, DesignFields.REF_KEY, key);
+        return modelView(models.save(new DesignModelEntity(tenant, workspaceKey, appKey, type, key,
+                text(body, DesignFields.NAME, key), text(body, DesignFields.DESCRIPTION, null),
+                refKey, text(body, DesignFields.CONTENT, null), version, Instant.now())), true);
+    }
+
+    // --- views ---
+
+    private Map<String, Object> workspaceView(DesignWorkspaceEntity e) {
+        Map<String, Object> view = baseView(e.getWorkspaceKey(), e.getName(), e.getDescription(),
+                e.getVersion(), e.getTenantId(), e.getCreatedAt(), e.getUpdatedAt());
+        return view;
+    }
+
+    private Map<String, Object> appView(DesignAppEntity e) {
+        Map<String, Object> view = baseView(e.getAppKey(), e.getName(), e.getDescription(),
+                e.getVersion(), e.getTenantId(), e.getCreatedAt(), e.getUpdatedAt());
+        view.put(DesignFields.WORKSPACE_KEY, e.getWorkspaceKey());
+        return view;
+    }
+
+    private Map<String, Object> modelView(DesignModelEntity e, boolean withContent) {
+        Map<String, Object> view = baseView(e.getModelKey(), e.getName(), e.getDescription(),
+                e.getVersion(), e.getTenantId(), e.getCreatedAt(), e.getUpdatedAt());
+        view.put(DesignFields.TYPE, e.getModelType());
+        view.put(DesignFields.WORKSPACE_KEY, e.getWorkspaceKey());
+        view.put(DesignFields.APP_KEY, e.getAppKey());
+        view.put(DesignFields.REF_KEY, e.getRefKey());
+        if (withContent) {
+            view.put(DesignFields.CONTENT, e.getContent());
+        }
+        return view;
+    }
+
+    private Map<String, Object> baseView(String key, String name, String description, int version,
+                                         String tenantId, Instant createdAt, Instant updatedAt) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put(DesignFields.KEY, key);
+        view.put(DesignFields.NAME, name);
+        view.put(DesignFields.DESCRIPTION, description);
+        view.put(DesignFields.VERSION, version);
+        view.put(DesignFields.TENANT_ID, tenantId);
+        view.put(DesignFields.CREATED_AT, createdAt.toString());
+        view.put(DesignFields.UPDATED_AT, updatedAt.toString());
+        return view;
+    }
+
+    private <T> List<Map<String, Object>> latestPerKey(List<T> rows, Function<T, String> keyOf,
+                                                       Function<T, Map<String, Object>> viewOf) {
+        Map<String, T> latest = new LinkedHashMap<>();
+        for (T row : rows) {
+            latest.putIfAbsent(keyOf.apply(row), row);
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        latest.values().forEach(row -> result.add(viewOf.apply(row)));
+        return result;
+    }
+
+    // --- helpers ---
+
+    private String tenant(String tenantId) {
+        return tenantId == null || tenantId.isBlank() ? DesignDefaults.DEFAULT_TENANT : tenantId;
+    }
+
+    private String requireKey(JsonNode body) {
+        String key = text(body, DesignFields.KEY, null);
+        if (key == null || !key.matches(DesignDefaults.KEY_PATTERN)) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Field 'key' is required and must match " + DesignDefaults.KEY_PATTERN);
+        }
+        return key;
+    }
+
+    private String text(JsonNode body, String field, String fallback) {
+        if (body == null || !body.isObject()) {
+            return fallback;
+        }
+        JsonNode node = body.get(field);
+        return node == null || node.isNull() || !node.isString() || node.asString().isBlank()
+                ? fallback : node.asString();
+    }
+
+    private DesignException notFound(String what, String key) {
+        return new DesignException(ErrorCodes.NOT_FOUND, 404, what + " '" + key + "' not found");
+    }
+
+    // --- seed ---
+
+    private void seedSamples() {
+        String tenant = DesignDefaults.DEFAULT_TENANT;
+        if (workspaces.findFirstByTenantIdAndWorkspaceKeyOrderByVersionDesc(
+                tenant, DesignDefaults.SEED_WORKSPACE_KEY).isPresent()) {
+            return;
+        }
+        Instant now = Instant.now();
+        workspaces.save(new DesignWorkspaceEntity(tenant, DesignDefaults.SEED_WORKSPACE_KEY,
+                DesignDefaults.SEED_WORKSPACE_NAME, "Workspace mặc định chứa app mẫu", 1, now));
+        apps.save(new DesignAppEntity(tenant, DesignDefaults.SEED_WORKSPACE_KEY,
+                DesignDefaults.SEED_APP_KEY, DesignDefaults.SEED_APP_NAME,
+                "App mẫu: các model tham chiếu definition hiện có", 1, now));
+        seedModel(ModelTypes.FORM, "loanApplication", "Loan Application Form", null);
+        seedModel(ModelTypes.FORM, "loanProcessOverview", "Loan Process Overview Form", null);
+        seedModel(ModelTypes.FORM, "loanCaseOverview", "Loan Case Overview Form", null);
+        seedModel(ModelTypes.PAGE, "slaDefinitionsPage", "SLA Definitions Page", null);
+        seedModel(ModelTypes.SERVICE, "customerService", "Customer Service", null);
+        seedModel(ModelTypes.DATA_DICTIONARY, "customerDictionary", "Customer Dictionary", null);
+        seedModel(ModelTypes.DATA_OBJECT, "customer", "Customer Data Object", null);
+        seedModel(ModelTypes.MASTER_DATA, "businessTypes", "Business Types", null);
+        seedModel(ModelTypes.SLA, "loanApplicationSLA", "Loan Application SLA", null);
+        seedModel(ModelTypes.BPMN, "customerOnboarding", "Customer Onboarding Process",
+                resourceText("processes/customer-onboarding.bpmn20.xml"));
+        seedModel(ModelTypes.CMMN, "customerCase", "Customer Case",
+                resourceText("cmmn/customer-case.cmmn"));
+        seedModel(ModelTypes.DMN, "riskDecision", "Risk Decision",
+                resourceText("decisions/risk-decision.dmn.xml"));
+    }
+
+    private void seedModel(String type, String key, String name, String content) {
+        models.save(new DesignModelEntity(DesignDefaults.DEFAULT_TENANT,
+                DesignDefaults.SEED_WORKSPACE_KEY, DesignDefaults.SEED_APP_KEY, type, key, name,
+                null, key, content, 1, Instant.now()));
+    }
+
+    private String resourceText(String path) {
+        try {
+            return new ClassPathResource(path).getContentAsString(StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+}

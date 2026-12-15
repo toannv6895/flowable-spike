@@ -1,0 +1,34 @@
+package com.example.spike.design.api;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import com.example.spike.design.domain.DesignException;
+import com.example.spike.design.domain.ErrorCodes;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+/** Maps design exceptions to stable error payloads without stack traces. */
+@RestControllerAdvice(basePackages = "com.example.spike.design")
+public class DesignExceptionHandler {
+
+    @ExceptionHandler(DesignException.class)
+    public ResponseEntity<Map<String, Object>> handle(DesignException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("errorCode", e.getErrorCode());
+        body.put("message", e.getMessage());
+        int status = e.getStatus() > 0 ? e.getStatus() : 500;
+        return ResponseEntity.status(HttpStatus.valueOf(status)).body(body);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleUnreadable(HttpMessageNotReadableException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("errorCode", ErrorCodes.INVALID);
+        body.put("message", "Request body must be valid JSON");
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+}
