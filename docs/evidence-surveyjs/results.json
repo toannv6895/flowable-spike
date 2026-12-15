@@ -1,0 +1,67 @@
+[
+  {
+    "n": "render form Loan VI",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "n": "datasource masterData label",
+    "ok": true,
+    "note": "kiểm tra dropdown sau"
+  },
+  {
+    "n": "fill applicant",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "n": "fill amount",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "n": "condition collateral hiện khi amount>100k",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "n": "masterData choices hiện",
+    "ok": false,
+    "note": ""
+  },
+  {
+    "n": "user picker identity choices",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "n": "paneldynamic repeat add",
+    "ok": false,
+    "note": "0->0"
+  },
+  {
+    "n": "Approve submit API thật",
+    "ok": false,
+    "note": ""
+  },
+  {
+    "n": "Reject bỏ validation submit",
+    "ok": true,
+    "note": "OK reject: {\"submissionId\":8,\"outcome\":\"reject\",\"variables\":{\"outcome\":\"reject\"},\"definitionVersion\":1}"
+  },
+  {
+    "n": "i18n EN",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "n": "wizard bước 1",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "n": "wizard chặn Next khi thiếu required",
+    "ok": true,
+    "note": ""
+  }
+]

@@ -17,9 +17,12 @@ const FormSpikePanel = lazy(() =>
 const WorkPanel = lazy(() =>
   import('./components/WorkPanel').then((m) => ({ default: m.WorkPanel })),
 );
+const SurveyPanel = lazy(() =>
+  import('./surveyspike/SurveyPanel').then((m) => ({ default: m.SurveyPanel })),
+);
 import { TestPanel } from './components/TestPanel';
 
-type Tab = 'definitions' | 'dictionary' | 'dataObjects' | 'masterData' | 'sla' | 'work' | 'formSpike' | 'logs' | 'import';
+type Tab = 'definitions' | 'dictionary' | 'dataObjects' | 'masterData' | 'sla' | 'work' | 'formSpike' | 'surveySpike' | 'logs' | 'import';
 type Mode = 'view' | 'edit' | 'test';
 
 const IDENTITY_STORAGE_KEY = 'service-registry-identity';
@@ -140,6 +143,9 @@ export default function App() {
         <button className={`tab${tab === 'formSpike' ? ' active' : ''}`} onClick={() => setTab('formSpike')}>
           Form spike
         </button>
+        <button className={`tab${tab === 'surveySpike' ? ' active' : ''}`} onClick={() => setTab('surveySpike')}>
+          SurveyJS spike
+        </button>
         <button className={`tab${tab === 'logs' ? ' active' : ''}`} onClick={() => setTab('logs')}>
           Logs &amp; metrics
         </button>
@@ -163,6 +169,11 @@ export default function App() {
       {tab === 'formSpike' && (
         <Suspense fallback={<p className="muted">Loading form spike…</p>}>
           <FormSpikePanel identity={identity} />
+        </Suspense>
+      )}
+      {tab === 'surveySpike' && (
+        <Suspense fallback={<p className="muted">Loading SurveyJS spike…</p>}>
+          <SurveyPanel identity={identity} />
         </Suspense>
       )}
       {tab === 'logs' && <LogsPanel identity={identity} />}

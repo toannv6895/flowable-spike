@@ -9,10 +9,11 @@ export default defineConfig({
       scss: { quietDeps: true, silenceDeprecations: ['import'] },
     },
   },
+  preview: { port: 5176, proxy: { '/api': 'http://localhost:18081' } },
   server: {
-    port: 5173,
+    port: 5176,
     proxy: {
-      '/api': 'http://localhost:8080',
+      '/api': 'http://localhost:18081',
     },
   },
 });

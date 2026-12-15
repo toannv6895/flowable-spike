@@ -1,0 +1,47 @@
+[
+  {
+    "n": "masterData pick Sản xuất",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "n": "user picker pick Olivia",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "n": "dropdown giữ giá trị",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "n": "upload file qua onUploadFiles",
+    "ok": false,
+    "note": ""
+  },
+  {
+    "n": "paneldynamic repeat add",
+    "ok": true,
+    "note": "0->1"
+  },
+  {
+    "n": "Approve submit API thật",
+    "ok": true,
+    "note": "OK approve: {\"submissionId\":6,\"outcome\":\"approve\",\"variables\":{\"applicant\":\"Nguyễn Văn A\",\"amount\":200000,\"loanType\":\"MANUFACTURING\",\"approver\":\"olivia\",\"guarantors\":[{\"name\":\"Trần B\"}],\"confirmed\":true,\"collateral\":\"Nhà đất\",\"outcome\":\"approve\"},\"definitionVersion\":1}"
+  },
+  {
+    "n": "Reject bỏ validation",
+    "ok": true,
+    "note": "OK reject: {\"submissionId\":7,\"outcome\":\"reject\",\"variables\":{\"outcome\":\"reject\"},\"definitionVersion\":1}"
+  },
+  {
+    "n": "wizard sang bước 2 + signature pad",
+    "ok": false,
+    "note": ""
+  },
+  {
+    "n": "signature vẽ được",
+    "ok": false,
+    "note": ""
+  }
+]
