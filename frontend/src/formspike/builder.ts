@@ -13,8 +13,8 @@ import {
 
 // Logic cây component thuần cho builder kéo-thả: không React, không fetch,
 // mọi thao tác trả mảng/object mới (không mutate input) để unit test được
-// và preview amis cập nhật theo state. Builder chỉ sửa schema của mình;
-// amis-editor không dùng vì nó sửa amis schema (nguồn sự thật là schema này).
+// và preview antd cập nhật theo state. Builder chỉ sửa schema của mình;
+// editor ngoài không dùng vì nó sửa antd schema (nguồn sự thật là schema này).
 
 export interface PaletteItem {
   type: ComponentType;
@@ -178,7 +178,7 @@ export function uniqueVariable(components: FormComponent[], base: string): strin
 
 /**
  * Quy tắc lồng container: không lồng container nào trong subform (combo
- * của amis chỉ chứa form item, biến con của container phẳng phải nằm cấp
+ * của antd chỉ chứa form item, biến con của container phẳng phải nằm cấp
  * form nên không có nghĩa trong một dòng lặp). Subform trong container
  * phẳng (panel/tabs/wizard/accordion/modal) được phép.
  */
@@ -788,7 +788,7 @@ export function boundComponents(
   return refs;
 }
 
-/** Lọc values amis trả về (kèm outcome/__super...) còn biến của form. */
+/** Lọc values antd trả về (kèm outcome/__super...) còn biến của form. */
 export function previewDataFromValues(
   values: Record<string, unknown>,
   schema: FormSchema,

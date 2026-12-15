@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react';
 import { Identity } from '../api/types';
-import { normalizeDatasource, parseFormDefinition } from '../formspike/adapter';
+import { normalizeDatasource, parseFormDefinition } from '../formspike/antdAdapter';
 import { describeError, FormApiError, workApi } from '../formspike/api';
 import {
   buildSimpleCondition,
@@ -35,7 +35,7 @@ import {
   updateOutcome,
   withLocalizedValue,
 } from '../formspike/builder';
-import { AmisEnvHandlers } from '../formspike/env';
+import { FormHandlers } from '../formspike/env';
 import {
   extractProblems,
   FormDefinitionSummary,
@@ -57,15 +57,15 @@ import {
   PickerKind,
   resolveLabel,
 } from '../formspike/schema';
-import { AmisFormView } from './AmisFormView';
+import { AntdFormView } from './AntdFormView';
 import { FormProblems } from './FormProblems';
 
-// Builder kéo-thả tự xây trên schema riêng (KHÔNG amis-editor: editor đó sửa
-// amis schema, còn nguồn sự thật ở đây là schema của mình). HTML5 drag-drop
+// Builder kéo-thả tự xây trên schema riêng (KHÔNG editor ngoài: editor đó sửa
+// antd schema, còn nguồn sự thật ở đây là schema của mình). HTML5 drag-drop
 // thuần, không thêm dependency.
-// WYSIWYG: danh sách canvas kéo-thả nằm cạnh/trên preview amis thật
-// (AmisFormView qua adapter) cập nhật trực tiếp — không overlay lên DOM của
-// amis vì DOM đó do renderer sinh ra, overlay theo tọa độ sẽ vỡ khi amis
+// WYSIWYG: danh sách canvas kéo-thả nằm cạnh/trên preview antd thật
+// (AntdFormView qua adapter) cập nhật trực tiếp — không overlay lên DOM của
+// antd vì DOM đó do renderer sinh ra, overlay theo tọa độ sẽ vỡ khi antd
 // đổi layout/theme. Canvas là nơi chọn/sắp xếp, preview là bản render thật.
 
 type DragPayload =
@@ -105,7 +105,7 @@ export interface FormBuilderProps {
    *  Chạy/Builder không mất bản sửa dở khi component unmount. */
   schema: FormSchema;
   onSchemaChange: (schema: FormSchema, options?: { dirty?: boolean }) => void;
-  handlers?: AmisEnvHandlers;
+  handlers?: FormHandlers;
   onDeployed?: (schema: FormSchema, version: unknown) => void;
 }
 
@@ -140,10 +140,10 @@ export function FormBuilder({
       : []),
   ].filter((variable, index, all) => all.indexOf(variable) === index);
 
-  // Dữ liệu nhập thử của preview: amis báo qua onDataChange vào ref (không
+  // Dữ liệu nhập thử của preview: antd báo qua onDataChange vào ref (không
   // rerender khi gõ); mỗi lần schema preview đổi, reconcile giữ giá trị của
   // component còn nguyên id+variable+type, bỏ phần đổi variable/xoá/mở
-  // definition khác. initialData mới seed lại vào amis form.
+  // definition khác. initialData mới seed lại vào antd form.
   const previewDataRef = useRef<Record<string, unknown>>({});
   const previewSchemaRef = useRef<FormSchema | null>(null);
   const [previewNonce, setPreviewNonce] = useState(0);
@@ -575,7 +575,7 @@ export function FormBuilder({
       )}
 
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h3>Preview (amis, cập nhật trực tiếp)</h3>
+        <h3>Preview (antd, cập nhật trực tiếp)</h3>
         <button type="button" className="btn secondary builder-mini"
           onClick={resetPreviewData}>
           Xoá dữ liệu nhập thử
@@ -585,7 +585,7 @@ export function FormBuilder({
         Dữ liệu nhập thử được giữ khi sửa label/required/điều kiện; đổi
         variable, xoá component hoặc mở definition khác thì phần liên quan reset.
       </p>
-      <AmisFormView
+      <AntdFormView
         key={`builder-preview-${previewNonce}-${locale}-${identity.tenant}-${identity.user}-${identity.groups}`}
         identity={identity}
         schema={previewSchema}
@@ -747,7 +747,7 @@ function PropertyPanel({ component, variables, onPatch }: {
       <ParityPropertyEditor component={component} onPatch={onPatch} />
       {component.type === 'validationPanel' && (
         <p className="muted" style={{ fontSize: 12 }}>
-          Hiển thị lỗi validation hiện tại của form (đọc từ formStore amis);
+          Hiển thị lỗi validation hiện tại của form (đọc từ form antd);
           label là tiêu đề panel.
         </p>
       )}

@@ -6,11 +6,11 @@ import {
   Locale,
   resolveLabel,
 } from './schema';
-import { normalizeDatasource } from './adapter';
+import { normalizeDatasource } from './antdAdapter';
 
 // Validation thuần cho từng bước wizard (nút Next): kiểm required /
 // requiredWhen / kiểu giá trị của component trong bước hiện tại theo giá
-// trị form hiện tại. Không React, không amis — unit test trực tiếp.
+// trị form hiện tại. Không React, không antd — unit test trực tiếp.
 // Semantics khớp condition.ts phía server: empty = null/''/mảng rỗng.
 
 export interface StepValidationError {
@@ -201,7 +201,7 @@ function validateComponents(
 ): void {
   for (const component of components) {
     // Ẩn theo visibleWhen hoặc disabled (enabledWhen sai) thì không
-    // validate — khớp hành vi submit của amis.
+    // validate — khớp hành vi submit của antd.
     if (!evaluateCondition(component.visibleWhen, values, true)) {
       continue;
     }

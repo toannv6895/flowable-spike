@@ -17,3 +17,12 @@ submit backend với document metadata + confirmed=true.
 Bug spike phát hiện và sửa trong lúc test: thiếu `name` binding làm
 values rỗng; `renderFormItem` bị beta bỏ qua (phải `formItemRender`);
 checkbox/upload set checked/fileList tường minh làm hỏng inject.
+
+## Migration antd đầy đủ (15/12/2026)
+
+Browser Chromium thật + backend thật sau khi thay amis hoàn toàn:
+bộ chính 11 PASS / 0 FAIL (screenshot 10–15: form Loan, filled, Reject,
+page ProTable, builder, Work), bộ component giàu 12 PASS / 0 FAIL
+(screenshot 16–17: taskList/query/chart/gallery/tabs/accordion/wizard/
+richText/masterDetail, wizard Next bị chặn). Không chữ Trung, không
+pageerror. Chi tiết: `docs/antd-migration.md`.

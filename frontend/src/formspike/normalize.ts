@@ -206,7 +206,7 @@ export function normalizePageDefinition(
 
 /** Datasource page từ definition backend ({type: masterData|serviceRegistry|
  *  slaDefinitions|static, ...}; legacy {kind} hoặc {url} cũng nhận).
- *  url luôn là endpoint data suy ra từ key để amis CRUD gọi /data. */
+ *  url luôn là endpoint data suy ra từ key để antd CRUD gọi /data. */
 /** sorts từ definition: [{field,direction}] hoặc ["field:asc", ...]. */
 export function normalizePageSorts(raw: unknown): PageSort[] {
   if (!Array.isArray(raw)) {
@@ -312,7 +312,7 @@ export interface IdentityOption {
   value: string;
 }
 
-/** {items:[{id,label}]} -> options amis; group mang tiền tố group: để
+/** {items:[{id,label}]} -> options antd; group mang tiền tố group: để
  *  phân biệt với user id trùng tên (giữ quy ước mock cũ). */
 export function identityItemsToOptions(
   payload: unknown,
@@ -394,7 +394,7 @@ export function extractFileRefs(value: unknown): FileRef[] {
   return [...refs.values()];
 }
 
-/** Biến file từ task có thể là fileId trần hoặc metadata object; amis
+/** Biến file từ task có thể là fileId trần hoặc metadata object; antd
  *  input-file cần {value,url,name} để hiện tên + click được. */
 export function normalizeFileValue(value: unknown): unknown {
   const ref = toFileRef(value);

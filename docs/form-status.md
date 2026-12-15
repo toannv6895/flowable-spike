@@ -233,3 +233,15 @@ remount. Cần kiểm tra lại `npm run dev` trên máy thật sau sửa depend
   chỉ trang hiện tại, richText lồng subform theo formKey chưa sanitize,
   dataObject datasource tối đa 200 item, toast lỗi amis còn tiếng Trung,
   pageerror mobx-state-tree khi remount (không chặn).
+
+## Quyết định chuyển antd + ProComponents (15/12/2026, branch spike-antd)
+
+Olivia quyết chuyển Form Engine từ amis sang antd + ProComponents sau
+spike so sánh SurveyJS/antd. Đã migrate hoàn toàn trên branch
+`spike-antd`: renderer antd phủ 45 type (44 palette + hidden), ProTable
+cho page/list/query, builder/Work preview antd, gỡ amis/mobx, React 19.
+Chi tiết + số đo: `docs/antd-migration.md`. Kiểm chứng: vitest 55/55,
+mvn 133/133, build dist 2,16 MB, browser thật 11 + 12 PASS / 0 FAIL,
+evidence `docs/evidence-antd/10–17`. Partial: ProComponents beta cho
+antd 6, chưa chạy lại toàn bộ bộ browser amis, actionButton service
+thật BLOCKED trong sandbox.
