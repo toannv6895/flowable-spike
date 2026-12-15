@@ -20,6 +20,15 @@ public final class ProblemIds {
     public static final String DUPLICATE_OUTCOME_VALUE = "duplicateOutcomeValue";
     public static final String MULTIPLE_PRIMARY_OUTCOMES = "multiplePrimaryOutcomes";
     public static final String INVALID_CONDITION = "invalidCondition";
+    public static final String INVALID_DATASOURCE = "invalidDatasource";
+    // Submission (runtime) problems
+    public static final String REQUIRED = "required";
+    public static final String INVALID_TYPE = "invalidType";
+    public static final String MISSING_OUTCOME = "missingOutcome";
+    public static final String UNKNOWN_OUTCOME = "unknownOutcome";
+    public static final String INVALID_VARIABLES = "invalidVariables";
+    public static final String TASK_NOT_FOUND = "taskNotFound";
+    public static final String TASK_HAS_NO_FORM = "taskHasNoForm";
 
     private ProblemIds() {
     }

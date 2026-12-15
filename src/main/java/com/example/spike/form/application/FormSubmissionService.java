@@ -1,0 +1,135 @@
+package com.example.spike.form.application;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.example.spike.form.domain.ErrorCodes;
+import com.example.spike.form.domain.FormDefaults;
+import com.example.spike.form.domain.FormException;
+import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.infrastructure.persistence.FormSubmissionEntity;
+import com.example.spike.form.infrastructure.persistence.FormSubmissionRepository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Runtime form submission: validate against the latest (or pinned) definition
+ * version in the caller's tenant, persist the cleaned variables as the audit
+ * record, and list past submissions.
+ */
+@Service
+public class FormSubmissionService {
+
+    /** Outcome of an accepted submission. */
+    public record Submission(long submissionId, String formKey, int definitionVersion, String outcome,
+                             ObjectNode variables, String actor, String taskId, Instant createdAt) {
+    }
+
+    private final FormDefinitionService definitionService;
+    private final FormSubmissionValidator submissionValidator;
+    private final FormSubmissionRepository submissionRepository;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public FormSubmissionService(FormDefinitionService definitionService,
+                                 FormSubmissionValidator submissionValidator,
+                                 FormSubmissionRepository submissionRepository) {
+        this.definitionService = definitionService;
+        this.submissionValidator = submissionValidator;
+        this.submissionRepository = submissionRepository;
+    }
+
+    @Transactional
+    public Submission submit(String tenantId, String formKey, String outcome, JsonNode variables, String actor) {
+        JsonNode definition = definitionService.getRequired(tenantId, formKey, null);
+        return submitAgainst(tenantId, definition, outcome, variables, actor, null);
+    }
+
+    /**
+     * Validates and persists a submission against an already-resolved
+     * definition (task flow pins the version from form:reference).
+     * Throws 422 with problems when validation fails; nothing is persisted.
+     */
+    @Transactional
+    public Submission submitAgainst(String tenantId, JsonNode definition, String outcome,
+                                    JsonNode variables, String actor, String taskId) {
+        String formKey = definition.path(FormFields.KEY).asString();
+        int version = definition.path(FormFields.VERSION).asInt(0);
+        var result = submissionValidator.validate(definition, outcome, variables);
+        if (!result.problems().isEmpty()) {
+            throw new FormException(ErrorCodes.SUBMISSION_INVALID, 422,
+                    "Form submission is invalid", result.problems());
+        }
+        ObjectNode cleaned = result.variables();
+        // Keep a hidden "outcome" component (seed schema) in sync with the outcome.
+        if (hasComponentVariable(definition, FormDefaults.OUTCOME_VARIABLE)) {
+            cleaned.put(FormDefaults.OUTCOME_VARIABLE, outcome);
+        }
+        String tenant = tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
+        String effectiveActor = actor == null || actor.isBlank() ? FormDefaults.SYSTEM_ACTOR : actor;
+        Instant createdAt = Instant.now();
+        FormSubmissionEntity entity = submissionRepository.save(new FormSubmissionEntity(
+                tenant, formKey, version, outcome, toJson(cleaned), effectiveActor, taskId, createdAt));
+        return new Submission(entity.getId(), formKey, version, outcome, cleaned,
+                effectiveActor, taskId, createdAt);
+    }
+
+    public List<Map<String, Object>> submissions(String tenantId, String formKey) {
+        // 404 when the form does not exist in this tenant (isolation).
+        definitionService.getRequired(tenantId, formKey, null);
+        String tenant = tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
+        return submissionRepository.findByTenantIdAndFormKeyOrderByIdDesc(tenant, formKey).stream()
+                .map(this::toView)
+                .toList();
+    }
+
+    private Map<String, Object> toView(FormSubmissionEntity entity) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("submissionId", entity.getId());
+        view.put("formKey", entity.getFormKey());
+        view.put("definitionVersion", entity.getDefinitionVersion());
+        view.put("outcome", entity.getOutcome());
+        view.put("variables", fromJson(entity.getVariablesJson()));
+        view.put("actor", entity.getActor());
+        view.put("taskId", entity.getTaskId());
+        view.put("createdAt", entity.getCreatedAt().toString());
+        return view;
+    }
+
+    private boolean hasComponentVariable(JsonNode definition, String variable) {
+        JsonNode components = definition.get(FormFields.COMPONENTS);
+        if (components == null || !components.isArray()) {
+            return false;
+        }
+        for (JsonNode component : components) {
+            JsonNode componentVariable = component.get(FormFields.VARIABLE);
+            if (componentVariable != null && componentVariable.isString()
+                    && variable.equals(componentVariable.asString())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private JsonNode fromJson(String json) {
+        try {
+            return objectMapper.readTree(json);
+        } catch (Exception e) {
+            throw new FormException(ErrorCodes.DEFINITION_INVALID, 500,
+                    "Stored submission cannot be parsed: " + e.getMessage());
+        }
+    }
+
+    private String toJson(JsonNode node) {
+        try {
+            return objectMapper.writeValueAsString(node);
+        } catch (Exception e) {
+            throw new FormException(ErrorCodes.DEFINITION_INVALID, 500,
+                    "Submission cannot be serialized: " + e.getMessage());
+        }
+    }
+}

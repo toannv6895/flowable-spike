@@ -7,6 +7,7 @@ import java.util.Set;
 
 import com.example.spike.form.domain.ComponentTypes;
 import com.example.spike.form.domain.ConditionTypes;
+import com.example.spike.form.domain.DatasourceTypes;
 import com.example.spike.form.domain.FormFields;
 import com.example.spike.form.domain.ProblemIds;
 import com.example.spike.form.domain.ValidationProblem;
@@ -114,6 +115,10 @@ public class FormDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                     "Component options must be an array"));
         }
+        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        if (datasource != null && !datasource.isNull()) {
+            validateDatasource(datasource, problems);
+        }
         for (String field : java.util.List.of(FormFields.CONDITION,
                 FormFields.VISIBLE_WHEN, FormFields.REQUIRED_WHEN)) {
             JsonNode condition = component.get(field);
@@ -123,6 +128,75 @@ public class FormDefinitionValidator {
         }
         if (ComponentTypes.SUBFORM.equals(type)) {
             validateSubform(component, problems, componentIds, variables, depth);
+        }
+    }
+
+    /**
+     * Datasource: {type:"masterData", collectionKey} |
+     * {type:"serviceRegistry", serviceKey, operationKey, parameters?} |
+     * {type:"static", options:[{label,value}]}. Legacy "kind" accepted as type.
+     * Optional labelField/valueField must be non-blank strings.
+     */
+    private void validateDatasource(JsonNode datasource, List<ValidationProblem> problems) {
+        if (!datasource.isObject()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    "Component datasource must be an object"));
+            return;
+        }
+        String type = text(datasource, FormFields.TYPE);
+        if (isBlank(type)) {
+            type = text(datasource, FormFields.KIND);
+        }
+        if (isBlank(type) || !DatasourceTypes.VALUES.contains(type)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    "Datasource type must be one of static, masterData, serviceRegistry"));
+            return;
+        }
+        switch (type) {
+            case DatasourceTypes.MASTER_DATA -> {
+                if (isBlank(text(datasource, FormFields.COLLECTION_KEY))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "masterData datasource requires a collectionKey"));
+                }
+            }
+            case DatasourceTypes.SERVICE_REGISTRY -> {
+                if (isBlank(text(datasource, FormFields.SERVICE_KEY))
+                        || isBlank(text(datasource, FormFields.OPERATION_KEY))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "serviceRegistry datasource requires serviceKey and operationKey"));
+                }
+                JsonNode parameters = datasource.get(FormFields.PARAMETERS);
+                if (parameters != null && !parameters.isNull() && !parameters.isObject()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "serviceRegistry datasource parameters must be an object"));
+                }
+            }
+            case DatasourceTypes.STATIC -> {
+                JsonNode options = datasource.get(FormFields.OPTIONS);
+                if (options == null || !options.isArray()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "static datasource requires an options array"));
+                } else {
+                    for (JsonNode option : options) {
+                        if (option == null || !option.isObject() || !option.has(FormFields.VALUE)) {
+                            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                                    "static datasource options must be objects with a value"));
+                            break;
+                        }
+                    }
+                }
+            }
+            default -> {
+                // unreachable: type checked above
+            }
+        }
+        for (String field : List.of(FormFields.LABEL_FIELD, FormFields.VALUE_FIELD)) {
+            JsonNode mapping = datasource.get(field);
+            if (mapping != null && !mapping.isNull()
+                    && (!mapping.isString() || mapping.asString().isBlank())) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                        "Datasource " + field + " must be a non-blank string"));
+            }
         }
     }
 

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { formToAmis } from './adapter';
+import {
+  datasourceToAmis,
+  formToAmis,
+  normalizeDatasource,
+  parseFormDefinition,
+} from './adapter';
 import { conditionNodeToExpression, conditionToAmis } from './condition';
-import { loanForm } from './schema';
+import { FormSchema, loanForm, resolveLabel } from './schema';
 
 describe('condition translator', () => {
   it('keeps raw string conditions', () => {
@@ -54,8 +59,12 @@ describe('condition translator', () => {
 });
 
 describe('form adapter', () => {
-  const amis = formToAmis(loanForm) as {
-    body: { body: Record<string, unknown>[]; actions: Record<string, unknown>[] };
+  const amis = formToAmis(loanForm, 'en') as {
+    body: {
+      api: { method: string; url: string; data: Record<string, unknown> };
+      body: Record<string, unknown>[];
+      actions: Record<string, unknown>[];
+    };
   };
 
   it('maps core components and condition trees', () => {
@@ -92,9 +101,182 @@ describe('form adapter', () => {
     const rejectActions = reject.onEvent.click.actions;
     expect(rejectActions).toHaveLength(1);
     expect(rejectActions[0].actionType).toBe('ajax');
-    const api = (rejectActions[0].args as { api: { data: Record<string, string> } }).api;
+    const api = (rejectActions[0].args as {
+      api: { method: string; url: string; data: { outcome: string; variables: Record<string, string> } };
+    }).api;
+    expect(api.method).toBe('post');
+    expect(api.url).toBe('/api/forms/loanApplication/submit');
     expect(api.data.outcome).toBe('reject');
-    expect(api.data.applicant).toBe('${applicant}');
-    expect(api.data.amount).toBe('${amount}');
+    expect(api.data.variables.applicant).toBe('${applicant}');
+    expect(api.data.variables.amount).toBe('${amount}');
+    expect(api.data.variables).not.toHaveProperty('outcome');
+  });
+
+  it('form submit posts {outcome, variables} to the real submit endpoint', () => {
+    expect(amis.body.api.method).toBe('post');
+    expect(amis.body.api.url).toBe('/api/forms/loanApplication/submit');
+    expect(amis.body.api.data.outcome).toBe('${outcome}');
+    const variables = amis.body.api.data.variables as Record<string, string>;
+    expect(variables.applicant).toBe('${applicant}');
+    expect(variables.guarantors).toBe('${guarantors}');
+    expect(variables).not.toHaveProperty('outcome');
+  });
+});
+
+describe('datasource adapter', () => {
+  it('masterData resolves via the form datasource endpoint', () => {
+    expect(datasourceToAmis(
+      { type: 'masterData', collectionKey: 'businessTypes' }, 'vi',
+    )).toEqual({
+      source: { method: 'get', url: '/api/forms/datasources/master-data/businessTypes' },
+    });
+    expect(datasourceToAmis(
+      { type: 'masterData', collectionKey: 'a/b', labelField: 'name', valueField: 'code' },
+      'vi',
+    )).toEqual({
+      source: {
+        method: 'get',
+        url: '/api/forms/datasources/master-data/a%2Fb?labelField=name&valueField=code',
+      },
+    });
+  });
+
+  it('serviceRegistry resolves via POST with service/operation/parameters', () => {
+    expect(datasourceToAmis({
+      type: 'serviceRegistry',
+      serviceKey: 'crm',
+      operationKey: 'listCustomers',
+      parameters: { region: 'HN' },
+      labelField: 'name',
+      valueField: 'id',
+    }, 'vi')).toEqual({
+      source: {
+        method: 'post',
+        url: '/api/forms/datasources/service-registry',
+        data: {
+          serviceKey: 'crm',
+          operationKey: 'listCustomers',
+          parameters: { region: 'HN' },
+          labelField: 'name',
+          valueField: 'id',
+        },
+      },
+    });
+    // parameters mặc định {} và label/valueField chỉ gửi khi có.
+    expect(datasourceToAmis(
+      { type: 'serviceRegistry', serviceKey: 'crm', operationKey: 'ping' }, 'en',
+    )).toEqual({
+      source: {
+        method: 'post',
+        url: '/api/forms/datasources/service-registry',
+        data: { serviceKey: 'crm', operationKey: 'ping', parameters: {} },
+      },
+    });
+  });
+
+  it('static options keep values and localize labels', () => {
+    const ds = {
+      type: 'static' as const,
+      options: [{ label: { vi: 'Chi nhánh', en: 'Branch' }, value: 'branch' }],
+    };
+    expect(datasourceToAmis(ds, 'vi')).toEqual({
+      options: [{ label: 'Chi nhánh', value: 'branch' }],
+    });
+    expect(datasourceToAmis(ds, 'en')).toEqual({
+      options: [{ label: 'Branch', value: 'branch' }],
+    });
+  });
+
+  it('legacy {kind} datasource is normalized', () => {
+    expect(normalizeDatasource({ kind: 'masterData', collectionKey: 'businessTypes' }))
+      .toEqual({ type: 'masterData', collectionKey: 'businessTypes' });
+    expect(datasourceToAmis({ kind: 'masterData', collectionKey: 'businessTypes' }, 'vi'))
+      .toEqual({
+        source: { method: 'get', url: '/api/forms/datasources/master-data/businessTypes' },
+      });
+    expect(datasourceToAmis(undefined, 'vi')).toEqual({});
+  });
+
+  it('loan form select uses normalized masterData datasource', () => {
+    const amis = formToAmis(loanForm, 'vi') as {
+      body: { body: Record<string, unknown>[] };
+    };
+    const loanType = amis.body.body.find((c) => c.name === 'loanType');
+    expect(loanType?.source).toEqual({
+      method: 'get',
+      url: '/api/forms/datasources/master-data/businessTypes',
+    });
+  });
+});
+
+describe('i18n labels', () => {
+  it('resolveLabel picks locale, falls back, passes strings through', () => {
+    expect(resolveLabel({ vi: 'Người vay', en: 'Applicant' }, 'vi')).toBe('Người vay');
+    expect(resolveLabel({ vi: 'Người vay', en: 'Applicant' }, 'en')).toBe('Applicant');
+    expect(resolveLabel({ en: 'Only EN' }, 'vi')).toBe('Only EN');
+    expect(resolveLabel({ vi: 'Chỉ VI' }, 'en')).toBe('Chỉ VI');
+    expect(resolveLabel('Plain', 'vi')).toBe('Plain');
+    expect(resolveLabel(undefined, 'vi')).toBe('');
+    expect(resolveLabel({}, 'en')).toBe('');
+  });
+
+  it('loan form renders bilingual labels, placeholders, outcomes, subform', () => {
+    const vi = formToAmis(loanForm, 'vi') as {
+      title: string;
+      body: { body: Record<string, unknown>[]; actions: Record<string, unknown>[] };
+    };
+    const en = formToAmis(loanForm, 'en') as typeof vi;
+    expect(vi.title).toBe('Đơn vay');
+    expect(en.title).toBe('Loan application');
+    const viByName = Object.fromEntries(vi.body.body.map((c) => [c.name, c]));
+    const enByName = Object.fromEntries(en.body.body.map((c) => [c.name, c]));
+    expect(viByName.applicant.label).toBe('Người vay');
+    expect(viByName.applicant.placeholder).toBe('Họ và tên');
+    expect(enByName.applicant.label).toBe('Applicant');
+    expect(vi.body.actions.map((a) => a.label)).toEqual(['Phê duyệt', 'Từ chối']);
+    expect(en.body.actions.map((a) => a.label)).toEqual(['Approve', 'Reject']);
+    const guarantors = viByName.guarantors.items as Record<string, unknown>[];
+    expect(guarantors[0].label).toBe('Tên người bảo lãnh');
+    expect(viByName.channel.options).toEqual([
+      { label: 'Chi nhánh', value: 'branch' },
+      { label: 'Trực tuyến', value: 'online' },
+    ]);
+  });
+
+  it('plain-string definition (backend seed cũ) renders in both locales', () => {
+    const legacy: FormSchema = {
+      key: 'legacy',
+      name: 'Legacy form',
+      components: [{ id: 'a', type: 'text', label: 'Name', variable: 'name' }],
+      outcomes: [{ value: 'ok', label: 'OK', primary: true }],
+    };
+    for (const locale of ['vi', 'en'] as const) {
+      const amis = formToAmis(legacy, locale) as {
+        title: string;
+        body: { body: Record<string, unknown>[]; actions: Record<string, unknown>[] };
+      };
+      expect(amis.title).toBe('Legacy form');
+      expect(amis.body.body[0].label).toBe('Name');
+      expect(amis.body.actions[0].label).toBe('OK');
+    }
+  });
+});
+
+describe('builder JSON parse', () => {
+  it('accepts a valid definition', () => {
+    const result = parseFormDefinition(JSON.stringify(loanForm));
+    expect(result.error).toBeNull();
+    expect(result.schema?.key).toBe('loanApplication');
+  });
+
+  it('invalid JSON returns error instead of throwing', () => {
+    const result = parseFormDefinition('{ "key": ');
+    expect(result.schema).toBeNull();
+    expect(result.error).toMatch(/JSON sai cú pháp/);
+  });
+
+  it('missing components/outcomes returns error', () => {
+    expect(parseFormDefinition('{"key":"x"}').error).toMatch(/components/);
+    expect(parseFormDefinition('null').schema).toBeNull();
   });
 });

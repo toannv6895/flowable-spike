@@ -1,0 +1,81 @@
+// Theme cxd chọn lọc thay amis/lib/themes/cxd.css + amis/lib/helper.css đầy đủ.
+// Chỉ import partial của renderer thật sự dùng (Page/Form/CRUD/Table + inputs
+// trong amis-selective.ts); bỏ chart/video/carousel/editor/tree/... và
+// _thirds (codemirror/froala/tinymce/video-react/cropper/office-viewer).
+// iconfont.css vẫn giữ riêng: CRUD/combo dùng fa-plus/fa-refresh/fa-sync.
+// Khi thêm renderer mới vào amis-selective.ts phải thêm partial tương ứng ở đây.
+
+// Biến CSS + theme cxd.
+@import 'amis-ui/scss/properties';
+@import 'amis-ui/scss/components';
+@import 'amis-ui/scss/themes/cxd-variables';
+@import 'amis-ui/scss/mixins';
+
+// Base + layout.
+@import 'amis-ui/scss/base/reset';
+@import 'amis-ui/scss/base/normalize';
+@import 'amis-ui/scss/base/typography';
+@import 'amis-ui/scss/base/common';
+@import 'amis-ui/scss/base/animate';
+@import 'amis-ui/scss/layout/layout';
+@import 'amis-ui/scss/layout/grid';
+
+// Component dùng chung của Page/Form/CRUD/Table.
+@import 'amis-ui/scss/components/button';
+@import 'amis-ui/scss/components/badge';
+@import 'amis-ui/scss/components/modal';
+@import 'amis-ui/scss/components/tooltip';
+@import 'amis-ui/scss/components/tpl';
+@import 'amis-ui/scss/components/popover';
+@import 'amis-ui/scss/components/popup';
+@import 'amis-ui/scss/components/toast';
+@import 'amis-ui/scss/components/alert';
+@import 'amis-ui/scss/components/page';
+@import 'amis-ui/scss/components/remark';
+@import 'amis-ui/scss/components/panel';
+@import 'amis-ui/scss/components/spinner';
+@import 'amis-ui/scss/components/button-group';
+@import 'amis-ui/scss/components/dropdown';
+@import 'amis-ui/scss/components/calendar';
+@import 'amis-ui/scss/components/react-datetime';
+@import 'amis-ui/scss/components/crud';
+@import 'amis-ui/scss/components/table';
+@import 'amis-ui/scss/components/column-toggler';
+@import 'amis-ui/scss/components/pagination';
+@import 'amis-ui/scss/components/wrapper';
+@import 'amis-ui/scss/components/divider';
+@import 'amis-ui/scss/components/progress';
+@import 'amis-ui/scss/components/input-box';
+@import 'amis-ui/scss/components/search-box';
+@import 'amis-ui/scss/components/icon';
+@import 'amis-ui/scss/components/tag';
+@import 'amis-ui/scss/components/link';
+
+// Form inputs thật sự dùng.
+@import 'amis-ui/scss/components/form/fieldset';
+@import 'amis-ui/scss/components/form/group';
+@import 'amis-ui/scss/components/form/input-group';
+@import 'amis-ui/scss/components/form/text';
+@import 'amis-ui/scss/components/form/textarea';
+@import 'amis-ui/scss/components/form/checks';
+@import 'amis-ui/scss/components/form/selection';
+@import 'amis-ui/scss/components/form/switch';
+@import 'amis-ui/scss/components/form/number';
+@import 'amis-ui/scss/components/form/select';
+@import 'amis-ui/scss/components/form/result-list';
+@import 'amis-ui/scss/components/form/list';
+@import 'amis-ui/scss/components/form/date';
+@import 'amis-ui/scss/components/form/date-range';
+@import 'amis-ui/scss/components/form/file';
+@import 'amis-ui/scss/components/form/combo';
+@import 'amis-ui/scss/components/form/sub-form';
+@import 'amis-ui/scss/components/form/form';
+
+// Helper chọn lọc thay helper.css đầy đủ: utilities legacy (text-muted...)
+// + spacing (m-r-xs, m-b-sm... renderer nội bộ dùng); bỏ grid/flex/typography
+// utility sinh hàng loạt mà schema của mình không dùng.
+@import 'amis-ui/scss/functions';
+@import 'amis-ui/scss/variables';
+@import 'amis-ui/scss/utilities';
+@import 'amis-ui/scss/helper/spacing/margin';
+@import 'amis-ui/scss/helper/spacing/padding';

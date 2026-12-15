@@ -29,6 +29,19 @@ public final class FormFields {
     public static final String DEPLOYED_AT = "deployedAt";
     public static final String VALIDATION_STATUS = "validationStatus";
     public static final String VALIDATIONS = "validations";
+    public static final String REQUIRED = "required";
+    public static final String REPEAT = "repeat";
+    public static final String IGNORE_VALIDATION = "ignoreValidation";
+    public static final String DATASOURCE = "datasource";
+    public static final String KIND = "kind";
+    public static final String COLLECTION_KEY = "collectionKey";
+    public static final String SERVICE_KEY = "serviceKey";
+    public static final String OPERATION_KEY = "operationKey";
+    public static final String PARAMETERS = "parameters";
+    public static final String LABEL_FIELD = "labelField";
+    public static final String VALUE_FIELD = "valueField";
+    public static final String OUTCOME = "outcome";
+    public static final String VARIABLES = "variables";
 
     private FormFields() {
     }

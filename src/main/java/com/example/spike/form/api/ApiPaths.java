@@ -6,6 +6,12 @@ public final class ApiPaths {
     public static final String FORM = "/{key}";
     public static final String FORM_VERSIONS = "/{key}/versions";
     public static final String FORM_VALIDATE = "/{key}/validate";
+    public static final String FORM_SUBMIT = "/{key}/submit";
+    public static final String FORM_SUBMISSIONS = "/{key}/submissions";
+    public static final String TASK_FORM = "/tasks/{taskId}";
+    public static final String TASK_SUBMIT = "/tasks/{taskId}/submit";
+    public static final String DATASOURCE_MASTER_DATA = "/datasources/master-data/{collectionKey}";
+    public static final String DATASOURCE_SERVICE_REGISTRY = "/datasources/service-registry";
 
     private ApiPaths() {
     }

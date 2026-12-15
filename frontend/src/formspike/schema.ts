@@ -17,17 +17,50 @@ export type ComponentType =
   | 'date' | 'radio' | 'checkbox' | 'switch' | 'file'
   | 'userPicker' | 'subform';
 
+/** Nhãn song ngữ: chuỗi trần (mọi locale) hoặc {vi, en}. */
+export type Locale = 'vi' | 'en';
+export type LocalizedText = string | { vi?: string; en?: string };
+
+/** Chọn nhãn theo locale; thiếu bản dịch thì lùi về locale còn lại. */
+export function resolveLabel(label: LocalizedText | undefined, locale: Locale): string {
+  if (label === undefined || label === null) {
+    return '';
+  }
+  if (typeof label === 'string') {
+    return label;
+  }
+  return label[locale] ?? label[locale === 'vi' ? 'en' : 'vi'] ?? '';
+}
+
+/** Datasource chuẩn hóa. Backend resolve masterData/serviceRegistry thành
+ *  {items: [{label, value}]}; static giữ options ngay trong definition. */
+export type Datasource =
+  | { type: 'static'; options: { label: LocalizedText; value: string }[] }
+  | { type: 'masterData'; collectionKey: string; labelField?: string; valueField?: string }
+  | {
+      type: 'serviceRegistry';
+      serviceKey: string;
+      operationKey: string;
+      parameters?: Record<string, unknown>;
+      labelField?: string;
+      valueField?: string;
+    };
+
+/** Định dạng cũ ({kind: ...}) còn trong definition đã deploy trước đây. */
+export type LegacyDatasource =
+  | { kind: 'static'; options: { label: LocalizedText; value: string }[] }
+  | { kind: 'masterData'; collectionKey: string; labelField?: string; valueField?: string };
+
 export interface FormComponent {
   id: string;
   type: ComponentType;
-  label: string;
+  label: LocalizedText;
   variable: string; // binding vào biến process/case
   required?: boolean;
   visibleWhen?: Condition;
   requiredWhen?: Condition;
-  placeholder?: string;
-  datasource?: { kind: 'static'; options: { label: string; value: string }[] }
-    | { kind: 'masterData'; collectionKey: string };
+  placeholder?: LocalizedText;
+  datasource?: Datasource | LegacyDatasource;
   /** subform: component con; repeat=true cho phép nhiều dòng. */
   components?: FormComponent[];
   repeat?: boolean;
@@ -38,7 +71,7 @@ export interface FormComponent {
 
 export interface FormOutcome {
   value: string;
-  label: string;
+  label: LocalizedText;
   primary?: boolean;
   /** true: bấm outcome này bỏ qua validation (vd Reject). */
   ignoreValidation?: boolean;
@@ -46,20 +79,20 @@ export interface FormOutcome {
 
 export interface FormSchema {
   key: string;
-  name: string;
+  name: LocalizedText;
   components: FormComponent[];
   outcomes: FormOutcome[];
 }
 
 export interface PageColumn {
   name: string;
-  label: string;
+  label: LocalizedText;
   sortable?: boolean;
 }
 
 export interface PageSchema {
   key: string;
-  name: string;
+  name: LocalizedText;
   datasource: { url: string };
   columns: PageColumn[];
   filterField?: string;
@@ -67,64 +100,106 @@ export interface PageSchema {
 
 export const loanForm: FormSchema = {
   key: 'loanApplication',
-  name: 'Loan application',
+  name: { vi: 'Đơn vay', en: 'Loan application' },
   components: [
-    { id: 'c1', type: 'text', label: 'Applicant', variable: 'applicant', required: true, placeholder: 'Full name' },
-    { id: 'c2', type: 'number', label: 'Amount', variable: 'amount', required: true },
     {
-      id: 'c3', type: 'select', label: 'Loan type', variable: 'loanType', required: true,
-      datasource: { kind: 'masterData', collectionKey: 'businessTypes' },
+      id: 'c1', type: 'text', label: { vi: 'Người vay', en: 'Applicant' },
+      variable: 'applicant', required: true,
+      placeholder: { vi: 'Họ và tên', en: 'Full name' },
     },
-    { id: 'c6', type: 'date', label: 'Disbursement date', variable: 'disbursementDate' },
     {
-      id: 'c7', type: 'radio', label: 'Channel', variable: 'channel',
-      datasource: { kind: 'static', options: [
-        { label: 'Branch', value: 'branch' }, { label: 'Online', value: 'online' },
+      id: 'c2', type: 'number', label: { vi: 'Số tiền', en: 'Amount' },
+      variable: 'amount', required: true,
+    },
+    {
+      id: 'c3', type: 'select', label: { vi: 'Loại khoản vay', en: 'Loan type' },
+      variable: 'loanType', required: true,
+      datasource: { type: 'masterData', collectionKey: 'businessTypes' },
+    },
+    {
+      id: 'c6', type: 'date', label: { vi: 'Ngày giải ngân', en: 'Disbursement date' },
+      variable: 'disbursementDate',
+    },
+    {
+      id: 'c7', type: 'radio', label: { vi: 'Kênh nộp', en: 'Channel' }, variable: 'channel',
+      datasource: { type: 'static', options: [
+        { label: { vi: 'Chi nhánh', en: 'Branch' }, value: 'branch' },
+        { label: { vi: 'Trực tuyến', en: 'Online' }, value: 'online' },
       ] },
     },
-    { id: 'c8', type: 'switch', label: 'Has existing debt', variable: 'hasDebt' },
     {
-      id: 'c9', type: 'textarea', label: 'Debt details', variable: 'debtDetails',
+      id: 'c8', type: 'switch', label: { vi: 'Có nợ hiện hữu', en: 'Has existing debt' },
+      variable: 'hasDebt',
+    },
+    {
+      id: 'c9', type: 'textarea', label: { vi: 'Chi tiết khoản nợ', en: 'Debt details' },
+      variable: 'debtDetails',
       visibleWhen: { op: 'and', conditions: [
         { op: 'eq', variable: 'hasDebt', value: true },
         { op: 'notEmpty', variable: 'applicant' },
       ] },
       requiredWhen: { op: 'eq', variable: 'hasDebt', value: true },
     },
-    { id: 'c10', type: 'userPicker', label: 'Approver', variable: 'approver' },
-    { id: 'c11', type: 'file', label: 'Supporting document', variable: 'document', maxSize: 5_000_000 },
     {
-      id: 'c12', type: 'subform', label: 'Guarantors', variable: 'guarantors', repeat: true,
+      id: 'c10', type: 'userPicker', label: { vi: 'Người phê duyệt', en: 'Approver' },
+      variable: 'approver',
+    },
+    {
+      id: 'c11', type: 'file', label: { vi: 'Tài liệu kèm theo', en: 'Supporting document' },
+      variable: 'document', maxSize: 5_000_000,
+    },
+    {
+      id: 'c12', type: 'subform', label: { vi: 'Người bảo lãnh', en: 'Guarantors' },
+      variable: 'guarantors', repeat: true,
       components: [
-        { id: 'c12a', type: 'text', label: 'Guarantor name', variable: 'name', required: true },
-        { id: 'c12b', type: 'number', label: 'Guaranteed amount', variable: 'guaranteedAmount' },
+        {
+          id: 'c12a', type: 'text', label: { vi: 'Tên người bảo lãnh', en: 'Guarantor name' },
+          variable: 'name', required: true,
+        },
+        {
+          id: 'c12b', type: 'number',
+          label: { vi: 'Số tiền bảo lãnh', en: 'Guaranteed amount' },
+          variable: 'guaranteedAmount',
+        },
       ],
     },
-    { id: 'c13', type: 'checkbox', label: 'Applicant confirms information is correct', variable: 'confirmed', required: true },
     {
-      id: 'c4', type: 'textarea', label: 'Collateral description', variable: 'collateral',
+      id: 'c13', type: 'checkbox',
+      label: {
+        vi: 'Người vay xác nhận thông tin là đúng',
+        en: 'Applicant confirms information is correct',
+      },
+      variable: 'confirmed', required: true,
+    },
+    {
+      id: 'c4', type: 'textarea',
+      label: { vi: 'Mô tả tài sản thế chấp', en: 'Collateral description' },
+      variable: 'collateral',
       visibleWhen: { op: 'gt', variable: 'amount', value: 100000 },
       requiredWhen: { op: 'gt', variable: 'amount', value: 100000 },
-      placeholder: 'Required for loans over 100,000',
+      placeholder: {
+        vi: 'Bắt buộc với khoản vay trên 100,000',
+        en: 'Required for loans over 100,000',
+      },
     },
     { id: 'c5', type: 'hidden', label: '', variable: 'outcome' },
   ],
   outcomes: [
-    { value: 'approve', label: 'Approve', primary: true },
-    { value: 'reject', label: 'Reject', ignoreValidation: true },
+    { value: 'approve', label: { vi: 'Phê duyệt', en: 'Approve' }, primary: true },
+    { value: 'reject', label: { vi: 'Từ chối', en: 'Reject' }, ignoreValidation: true },
   ],
 };
 
 export const slaDefinitionsPage: PageSchema = {
   key: 'slaDefinitions',
-  name: 'SLA definitions',
+  name: { vi: 'Định nghĩa SLA', en: 'SLA definitions' },
   datasource: { url: '/api/sla/definitions' },
   filterField: 'keyword',
   columns: [
     { name: 'key', label: 'Key', sortable: true },
-    { name: 'name', label: 'Name', sortable: true },
-    { name: 'slaType', label: 'SLA type', sortable: true },
-    { name: 'businessCalendarType', label: 'Calendar' },
-    { name: 'version', label: 'Version', sortable: true },
+    { name: 'name', label: { vi: 'Tên', en: 'Name' }, sortable: true },
+    { name: 'slaType', label: { vi: 'Loại SLA', en: 'SLA type' }, sortable: true },
+    { name: 'businessCalendarType', label: { vi: 'Lịch', en: 'Calendar' } },
+    { name: 'version', label: { vi: 'Phiên bản', en: 'Version' }, sortable: true },
   ],
 };

@@ -237,6 +237,216 @@ class FormHttpTest {
                 .andExpect(jsonPath("$.name").value("Default tenant form"));
     }
 
+    private void deploySubmitForm(String key) throws Exception {
+        mockMvc.perform(post("/api/forms")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"%s","name":"Submit form",
+                                 "components":[
+                                   {"id":"a","type":"text","variable":"applicant","required":true},
+                                   {"id":"b","type":"number","variable":"amount","required":true},
+                                   {"id":"c","type":"date","variable":"disbursementDate"},
+                                   {"id":"d","type":"switch","variable":"hasDebt"},
+                                   {"id":"e","type":"textarea","variable":"debtDetails",
+                                    "visibleWhen":{"op":"eq","variable":"hasDebt","value":true},
+                                    "requiredWhen":{"op":"eq","variable":"hasDebt","value":true}},
+                                   {"id":"f","type":"textarea","variable":"collateral",
+                                    "visibleWhen":{"op":"gt","variable":"amount","value":100000},
+                                    "requiredWhen":{"op":"gt","variable":"amount","value":100000}},
+                                   {"id":"g","type":"checkbox","variable":"confirmed","required":true},
+                                   {"id":"h","type":"subform","variable":"guarantors","repeat":true,
+                                    "components":[
+                                      {"id":"h1","type":"text","variable":"name","required":true},
+                                      {"id":"h2","type":"number","variable":"guaranteedAmount"}]}],
+                                 "outcomes":[{"value":"approve","primary":true},
+                                             {"value":"reject","ignoreValidation":true}]}
+                                """.formatted(key)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void submitValidCleansHiddenAndUnknownVariablesAndAudits() throws Exception {
+        deploySubmitForm("submitValidForm");
+        mockMvc.perform(post("/api/forms/submitValidForm/submit")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"outcome":"approve","variables":{
+                                  "applicant":"Olivia","amount":50000,"hasDebt":false,
+                                  "debtDetails":"hidden value","collateral":"hidden too",
+                                  "confirmed":true,"disbursementDate":"2026-12-20",
+                                  "guarantors":[{"name":"An","guaranteedAmount":"1000"}],
+                                  "unknownVariable":"dropped"}}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.submissionId").isNumber())
+                .andExpect(jsonPath("$.outcome").value("approve"))
+                .andExpect(jsonPath("$.definitionVersion").value(1))
+                .andExpect(jsonPath("$.variables.applicant").value("Olivia"))
+                .andExpect(jsonPath("$.variables.amount").value(50000))
+                .andExpect(jsonPath("$.variables.debtDetails").doesNotExist())
+                .andExpect(jsonPath("$.variables.collateral").doesNotExist())
+                .andExpect(jsonPath("$.variables.unknownVariable").doesNotExist())
+                .andExpect(jsonPath("$.variables.guarantors[0].guaranteedAmount").value(1000));
+
+        mockMvc.perform(get("/api/forms/submitValidForm/submissions")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].outcome").value("approve"))
+                .andExpect(jsonPath("$[0].actor").value("olivia"))
+                .andExpect(jsonPath("$[0].taskId").isEmpty())
+                .andExpect(jsonPath("$[0].variables.applicant").value("Olivia"))
+                .andExpect(jsonPath("$[0].createdAt").isNotEmpty());
+    }
+
+    @Test
+    void submitInvalidReturns422Problems() throws Exception {
+        deploySubmitForm("submitInvalidForm");
+        // Missing applicant, collateral required (amount > 100000), debtDetails
+        // required (hasDebt), confirmed unchecked, bad date, bad subform row.
+        mockMvc.perform(post("/api/forms/submitInvalidForm/submit")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"outcome":"approve","variables":{
+                                  "amount":200000,"hasDebt":true,"confirmed":false,
+                                  "disbursementDate":"not-a-date",
+                                  "guarantors":[{"guaranteedAmount":"abc"}]}}
+                                """))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='required' && @.variable=='applicant')]").isNotEmpty())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='required' && @.variable=='collateral')]").isNotEmpty())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='required' && @.variable=='debtDetails')]").isNotEmpty())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='required' && @.variable=='confirmed')]").isNotEmpty())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='invalidType' && @.variable=='disbursementDate')]").isNotEmpty())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='required' && @.variable=='guarantors[0].name')]").isNotEmpty())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='invalidType' && @.variable=='guarantors[0].guaranteedAmount')]").isNotEmpty());
+
+        // Wrong basic types.
+        mockMvc.perform(post("/api/forms/submitInvalidForm/submit")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"outcome":"approve","variables":{
+                                  "applicant":123,"amount":"abc","hasDebt":"maybe","confirmed":true}}
+                                """))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='invalidType' && @.variable=='applicant')]").isNotEmpty())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='invalidType' && @.variable=='amount')]").isNotEmpty())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='invalidType' && @.variable=='hasDebt')]").isNotEmpty());
+    }
+
+    @Test
+    void submitIgnoreValidationOutcomeSkipsRequiredAndTypeChecks() throws Exception {
+        deploySubmitForm("submitRejectForm");
+        mockMvc.perform(post("/api/forms/submitRejectForm/submit")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"outcome\":\"reject\",\"variables\":{\"amount\":\"not-a-number\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("reject"))
+                .andExpect(jsonPath("$.variables.amount").value("not-a-number"));
+
+        mockMvc.perform(post("/api/forms/submitRejectForm/submit")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"outcome\":\"maybe\",\"variables\":{}}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='unknownOutcome')]").isNotEmpty());
+
+        mockMvc.perform(post("/api/forms/submitRejectForm/submit")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"variables\":{}}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.problems[?(@.problemId=='missingOutcome')]").isNotEmpty());
+    }
+
+    @Test
+    void submitTenantIsolation404AndPermission403() throws Exception {
+        // Seed form exists only in the default tenant.
+        mockMvc.perform(post("/api/forms/loanApplication/submit")
+                        .header(USER, "mallory").header(TENANT, "other").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"outcome\":\"reject\",\"variables\":{}}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/forms/loanApplication/submissions")
+                        .header(USER, "mallory").header(TENANT, "other").header(GROUPS, ACCESS_FORMS))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/forms/loanApplication/submit")
+                        .header(USER, "mallory").header(TENANT, "default").header(GROUPS, "users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"outcome\":\"reject\",\"variables\":{}}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void datasourceValidationAndMasterDataEndpoint() throws Exception {
+        // Canonical type-based datasources validate clean.
+        mockMvc.perform(post("/api/forms/datasourceForm/validate")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"datasourceForm","name":"DS",
+                                 "components":[
+                                   {"id":"a","type":"select","variable":"loanType",
+                                    "datasource":{"type":"masterData","collectionKey":"businessTypes"}},
+                                   {"id":"b","type":"select","variable":"customer",
+                                    "datasource":{"type":"serviceRegistry","serviceKey":"customerService",
+                                      "operationKey":"search","parameters":{"q":""},
+                                      "labelField":"name","valueField":"id"}},
+                                   {"id":"c","type":"radio","variable":"channel",
+                                    "datasource":{"kind":"static","options":[{"label":"Branch","value":"branch"}]}}],
+                                 "outcomes":[{"value":"submit","primary":true}]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.validationStatus").value("valid"));
+
+        mockMvc.perform(post("/api/forms/badDatasourceForm/validate")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"badDatasourceForm","name":"Bad DS",
+                                 "components":[
+                                   {"id":"a","type":"select","variable":"a",
+                                    "datasource":{"type":"masterData"}},
+                                   {"id":"b","type":"select","variable":"b",
+                                    "datasource":{"type":"serviceRegistry","serviceKey":"only"}},
+                                   {"id":"c","type":"select","variable":"c",
+                                    "datasource":{"type":"bogus"}},
+                                   {"id":"d","type":"select","variable":"d",
+                                    "datasource":{"type":"static","options":[{"label":"No value"}]}}]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.validationStatus").value("error"))
+                .andExpect(jsonPath("$.validations.length()").value(4))
+                .andExpect(jsonPath("$.validations[?(@.problemId=='invalidDatasource')]").isNotEmpty());
+
+        // Seed master-data collection, normalized and sorted by sortOrder.
+        mockMvc.perform(get("/api/forms/datasources/master-data/businessTypes")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].value").value("MANUFACTURING"))
+                .andExpect(jsonPath("$.items[0].label").value("Sản xuất"));
+
+        // labelField/valueField mapping.
+        mockMvc.perform(get("/api/forms/datasources/master-data/businessTypes")
+                        .param("labelField", "id").param("valueField", "label")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].label").value("MANUFACTURING"))
+                .andExpect(jsonPath("$.items[0].value").value("Sản xuất"));
+
+        mockMvc.perform(get("/api/forms/datasources/master-data/noSuchCollection")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/forms/datasources/master-data/businessTypes")
+                        .header(USER, "mallory").header(TENANT, "other").header(GROUPS, ACCESS_FORMS))
+                .andExpect(status().isNotFound());
+    }
+
     @Test
     void seedLoanApplicationExistsForDefaultTenantAndSystemIdentityIsAllowed() throws Exception {
         // No identity headers at all = system, like the SLA module.

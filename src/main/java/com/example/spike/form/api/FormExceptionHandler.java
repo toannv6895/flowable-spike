@@ -20,8 +20,14 @@ public class FormExceptionHandler {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("errorCode", e.getErrorCode());
         body.put("message", e.getMessage());
+        if (e.getProblemId() != null) {
+            body.put("problemId", e.getProblemId());
+        }
         if (!e.getProblems().isEmpty()) {
+            // "validations" for definition errors (existing clients),
+            // "problems" for submission errors (runtime contract).
             body.put("validations", e.getProblems());
+            body.put("problems", e.getProblems());
         }
         int status = e.getStatus() > 0 ? e.getStatus() : 500;
         return ResponseEntity.status(HttpStatus.valueOf(status)).body(body);
