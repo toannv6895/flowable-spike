@@ -7,6 +7,7 @@ import {
   PageColumn,
   PageDatasource,
   PageSchema,
+  PageSort,
 } from './schema';
 
 // Chuẩn hóa payload backend (definition bọc trong content/definition,
@@ -194,6 +195,9 @@ export function normalizePageDefinition(
     filterField: asString(record.filterField) ?? asString(record.searchField)
       ?? asString(filter?.field) ?? 'keyword',
     ...(record.exportCsv === true ? { exportCsv: true } : {}),
+    ...(normalizePageSorts(record.sorts).length > 0
+      ? { sorts: normalizePageSorts(record.sorts) }
+      : {}),
     ...(typeof record.pollingSeconds === 'number' && record.pollingSeconds > 0
       ? { pollingSeconds: record.pollingSeconds }
       : {}),
@@ -203,6 +207,31 @@ export function normalizePageDefinition(
 /** Datasource page từ definition backend ({type: masterData|serviceRegistry|
  *  slaDefinitions|static, ...}; legacy {kind} hoặc {url} cũng nhận).
  *  url luôn là endpoint data suy ra từ key để amis CRUD gọi /data. */
+/** sorts từ definition: [{field,direction}] hoặc ["field:asc", ...]. */
+export function normalizePageSorts(raw: unknown): PageSort[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.flatMap((item): PageSort[] => {
+    if (typeof item === 'string') {
+      const [field, direction] = item.split(':');
+      return field
+        ? [{ field, direction: direction === 'desc' ? 'desc' : 'asc' }]
+        : [];
+    }
+    if (isRecord(item)) {
+      const field = asString(item.field) ?? asString(item.name);
+      if (!field) return [];
+      return [{
+        field,
+        direction: item.direction === 'desc' || item.dir === 'desc'
+          ? 'desc' : 'asc',
+      }];
+    }
+    return [];
+  });
+}
+
 export function normalizePageDatasource(raw: unknown, dataUrl: string): PageDatasource {
   const record = isRecord(raw) ? raw : {};
   const type = asString(record.type) ?? asString(record.kind);

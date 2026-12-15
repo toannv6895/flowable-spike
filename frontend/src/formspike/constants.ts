@@ -68,4 +68,8 @@ export const workTasksUrl = (mine: boolean): string =>
 export const taskClaimUrl = (taskId: string): string =>
   `${WORK_TASKS_URL}/${encodeURIComponent(taskId)}/claim`;
 export const FILES_URL = FILE_UPLOAD_URL;
+// queryTable + export CSV toàn bộ của page (contract backend).
+export const QUERY_TABLE_URL = `${FORM_API_BASE}/query-table`;
+export const pageExportCsvUrl = (pageKey: string): string =>
+  `${pageDataUrl(pageKey)}/export.csv`;
 export const fileDeleteUrl = (fileId: string): string => fileDownloadUrl(fileId);

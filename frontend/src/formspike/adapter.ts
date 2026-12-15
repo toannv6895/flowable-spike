@@ -2,7 +2,16 @@ import {
   conditionToAmis, FLW_CURRENT_USER_VARIABLE, negatedConditionToAmis,
 } from './condition';
 import { boundComponents } from './builder';
-import { FILE_UPLOAD_URL, formSubmitUrl, pageDataUrl } from './constants';
+import {
+  FILE_UPLOAD_URL,
+  formSubmitUrl,
+  pageDataUrl,
+  pageExportCsvUrl,
+  QUERY_TABLE_URL,
+  WORK_CASE_INSTANCES_URL,
+  WORK_PROCESS_INSTANCES_URL,
+  workTasksUrl,
+} from './constants';
 import {
   Datasource,
   FormComponent,
@@ -12,7 +21,9 @@ import {
   layoutSpan,
   LegacyDatasource,
   Locale,
+  PageColumn,
   PageSchema,
+  PageSort,
   resolveLabel,
 } from './schema';
 
@@ -255,9 +266,8 @@ function componentToAmis(
     // ${var} sẽ rỗng. Custom renderer flw-wizard (CustomRenderers.tsx)
     // vẽ thanh bước bằng amis Steps + nút Trước/Tiếp, component con vẫn
     // đăng ký vào form ngoài như panel/tabs. Đánh đổi: không validate
-    // riêng từng bước khi bấm Tiếp; submit validate toàn form (bước chưa
-    // mở chưa mount nên field bắt buộc ở đó chỉ validate khi đã mở —
-    // người dùng đi qua các bước theo thứ tự nên thực tế đã mount).
+    // từng bước khi bấm Tiếp bằng logic thuần wizard.ts trên giá trị form
+    // hiện tại (chặn + hiện lỗi tại bước); submit vẫn validate toàn form.
     return {
       type: 'flw-wizard',
       title: resolveLabel(c.label, locale),
@@ -267,6 +277,10 @@ function componentToAmis(
       })),
       prevLabel: locale === 'vi' ? 'Trước' : 'Previous',
       nextLabel: locale === 'vi' ? 'Tiếp' : 'Next',
+      // Schema gốc của từng bước để renderer validate required/type/
+      // requiredWhen khi bấm Next (wizard.ts); Back không validate.
+      validationSteps: (c.steps ?? []).map((step) => step.components),
+      flwLocale: locale,
       visibleOn: conditionToAmis(c.visibleWhen),
       ...basePropsToAmis(c, locale),
     };
@@ -407,6 +421,192 @@ function componentToAmis(
       visibleOn: conditionToAmis(c.visibleWhen),
     };
   }
+
+/** Cột bảng cho list/queryTable/masterDetail: label đã resolve locale. */
+function columnsToAmis(columns: PageColumn[] | undefined, locale: Locale) {
+  return (columns ?? []).map((column) => ({
+    name: column.name,
+    label: resolveLabel(column.label, locale),
+    ...(column.cellType ? { cellType: column.cellType } : {}),
+    ...(column.linkTemplate ? { linkTemplate: column.linkTemplate } : {}),
+  }));
+}
+
+function listTexts(locale: Locale) {
+  return locale === 'vi'
+    ? {
+        emptyText: 'Không có dữ liệu.',
+        loadingText: 'Đang tải…',
+        errorPrefix: 'Tải dữ liệu thất bại',
+        openLabel: 'Mở',
+        prevLabel: 'Trước',
+        nextLabel: 'Tiếp',
+      }
+    : {
+        emptyText: 'No data.',
+        loadingText: 'Loading…',
+        errorPrefix: 'Failed to load data',
+        openLabel: 'Open',
+        prevLabel: 'Previous',
+        nextLabel: 'Next',
+      };
+}
+
+
+  if (c.type === 'taskList' || c.type === 'processList' || c.type === 'caseList') {
+    // Custom renderer flw-work-list: GET work endpoint qua env.fetcher
+    // (identity header), bảng cột cấu hình, nút Mở gọi
+    // env.flwOpenWorkItem (WorkPanel mở form task/instance); không có
+    // handler thì nút là link tới API form tương ứng.
+    const kind = c.type === 'taskList' ? 'task'
+      : c.type === 'processList' ? 'process' : 'case';
+    return {
+      type: 'flw-work-list',
+      title: resolveLabel(c.label, locale),
+      kind,
+      url: kind === 'task'
+        ? workTasksUrl(Boolean(c.mineOnly))
+        : kind === 'process'
+          ? WORK_PROCESS_INSTANCES_URL
+          : WORK_CASE_INSTANCES_URL,
+      columns: columnsToAmis(c.columns, locale),
+      maxRows: c.maxRows,
+      flwLocale: locale,
+      ...listTexts(locale),
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'queryTable') {
+    // POST /api/forms/query-table {source,definitionKey,filters,page,
+    // perPage} -> {items,total}; maxRows làm perPage, có phân trang.
+    return {
+      type: 'flw-query-table',
+      title: resolveLabel(c.label, locale),
+      url: QUERY_TABLE_URL,
+      query: {
+        source: c.query?.source ?? 'dataObject',
+        ...(c.query?.definitionKey
+          ? { definitionKey: c.query.definitionKey } : {}),
+        filters: c.query?.filters ?? [],
+      },
+      columns: columnsToAmis(c.columns, locale),
+      maxRows: c.maxRows,
+      flwLocale: locale,
+      ...listTexts(locale),
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'documentGallery') {
+    // Thumbnail ảnh + link tải từ fileIds tĩnh hoặc biến file (đọc data
+    // scope); renderer tải blob qua env.fetchBlob để gắn identity header.
+    return {
+      type: 'flw-document-gallery',
+      title: resolveLabel(c.label, locale),
+      fileIds: c.fileIds ?? [],
+      variableName: c.variable,
+      height: c.height,
+      flwLocale: locale,
+      emptyText: locale === 'vi' ? 'Chưa có tài liệu.' : 'No documents.',
+      downloadLabel: locale === 'vi' ? 'Tải xuống' : 'Download',
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'pdfViewer') {
+    return {
+      type: 'flw-pdf-viewer',
+      title: resolveLabel(c.label, locale),
+      src: c.src ?? '',
+      fileId: c.fileIds?.[0],
+      variableName: c.variable,
+      height: c.height ?? 480,
+      flwLocale: locale,
+      emptyText: locale === 'vi'
+        ? 'Chưa cấu hình PDF (src hoặc file).'
+        : 'No PDF configured (src or file).',
+      downloadLabel: locale === 'vi' ? 'Mở / tải PDF' : 'Open / download PDF',
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'blankSpace') {
+    const height = Math.max(0, Math.min(2000, Math.round(c.height ?? 24)));
+    return {
+      type: 'tpl',
+      tpl: `<div aria-hidden="true" style="height:${height}px"></div>`,
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'textDisplay') {
+    // Custom renderer render text thuần (React escape), đọc biến nếu có.
+    return {
+      type: 'flw-text-display',
+      title: resolveLabel(c.label, locale),
+      text: c.text === undefined ? '' : resolveLabel(c.text, locale),
+      variableName: c.variable,
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'textList') {
+    const items = (c.items ?? [])
+      .map((item) => `<li>${escapeHtml(resolveLabel(item, locale))}</li>`)
+      .join('');
+    const title = resolveLabel(c.label, locale);
+    return {
+      type: 'tpl',
+      tpl: `${title ? `<div><strong>${escapeHtml(title)}</strong></div>` : ''}`
+        + `<ul>${items}</ul>`,
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'iframe') {
+    // Custom renderer ép sandbox="allow-scripts" (không allow-same-origin)
+    // + referrerPolicy="no-referrer"; chỉ nhận http/https.
+    return {
+      type: 'flw-iframe',
+      title: resolveLabel(c.label, locale),
+      src: c.src ?? '',
+      height: c.height ?? 400,
+      emptyText: locale === 'vi'
+        ? 'Chưa cấu hình URL iframe hợp lệ (http/https).'
+        : 'No valid iframe URL configured (http/https).',
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'masterDetail') {
+    // Master list từ datasource static/masterData/dataObject (options
+    // {label,value,...} qua endpoint resolve), chọn dòng hiện detail
+    // fields (variable của detailComponents = tên field trong dòng).
+    const ds = normalizeDatasource(c.datasource);
+    const fetchSpec = ds && ds.type !== 'static'
+      ? datasourceToAmis(c.datasource, locale).source
+      : undefined;
+    return {
+      type: 'flw-master-detail',
+      title: resolveLabel(c.label, locale),
+      columns: columnsToAmis(c.columns, locale),
+      detailFields: (c.detailComponents ?? []).map((detail) => ({
+        name: detail.variable ?? '',
+        label: resolveLabel(detail.label, locale),
+        ...(detail.text !== undefined
+          ? { text: resolveLabel(detail.text, locale) } : {}),
+      })),
+      ...(ds?.type === 'static'
+        ? {
+            rows: ds.options.map((option) => ({
+              label: resolveLabel(option.label, locale),
+              value: option.value,
+            })),
+          }
+        : {}),
+      ...(fetchSpec ? { fetchSpec } : {}),
+      maxRows: c.maxRows,
+      flwLocale: locale,
+      ...listTexts(locale),
+      detailEmptyText: locale === 'vi'
+        ? 'Chọn một dòng để xem chi tiết.'
+        : 'Select a row to see details.',
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
   const base: AmisSchema = {
     name: c.variable,
     label: resolveLabel(c.label, locale),
@@ -480,6 +680,10 @@ function componentToAmis(
     case 'signature':
       // Custom renderer canvas, giá trị là data URL PNG.
       return { ...base, type: 'flw-signature' };
+    case 'groupOfPeople':
+      // Multi-select group từ /api/identity/groups; biến giữ mảng group id
+      // (không tiền tố group: như userPicker).
+      return { ...base, type: 'flw-group-picker', flwLocale: locale };
     case 'userPicker':
       // Custom renderer đăng ký trong UserPicker.tsx, datasource
       // /api/identity/users|groups theo pickerKind.
@@ -717,9 +921,18 @@ export function linkTemplateToAmis(template: string): string {
   return template.replace(/(?<!\$)\{([A-Za-z_$][A-Za-z0-9_$]*)\}/g, '${$1}');
 }
 
+/** sorts=field:asc,field2:desc cho multi-sort; field lạ bị loại. */
+export function pageSortsParam(sorts: PageSort[] | undefined): string {
+  return (sorts ?? [])
+    .filter((sort) => /^[A-Za-z_$][A-Za-z0-9_$.-]*$/.test(sort.field))
+    .map((sort) => `${sort.field}:${sort.direction === 'desc' ? 'desc' : 'asc'}`)
+    .join(',');
+}
+
 export function pageToAmis(page: PageSchema, locale: Locale = 'vi'): AmisSchema {
   const dataUrl = page.datasource.url ?? pageDataUrl(page.key);
   const separator = dataUrl.includes('?') ? '&' : '?';
+  const sorts = pageSortsParam(page.sorts);
   const pollingMs = page.pollingSeconds && page.pollingSeconds > 0
     ? Math.round(page.pollingSeconds * 1000)
     : undefined;
@@ -729,10 +942,11 @@ export function pageToAmis(page: PageSchema, locale: Locale = 'vi'): AmisSchema 
     body: {
       type: 'crud',
       // Data từ /api/pages/{key}/data trả {items,total}; query params
-      // để backend filter/sort/paginate. Multi-sort: amis CRUD/Table chỉ
-      // có một orderBy/orderDir (bấm cột khác thay cột sort cũ), không
-      // hỗ trợ sort nhiều cột đồng thời — chưa làm, cần backend + UI riêng.
-      api: `get:${dataUrl}${separator}page=\${page}&perPage=\${perPage}&orderBy=\${orderBy}&orderDir=\${orderDir}&keyword=\${keyword}`,
+      // để backend filter/sort/paginate. Multi-sort: orderBy/orderDir là
+      // cột chính khi bấm tiêu đề cột (amis CRUD chỉ có một cột sort),
+      // sorts=field:asc,... là các cột phụ cấu hình trong page schema.
+      api: `get:${dataUrl}${separator}page=\${page}&perPage=\${perPage}&orderBy=\${orderBy}&orderDir=\${orderDir}&keyword=\${keyword}`
+        + (sorts ? `&sorts=${sorts}` : ''),
       syncLocation: false,
       perPage: 5,
       filterTogglable: true,
@@ -745,13 +959,17 @@ export function pageToAmis(page: PageSchema, locale: Locale = 'vi'): AmisSchema 
         : {}),
       ...(page.exportCsv
         ? {
-            // export-csv của amis CRUD xuất dữ liệu đang tải (trang hiện
-            // tại theo filter/sort), không tự gọi backend lấy toàn bộ.
+            // Export toàn bộ từ backend GET /api/pages/{key}/data/
+            // export.csv (kèm sorts phụ nếu cấu hình), tải blob qua
+            // env.fetchBlob để gắn identity header — không dùng
+            // export-csv của amis CRUD (chỉ xuất trang đang tải).
             headerToolbar: [
               'bulkActions',
               {
-                type: 'export-csv',
+                type: 'flw-export-csv',
                 label: locale === 'vi' ? 'Xuất CSV' : 'Export CSV',
+                url: pageExportCsvUrl(page.key)
+                  + (sorts ? `?sorts=${sorts}` : ''),
                 filename: `${page.key}.csv`,
                 align: 'right',
               },

@@ -14,9 +14,11 @@ import org.springframework.stereotype.Component;
  * Applies a {@link PageDataQuery} to already-resolved datatable rows,
  * whatever datasource produced them (static / masterData / serviceRegistry /
  * slaDefinitions, and any future page datasource): keyword filter, then
- * orderBy/orderDir sort, then page/perPage slice. {@code total} is the row
+ * sort (multi-sort {@code sorts=field:asc,field2:desc} when present, else
+ * orderBy/orderDir), then page/perPage slice. {@code total} is the row
  * count after filtering and before pagination, as the amis CRUD contract
- * expects.
+ * expects. {@link #filterAndSort} exposes the unpaged result for the CSV
+ * export.
  *
  * <p>Keyword matching is a case-insensitive substring test. When the page
  * definition names a filterField that is a real row field, only that field
@@ -40,8 +42,7 @@ public class PageRowQuery {
 
     public Result apply(List<JsonNode> rows, String filterField, PageDataQuery query) {
         PageDataQuery effective = query == null ? PageDataQuery.defaults() : query;
-        List<JsonNode> filtered = filter(rows, filterField, effective);
-        List<JsonNode> sorted = sort(filtered, effective);
+        List<JsonNode> sorted = filterAndSort(rows, filterField, effective);
         int total = sorted.size();
         long from = (long) (effective.page() - 1) * effective.perPage();
         if (from >= total) {
@@ -49,6 +50,13 @@ public class PageRowQuery {
         }
         int to = (int) Math.min(from + effective.perPage(), total);
         return new Result(List.copyOf(sorted.subList((int) from, to)), total);
+    }
+
+    /** Keyword filter + sort without pagination (CSV export path). */
+    public List<JsonNode> filterAndSort(List<JsonNode> rows, String filterField,
+                                        PageDataQuery query) {
+        PageDataQuery effective = query == null ? PageDataQuery.defaults() : query;
+        return sort(filter(rows, filterField, effective), effective);
     }
 
     private List<JsonNode> filter(List<JsonNode> rows, String filterField, PageDataQuery query) {
@@ -101,23 +109,33 @@ public class PageRowQuery {
     }
 
     private List<JsonNode> sort(List<JsonNode> rows, PageDataQuery query) {
-        if (query.orderBy() == null) {
+        // Multi-sort wins over the single orderBy/orderDir pair.
+        List<PageDataQuery.Sort> sorts = !query.sorts().isEmpty() ? query.sorts()
+                : query.orderBy() == null ? List.of()
+                        : List.of(new PageDataQuery.Sort(query.orderBy(), query.descending()));
+        if (sorts.isEmpty()) {
             return rows;
         }
-        String orderBy = query.orderBy();
-        boolean descending = query.descending();
         List<JsonNode> sorted = new ArrayList<>(rows);
         sorted.sort((left, right) -> {
-            JsonNode leftValue = path(left, orderBy);
-            JsonNode rightValue = path(right, orderBy);
-            boolean leftMissing = leftValue == null || leftValue.isNull();
-            boolean rightMissing = rightValue == null || rightValue.isNull();
-            if (leftMissing || rightMissing) {
-                // Missing sort values stay last whichever direction is asked.
-                return leftMissing == rightMissing ? 0 : leftMissing ? 1 : -1;
+            for (PageDataQuery.Sort sort : sorts) {
+                JsonNode leftValue = path(left, sort.field());
+                JsonNode rightValue = path(right, sort.field());
+                boolean leftMissing = leftValue == null || leftValue.isNull();
+                boolean rightMissing = rightValue == null || rightValue.isNull();
+                if (leftMissing || rightMissing) {
+                    // Missing sort values stay last whichever direction is asked.
+                    if (leftMissing != rightMissing) {
+                        return leftMissing ? 1 : -1;
+                    }
+                    continue;
+                }
+                int comparison = compareValues(leftValue, rightValue);
+                if (comparison != 0) {
+                    return sort.descending() ? -comparison : comparison;
+                }
             }
-            int comparison = compareValues(leftValue, rightValue);
-            return descending ? -comparison : comparison;
+            return 0;
         });
         return sorted;
     }

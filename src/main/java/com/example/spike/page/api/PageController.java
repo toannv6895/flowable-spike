@@ -30,10 +30,15 @@ import org.springframework.web.bind.annotation.RestController;
  * Page definition + data API (contract with the frontend):
  * list/deploy/get/put/delete/versions/validate mirroring /api/forms, plus
  * GET /api/pages/{key}/data[?componentId=...&amp;page=&amp;perPage=&amp;
- * orderBy=&amp;orderDir=&amp;keyword=] -&gt; {items:[rows], total} resolving
+ * orderBy=&amp;orderDir=&amp;keyword=&amp;sorts=field:asc,field2:desc]
+ * -&gt; {items:[rows], total} resolving
  * the datatable datasource (masterData / serviceRegistry / slaDefinitions /
- * static) and applying the amis CRUD keyword filter, sort and pagination
- * (total after filtering, before pagination). Identity headers stand in for
+ * static) and applying the amis CRUD keyword filter, sort (multi-sort
+ * {@code sorts} wins over orderBy) and pagination
+ * (total after filtering, before pagination), plus
+ * GET /api/pages/{key}/data/export.csv[?componentId=&amp;keyword=&amp;sorts=]
+ * returning every filtered row (cap 10000) as a text/csv attachment.
+ * Identity headers stand in for
  * OIDC; permission is access-forms (pages reuse the forms permission for
  * now), empty identity is system, other tenants see 404.
  */
@@ -137,6 +142,7 @@ public class PageController {
             @RequestParam(value = PageQueryParams.ORDER_BY, required = false) String orderBy,
             @RequestParam(value = PageQueryParams.ORDER_DIR, required = false) String orderDir,
             @RequestParam(value = PageQueryParams.KEYWORD, required = false) String keyword,
+            @RequestParam(value = PageQueryParams.SORTS, required = false) String sorts,
             @RequestParam Map<String, String> params,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
@@ -146,9 +152,42 @@ public class PageController {
         // variables, which PageDataQuery normalizes to defaults instead of
         // failing type conversion. The full parameter map lets a page whose
         // filterField names a column be filtered by a parameter of that name.
-        PageDataQuery query = PageDataQuery.of(page, perPage, orderBy, orderDir, keyword, params);
+        PageDataQuery query = PageDataQuery.of(page, perPage, orderBy, orderDir, keyword,
+                params, sorts);
         return dataService.data(identity.userId(), identity.effectiveTenant(), identity.groups(),
                 key, componentId, query);
+    }
+
+    /**
+     * CSV export of the whole filtered datatable (no pagination, cap
+     * 10000 rows): same keyword filter and sort/multi-sort as the data
+     * endpoint, returned as a text/csv attachment.
+     */
+    @GetMapping(ApiPaths.PAGE_DATA_EXPORT_CSV)
+    public ResponseEntity<String> exportCsv(
+            @PathVariable String key,
+            @RequestParam(value = PageQueryParams.COMPONENT_ID, required = false)
+            String componentId,
+            @RequestParam(value = PageQueryParams.ORDER_BY, required = false) String orderBy,
+            @RequestParam(value = PageQueryParams.ORDER_DIR, required = false) String orderDir,
+            @RequestParam(value = PageQueryParams.KEYWORD, required = false) String keyword,
+            @RequestParam(value = PageQueryParams.SORTS, required = false) String sorts,
+            @RequestParam Map<String, String> params,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        PageDataQuery query = PageDataQuery.of(null, null, orderBy, orderDir, keyword,
+                params, sorts);
+        String csv = dataService.exportCsv(identity.userId(), identity.effectiveTenant(),
+                identity.groups(), key, componentId, query);
+        String filename = key.replaceAll("[^A-Za-z0-9._-]", "_") + "-export.csv";
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_TYPE,
+                        "text/csv;charset=UTF-8")
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + filename + "\"")
+                .body(csv);
     }
 
     private FormAccessControl.Identity requireAccess(String user, String tenant, String groups) {

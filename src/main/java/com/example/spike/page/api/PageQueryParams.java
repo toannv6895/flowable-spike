@@ -8,6 +8,8 @@ public final class PageQueryParams {
     public static final String ORDER_BY = "orderBy";
     public static final String ORDER_DIR = "orderDir";
     public static final String KEYWORD = "keyword";
+    /** Multi-sort: {@code sorts=field:asc,field2:desc} (wins over orderBy). */
+    public static final String SORTS = "sorts";
 
     private PageQueryParams() {
     }

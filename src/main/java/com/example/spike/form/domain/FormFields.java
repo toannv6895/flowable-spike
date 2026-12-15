@@ -68,6 +68,28 @@ public final class FormFields {
     public static final String CHART_TYPE = "chartType";
     public static final String DATA = "data";
     public static final String DEFINITION_KEY = "definitionKey";
+    // List / viewer / layout parity component fields
+    public static final String COLUMNS = "columns";
+    public static final String SORTABLE = "sortable";
+    public static final String CELL_TYPE = "cellType";
+    public static final String LINK_TEMPLATE = "linkTemplate";
+    public static final String MINE_ONLY = "mineOnly";
+    public static final String MAX_ROWS = "maxRows";
+    public static final String FILE_IDS = "fileIds";
+    public static final String HEIGHT = "height";
+    public static final String QUERY = "query";
+    public static final String SOURCE = "source";
+    public static final String FILTERS = "filters";
+    public static final String FIELD = "field";
+    public static final String ITEMS = "items";
+    public static final String TOTAL = "total";
+    public static final String DETAIL_COMPONENTS = "detailComponents";
+    // Query-table request fields
+    public static final String PAGE = "page";
+    public static final String PER_PAGE = "perPage";
+    public static final String SORTS = "sorts";
+    public static final String DIRECTION = "direction";
+    public static final String DIR = "dir";
 
     private FormFields() {
     }

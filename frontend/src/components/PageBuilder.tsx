@@ -281,7 +281,7 @@ export function PageBuilder({
               onChange={(event) => apply({
                 ...page, exportCsv: event.target.checked || undefined,
               })} />
-            Nút xuất CSV (trang hiện tại)
+            Nút xuất CSV (toàn bộ, backend export.csv)
           </label>
           <div className="field" style={{ marginTop: 12 }}>
             <label htmlFor="page-polling">Polling (giây, trống = tắt)</label>
@@ -292,6 +292,65 @@ export function PageBuilder({
                 pollingSeconds: event.target.value
                   ? Number(event.target.value) : undefined,
               })} />
+          </div>
+          <div className="field" style={{ marginTop: 12 }}>
+            <label>Cột sort phụ (multi-sort)</label>
+            {(page.sorts ?? []).map((sort, index) => (
+              <div key={index} className="builder-option" style={{ marginTop: 6 }}>
+                <select aria-label="Cột sort phụ" value={sort.field}
+                  onChange={(event) => apply({
+                    ...page,
+                    sorts: (page.sorts ?? []).map((item, i) => i === index
+                      ? { ...item, field: event.target.value } : item),
+                  })}>
+                  {page.columns.map((column) => (
+                    <option key={column.name} value={column.name}>
+                      {column.name}
+                    </option>
+                  ))}
+                </select>
+                <select aria-label="Chiều sort phụ" value={sort.direction}
+                  onChange={(event) => apply({
+                    ...page,
+                    sorts: (page.sorts ?? []).map((item, i) => i === index
+                      ? {
+                          ...item,
+                          direction: event.target.value as 'asc' | 'desc',
+                        }
+                      : item),
+                  })}>
+                  <option value="asc">asc</option>
+                  <option value="desc">desc</option>
+                </select>
+                <button type="button" className="btn secondary builder-mini"
+                  disabled={index === 0}
+                  onClick={() => {
+                    const sorts = [...(page.sorts ?? [])];
+                    [sorts[index - 1], sorts[index]] =
+                      [sorts[index], sorts[index - 1]];
+                    apply({ ...page, sorts });
+                  }}>↑</button>
+                <button type="button" className="btn danger builder-mini"
+                  onClick={() => apply({
+                    ...page,
+                    sorts: (page.sorts ?? []).filter((_, i) => i !== index),
+                  })}>Xoá</button>
+              </div>
+            ))}
+            <button type="button" className="btn secondary builder-mini"
+              style={{ marginTop: 6 }}
+              disabled={page.columns.length === 0}
+              onClick={() => apply({
+                ...page,
+                sorts: [...(page.sorts ?? []),
+                  { field: page.columns[0].name, direction: 'asc' as const }],
+              })}>
+              Thêm cột sort phụ
+            </button>
+            <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>
+              Gửi kèm data/export dạng sorts=field:asc,field2:desc; cột sort
+              chính vẫn là cột bấm tiêu đề trong bảng.
+            </p>
           </div>
           <div className="field" style={{ marginTop: 12 }}>
             <label htmlFor="page-filter">Filter field</label>

@@ -22,12 +22,20 @@ export type ComponentType =
   // là container, biến của component con nằm phẳng ở cấp form.
   | 'heading' | 'label' | 'divider' | 'image' | 'badge' | 'progress'
   | 'panel' | 'tabs' | 'wizard' | 'accordion' | 'modal'
-  | 'alert' | 'actionButton' | 'chart' | 'validationPanel';
+  | 'alert' | 'actionButton' | 'chart' | 'validationPanel'
+  // Parity +12 (tổng 44): groupOfPeople bind variable (mảng group id);
+  // 11 type còn lại display-only (documentGallery/pdfViewer/textDisplay
+  // có thể đọc variable nhưng không ghi payload, như progress).
+  | 'taskList' | 'processList' | 'caseList' | 'documentGallery'
+  | 'pdfViewer' | 'queryTable' | 'blankSpace' | 'textDisplay'
+  | 'textList' | 'groupOfPeople' | 'iframe' | 'masterDetail';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
   'wizard', 'accordion', 'modal', 'alert', 'actionButton', 'chart',
-  'validationPanel',
+  'validationPanel', 'taskList', 'processList', 'caseList',
+  'documentGallery', 'pdfViewer', 'queryTable', 'blankSpace',
+  'textDisplay', 'textList', 'iframe', 'masterDetail',
 ];
 
 export function isDisplayComponent(type: ComponentType): boolean {
@@ -37,7 +45,7 @@ export function isDisplayComponent(type: ComponentType): boolean {
 /** Container chứa component con: subform (scope riêng, repeat được),
  *  panel/tabs/wizard/accordion/modal (biến con phẳng ở cấp form). */
 export const CONTAINER_COMPONENT_TYPES: readonly ComponentType[] = [
-  'subform', 'panel', 'tabs', 'wizard', 'accordion', 'modal',
+  'subform', 'panel', 'tabs', 'wizard', 'accordion', 'modal', 'masterDetail',
 ];
 
 export function isContainerComponent(type: ComponentType): boolean {
@@ -118,6 +126,19 @@ export type LegacyDatasource =
 /** userPicker lấy từ /api/identity/users, /api/identity/groups, hoặc cả hai. */
 export type PickerKind = 'user' | 'group' | 'userGroup';
 
+/** queryTable: truy vấn backend POST /api/forms/query-table. */
+export interface QueryFilter {
+  field: string;
+  operator: string;
+  value: unknown;
+}
+
+export interface FormQuery {
+  source: 'dataObject' | 'processVariables';
+  definitionKey?: string;
+  filters: QueryFilter[];
+}
+
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -173,6 +194,24 @@ export interface FormComponent {
   /** file: giới hạn dung lượng (byte) và accept. */
   maxSize?: number;
   accept?: string;
+  /** taskList/processList/caseList/queryTable/masterDetail: cột bảng. */
+  columns?: PageColumn[];
+  /** taskList: chỉ task của user hiện tại (?mine=true). */
+  mineOnly?: boolean;
+  /** List/queryTable/masterDetail: số dòng tối đa hiển thị
+   *  (queryTable dùng làm perPage khi phân trang). */
+  maxRows?: number;
+  /** documentGallery/pdfViewer: file id tĩnh (pdfViewer lấy phần tử đầu). */
+  fileIds?: string[];
+  /** blankSpace/iframe/pdfViewer/documentGallery: chiều cao px. */
+  height?: number;
+  /** queryTable: cấu hình truy vấn. */
+  query?: FormQuery;
+  /** textList: các dòng text. */
+  items?: LocalizedText[];
+  /** masterDetail: field chi tiết của dòng master đang chọn;
+   *  variable của mỗi detail component là tên field trong dòng. */
+  detailComponents?: FormComponent[];
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid amis; definition cũ không có layout render
@@ -235,14 +274,25 @@ export type PageDatasource =
 
 export type PageDatasourceType = PageDatasource['type'];
 
+/** Một cột sort phụ của page (multi-sort): backend nhận
+ *  sorts=field:asc,field2:desc; cột sort chính vẫn là orderBy/orderDir
+ *  khi người dùng bấm tiêu đề cột trong amis CRUD. */
+export interface PageSort {
+  field: string;
+  direction: 'asc' | 'desc';
+}
+
 export interface PageSchema {
   key: string;
   name: LocalizedText;
   datasource: PageDatasource;
   columns: PageColumn[];
   filterField?: string;
-  /** Nút xuất CSV (amis CRUD export-csv, dữ liệu trang hiện tại). */
+  /** Nút xuất CSV: gọi backend GET /api/pages/{key}/data/export.csv
+   *  xuất toàn bộ dữ liệu (không chỉ trang hiện tại). */
   exportCsv?: boolean;
+  /** Cột sort phụ (multi-sort) gửi kèm data/export qua param sorts. */
+  sorts?: PageSort[];
   /** Tự refresh data mỗi N giây (amis CRUD interval). */
   pollingSeconds?: number;
 }

@@ -662,8 +662,12 @@ describe('page adapter: exportCsv/polling/cellType', () => {
     expect(crud.interval).toBe(30000);
     expect(crud.silentPolling).toBe(true);
     const toolbar = crud.headerToolbar as Record<string, unknown>[];
+    // Export toàn bộ qua backend export.csv, không dùng export-csv của
+    // amis CRUD (chỉ xuất trang đang tải).
     expect(toolbar[1]).toMatchObject({
-      type: 'export-csv', filename: 'customersPage.csv',
+      type: 'flw-export-csv',
+      filename: 'customersPage.csv',
+      url: '/api/pages/customersPage/data/export.csv',
     });
     const columns = crud.columns as Record<string, unknown>[];
     expect(columns[0]).toMatchObject({ type: 'tpl', sortable: true });

@@ -41,6 +41,7 @@ export const PALETTE: PaletteItem[] = [
   { type: 'password', label: { vi: 'Mật khẩu', en: 'Password' }, variableBase: 'password' },
   { type: 'checkboxGroup', label: { vi: 'Nhóm checkbox', en: 'Checkbox group' }, variableBase: 'choices' },
   { type: 'multiSelect', label: { vi: 'Chọn nhiều (multi-select)', en: 'Multi-select' }, variableBase: 'selection' },
+  { type: 'groupOfPeople', label: { vi: 'Nhóm người (group of people)', en: 'Group of people' }, variableBase: 'groups' },
   { type: 'panel', label: { vi: 'Panel (nhóm)', en: 'Panel' } },
   { type: 'tabs', label: { vi: 'Tabs', en: 'Tabs' } },
   { type: 'wizard', label: { vi: 'Wizard (các bước)', en: 'Wizard' } },
@@ -50,6 +51,17 @@ export const PALETTE: PaletteItem[] = [
   { type: 'actionButton', label: { vi: 'Nút hành động', en: 'Action button' } },
   { type: 'chart', label: { vi: 'Biểu đồ', en: 'Chart' } },
   { type: 'validationPanel', label: { vi: 'Panel lỗi validation', en: 'Validation panel' } },
+  { type: 'taskList', label: { vi: 'Danh sách task', en: 'Task list' } },
+  { type: 'processList', label: { vi: 'Danh sách process', en: 'Process list' } },
+  { type: 'caseList', label: { vi: 'Danh sách case', en: 'Case list' } },
+  { type: 'queryTable', label: { vi: 'Bảng truy vấn (query table)', en: 'Query table' } },
+  { type: 'masterDetail', label: { vi: 'Master-detail', en: 'Master-detail' } },
+  { type: 'documentGallery', label: { vi: 'Thư viện tài liệu', en: 'Document gallery' } },
+  { type: 'pdfViewer', label: { vi: 'Xem PDF', en: 'PDF viewer' } },
+  { type: 'textDisplay', label: { vi: 'Hiển thị text', en: 'Text display' } },
+  { type: 'textList', label: { vi: 'Danh sách text', en: 'Text list' } },
+  { type: 'blankSpace', label: { vi: 'Khoảng trống', en: 'Blank space' } },
+  { type: 'iframe', label: { vi: 'Iframe (nhúng trang)', en: 'Iframe' } },
   { type: 'image', label: { vi: 'Ảnh', en: 'Image' } },
   { type: 'badge', label: { vi: 'Badge', en: 'Badge' } },
   { type: 'progress', label: { vi: 'Tiến độ', en: 'Progress' } },
@@ -73,6 +85,7 @@ export function sectionListKey(component: FormComponent): SectionListKey | null 
 export function childLists(component: FormComponent): FormComponent[][] {
   const lists: FormComponent[][] = [];
   if (component.components) lists.push(component.components);
+  if (component.detailComponents) lists.push(component.detailComponents);
   for (const tab of component.tabs ?? []) lists.push(tab.components);
   for (const step of component.steps ?? []) lists.push(step.components);
   for (const section of component.sections ?? []) lists.push(section.components);
@@ -95,6 +108,9 @@ function mapChildren(
   let next = component;
   if (component.components) {
     next = { ...next, components: fn(component.components) };
+  }
+  if (component.detailComponents) {
+    next = { ...next, detailComponents: fn(component.detailComponents) };
   }
   const key = sectionListKey(component);
   if (key && component[key]) {
@@ -171,6 +187,10 @@ export function canInsertInto(
   childType: ComponentType,
 ): boolean {
   if (parentType === 'subform') {
+    return !isContainerComponent(childType);
+  }
+  if (parentType === 'masterDetail') {
+    // Detail field chỉ là field hiển thị của dòng master, không container.
     return !isContainerComponent(childType);
   }
   return true;
@@ -269,6 +289,90 @@ export function createComponent(
         break;
       case 'actionButton':
         component.action = { kind: 'script', script: "status = 'done'" };
+        break;
+      case 'taskList':
+        component.columns = [
+          { name: 'name', label: { vi: 'Task', en: 'Task' } },
+          { name: 'assignee', label: { vi: 'Người thực hiện', en: 'Assignee' } },
+          { name: 'dueDate', label: { vi: 'Hạn', en: 'Due date' } },
+        ];
+        component.maxRows = 10;
+        break;
+      case 'processList':
+        component.columns = [
+          { name: 'id', label: { vi: 'Process instance', en: 'Process instance' } },
+          { name: 'processDefinitionKey', label: { vi: 'Định nghĩa', en: 'Definition' } },
+          { name: 'name', label: { vi: 'Tên', en: 'Name' } },
+          { name: 'startTime', label: { vi: 'Bắt đầu', en: 'Start time' } },
+        ];
+        component.maxRows = 10;
+        break;
+      case 'caseList':
+        component.columns = [
+          { name: 'id', label: { vi: 'Case instance', en: 'Case instance' } },
+          { name: 'caseDefinitionKey', label: { vi: 'Định nghĩa', en: 'Definition' } },
+          { name: 'name', label: { vi: 'Tên', en: 'Name' } },
+          { name: 'startTime', label: { vi: 'Bắt đầu', en: 'Start time' } },
+        ];
+        component.maxRows = 10;
+        break;
+      case 'queryTable':
+        component.query = { source: 'dataObject', definitionKey: '', filters: [] };
+        component.columns = [
+          { name: 'id', label: { vi: 'ID', en: 'ID' } },
+          { name: 'name', label: { vi: 'Tên', en: 'Name' } },
+        ];
+        component.maxRows = 10;
+        break;
+      case 'masterDetail':
+        component.datasource = {
+          type: 'static',
+          options: [
+            { label: { vi: 'Mục 1', en: 'Item 1' }, value: 'item1' },
+            { label: { vi: 'Mục 2', en: 'Item 2' }, value: 'item2' },
+          ],
+        };
+        component.columns = [
+          { name: 'label', label: { vi: 'Tên', en: 'Label' } },
+          { name: 'value', label: { vi: 'Giá trị', en: 'Value' } },
+        ];
+        component.detailComponents = [
+          {
+            id: uniqueId([...existing, component]),
+            type: 'text',
+            label: { vi: 'Tên', en: 'Label' },
+            variable: 'label',
+          },
+          {
+            id: uniqueId([...existing, component], 'd'),
+            type: 'text',
+            label: { vi: 'Giá trị', en: 'Value' },
+            variable: 'value',
+          },
+        ];
+        break;
+      case 'documentGallery':
+        component.fileIds = [];
+        break;
+      case 'pdfViewer':
+        component.src = '';
+        component.height = 480;
+        break;
+      case 'textDisplay':
+        component.text = { vi: 'Nội dung hiển thị', en: 'Display text' };
+        break;
+      case 'textList':
+        component.items = [
+          { vi: 'Dòng 1', en: 'Item 1' },
+          { vi: 'Dòng 2', en: 'Item 2' },
+        ];
+        break;
+      case 'blankSpace':
+        component.height = 24;
+        break;
+      case 'iframe':
+        component.src = '';
+        component.height = 400;
         break;
       case 'chart':
         component.chartType = 'bar';
@@ -406,6 +510,8 @@ export interface ParentList {
   parent: FormComponent | null;
   /** Chỉ số mục khi cha là tabs/wizard/accordion. */
   tabIndex?: number;
+  /** Danh sách con nào của cha (masterDetail: detailComponents). */
+  listKey?: 'components' | 'detailComponents';
   list: FormComponent[];
   index: number;
 }
@@ -419,14 +525,20 @@ export function findParentList(
     list: FormComponent[],
     parent: FormComponent | null,
     tabIndex?: number,
+    listKey?: ParentList['listKey'],
   ): ParentList | null => {
     const index = list.findIndex((c) => c.id === id);
     if (index >= 0) {
-      return { parent, tabIndex, list, index };
+      return { parent, tabIndex, listKey, list, index };
     }
     for (const component of list) {
       if (component.components) {
         const found = search(component.components, component);
+        if (found) return found;
+      }
+      if (component.detailComponents) {
+        const found = search(
+          component.detailComponents, component, undefined, 'detailComponents');
         if (found) return found;
       }
       const key = sectionListKey(component);
@@ -446,6 +558,7 @@ function applyList(
   parentId: string | null,
   tabIndex: number | undefined,
   nextList: FormComponent[],
+  listKey?: ParentList['listKey'],
 ): FormComponent[] {
   if (parentId === null) {
     return nextList;
@@ -461,10 +574,12 @@ function applyList(
             : section)),
         };
       }
-      return { ...component, components: nextList };
+      return listKey === 'detailComponents'
+        ? { ...component, detailComponents: nextList }
+        : { ...component, components: nextList };
     }
     return mapChildren(component, (list) =>
-      applyList(list, parentId, tabIndex, nextList));
+      applyList(list, parentId, tabIndex, nextList, listKey));
   });
 }
 
@@ -472,6 +587,7 @@ function listOf(
   components: FormComponent[],
   parentId: string | null,
   tabIndex?: number,
+  listKey?: ParentList['listKey'],
 ): FormComponent[] | null {
   if (parentId === null) {
     return components;
@@ -484,7 +600,9 @@ function listOf(
   if (key) {
     return parent[key]?.[tabIndex ?? 0]?.components ?? null;
   }
-  return parent.components ?? [];
+  return listKey === 'detailComponents'
+    ? parent.detailComponents ?? []
+    : parent.components ?? [];
 }
 
 /**
@@ -497,6 +615,7 @@ export function insertComponentAt(
   parentId: string | null,
   index: number,
   tabIndex?: number,
+  listKey?: ParentList['listKey'],
 ): FormComponent[] {
   const parent = parentId ? findComponent(components, parentId) : null;
   if (parentId && !parent) {
@@ -505,12 +624,13 @@ export function insertComponentAt(
   if (!canInsertInto(parent?.type ?? null, component.type)) {
     return components;
   }
-  const list = listOf(components, parentId, tabIndex);
+  const list = listOf(components, parentId, tabIndex, listKey);
   if (!list) {
     return components;
   }
   return applyList(
-    components, parentId, tabIndex, insertComponent(list, component, index));
+    components, parentId, tabIndex, insertComponent(list, component, index),
+    listKey);
 }
 
 /**
@@ -524,6 +644,7 @@ export function moveComponentTo(
   parentId: string | null,
   index: number,
   tabIndex?: number,
+  listKey?: ParentList['listKey'],
 ): FormComponent[] {
   const moving = findComponent(components, id);
   const from = findParentList(components, id);
@@ -541,10 +662,12 @@ export function moveComponentTo(
     return components;
   }
   const sameList = (from.parent?.id ?? null) === parentId
-    && (from.tabIndex ?? undefined) === (tabIndex ?? undefined);
+    && (from.tabIndex ?? undefined) === (tabIndex ?? undefined)
+    && (from.listKey ?? undefined) === (listKey ?? undefined);
   const without = removeComponent(components, id);
   const targetIndex = sameList && from.index < index ? index - 1 : index;
-  return insertComponentAt(without, moving, parentId, targetIndex, tabIndex);
+  return insertComponentAt(
+    without, moving, parentId, targetIndex, tabIndex, listKey);
 }
 
 export function removeComponent(
@@ -593,12 +716,16 @@ export function duplicateComponent(
   const original = found.list[found.index];
   const clone = cloneWithNewIds(original, components);
   if (clone.variable && !isDisplayComponent(clone.type)) {
-    const scope = found.parent?.type === 'subform' ? found.list : components;
+    const scope = found.parent?.type === 'subform'
+      || found.parent?.type === 'masterDetail'
+      ? found.list : components;
     clone.variable = uniqueVariable(scope, `${clone.variable}Copy`);
   }
   const nextList = insertComponent(found.list, clone, found.index + 1);
   return {
-    components: applyList(components, found.parent?.id ?? null, found.tabIndex, nextList),
+    components: applyList(
+      components, found.parent?.id ?? null, found.tabIndex, nextList,
+      found.listKey),
     duplicateId: clone.id,
   };
 }
