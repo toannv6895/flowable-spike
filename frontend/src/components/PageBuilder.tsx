@@ -1,4 +1,5 @@
 import { DragEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { GridOverlay } from './GridOverlay';
 import { Identity } from '../api/types';
 import { localizedValue, withLocalizedValue } from '../formspike/builder';
 import { describeError, FormApiError, workApi } from '../formspike/api';
@@ -63,6 +64,7 @@ export function PageBuilder({
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [showGrid, setShowGrid] = useState(true);
   const dragRef = useRef<ColumnDrag | null>(null);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
@@ -438,6 +440,13 @@ export function PageBuilder({
           <div className="builder-canvas-head">
             <h3 style={{ margin: 0 }}>Cột ({page.columns.length})</h3>
             <span className="builder-history">
+              <button type="button"
+                className={`btn secondary builder-mini${showGrid ? ' builder-tool-active' : ''}`}
+                aria-pressed={showGrid}
+                title="Bật/tắt lưới nét đứt 12 cột để canh column/row"
+                onClick={() => setShowGrid((value) => !value)}>
+                ▦ Lưới
+              </button>
               <button type="button" className="btn secondary builder-mini"
                 disabled={historyCounts.undo === 0} onClick={undo}
                 title="Hoàn tác (Ctrl+Z)">↶ Hoàn tác</button>
@@ -446,7 +455,7 @@ export function PageBuilder({
                 title="Làm lại (Ctrl+Y)">↷ Làm lại</button>
             </span>
           </div>
-          <div className="builder-canvas"
+          <div className={`builder-canvas${showGrid ? ' grid-on' : ''}`}
             onDragOver={(event) => {
               event.preventDefault();
               if (event.target === event.currentTarget) {
@@ -460,6 +469,7 @@ export function PageBuilder({
             onDragLeave={(event) => {
               if (event.target === event.currentTarget) setDropIndex(null);
             }}>
+            {showGrid && <GridOverlay />}
             {page.columns.length === 0 && (
               <div className="builder-empty">
                 <div className="builder-empty-icon" aria-hidden>▦</div>

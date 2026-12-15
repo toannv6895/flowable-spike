@@ -44,3 +44,14 @@ Screenshot 20–24 cùng thư mục (PNG local): palette 6 nhóm + tìm kiếm,
 toolbar nổi + breadcrumb, sửa label inline, preview Mobile 390,
 trạng thái rỗng. Kiểm chứng thêm: Ctrl+Z undo/Ctrl+Y redo thêm component,
 kéo-thả palette vào canvas, panel thuộc tính 4 tab, preview locale EN.
+
+## Lưới nét đứt canh cột/hàng (15/12/2026)
+
+Chromium headless + backend 8080 + frontend dev 5173: **8 PASS / 0 FAIL**,
+0 pageerror. Lưới mặc định bật (12 cột, nhãn 1–12, border dashed,
+pointer-events none), component chọn hiện badge span + tay nắm hai cạnh,
+kéo resize cạnh phải thật 12→10 cột với dải cột highlight + nhãn
+"cột 1–10 · span 10/12", thả ra hết highlight và bề rộng đổi đúng ~2 cột,
+toggle tắt lưới, preview không có lưới, page builder có lưới + toggle.
+Screenshot 25–28 cùng thư mục (PNG local): lưới nét đứt, đang kéo resize
+trên lưới, tắt lưới, page builder có lưới.

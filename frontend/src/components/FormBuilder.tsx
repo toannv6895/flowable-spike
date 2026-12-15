@@ -64,6 +64,7 @@ import {
   resolveLabel,
 } from '../formspike/schema';
 import { AntdFormView } from './AntdFormView';
+import { GridOverlay, GridHighlight } from './GridOverlay';
 import { FormProblems } from './FormProblems';
 
 // Builder kéo-thả tự xây trên schema riêng (KHÔNG editor ngoài: editor đó sửa
@@ -133,6 +134,9 @@ export function FormBuilder({
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const dragRef = useRef<DragPayload | null>(null);
   const [paletteQuery, setPaletteQuery] = useState('');
+  // Lưới nét đứt canh cột/hàng: mặc định bật khi sửa, preview không có lưới.
+  const [showGrid, setShowGrid] = useState(true);
+  const [gridHighlight, setGridHighlight] = useState<GridHighlight | null>(null);
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [previewLocale, setPreviewLocale] = useState<Locale>(locale);
   // Undo/redo: stack schema trước mỗi thay đổi; gõ liên tục (<700ms) gộp một bước.
@@ -309,6 +313,7 @@ export function FormBuilder({
     dragRef.current = null;
     setDragPayload(null);
     setDropTarget(null);
+    setGridHighlight(null);
     if (!drag) {
       return;
     }
@@ -358,6 +363,7 @@ export function FormBuilder({
     dragRef.current = null;
     setDragPayload(null);
     setDropTarget(null);
+    setGridHighlight(null);
   };
 
   const openDefinition = async () => {
@@ -582,6 +588,13 @@ export function FormBuilder({
             <div className="builder-canvas-head">
               <h3 style={{ margin: 0 }}>Canvas ({schema.components.length} component)</h3>
               <span className="builder-history">
+                <button type="button"
+                  className={`btn secondary builder-mini${showGrid ? ' builder-tool-active' : ''}`}
+                  aria-pressed={showGrid}
+                  title="Bật/tắt lưới nét đứt 12 cột để canh column/row"
+                  onClick={() => setShowGrid((value) => !value)}>
+                  ▦ Lưới
+                </button>
                 <button type="button" className="btn secondary builder-mini"
                   disabled={historyCounts.undo === 0} onClick={undo}
                   title="Hoàn tác (Ctrl+Z)">↶ Hoàn tác</button>
@@ -629,9 +642,17 @@ export function FormBuilder({
               onDragEnd={endDrag}
               onDragOverTarget={setDropTarget}
               onDropTarget={onDropAt}
+              showGrid={showGrid}
+              gridHighlight={gridHighlight}
+              onGridHighlight={setGridHighlight}
               onResize={(id, span) => applyComponents(updateComponent(
                 schema.components, id,
                 { span: span >= 12 ? undefined : span }))}
+              onResizeLeft={(id, span, offset) => applyComponents(
+                updateComponent(schema.components, id, {
+                  span: span >= 12 ? undefined : span,
+                  offset: offset === 0 ? undefined : offset,
+                }))}
               onMoveSibling={(id, direction) => applyComponents(
                 moveSibling(schema.components, id, direction))}
               onRename={(id, label) => {
@@ -2036,7 +2057,11 @@ interface BuilderListProps {
   onDragEnd: () => void;
   onDragOverTarget: (target: DropTarget | null) => void;
   onDropTarget: (target: DropTarget) => void;
+  showGrid?: boolean;
+  gridHighlight?: GridHighlight | null;
+  onGridHighlight?: (highlight: GridHighlight | null) => void;
   onResize: (id: string, span: number) => void;
+  onResizeLeft?: (id: string, span: number, offset: number) => void;
   onMoveSibling: (id: string, direction: -1 | 1) => void;
   onRename: (id: string, label: string) => void;
 }
@@ -2052,7 +2077,8 @@ function BuilderList(props: BuilderListProps) {
   };
   return (
     <div
-      className={depth === 0 ? 'builder-canvas' : 'builder-nested'}
+      className={(depth === 0 ? 'builder-canvas' : 'builder-nested')
+        + (props.showGrid ? ' grid-on' : '')}
       style={blocked ? { outline: '2px dashed var(--danger, #dc2626)' } : undefined}
       onDragOver={(event) => {
         event.preventDefault();
@@ -2075,6 +2101,10 @@ function BuilderList(props: BuilderListProps) {
         if (event.target === event.currentTarget) props.onDragOverTarget(null);
       }}
     >
+      {props.showGrid && (
+        <GridOverlay labels={depth === 0}
+          highlight={depth === 0 ? props.gridHighlight : null} />
+      )}
       {components.length === 0 && (depth === 0 ? (
         <div className="builder-empty">
           <div className="builder-empty-icon" aria-hidden>⊞</div>
@@ -2136,6 +2166,21 @@ function BuilderItem(props: BuilderListProps & {
     if (editingLabel !== null) props.onRename(component.id, editingLabel);
     setEditingLabel(null);
   };
+  const highlightAt = (element: HTMLElement, nextSpan: number,
+    nextOffset: number) => {
+    const canvas = element.closest('.builder-canvas');
+    if (!canvas || !props.onGridHighlight) return;
+    const canvasRect = canvas.getBoundingClientRect();
+    const itemRect = element.getBoundingClientRect();
+    const columnWidth = canvasRect.width / 12;
+    const start = Math.max(0, Math.min(11,
+      Math.round((itemRect.left - canvasRect.left) / columnWidth)));
+    props.onGridHighlight({
+      start, span: nextSpan,
+      label: `cột ${start + 1}–${start + nextSpan} · span ${nextSpan}/12`
+        + (nextOffset > 0 ? ` · offset ${nextOffset}` : ''),
+    });
+  };
   const startResize = (event: React.PointerEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -2147,14 +2192,47 @@ function BuilderItem(props: BuilderListProps & {
     const startSpan = span;
     const maxSpan = 12 - offset;
     setResizingSpan(startSpan);
+    highlightAt(item, startSpan, offset);
     const onMove = (move: PointerEvent) => {
       const next = Math.max(1, Math.min(maxSpan,
         Math.round(startSpan + (move.clientX - startX) / columnWidth)));
       setResizingSpan(next);
       props.onResize(component.id, next);
+      highlightAt(item, next, offset);
     };
     const onUp = () => {
       setResizingSpan(null);
+      props.onGridHighlight?.(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+  const startResizeLeft = (event: React.PointerEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const item = (event.currentTarget as HTMLElement).parentElement;
+    const list = item?.parentElement;
+    if (!item || !list || !props.onResizeLeft) return;
+    const columnWidth = list.getBoundingClientRect().width / 12;
+    const startX = event.clientX;
+    const startSpan = span;
+    const startOffset = offset;
+    setResizingSpan(startSpan);
+    highlightAt(item, startSpan, startOffset);
+    const onMove = (move: PointerEvent) => {
+      const delta = Math.round((move.clientX - startX) / columnWidth);
+      const nextOffset = Math.max(0,
+        Math.min(startOffset + startSpan - 1, startOffset + delta));
+      const nextSpan = startSpan - (nextOffset - startOffset);
+      setResizingSpan(nextSpan);
+      props.onResizeLeft?.(component.id, nextSpan, nextOffset);
+      highlightAt(item, nextSpan, nextOffset);
+    };
+    const onUp = () => {
+      setResizingSpan(null);
+      props.onGridHighlight?.(null);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
@@ -2180,6 +2258,7 @@ function BuilderItem(props: BuilderListProps & {
         event.preventDefault();
         event.stopPropagation();
         props.onDragOverTarget(targetAt(event));
+        highlightAt(event.currentTarget as HTMLElement, span, offset);
       }}
       onDrop={(event) => {
         event.preventDefault();
@@ -2191,9 +2270,15 @@ function BuilderItem(props: BuilderListProps & {
         props.onSelect(component.id);
       }}
     >
-      {resizingSpan !== null && (
-        <span className="builder-span-badge">{resizingSpan}/12 cột</span>
-      )}
+      {resizingSpan !== null ? (
+        <span className="builder-span-badge">
+          {offset > 0 ? `offset ${offset} · ` : ''}{resizingSpan}/12 cột
+        </span>
+      ) : isSelected && props.showGrid ? (
+        <span className="builder-span-badge">
+          {offset > 0 ? `offset ${offset} · ` : ''}span {span}/12
+        </span>
+      ) : null}
       <span className="builder-grip" aria-hidden>⋮⋮</span>
       <span className="badge">{paletteIcon(component.type)} {component.type}</span>
       {editingLabel !== null ? (
@@ -2316,6 +2401,13 @@ function BuilderItem(props: BuilderListProps & {
             </p>
           )}
         </div>
+      )}
+      {isSelected && (
+        <span className="builder-resize-handle-left" role="separator"
+          aria-label={`Kéo cạnh trái để đổi offset/span ${resolveLabel(component.label, locale)}`}
+          title="Kéo cạnh trái để đổi offset + span (bám lưới 12 cột)"
+          onPointerDown={startResizeLeft}
+          onClick={(event) => event.stopPropagation()} />
       )}
       <span className="builder-resize-handle" role="separator"
         aria-label={`Kéo để resize ${resolveLabel(component.label, locale)}`}

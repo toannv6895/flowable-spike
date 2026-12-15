@@ -205,3 +205,49 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-span-badge { position: absolute; top: -12px; left: 8px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; z-index: 5; }
 .builder-resize-handle { position: absolute; right: 0; top: 0; bottom: 0; width: 10px; cursor: ew-resize; border-radius: 0 10px 10px 0; }
 .builder-resize-handle:hover { background: rgba(79,140,255,.35); }
+
+/* Lưới nét đứt canh cột/hàng trên canvas editor. Màu suy từ --border/--accent
+   nên sáng/tối đều rõ mà không chói; overlay không nhận pointer event. */
+.builder-canvas, .builder-nested { position: relative; }
+.builder-grid-overlay {
+  position: absolute; inset: 0; display: flex; pointer-events: none;
+  z-index: 0; border-radius: inherit; overflow: hidden;
+  /* Đường ngang theo hàng: nét đứt mờ mỗi 56px (chiều cao hàng component). */
+  background-image: repeating-linear-gradient(to bottom,
+    transparent 0, transparent 55px,
+    color-mix(in srgb, var(--border) 55%, transparent) 55px,
+    color-mix(in srgb, var(--border) 55%, transparent) 56px);
+}
+.builder-grid-column {
+  flex: 1 1 0; position: relative;
+  border-left: 1px dashed color-mix(in srgb, var(--border) 80%, transparent);
+}
+.builder-grid-column:last-child {
+  border-right: 1px dashed color-mix(in srgb, var(--border) 80%, transparent);
+}
+.builder-grid-column.highlighted {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-left-color: var(--accent);
+}
+.builder-grid-label {
+  position: absolute; top: 2px; left: 50%; transform: translateX(-50%);
+  font-size: 10px; font-weight: 600; color: var(--muted); opacity: .75;
+}
+.builder-grid-highlight-label {
+  position: absolute; bottom: 4px; text-align: center;
+  font-size: 11px; font-weight: 700; color: var(--accent);
+  text-shadow: 0 1px 4px var(--bg);
+}
+/* Item nằm trên lưới; nền bán trong suốt nhẹ để thấy cột phía sau khi canh. */
+.builder-canvas > .builder-item, .builder-nested > .builder-item { z-index: 1; }
+.builder-canvas.grid-on > .builder-item,
+.builder-nested.grid-on > .builder-item {
+  background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+}
+.builder-resize-handle-left {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 10px;
+  cursor: ew-resize; border-radius: 10px 0 0 10px; z-index: 4;
+}
+.builder-resize-handle-left:hover,
+.builder-item.selected .builder-resize-handle { background: rgba(79,140,255,.35); }
+.builder-item.selected .builder-resize-handle-left { background: rgba(79,140,255,.35); }

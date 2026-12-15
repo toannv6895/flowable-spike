@@ -330,3 +330,25 @@ nổi, breadcrumb, Ctrl+Z/Y, inline label, 4 tab thuộc tính, kéo-thả palet
 vào canvas, preview mobile 390px, preview EN, empty state, 0 pageerror),
 screenshot `docs/evidence-antd/20–24` (PNG local). Không đụng backend nên
 không chạy lại mvn. Stack đã dừng, port sạch.
+
+## Lưới nét đứt canh cột/hàng (15/12/2026)
+
+- Toggle **▦ Lưới** ở canvas head cả form builder lẫn page builder, mặc định
+  bật khi sửa; preview không có lưới.
+- Overlay 12 cột nét đứt dọc + đường ngang theo hàng, nhãn số cột 1–12 mờ ở
+  đỉnh canvas (container lồng nhau có lưới cột không nhãn),
+  `pointer-events: none` nên không cản click/kéo-thả. Màu suy từ
+  `--border`/`--accent` nên theme sáng/tối đều rõ, không chói; item nền bán
+  trong suốt nhẹ khi lưới bật để thấy cột phía sau.
+- Kéo resize/kéo thả component: dải cột đích highlight + nhãn
+  "cột a–b · span n/12 · offset m" ở đáy canvas, thả ra hết highlight;
+  resize bám lưới theo cột như trước.
+- Component đang chọn: khung span rõ + badge `span n/12` (kèm offset) và tay
+  nắm resize **hai cạnh** — cạnh trái đổi offset+span giữ mép phải, cạnh phải
+  đổi span.
+
+Kiểm chứng: vitest **65/65**, build pass, browser Chromium + backend thật
+**8 PASS / 0 FAIL** (lưới mặc định 12 cột/nhãn/nét đứt/pointer-events,
+badge+tay nắm hai cạnh, kéo resize thật 12→10 cột highlight đúng dải,
+toggle tắt, preview không lưới, page builder có lưới+toggle, 0 pageerror),
+screenshot `docs/evidence-antd/25–28` (PNG local). Stack đã dừng, port sạch.
