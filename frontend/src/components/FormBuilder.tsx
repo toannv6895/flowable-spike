@@ -13,6 +13,7 @@ import { describeError, FormApiError, workApi } from '../formspike/api';
 import {
   buildSimpleCondition,
   canInsertInto,
+  componentBreadcrumb,
   collectVariables,
   createComponent,
   createOutcome,
@@ -23,12 +24,17 @@ import {
   isComplexCondition,
   localizedValue,
   moveComponentTo,
+  moveSibling,
   PALETTE,
+  PALETTE_GROUPS,
+  paletteGroupOf,
+  paletteIcon,
   parseSimpleCondition,
   previewDataFromValues,
   reconcilePreviewData,
   removeComponent,
   removeOutcome,
+  searchPalette,
   SIMPLE_CONDITION_OPS,
   SimpleConditionOp,
   updateComponent,
@@ -126,6 +132,17 @@ export function FormBuilder({
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const dragRef = useRef<DragPayload | null>(null);
+  const [paletteQuery, setPaletteQuery] = useState('');
+  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [previewLocale, setPreviewLocale] = useState<Locale>(locale);
+  // Undo/redo: stack schema trước mỗi thay đổi; gõ liên tục (<700ms) gộp một bước.
+  const undoStack = useRef<FormSchema[]>([]);
+  const redoStack = useRef<FormSchema[]>([]);
+  const lastHistoryPush = useRef(0);
+  const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
+  const syncHistoryCounts = () => setHistoryCounts({
+    undo: undoStack.current.length, redo: redoStack.current.length,
+  });
 
   const previewSchema = useDeferredValue(schema);
   const selected = findComponent(schema.components, selectedId);
@@ -180,7 +197,73 @@ export function FormBuilder({
     void refreshDefinitions();
   }, [refreshDefinitions]);
 
-  const applySchema = (next: FormSchema) => onSchemaChange(next, { dirty: true });
+  const applySchema = (next: FormSchema) => {
+    const now = Date.now();
+    if (now - lastHistoryPush.current >= 700) {
+      undoStack.current = [...undoStack.current.slice(-49), schema];
+      redoStack.current = [];
+      syncHistoryCounts();
+    }
+    lastHistoryPush.current = now;
+    onSchemaChange(next, { dirty: true });
+  };
+  const undo = useCallback(() => {
+    const previous = undoStack.current[undoStack.current.length - 1];
+    if (!previous) return;
+    undoStack.current = undoStack.current.slice(0, -1);
+    redoStack.current = [...redoStack.current, schema];
+    lastHistoryPush.current = 0;
+    syncHistoryCounts();
+    onSchemaChange(previous, { dirty: true });
+    setSelectedId((current) => (current
+      && findComponent(previous.components, current) ? current : null));
+  }, [schema, onSchemaChange]);
+  const redo = useCallback(() => {
+    const next = redoStack.current[redoStack.current.length - 1];
+    if (!next) return;
+    redoStack.current = redoStack.current.slice(0, -1);
+    undoStack.current = [...undoStack.current, schema];
+    lastHistoryPush.current = 0;
+    syncHistoryCounts();
+    onSchemaChange(next, { dirty: true });
+  }, [schema, onSchemaChange]);
+  const duplicateSelected = useCallback(() => {
+    if (!selectedId) return;
+    const result = duplicateComponent(schema.components, selectedId);
+    if (result.duplicateId) {
+      applySchema({ ...schema, components: result.components });
+      setSelectedId(result.duplicateId);
+    }
+    // applySchema ổn định theo schema hiện tại của lần render này.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schema, selectedId]);
+  const removeSelected = useCallback(() => {
+    if (!selectedId) return;
+    applySchema({ ...schema, components: removeComponent(schema.components, selectedId) });
+    setSelectedId(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schema, selectedId]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const editing = Boolean(target?.closest(
+        'input, textarea, select, [contenteditable="true"]'));
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+        if (!editing) { event.preventDefault(); undo(); }
+      } else if (mod && (event.key.toLowerCase() === 'y'
+        || (event.key.toLowerCase() === 'z' && event.shiftKey))) {
+        if (!editing) { event.preventDefault(); redo(); }
+      } else if (mod && event.key.toLowerCase() === 'd') {
+        if (!editing && selectedId) { event.preventDefault(); duplicateSelected(); }
+      } else if ((event.key === 'Delete' || event.key === 'Backspace')
+        && !editing && selectedId) {
+        event.preventDefault(); removeSelected();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo, duplicateSelected, removeSelected, selectedId]);
   const applyComponents = (components: FormComponent[]) =>
     applySchema({ ...schema, components });
   const patchSelected = (patch: Partial<FormComponent>) => {
@@ -258,6 +341,17 @@ export function FormBuilder({
     event.dataTransfer.effectAllowed = payload.kind === 'palette' ? 'copy' : 'move';
     // Firefox cần setData mới bắt đầu kéo.
     event.dataTransfer.setData('text/plain', JSON.stringify(payload));
+    // Ghost kéo rõ ràng: nhãn component thay ảnh chụp mặc định mờ.
+    try {
+      const item = PALETTE.find((entry) => entry.type === payload.type);
+      const ghost = document.createElement('div');
+      ghost.className = 'builder-drag-ghost';
+      ghost.textContent = `${paletteIcon(payload.type)} `
+        + `${item ? resolveLabel(item.label, locale) : payload.type}`;
+      document.body.appendChild(ghost);
+      event.dataTransfer.setDragImage(ghost, 12, 12);
+      window.setTimeout(() => ghost.remove(), 0);
+    } catch { /* trình duyệt không hỗ trợ setDragImage: giữ ghost mặc định */ }
   };
 
   const endDrag = () => {
@@ -277,6 +371,7 @@ export function FormBuilder({
         setMessage(`Definition ${openKey}: backend trả payload không có components[].`);
         return;
       }
+      undoStack.current = []; redoStack.current = []; syncHistoryCounts();
       onSchemaChange(definition, { dirty: false });
       resetPreviewData();
       setSelectedId(null);
@@ -339,6 +434,7 @@ export function FormBuilder({
       const body = await workApi.deployFormDefinition(identity, schema);
       const deployed = normalizeFormDefinition(body, schema.key) ?? schema;
       const version = (body as { version?: unknown })?.version;
+      undoStack.current = []; redoStack.current = []; syncHistoryCounts();
       onSchemaChange(deployed, { dirty: false });
       setProblems([]);
       setMessage(`Đã deploy ${deployed.key} version ${version ?? 'mới'}.`);
@@ -442,24 +538,73 @@ export function FormBuilder({
         <div className="builder-layout">
           <div className="builder-palette">
             <h3 style={{ marginTop: 0 }}>Palette</h3>
+            <input aria-label="Tìm component" className="builder-palette-search"
+              placeholder={locale === 'vi' ? 'Tìm component… (vd: bảng, chọn, chữ ký)' : 'Search components…'}
+              value={paletteQuery}
+              onChange={(event) => setPaletteQuery(event.target.value)} />
             <p className="muted" style={{ fontSize: 12 }}>
-              Kéo vào canvas hoặc vào trong subform/panel/tab/bước/mục/modal. Bấm để thêm vào
-              container đang chọn, hoặc cuối form. Không lồng subform trong subform.
+              Kéo vào canvas/container, hoặc bấm để thêm. Phím tắt: Ctrl+Z/Y
+              hoàn tác/làm lại, Ctrl+D nhân bản, Delete xoá component đang chọn.
             </p>
-            {PALETTE.map((item) => (
-              <button key={item.type} type="button" className="builder-palette-item"
-                draggable
-                onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })}
-                onDragEnd={endDrag}
-                onClick={() => addFromPalette(item.type)}>
-                {resolveLabel(item.label, locale)}
-                <code className="muted"> {item.type}</code>
-              </button>
-            ))}
+            {PALETTE_GROUPS.map((group) => {
+              const items = searchPalette(paletteQuery)
+                .filter((item) => paletteGroupOf(item.type) === group.id);
+              if (items.length === 0) return null;
+              return (
+                <div key={group.id} className="builder-palette-group">
+                  <div className="builder-palette-group-title">
+                    {resolveLabel(group.label, locale)}
+                    <span className="muted"> ({items.length})</span>
+                  </div>
+                  {items.map((item) => (
+                    <button key={item.type} type="button" className="builder-palette-item"
+                      draggable
+                      title={`${resolveLabel(item.label, locale)} (${item.type}) — kéo hoặc bấm để thêm`}
+                      onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })}
+                      onDragEnd={endDrag}
+                      onClick={() => addFromPalette(item.type)}>
+                      <span className="builder-palette-icon" aria-hidden>{paletteIcon(item.type)}</span>
+                      <span>{resolveLabel(item.label, locale)}</span>
+                      <code className="muted">{item.type}</code>
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
+            {searchPalette(paletteQuery).length === 0 && (
+              <p className="muted" style={{ fontSize: 12 }}>
+                Không có component khớp “{paletteQuery}”.
+              </p>
+            )}
           </div>
 
           <div>
-            <h3 style={{ marginTop: 0 }}>Canvas ({schema.components.length} component)</h3>
+            <div className="builder-canvas-head">
+              <h3 style={{ margin: 0 }}>Canvas ({schema.components.length} component)</h3>
+              <span className="builder-history">
+                <button type="button" className="btn secondary builder-mini"
+                  disabled={historyCounts.undo === 0} onClick={undo}
+                  title="Hoàn tác (Ctrl+Z)">↶ Hoàn tác</button>
+                <button type="button" className="btn secondary builder-mini"
+                  disabled={historyCounts.redo === 0} onClick={redo}
+                  title="Làm lại (Ctrl+Y)">↷ Làm lại</button>
+              </span>
+            </div>
+            {selected && (
+              <nav className="builder-breadcrumb" aria-label="Đường dẫn component">
+                <button type="button" onClick={() => setSelectedId(null)}>Form</button>
+                {componentBreadcrumb(schema.components, selected.id).map((crumb) => (
+                  <span key={crumb.id}>
+                    <span aria-hidden> › </span>
+                    <button type="button"
+                      className={crumb.id === selected.id ? 'active' : ''}
+                      onClick={() => setSelectedId(crumb.id)}>
+                      {paletteIcon(crumb.type)} {resolveLabel(crumb.label, locale) || crumb.type}
+                    </button>
+                  </span>
+                ))}
+              </nav>
+            )}
             <BuilderList
               components={schema.components}
               parentId={null}
@@ -487,6 +632,16 @@ export function FormBuilder({
               onResize={(id, span) => applyComponents(updateComponent(
                 schema.components, id,
                 { span: span >= 12 ? undefined : span }))}
+              onMoveSibling={(id, direction) => applyComponents(
+                moveSibling(schema.components, id, direction))}
+              onRename={(id, label) => {
+                const target = findComponent(schema.components, id);
+                if (target) {
+                  applyComponents(updateComponent(schema.components, id, {
+                    label: withLocalizedValue(target.label, locale, label),
+                  }));
+                }
+              }}
             />
 
             <h3>Outcome</h3>
@@ -576,20 +731,37 @@ export function FormBuilder({
 
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h3>Preview (antd, cập nhật trực tiếp)</h3>
-        <button type="button" className="btn secondary builder-mini"
-          onClick={resetPreviewData}>
-          Xoá dữ liệu nhập thử
-        </button>
+        <span className="builder-preview-tools">
+          {([['desktop', 'Desktop'], ['tablet', 'Tablet 768'], ['mobile', 'Mobile 390']] as const)
+            .map(([id, label]) => (
+              <button key={id} type="button"
+                className={`btn secondary builder-mini${previewDevice === id ? ' builder-tool-active' : ''}`}
+                aria-pressed={previewDevice === id}
+                onClick={() => setPreviewDevice(id)}>{label}</button>
+            ))}
+          <span aria-hidden>|</span>
+          {(['vi', 'en'] as const).map((loc) => (
+            <button key={loc} type="button"
+              className={`btn secondary builder-mini${previewLocale === loc ? ' builder-tool-active' : ''}`}
+              aria-pressed={previewLocale === loc}
+              onClick={() => setPreviewLocale(loc)}>{loc.toUpperCase()}</button>
+          ))}
+          <button type="button" className="btn secondary builder-mini"
+            onClick={resetPreviewData}>
+            Xoá dữ liệu nhập thử
+          </button>
+        </span>
       </div>
       <p className="muted" style={{ fontSize: 12 }}>
         Dữ liệu nhập thử được giữ khi sửa label/required/điều kiện; đổi
         variable, xoá component hoặc mở definition khác thì phần liên quan reset.
       </p>
+      <div className={`builder-preview-frame device-${previewDevice}`}>
       <AntdFormView
-        key={`builder-preview-${previewNonce}-${locale}-${identity.tenant}-${identity.user}-${identity.groups}`}
+        key={`builder-preview-${previewNonce}-${previewLocale}-${identity.tenant}-${identity.user}-${identity.groups}`}
         identity={identity}
         schema={previewSchema}
-        locale={locale}
+        locale={previewLocale}
         handlers={handlers}
         initialData={previewInitialData}
         onDataChange={(values) => {
@@ -597,6 +769,7 @@ export function FormBuilder({
             values, previewSchemaRef.current ?? previewSchema);
         }}
       />
+      </div>
     </div>
   );
 }
@@ -610,12 +783,26 @@ function PropertyPanel({ component, variables, onPatch }: {
   const hasPlaceholder = ['text', 'textarea', 'number', 'date', 'select',
     'richText', 'password', 'multiSelect', 'person', 'dataObjectSelect',
     'serviceModelSelect'].includes(component.type);
+  const [propTab, setPropTab] = useState<'basic' | 'advanced' | 'condition' | 'datasource'>('basic');
+  const hasDatasource = ['select', 'radio', 'checkboxGroup', 'multiSelect',
+    'masterDetail', 'dataObjectSelect', 'serviceModelSelect', 'serviceButton',
+    'serviceModelTable', 'list'].includes(component.type);
   return (
     <div>
       <p className="muted" style={{ marginTop: 0 }}>
         <span className="badge">{component.type}</span> <code>{component.id}</code>
         {display ? ' · display, không bind variable' : ''}
       </p>
+      <div className="builder-prop-tabs" role="tablist" aria-label="Nhóm thuộc tính">
+        {([['basic', 'Cơ bản'], ['datasource', 'Datasource'],
+          ['condition', 'Điều kiện'], ['advanced', 'Nâng cao']] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab"
+            aria-selected={propTab === id}
+            className={`builder-prop-tab${propTab === id ? ' active' : ''}`}
+            onClick={() => setPropTab(id)}>{label}</button>
+        ))}
+      </div>
+      {propTab === 'basic' && (<>
       {(!display || component.type === 'progress'
         || component.type === 'documentGallery'
         || component.type === 'pdfViewer'
@@ -824,11 +1011,17 @@ function PropertyPanel({ component, variables, onPatch }: {
           </div>
         </div>
       )}
-      {['select', 'radio', 'checkboxGroup', 'multiSelect', 'masterDetail',
-        'dataObjectSelect', 'serviceModelSelect', 'serviceButton',
-        'serviceModelTable', 'list'].includes(component.type) && (
+      </>)}
+      {propTab === 'datasource' && (hasDatasource ? (
         <DatasourceEditor component={component} onPatch={onPatch} />
-      )}
+      ) : (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Component {component.type} không dùng datasource. Datasource có ở
+          select/radio/checkboxGroup/multiSelect, data object/service model
+          select/table, list và master-detail.
+        </p>
+      ))}
+      {propTab === 'basic' && (<>
       {component.type === 'subform' && (
         <div className="field">
           <label className="builder-check" style={{ marginBottom: 8 }}>
@@ -885,6 +1078,8 @@ function PropertyPanel({ component, variables, onPatch }: {
           span + offset không vượt quá 12.
         </p>
       </div>
+      </>)}
+      {propTab === 'advanced' && (<>
       <div className="grid-2">
         <div className="field">
           <label htmlFor="prop-tooltip-vi">Tooltip (VI)</label>
@@ -961,6 +1156,8 @@ function PropertyPanel({ component, variables, onPatch }: {
           </label>
         )}
       </div>
+      </>)}
+      {propTab === 'condition' && (<>
       <ConditionEditor title="Hiện khi (visibleWhen)" condition={component.visibleWhen}
         variables={variables}
         onChange={(condition) => onPatch({ visibleWhen: condition })} />
@@ -972,6 +1169,7 @@ function PropertyPanel({ component, variables, onPatch }: {
           condition={component.requiredWhen} variables={variables}
           onChange={(condition) => onPatch({ requiredWhen: condition })} />
       )}
+      </>)}
     </div>
   );
 }
@@ -1839,6 +2037,8 @@ interface BuilderListProps {
   onDragOverTarget: (target: DropTarget | null) => void;
   onDropTarget: (target: DropTarget) => void;
   onResize: (id: string, span: number) => void;
+  onMoveSibling: (id: string, direction: -1 | 1) => void;
+  onRename: (id: string, label: string) => void;
 }
 
 function BuilderList(props: BuilderListProps) {
@@ -1875,15 +2075,22 @@ function BuilderList(props: BuilderListProps) {
         if (event.target === event.currentTarget) props.onDragOverTarget(null);
       }}
     >
-      {components.length === 0 && (
+      {components.length === 0 && (depth === 0 ? (
+        <div className="builder-empty">
+          <div className="builder-empty-icon" aria-hidden>⊞</div>
+          <strong>{blocked
+            ? 'Không thể thả loại component này vào đây.'
+            : 'Form chưa có component nào'}</strong>
+          <span>Kéo component đầu tiên từ palette bên trái vào đây,
+            hoặc bấm vào một component trong palette để thêm.</span>
+        </div>
+      ) : (
         <p className="muted" style={{ margin: '4px 0', fontSize: 12 }}>
           {blocked
             ? 'Không thể thả loại component này vào đây.'
-            : depth === 0
-              ? 'Canvas trống — kéo component từ palette vào đây.'
-              : 'Trống — kéo component từ palette vào đây.'}
+            : 'Trống — kéo component từ palette vào đây.'}
         </p>
-      )}
+      ))}
       {components.map((component, index) => (
         <BuilderItem
           key={component.id}
@@ -1923,6 +2130,12 @@ function BuilderItem(props: BuilderListProps & {
   const span = layoutSpan(component);
   const offset = layoutOffset(component);
   const [resizingSpan, setResizingSpan] = useState<number | null>(null);
+  const [editingLabel, setEditingLabel] = useState<string | null>(null);
+  const isSelected = component.id === selectedId;
+  const commitLabel = () => {
+    if (editingLabel !== null) props.onRename(component.id, editingLabel);
+    setEditingLabel(null);
+  };
   const startResize = (event: React.PointerEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1982,11 +2195,31 @@ function BuilderItem(props: BuilderListProps & {
         <span className="builder-span-badge">{resizingSpan}/12 cột</span>
       )}
       <span className="builder-grip" aria-hidden>⋮⋮</span>
-      <span className="badge">{component.type}</span>
-      <span className="builder-item-label">
-        {resolveLabel(component.label, locale) || '(không nhãn)'}
-        {component.required ? ' *' : ''}
-      </span>
+      <span className="badge">{paletteIcon(component.type)} {component.type}</span>
+      {editingLabel !== null ? (
+        <input className="builder-inline-label" autoFocus
+          aria-label="Sửa label inline"
+          value={editingLabel}
+          onClick={(event) => event.stopPropagation()}
+          onChange={(event) => setEditingLabel(event.target.value)}
+          onBlur={commitLabel}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commitLabel();
+            if (event.key === 'Escape') setEditingLabel(null);
+            event.stopPropagation();
+          }} />
+      ) : (
+        <span className="builder-item-label"
+          title="Nhấp đúp để sửa label"
+          onDoubleClick={(event) => {
+            event.stopPropagation();
+            setEditingLabel(resolveLabel(component.label, locale));
+          }}>
+          {resolveLabel(component.label, locale) || '(không nhãn)'}
+          {component.required ? ' *' : ''}
+        </span>
+      )}
+      <CanvasMock component={component} locale={locale} />
       {component.variable
         ? <code className="muted">{component.variable}</code>
         : <span className="muted">(display)</span>}
@@ -2001,18 +2234,30 @@ function BuilderItem(props: BuilderListProps & {
           {offset > 0 ? `+${offset} · ` : ''}{span}/12
         </span>
       )}
-      <span className="builder-item-actions">
-        <button type="button" className="btn secondary builder-mini" title="Nhân bản"
-          onClick={(event) => {
-            event.stopPropagation();
-            props.onDuplicate(component.id);
-          }}>Nhân bản</button>
-        <button type="button" className="btn danger builder-mini" title="Xoá"
-          onClick={(event) => {
-            event.stopPropagation();
-            props.onRemove(component.id);
-          }}>Xoá</button>
-      </span>
+      {isSelected && (
+        <span className="builder-floating-toolbar" role="toolbar"
+          aria-label="Thao tác component">
+          <button type="button" title="Di chuyển lên" aria-label="Di chuyển lên"
+            disabled={index === 0}
+            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, -1); }}>↑</button>
+          <button type="button" title="Di chuyển xuống" aria-label="Di chuyển xuống"
+            disabled={index === props.listLength - 1}
+            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, 1); }}>↓</button>
+          {[12, 6, 4, 3].map((quickSpan) => (
+            <button key={quickSpan} type="button"
+              className={span === quickSpan ? 'active' : ''}
+              title={`Bề rộng ${quickSpan}/12`}
+              onClick={(event) => { event.stopPropagation(); props.onResize(component.id, quickSpan); }}>
+              {quickSpan === 12 ? 'Cả hàng' : `1/${12 / quickSpan}`}
+            </button>
+          ))}
+          <button type="button" title="Nhân bản (Ctrl+D)" aria-label="Nhân bản"
+            onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }}>⧉</button>
+          <button type="button" title="Xoá (Delete)" aria-label="Xoá"
+            className="danger"
+            onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }}>🗑</button>
+        </span>
+      )}
       {(component.type === 'subform' || component.type === 'panel'
         || component.type === 'modal') && (
         <div style={{ flexBasis: '100%' }}>
@@ -2079,4 +2324,49 @@ function BuilderItem(props: BuilderListProps & {
         onClick={(event) => event.stopPropagation()} />
     </div>
   );
+}
+
+/** Mock WYSIWYG gọn trên canvas: gợi hình control thật, không thay preview antd. */
+function CanvasMock({ component, locale }: { component: FormComponent; locale: Locale }) {
+  const label = resolveLabel(component.label, locale);
+  const placeholder = resolveLabel(component.placeholder, locale) || label;
+  switch (component.type) {
+    case 'heading': return <span className="builder-mock mock-heading">{label}</span>;
+    case 'label': case 'textDisplay': return <span className="builder-mock">{label}</span>;
+    case 'divider': return <span className="builder-mock mock-divider" aria-hidden />;
+    case 'blankSpace': return <span className="builder-mock muted">(khoảng trống)</span>;
+    case 'checkbox': case 'switch':
+      return <span className="builder-mock">{component.type === 'checkbox' ? '☑' : '⏻'} {label}</span>;
+    case 'radio': case 'checkboxGroup':
+      return <span className="builder-mock">{component.type === 'radio' ? '◉ ○ ○' : '☑ ☐ ☐'}</span>;
+    case 'select': case 'multiSelect': case 'userPicker': case 'person':
+    case 'groupOfPeople': case 'dataObjectSelect': case 'serviceModelSelect':
+      return <span className="builder-mock mock-input">{placeholder} ▾</span>;
+    case 'textarea': case 'richText':
+      return <span className="builder-mock mock-textarea">{placeholder}</span>;
+    case 'date': return <span className="builder-mock mock-input">{placeholder} ▦</span>;
+    case 'number': case 'slider':
+      return <span className="builder-mock mock-input">{component.type === 'slider' ? '●──────' : placeholder}</span>;
+    case 'password': return <span className="builder-mock mock-input">••••••••</span>;
+    case 'file': case 'signature':
+      return <span className="builder-mock mock-dashed">{component.type === 'file' ? '⇪ Tải tệp lên' : '✎ Ký tại đây'}</span>;
+    case 'button': case 'actionButton': case 'createInstanceButton':
+    case 'userEventListenerButton': case 'expressionButton': case 'serviceButton':
+      return <span className="builder-mock mock-button">{label}</span>;
+    case 'link': return <span className="builder-mock mock-link">{label} ↗</span>;
+    case 'badge': return <span className="badge info">{resolveLabel(component.text, locale) || label}</span>;
+    case 'alert': return <span className="builder-mock mock-alert">! {resolveLabel(component.text, locale) || label}</span>;
+    case 'progress': return <span className="builder-mock mock-progress"><i style={{ width: `${component.value ?? 40}%` }} /></span>;
+    case 'image': case 'imageGallery': case 'documentGallery':
+      return <span className="builder-mock mock-dashed">▣ {label}</span>;
+    case 'chart': return <span className="builder-mock">▂▄▆ {label}</span>;
+    case 'taskList': case 'processList': case 'caseList': case 'queryTable':
+    case 'dataObjectTable': case 'serviceModelTable': case 'list':
+    case 'textList': case 'attachmentList':
+      return <span className="builder-mock mock-table" aria-hidden><i /><i /><i /></span>;
+    default:
+      return isDisplayComponent(component.type)
+        ? <span className="builder-mock">{label}</span>
+        : <span className="builder-mock mock-input">{placeholder}</span>;
+  }
 }

@@ -64,6 +64,16 @@ export function PageBuilder({
   const [busy, setBusy] = useState(false);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const dragRef = useRef<ColumnDrag | null>(null);
+  const [paletteQuery, setPaletteQuery] = useState('');
+  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [previewLocale, setPreviewLocale] = useState<Locale>(locale);
+  const undoStack = useRef<PageSchema[]>([]);
+  const redoStack = useRef<PageSchema[]>([]);
+  const lastHistoryPush = useRef(0);
+  const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
+  const syncHistoryCounts = () => setHistoryCounts({
+    undo: undoStack.current.length, redo: redoStack.current.length,
+  });
 
   // Preview debounce + remount theo nội dung để antd CRUD nhận cột mới;
   // gõ label không refetch data liên tục.
@@ -87,7 +97,59 @@ export function PageBuilder({
     void refreshDefinitions();
   }, [refreshDefinitions]);
 
-  const apply = (next: PageSchema) => onPageChange(next, { dirty: true });
+  const apply = (next: PageSchema) => {
+    const now = Date.now();
+    if (now - lastHistoryPush.current >= 700) {
+      undoStack.current = [...undoStack.current.slice(-49), page];
+      redoStack.current = [];
+      syncHistoryCounts();
+    }
+    lastHistoryPush.current = now;
+    onPageChange(next, { dirty: true });
+  };
+  const undo = useCallback(() => {
+    const previous = undoStack.current[undoStack.current.length - 1];
+    if (!previous) return;
+    undoStack.current = undoStack.current.slice(0, -1);
+    redoStack.current = [...redoStack.current, page];
+    lastHistoryPush.current = 0;
+    syncHistoryCounts();
+    onPageChange(previous, { dirty: true });
+  }, [page, onPageChange]);
+  const redo = useCallback(() => {
+    const next = redoStack.current[redoStack.current.length - 1];
+    if (!next) return;
+    redoStack.current = redoStack.current.slice(0, -1);
+    undoStack.current = [...undoStack.current, page];
+    lastHistoryPush.current = 0;
+    syncHistoryCounts();
+    onPageChange(next, { dirty: true });
+  }, [page, onPageChange]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+        event.preventDefault(); undo();
+      } else if (mod && (event.key.toLowerCase() === 'y'
+        || (event.key.toLowerCase() === 'z' && event.shiftKey))) {
+        event.preventDefault(); redo();
+      } else if (mod && event.key.toLowerCase() === 'd' && selected !== null) {
+        event.preventDefault();
+        const result = duplicateColumn(page.columns, selected);
+        applyColumns(result.columns); setSelected(result.index);
+      } else if ((event.key === 'Delete' || event.key === 'Backspace')
+        && selected !== null) {
+        event.preventDefault();
+        applyColumns(removeColumn(page.columns, selected)); setSelected(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // applyColumns suy ra từ page hiện tại.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [undo, redo, selected, page]);
   const applyColumns = (columns: PageSchema['columns']) => apply({ ...page, columns });
 
   const addColumn = (palette: ColumnPaletteItem, index = page.columns.length) => {
@@ -263,17 +325,27 @@ export function PageBuilder({
       <div className="builder-layout">
         <div className="builder-palette">
           <h3 style={{ marginTop: 0 }}>Palette cột</h3>
+          <input aria-label="Tìm cột" className="builder-palette-search"
+            placeholder="Tìm cột…"
+            value={paletteQuery}
+            onChange={(event) => setPaletteQuery(event.target.value)} />
           <p className="muted" style={{ fontSize: 12 }}>
             Kéo vào danh sách cột, hoặc bấm để thêm cuối bảng.
+            Ctrl+Z/Y hoàn tác/làm lại, Ctrl+D nhân bản, Delete xoá cột chọn.
           </p>
-          {COLUMN_PALETTE.map((item) => (
+          {COLUMN_PALETTE.filter((item) => {
+            const q = paletteQuery.trim().toLowerCase();
+            return !q || `${item.label.vi} ${item.label.en} ${item.name}`
+              .toLowerCase().includes(q);
+          }).map((item) => (
             <button key={item.name} type="button" className="builder-palette-item"
               draggable
               onDragStart={(event) => startDrag(event, { kind: 'palette', palette: item })}
               onDragEnd={() => { dragRef.current = null; setDropIndex(null); }}
               onClick={() => addColumn(item)}>
-              {resolveLabel(item.label, locale)}
-              <code className="muted"> {item.name}</code>
+              <span className="builder-palette-icon" aria-hidden>▦</span>
+              <span>{resolveLabel(item.label, locale)}</span>
+              <code className="muted">{item.name}</code>
             </button>
           ))}
           <label className="builder-check" style={{ marginTop: 12 }}>
@@ -363,7 +435,17 @@ export function PageBuilder({
         </div>
 
         <div>
-          <h3 style={{ marginTop: 0 }}>Cột ({page.columns.length})</h3>
+          <div className="builder-canvas-head">
+            <h3 style={{ margin: 0 }}>Cột ({page.columns.length})</h3>
+            <span className="builder-history">
+              <button type="button" className="btn secondary builder-mini"
+                disabled={historyCounts.undo === 0} onClick={undo}
+                title="Hoàn tác (Ctrl+Z)">↶ Hoàn tác</button>
+              <button type="button" className="btn secondary builder-mini"
+                disabled={historyCounts.redo === 0} onClick={redo}
+                title="Làm lại (Ctrl+Y)">↷ Làm lại</button>
+            </span>
+          </div>
           <div className="builder-canvas"
             onDragOver={(event) => {
               event.preventDefault();
@@ -379,7 +461,11 @@ export function PageBuilder({
               if (event.target === event.currentTarget) setDropIndex(null);
             }}>
             {page.columns.length === 0 && (
-              <p className="muted">Chưa có cột — kéo từ palette vào đây.</p>
+              <div className="builder-empty">
+                <div className="builder-empty-icon" aria-hidden>▦</div>
+                <strong>Bảng chưa có cột nào</strong>
+                <span>Kéo cột đầu tiên từ palette vào đây, hoặc bấm vào một cột trong palette.</span>
+              </div>
             )}
             {page.columns.map((column, index) => (
               <div key={`${column.name}-${index}`}
@@ -594,14 +680,34 @@ export function PageBuilder({
         </div>
       )}
 
-      <h3>Preview datatable (ProTable)</h3>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h3>Preview datatable (ProTable)</h3>
+        <span className="builder-preview-tools">
+          {([['desktop', 'Desktop'], ['tablet', 'Tablet 768'], ['mobile', 'Mobile 390']] as const)
+            .map(([id, label]) => (
+              <button key={id} type="button"
+                className={"btn secondary builder-mini" + (previewDevice === id ? " builder-tool-active" : "")}
+                aria-pressed={previewDevice === id}
+                onClick={() => setPreviewDevice(id)}>{label}</button>
+            ))}
+          <span aria-hidden>|</span>
+          {(['vi', 'en'] as const).map((loc) => (
+            <button key={loc} type="button"
+              className={"btn secondary builder-mini" + (previewLocale === loc ? " builder-tool-active" : "")}
+              aria-pressed={previewLocale === loc}
+              onClick={() => setPreviewLocale(loc)}>{loc.toUpperCase()}</button>
+          ))}
+        </span>
+      </div>
+      <div className={"builder-preview-frame device-" + previewDevice}>
       <AntdPageView
-        key={`page-preview-${locale}-${identity.tenant}-${identity.user}-${identity.groups}`
-          + `-${JSON.stringify(previewPage)}`}
+        key={"page-preview-" + previewLocale + "-" + identity.tenant + "-" + identity.user
+          + "-" + identity.groups + "-" + JSON.stringify(previewPage)}
         identity={identity}
         page={previewPage}
-        locale={locale}
+        locale={previewLocale}
       />
+      </div>
     </div>
   );
 }

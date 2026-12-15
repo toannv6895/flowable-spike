@@ -493,3 +493,52 @@ describe('builder: parity +14 defaults', () => {
     expect(createComponent('imageGallery', []).fileIds).toEqual([]);
   });
 });
+
+import {
+  componentBreadcrumb, moveSibling, PALETTE_GROUPS, paletteGroupOf,
+  paletteIcon, searchPalette,
+} from './builder';
+
+describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
+  it('mọi palette type thuộc đúng một nhóm, có icon', () => {
+    const grouped = PALETTE_GROUPS.flatMap((g) => g.types);
+    expect(new Set(grouped).size).toBe(grouped.length);
+    expect([...grouped].sort()).toEqual(PALETTE.map((i) => i.type).sort());
+    for (const item of PALETTE) {
+      expect(paletteIcon(item.type).length).toBeGreaterThan(0);
+      expect(PALETTE_GROUPS.some((g) => g.id === paletteGroupOf(item.type))).toBe(true);
+    }
+  });
+  it('search không dấu theo vi/en/type', () => {
+    expect(searchPalette('chu ky').map((i) => i.type)).toContain('signature');
+    expect(searchPalette('bảng').length).toBeGreaterThan(2);
+    expect(searchPalette('wizard').map((i) => i.type)).toEqual(['wizard']);
+    expect(searchPalette('')).toHaveLength(PALETTE.length);
+    expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
+  });
+  it('moveSibling lên/xuống, biên giữ nguyên, nested đúng scope', () => {
+    const a = createComponent('text', []);
+    const b = createComponent('number', [a]);
+    const c = createComponent('date', [a, b]);
+    const list = [a, b, c];
+    expect(moveSibling(list, b.id, -1).map((x) => x.id)).toEqual([b.id, a.id, c.id]);
+    expect(moveSibling(list, b.id, 1).map((x) => x.id)).toEqual([a.id, c.id, b.id]);
+    expect(moveSibling(list, a.id, -1)).toBe(list);
+    expect(moveSibling(list, c.id, 1)).toBe(list);
+    const panel = createComponent('panel', []);
+    const inner1 = createComponent('text', [panel]);
+    const inner2 = createComponent('number', [panel, inner1]);
+    const withPanel = [{ ...panel, components: [inner1, inner2] }];
+    const moved = moveSibling(withPanel, inner2.id, -1);
+    expect(moved[0].components?.map((x) => x.id)).toEqual([inner2.id, inner1.id]);
+  });
+  it('breadcrumb từ gốc tới component lồng nhau', () => {
+    const panel = createComponent('panel', []);
+    const inner = createComponent('text', [panel]);
+    const tree = [{ ...panel, components: [inner] }];
+    expect(componentBreadcrumb(tree, inner.id).map((x) => x.id))
+      .toEqual([panel.id, inner.id]);
+    expect(componentBreadcrumb(tree, null)).toEqual([]);
+    expect(componentBreadcrumb(tree, 'khong-co')).toEqual([]);
+  });
+});

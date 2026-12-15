@@ -297,3 +297,36 @@ builder palette đủ 14 type mới + form Loan render, 0 pageerror, screenshot
 process thật PASS. Partial: serviceButton/serviceModel gọi SR thật cần
 máy Olivia (sandbox chặn backend→stub); expression chỉ gán literal;
 person nhãn phụ thuộc identity options; ProComponents beta antd 6.
+
+## Redesign form editor UX (15/12/2026, sau 818b312)
+
+Chỉ UX builder, schema/backend giữ nguyên. Form builder + page builder:
+
+- **Canvas WYSIWYG:** mỗi component có mock control gần thật (input/select/
+  checkbox/button/bảng/progress…), click chọn outline + toolbar nổi
+  (↑/↓ di chuyển, span nhanh Cả hàng/1/2/1/3/1/4, nhân bản, xoá), nhấp đúp
+  sửa label inline (Enter/blur lưu, Esc huỷ), canvas flex-wrap đúng lưới
+  12 cột, vạch thả xanh rõ, ghost kéo có nhãn component.
+- **Palette:** 6 nhóm theo mục đích (Nhập liệu 12, Lựa chọn 8, Hiển thị 14,
+  Container 7, Dữ liệu 10, Hành động 7 = 58 type), icon + tên vi/en + type,
+  tìm kiếm không dấu (vd "chu ky" → signature), palette sticky cuộn riêng.
+- **Panel thuộc tính 4 tab:** Cơ bản / Datasource / Điều kiện / Nâng cao
+  (tooltip/mô tả/labelPosition/tabIndex/disabled/ignored ẩn ở Nâng cao);
+  component không datasource có hướng dẫn ở tab Datasource.
+- **Undo/redo + phím tắt:** nút Hoàn tác/Làm lại, Ctrl+Z/Y (gõ liên tục
+  <700ms gộp một bước, tối đa 50), Ctrl+D nhân bản, Delete xoá — cả form
+  lẫn page builder; không cướp phím khi đang gõ trong input.
+- **Breadcrumb** Form › container › component, bấm chọn lại tổ tiên.
+- **Preview thiết bị/locale trong editor:** Desktop/Tablet 768/Mobile 390
+  (khung căn giữa), toggle VI/EN riêng cho preview — cả form lẫn page.
+- **Trạng thái rỗng** thân thiện hướng dẫn kéo component/cột đầu tiên.
+- Giữ nguyên: kéo-thả nested, resize span cạnh phải, JSON tab, validate/
+  deploy, page builder (thêm tìm cột + undo/preview cùng pattern).
+
+Kiểm chứng: vitest **65/65** (+4 test palette groups/search/moveSibling/
+breadcrumb), tsc sạch, build pass, browser Chromium + backend thật
+**15 PASS / 0 FAIL** (nhóm palette, tìm không dấu, thêm component, toolbar
+nổi, breadcrumb, Ctrl+Z/Y, inline label, 4 tab thuộc tính, kéo-thả palette
+vào canvas, preview mobile 390px, preview EN, empty state, 0 pageerror),
+screenshot `docs/evidence-antd/20–24` (PNG local). Không đụng backend nên
+không chạy lại mvn. Stack đã dừng, port sạch.

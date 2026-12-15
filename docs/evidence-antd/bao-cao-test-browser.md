@@ -35,3 +35,12 @@ userEventListenerButton/expressionButton/serviceButton/dataObjectTable/
 serviceModelTable/attachmentList/imageGallery), 0 pageerror.
 Screenshot 18-parity-components.png, 19-builder-palette-59.png (local).
 API live PASS: deploy parityDemo, submit semantics, create-instance.
+
+## Redesign form editor UX (15/12/2026)
+
+Chromium headless (puppeteer-core) + backend thật 8080 + frontend
+production preview 5173: **15 PASS / 0 FAIL**, 0 pageerror.
+Screenshot 20–24 cùng thư mục (PNG local): palette 6 nhóm + tìm kiếm,
+toolbar nổi + breadcrumb, sửa label inline, preview Mobile 390,
+trạng thái rỗng. Kiểm chứng thêm: Ctrl+Z undo/Ctrl+Y redo thêm component,
+kéo-thả palette vào canvas, panel thuộc tính 4 tab, preview locale EN.

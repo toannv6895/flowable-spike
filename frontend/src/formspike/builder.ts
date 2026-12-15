@@ -84,6 +84,50 @@ export const PALETTE: PaletteItem[] = [
   { type: 'imageGallery', label: { vi: 'Thư viện ảnh', en: 'Image gallery' } },
 ];
 
+
+/** Nhóm palette theo mục đích để editor thân thiện (58 type không còn một danh sách dài). */
+export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
+export interface PaletteGroup { id: PaletteGroupId; label: { vi: string; en: string }; types: ComponentType[] }
+export const PALETTE_GROUPS: PaletteGroup[] = [
+  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople'] },
+  { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect'] },
+  { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe'] },
+  { id: 'container', label: { vi: 'Container', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail'] },
+  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery'] },
+  { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton'] },
+];
+const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
+  text:'T', textarea:'¶', number:'#', date:'▦', password:'••', richText:'B', signature:'✎', slider:'↔', file:'⇪',
+  userPicker:'◎', person:'◎', groupOfPeople:'◎◎', select:'▾', radio:'◉', checkbox:'☑', switch:'⏻', checkboxGroup:'☑☑', multiSelect:'▾▾',
+  heading:'H', label:'≡', divider:'—', blankSpace:'␣', image:'▣', badge:'◆', progress:'▰', alert:'!', textDisplay:'≡', textList:'☰', list:'☰', chart:'▥', validationPanel:'⚠', iframe:'▭',
+  panel:'▢', tabs:'▤', wizard:'①', accordion:'≣', modal:'▣', subform:'⊞', masterDetail:'◧',
+  taskList:'☰', processList:'☰', caseList:'☰', queryTable:'▦', dataObjectTable:'▦', serviceModelTable:'▦', documentGallery:'▦', pdfViewer:'PDF', attachmentList:'⇪', imageGallery:'▦',
+  button:'⬭', link:'↗', actionButton:'▶', createInstanceButton:'＋', userEventListenerButton:'⚡', expressionButton:'ƒx', serviceButton:'⇄',
+  dataObjectSelect:'▾', serviceModelSelect:'▾',
+};
+export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
+function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
+/** Tìm palette theo tên vi/en/type, không phân biệt dấu. */
+export function searchPalette(query:string): PaletteItem[] {
+  const q=foldText(query.trim()); if(!q) return PALETTE;
+  return PALETTE.filter(i=>foldText(`${i.label.vi} ${i.label.en} ${i.type}`).includes(q));
+}
+export function paletteGroupOf(type:ComponentType):PaletteGroupId{
+  return PALETTE_GROUPS.find(g=>g.types.includes(type))?.id ?? 'display';
+}
+/** Di chuyển component lên/xuống trong cùng danh sách cha. */
+export function moveSibling(components:FormComponent[], id:string, direction:-1|1):FormComponent[]{
+  const found=findParentList(components,id); if(!found) return components;
+  const target=found.index+direction; if(target<0||target>=found.list.length) return components;
+  const next=[...found.list]; const [item]=next.splice(found.index,1); next.splice(target,0,item);
+  return applyList(components, found.parent?.id ?? null, found.tabIndex, next, found.listKey);
+}
+/** Breadcrumb component từ gốc tới id (để chọn lại tổ tiên). */
+export function componentBreadcrumb(components:FormComponent[], id:string|null):FormComponent[]{
+  if(!id) return []; const path=componentPath(components,id); if(!path) return [];
+  return path.map(cid=>findComponent(components,cid)).filter((c):c is FormComponent=>Boolean(c));
+}
+
 /** Các danh sách con có nhãn (tabs/steps/sections) của một component. */
 export type SectionListKey = 'tabs' | 'steps' | 'sections';
 

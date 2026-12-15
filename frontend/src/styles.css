@@ -145,3 +145,63 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 
 /* antd dark theme: label form không chịu style uppercase của app. */
 .ant-form-item-label > label { text-transform: none; letter-spacing: normal; }
+
+/* --- Form editor UX redesign (friendly) --- */
+.builder-layout { grid-template-columns: 240px minmax(0, 1fr) 340px; }
+.builder-palette { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; padding-right: 4px; }
+.builder-palette-search { margin-bottom: 8px; }
+.builder-palette-group { margin-bottom: 12px; }
+.builder-palette-group-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 10px 0 6px; }
+.builder-palette-item { display: flex; align-items: center; gap: 8px; }
+.builder-palette-item code { margin-left: auto; font-size: 11px; }
+.builder-palette-item:hover { border-color: var(--accent); transform: translateX(2px); }
+.builder-palette-icon { width: 22px; text-align: center; color: var(--accent); font-weight: 700; flex: 0 0 auto; }
+.builder-canvas, .builder-nested { display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; }
+.builder-canvas { min-height: 180px; }
+.builder-item { position: relative; margin-bottom: 0; transition: border-color .12s, box-shadow .12s; }
+.builder-item:hover { border-color: var(--accent); }
+.builder-item.selected { outline: 2px solid var(--accent); outline-offset: 1px; box-shadow: 0 4px 18px rgba(79,140,255,.25); }
+.builder-item.drop-before { box-shadow: 0 -4px 0 var(--success); }
+.builder-item.drop-after { box-shadow: 0 4px 0 var(--success); }
+.builder-drag-ghost { position: fixed; top: -100px; left: -100px; background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 9px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.4); pointer-events: none; z-index: 9999; }
+.builder-floating-toolbar { position: absolute; top: -16px; right: 8px; z-index: 5; display: flex; gap: 2px; background: var(--surface); border: 1px solid var(--accent); border-radius: 999px; padding: 3px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.builder-floating-toolbar button { background: transparent; border: none; color: var(--text); border-radius: 999px; padding: 3px 9px; font-size: 12px; }
+.builder-floating-toolbar button:hover:not(:disabled) { background: var(--surface-2); }
+.builder-floating-toolbar button.active { background: var(--accent); color: #fff; }
+.builder-floating-toolbar button:disabled { opacity: .35; cursor: not-allowed; }
+.builder-floating-toolbar button.danger { color: var(--danger); }
+.builder-inline-label { width: auto; flex: 1 1 140px; padding: 4px 8px; }
+.builder-canvas-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.builder-history { display: flex; gap: 6px; }
+.builder-breadcrumb { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; margin-bottom: 8px; font-size: 13px; }
+.builder-breadcrumb button { background: transparent; border: none; color: var(--muted); padding: 2px 6px; border-radius: 6px; }
+.builder-breadcrumb button:hover { color: var(--text); background: var(--surface-2); }
+.builder-breadcrumb button.active { color: var(--accent); font-weight: 700; }
+.builder-empty { flex: 1 1 100%; text-align: center; padding: 36px 20px; border: 2px dashed var(--border); border-radius: var(--radius); color: var(--muted); display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.builder-empty-icon { font-size: 34px; color: var(--accent); }
+.builder-prop-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.builder-prop-tab { background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 13px; }
+.builder-prop-tab:hover { color: var(--text); }
+.builder-prop-tab.active { background: var(--accent); color: #fff; }
+.builder-preview-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.builder-tool-active { border-color: var(--accent) !important; color: var(--accent) !important; font-weight: 700; }
+.builder-preview-frame { margin: 0 auto; transition: max-width .2s; border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; background: var(--bg); }
+.builder-preview-frame.device-desktop { max-width: 100%; }
+.builder-preview-frame.device-tablet { max-width: 768px; }
+.builder-preview-frame.device-mobile { max-width: 390px; box-shadow: 0 10px 36px rgba(0,0,0,.35); }
+.builder-mock { display: inline-flex; align-items: center; color: var(--muted); font-size: 13px; }
+.mock-input, .mock-textarea { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 5px 10px; min-width: 130px; justify-content: space-between; }
+.mock-textarea { min-height: 38px; align-items: flex-start; }
+.mock-heading { font-size: 17px; font-weight: 700; color: var(--text); }
+.mock-divider { flex: 1 1 80px; border-top: 1px solid var(--border); }
+.mock-dashed { border: 1px dashed var(--border); border-radius: 7px; padding: 6px 12px; }
+.mock-button { background: var(--accent); color: #fff; border-radius: 7px; padding: 5px 14px; font-weight: 600; }
+.mock-link { color: var(--accent); text-decoration: underline; }
+.mock-alert { background: rgba(255,184,79,.12); border: 1px solid var(--warning); border-radius: 7px; padding: 5px 10px; color: var(--text); }
+.mock-progress { width: 140px; height: 8px; background: var(--bg); border-radius: 99px; overflow: hidden; }
+.mock-progress i { display: block; height: 100%; background: var(--accent); }
+.mock-table { flex-direction: column; gap: 3px; width: 150px; }
+.mock-table i { display: block; height: 7px; width: 100%; background: var(--border); border-radius: 3px; }
+.builder-span-badge { position: absolute; top: -12px; left: 8px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; z-index: 5; }
+.builder-resize-handle { position: absolute; right: 0; top: 0; bottom: 0; width: 10px; cursor: ew-resize; border-radius: 0 10px 10px 0; }
+.builder-resize-handle:hover { background: rgba(79,140,255,.35); }
