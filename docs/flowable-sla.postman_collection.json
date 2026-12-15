@@ -1,0 +1,627 @@
+{
+  "info": {
+    "name": "Flowable SLA",
+    "description": "SLA module API (/api/sla). Identity headers stand in for OIDC; management endpoints need group access-slas.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "tenant",
+      "value": "default"
+    },
+    {
+      "key": "user",
+      "value": "olivia"
+    },
+    {
+      "key": "groups",
+      "value": "access-slas"
+    },
+    {
+      "key": "instanceId",
+      "value": "1"
+    }
+  ],
+  "item": [
+    {
+      "name": "List definitions",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/definitions",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "definitions"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "Get seed definition",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/definitions/loanApplicationSLA",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "definitions",
+            "loanApplicationSLA"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "Validate valid definition",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/definitions/manualTestSla/validate",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "definitions",
+            "manualTestSla",
+            "validate"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"key\": \"manualTestSla\",\n  \"name\": \"Manual Test SLA\",\n  \"slaType\": \"all\",\n  \"businessCalendarType\": \"working_week\",\n  \"businessCalendarValue\": \"standard\",\n  \"holidayCalendarKey\": \"vn-holidays\",\n  \"completionDueDateValue\": \"4\",\n  \"completionDueDateTimeUnit\": \"hour\",\n  \"inProgressStartDueDateValue\": \"1\",\n  \"inProgressStartDueDateTimeUnit\": \"hour\",\n  \"suspendAllowed\": true,\n  \"suspendAllowedRoles\": [\n    \"assignee\",\n    \"owner\"\n  ],\n  \"initializationDefinitions\": [],\n  \"assignmentDefinitions\": [],\n  \"escalationDefinitions\": [\n    {\n      \"stepId\": \"esc-1\",\n      \"escalationType\": \"completion\",\n      \"escalationRelativeType\": \"before\",\n      \"escalationTimeValue\": \"1\",\n      \"escalationTimeUnit\": \"hour\",\n      \"action\": \"priority\",\n      \"condition\": \"\",\n      \"actionConfig\": {\n        \"priorityPayload\": {\n          \"value\": 90\n        }\n      }\n    }\n  ],\n  \"completionDefinitions\": []\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Validate invalid definition",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/definitions/manualTestSla/validate",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "definitions",
+            "manualTestSla",
+            "validate"
+          ]
+        },
+        "description": "Expect validationStatus error with invalidSlaType.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"key\": \"manualTestSla\",\n  \"name\": \"Manual Test SLA\",\n  \"slaType\": \"both\",\n  \"businessCalendarType\": \"working_week\",\n  \"businessCalendarValue\": \"standard\",\n  \"holidayCalendarKey\": \"vn-holidays\",\n  \"completionDueDateValue\": \"4\",\n  \"completionDueDateTimeUnit\": \"hour\",\n  \"inProgressStartDueDateValue\": \"1\",\n  \"inProgressStartDueDateTimeUnit\": \"hour\",\n  \"suspendAllowed\": true,\n  \"suspendAllowedRoles\": [\n    \"assignee\",\n    \"owner\"\n  ],\n  \"initializationDefinitions\": [],\n  \"assignmentDefinitions\": [],\n  \"escalationDefinitions\": [\n    {\n      \"stepId\": \"esc-1\",\n      \"escalationType\": \"completion\",\n      \"escalationRelativeType\": \"before\",\n      \"escalationTimeValue\": \"1\",\n      \"escalationTimeUnit\": \"hour\",\n      \"action\": \"priority\",\n      \"condition\": \"\",\n      \"actionConfig\": {\n        \"priorityPayload\": {\n          \"value\": 90\n        }\n      }\n    }\n  ],\n  \"completionDefinitions\": []\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Deploy manualTestSla (new version)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/definitions",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "definitions"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"key\": \"manualTestSla\",\n  \"name\": \"Manual Test SLA\",\n  \"slaType\": \"all\",\n  \"businessCalendarType\": \"working_week\",\n  \"businessCalendarValue\": \"standard\",\n  \"holidayCalendarKey\": \"vn-holidays\",\n  \"completionDueDateValue\": \"4\",\n  \"completionDueDateTimeUnit\": \"hour\",\n  \"inProgressStartDueDateValue\": \"1\",\n  \"inProgressStartDueDateTimeUnit\": \"hour\",\n  \"suspendAllowed\": true,\n  \"suspendAllowedRoles\": [\n    \"assignee\",\n    \"owner\"\n  ],\n  \"initializationDefinitions\": [],\n  \"assignmentDefinitions\": [],\n  \"escalationDefinitions\": [\n    {\n      \"stepId\": \"esc-1\",\n      \"escalationType\": \"completion\",\n      \"escalationRelativeType\": \"before\",\n      \"escalationTimeValue\": \"1\",\n      \"escalationTimeUnit\": \"hour\",\n      \"action\": \"priority\",\n      \"condition\": \"\",\n      \"actionConfig\": {\n        \"priorityPayload\": {\n          \"value\": 90\n        }\n      }\n    }\n  ],\n  \"completionDefinitions\": []\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "List versions",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/definitions/manualTestSla/versions",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "definitions",
+            "manualTestSla",
+            "versions"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "Import holiday CSV",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/holiday-calendars/vn-holidays/import",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "holiday-calendars",
+            "vn-holidays",
+            "import"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"format\": \"csv\",\n  \"content\": \"name,month,day,year,recurring,offStart,offEnd\\nTet Nguyen Dan,1,1,,true,,\\nHalf day,12,24,2026,false,12:00,17:00\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Get holiday calendar",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/holiday-calendars/vn-holidays",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "holiday-calendars",
+            "vn-holidays"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "List instances",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/instances",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "instances"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "List audit instances",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/audit-instances",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "audit-instances"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "Start progress",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/instances/{{instanceId}}/start-progress",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "instances",
+            "{{instanceId}}",
+            "start-progress"
+          ]
+        },
+        "description": "Needs a real instanceId in the same tenant; 404 otherwise."
+      }
+    },
+    {
+      "name": "Suspend",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/instances/{{instanceId}}/suspend",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "instances",
+            "{{instanceId}}",
+            "suspend"
+          ]
+        },
+        "description": "",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"manual test\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Resume",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/instances/{{instanceId}}/resume",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "instances",
+            "{{instanceId}}",
+            "resume"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "Audit events",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/audit-instances/{{instanceId}}/events",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "audit-instances",
+            "{{instanceId}}",
+            "events"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "Cross-tenant get definition (expect 404)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "{{user}}"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "other"
+          },
+          {
+            "key": "X-Groups",
+            "value": "{{groups}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/definitions/manualTestSla",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "definitions",
+            "manualTestSla"
+          ]
+        },
+        "description": ""
+      }
+    },
+    {
+      "name": "Forbidden without access-slas (expect 403)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-User",
+            "value": "mallory"
+          },
+          {
+            "key": "X-Tenant",
+            "value": "{{tenant}}"
+          },
+          {
+            "key": "X-Groups",
+            "value": "users"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/sla/definitions",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "sla",
+            "definitions"
+          ]
+        },
+        "description": ""
+      }
+    }
+  ]
+}

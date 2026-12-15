@@ -1,0 +1,584 @@
+package com.example.spike.sla.application;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.example.spike.sla.domain.AuditEventTypes;
+import com.example.spike.sla.domain.CalendarTypes;
+import com.example.spike.sla.domain.ErrorCodes;
+import com.example.spike.sla.domain.HolidayCalendar;
+import com.example.spike.sla.domain.InstanceStates;
+import com.example.spike.sla.domain.ScopeTypes;
+import com.example.spike.sla.domain.SlaDefaults;
+import com.example.spike.sla.domain.SlaDefinition;
+import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.domain.SlaTypes;
+import com.example.spike.sla.domain.SuspendLimitTypes;
+import com.example.spike.sla.domain.TimerKinds;
+import com.example.spike.sla.domain.WorkingSchedule;
+import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
+import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
+import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
+import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
+import org.flowable.engine.TaskService;
+import org.flowable.cmmn.api.CmmnTaskService;
+import org.flowable.identitylink.api.IdentityLink;
+import org.flowable.task.api.Task;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * SLA runtime lifecycle (SLA-02/SLA-04/SLA-09): create instance on scope
+ * creation, reaction, assignment steps, escalation/breach timers,
+ * suspend/resume, completion. Definition version is snapshotted at creation.
+ */
+@Service
+public class SlaRuntimeService {
+
+    private final SlaDefinitionService definitionService;
+    private final HolidayCalendarService holidayCalendarService;
+    private final BusinessCalendarEngine calendarEngine;
+    private final SlaActionExecutor actionExecutor;
+    private final SlaExpressionEvaluator expressions;
+    private final SlaTimerScheduler timerScheduler;
+    private final SlaInstanceRepository instanceRepository;
+    private final SlaAuditRepository auditRepository;
+    private final TaskService taskService;
+    private final CmmnTaskService cmmnTaskService;
+    private final List<SlaBusinessCalendar> customCalendars;
+    private final String defaultTimezone;
+
+    public SlaRuntimeService(SlaDefinitionService definitionService,
+                             HolidayCalendarService holidayCalendarService,
+                             BusinessCalendarEngine calendarEngine,
+                             SlaActionExecutor actionExecutor,
+                             SlaExpressionEvaluator expressions,
+                             SlaTimerScheduler timerScheduler,
+                             SlaInstanceRepository instanceRepository,
+                             SlaAuditRepository auditRepository,
+                             TaskService taskService,
+                             CmmnTaskService cmmnTaskService,
+                             List<SlaBusinessCalendar> customCalendars,
+                             @Value("${sla.default-timezone:" + SlaDefaults.DEFAULT_TIMEZONE + "}")
+                             String defaultTimezone) {
+        this.definitionService = definitionService;
+        this.holidayCalendarService = holidayCalendarService;
+        this.calendarEngine = calendarEngine;
+        this.actionExecutor = actionExecutor;
+        this.expressions = expressions;
+        this.timerScheduler = timerScheduler;
+        this.instanceRepository = instanceRepository;
+        this.auditRepository = auditRepository;
+        this.taskService = taskService;
+        this.cmmnTaskService = cmmnTaskService;
+        this.customCalendars = customCalendars == null ? List.of() : customCalendars;
+        this.defaultTimezone = defaultTimezone;
+    }
+
+    /** Scope a new SLA instance binds to. */
+    public record ScopeBinding(String tenantId, String scopeType, String scopeId, String taskId,
+                               String processInstanceId, String caseInstanceId, String initialAssignee,
+                               Instant createdAt) {
+    }
+
+    @Transactional
+    public SlaInstanceEntity createInstance(String definitionKey, Integer versionPin, ScopeBinding binding) {
+        String tenant = binding.tenantId() == null || binding.tenantId().isBlank()
+                ? SlaDefaults.DEFAULT_TENANT : binding.tenantId();
+        SlaDefinition definition = definitionService.getRequired(tenant, definitionKey, versionPin);
+        Instant createdAt = binding.createdAt() == null ? Instant.now() : binding.createdAt();
+
+        SlaInstanceEntity instance = new SlaInstanceEntity();
+        instance.setTenantId(tenant);
+        instance.setDefinitionKey(definition.key());
+        instance.setDefinitionVersion(definition.version());
+        instance.setDefinitionSnapshot(definitionService.toJson(definition));
+        instance.setScopeType(binding.scopeType());
+        instance.setScopeId(binding.scopeId());
+        instance.setTaskId(binding.taskId());
+        instance.setProcessInstanceId(binding.processInstanceId());
+        instance.setCaseInstanceId(binding.caseInstanceId());
+        instance.setState(InstanceStates.ACTIVE);
+        instance.setTimezone(timezoneOf(definition).getId());
+        instance.setCreatedAt(createdAt);
+        instance.setInitialAssignee(binding.initialAssignee());
+        instance.setLastAssignee(binding.initialAssignee());
+
+        Map<String, Object> context = actionExecutor.context(instance, binding.initialAssignee());
+        WorkingSchedule schedule = scheduleOf(definition);
+        HolidayCalendar holidays = holidayCalendarService.find(tenant, definition.holidayCalendarKey());
+        ZoneId zone = timezoneOf(definition);
+
+        if (SlaTypes.tracksCompletion(definition.effectiveSlaType())) {
+            Duration amount = dueDuration(definition.completionDueDateValue(),
+                    definition.completionDueDateExpression(), definition.completionDueDateTimeUnit(),
+                    schedule, context);
+            instance.setCompletionDue(calendarEngine.addWorkingTime(createdAt, amount, zone, schedule, holidays));
+        }
+        if (ScopeTypes.TASK.equals(binding.scopeType())
+                && SlaTypes.tracksReaction(definition.effectiveSlaType())) {
+            Duration amount = dueDuration(definition.inProgressStartDueDateValue(),
+                    definition.inProgressStartDueDateExpression(),
+                    definition.inProgressStartDueDateTimeUnit(), schedule, context);
+            instance.setReactionDue(calendarEngine.addWorkingTime(createdAt, amount, zone, schedule, holidays));
+        }
+        instance = instanceRepository.save(instance);
+        audit(instance, AuditEventTypes.CREATED, binding.initialAssignee(),
+                definition.key() + " v" + definition.version());
+
+        if (instance.getTaskId() != null && instance.getCompletionDue() != null) {
+            setTaskDueDate(instance, instance.getCompletionDue());
+        }
+        for (SlaDefinition.Step step : definition.safeInitialization()) {
+            actionExecutor.executeStep(instance, step, AuditEventTypes.INITIALIZATION_STEP,
+                    binding.initialAssignee());
+        }
+        scheduleTimers(instance, definition);
+        return instance;
+    }
+
+    /** Assignment event: runs assignment steps, handles claim-starts-reaction. */
+    @Transactional
+    public void onAssignment(String taskId, String assignee) {
+        SlaInstanceEntity instance = instanceRepository.findFirstByTaskIdOrderByIdDesc(taskId).orElse(null);
+        if (instance == null || InstanceStates.COMPLETED.equals(instance.getState())) {
+            return;
+        }
+        SlaDefinition definition = definitionService.fromJson(instance.getDefinitionSnapshot());
+        boolean initial = !instance.isInitialAssignmentConsumed()
+                && assignee != null && assignee.equals(instance.getInitialAssignee());
+        instance.setInitialAssignmentConsumed(true);
+        instance.setLastAssignee(assignee);
+        if (assignee != null && instance.getClaimedBy() == null) {
+            instance.setClaimedBy(assignee);
+            instance.setClaimedAt(Instant.now());
+            audit(instance, AuditEventTypes.CLAIMED, assignee, null);
+            if (definition.claimStartsReaction() && instance.getReactionActual() == null
+                    && instance.getReactionDue() != null) {
+                applyReaction(instance, assignee);
+            }
+        }
+        instanceRepository.save(instance);
+        if (!initial && !InstanceStates.SUSPENDED.equals(instance.getState())) {
+            for (SlaDefinition.Step step : definition.safeAssignment()) {
+                actionExecutor.executeStep(instance, step, AuditEventTypes.ASSIGNMENT_STEP, assignee);
+            }
+        }
+    }
+
+    @Transactional
+    public void onScopeCompleted(String scopeType, String scopeId, String actor) {
+        SlaInstanceEntity instance = ScopeTypes.TASK.equals(scopeType)
+                ? instanceRepository.findFirstByTaskIdOrderByIdDesc(scopeId).orElse(null)
+                : instanceRepository.findFirstByScopeTypeAndScopeIdOrderByIdDesc(scopeType, scopeId).orElse(null);
+        if (instance == null || InstanceStates.COMPLETED.equals(instance.getState())) {
+            return;
+        }
+        SlaDefinition definition = definitionService.fromJson(instance.getDefinitionSnapshot());
+        for (SlaDefinition.Step step : definition.safeCompletion()) {
+            actionExecutor.executeStep(instance, step, AuditEventTypes.COMPLETION_STEP, actor);
+        }
+        timerScheduler.cancelAll(instance.getId());
+        instance.setState(InstanceStates.COMPLETED);
+        instance.setCompletionActual(Instant.now());
+        instance.setCompletionActor(actor);
+        instanceRepository.save(instance);
+        audit(instance, AuditEventTypes.COMPLETED, actor, null);
+    }
+
+    @Transactional
+    public SlaInstanceEntity startProgress(Long instanceId, String tenantId, String actor) {
+        SlaInstanceEntity instance = getRequired(instanceId, tenantId);
+        if (instance.getReactionDue() == null) {
+            throw new SlaException(ErrorCodes.INSTANCE_STATE_INVALID, 409,
+                    "SLA instance has no reaction time configured");
+        }
+        if (instance.getReactionActual() != null) {
+            return instance;
+        }
+        applyReaction(instance, actor);
+        instanceRepository.save(instance);
+        return instance;
+    }
+
+    private void applyReaction(SlaInstanceEntity instance, String actor) {
+        instance.setReactionActual(Instant.now());
+        instance.setReactionActor(actor);
+        timerScheduler.cancel(instance.getId(), Set.of(TimerKinds.REACTION_BREACH));
+        cancelEscalationTimers(instance, SlaTypes.IN_PROGRESS_START);
+        audit(instance, AuditEventTypes.REACTION, actor, null);
+    }
+
+    @Transactional
+    public SlaInstanceEntity suspend(Long instanceId, String tenantId, String actor, Set<String> actorGroups, String reason) {
+        SlaInstanceEntity instance = getRequired(instanceId, tenantId);
+        SlaDefinition definition = definitionService.fromJson(instance.getDefinitionSnapshot());
+        if (!definition.suspendAllowedEffective()) {
+            throw new SlaException(ErrorCodes.SUSPEND_NOT_ALLOWED, 409,
+                    "Suspend is not allowed for SLA " + definition.key());
+        }
+        if (InstanceStates.COMPLETED.equals(instance.getState())
+                || InstanceStates.SUSPENDED.equals(instance.getState())) {
+            throw new SlaException(ErrorCodes.INSTANCE_STATE_INVALID, 409,
+                    "SLA instance cannot be suspended in state " + instance.getState());
+        }
+        requireSuspendRole(instance, definition, actor, actorGroups);
+
+        Instant now = Instant.now();
+        WorkingSchedule schedule = scheduleOf(definition);
+        HolidayCalendar holidays = holidayCalendarService.find(instance.getTenantId(),
+                definition.holidayCalendarKey());
+        ZoneId zone = ZoneId.of(instance.getTimezone());
+        if (instance.getReactionDue() != null && instance.getReactionActual() == null) {
+            instance.setRemainingReactionSeconds(remainingSeconds(now, instance.getReactionDue(),
+                    zone, schedule, holidays));
+        }
+        if (instance.getCompletionDue() != null) {
+            instance.setRemainingCompletionSeconds(remainingSeconds(now, instance.getCompletionDue(),
+                    zone, schedule, holidays));
+        }
+        timerScheduler.cancelAll(instance.getId());
+        instance.setState(InstanceStates.SUSPENDED);
+        instance.setSuspendedAt(now);
+        instance.setSuspendCount(instance.getSuspendCount() + 1);
+        instanceRepository.save(instance);
+        audit(instance, AuditEventTypes.SUSPENDED, actor, reason);
+
+        Instant autoResumeAt = suspendLimitInstant(instance, definition, now);
+        if (autoResumeAt != null) {
+            timerScheduler.schedule(instance.getId(), TimerKinds.AUTO_RESUME, null, autoResumeAt);
+        }
+        return instance;
+    }
+
+    @Transactional
+    public SlaInstanceEntity resume(Long instanceId, String tenantId, String actor) {
+        return resumeInternal(getRequired(instanceId, tenantId), actor, false);
+    }
+
+    private SlaInstanceEntity resumeInternal(SlaInstanceEntity instance, String actor, boolean automatic) {
+        if (!InstanceStates.SUSPENDED.equals(instance.getState())) {
+            if (automatic) {
+                return instance;
+            }
+            throw new SlaException(ErrorCodes.INSTANCE_STATE_INVALID, 409,
+                    "SLA instance is not suspended");
+        }
+        SlaDefinition definition = definitionService.fromJson(instance.getDefinitionSnapshot());
+        Instant now = Instant.now();
+        WorkingSchedule schedule = scheduleOf(definition);
+        HolidayCalendar holidays = holidayCalendarService.find(instance.getTenantId(),
+                definition.holidayCalendarKey());
+        ZoneId zone = ZoneId.of(instance.getTimezone());
+
+        if (instance.getSuspendedAt() != null) {
+            instance.setSuspendedTotalSeconds(instance.getSuspendedTotalSeconds()
+                    + Math.max(0, Duration.between(instance.getSuspendedAt(), now).getSeconds()));
+        }
+        instance.setReactionDue(shiftDue(now, instance.getRemainingReactionSeconds(),
+                instance.isReactionBreached(), instance.getReactionDue(), zone, schedule, holidays));
+        instance.setCompletionDue(shiftDue(now, instance.getRemainingCompletionSeconds(),
+                instance.isCompletionBreached(), instance.getCompletionDue(), zone, schedule, holidays));
+        instance.setRemainingReactionSeconds(null);
+        instance.setRemainingCompletionSeconds(null);
+        instance.setSuspendedAt(null);
+        instance.setState(InstanceStates.ACTIVE);
+        instanceRepository.save(instance);
+        if (instance.getTaskId() != null && instance.getCompletionDue() != null) {
+            setTaskDueDate(instance, instance.getCompletionDue());
+        }
+        audit(instance, automatic ? AuditEventTypes.AUTO_RESUMED : AuditEventTypes.RESUMED, actor, null);
+        scheduleTimers(instance, definition);
+        return instance;
+    }
+
+    /** Remaining working seconds, rounded up so resume never moves due earlier. */
+    private long remainingSeconds(Instant now, Instant due, ZoneId zone,
+                                  WorkingSchedule schedule, HolidayCalendar holidays) {
+        long seconds = calendarEngine.workingSecondsBetween(now, due, zone, schedule, holidays);
+        return due.isAfter(now) && seconds >= 0 ? seconds + 1 : seconds;
+    }
+
+    private Instant shiftDue(Instant now, Long remainingSeconds, boolean breached, Instant currentDue,
+                             ZoneId zone, WorkingSchedule schedule, HolidayCalendar holidays) {
+        if (remainingSeconds == null || currentDue == null) {
+            return currentDue;
+        }
+        if (breached || remainingSeconds < 0) {
+            return currentDue;
+        }
+        return calendarEngine.addWorkingTime(now, Duration.ofSeconds(remainingSeconds), zone, schedule, holidays);
+    }
+
+    /** Timer callback entry point used by the scheduler implementation. */
+    @Transactional
+    public void onTimerFired(Long instanceId, String kind, String stepId) {
+        SlaInstanceEntity instance = instanceRepository.findById(instanceId).orElse(null);
+        if (instance == null || InstanceStates.COMPLETED.equals(instance.getState())) {
+            return;
+        }
+        switch (kind) {
+            case TimerKinds.AUTO_RESUME -> resumeInternal(instance, null, true);
+            case TimerKinds.REACTION_BREACH -> {
+                if (instance.getReactionActual() == null
+                        && !InstanceStates.SUSPENDED.equals(instance.getState())) {
+                    instance.setReactionBreached(true);
+                    instanceRepository.save(instance);
+                    audit(instance, AuditEventTypes.REACTION_BREACHED, null, caseSuspendDetail(instance));
+                }
+            }
+            case TimerKinds.COMPLETION_BREACH -> {
+                if (!InstanceStates.SUSPENDED.equals(instance.getState())) {
+                    instance.setCompletionBreached(true);
+                    instanceRepository.save(instance);
+                    audit(instance, AuditEventTypes.COMPLETION_BREACHED, null, caseSuspendDetail(instance));
+                }
+            }
+            case TimerKinds.ESCALATION -> fireEscalation(instance, stepId);
+            default -> { /* unknown timer kind */ }
+        }
+    }
+
+    private void fireEscalation(SlaInstanceEntity instance, String stepId) {
+        if (InstanceStates.SUSPENDED.equals(instance.getState())) {
+            return;
+        }
+        SlaDefinition definition = definitionService.fromJson(instance.getDefinitionSnapshot());
+        for (SlaDefinition.EscalationStep step : definition.safeEscalation()) {
+            if (!step.stepId().equals(stepId) || hasFired(instance, stepId)) {
+                continue;
+            }
+            if (SlaTypes.IN_PROGRESS_START.equals(step.escalationType())
+                    && instance.getReactionActual() != null) {
+                return;
+            }
+            markFired(instance, stepId);
+            instanceRepository.save(instance);
+            actionExecutor.executeStep(instance, step.asStep(), AuditEventTypes.ESCALATION_STEP, null);
+        }
+    }
+
+    private void scheduleTimers(SlaInstanceEntity instance, SlaDefinition definition) {
+        if (instance.getReactionDue() != null && instance.getReactionActual() == null) {
+            timerScheduler.schedule(instance.getId(), TimerKinds.REACTION_BREACH, null,
+                    instance.getReactionDue());
+        }
+        if (instance.getCompletionDue() != null) {
+            timerScheduler.schedule(instance.getId(), TimerKinds.COMPLETION_BREACH, null,
+                    instance.getCompletionDue());
+        }
+        WorkingSchedule schedule = scheduleOf(definition);
+        HolidayCalendar holidays = holidayCalendarService.find(instance.getTenantId(),
+                definition.holidayCalendarKey());
+        ZoneId zone = ZoneId.of(instance.getTimezone());
+        Map<String, Object> context = actionExecutor.context(instance, null);
+        for (SlaDefinition.EscalationStep step : definition.safeEscalation()) {
+            if (hasFired(instance, step.stepId())) {
+                continue;
+            }
+            Instant due = SlaTypes.IN_PROGRESS_START.equals(step.escalationType())
+                    ? instance.getReactionDue() : instance.getCompletionDue();
+            if (due == null) {
+                continue;
+            }
+            if (SlaTypes.IN_PROGRESS_START.equals(step.escalationType())
+                    && instance.getReactionActual() != null) {
+                continue;
+            }
+            Duration amount = dueDuration(step.escalationTimeValue(), step.escalationTimeExpression(),
+                    step.escalationTimeUnit(), schedule, context);
+            Instant fireAt = "before".equals(step.escalationRelativeType())
+                    ? calendarEngine.subtractWorkingTime(due, amount, zone, schedule, holidays)
+                    : calendarEngine.addWorkingTime(due, amount, zone, schedule, holidays);
+            timerScheduler.schedule(instance.getId(), TimerKinds.ESCALATION, step.stepId(), fireAt);
+        }
+    }
+
+    private void cancelEscalationTimers(SlaInstanceEntity instance, String escalationType) {
+        SlaDefinition definition = definitionService.fromJson(instance.getDefinitionSnapshot());
+        for (SlaDefinition.EscalationStep step : definition.safeEscalation()) {
+            if (escalationType.equals(step.escalationType())) {
+                markFired(instance, step.stepId());
+            }
+        }
+        // Scheduler cancels by kind; remaining completion escalations are rescheduled.
+        timerScheduler.cancel(instance.getId(), Set.of(TimerKinds.ESCALATION));
+        scheduleTimers(instance, definition);
+    }
+
+    private Instant suspendLimitInstant(SlaInstanceEntity instance, SlaDefinition definition, Instant now) {
+        SlaDefinition.SuspendTimeLimit limit = definition.suspendTimeLimitConfig();
+        if (limit == null || limit.type() == null || SuspendLimitTypes.UNLIMITED.equals(limit.type())) {
+            return null;
+        }
+        return switch (limit.type()) {
+            case SuspendLimitTypes.COMPLETION -> instance.getCompletionDue();
+            case SuspendLimitTypes.IN_PROGRESS_START -> instance.getReactionDue();
+            case SuspendLimitTypes.RELATED_TO_COMPLETION, SuspendLimitTypes.RELATED_TO_IN_PROGRESS_START -> {
+                WorkingSchedule schedule = scheduleOf(definition);
+                HolidayCalendar holidays = holidayCalendarService.find(instance.getTenantId(),
+                        definition.holidayCalendarKey());
+                Duration amount = dueDuration(limit.value(), null, limit.unit(), schedule,
+                        actionExecutor.context(instance, null));
+                yield calendarEngine.addWorkingTime(now, amount, ZoneId.of(instance.getTimezone()),
+                        schedule, holidays);
+            }
+            default -> null;
+        };
+    }
+
+    private void requireSuspendRole(SlaInstanceEntity instance, SlaDefinition definition,
+                                    String actor, Set<String> actorGroups) {
+        List<String> roles = definition.safeSuspendRoles();
+        if (roles.isEmpty()) {
+            roles = List.of(SuspendLimitTypes.ROLE_ASSIGNEE, SuspendLimitTypes.ROLE_OWNER);
+        }
+        Task task = actionExecutor.findTask(instance);
+        boolean allowed = false;
+        for (String role : roles) {
+            allowed |= switch (role) {
+                case SuspendLimitTypes.ROLE_ASSIGNEE -> actor != null && task != null
+                        && actor.equals(task.getAssignee());
+                case SuspendLimitTypes.ROLE_OWNER -> actor != null && task != null
+                        && actor.equals(task.getOwner());
+                case SuspendLimitTypes.ROLE_CANDIDATES -> hasIdentity(instance, actor, actorGroups, "candidate");
+                case SuspendLimitTypes.ROLE_PARTICIPANTS -> hasIdentity(instance, actor, actorGroups, "participant");
+                default -> false;
+            };
+        }
+        if (!allowed && actorGroups != null && actorGroups.contains(SlaDefaults.PERMISSION_ACCESS_SLAS)) {
+            allowed = true;
+        }
+        if (!allowed) {
+            throw new SlaException(ErrorCodes.SUSPEND_NOT_ALLOWED, 403,
+                    "User " + actor + " may not suspend this SLA instance");
+        }
+    }
+
+    private boolean hasIdentity(SlaInstanceEntity instance, String actor, Set<String> actorGroups, String type) {
+        if (instance.getTaskId() == null) {
+            return false;
+        }
+        List<IdentityLink> links = actionExecutor.isCmmnTask(instance)
+                ? cmmnTaskService.getIdentityLinksForTask(instance.getTaskId())
+                : taskService.getIdentityLinksForTask(instance.getTaskId());
+        return links.stream().anyMatch(link -> type.equals(link.getType())
+                && ((actor != null && actor.equals(link.getUserId()))
+                || (actorGroups != null && link.getGroupId() != null && actorGroups.contains(link.getGroupId()))));
+    }
+
+    /** PRD decision 3: record parent case suspend state when a child task breaches. */
+    private String caseSuspendDetail(SlaInstanceEntity instance) {
+        if (instance.getCaseInstanceId() == null || ScopeTypes.CASE.equals(instance.getScopeType())) {
+            return null;
+        }
+        return instanceRepository
+                .findFirstByScopeTypeAndScopeIdOrderByIdDesc(ScopeTypes.CASE, instance.getCaseInstanceId())
+                .map(caseInstance -> "caseSlaState=" + caseInstance.getState())
+                .orElse(null);
+    }
+
+    private Duration dueDuration(String value, String expression, String unit,
+                                 WorkingSchedule schedule, Map<String, Object> context) {
+        double amount = expression != null && !expression.isBlank()
+                ? expressions.evaluateNumber(expression, context)
+                : Double.parseDouble(value == null ? "0" : value.trim());
+        return calendarEngine.toDuration(amount, unit, schedule);
+    }
+
+    public WorkingSchedule scheduleOf(SlaDefinition definition) {
+        return switch (definition.effectiveCalendarType()) {
+            case CalendarTypes.ALWAYS -> WorkingSchedule.always();
+            case CalendarTypes.WORKING_WEEK -> definition.workingWeekIntervals() != null
+                    && !definition.workingWeekIntervals().isEmpty()
+                    ? WorkingSchedule.fromIntervals(definition.workingWeekIntervals())
+                    : WorkingSchedule.preset(definition.businessCalendarValue());
+            case CalendarTypes.CUSTOM -> customCalendars.stream()
+                    .filter(c -> c.name().equals(definition.businessCalendarValue()))
+                    .findFirst()
+                    .map(SlaBusinessCalendar::schedule)
+                    .orElseThrow(() -> new SlaException(ErrorCodes.CUSTOM_CALENDAR_NOT_FOUND, 400,
+                            "Custom business calendar " + definition.businessCalendarValue() + " not found"));
+            default -> WorkingSchedule.always();
+        };
+    }
+
+    private ZoneId timezoneOf(SlaDefinition definition) {
+        String timezone = definition.timezone() == null || definition.timezone().isBlank()
+                ? defaultTimezone : definition.timezone();
+        return ZoneId.of(timezone);
+    }
+
+    private void setTaskDueDate(SlaInstanceEntity instance, Instant due) {
+        try {
+            if (actionExecutor.isCmmnTask(instance)) {
+                cmmnTaskService.setDueDate(instance.getTaskId(), java.util.Date.from(due));
+            } else {
+                taskService.setDueDate(instance.getTaskId(), java.util.Date.from(due));
+            }
+        } catch (Exception ignored) {
+            // Task may not be queryable yet inside the create event; the
+            // listener also sets dueDate directly on the DelegateTask.
+        }
+    }
+
+    private boolean hasFired(SlaInstanceEntity instance, String stepId) {
+        return firedStepIds(instance).contains(stepId);
+    }
+
+    private void markFired(SlaInstanceEntity instance, String stepId) {
+        List<String> fired = new ArrayList<>(firedStepIds(instance));
+        if (!fired.contains(stepId)) {
+            fired.add(stepId);
+        }
+        instance.setFiredEscalationStepIds(String.join(",", fired));
+    }
+
+    private List<String> firedStepIds(SlaInstanceEntity instance) {
+        String raw = instance.getFiredEscalationStepIds();
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(raw.split(",")).filter(s -> !s.isBlank()).toList();
+    }
+
+    public SlaInstanceEntity getRequired(Long instanceId) {
+        return instanceRepository.findById(instanceId)
+                .orElseThrow(() -> new SlaException(ErrorCodes.INSTANCE_NOT_FOUND, 404,
+                        "SLA instance " + instanceId + " not found"));
+    }
+
+    /** Tenant-scoped lookup for API callers: another tenant's instance is a 404. */
+    public SlaInstanceEntity getRequired(Long instanceId, String tenantId) {
+        String tenant = tenantId == null || tenantId.isBlank() ? SlaDefaults.DEFAULT_TENANT : tenantId;
+        SlaInstanceEntity instance = getRequired(instanceId);
+        if (!tenant.equals(instance.getTenantId())) {
+            throw new SlaException(ErrorCodes.INSTANCE_NOT_FOUND, 404,
+                    "SLA instance " + instanceId + " not found");
+        }
+        return instance;
+    }
+
+    public List<SlaInstanceEntity> listInstances(String tenantId, String scopeId, String state) {
+        String tenant = tenantId == null || tenantId.isBlank() ? SlaDefaults.DEFAULT_TENANT : tenantId;
+        if (scopeId != null && !scopeId.isBlank()) {
+            return instanceRepository.findByTenantIdAndScopeIdOrderByIdDesc(tenant, scopeId);
+        }
+        if (state != null && !state.isBlank()) {
+            return instanceRepository.findByTenantIdAndStateOrderByIdDesc(tenant, state);
+        }
+        return instanceRepository.findByTenantIdOrderByIdDesc(tenant);
+    }
+
+    private void audit(SlaInstanceEntity instance, String eventType, String actor, String detail) {
+        auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+                eventType, actor, detail));
+    }
+}

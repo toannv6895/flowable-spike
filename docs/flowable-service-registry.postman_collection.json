@@ -1,0 +1,1320 @@
+{
+  "info": {
+    "name": "Flowable Service Registry",
+    "description": "Test collection for the Flowable OSS Service Registry implementation. See the step-by-step guide (huong-dan-test-service-registry.md).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "tenant",
+      "value": "default"
+    },
+    {
+      "key": "user",
+      "value": "olivia"
+    },
+    {
+      "key": "groups",
+      "value": "finance"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Definitions",
+      "item": [
+        {
+          "name": "List definitions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions"
+              ]
+            }
+          },
+          "description": "Danh sách definition của tenant. Lần đầu chạy phải thấy customerService được seed sẵn.",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('customerService seeded', () => pm.expect(pm.response.text()).to.include('customerService'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get customerService",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/customerService",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "customerService"
+              ]
+            }
+          },
+          "description": "",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('has lookupCustomer', () => pm.expect(pm.response.json().operations).to.have.property('lookupCustomer'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deploy orderService (Bearer + secret ref)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"orderService\",\n  \"name\": \"Order Service\",\n  \"type\": \"REST\",\n  \"tenantId\": \"default\",\n  \"version\": 0,\n  \"baseUrl\": \"http://localhost:18080\",\n  \"auth\": {\n    \"type\": \"BEARER\",\n    \"secretRef\": \"secret://api-token\"\n  },\n  \"allowedGroups\": [],\n  \"operations\": {\n    \"createOrder\": {\n      \"key\": \"createOrder\",\n      \"type\": \"execute\",\n      \"method\": \"POST\",\n      \"pathTemplate\": \"/orders\",\n      \"headers\": {},\n      \"bodyTemplate\": \"{\\\"customerId\\\":\\\"{{customerId}}\\\",\\\"amount\\\":{{amount}}}\",\n      \"inputParameters\": [\n        {\n          \"name\": \"customerId\",\n          \"type\": \"string\",\n          \"required\": true\n        },\n        {\n          \"name\": \"amount\",\n          \"type\": \"double\",\n          \"required\": true\n        }\n      ],\n      \"outputParameters\": [\n        {\n          \"name\": \"orderId\",\n          \"type\": \"string\",\n          \"required\": false,\n          \"path\": \"orderId\"\n        }\n      ],\n      \"errorParameters\": []\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": "Deploy tạo version mới mỗi lần gọi. Cần chạy app với sr.secrets.api-token (xem guide bước 2).",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('version >= 1', () => pm.expect(pm.response.json().version).to.be.at.least(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deploy orderService again (new version)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"orderService\",\n  \"name\": \"Order Service\",\n  \"type\": \"REST\",\n  \"tenantId\": \"default\",\n  \"version\": 0,\n  \"baseUrl\": \"http://localhost:18080\",\n  \"auth\": {\n    \"type\": \"BEARER\",\n    \"secretRef\": \"secret://api-token\"\n  },\n  \"allowedGroups\": [],\n  \"operations\": {\n    \"createOrder\": {\n      \"key\": \"createOrder\",\n      \"type\": \"execute\",\n      \"method\": \"POST\",\n      \"pathTemplate\": \"/orders\",\n      \"headers\": {},\n      \"bodyTemplate\": \"{\\\"customerId\\\":\\\"{{customerId}}\\\",\\\"amount\\\":{{amount}}}\",\n      \"inputParameters\": [\n        {\n          \"name\": \"customerId\",\n          \"type\": \"string\",\n          \"required\": true\n        },\n        {\n          \"name\": \"amount\",\n          \"type\": \"double\",\n          \"required\": true\n        }\n      ],\n      \"outputParameters\": [\n        {\n          \"name\": \"orderId\",\n          \"type\": \"string\",\n          \"required\": false,\n          \"path\": \"orderId\"\n        }\n      ],\n      \"errorParameters\": []\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": "Gọi lần hai để thấy version tăng."
+        },
+        {
+          "name": "Get orderService pinned version 1",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/orderService?version=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "orderService"
+              ],
+              "query": [
+                {
+                  "key": "version",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "description": ""
+        }
+      ]
+    },
+    {
+      "name": "2. Test / Preview operation",
+      "item": [
+        {
+          "name": "Test lookupCustomer C-100 (HIGH risk)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/customerService/operations/lookupCustomer/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "customerService",
+                "operations",
+                "lookupCustomer",
+                "test"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inputs\": {\n    \"customerId\": \"C-100\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": "",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HIGH tier', () => pm.expect(pm.response.json().risk.tier).to.eql('HIGH'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Test lookupCustomer C-200 (LOW risk)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/customerService/operations/lookupCustomer/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "customerService",
+                "operations",
+                "lookupCustomer",
+                "test"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inputs\": {\n    \"customerId\": \"C-200\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": "",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('LOW tier', () => pm.expect(pm.response.json().risk.tier).to.eql('LOW'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Test lookupCustomer unknown (404)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/customerService/operations/lookupCustomer/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "customerService",
+                "operations",
+                "lookupCustomer",
+                "test"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inputs\": {\n    \"customerId\": \"C-404\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": "",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('errorCode mapped', () => pm.expect(pm.response.json().errorCode).to.eql('SERVICE_HTTP_404'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Test createOrder (Bearer + body template)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/orderService/operations/createOrder/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "orderService",
+                "operations",
+                "createOrder",
+                "test"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inputs\": {\n    \"customerId\": \"C-100\",\n    \"amount\": 250\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": "Kiểm tra log stub server: header Authorization Bearer và body JSON đã render template.",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('order created', () => pm.expect(pm.response.json().orderId).to.eql('ORD-1'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Test missing required input (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/orderService/operations/createOrder/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "orderService",
+                "operations",
+                "createOrder",
+                "test"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inputs\": {\n    \"customerId\": \"C-100\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": "",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('INPUT_REQUIRED', () => pm.expect(pm.response.json().errorCode).to.eql('INPUT_REQUIRED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deploy strictService (output schema)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"strictService\",\n  \"name\": \"Strict Search Service\",\n  \"type\": \"REST\",\n  \"tenantId\": \"default\",\n  \"version\": 0,\n  \"baseUrl\": \"http://localhost:18080\",\n  \"auth\": {\n    \"type\": \"NONE\"\n  },\n  \"allowedGroups\": [],\n  \"operations\": {\n    \"search\": {\n      \"key\": \"search\",\n      \"type\": \"search\",\n      \"method\": \"GET\",\n      \"pathTemplate\": \"/customers/search\",\n      \"headers\": {},\n      \"inputParameters\": [],\n      \"outputParameters\": [\n        {\n          \"name\": \"items\",\n          \"type\": \"array\",\n          \"required\": true,\n          \"path\": \"items\"\n        },\n        {\n          \"name\": \"total\",\n          \"type\": \"integer\",\n          \"required\": true,\n          \"path\": \"total\"\n        }\n      ],\n      \"errorParameters\": []\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": "Output schema bắt buộc items (array) + total (integer); stub search chỉ trả items.",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('strictService deployed', () => pm.expect(pm.response.json().key).to.eql('strictService'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Test output schema invalid (502)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/strictService/operations/search/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "strictService",
+                "operations",
+                "search",
+                "test"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inputs\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": "Enforce output schema: thiếu total bắt buộc nên bị chặn với OUTPUT_SCHEMA_INVALID.",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 502', () => pm.response.to.have.status(502));",
+                  "pm.test('OUTPUT_SCHEMA_INVALID', () => pm.expect(pm.response.json().errorCode).to.eql('OUTPUT_SCHEMA_INVALID'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Script service",
+      "item": [
+        {
+          "name": "Deploy calcService (SCRIPT)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"calcService\",\n  \"name\": \"Calc Service\",\n  \"type\": \"SCRIPT\",\n  \"tenantId\": \"default\",\n  \"version\": 0,\n  \"auth\": {\n    \"type\": \"NONE\"\n  },\n  \"allowedGroups\": [],\n  \"operations\": {\n    \"vat\": {\n      \"key\": \"vat\",\n      \"type\": \"execute\",\n      \"script\": \"{'total': #amount * 1.21}\",\n      \"inputParameters\": [\n        {\n          \"name\": \"amount\",\n          \"type\": \"double\",\n          \"required\": true\n        }\n      ],\n      \"outputParameters\": [],\n      \"errorParameters\": []\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": ""
+        },
+        {
+          "name": "Test vat calculation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/calcService/operations/vat/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "calcService",
+                "operations",
+                "vat",
+                "test"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inputs\": {\n    \"amount\": 100\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": "",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('total 121', () => pm.expect(pm.response.json().total).to.eql(121));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Authorization theo group",
+      "item": [
+        {
+          "name": "Deploy restrictedService (finance only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"restrictedService\",\n  \"name\": \"Restricted Service\",\n  \"type\": \"REST\",\n  \"tenantId\": \"default\",\n  \"version\": 0,\n  \"baseUrl\": \"http://localhost:18080\",\n  \"auth\": {\n    \"type\": \"NONE\"\n  },\n  \"allowedGroups\": [\n    \"finance\"\n  ],\n  \"operations\": {\n    \"search\": {\n      \"key\": \"search\",\n      \"type\": \"search\",\n      \"method\": \"GET\",\n      \"pathTemplate\": \"/customers/search\",\n      \"headers\": {},\n      \"inputParameters\": [\n        {\n          \"name\": \"q\",\n          \"type\": \"string\",\n          \"required\": true\n        }\n      ],\n      \"outputParameters\": [],\n      \"errorParameters\": []\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": ""
+        },
+        {
+          "name": "Search as finance (allowed)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "finance"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/restrictedService/operations/search/search?q=acme",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "restrictedService",
+                "operations",
+                "search",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "acme"
+                }
+              ]
+            }
+          },
+          "description": "",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('items returned', () => pm.expect(pm.response.json().items).to.have.lengthOf(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search as sales (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "sales"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/restrictedService/operations/search/search?q=acme",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "restrictedService",
+                "operations",
+                "search",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "acme"
+                }
+              ]
+            }
+          },
+          "description": "",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('forbidden', () => pm.response.to.have.status(403));",
+                  "pm.test('SERVICE_FORBIDDEN', () => pm.expect(pm.response.json().errorCode).to.eql('SERVICE_FORBIDDEN'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. OpenAPI import + form binding",
+      "item": [
+        {
+          "name": "Import OpenAPI as petService",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/import/openapi?key=petService",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "import",
+                "openapi"
+              ],
+              "query": [
+                {
+                  "key": "key",
+                  "value": "petService"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"openapi\": \"3.0.0\",\n  \"info\": {\n    \"title\": \"Pet API\",\n    \"version\": \"1\"\n  },\n  \"servers\": [\n    {\n      \"url\": \"http://localhost:18080\"\n    }\n  ],\n  \"paths\": {\n    \"/customers/search\": {\n      \"get\": {\n        \"operationId\": \"searchCustomers\",\n        \"parameters\": [\n          {\n            \"name\": \"q\",\n            \"required\": false,\n            \"schema\": {\n              \"type\": \"string\"\n            }\n          }\n        ]\n      }\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "description": "",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('searchCustomers imported', () => pm.expect(pm.response.json().operations).to.have.property('searchCustomers'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Form-binding search petService",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/petService/operations/searchCustomers/search?q=acme",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "petService",
+                "operations",
+                "searchCustomers",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "acme"
+                }
+              ]
+            }
+          },
+          "description": "",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('items returned', () => pm.expect(pm.response.json().items).to.have.lengthOf(2));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Logs & metrics",
+      "item": [
+        {
+          "name": "Execution logs",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/logs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "logs"
+              ]
+            }
+          },
+          "description": "Log không chứa secret. Kiểm tra các lần gọi SUCCESS/ERROR ở bước trên."
+        },
+        {
+          "name": "Metrics",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/metrics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "metrics"
+              ]
+            }
+          },
+          "description": "",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('success > 0', () => pm.expect(pm.response.json().success).to.be.above(0));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. Cleanup",
+      "item": [
+        {
+          "name": "Delete orderService",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/orderService",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "orderService"
+              ]
+            }
+          },
+          "description": ""
+        },
+        {
+          "name": "Delete restrictedService",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/restrictedService",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "restrictedService"
+              ]
+            }
+          },
+          "description": ""
+        },
+        {
+          "name": "Delete calcService",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/calcService",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "calcService"
+              ]
+            }
+          },
+          "description": ""
+        },
+        {
+          "name": "Delete petService",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/petService",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "petService"
+              ]
+            }
+          },
+          "description": ""
+        },
+        {
+          "name": "Delete strictService",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Tenant",
+                "value": "{{tenant}}"
+              },
+              {
+                "key": "X-User",
+                "value": "{{user}}"
+              },
+              {
+                "key": "X-Groups",
+                "value": "{{groups}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/service-registry/definitions/strictService",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "service-registry",
+                "definitions",
+                "strictService"
+              ]
+            }
+          },
+          "description": ""
+        }
+      ]
+    }
+  ]
+}

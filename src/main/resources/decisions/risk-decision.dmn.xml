@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+             id="riskDefinitions" name="Risk Definitions" namespace="http://example.com/spike">
+  <decision id="riskDecision" name="Risk Decision">
+    <decisionTable id="riskDecisionTable" hitPolicy="FIRST">
+      <input id="inputRiskTier" label="Risk Tier">
+        <inputExpression id="inputExpressionRiskTier" typeRef="string">
+          <text>riskTier</text>
+        </inputExpression>
+      </input>
+      <output id="outputDecision" label="Decision" name="decision" typeRef="string"/>
+      <rule id="ruleHigh">
+        <inputEntry id="inputEntryHigh"><text>"HIGH"</text></inputEntry>
+        <outputEntry id="outputEntryManual"><text>"MANUAL_REVIEW"</text></outputEntry>
+      </rule>
+      <rule id="ruleDefault">
+        <inputEntry id="inputEntryDefault"><text>-</text></inputEntry>
+        <outputEntry id="outputEntryAuto"><text>"AUTO_APPROVE"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+</definitions>

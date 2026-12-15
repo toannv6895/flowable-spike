@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/cmmn"
+             xmlns:sr="http://example.com/service-registry"
+             targetNamespace="http://example.com/spike">
+
+  <case id="customerCase" name="Customer Case">
+    <casePlanModel id="casePlanModel" name="Customer Case Plan">
+      <planItem id="planItemLookup" definitionRef="lookupCustomerTask"/>
+      <planItem id="planItemReview" definitionRef="reviewTask">
+        <entryCriterion id="entryReview" sentryRef="sentryReview"/>
+      </planItem>
+
+      <sentry id="sentryReview">
+        <planItemOnPart id="onPartLookup" sourceRef="planItemLookup">
+          <standardEvent>complete</standardEvent>
+        </planItemOnPart>
+      </sentry>
+
+      <task id="lookupCustomerTask" flowable:type="java" name="Lookup customer (Service Registry)"
+                   flowable:delegateExpression="${serviceRegistryTask}">
+        <extensionElements>
+          <sr:service key="customerService" operation="lookupCustomer"/>
+          <sr:inputMapping>[{"name":"customerId","variable":"customerId"}]</sr:inputMapping>
+          <sr:outputMapping>[{"path":"name","variable":"customerName","missing":"ignore","nullValue":"setToNull"},{"path":"risk.tier","variable":"riskTier","missing":"ignore","nullValue":"setToNull"}]</sr:outputMapping>
+          <sr:errorMapping status="404" errorCode="CUSTOMER_NOT_FOUND"/>
+        </extensionElements>
+      </task>
+
+      <humanTask id="reviewTask" name="Review customer"/>
+    </casePlanModel>
+  </case>
+</definitions>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:flowable="http://flowable.org/bpmn"
+             xmlns:sr="http://example.com/service-registry"
+             targetNamespace="http://example.com/spike">
+
+  <error id="customerNotFoundError" errorCode="CUSTOMER_NOT_FOUND"/>
+
+  <process id="customerOnboarding" name="Customer Onboarding" isExecutable="true">
+    <startEvent id="start"/>
+    <sequenceFlow id="flow1" sourceRef="start" targetRef="lookupCustomer"/>
+
+    <serviceTask id="lookupCustomer" name="Lookup customer (Service Registry)"
+                 flowable:delegateExpression="${serviceRegistryTask}">
+      <extensionElements>
+        <sr:service key="customerService" operation="lookupCustomer"/>
+        <sr:inputMapping>[{"name":"customerId","variable":"customerId"}]</sr:inputMapping>
+        <sr:outputMapping>[{"path":"name","variable":"customerName","missing":"ignore","nullValue":"setToNull"},{"path":"risk.tier","variable":"riskTier","missing":"ignore","nullValue":"setToNull"},{"path":"risk.score","variable":"riskScore","missing":"ignore","nullValue":"ignore"},{"path":"nickname","variable":"nickname","missing":"ignore","nullValue":"setToNull"}]</sr:outputMapping>
+        <sr:errorMapping status="404" errorCode="CUSTOMER_NOT_FOUND"/>
+      </extensionElements>
+    </serviceTask>
+
+    <boundaryEvent id="customerNotFoundBoundary" attachedToRef="lookupCustomer">
+      <errorEventDefinition errorRef="customerNotFoundError"/>
+    </boundaryEvent>
+    <sequenceFlow id="flowNotFound" sourceRef="customerNotFoundBoundary" targetRef="fixCustomerData"/>
+    <userTask id="fixCustomerData" name="Fix customer data"/>
+    <sequenceFlow id="flowFixEnd" sourceRef="fixCustomerData" targetRef="endRejected"/>
+
+    <exclusiveGateway id="riskGateway" default="flowAuto"/>
+    <sequenceFlow id="flow2" sourceRef="lookupCustomer" targetRef="riskGateway"/>
+    <sequenceFlow id="flowManual" sourceRef="riskGateway" targetRef="manualReview">
+      <conditionExpression>${riskTier == 'HIGH'}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="flowAuto" sourceRef="riskGateway" targetRef="endApproved"/>
+
+    <userTask id="manualReview" name="Manual review"/>
+    <sequenceFlow id="flowManualEnd" sourceRef="manualReview" targetRef="endApproved"/>
+
+    <endEvent id="endApproved"/>
+    <endEvent id="endRejected"/>
+  </process>
+</definitions>

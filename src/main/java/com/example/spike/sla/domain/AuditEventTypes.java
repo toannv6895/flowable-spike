@@ -1,0 +1,27 @@
+package com.example.spike.sla.domain;
+
+/** Audit event types recorded for SLA instances and definitions. */
+public final class AuditEventTypes {
+    public static final String CREATED = "CREATED";
+    public static final String INITIALIZATION_STEP = "INITIALIZATION_STEP";
+    public static final String ASSIGNMENT_STEP = "ASSIGNMENT_STEP";
+    public static final String ESCALATION_STEP = "ESCALATION_STEP";
+    public static final String COMPLETION_STEP = "COMPLETION_STEP";
+    public static final String REACTION = "REACTION";
+    public static final String CLAIMED = "CLAIMED";
+    public static final String SUSPENDED = "SUSPENDED";
+    public static final String RESUMED = "RESUMED";
+    public static final String AUTO_RESUMED = "AUTO_RESUMED";
+    public static final String REACTION_BREACHED = "REACTION_BREACHED";
+    public static final String COMPLETION_BREACHED = "COMPLETION_BREACHED";
+    public static final String COMPLETED = "COMPLETED";
+    public static final String ACTION_FAILED = "ACTION_FAILED";
+    public static final String EMAIL_SENT = "EMAIL_SENT";
+    public static final String EMAIL_QUEUED = "EMAIL_QUEUED";
+    public static final String SKIPPED_NOT_IMPLEMENTED = "SKIPPED_NOT_IMPLEMENTED";
+    public static final String DEFINITION_DEPLOYED = "DEFINITION_DEPLOYED";
+    public static final String HOLIDAY_CALENDAR_CHANGED = "HOLIDAY_CALENDAR_CHANGED";
+
+    private AuditEventTypes() {
+    }
+}

@@ -1,0 +1,36 @@
+package com.example.spike.sla.domain;
+
+import java.util.Set;
+
+/** Step action types and their actionConfig payload keys. */
+public final class ActionTypes {
+    public static final String PRIORITY = "priority";
+    public static final String ASSIGNMENT = "assignment";
+    public static final String START_PROCESS = "startProcess";
+    public static final String START_CASE = "startCase";
+    public static final String EXPRESSION = "expression";
+    public static final String VARIABLE = "variable";
+    public static final String EMAIL = "email";
+    public static final String SEND_CONVERSATION_MESSAGE = "sendconversationmessage";
+    public static final Set<String> VALUES = Set.of(PRIORITY, ASSIGNMENT, START_PROCESS, START_CASE,
+            EXPRESSION, VARIABLE, EMAIL, SEND_CONVERSATION_MESSAGE);
+
+    public static final String PAYLOAD_PRIORITY = "priorityPayload";
+    public static final String PAYLOAD_ASSIGNMENT = "assignmentPayload";
+    public static final String PAYLOAD_START_PROCESS = "startProcessPayload";
+    public static final String PAYLOAD_START_CASE = "startCasePayload";
+    public static final String PAYLOAD_EXPRESSION = "expressionPayload";
+    public static final String PAYLOAD_VARIABLE = "variablePayload";
+    public static final String PAYLOAD_EMAIL = "emailPayload";
+    public static final String PAYLOAD_CONVERSATION = "sendconversationmessage";
+
+    public static final Set<String> ASSIGNMENT_TYPES = Set.of("assignee", "owner", "candidateGroups",
+            "candidateUsers", "participantGroups", "participantUsers", "watcherGroups", "watcherUsers");
+    public static final Set<String> SELECTION_TYPES = Set.of("static", "expression");
+    public static final Set<String> EMAIL_ROLES = Set.of("starter", "owner", "assignee", "candidates",
+            "participants", "watchers");
+    public static final Set<String> EMAIL_BODY_TYPES = Set.of("text", "html", "template");
+
+    private ActionTypes() {
+    }
+}
