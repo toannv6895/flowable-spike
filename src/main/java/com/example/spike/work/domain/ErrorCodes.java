@@ -1,0 +1,13 @@
+package com.example.spike.work.domain;
+
+/** Stable error codes returned by the Work API. */
+public final class ErrorCodes {
+    public static final String FORBIDDEN = "WORK_FORBIDDEN";
+    public static final String SAMPLE_DEPLOY_FAILED = "WORK_SAMPLE_DEPLOY_FAILED";
+    public static final String TASK_NOT_FOUND = "WORK_TASK_NOT_FOUND";
+    public static final String TASK_ALREADY_CLAIMED = "WORK_TASK_ALREADY_CLAIMED";
+    public static final String TASK_NOT_CANDIDATE = "WORK_TASK_NOT_CANDIDATE";
+
+    private ErrorCodes() {
+    }
+}

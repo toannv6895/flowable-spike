@@ -6,7 +6,11 @@ import java.util.Map;
 import org.flowable.bpmn.model.ExtensionAttribute;
 import org.flowable.bpmn.model.ExtensionElement;
 
-/** Parsed sla:reference extension element. */
+/**
+ * Parsed sla:reference extension element. Extension elements are keyed by
+ * local name, so a task carrying both sla:reference and form:reference has two
+ * "reference" elements; the namespace/prefix decides which one is ours.
+ */
 public record SlaReference(String key, Integer version) {
 
     public static SlaReference fromBpmn(Map<String, List<ExtensionElement>> extensions) {
@@ -17,9 +21,13 @@ public record SlaReference(String key, Integer version) {
         if (elements == null || elements.isEmpty()) {
             return null;
         }
-        ExtensionElement element = elements.get(0);
-        return new SlaReference(attribute(element, ExtensionElements.ATTR_KEY),
-                parseVersion(attribute(element, ExtensionElements.ATTR_VERSION)));
+        for (ExtensionElement element : elements) {
+            if (isSlaElement(element.getNamespace(), element.getNamespacePrefix())) {
+                return new SlaReference(attribute(element, ExtensionElements.ATTR_KEY),
+                        parseVersion(attribute(element, ExtensionElements.ATTR_VERSION)));
+            }
+        }
+        return null;
     }
 
     public static SlaReference fromCmmn(
@@ -31,9 +39,20 @@ public record SlaReference(String key, Integer version) {
         if (elements == null || elements.isEmpty()) {
             return null;
         }
-        org.flowable.cmmn.model.ExtensionElement element = elements.get(0);
-        return new SlaReference(cmmnAttribute(element, ExtensionElements.ATTR_KEY),
-                parseVersion(cmmnAttribute(element, ExtensionElements.ATTR_VERSION)));
+        for (org.flowable.cmmn.model.ExtensionElement element : elements) {
+            if (isSlaElement(element.getNamespace(), element.getNamespacePrefix())) {
+                return new SlaReference(cmmnAttribute(element, ExtensionElements.ATTR_KEY),
+                        parseVersion(cmmnAttribute(element, ExtensionElements.ATTR_VERSION)));
+            }
+        }
+        return null;
+    }
+
+    private static boolean isSlaElement(String namespace, String prefix) {
+        if ("sla".equals(prefix)) {
+            return true;
+        }
+        return namespace != null && (namespace.endsWith("/sla") || namespace.endsWith(":sla"));
     }
 
     private static String attribute(ExtensionElement element, String name) {
@@ -47,6 +66,13 @@ public record SlaReference(String key, Integer version) {
     }
 
     private static Integer parseVersion(String value) {
-        return value == null || value.isBlank() ? null : Integer.valueOf(value.trim());
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

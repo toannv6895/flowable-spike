@@ -1,119 +1,300 @@
-import { useMemo, useState } from 'react';
-import { render as amisRender } from 'amis';
-import 'amis/lib/themes/cxd.css';
-import 'amis/lib/helper.css';
-import 'amis/sdk/iconfont.css';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Identity } from '../api/types';
-import { formToAmis, pageToAmis } from '../formspike/adapter';
-import { loanForm, slaDefinitionsPage } from '../formspike/schema';
+import { describeError, workApi } from '../formspike/api';
+import { LOAN_FORM_KEY, SAMPLE_PAGE_KEY } from '../formspike/constants';
+import { FormHandlers, SubmitResult } from '../formspike/env';
+import {
+  extractFileRefs,
+  FileRef,
+  FormProblem,
+  normalizeFormDefinition,
+  normalizePageDefinition,
+} from '../formspike/normalize';
+import {
+  FormSchema,
+  Locale,
+  loanForm,
+  PageSchema,
+  slaDefinitionsPage,
+} from '../formspike/schema';
+import { AntdFormView, AntdPageView } from './AntdFormView';
+import { FormBuilder } from './FormBuilder';
+import { PageBuilder } from './PageBuilder';
+import { FileDownloadLinks } from './FileDownloadLinks';
+import { FormProblems } from './FormProblems';
 
-// Spike amis: schema của mình -> adapter -> amis render.
-// Fetcher gắn identity header như api client hiện tại và chuyển
-// response backend sang định dạng amis mong đợi ({status, data}).
+// Form Engine: schema của mình -> adapter -> antd render.
+// Outcome gọi POST /api/forms/{key}/submit thật; file upload POST
+// /api/forms/files; user/group picker /api/identity/users|groups;
+// datasource masterData/serviceRegistry resolve qua /api/forms/datasources/*;
+// page datatable tải definition GET /api/pages/slaDefinitionsPage và data
+// GET .../data (lỗi thì fallback definition hardcode, ghi rõ nguồn);
+// builder kéo-thả trên schema riêng (+ JSON nâng cao), validate/deploy /api/forms.
 
-interface FetcherConfig {
-  url: string;
-  method?: string;
-  data?: unknown;
-  headers?: Record<string, string>;
+interface Submission {
+  submissionId?: string;
+  outcome?: string;
+  variables?: Record<string, unknown>;
+  definitionVersion?: number;
 }
 
 export function FormSpikePanel({ identity }: { identity: Identity }) {
-  const [outcomePayload, setOutcomePayload] = useState<unknown>(null);
+  const [locale, setLocale] = useState<Locale>('vi');
+  const [mode, setMode] = useState<'run' | 'builder' | 'page'>('run');
+  const [formSchema, setFormSchema] = useState<FormSchema>(loanForm);
+  const [formSource, setFormSource] = useState('hardcoded fallback (chưa tải backend)');
+  const [submission, setSubmission] = useState<Submission | null>(null);
+  const [submitProblems, setSubmitProblems] = useState<FormProblem[]>([]);
+  const [uploadedFiles, setUploadedFiles] = useState<FileRef[]>([]);
+  const [apiError, setApiError] = useState<string | null>(null);
 
-  const env = useMemo(
-    () => ({
-      fetcher: async (config: FetcherConfig) => {
-        const headers: Record<string, string> = {
-          'X-Tenant': identity.tenant || 'default',
-          'X-User': identity.user || 'anonymous',
-          ...(identity.groups ? { 'X-Groups': identity.groups } : {}),
-          'Content-Type': 'application/json',
-          ...config.headers,
-        };
+  // Schema builder giữ ở panel để chuyển tab không mất bản sửa dở;
+  // definition tải từ backend chỉ ghi đè khi chưa sửa.
+  const [builderSchema, setBuilderSchema] = useState<FormSchema>(loanForm);
+  const builderDirty = useRef(false);
 
-        // Outcome submit: chặn tại fetcher, ghi payload thay vì gọi backend.
-        if (config.url.includes('/spike/outcome')) {
-          setOutcomePayload(config.data);
-          return { status: 200, data: { status: 0, msg: 'Outcome recorded', data: {} } };
-        }
+  const [pageSchema, setPageSchema] = useState<PageSchema>(slaDefinitionsPage);
+  const [pageSource, setPageSource] = useState('hardcoded fallback (chưa tải backend)');
+  // Page builder giữ schema riêng ở panel như form builder.
+  const [pageBuilderSchema, setPageBuilderSchema] = useState<PageSchema>(slaDefinitionsPage);
+  const pageBuilderDirty = useRef(false);
 
-        const response = await fetch(config.url, {
-          method: config.method ?? 'get',
-          headers,
-          body: config.data ? JSON.stringify(config.data) : undefined,
-        });
-        const body = await response.json().catch(() => null);
-        if (!response.ok) {
-          return { status: response.status, data: { status: response.status, msg: 'Request failed', data: {} } };
-        }
 
-        // Master data autocomplete -> select options.
-        if (config.url.includes('/autocomplete') && Array.isArray(body)) {
-          return {
-            status: 200,
-            data: {
-              status: 0,
-              data: { options: body.map((i: { label: string; value?: string; id: string }) => ({ label: i.label, value: i.value ?? i.id })) },
-            },
-          };
-        }
-
-        // SLA definitions list -> CRUD items, filter/sort/paginate phía client
-        // vì API hiện tại trả toàn bộ danh sách.
-        if (config.url.includes('/api/sla/definitions') && Array.isArray(body)) {
-          const query = new URLSearchParams(config.url.split('?')[1] ?? '');
-          const keyword = (query.get('keyword') ?? '').toLowerCase();
-          const orderBy = query.get('orderBy') ?? '';
-          const orderDir = query.get('orderDir') ?? 'asc';
-          const page = Number(query.get('page') ?? 1);
-          const perPage = Number(query.get('perPage') ?? 5);
-          let items = body as Record<string, unknown>[];
-          if (keyword) {
-            items = items.filter((i) =>
-              `${i.key ?? ''} ${i.name ?? ''}`.toLowerCase().includes(keyword));
+  // Form definition từ backend /api/forms nếu có; lỗi thì dùng bản hardcode.
+  useEffect(() => {
+    let cancelled = false;
+    workApi.getFormDefinition(identity, LOAN_FORM_KEY)
+      .then((definition) => {
+        const content = normalizeFormDefinition(definition, LOAN_FORM_KEY);
+        if (!cancelled && content) {
+          const version = (definition as { version?: unknown })?.version;
+          setFormSchema(content);
+          setFormSource(`backend /api/forms/${LOAN_FORM_KEY} v${version ?? '?'}`);
+          if (!builderDirty.current) {
+            setBuilderSchema(content);
           }
-          if (orderBy) {
-            items = [...items].sort((a, b) => {
-              const cmp = String(a[orderBy] ?? '').localeCompare(String(b[orderBy] ?? ''));
-              return orderDir === 'desc' ? -cmp : cmp;
-            });
-          }
-          const total = items.length;
-          items = items.slice((page - 1) * perPage, page * perPage);
-          return { status: 200, data: { status: 0, data: { items, total } } };
+        } else if (!cancelled) {
+          setFormSource('hardcoded fallback (backend trả definition không có components[])');
         }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setFormSource(`hardcoded fallback (lỗi tải backend: ${describeError(error)})`);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [identity]);
 
-        return { status: 200, data: { status: 0, data: body } };
-      },
-      notify: () => undefined,
-      alert: () => undefined,
-      confirm: () => Promise.resolve(true),
-    }),
-    [identity],
-  );
+  // Page definition từ backend /api/pages/{key}; lỗi thì fallback hardcode
+  // (data vẫn từ /api/pages/{key}/data) và ghi rõ nguồn.
+  useEffect(() => {
+    let cancelled = false;
+    workApi.getPageDefinition(identity, SAMPLE_PAGE_KEY)
+      .then((definition) => {
+        const page = normalizePageDefinition(definition, SAMPLE_PAGE_KEY);
+        if (!cancelled && page) {
+          setPageSchema(page);
+          if (!pageBuilderDirty.current) {
+            setPageBuilderSchema(page);
+          }
+          setPageSource(`backend /api/pages/${SAMPLE_PAGE_KEY}, data ${page.datasource.url}`);
+        } else if (!cancelled) {
+          setPageSchema(slaDefinitionsPage);
+          setPageSource('hardcoded fallback (backend trả page definition không có columns[]), '
+            + `data ${slaDefinitionsPage.datasource.url}`);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setPageSchema(slaDefinitionsPage);
+          setPageSource(`hardcoded fallback (lỗi tải backend: ${describeError(error)}), `
+            + `data ${slaDefinitionsPage.datasource.url}`);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [identity]);
+
+  const handleSubmit = useCallback((result: SubmitResult) => {
+    if (result.kind !== 'form') return;
+    if (result.ok) {
+      setSubmission(result.body as Submission);
+      setSubmitProblems([]);
+      setApiError(null);
+      setUploadedFiles((current) => mergeFiles(current, extractFileRefs(result.body)));
+    } else {
+      setSubmission(null);
+      setSubmitProblems(result.problems);
+    }
+  }, []);
+
+  const handlers: FormHandlers = useMemo(() => ({
+    onSubmit: handleSubmit,
+    onUpload: (file) => setUploadedFiles((current) => mergeFiles(current, [file])),
+    onApiError: (message) => setApiError(message),
+  }), [handleSubmit]);
+
+  const identityKey = `${identity.tenant}-${identity.user}-${identity.groups}`;
 
   return (
     <div>
       <section className="card" style={{ marginBottom: 16 }}>
-        <h2>Form spike (amis)</h2>
-        <p className="muted">
-          Form Loan từ schema của mình qua adapter. Amount trên 100,000 sẽ hiện field
-          Collateral và bắt buộc nhập. Loan type lấy từ master data
-          (businessTypes). Approve/Reject ghi payload bên dưới.
-        </p>
-        {amisRender(formToAmis(loanForm) as never, {}, env as never)}
-        {outcomePayload !== null && (
-          <pre style={{ marginTop: 12 }}>{JSON.stringify(outcomePayload, null, 2)}</pre>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2 style={{ margin: 0 }}>Form Engine (antd)</h2>
+          <div className="row">
+            <div className="tabs" style={{ marginBottom: 0 }}>
+              <button
+                type="button"
+                className={`tab${mode === 'run' ? ' active' : ''}`}
+                onClick={() => setMode('run')}
+              >
+                Chạy form
+              </button>
+              <button
+                type="button"
+                className={`tab${mode === 'builder' ? ' active' : ''}`}
+                onClick={() => setMode('builder')}
+              >
+                Builder
+              </button>
+              <button
+                type="button"
+                className={`tab${mode === 'page' ? ' active' : ''}`}
+                onClick={() => setMode('page')}
+              >
+                Page builder
+              </button>
+            </div>
+            <div className="tabs" style={{ marginBottom: 0 }}>
+              <button
+                type="button"
+                className={`tab${locale === 'vi' ? ' active' : ''}`}
+                onClick={() => setLocale('vi')}
+              >
+                VI
+              </button>
+              <button
+                type="button"
+                className={`tab${locale === 'en' ? ' active' : ''}`}
+                onClick={() => setLocale('en')}
+              >
+                EN
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {mode === 'page' ? (
+          <>
+            <p className="muted">
+              Page builder kéo-thả: palette cột, kéo sắp xếp cột, sửa
+              name/label/sortable, filter field và datasource
+              (masterData/serviceRegistry/slaDefinitions/static), preview
+              datatable ProTable trực tiếp, validate/deploy qua /api/pages.
+            </p>
+            <PageBuilder
+              identity={identity}
+              locale={locale}
+              page={pageBuilderSchema}
+              onPageChange={(next, options) => {
+                pageBuilderDirty.current = options?.dirty ?? true;
+                setPageBuilderSchema(next);
+              }}
+              onDeployed={(deployed, version) => {
+                setPageSchema(deployed);
+                setPageSource(`backend /api/pages/${deployed.key} v${version ?? '?'}, `
+                  + `data /api/pages/${deployed.key}/data`);
+              }}
+            />
+          </>
+        ) : mode === 'run' ? (
+          <>
+            <p className="muted">
+              Form Loan từ schema của mình qua adapter. Amount trên 100,000 sẽ hiện field
+              Collateral và bắt buộc nhập. Loan type lấy từ datasource masterData
+              (businessTypes) qua endpoint resolve; approver từ /api/identity/users|groups;
+              file upload thật POST /api/forms/files, biến form lưu fileId/metadata.
+              Approve validate đầy đủ, Reject bỏ qua validation; cả hai
+              POST /api/forms/{formSchema.key}/submit thật.
+              Nguồn schema: {formSource}.
+            </p>
+            <AntdFormView
+              key={`run-${locale}-${formSource}-${identityKey}`}
+              identity={identity}
+              schema={formSchema}
+              locale={locale}
+              handlers={handlers}
+            />
+          </>
+        ) : (
+          <>
+            <p className="muted">
+              Builder kéo-thả trên schema của mình (không editor ngoài): kéo từ
+              palette vào canvas, kéo sắp xếp lại, bấm để sửa thuộc tính,
+              preview antd cập nhật trực tiếp. Mở definition có sẵn từ
+              GET /api/forms, tạo mới, validate/deploy version mới; JSON là
+              chế độ nâng cao.
+            </p>
+            <FormBuilder
+              identity={identity}
+              locale={locale}
+              schema={builderSchema}
+              onSchemaChange={(next, options) => {
+                builderDirty.current = options?.dirty ?? true;
+                setBuilderSchema(next);
+              }}
+              handlers={handlers}
+              onDeployed={(deployed, version) => {
+                setFormSchema(deployed);
+                setFormSource(`backend /api/forms/${deployed.key} v${version ?? '?'}`);
+              }}
+            />
+          </>
+        )}
+
+        {apiError && (
+          <div className="alert error" style={{ marginTop: 12 }}>{apiError}</div>
+        )}
+        <FileDownloadLinks identity={identity} files={uploadedFiles} />
+        {submission && (
+          <div className="alert success" style={{ marginTop: 12 }}>
+            Đã submit: submissionId <code>{submission.submissionId ?? '?'}</code>,
+            outcome <code>{submission.outcome ?? '?'}</code>,
+            definitionVersion {submission.definitionVersion ?? '?'}.
+            <pre style={{ marginTop: 8 }}>
+              {JSON.stringify(submission.variables ?? {}, null, 2)}
+            </pre>
+          </div>
+        )}
+        {submitProblems.length > 0 && (
+          <div className="alert error" style={{ marginTop: 12 }}>
+            Submit bị từ chối (problems):
+            <FormProblems problems={submitProblems} />
+          </div>
         )}
       </section>
       <section className="card">
-        <h2>Page spike (amis CRUD)</h2>
+        <h2>Page datatable (ProTable)</h2>
         <p className="muted">
-          Bảng SLA definitions từ API thật, có filter keyword, sort cột và pagination.
+          Definition từ GET /api/pages/{SAMPLE_PAGE_KEY}, data từ
+          GET /api/pages/{SAMPLE_PAGE_KEY}/data {'{items,total}'}, có filter keyword,
+          sort cột và pagination. Nguồn definition: {pageSource}.
         </p>
-        {amisRender(pageToAmis(slaDefinitionsPage) as never, {}, env as never)}
+        <AntdPageView
+          key={`page-${locale}-${pageSource}-${identityKey}`}
+          identity={identity}
+          page={pageSchema}
+          locale={locale}
+          handlers={handlers}
+        />
       </section>
     </div>
   );
+}
+
+function mergeFiles(current: FileRef[], incoming: FileRef[]): FileRef[] {
+  const byId = new Map(current.map((file) => [file.fileId, file]));
+  for (const file of incoming) {
+    byId.set(file.fileId, { ...byId.get(file.fileId), ...file });
+  }
+  return [...byId.values()];
 }

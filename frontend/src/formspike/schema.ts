@@ -1,81 +1,455 @@
 // Schema form/page của mình (stencil-like) — nguồn sự thật.
-// Adapter chuyển sang amis schema; đổi renderer sau này không đổi model này.
+// Adapter chuyển sang antd schema; đổi renderer sau này không đổi model này.
 
-export type Condition = string; // biểu thức trên biến form, ví dụ "amount > 100000"
+/** Cây điều kiện kiểu condition builder của Flowable. Chuỗi trần vẫn được
+ *  chấp nhận để tương thích schema spike ban đầu. */
+export type ConditionNode =
+  | { op: 'and' | 'or'; conditions: ConditionNode[] }
+  | { op: 'not'; condition: ConditionNode }
+  | { op: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte'; variable: string; value: string | number | boolean }
+  | { op: 'empty' | 'notEmpty'; variable: string }
+  | { op: 'in'; variable: string; values: (string | number)[] };
+
+export type Condition = string | ConditionNode;
+
+export type ComponentType =
+  | 'text' | 'number' | 'select' | 'textarea' | 'hidden'
+  | 'date' | 'radio' | 'checkbox' | 'switch' | 'file'
+  | 'userPicker' | 'subform' | 'richText' | 'signature'
+  | 'slider' | 'password' | 'checkboxGroup' | 'multiSelect'
+  // Display-only: chỉ hiển thị, không vào payload submit. progress có thể
+  // đọc variable (0-100) nhưng không ghi; panel/tabs/wizard/accordion/modal
+  // là container, biến của component con nằm phẳng ở cấp form.
+  | 'heading' | 'label' | 'divider' | 'image' | 'badge' | 'progress'
+  | 'panel' | 'tabs' | 'wizard' | 'accordion' | 'modal'
+  | 'alert' | 'actionButton' | 'chart' | 'validationPanel'
+  // Parity +12: groupOfPeople bind variable (mảng group id);
+  // 11 type còn lại display-only (documentGallery/pdfViewer/textDisplay
+  // có thể đọc variable nhưng không ghi payload, như progress).
+  | 'taskList' | 'processList' | 'caseList' | 'documentGallery'
+  | 'pdfViewer' | 'queryTable' | 'blankSpace' | 'textDisplay'
+  | 'textList' | 'groupOfPeople' | 'iframe' | 'masterDetail'
+  // Parity +14 (tổng 59 gồm hidden): person/dataObjectSelect/
+  // serviceModelSelect bind variable (chuỗi); 11 type còn lại display-only
+  // (list/attachmentList/imageGallery có thể đọc variable nhưng không ghi
+  // payload, như progress/documentGallery).
+  | 'button' | 'link' | 'list' | 'person' | 'createInstanceButton'
+  | 'userEventListenerButton' | 'expressionButton' | 'serviceButton'
+  | 'dataObjectSelect' | 'dataObjectTable' | 'serviceModelSelect'
+  | 'serviceModelTable' | 'attachmentList' | 'imageGallery';
+
+export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
+  'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
+  'wizard', 'accordion', 'modal', 'alert', 'actionButton', 'chart',
+  'validationPanel', 'taskList', 'processList', 'caseList',
+  'documentGallery', 'pdfViewer', 'queryTable', 'blankSpace',
+  'textDisplay', 'textList', 'iframe', 'masterDetail',
+  'button', 'link', 'list', 'createInstanceButton',
+  'userEventListenerButton', 'expressionButton', 'serviceButton',
+  'dataObjectTable', 'serviceModelTable', 'attachmentList', 'imageGallery',
+];
+
+export function isDisplayComponent(type: ComponentType): boolean {
+  return DISPLAY_COMPONENT_TYPES.includes(type);
+}
+
+/** Container chứa component con: subform (scope riêng, repeat được),
+ *  panel/tabs/wizard/accordion/modal (biến con phẳng ở cấp form). */
+export const CONTAINER_COMPONENT_TYPES: readonly ComponentType[] = [
+  'subform', 'panel', 'tabs', 'wizard', 'accordion', 'modal', 'masterDetail',
+];
+
+export function isContainerComponent(type: ComponentType): boolean {
+  return CONTAINER_COMPONENT_TYPES.includes(type);
+}
+
+export type BadgeLevel = 'info' | 'success' | 'warning' | 'danger';
+
+export interface FormTab {
+  label: LocalizedText;
+  components: FormComponent[];
+}
+
+/** Một bước wizard / một mục accordion: biến con phẳng ở cấp form. */
+export interface FormStepSection {
+  label: LocalizedText;
+  components: FormComponent[];
+}
+
+/** Hành động của actionButton: script giới hạn (chỉ gán literal cho biến,
+ *  xem adapter.parseScriptAction) hoặc gọi service registry qua backend. */
+export interface FormAction {
+  kind: 'script' | 'service';
+  script?: string;
+  serviceKey?: string;
+  operationKey?: string;
+  /** Tham số tĩnh gửi kèm operation (backend validator đã hỗ trợ). */
+  parameters?: Record<string, unknown>;
+}
+
+export interface ChartPoint {
+  label: LocalizedText;
+  value: number;
+}
+
+export type LabelPosition = 'top' | 'left';
+
+/** Nhãn song ngữ: chuỗi trần (mọi locale) hoặc {vi, en}. */
+export type Locale = 'vi' | 'en';
+export type LocalizedText = string | { vi?: string; en?: string };
+
+/** Chọn nhãn theo locale; thiếu bản dịch thì lùi về locale còn lại. */
+export function resolveLabel(label: LocalizedText | undefined, locale: Locale): string {
+  if (label === undefined || label === null) {
+    return '';
+  }
+  if (typeof label === 'string') {
+    return label;
+  }
+  return label[locale] ?? label[locale === 'vi' ? 'en' : 'vi'] ?? '';
+}
+
+/** Datasource chuẩn hóa. Backend resolve masterData/serviceRegistry thành
+ *  {items: [{label, value}]}; static giữ options ngay trong definition. */
+export type Datasource =
+  | { type: 'static'; options: { label: LocalizedText; value: string }[] }
+  | { type: 'masterData'; collectionKey: string; labelField?: string; valueField?: string }
+  | {
+      type: 'serviceRegistry';
+      serviceKey: string;
+      operationKey: string;
+      parameters?: Record<string, unknown>;
+      labelField?: string;
+      valueField?: string;
+    }
+  | {
+      type: 'dataObject';
+      definitionKey: string;
+      labelField?: string;
+      valueField?: string;
+    };
+
+/** Định dạng cũ ({kind: ...}) còn trong definition đã deploy trước đây. */
+export type LegacyDatasource =
+  | { kind: 'static'; options: { label: LocalizedText; value: string }[] }
+  | { kind: 'masterData'; collectionKey: string; labelField?: string; valueField?: string };
+
+/** userPicker lấy từ /api/identity/users, /api/identity/groups, hoặc cả hai. */
+export type PickerKind = 'user' | 'group' | 'userGroup';
+
+/** queryTable: truy vấn backend POST /api/forms/query-table. */
+export interface QueryFilter {
+  field: string;
+  operator: string;
+  value: unknown;
+}
+
+export interface FormQuery {
+  source: 'dataObject' | 'processVariables';
+  definitionKey?: string;
+  filters: QueryFilter[];
+}
 
 export interface FormComponent {
   id: string;
-  type: 'text' | 'number' | 'select' | 'textarea' | 'hidden';
-  label: string;
-  variable: string; // binding vào biến process/case
+  type: ComponentType;
+  label: LocalizedText;
+  /** Binding vào biến process/case; display component (heading/label/divider) không có. */
+  variable?: string;
   required?: boolean;
   visibleWhen?: Condition;
   requiredWhen?: Condition;
-  placeholder?: string;
-  datasource?: { kind: 'static'; options: { label: string; value: string }[] }
-    | { kind: 'masterData'; collectionKey: string };
+  /** Bật (enabled) khi điều kiện đúng; sai thì disabled. */
+  enabledWhen?: Condition;
+  disabled?: boolean;
+  /** Tooltip cạnh label (antd labelRemark). */
+  tooltip?: LocalizedText;
+  /** Mô tả dưới field (antd description, text thuần). */
+  description?: LocalizedText;
+  labelPosition?: LabelPosition;
+  tabIndex?: number;
+  /** Vẫn render + giữ giá trị trong form nhưng loại khỏi payload submit. */
+  ignored?: boolean;
+  placeholder?: LocalizedText;
+  datasource?: Datasource | LegacyDatasource;
+  /** userPicker: mặc định 'userGroup'. */
+  pickerKind?: PickerKind;
+  /** subform/panel: component con. subform repeat=true cho phép nhiều dòng;
+   *  panel label là tiêu đề, biến con phẳng. */
+  components?: FormComponent[];
+  repeat?: boolean;
+  /** tabs: các tab, biến của component con trong mọi tab nằm phẳng. */
+  tabs?: FormTab[];
+  /** wizard: các bước, biến con phẳng. accordion: các mục, biến con phẳng. */
+  steps?: FormStepSection[];
+  sections?: FormStepSection[];
+  /** modal: nhãn nút mở dialog (mặc định dùng label); component con ở
+   *  `components`, biến phẳng. */
+  triggerLabel?: LocalizedText;
+  /** slider: khoảng giá trị. */
+  min?: number;
+  max?: number;
+  step?: number;
+  /** actionButton: hành động khi bấm. */
+  action?: FormAction;
+  /** chart: loại biểu đồ + dữ liệu tĩnh. */
+  chartType?: 'bar' | 'line';
+  data?: ChartPoint[];
+  /** image: URL/data URL ảnh; label là alt text. */
+  src?: string;
+  /** badge/alert: nội dung hiển thị + mức độ. */
+  text?: LocalizedText;
+  level?: BadgeLevel;
+  /** progress: giá trị tĩnh 0-100 khi không bind variable. */
+  value?: number;
+  /** file: giới hạn dung lượng (byte) và accept. */
+  maxSize?: number;
+  accept?: string;
+  /** taskList/processList/caseList/queryTable/masterDetail/dataObjectTable/
+   *  serviceModelTable: cột bảng. */
+  columns?: PageColumn[];
+  /** taskList: chỉ task của user hiện tại (?mine=true). */
+  mineOnly?: boolean;
+  /** List/queryTable/masterDetail: số dòng tối đa hiển thị
+   *  (queryTable dùng làm perPage khi phân trang). */
+  maxRows?: number;
+  /** documentGallery/pdfViewer/attachmentList/imageGallery: file id tĩnh
+   *  (pdfViewer lấy phần tử đầu). */
+  fileIds?: string[];
+  /** blankSpace/iframe/pdfViewer/documentGallery: chiều cao px. */
+  height?: number;
+  /** queryTable: cấu hình truy vấn. */
+  query?: FormQuery;
+  /** textList/list: các dòng text; imageGallery: URL ảnh tĩnh (khi không
+   *  có fileIds/variable). */
+  items?: LocalizedText[];
+  /** masterDetail: field chi tiết của dòng master đang chọn;
+   *  variable của mỗi detail component là tên field trong dòng. */
+  detailComponents?: FormComponent[];
+  /** link: URL đích (http/https/mailto/tel hoặc đường dẫn tương đối;
+   *  {variable} được thay bằng giá trị form, đã encode). */
+  href?: string;
+  /** createInstanceButton: loại instance tạo mới (mặc định 'process'). */
+  instanceKind?: 'process' | 'case';
+  /** createInstanceButton: key định nghĩa process/case cần tạo;
+   *  dataObjectSelect/dataObjectTable: key định nghĩa data object
+   *  (khi không khai datasource/query riêng). */
+  definitionKey?: string;
+  /** userEventListenerButton: plan item definition id của user event
+   *  listener trong case. */
+  planItemDefinitionId?: string;
+  /** userEventListenerButton: tên biến form chứa caseInstanceId
+   *  (mặc định đọc biến 'caseInstanceId'). */
+  caseInstanceIdVariable?: string;
+  /** expressionButton: script giới hạn chỉ gán literal như actionButton
+   *  (xem adapter.parseScriptAction), không eval biểu thức tùy tiện. */
+  expression?: string;
+  /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
+   *  và số cột trống phía trước (0-11). Adapter đóng các component liên
+   *  tiếp thành hàng grid antd; definition cũ không có layout render
+   *  như cũ (mỗi component một hàng). span+offset không được vượt 12. */
+  span?: number;
+  offset?: number;
+}
+
+/** Chuẩn hóa span về 1-12 (mặc định 12), offset về 0-11 (mặc định 0). */
+export function layoutSpan(component: FormComponent): number {
+  const span = component.span;
+  if (typeof span !== 'number' || !Number.isFinite(span)) return 12;
+  return Math.max(1, Math.min(12, Math.round(span)));
+}
+
+export function layoutOffset(component: FormComponent): number {
+  const offset = component.offset;
+  if (typeof offset !== 'number' || !Number.isFinite(offset)) return 0;
+  return Math.max(0, Math.min(11, Math.round(offset)));
 }
 
 export interface FormOutcome {
   value: string;
-  label: string;
+  label: LocalizedText;
   primary?: boolean;
+  /** true: bấm outcome này bỏ qua validation (vd Reject). */
+  ignoreValidation?: boolean;
 }
 
 export interface FormSchema {
   key: string;
-  name: string;
+  name: LocalizedText;
   components: FormComponent[];
   outcomes: FormOutcome[];
 }
 
 export interface PageColumn {
   name: string;
-  label: string;
+  label: LocalizedText;
   sortable?: boolean;
+  /** Cách render ô: badge (tag) hoặc link (anchor theo linkTemplate). */
+  cellType?: 'badge' | 'link';
+  /** Mẫu URL cho cellType link; {field} hoặc ${field} lấy từ dòng. */
+  linkTemplate?: string;
+}
+
+/** Datasource của page: backend resolve tại GET /api/pages/{key}/data.
+ *  url là endpoint data suy ra từ key (normalize điền), không deploy lên. */
+export type PageDatasource =
+  | { type: 'slaDefinitions'; url?: string }
+  | { type: 'masterData'; collectionKey: string; url?: string }
+  | {
+      type: 'serviceRegistry';
+      serviceKey: string;
+      operationKey: string;
+      parameters?: Record<string, unknown>;
+      url?: string;
+    }
+  | { type: 'static'; items: Record<string, unknown>[]; url?: string };
+
+export type PageDatasourceType = PageDatasource['type'];
+
+/** Một cột sort phụ của page (multi-sort): backend nhận
+ *  sorts=field:asc,field2:desc; cột sort chính vẫn là orderBy/orderDir
+ *  khi người dùng bấm tiêu đề cột trong antd CRUD. */
+export interface PageSort {
+  field: string;
+  direction: 'asc' | 'desc';
 }
 
 export interface PageSchema {
   key: string;
-  name: string;
-  datasource: { url: string };
+  name: LocalizedText;
+  datasource: PageDatasource;
   columns: PageColumn[];
   filterField?: string;
+  /** Nút xuất CSV: gọi backend GET /api/pages/{key}/data/export.csv
+   *  xuất toàn bộ dữ liệu (không chỉ trang hiện tại). */
+  exportCsv?: boolean;
+  /** Cột sort phụ (multi-sort) gửi kèm data/export qua param sorts. */
+  sorts?: PageSort[];
+  /** Tự refresh data mỗi N giây (antd CRUD interval). */
+  pollingSeconds?: number;
 }
 
 export const loanForm: FormSchema = {
   key: 'loanApplication',
-  name: 'Loan application',
+  name: { vi: 'Đơn vay', en: 'Loan application' },
   components: [
-    { id: 'c1', type: 'text', label: 'Applicant', variable: 'applicant', required: true, placeholder: 'Full name' },
-    { id: 'c2', type: 'number', label: 'Amount', variable: 'amount', required: true },
     {
-      id: 'c3', type: 'select', label: 'Loan type', variable: 'loanType', required: true,
-      datasource: { kind: 'masterData', collectionKey: 'businessTypes' },
+      id: 'c0badge', type: 'badge', label: { vi: 'Trạng thái', en: 'Status' },
+      text: { vi: 'Hồ sơ mẫu', en: 'Sample application' }, level: 'info',
     },
     {
-      id: 'c4', type: 'textarea', label: 'Collateral description', variable: 'collateral',
-      visibleWhen: 'amount > 100000', requiredWhen: 'amount > 100000',
-      placeholder: 'Required for loans over 100,000',
+      id: 'c0progress', type: 'progress',
+      label: { vi: 'Mức hoàn thiện hồ sơ', en: 'Application completeness' }, value: 40,
+    },
+    {
+      id: 'c0image', type: 'image',
+      label: { vi: 'Ảnh minh họa khoản vay', en: 'Loan illustration' },
+      src: 'data:image/svg+xml;utf8,'
+        + '%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22120%22%3E'
+        + '%3Crect width=%22320%22 height=%22120%22 fill=%22%232563eb%22/%3E'
+        + '%3Ctext x=%2216%22 y=%2264%22 fill=%22white%22 font-size=%2220%22%3ELoan%3C/text%3E'
+        + '%3C/svg%3E',
+    },
+    {
+      id: 'c1', span: 6, type: 'text', label: { vi: 'Người vay', en: 'Applicant' },
+      variable: 'applicant', required: true,
+      placeholder: { vi: 'Họ và tên', en: 'Full name' },
+    },
+    {
+      id: 'c2', span: 6, type: 'number', label: { vi: 'Số tiền', en: 'Amount' },
+      variable: 'amount', required: true,
+    },
+    {
+      id: 'c3', span: 6, type: 'select', label: { vi: 'Loại khoản vay', en: 'Loan type' },
+      variable: 'loanType', required: true,
+      datasource: { type: 'masterData', collectionKey: 'businessTypes' },
+    },
+    {
+      id: 'c6', span: 6, type: 'date', label: { vi: 'Ngày giải ngân', en: 'Disbursement date' },
+      variable: 'disbursementDate',
+    },
+    {
+      id: 'c7', span: 6, type: 'radio', label: { vi: 'Kênh nộp', en: 'Channel' }, variable: 'channel',
+      datasource: { type: 'static', options: [
+        { label: { vi: 'Chi nhánh', en: 'Branch' }, value: 'branch' },
+        { label: { vi: 'Trực tuyến', en: 'Online' }, value: 'online' },
+      ] },
+    },
+    {
+      id: 'c8', span: 6, type: 'switch', label: { vi: 'Có nợ hiện hữu', en: 'Has existing debt' },
+      variable: 'hasDebt',
+    },
+    {
+      id: 'c9', type: 'textarea', label: { vi: 'Chi tiết khoản nợ', en: 'Debt details' },
+      variable: 'debtDetails',
+      visibleWhen: { op: 'and', conditions: [
+        { op: 'eq', variable: 'hasDebt', value: true },
+        { op: 'notEmpty', variable: 'applicant' },
+      ] },
+      requiredWhen: { op: 'eq', variable: 'hasDebt', value: true },
+    },
+    {
+      id: 'c10', span: 6, type: 'userPicker', label: { vi: 'Người phê duyệt', en: 'Approver' },
+      variable: 'approver',
+    },
+    {
+      id: 'c11', span: 6, type: 'file', label: { vi: 'Tài liệu kèm theo', en: 'Supporting document' },
+      variable: 'document', maxSize: 5_000_000,
+    },
+    {
+      id: 'c12', type: 'subform', label: { vi: 'Người bảo lãnh', en: 'Guarantors' },
+      variable: 'guarantors', repeat: true,
+      components: [
+        {
+          id: 'c12a', span: 6, type: 'text', label: { vi: 'Tên người bảo lãnh', en: 'Guarantor name' },
+          variable: 'name', required: true,
+        },
+        {
+          id: 'c12b', span: 6, type: 'number',
+          label: { vi: 'Số tiền bảo lãnh', en: 'Guaranteed amount' },
+          variable: 'guaranteedAmount',
+        },
+      ],
+    },
+    {
+      id: 'c13', type: 'checkbox',
+      label: {
+        vi: 'Người vay xác nhận thông tin là đúng',
+        en: 'Applicant confirms information is correct',
+      },
+      variable: 'confirmed', required: true,
+    },
+    {
+      id: 'c4', type: 'textarea',
+      label: { vi: 'Mô tả tài sản thế chấp', en: 'Collateral description' },
+      variable: 'collateral',
+      visibleWhen: { op: 'gt', variable: 'amount', value: 100000 },
+      requiredWhen: { op: 'gt', variable: 'amount', value: 100000 },
+      placeholder: {
+        vi: 'Bắt buộc với khoản vay trên 100,000',
+        en: 'Required for loans over 100,000',
+      },
     },
     { id: 'c5', type: 'hidden', label: '', variable: 'outcome' },
   ],
   outcomes: [
-    { value: 'approve', label: 'Approve', primary: true },
-    { value: 'reject', label: 'Reject' },
+    { value: 'approve', label: { vi: 'Phê duyệt', en: 'Approve' }, primary: true },
+    { value: 'reject', label: { vi: 'Từ chối', en: 'Reject' }, ignoreValidation: true },
   ],
 };
 
+/** Fallback khi GET /api/pages/slaDefinitionsPage lỗi; data vẫn lấy từ
+ *  /api/pages/slaDefinitionsPage/data theo contract. */
 export const slaDefinitionsPage: PageSchema = {
-  key: 'slaDefinitions',
-  name: 'SLA definitions',
-  datasource: { url: '/api/sla/definitions' },
+  key: 'slaDefinitionsPage',
+  name: { vi: 'Định nghĩa SLA', en: 'SLA definitions' },
+  datasource: { type: 'slaDefinitions', url: '/api/pages/slaDefinitionsPage/data' },
   filterField: 'keyword',
   columns: [
     { name: 'key', label: 'Key', sortable: true },
-    { name: 'name', label: 'Name', sortable: true },
-    { name: 'slaType', label: 'SLA type', sortable: true },
-    { name: 'businessCalendarType', label: 'Calendar' },
-    { name: 'version', label: 'Version', sortable: true },
+    { name: 'name', label: { vi: 'Tên', en: 'Name' }, sortable: true },
+    { name: 'slaType', label: { vi: 'Loại SLA', en: 'SLA type' }, sortable: true },
+    { name: 'businessCalendarType', label: { vi: 'Lịch', en: 'Calendar' } },
+    { name: 'version', label: { vi: 'Phiên bản', en: 'Version' }, sortable: true },
   ],
 };

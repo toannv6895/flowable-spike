@@ -1,0 +1,495 @@
+import { describe, expect, it } from 'vitest';
+import { collectPayload, formVariables } from './antdAdapter';
+import {
+  boundComponents,
+  buildSimpleCondition,
+  collectVariables,
+  createComponent,
+  createOutcome,
+  duplicateComponent,
+  insertComponent,
+  isComplexCondition,
+  localizedValue,
+  moveComponent,
+  PALETTE,
+  parseSimpleCondition,
+  removeComponent,
+  removeOutcome,
+  updateComponent,
+  updateOutcome,
+  withLocalizedValue,
+} from './builder';
+import { FormComponent, FormSchema } from './schema';
+
+const text = (id: string, variable: string): FormComponent => ({
+  id, type: 'text', label: variable, variable,
+});
+
+describe('builder: createComponent', () => {
+  it('palette covers the required types including display types', () => {
+    expect(PALETTE.map((item) => item.type)).toEqual([
+      'text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox',
+      'switch', 'file', 'userPicker', 'subform', 'richText', 'signature',
+      'slider', 'password', 'checkboxGroup', 'multiSelect', 'groupOfPeople',
+      'panel', 'tabs', 'wizard', 'accordion', 'modal', 'alert',
+      'actionButton', 'chart', 'validationPanel',
+      'taskList', 'processList', 'caseList', 'queryTable', 'masterDetail',
+      'documentGallery', 'pdfViewer', 'textDisplay', 'textList',
+      'blankSpace', 'iframe',
+      'image', 'badge', 'progress', 'heading', 'label', 'divider',
+      'person', 'dataObjectSelect', 'serviceModelSelect',
+      'button', 'link', 'list', 'createInstanceButton',
+      'userEventListenerButton', 'expressionButton', 'serviceButton',
+      'dataObjectTable', 'serviceModelTable', 'attachmentList',
+      'imageGallery',
+    ]);
+    expect(PALETTE).toHaveLength(58);
+  });
+
+  it('creates unique id/variable and type defaults', () => {
+    const existing = [text('c2', 'text'), text('c3', 'select')];
+    const created = createComponent('text', existing);
+    expect(created.variable).toBe('text2');
+    expect(existing.map((c) => c.id)).not.toContain(created.id);
+
+    const select = createComponent('select', existing);
+    expect(select.variable).toBe('select2');
+    expect(select.datasource).toMatchObject({ type: 'static' });
+
+    const picker = createComponent('userPicker', []);
+    expect(picker.pickerKind).toBe('userGroup');
+
+    const subform = createComponent('subform', []);
+    expect(subform.repeat).toBe(true);
+    expect(subform.components).toHaveLength(1);
+    expect(subform.components?.[0].id).not.toBe(subform.id);
+  });
+
+  it('display components have no variable', () => {
+    for (const type of ['heading', 'label', 'divider', 'image', 'badge',
+      'progress', 'panel', 'tabs'] as const) {
+      const created = createComponent(type, []);
+      expect(created.variable).toBeUndefined();
+      expect('variable' in created).toBe(false);
+    }
+  });
+});
+
+describe('builder: tree operations', () => {
+  const base = [text('c1', 'a'), text('c2', 'b'), text('c3', 'c')];
+
+  it('insertComponent inserts at position and clamps out-of-range index', () => {
+    const inserted = insertComponent(base, text('c9', 'x'), 1);
+    expect(inserted.map((c) => c.variable)).toEqual(['a', 'x', 'b', 'c']);
+    expect(insertComponent(base, text('c9', 'x'), 99).at(-1)?.variable).toBe('x');
+    expect(insertComponent(base, text('c9', 'x'), -5)[0].variable).toBe('x');
+    expect(base).toHaveLength(3); // không mutate input
+  });
+
+  it('moveComponent moves to final position in both directions', () => {
+    expect(moveComponent(base, 0, 2).map((c) => c.variable)).toEqual(['b', 'c', 'a']);
+    expect(moveComponent(base, 2, 0).map((c) => c.variable)).toEqual(['c', 'a', 'b']);
+    expect(moveComponent(base, 1, 1)).toBe(base);
+    expect(moveComponent(base, 9, 0)).toBe(base);
+    expect(moveComponent(base, 0, 99).map((c) => c.variable)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('removeComponent and updateComponent (undefined deletes field)', () => {
+    expect(removeComponent(base, 'c2').map((c) => c.variable)).toEqual(['a', 'c']);
+    const withRequired = updateComponent(base, 'c1', { required: true });
+    expect(withRequired[0].required).toBe(true);
+    const cleared = updateComponent(withRequired, 'c1', { required: undefined });
+    expect('required' in cleared[0]).toBe(false);
+    expect(base[0].required).toBeUndefined();
+  });
+
+  it('duplicateComponent inserts copy after original with new id/variable', () => {
+    const { components, duplicateId } = duplicateComponent(base, 'c2');
+    expect(components.map((c) => c.variable)).toEqual(['a', 'b', 'bCopy', 'c']);
+    expect(duplicateId).not.toBe('c2');
+    expect(components[2].id).toBe(duplicateId);
+    expect(duplicateComponent(base, 'missing').duplicateId).toBeNull();
+  });
+
+  it('duplicate subform reassigns child ids but keeps child variables', () => {
+    const subform = createComponent('subform', base);
+    const withSubform = [...base, subform];
+    const { components } = duplicateComponent(withSubform, subform.id);
+    const copy = components.at(-1);
+    expect(copy?.variable).toBe('itemsCopy');
+    expect(copy?.components?.[0].variable).toBe('name');
+    expect(copy?.components?.[0].id).not.toBe(subform.components?.[0].id);
+    const ids = components.flatMap((c) => [c.id, ...(c.components ?? []).map((k) => k.id)]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('builder: localized text and simple conditions', () => {
+  it('localizedValue/withLocalizedValue keep the other locale', () => {
+    expect(localizedValue({ vi: 'Tên', en: 'Name' }, 'en')).toBe('Name');
+    expect(localizedValue('Tên', 'en')).toBe('Tên');
+    expect(withLocalizedValue({ vi: 'Tên', en: 'Name' }, 'vi', 'Họ tên'))
+      .toEqual({ vi: 'Họ tên', en: 'Name' });
+    expect(withLocalizedValue('Tên', 'en', 'Name')).toEqual({ vi: 'Tên', en: 'Name' });
+  });
+
+  it('parse/build simple condition round-trips with value coercion', () => {
+    expect(parseSimpleCondition({ op: 'eq', variable: 'hasDebt', value: true }))
+      .toEqual({ variable: 'hasDebt', op: 'eq', value: 'true' });
+    expect(buildSimpleCondition({ variable: 'hasDebt', op: 'eq', value: 'true' }))
+      .toEqual({ op: 'eq', variable: 'hasDebt', value: true });
+    expect(buildSimpleCondition({ variable: 'amount', op: 'gt', value: '100000' }))
+      .toEqual({ op: 'gt', variable: 'amount', value: 100000 });
+    expect(buildSimpleCondition({ variable: 'channel', op: 'ne', value: 'online' }))
+      .toEqual({ op: 'ne', variable: 'channel', value: 'online' });
+    expect(buildSimpleCondition({ variable: 'applicant', op: 'notEmpty', value: 'x' }))
+      .toEqual({ op: 'notEmpty', variable: 'applicant' });
+  });
+
+  it('complex conditions are not simple and stay detectable for preservation', () => {
+    const complex = {
+      op: 'and' as const,
+      conditions: [{ op: 'eq' as const, variable: 'hasDebt', value: true }],
+    };
+    expect(parseSimpleCondition(complex)).toBeNull();
+    expect(isComplexCondition(complex)).toBe(true);
+    expect(isComplexCondition('amount > 1')).toBe(true);
+    expect(isComplexCondition({ op: 'gte', variable: 'amount', value: 1 })).toBe(true);
+    expect(isComplexCondition({ op: 'empty', variable: 'applicant' })).toBe(false);
+    expect(isComplexCondition(undefined)).toBe(false);
+  });
+});
+
+describe('builder: outcomes', () => {
+  it('create/update/remove outcome, single primary', () => {
+    const outcomes = [
+      { value: 'approve', label: 'Approve', primary: true },
+      { value: 'reject', label: 'Reject', ignoreValidation: true },
+    ];
+    const added = createOutcome(outcomes);
+    expect(added.value).toBe('outcome3');
+    const switched = updateOutcome(outcomes, 1, { primary: true });
+    expect(switched[0].primary).toBeUndefined();
+    expect(switched[1].primary).toBe(true);
+    expect(removeOutcome(outcomes, 0)).toHaveLength(1);
+  });
+});
+
+describe('adapter: display components', () => {
+  const form: FormSchema = {
+    key: 'demo',
+    name: { vi: 'Demo', en: 'Demo' },
+    components: [
+      { id: 'c1', type: 'heading', label: { vi: 'Thông tin <b>chung</b>', en: 'General' } },
+      { id: 'c2', type: 'label', label: { vi: 'Điền đầy đủ', en: 'Fill in all fields' } },
+      { id: 'c3', type: 'divider', label: { vi: 'Chi tiết', en: 'Details' } },
+      { id: 'c4', type: 'divider', label: '' },
+      text('c5', 'applicant'),
+    ],
+    outcomes: [{ value: 'submit', label: 'Submit', primary: true }],
+  };
+
+  it('display components do not enter submit variables', () => {
+    expect(formVariables(form)).toEqual(['applicant']);
+    expect(collectPayload(form, { applicant: 'An' }))
+      .toEqual({ applicant: 'An' });
+  });
+});
+
+import {
+  canInsertInto,
+  componentPath,
+  findComponent,
+  insertComponentAt,
+  moveComponentTo,
+  previewDataFromValues,
+  reconcilePreviewData,
+} from './builder';
+
+describe('builder: nested containers (subform/panel/tabs)', () => {
+  const subform: FormComponent = {
+    id: 'sub', type: 'subform', label: 'Items', variable: 'items', repeat: true,
+    components: [text('a', 'name'), text('b', 'qty')],
+  };
+  const panel: FormComponent = {
+    id: 'pan', type: 'panel', label: 'Panel',
+    components: [text('p1', 'panelField')],
+  };
+  const tabs: FormComponent = {
+    id: 'tab', type: 'tabs', label: 'Tabs',
+    tabs: [
+      { label: 'One', components: [text('t1', 'first')] },
+      { label: 'Two', components: [] },
+    ],
+  };
+  const tree = [text('root', 'applicant'), subform, panel, tabs];
+
+  it('find/update/remove work recursively with path addressing', () => {
+    expect(findComponent(tree, 'b')?.variable).toBe('qty');
+    expect(findComponent(tree, 't1')?.variable).toBe('first');
+    expect(componentPath(tree, 't1')).toEqual(['tab', 't1']);
+    const updated = updateComponent(tree, 'b', { label: 'Số lượng', required: true });
+    expect(findComponent(updated, 'b')).toMatchObject({ label: 'Số lượng', required: true });
+    expect(findComponent(tree, 'b')?.required).toBeUndefined();
+    const removed = removeComponent(tree, 'a');
+    expect(findComponent(removed, 'a')).toBeNull();
+    expect(findComponent(removed, 'sub')?.components).toHaveLength(1);
+  });
+
+  it('palette insert into subform/panel/tab at position', () => {
+    const child = createComponent('number', tree);
+    const intoSub = insertComponentAt(tree, child, 'sub', 1);
+    expect(findComponent(intoSub, 'sub')?.components?.map((c) => c.id))
+      .toEqual(['a', child.id, 'b']);
+    const intoTab = insertComponentAt(tree, text('x', 'extra'), 'tab', 0, 1);
+    expect(findComponent(intoTab, 'tab')?.tabs?.[1].components.map((c) => c.id))
+      .toEqual(['x']);
+    const intoPanel = insertComponentAt(tree, text('y', 'more'), 'pan', 99);
+    expect(findComponent(intoPanel, 'pan')?.components?.map((c) => c.id))
+      .toEqual(['p1', 'y']);
+  });
+
+  it('blocks subform/panel/tabs inside subform, allows subform in panel', () => {
+    expect(canInsertInto('subform', 'subform')).toBe(false);
+    expect(canInsertInto('subform', 'panel')).toBe(false);
+    expect(canInsertInto('subform', 'tabs')).toBe(false);
+    expect(canInsertInto('subform', 'richText')).toBe(true);
+    expect(canInsertInto('panel', 'subform')).toBe(true);
+    expect(canInsertInto(null, 'subform')).toBe(true);
+    const nested = createComponent('subform', tree);
+    expect(insertComponentAt(tree, nested, 'sub', 0)).toBe(tree);
+    expect(moveComponentTo(tree, 'pan', 'sub', 0)).toBe(tree);
+  });
+
+  it('move reorders inside a container and across containers', () => {
+    const reordered = moveComponentTo(tree, 'b', 'sub', 0);
+    expect(findComponent(reordered, 'sub')?.components?.map((c) => c.id))
+      .toEqual(['b', 'a']);
+    const movedOut = moveComponentTo(tree, 'a', null, 0);
+    expect(movedOut[0].id).toBe('a');
+    expect(findComponent(movedOut, 'sub')?.components?.map((c) => c.id)).toEqual(['b']);
+    const intoTab = moveComponentTo(tree, 'root', 'tab', 0, 1);
+    expect(findComponent(intoTab, 'tab')?.tabs?.[1].components[0].id).toBe('root');
+    // Không thả container vào chính hậu duệ của nó.
+    expect(moveComponentTo(tree, 'pan', 'p1', 0)).toBe(tree);
+  });
+
+  it('duplicate inside subform renames variable in sibling scope only', () => {
+    const { components, duplicateId } = duplicateComponent(tree, 'a');
+    const children = findComponent(components, 'sub')?.components ?? [];
+    expect(children.map((c) => c.variable)).toEqual(['name', 'nameCopy', 'qty']);
+    expect(duplicateId).not.toBe('a');
+    const panelDup = duplicateComponent(tree, 'p1');
+    expect(findComponent(panelDup.components, 'pan')?.components
+      ?.map((c) => c.variable)).toEqual(['panelField', 'panelFieldCopy']);
+  });
+
+  it('createComponent defaults for the new types', () => {
+    expect(createComponent('richText', []).variable).toBe('richText');
+    expect(createComponent('signature', []).variable).toBe('signature');
+    expect(createComponent('badge', [])).toMatchObject({ level: 'info' });
+    expect(createComponent('badge', []).text).toBeDefined();
+    expect(createComponent('progress', []).value).toBe(50);
+    expect(createComponent('image', []).src).toContain('data:image/svg+xml');
+    expect(createComponent('panel', []).components).toHaveLength(1);
+    expect(createComponent('tabs', []).tabs).toHaveLength(2);
+  });
+});
+
+describe('builder: preview data preservation', () => {
+  const schema: FormSchema = {
+    key: 'demo', name: 'Demo',
+    components: [
+      text('c1', 'applicant'),
+      { id: 'c2', type: 'number', label: 'Amount', variable: 'amount' },
+      {
+        id: 'c3', type: 'panel', label: 'Panel',
+        components: [text('c3a', 'note')],
+      },
+      { id: 'c4', type: 'progress', label: 'Done', variable: 'amount' },
+    ],
+    outcomes: [{ value: 'ok', label: 'OK', primary: true }],
+  };
+  const data = { applicant: 'An', amount: 100, note: 'hi' };
+
+  it('keeps data when label/required/condition change', () => {
+    const edited: FormSchema = {
+      ...schema,
+      components: updateComponent(schema.components, 'c1', {
+        label: 'Người vay mới', required: true,
+        visibleWhen: { op: 'notEmpty', variable: 'amount' },
+      }),
+    };
+    expect(reconcilePreviewData(data, schema, edited)).toEqual(data);
+  });
+
+  it('drops renamed variable, removed component and type change', () => {
+    const renamed: FormSchema = {
+      ...schema,
+      components: updateComponent(schema.components, 'c1', { variable: 'borrower' }),
+    };
+    expect(reconcilePreviewData(data, schema, renamed))
+      .toEqual({ amount: 100, note: 'hi' });
+    const removed: FormSchema = {
+      ...schema, components: removeComponent(schema.components, 'c3a'),
+    };
+    expect(reconcilePreviewData(data, schema, removed))
+      .toEqual({ applicant: 'An', amount: 100 });
+    const retyped: FormSchema = {
+      ...schema,
+      components: updateComponent(schema.components, 'c2', { type: 'text' }),
+    };
+    expect(reconcilePreviewData(data, schema, retyped))
+      .toEqual({ applicant: 'An', note: 'hi' });
+  });
+
+  it('resets when opening another definition (key change)', () => {
+    expect(reconcilePreviewData(data, schema, { ...schema, key: 'other' }))
+      .toEqual({});
+    expect(reconcilePreviewData(data, null, schema)).toEqual({});
+  });
+
+  it('previewDataFromValues keeps only bound flat variables', () => {
+    expect(previewDataFromValues(
+      { ...data, outcome: 'ok', __super: {}, stray: 1 }, schema,
+    )).toEqual(data);
+  });
+});
+
+describe('builder: wizard/accordion/modal + ignored', () => {
+  const form: FormSchema = {
+    key: 'parity', name: 'Parity',
+    components: [
+      {
+        id: 'w', type: 'wizard', label: 'Wizard',
+        steps: [
+          { label: 'Một', components: [text('w1', 'stepOne')] },
+          { label: 'Hai', components: [text('w2', 'stepTwo')] },
+        ],
+      },
+      {
+        id: 'acc', type: 'accordion', label: 'Accordion',
+        sections: [{ label: 'Mục', components: [text('a1', 'sectionField')] }],
+      },
+      {
+        id: 'm', type: 'modal', label: 'Modal',
+        components: [text('m1', 'modalField')],
+      },
+      { id: 'ig', type: 'text', label: 'Ignored', variable: 'scratch', ignored: true },
+      { id: 'al', type: 'alert', label: 'Alert', text: 'Hi', level: 'warning' },
+      { id: 'ch', type: 'chart', label: 'Chart', chartType: 'line', data: [] },
+      { id: 'vp', type: 'validationPanel', label: 'Errors' },
+      { id: 'ab', type: 'actionButton', label: 'Run', action: { kind: 'script', script: "x = 1" } },
+    ],
+    outcomes: [{ value: 'ok', label: 'OK', primary: true }],
+  };
+
+  it('bound variables are flat through new containers, ignored/display out', () => {
+    expect(boundComponents(form.components).map((ref) => ref.variable))
+      .toEqual(['stepOne', 'stepTwo', 'sectionField', 'modalField']);
+    expect(boundComponents(form.components, true).map((ref) => ref.variable))
+      .toContain('scratch');
+    expect(formVariables(form))
+      .toEqual(['stepOne', 'stepTwo', 'sectionField', 'modalField']);
+    // collectVariables vẫn gồm ignored (điều kiện tham chiếu được).
+    expect(collectVariables(form.components)).toContain('scratch');
+  });
+
+  it('createComponent defaults for new types', () => {
+    const wizard = createComponent('wizard', []);
+    expect(wizard.steps).toHaveLength(2);
+    expect(wizard.steps?.[0].components[0].variable).toBe('stepField');
+    const accordion = createComponent('accordion', []);
+    expect(accordion.sections).toHaveLength(2);
+    const modal = createComponent('modal', []);
+    expect(modal.triggerLabel).toBeDefined();
+    expect(modal.components?.[0].variable).toBe('modalField');
+    expect(createComponent('slider', [])).toMatchObject({ min: 0, max: 100, step: 1 });
+    expect(createComponent('checkboxGroup', []).datasource).toMatchObject({ type: 'static' });
+    expect(createComponent('multiSelect', []).datasource).toMatchObject({ type: 'static' });
+    expect(createComponent('alert', [])).toMatchObject({ level: 'info' });
+    expect(createComponent('actionButton', []).action?.kind).toBe('script');
+    expect(createComponent('chart', []).data).toHaveLength(3);
+    expect(createComponent('password', []).variable).toBe('password');
+  });
+
+  it('insert/move/remove/update/duplicate work inside steps/sections/modal', () => {
+    const inserted = insertComponentAt(
+      form.components, text('new1', 'extra'), 'w', 0, 1);
+    expect(findComponent(inserted, 'new1')?.variable).toBe('extra');
+    expect(form.components[0].steps?.[1].components).toHaveLength(1);
+
+    const moved = moveComponentTo(form.components, 'a1', 'm', 0);
+    expect(findComponent(moved, 'a1')).not.toBeNull();
+    expect(boundComponents(moved).map((ref) => ref.variable))
+      .toContain('sectionField');
+
+    const updated = updateComponent(form.components, 'w2', { label: 'Đổi' });
+    expect(findComponent(updated, 'w2')?.label).toBe('Đổi');
+
+    const removed = removeComponent(form.components, 'm1');
+    expect(findComponent(removed, 'm1')).toBeNull();
+
+    const { components: duplicated, duplicateId } =
+      duplicateComponent(form.components, 'w');
+    expect(duplicateId).not.toBeNull();
+    const copy = findComponent(duplicated, duplicateId!);
+    expect(copy?.type).toBe('wizard');
+    const ids = copy?.steps?.flatMap((step) => step.components.map((c) => c.id));
+    expect(ids).not.toContain('w1');
+  });
+
+  it('containers cannot nest inside subform, subform can nest in wizard', () => {
+    expect(canInsertInto('subform', 'wizard')).toBe(false);
+    expect(canInsertInto('subform', 'modal')).toBe(false);
+    expect(canInsertInto('subform', 'accordion')).toBe(false);
+    expect(canInsertInto('wizard', 'subform')).toBe(true);
+    expect(canInsertInto('modal', 'text')).toBe(true);
+    expect(canInsertInto(null, 'chart')).toBe(true);
+  });
+});
+
+describe('builder: parity +14 defaults', () => {
+  it('bound types get unique variable + datasource defaults', () => {
+    expect(createComponent('person', []).variable).toBe('person');
+    const dataObject = createComponent('dataObjectSelect', []);
+    expect(dataObject.variable).toBe('dataObject');
+    expect(dataObject.datasource).toMatchObject({ type: 'dataObject' });
+    const serviceModel = createComponent('serviceModelSelect', []);
+    expect(serviceModel.variable).toBe('serviceModel');
+    expect(serviceModel.datasource).toMatchObject({ type: 'serviceRegistry' });
+  });
+
+  it('display types have no variable and valid config defaults', () => {
+    for (const type of ['button', 'link', 'list', 'createInstanceButton',
+      'userEventListenerButton', 'expressionButton', 'serviceButton',
+      'dataObjectTable', 'serviceModelTable', 'attachmentList',
+      'imageGallery'] as const) {
+      const created = createComponent(type, []);
+      expect(created.variable).toBeUndefined();
+      expect('variable' in created).toBe(false);
+      expect(created.label).toMatchObject({
+        vi: expect.any(String), en: expect.any(String),
+      });
+    }
+    expect(createComponent('link', []).href).toMatch(/^https:\/\//);
+    expect(createComponent('list', []).items).toHaveLength(2);
+    expect(createComponent('createInstanceButton', []))
+      .toMatchObject({ instanceKind: 'process', definitionKey: '' });
+    expect(createComponent('userEventListenerButton', []))
+      .toMatchObject({
+        planItemDefinitionId: '', caseInstanceIdVariable: 'caseInstanceId',
+      });
+    expect(createComponent('expressionButton', []).expression)
+      .toContain('status');
+    expect(createComponent('serviceButton', []).datasource)
+      .toMatchObject({ type: 'serviceRegistry' });
+    expect(createComponent('dataObjectTable', []).query)
+      .toMatchObject({ source: 'dataObject' });
+    expect(createComponent('dataObjectTable', []).columns).toHaveLength(2);
+    expect(createComponent('serviceModelTable', []).datasource)
+      .toMatchObject({ type: 'serviceRegistry' });
+    expect(createComponent('attachmentList', []).fileIds).toEqual([]);
+    expect(createComponent('imageGallery', []).fileIds).toEqual([]);
+  });
+});

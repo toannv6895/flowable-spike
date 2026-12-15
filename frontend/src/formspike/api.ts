@@ -1,0 +1,232 @@
+import { Identity } from '../api/types';
+import {
+  caseInstanceFormUrl,
+  DEPLOY_SAMPLE_PROCESS_URL,
+  fileDownloadUrl,
+  FORM_API_BASE,
+  FORM_DEFINITIONS_URL,
+  formDefinitionUrl,
+  formValidateUrl,
+  FILES_URL,
+  fileDeleteUrl,
+  PAGE_DEFINITIONS_URL,
+  pageDefinitionUrl,
+  pageValidateUrl,
+  processInstanceFormUrl,
+  START_SAMPLE_CASE_URL,
+  startFormUrl,
+  taskClaimUrl,
+  taskFormUrl,
+  WORK_CASE_INSTANCES_URL,
+  WORK_PROCESS_INSTANCES_URL,
+  workTasksUrl,
+} from './constants';
+import {
+  extractProblems,
+  FileRef,
+  FormDefinitionSummary,
+  FormProblem,
+  isRecord,
+  normalizeFileList,
+  normalizeFormDefinitionList,
+  normalizePageDefinitionList,
+  normalizeWorkInstances,
+  normalizeWorkTasks,
+  WorkInstance,
+  WorkTask,
+} from './normalize';
+import { FormSchema, PageSchema } from './schema';
+import { pageDefinitionPayload } from './pageBuilder';
+
+// Client HTTP cho Form/Work/Page/Identity: gắn identity header như api
+// client hiện tại (X-Tenant/X-User/X-Groups), lỗi mang theo problems 422
+// để UI hiển thị thay vì crash.
+
+export class FormApiError extends Error {
+  constructor(
+    public errorCode: string,
+    message: string,
+    public status: number,
+    public problems: FormProblem[] = [],
+  ) {
+    super(message);
+  }
+}
+
+export function identityHeaders(identity: Identity): Record<string, string> {
+  return {
+    'X-Tenant': identity.tenant || 'default',
+    'X-User': identity.user || 'anonymous',
+    ...(identity.groups ? { 'X-Groups': identity.groups } : {}),
+  };
+}
+
+export function describeError(error: unknown): string {
+  if (error instanceof FormApiError) {
+    return `${error.errorCode} (HTTP ${error.status}): ${error.message}`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+export async function requestJson<T>(
+  identity: Identity,
+  url: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        ...(init.body && !isFormData ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.headers as Record<string, string> | undefined),
+        ...identityHeaders(identity),
+      },
+    });
+  } catch {
+    throw new FormApiError(
+      'NETWORK_ERROR',
+      'Không kết nối được backend. Kiểm tra ứng dụng Spring Boot ở cổng 8080.',
+      0,
+    );
+  }
+  const text = await response.text().catch(() => '');
+  const body: unknown = text ? safeParse(text) : null;
+  if (!response.ok) {
+    const record = isRecord(body) ? body : {};
+    throw new FormApiError(
+      typeof record.errorCode === 'string' ? record.errorCode : `HTTP_${response.status}`,
+      typeof record.message === 'string' ? record.message : text || response.statusText,
+      response.status,
+      extractProblems(body),
+    );
+  }
+  return body as T;
+}
+
+function safeParse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+export const workApi = {
+  listTasks: async (identity: Identity, mine = false): Promise<WorkTask[]> =>
+    normalizeWorkTasks(await requestJson<unknown>(identity, workTasksUrl(mine))),
+
+  /** Nhận task chưa có assignee; 409 nếu đã có người nhận trước. */
+  claimTask: (identity: Identity, taskId: string) =>
+    requestJson<Record<string, unknown>>(identity, taskClaimUrl(taskId), {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  listFiles: async (identity: Identity): Promise<FileRef[]> =>
+    normalizeFileList(await requestJson<unknown>(identity, FILES_URL)),
+
+  deleteFile: (identity: Identity, fileId: string) =>
+    requestJson<unknown>(identity, fileDeleteUrl(fileId), { method: 'DELETE' }),
+
+  deploySampleProcess: (identity: Identity) =>
+    requestJson<Record<string, unknown>>(identity, DEPLOY_SAMPLE_PROCESS_URL, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  getTaskForm: (identity: Identity, taskId: string) =>
+    requestJson<unknown>(identity, taskFormUrl(taskId)),
+
+  getStartForm: (identity: Identity, processKey: string) =>
+    requestJson<unknown>(identity, startFormUrl(processKey)),
+
+  getFormDefinition: (identity: Identity, formKey: string) =>
+    requestJson<unknown>(identity, `${FORM_API_BASE}/${encodeURIComponent(formKey)}`),
+
+  getPageDefinition: (identity: Identity, pageKey: string) =>
+    requestJson<unknown>(identity, pageDefinitionUrl(pageKey)),
+
+  // Page builder: danh sách, validate, deploy version mới (PUT /api/pages/{key}).
+  listPageDefinitions: async (identity: Identity): Promise<FormDefinitionSummary[]> =>
+    normalizePageDefinitionList(
+      await requestJson<unknown>(identity, PAGE_DEFINITIONS_URL)),
+
+  validatePageDefinition: (identity: Identity, page: PageSchema) =>
+    requestJson<unknown>(identity, pageValidateUrl(page.key), {
+      method: 'POST',
+      body: JSON.stringify(pageDefinitionPayload(page)),
+    }),
+
+  deployPageDefinition: (identity: Identity, page: PageSchema) =>
+    requestJson<unknown>(identity, pageDefinitionUrl(page.key), {
+      method: 'PUT',
+      body: JSON.stringify(pageDefinitionPayload(page)),
+    }),
+
+  // Builder: danh sách definition, validate, deploy version mới (PUT).
+  listFormDefinitions: async (identity: Identity): Promise<FormDefinitionSummary[]> =>
+    normalizeFormDefinitionList(await requestJson<unknown>(identity, FORM_DEFINITIONS_URL)),
+
+  validateFormDefinition: (identity: Identity, schema: FormSchema) =>
+    requestJson<unknown>(identity, formValidateUrl(schema.key), {
+      method: 'POST',
+      body: JSON.stringify(schema),
+    }),
+
+  deployFormDefinition: (identity: Identity, schema: FormSchema) =>
+    requestJson<unknown>(identity, formDefinitionUrl(schema.key), {
+      method: 'PUT',
+      body: JSON.stringify(schema),
+    }),
+
+  // Work form scope theo process/case instance.
+  listProcessInstances: async (identity: Identity): Promise<WorkInstance[]> =>
+    normalizeWorkInstances(
+      await requestJson<unknown>(identity, WORK_PROCESS_INSTANCES_URL), 'process'),
+
+  listCaseInstances: async (identity: Identity): Promise<WorkInstance[]> =>
+    normalizeWorkInstances(
+      await requestJson<unknown>(identity, WORK_CASE_INSTANCES_URL), 'case'),
+
+  getProcessInstanceForm: (identity: Identity, instanceId: string) =>
+    requestJson<unknown>(identity, processInstanceFormUrl(instanceId)),
+
+  getCaseInstanceForm: (identity: Identity, instanceId: string) =>
+    requestJson<unknown>(identity, caseInstanceFormUrl(instanceId)),
+
+  startSampleCase: (identity: Identity) =>
+    requestJson<Record<string, unknown>>(identity, START_SAMPLE_CASE_URL, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+};
+
+/** Tải file qua fetch để gắn identity header (link <a> trần không gửi được). */
+export async function downloadFile(identity: Identity, file: FileRef): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(fileDownloadUrl(file.fileId), {
+      headers: identityHeaders(identity),
+    });
+  } catch {
+    throw new FormApiError('NETWORK_ERROR', 'Không kết nối được backend để tải file.', 0);
+  }
+  if (!response.ok) {
+    throw new FormApiError(
+      `HTTP_${response.status}`,
+      `Tải file ${file.name ?? file.fileId} thất bại.`,
+      response.status,
+    );
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = file.name ?? file.fileId;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
+}
