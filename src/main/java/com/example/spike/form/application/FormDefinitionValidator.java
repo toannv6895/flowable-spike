@@ -1,0 +1,295 @@
+package com.example.spike.form.application;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import com.example.spike.form.domain.ComponentTypes;
+import com.example.spike.form.domain.ConditionTypes;
+import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.domain.ProblemIds;
+import com.example.spike.form.domain.ValidationProblem;
+import tools.jackson.databind.JsonNode;
+import org.springframework.stereotype.Component;
+
+/**
+ * Validates a raw form definition document against this module's schema:
+ * {@code key}/{@code name} required, {@code components} an array of
+ * id/type/variable components with unique variables, {@code outcomes} an
+ * array with unique values and at most one primary, and any {@code condition}
+ * a well-formed condition tree. Works on JsonNode so wrong-typed input yields
+ * validation problems instead of HTTP 500.
+ */
+@Component
+public class FormDefinitionValidator {
+
+    private static final int MAX_COMPONENT_DEPTH = 5;
+    private static final int MAX_CONDITION_DEPTH = 20;
+
+    public List<ValidationProblem> validate(JsonNode content) {
+        List<ValidationProblem> problems = new ArrayList<>();
+        if (content == null || !content.isObject()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DEFINITION,
+                    "Form definition content must be a JSON object"));
+            return problems;
+        }
+        if (isBlank(text(content, FormFields.KEY))) {
+            problems.add(ValidationProblem.of(ProblemIds.MISSING_KEY,
+                    "Form definition key is required and must be a non-blank string"));
+        }
+        if (isBlank(text(content, FormFields.NAME))) {
+            problems.add(ValidationProblem.of(ProblemIds.MISSING_NAME,
+                    "Form definition name is required and must be a non-blank string"));
+        }
+        JsonNode components = content.get(FormFields.COMPONENTS);
+        if (components == null || !components.isArray()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
+                    "components is required and must be an array"));
+        } else {
+            validateComponents(components, problems, new HashSet<>(), new HashSet<>(), 0);
+        }
+        JsonNode outcomes = content.get(FormFields.OUTCOMES);
+        if (outcomes != null && !outcomes.isNull()) {
+            if (!outcomes.isArray()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOMES,
+                        "outcomes must be an array"));
+            } else {
+                validateOutcomes(outcomes, problems);
+            }
+        }
+        JsonNode condition = content.get(FormFields.CONDITION);
+        if (condition != null && !condition.isNull()) {
+            validateCondition(condition, problems, 0);
+        }
+        return problems;
+    }
+
+    private void validateComponents(JsonNode components, List<ValidationProblem> problems,
+                                    Set<String> componentIds, Set<String> variables, int depth) {
+        if (depth > MAX_COMPONENT_DEPTH) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
+                    "components are nested too deeply"));
+            return;
+        }
+        for (int i = 0; i < components.size(); i++) {
+            JsonNode component = components.get(i);
+            if (component == null || !component.isObject()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "components[" + i + "] must be an object"));
+                continue;
+            }
+            validateComponent(component, problems, componentIds, variables, depth);
+        }
+    }
+
+    private void validateComponent(JsonNode component, List<ValidationProblem> problems,
+                                   Set<String> componentIds, Set<String> variables, int depth) {
+        String id = text(component, FormFields.ID);
+        if (isBlank(id)) {
+            problems.add(ValidationProblem.of(ProblemIds.MISSING_COMPONENT_ID,
+                    "Every component requires a non-blank string id"));
+        } else if (!componentIds.add(id)) {
+            problems.add(ValidationProblem.of(ProblemIds.DUPLICATE_COMPONENT_ID,
+                    "Duplicate component id: " + id));
+        }
+        String type = text(component, FormFields.TYPE);
+        if (isBlank(type)) {
+            problems.add(ValidationProblem.of(ProblemIds.MISSING_COMPONENT_TYPE,
+                    "Every component requires a type"));
+        } else if (!ComponentTypes.VALUES.contains(type)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_TYPE,
+                    "Unsupported component type: " + type));
+        }
+        String variable = text(component, FormFields.VARIABLE);
+        if (isBlank(variable)) {
+            problems.add(ValidationProblem.of(ProblemIds.MISSING_COMPONENT_VARIABLE,
+                    "Every component requires a non-blank string variable"));
+        } else if (!variables.add(variable)) {
+            problems.add(ValidationProblem.of(ProblemIds.DUPLICATE_VARIABLE,
+                    "Duplicate component variable: " + variable));
+        }
+        JsonNode options = component.get(FormFields.OPTIONS);
+        if (options != null && !options.isNull() && !options.isArray()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    "Component options must be an array"));
+        }
+        for (String field : java.util.List.of(FormFields.CONDITION,
+                FormFields.VISIBLE_WHEN, FormFields.REQUIRED_WHEN)) {
+            JsonNode condition = component.get(field);
+            if (condition != null && !condition.isNull()) {
+                validateCondition(condition, problems, 0);
+            }
+        }
+        if (ComponentTypes.SUBFORM.equals(type)) {
+            validateSubform(component, problems, componentIds, variables, depth);
+        }
+    }
+
+    private void validateSubform(JsonNode component, List<ValidationProblem> problems,
+                                 Set<String> componentIds, Set<String> variables, int depth) {
+        JsonNode nested = component.get(FormFields.COMPONENTS);
+        if (nested != null && !nested.isNull()) {
+            if (!nested.isArray()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
+                        "Subform components must be an array"));
+            } else {
+                validateComponents(nested, problems, componentIds, variables, depth + 1);
+            }
+        } else if (isBlank(text(component, FormFields.FORM_KEY))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    "Subform component requires nested components or a formKey reference"));
+        }
+    }
+
+    private void validateOutcomes(JsonNode outcomes, List<ValidationProblem> problems) {
+        Set<String> values = new HashSet<>();
+        int primaryCount = 0;
+        for (int i = 0; i < outcomes.size(); i++) {
+            JsonNode outcome = outcomes.get(i);
+            if (outcome == null || !outcome.isObject()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
+                        "outcomes[" + i + "] must be an object"));
+                continue;
+            }
+            String value = text(outcome, FormFields.VALUE);
+            if (isBlank(value)) {
+                problems.add(ValidationProblem.of(ProblemIds.MISSING_OUTCOME_VALUE,
+                        "Every outcome requires a non-blank string value"));
+            } else if (!values.add(value)) {
+                problems.add(ValidationProblem.of(ProblemIds.DUPLICATE_OUTCOME_VALUE,
+                        "Duplicate outcome value: " + value));
+            }
+            JsonNode primary = outcome.get(FormFields.PRIMARY);
+            if (primary != null && !primary.isNull()) {
+                if (!primary.isBoolean()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
+                            "Outcome primary must be a boolean"));
+                } else if (primary.asBoolean()) {
+                    primaryCount++;
+                }
+            }
+            JsonNode condition = outcome.get(FormFields.CONDITION);
+            if (condition != null && !condition.isNull()) {
+                validateCondition(condition, problems, 0);
+            }
+        }
+        if (primaryCount > 1) {
+            problems.add(ValidationProblem.of(ProblemIds.MULTIPLE_PRIMARY_OUTCOMES,
+                    "At most one outcome may be primary"));
+        }
+    }
+
+    private void validateCondition(JsonNode condition, List<ValidationProblem> problems, int depth) {
+        // Raw string expressions are accepted for spike-era schemas.
+        if (condition != null && condition.isString()) {
+            if (condition.asString().isBlank()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                        "Condition expression must not be blank"));
+            }
+            return;
+        }
+        if (depth > MAX_CONDITION_DEPTH || condition == null || !condition.isObject()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                    "Condition must be an object node"));
+            return;
+        }
+        // Canonical schema: {"op": ...}. Legacy {"type": ...} also accepted.
+        String op = text(condition, FormFields.OP);
+        if (isBlank(op)) {
+            String type = text(condition, FormFields.TYPE);
+            if (ConditionTypes.COMPARISON.equals(type)) {
+                validateComparison(condition, problems);
+                return;
+            }
+            op = type;
+        }
+        if (isBlank(op)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                    "Condition op must be one of and, or, not, eq, ne, gt, gte, lt, lte, in, empty, notEmpty"));
+            return;
+        }
+        switch (op) {
+            case ConditionTypes.AND, ConditionTypes.OR -> {
+                JsonNode children = condition.get(FormFields.CONDITIONS);
+                if (children == null) {
+                    children = condition.get(FormFields.CHILDREN);
+                }
+                if (children == null || !children.isArray() || children.isEmpty()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                            "Condition " + op + " requires a non-empty conditions array"));
+                } else {
+                    children.forEach(child -> validateCondition(child, problems, depth + 1));
+                }
+            }
+            case ConditionTypes.NOT -> {
+                JsonNode child = condition.get(FormFields.CONDITION);
+                if (child == null) {
+                    child = condition.get(FormFields.CHILD);
+                }
+                if (child == null || child.isNull()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                            "Condition not requires a condition node"));
+                } else {
+                    validateCondition(child, problems, depth + 1);
+                }
+            }
+            case ConditionTypes.EMPTY, ConditionTypes.NOT_EMPTY -> {
+                if (isBlank(text(condition, FormFields.VARIABLE))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                            "Condition " + op + " requires a variable"));
+                }
+            }
+            case ConditionTypes.OP_IN -> {
+                JsonNode values = condition.get(FormFields.VALUES);
+                if (isBlank(text(condition, FormFields.VARIABLE))
+                        || values == null || !values.isArray()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                            "Condition in requires a variable and a values array"));
+                }
+            }
+            default -> {
+                if (ConditionTypes.OPERATORS.contains(op)) {
+                    if (isBlank(text(condition, FormFields.VARIABLE))
+                            || !condition.has(FormFields.VALUE)) {
+                        problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                                "Comparison condition requires a variable and a value"));
+                    }
+                } else {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                            "Unsupported condition op: " + op));
+                }
+            }
+        }
+    }
+
+    private void validateComparison(JsonNode condition, List<ValidationProblem> problems) {
+        if (isBlank(text(condition, FormFields.VARIABLE))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                    "Comparison condition requires a variable"));
+        }
+        String operator = text(condition, FormFields.OPERATOR);
+        if (isBlank(operator) || !ConditionTypes.OPERATORS.contains(operator)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                    "Comparison operator must be one of eq, ne, gt, gte, lt, lte, contains, in"));
+            return;
+        }
+        if (!condition.has(FormFields.VALUE)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                    "Comparison condition requires a value"));
+        } else if (ConditionTypes.OP_IN.equals(operator)
+                && !condition.get(FormFields.VALUE).isArray()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
+                    "Comparison operator in requires an array value"));
+        }
+    }
+
+    private String text(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        return value != null && value.isString() ? value.asString() : null;
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+}

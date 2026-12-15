@@ -1,0 +1,212 @@
+package com.example.spike.form.application;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.example.spike.form.domain.ErrorCodes;
+import com.example.spike.form.domain.FormDefaults;
+import com.example.spike.form.domain.FormException;
+import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.domain.ProblemIds;
+import com.example.spike.form.domain.ValidationProblem;
+import com.example.spike.form.infrastructure.persistence.FormDefinitionEntity;
+import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Versioned form definition management. The stored document is the submitted
+ * content (unknown fields preserved for the future form engine) enriched with
+ * version, tenantId and deployedAt. Every deploy creates a new version under
+ * the caller's tenant; other tenants cannot see it (404).
+ */
+@Service
+public class FormDefinitionService {
+
+    private final FormDefinitionRepository repository;
+    private final FormDefinitionValidator validator;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public FormDefinitionService(FormDefinitionRepository repository, FormDefinitionValidator validator) {
+        this.repository = repository;
+        this.validator = validator;
+        seedSample();
+    }
+
+    public List<ValidationProblem> validate(JsonNode content) {
+        return validator.validate(content);
+    }
+
+    @Transactional
+    public JsonNode deploy(String tenantId, JsonNode content) {
+        List<ValidationProblem> problems = validator.validate(content);
+        if (!problems.isEmpty()) {
+            throw new FormException(ErrorCodes.DEFINITION_INVALID, 400,
+                    "Form definition is invalid", problems);
+        }
+        String tenant = effectiveTenant(tenantId);
+        String key = content.get(FormFields.KEY).asString();
+        int nextVersion = repository
+                .findFirstByTenantIdAndFormKeyOrderByVersionDesc(tenant, key)
+                .map(e -> e.getVersion() + 1)
+                .orElse(1);
+        return store(tenant, key, nextVersion, content);
+    }
+
+    /**
+     * PUT semantics: deploy a new version under the path key. A missing key in
+     * the body is filled from the path; a different key is rejected.
+     */
+    @Transactional
+    public JsonNode deployForKey(String tenantId, String key, JsonNode content) {
+        if (content != null && content.isObject()) {
+            JsonNode bodyKey = content.get(FormFields.KEY);
+            if (bodyKey == null || bodyKey.isNull()) {
+                ObjectNode copy = ((ObjectNode) content).deepCopy();
+                copy.put(FormFields.KEY, key);
+                return deploy(tenantId, copy);
+            }
+            if (bodyKey.isString() && !key.equals(bodyKey.asString())) {
+                throw new FormException(ErrorCodes.DEFINITION_INVALID, 400,
+                        "Form definition key does not match the path key",
+                        List.of(ValidationProblem.of(ProblemIds.KEY_MISMATCH,
+                                "Body key " + bodyKey.asString() + " does not match path key " + key)));
+            }
+        }
+        return deploy(tenantId, content);
+    }
+
+    public JsonNode getRequired(String tenantId, String key, Integer version) {
+        String tenant = effectiveTenant(tenantId);
+        var entity = version != null
+                ? repository.findByTenantIdAndFormKeyAndVersion(tenant, key, version)
+                : repository.findFirstByTenantIdAndFormKeyOrderByVersionDesc(tenant, key);
+        return entity.map(this::toView)
+                .orElseThrow(() -> notFound(tenant, key));
+    }
+
+    public List<JsonNode> list(String tenantId) {
+        Map<String, JsonNode> latest = new LinkedHashMap<>();
+        // Ordered by key asc, version desc: the first row per key is its latest.
+        repository.findByTenantIdOrderByFormKeyAscVersionDesc(effectiveTenant(tenantId))
+                .forEach(e -> latest.putIfAbsent(e.getFormKey(), toView(e)));
+        return List.copyOf(latest.values());
+    }
+
+    public List<JsonNode> versions(String tenantId, String key) {
+        String tenant = effectiveTenant(tenantId);
+        List<JsonNode> versions = repository
+                .findByTenantIdAndFormKeyOrderByVersionDesc(tenant, key).stream()
+                .map(this::toView)
+                .toList();
+        if (versions.isEmpty()) {
+            throw notFound(tenant, key);
+        }
+        return versions;
+    }
+
+    @Transactional
+    public void delete(String tenantId, String key) {
+        String tenant = effectiveTenant(tenantId);
+        if (repository.findFirstByTenantIdAndFormKeyOrderByVersionDesc(tenant, key).isEmpty()) {
+            throw notFound(tenant, key);
+        }
+        repository.deleteByTenantIdAndFormKey(tenant, key);
+    }
+
+    private JsonNode store(String tenant, String key, int version, JsonNode content) {
+        Instant deployedAt = Instant.now();
+        ObjectNode stored = ((ObjectNode) content).deepCopy();
+        if (!stored.hasNonNull(FormFields.OUTCOMES)) {
+            stored.set(FormFields.OUTCOMES, objectMapper.createArrayNode());
+        }
+        stored.put(FormFields.VERSION, version);
+        stored.put(FormFields.TENANT_ID, tenant);
+        stored.put(FormFields.DEPLOYED_AT, deployedAt.toString());
+        repository.save(new FormDefinitionEntity(tenant, key, version, toJson(stored), deployedAt));
+        return stored;
+    }
+
+    private JsonNode toView(FormDefinitionEntity entity) {
+        JsonNode node = fromJson(entity.getDefinitionJson());
+        if (node instanceof ObjectNode object) {
+            object.put(FormFields.VERSION, entity.getVersion());
+            object.put(FormFields.TENANT_ID, entity.getTenantId());
+            object.put(FormFields.DEPLOYED_AT, entity.getDeployedAt().toString());
+        }
+        return node;
+    }
+
+    private FormException notFound(String tenant, String key) {
+        return new FormException(ErrorCodes.DEFINITION_NOT_FOUND, 404,
+                "Form definition " + key + " not found in tenant " + tenant);
+    }
+
+    private JsonNode fromJson(String json) {
+        try {
+            return objectMapper.readTree(json);
+        } catch (Exception e) {
+            throw new FormException(ErrorCodes.DEFINITION_INVALID, 500,
+                    "Stored form definition cannot be parsed: " + e.getMessage());
+        }
+    }
+
+    private String toJson(JsonNode node) {
+        try {
+            return objectMapper.writeValueAsString(node);
+        } catch (Exception e) {
+            throw new FormException(ErrorCodes.DEFINITION_INVALID, 500,
+                    "Form definition cannot be serialized: " + e.getMessage());
+        }
+    }
+
+    private String effectiveTenant(String tenantId) {
+        return tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
+    }
+
+    private void seedSample() {
+        if (repository.findFirstByTenantIdAndFormKeyOrderByVersionDesc(
+                FormDefaults.DEFAULT_TENANT, FormDefaults.SEED_FORM_KEY).isPresent()) {
+            return;
+        }
+        JsonNode sample = fromJson("""
+                {"key":"loanApplication","name":"Loan application",
+                 "components":[
+                   {"id":"c1","type":"text","variable":"applicant","label":"Applicant","required":true,"placeholder":"Full name"},
+                   {"id":"c2","type":"number","variable":"amount","label":"Amount","required":true},
+                   {"id":"c3","type":"select","variable":"loanType","label":"Loan type","required":true,
+                    "datasource":{"kind":"masterData","collectionKey":"businessTypes"}},
+                   {"id":"c6","type":"date","variable":"disbursementDate","label":"Disbursement date"},
+                   {"id":"c7","type":"radio","variable":"channel","label":"Channel",
+                    "datasource":{"kind":"static","options":[
+                      {"label":"Branch","value":"branch"},{"label":"Online","value":"online"}]}},
+                   {"id":"c8","type":"switch","variable":"hasDebt","label":"Has existing debt"},
+                   {"id":"c9","type":"textarea","variable":"debtDetails","label":"Debt details",
+                    "visibleWhen":{"op":"and","conditions":[
+                      {"op":"eq","variable":"hasDebt","value":true},
+                      {"op":"notEmpty","variable":"applicant"}]},
+                    "requiredWhen":{"op":"eq","variable":"hasDebt","value":true}},
+                   {"id":"c10","type":"userPicker","variable":"approver","label":"Approver"},
+                   {"id":"c11","type":"file","variable":"document","label":"Supporting document","maxSize":5000000},
+                   {"id":"c12","type":"subform","variable":"guarantors","label":"Guarantors","repeat":true,
+                    "components":[
+                      {"id":"c12a","type":"text","variable":"name","label":"Guarantor name","required":true},
+                      {"id":"c12b","type":"number","variable":"guaranteedAmount","label":"Guaranteed amount"}]},
+                   {"id":"c13","type":"checkbox","variable":"confirmed","label":"Applicant confirms information is correct","required":true},
+                   {"id":"c4","type":"textarea","variable":"collateral","label":"Collateral description",
+                    "visibleWhen":{"op":"gt","variable":"amount","value":100000},
+                    "requiredWhen":{"op":"gt","variable":"amount","value":100000},
+                    "placeholder":"Required for loans over 100,000"},
+                   {"id":"c5","type":"hidden","variable":"outcome","label":""}],
+                 "outcomes":[
+                   {"value":"approve","label":"Approve","primary":true},
+                   {"value":"reject","label":"Reject","ignoreValidation":true}]}
+                """);
+        store(FormDefaults.DEFAULT_TENANT, FormDefaults.SEED_FORM_KEY, 1, sample);
+    }
+}

@@ -1,13 +1,21 @@
-import { FormComponent, FormSchema, PageSchema } from './schema';
+import { conditionToAmis } from './condition';
+import { FormComponent, FormOutcome, FormSchema, PageSchema } from './schema';
 
 // Adapter schema của mình -> amis schema.
-// Điều kiện của mình là biểu thức trần ("amount > 100000");
-// amis dùng cú pháp "${...}" cho visibleOn/requiredOn.
 
 type AmisSchema = Record<string, unknown>;
 
-function condition(expr?: string): string | undefined {
-  return expr ? `\${${expr}}` : undefined;
+function datasourceOptions(c: FormComponent): AmisSchema {
+  if (c.datasource?.kind === 'static') {
+    return { options: c.datasource.options };
+  }
+  if (c.datasource?.kind === 'masterData') {
+    // Master data: fetcher của panel chuyển response thành options.
+    return {
+      source: `/api/master-data/collections/${c.datasource.collectionKey}/autocomplete?q=&limit=20`,
+    };
+  }
+  return {};
 }
 
 function componentToAmis(c: FormComponent): AmisSchema {
@@ -15,8 +23,8 @@ function componentToAmis(c: FormComponent): AmisSchema {
     name: c.variable,
     label: c.label,
     required: c.required ?? false,
-    visibleOn: condition(c.visibleWhen),
-    requiredOn: condition(c.requiredWhen),
+    visibleOn: conditionToAmis(c.visibleWhen),
+    requiredOn: conditionToAmis(c.requiredWhen),
     placeholder: c.placeholder,
   };
   switch (c.type) {
@@ -26,20 +34,91 @@ function componentToAmis(c: FormComponent): AmisSchema {
       return { ...base, type: 'input-number' };
     case 'textarea':
       return { ...base, type: 'textarea' };
+    case 'date':
+      return { ...base, type: 'input-date', format: 'YYYY-MM-DD', valueFormat: 'YYYY-MM-DD' };
+    case 'checkbox':
+      return { ...base, type: 'checkbox' };
+    case 'switch':
+      return { ...base, type: 'switch' };
     case 'hidden':
-      return { type: 'hidden', name: c.variable, value: 'approve' };
-    case 'select': {
-      if (c.datasource?.kind === 'static') {
-        return { ...base, type: 'select', options: c.datasource.options };
-      }
-      // Master data: fetcher của panel chuyển response thành options.
+      return { type: 'hidden', name: c.variable };
+    case 'select':
+      return { ...base, type: 'select', ...datasourceOptions(c) };
+    case 'radio':
+      return { ...base, type: 'radios', ...datasourceOptions(c) };
+    case 'file':
+      // Chưa có backend upload: fetcher chặn receiver, trả metadata file.
       return {
         ...base,
-        type: 'select',
-        source: `/api/master-data/collections/${c.datasource?.collectionKey}/autocomplete?q=&limit=20`,
+        type: 'input-file',
+        receiver: 'post:/spike/upload',
+        accept: c.accept,
+        maxSize: c.maxSize,
+        asBase64: false,
       };
-    }
+    case 'userPicker':
+      // Custom renderer đăng ký trong UserPicker.tsx.
+      return { ...base, type: 'flw-user-picker' };
+    case 'subform':
+      return {
+        ...base,
+        type: 'combo',
+        multiple: c.repeat ?? false,
+        multiLine: true,
+        addable: c.repeat ?? false,
+        removable: c.repeat ?? false,
+        items: (c.components ?? []).map(componentToAmis),
+      };
   }
+}
+
+/** Mọi biến của form (kể cả subform là một biến mảng) cho payload outcome. */
+export function formVariables(form: FormSchema): string[] {
+  return form.components.map((c) => c.variable);
+}
+
+function outcomeToAmis(form: FormSchema, outcome: FormOutcome): AmisSchema {
+  const base: AmisSchema = {
+    type: 'button',
+    label: outcome.label,
+    level: outcome.primary ? 'primary' : 'default',
+  };
+  if (outcome.ignoreValidation) {
+    // Bỏ qua validation: không submit form amis (submit luôn validate),
+    // mà gọi ajax trực tiếp với payload outcome + variables hiện tại.
+    const data: Record<string, string> = { outcome: outcome.value };
+    for (const variable of formVariables(form)) {
+      if (variable !== 'outcome') {
+        data[variable] = `\${${variable}}`;
+      }
+    }
+    return {
+      ...base,
+      onEvent: {
+        click: {
+          actions: [
+            {
+              actionType: 'ajax',
+              args: {
+                api: { method: 'post', url: '/spike/outcome', data },
+              },
+            },
+          ],
+        },
+      },
+    };
+  }
+  return {
+    ...base,
+    onEvent: {
+      click: {
+        actions: [
+          { actionType: 'setValue', args: { value: { outcome: outcome.value } } },
+          { actionType: 'submit' },
+        ],
+      },
+    },
+  };
 }
 
 export function formToAmis(form: FormSchema): AmisSchema {
@@ -52,25 +131,7 @@ export function formToAmis(form: FormSchema): AmisSchema {
       api: 'post:/spike/outcome',
       data: { outcome: form.outcomes.find((o) => o.primary)?.value ?? form.outcomes[0]?.value },
       body: form.components.map(componentToAmis),
-      actions: form.outcomes.map((o) => ({
-        type: 'button',
-        label: o.label,
-        level: o.primary ? 'primary' : 'default',
-        actionType: 'submit',
-        // Outcome không phải primary: set biến outcome trước khi submit.
-        ...(o.primary
-          ? {}
-          : {
-              onEvent: {
-                click: {
-                  actions: [
-                    { actionType: 'setValue', args: { value: { outcome: o.value } } },
-                    { actionType: 'submit' },
-                  ],
-                },
-              },
-            }),
-      })),
+      actions: form.outcomes.map((o) => outcomeToAmis(form, o)),
     },
   };
 }

@@ -1,0 +1,37 @@
+package com.example.spike.form.api;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import com.example.spike.form.domain.ErrorCodes;
+import com.example.spike.form.domain.FormException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+/** Maps Form exceptions to stable error payloads without stack traces. */
+@RestControllerAdvice(basePackages = "com.example.spike.form")
+public class FormExceptionHandler {
+
+    @ExceptionHandler(FormException.class)
+    public ResponseEntity<Map<String, Object>> handle(FormException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("errorCode", e.getErrorCode());
+        body.put("message", e.getMessage());
+        if (!e.getProblems().isEmpty()) {
+            body.put("validations", e.getProblems());
+        }
+        int status = e.getStatus() > 0 ? e.getStatus() : 500;
+        return ResponseEntity.status(HttpStatus.valueOf(status)).body(body);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleUnreadable(HttpMessageNotReadableException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("errorCode", ErrorCodes.DEFINITION_INVALID);
+        body.put("message", "Request body must be valid JSON");
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+}

@@ -1,11 +1,14 @@
-import { useMemo, useState } from 'react';
-import { render as amisRender } from 'amis';
+import { useEffect, useMemo, useState } from 'react';
+import { render as amisRender } from '../formspike/amis-selective';
 import 'amis/lib/themes/cxd.css';
 import 'amis/lib/helper.css';
 import 'amis/sdk/iconfont.css';
 import { Identity } from '../api/types';
 import { formToAmis, pageToAmis } from '../formspike/adapter';
-import { loanForm, slaDefinitionsPage } from '../formspike/schema';
+import { FormSchema, loanForm, slaDefinitionsPage } from '../formspike/schema';
+import { registerUserPicker } from '../formspike/UserPicker';
+
+registerUserPicker();
 
 // Spike amis: schema của mình -> adapter -> amis render.
 // Fetcher gắn identity header như api client hiện tại và chuyển
@@ -20,6 +23,33 @@ interface FetcherConfig {
 
 export function FormSpikePanel({ identity }: { identity: Identity }) {
   const [outcomePayload, setOutcomePayload] = useState<unknown>(null);
+  const [formSchema, setFormSchema] = useState<FormSchema>(loanForm);
+  const [formSource, setFormSource] = useState('hardcoded fallback');
+
+  // Form definition từ backend /api/forms nếu có; lỗi thì dùng bản hardcode.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/forms/loanApplication', {
+      headers: {
+        'X-Tenant': identity.tenant || 'default',
+        'X-User': identity.user || 'anonymous',
+        ...(identity.groups ? { 'X-Groups': identity.groups } : {}),
+      },
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        return response.json();
+      })
+      .then((definition) => {
+        const content = definition?.content ?? definition;
+        if (!cancelled && content?.components && content?.outcomes) {
+          setFormSchema(content as FormSchema);
+          setFormSource(`backend /api/forms/loanApplication v${definition?.version ?? '?'}`);
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [identity]);
 
   const env = useMemo(
     () => ({
@@ -36,6 +66,27 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
         if (config.url.includes('/spike/outcome')) {
           setOutcomePayload(config.data);
           return { status: 200, data: { status: 0, msg: 'Outcome recorded', data: {} } };
+        }
+
+        // User/group picker: mock datasource (chưa có API identity thật).
+        if (config.url.includes('/spike/users')) {
+          return {
+            status: 200,
+            data: { status: 0, data: { options: [
+              { label: 'Olivia (user)', value: 'olivia' },
+              { label: 'Approvers (group)', value: 'group:approvers' },
+              { label: 'Managers (group)', value: 'group:managers' },
+            ] } },
+          };
+        }
+
+        // File upload: chưa có backend, trả metadata thay vì lưu file.
+        if (config.url.includes('/spike/upload')) {
+          const file = (config.data as FormData | undefined)?.get?.('file') as File | null;
+          return {
+            status: 200,
+            data: { status: 0, data: { value: file ? `${file.name} (${file.size} bytes)` : 'uploaded' } },
+          };
         }
 
         const response = await fetch(config.url, {
@@ -100,9 +151,9 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
         <p className="muted">
           Form Loan từ schema của mình qua adapter. Amount trên 100,000 sẽ hiện field
           Collateral và bắt buộc nhập. Loan type lấy từ master data
-          (businessTypes). Approve/Reject ghi payload bên dưới.
+          (businessTypes). Approve validate đầy đủ, Reject bỏ qua validation; payload ghi bên dưới. Nguồn schema: {formSource}.
         </p>
-        {amisRender(formToAmis(loanForm) as never, {}, env as never)}
+        {amisRender(formToAmis(formSchema) as never, {}, env as never)}
         {outcomePayload !== null && (
           <pre style={{ marginTop: 12 }}>{JSON.stringify(outcomePayload, null, 2)}</pre>
         )}

@@ -1,0 +1,35 @@
+package com.example.spike.form.domain;
+
+/** JSON field names of the form definition schema owned by this module. */
+public final class FormFields {
+    public static final String KEY = "key";
+    public static final String NAME = "name";
+    public static final String DESCRIPTION = "description";
+    public static final String COMPONENTS = "components";
+    public static final String OUTCOMES = "outcomes";
+    public static final String ID = "id";
+    public static final String TYPE = "type";
+    public static final String VARIABLE = "variable";
+    public static final String LABEL = "label";
+    public static final String OPTIONS = "options";
+    public static final String CONDITION = "condition";
+    public static final String VISIBLE_WHEN = "visibleWhen";
+    public static final String REQUIRED_WHEN = "requiredWhen";
+    public static final String OP = "op";
+    public static final String CONDITIONS = "conditions";
+    public static final String VALUES = "values";
+    public static final String FORM_KEY = "formKey";
+    public static final String VALUE = "value";
+    public static final String PRIMARY = "primary";
+    public static final String CHILDREN = "children";
+    public static final String CHILD = "child";
+    public static final String OPERATOR = "operator";
+    public static final String VERSION = "version";
+    public static final String TENANT_ID = "tenantId";
+    public static final String DEPLOYED_AT = "deployedAt";
+    public static final String VALIDATION_STATUS = "validationStatus";
+    public static final String VALIDATIONS = "validations";
+
+    private FormFields() {
+    }
+}
