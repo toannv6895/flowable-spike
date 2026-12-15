@@ -3,7 +3,9 @@
 // build OOM ở heap mặc định). Chỉ import renderer Form/Page thật sự dùng;
 // mỗi module tự đăng ký qua decorator Renderer khi được import.
 
-export { render, registerRenderer } from 'amis-core';
+export {
+  render, registerRenderer, registerFormItem, registerLocale, setDefaultLocale,
+} from 'amis-core';
 
 import 'amis/lib/renderers/Page';
 import 'amis/lib/renderers/Action';
@@ -31,3 +33,4 @@ import 'amis/lib/renderers/Progress';
 import 'amis/lib/renderers/Panel';
 import 'amis/lib/renderers/Tabs';
 import 'amis/lib/renderers/Wrapper';
+import 'amis/lib/renderers/Grid';

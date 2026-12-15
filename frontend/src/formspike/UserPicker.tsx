@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
-import { registerRenderer } from './amis-selective';
+import { registerFormItem } from './amis-selective';
 import { IDENTITY_GROUPS_URL, IDENTITY_USERS_URL } from './constants';
 import { IdentityOption } from './normalize';
 import { PickerKind } from './schema';
 
-// Custom renderer: user/group picker lấy từ API identity thật
+// Custom renderer: user/group picker lấy từ API identity thật.
+// Đăng ký bằng registerFormItem (không phải registerRenderer): chỉ
+// registerFormItem mới bọc asFormItem để amis render label/required/
+// validation — registerRenderer isFormItem không bọc nên label Approver
+// từng không hiển thị (phát hiện test browser 2026-12-15).
 // (GET /api/identity/users|groups -> {items:[{id,label}]}; env.fetcher
 // chuyển thành options, group mang tiền tố group:). Lỗi API hiển thị
 // trong select thay vì crash form.
@@ -20,6 +24,7 @@ interface UserPickerProps {
     }>;
   };
   disabled?: boolean;
+  locale?: string;
 }
 
 function UserPicker(props: UserPickerProps) {
@@ -81,11 +86,12 @@ function UserPicker(props: UserPickerProps) {
   // Giá trị hiện tại có thể không nằm trong options (user đã bị xóa...):
   // vẫn hiện để không mất dữ liệu khi submit.
   const knownValues = new Set(options.map((option) => option.value));
+  const en = props.locale === 'en-US';
   const placeholder = loading
-    ? 'Đang tải user/group…'
+    ? (en ? 'Loading users/groups…' : 'Đang tải user/group…')
     : error
-      ? `Lỗi tải user/group: ${error}`
-      : 'Chọn user/group';
+      ? (en ? `Failed to load users/groups: ${error}` : `Lỗi tải user/group: ${error}`)
+      : (en ? 'Select user/group' : 'Chọn user/group');
 
   return (
     <select
@@ -115,7 +121,7 @@ export function registerUserPicker(): void {
     return;
   }
   registered = true;
-  registerRenderer({
+  registerFormItem({
     type: 'flw-user-picker',
     isFormItem: true,
     component: UserPicker as never,

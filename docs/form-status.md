@@ -190,3 +190,18 @@ seed lồng columns trong components[]. Còn ghi nhận: amis chưa localize
 (placeholder/nút tiếng Trung), label Approver không hiện, tương phản
 theme tối thấp ở một số heading, 1 pageerror mobx-state-tree khi form
 remount. Cần kiểm tra lại `npm run dev` trên máy thật sau sửa dependency.
+
+- **Layout 12 cột + fix giao diện (đợt 15/12, sau ae92b727):** schema
+  `span` 1–12/`offset` 0–11 trên component (mặc định 12/0, definition cũ
+  render như cũ); adapter đóng hàng amis grid (md=span, offset margin-left
+  %, visibleOn lên cột), panel/tabs đệ quy, subform con className
+  `flw-col-*`; validator `invalidLayout`; seed Loan span 6 theo cặp.
+  Builder canvas theo span + kéo cạnh phải resize kèm badge số cột, panel
+  span/offset + chia nhanh Cả hàng/1/2/1/3/1/4. Localize amis en-US +
+  dictionary vi-VN (~170 khóa), fallback en thay zh, toggle VI/EN đồng bộ;
+  custom renderer đổi `registerFormItem` nên label Approver hiện; sửa
+  tương phản heading card theme tối + label amis bỏ uppercase.
+- **Kiểm chứng đợt này:** vitest 83/83 (+6 layout), mvn test 109/109
+  (+1 validateLayoutSpanOffset), build pass, dist 9.556.159 bytes,
+  browser thật 14 PASS / 0 FAIL, screenshot 23–29 tại
+  `docs/evidence-form/` (PNG local). Stack đã dừng, port sạch.

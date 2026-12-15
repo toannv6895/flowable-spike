@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { registerRenderer } from './amis-selective';
+import { registerFormItem } from './amis-selective';
 
 // Custom renderer nhẹ cho richText/signature:
 // - richText: contentEditable + toolbar execCommand (bold/italic/underline/
@@ -234,12 +234,12 @@ export function registerCustomRenderers(): void {
     return;
   }
   registered = true;
-  registerRenderer({
+  registerFormItem({
     type: 'flw-rich-text',
     isFormItem: true,
     component: RichText as never,
   });
-  registerRenderer({
+  registerFormItem({
     type: 'flw-signature',
     isFormItem: true,
     component: Signature as never,

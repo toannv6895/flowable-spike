@@ -139,6 +139,7 @@ public class FormDefinitionValidator {
                 validateDatasource(datasource, problems);
             }
         }
+        validateLayout(component, problems);
         for (String field : java.util.List.of(FormFields.CONDITION,
                 FormFields.VISIBLE_WHEN, FormFields.REQUIRED_WHEN)) {
             JsonNode condition = component.get(field);
@@ -149,6 +150,35 @@ public class FormDefinitionValidator {
         if (ComponentTypes.SUBFORM.equals(type)) {
             validateSubform(component, problems, componentIds, variables, depth);
         }
+    }
+
+    /**
+     * Layout grid 12 columns: optional {@code span} (integer 1-12, default
+     * 12 = full row) and {@code offset} (integer 0-11, default 0);
+     * span + offset must not exceed 12. Absent layout renders as before.
+     */
+    private void validateLayout(JsonNode component, List<ValidationProblem> problems) {
+        Integer span = layoutValue(component, FormFields.SPAN, 1, 12, problems);
+        Integer offset = layoutValue(component, FormFields.OFFSET, 0, 11, problems);
+        if (span != null && offset != null && span + offset > 12) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_LAYOUT,
+                    "Component span + offset must not exceed 12"));
+        }
+    }
+
+    private Integer layoutValue(JsonNode component, String field, int min, int max,
+                                List<ValidationProblem> problems) {
+        JsonNode value = component.get(field);
+        if (value == null || value.isNull()) {
+            return field.equals(FormFields.SPAN) ? 12 : 0;
+        }
+        if (!value.isIntegralNumber() || value.asInt() < min || value.asInt() > max) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_LAYOUT,
+                    "Component " + field + " must be an integer between "
+                            + min + " and " + max));
+            return null;
+        }
+        return value.asInt();
     }
 
     /**

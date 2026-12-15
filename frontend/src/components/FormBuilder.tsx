@@ -51,6 +51,8 @@ import {
   FormSchema,
   isContainerComponent,
   isDisplayComponent,
+  layoutOffset,
+  layoutSpan,
   Locale,
   PickerKind,
   resolveLabel,
@@ -462,6 +464,9 @@ export function FormBuilder({
               onDragEnd={endDrag}
               onDragOverTarget={setDropTarget}
               onDropTarget={onDropAt}
+              onResize={(id, span) => applyComponents(updateComponent(
+                schema.components, id,
+                { span: span >= 12 ? undefined : span }))}
             />
 
             <h3>Outcome</h3>
@@ -744,6 +749,48 @@ function PropertyPanel({ component, variables, onPatch }: {
           </p>
         </div>
       )}
+      <div className="field">
+        <label>Layout lưới 12 cột (span / offset)</label>
+        <div className="grid-2">
+          <select aria-label="Span (số cột)" value={layoutSpan(component)}
+            onChange={(event) => {
+              const span = Number(event.target.value);
+              onPatch({ span: span >= 12 ? undefined : span });
+            }}>
+            {[12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((span) => (
+              <option key={span} value={span}>
+                {span}/12{span === 12 ? ' (cả hàng)' : span === 6 ? ' (1/2)' : span === 4 ? ' (1/3)' : span === 3 ? ' (1/4)' : ''}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Offset (cột trống phía trước)"
+            value={layoutOffset(component)}
+            onChange={(event) => {
+              const offset = Number(event.target.value);
+              onPatch({ offset: offset === 0 ? undefined : offset });
+            }}>
+            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((offset) => (
+              <option key={offset} value={offset}>offset {offset}</option>
+            ))}
+          </select>
+        </div>
+        <div className="builder-layout-quick">
+          {[{ label: 'Cả hàng', span: 12 }, { label: '1/2', span: 6 },
+            { label: '1/3', span: 4 }, { label: '1/4', span: 3 }].map((quick) => (
+            <button key={quick.span} type="button"
+              className="btn secondary builder-mini"
+              onClick={() => onPatch({
+                span: quick.span >= 12 ? undefined : quick.span,
+              })}>
+              {quick.label}
+            </button>
+          ))}
+        </div>
+        <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+          Hoặc kéo cạnh phải của component trên canvas để resize.
+          span + offset không vượt quá 12.
+        </p>
+      </div>
       <ConditionEditor title="Hiện khi (visibleWhen)" condition={component.visibleWhen}
         variables={variables}
         onChange={(condition) => onPatch({ visibleWhen: condition })} />
@@ -1025,6 +1072,7 @@ interface BuilderListProps {
   onDragEnd: () => void;
   onDragOverTarget: (target: DropTarget | null) => void;
   onDropTarget: (target: DropTarget) => void;
+  onResize: (id: string, span: number) => void;
 }
 
 function BuilderList(props: BuilderListProps) {
@@ -1092,14 +1140,51 @@ function BuilderItem(props: BuilderListProps & {
     && dropKey(dropTarget) === dropKey(after)
     && index === props.listLength - 1;
   const targetAt = (event: DragEvent): DropTarget => {
+    // Item nằm cạnh nhau theo hàng lưới: chia chéo để quyết định
+    // thả trước/sau đúng cả khi xếp ngang lẫn xếp dọc.
     const rect = event.currentTarget.getBoundingClientRect();
-    return event.clientY < rect.top + rect.height / 2 ? before : after;
+    const ratio = (event.clientX - rect.left) / Math.max(1, rect.width)
+      + (event.clientY - rect.top) / Math.max(1, rect.height);
+    return ratio < 1 ? before : after;
+  };
+  const span = layoutSpan(component);
+  const offset = layoutOffset(component);
+  const [resizingSpan, setResizingSpan] = useState<number | null>(null);
+  const startResize = (event: React.PointerEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const item = (event.currentTarget as HTMLElement).parentElement;
+    const list = item?.parentElement;
+    if (!item || !list) return;
+    const columnWidth = list.getBoundingClientRect().width / 12;
+    const startX = event.clientX;
+    const startSpan = span;
+    const maxSpan = 12 - offset;
+    setResizingSpan(startSpan);
+    const onMove = (move: PointerEvent) => {
+      const next = Math.max(1, Math.min(maxSpan,
+        Math.round(startSpan + (move.clientX - startX) / columnWidth)));
+      setResizingSpan(next);
+      props.onResize(component.id, next);
+    };
+    const onUp = () => {
+      setResizingSpan(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
   return (
     <div
       className={`builder-item${component.id === selectedId ? ' selected' : ''}`
-        + `${isDropBefore ? ' drop-before' : ''}${isDropAfter ? ' drop-after' : ''}`}
-      draggable
+        + `${isDropBefore ? ' drop-before' : ''}${isDropAfter ? ' drop-after' : ''}`
+        + `${resizingSpan !== null ? ' resizing' : ''}`}
+      style={{
+        flex: `0 0 calc(${(span / 12) * 100}% - ${8 * (1 - span / 12)}px)`,
+        marginLeft: offset > 0 ? `${(offset / 12) * 100}%` : undefined,
+      }}
+      draggable={resizingSpan === null}
       onDragStart={(event) => {
         event.stopPropagation();
         props.onDragStartItem(event, component);
@@ -1120,6 +1205,9 @@ function BuilderItem(props: BuilderListProps & {
         props.onSelect(component.id);
       }}
     >
+      {resizingSpan !== null && (
+        <span className="builder-span-badge">{resizingSpan}/12 cột</span>
+      )}
       <span className="builder-grip" aria-hidden>⋮⋮</span>
       <span className="badge">{component.type}</span>
       <span className="builder-item-label">
@@ -1134,6 +1222,11 @@ function BuilderItem(props: BuilderListProps & {
       )}
       {component.type === 'subform' && component.repeat && (
         <span className="badge">repeat</span>
+      )}
+      {(span < 12 || offset > 0) && (
+        <span className="badge" title="Layout lưới 12 cột">
+          {offset > 0 ? `+${offset} · ` : ''}{span}/12
+        </span>
       )}
       <span className="builder-item-actions">
         <button type="button" className="btn secondary builder-mini" title="Nhân bản"
@@ -1183,6 +1276,11 @@ function BuilderItem(props: BuilderListProps & {
           )}
         </div>
       )}
+      <span className="builder-resize-handle" role="separator"
+        aria-label={`Kéo để resize ${resolveLabel(component.label, locale)}`}
+        title="Kéo cạnh phải để đổi bề rộng (span/12)"
+        onPointerDown={startResize}
+        onClick={(event) => event.stopPropagation()} />
     </div>
   );
 }

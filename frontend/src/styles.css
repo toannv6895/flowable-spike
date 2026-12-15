@@ -142,3 +142,55 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-nested .builder-item { margin-bottom: 6px; }
 .badge.info { color: #7db4ff; } .badge.warning { color: var(--warning); }
 .badge.danger { color: var(--danger); }
+
+/* Tương phản theme tối: typography của amis đặt màu heading tối
+   (--text--loud-color) đè lên heading của app trên nền card tối.
+   Khôi phục màu chữ app cho heading ngoài vùng amis (.cxd-Page nền trắng
+   giữ nguyên màu tối của amis). */
+.app .card h2:not(.cxd-Page h2), .app .card h3:not(.cxd-Page h3),
+.app .card h4:not(.cxd-Page h4) { color: var(--text); }
+/* Label form amis không chịu style label uppercase của app. */
+.cxd-Form-item > label, .cxd-Form label {
+  text-transform: none; letter-spacing: normal; font-size: 14px; color: #1f2329;
+}
+.cxd-Page-title { color: #1f2329; }
+
+/* Bề rộng component con trong subform/combo theo span (adapter gắn
+   columnClassName flw-col-N; combo không nhận grid lồng). */
+.cxd-Combo-itemInner > .cxd-Form { display: flex; flex-wrap: wrap; width: 100%; }
+.cxd-Combo-itemInner .cxd-Form-item { flex: 0 0 100%; max-width: 100%; }
+.cxd-Combo-itemInner .cxd-Form-item.flw-col-1 { flex-basis: 8.333%; max-width: 8.333%; }
+.cxd-Combo-itemInner .cxd-Form-item.flw-col-2 { flex-basis: 16.666%; max-width: 16.666%; }
+.cxd-Combo-itemInner .cxd-Form-item.flw-col-3 { flex-basis: 25%; max-width: 25%; }
+.cxd-Combo-itemInner .cxd-Form-item.flw-col-4 { flex-basis: 33.333%; max-width: 33.333%; }
+.cxd-Combo-itemInner .cxd-Form-item.flw-col-5 { flex-basis: 41.666%; max-width: 41.666%; }
+.cxd-Combo-itemInner .cxd-Form-item.flw-col-6 { flex-basis: 50%; max-width: 50%; }
+.cxd-Combo-itemInner .cxd-Form-item.flw-col-7 { flex-basis: 58.333%; max-width: 58.333%; }
+.cxd-Combo-itemInner .cxd-Form-item.flw-col-8 { flex-basis: 66.666%; max-width: 66.666%; }
+.cxd-Combo-itemInner .cxd-Form-item.flw-col-9 { flex-basis: 75%; max-width: 75%; }
+.cxd-Combo-itemInner .cxd-Form-item.flw-col-10 { flex-basis: 83.333%; max-width: 83.333%; }
+.cxd-Combo-itemInner .cxd-Form-item.flw-col-11 { flex-basis: 91.666%; max-width: 91.666%; }
+
+/* Builder layout lưới 12 cột: canvas flex-wrap, item rộng theo span,
+   tay nắm kéo cạnh phải để resize. */
+.builder-canvas, .builder-nested { display: flex; flex-wrap: wrap; gap: 8px; }
+.builder-canvas > p, .builder-nested > p { flex-basis: 100%; }
+.builder-item { position: relative; margin-bottom: 0; align-content: flex-start; }
+.builder-resize-handle {
+  position: absolute; top: 0; right: -4px; width: 10px; height: 100%;
+  cursor: ew-resize; z-index: 2; touch-action: none;
+}
+.builder-resize-handle::after {
+  content: ''; position: absolute; top: 20%; right: 4px; width: 3px; height: 60%;
+  border-radius: 2px; background: var(--border);
+}
+.builder-item:hover .builder-resize-handle::after,
+.builder-item.resizing .builder-resize-handle::after { background: var(--accent); }
+.builder-span-badge {
+  position: absolute; top: -10px; right: 8px; z-index: 3;
+  background: var(--accent); color: #fff; font-size: 11px; font-weight: 700;
+  border-radius: 999px; padding: 1px 8px; pointer-events: none;
+}
+.builder-layout-quick { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 12px; }
+.builder-item { color: var(--text); }
+.builder-item-label { color: var(--text); }

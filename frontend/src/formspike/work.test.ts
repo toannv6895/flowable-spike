@@ -16,6 +16,14 @@ import {
 } from './normalize';
 import { loanForm, slaDefinitionsPage } from './schema';
 
+/** Mở phẳng hàng grid layout thành danh sách component để tra theo name. */
+function flattenBody(body: Record<string, unknown>[]): Record<string, unknown>[] {
+  return body.flatMap((c) => c.type === 'grid'
+    ? (c.columns as { body: Record<string, unknown>[] }[]).flatMap((col) => col.body)
+    : [c]);
+}
+
+
 const identity = { tenant: 'default', user: 'olivia', groups: 'approvers' };
 
 describe('flw.* condition translation', () => {
@@ -83,7 +91,7 @@ describe('adapter: task/start form, file, picker, page', () => {
     const amis = formToAmis(loanForm, 'vi') as {
       body: { body: Record<string, unknown>[] };
     };
-    const byName = Object.fromEntries(amis.body.body.map((c) => [c.name, c]));
+    const byName = Object.fromEntries(flattenBody(amis.body.body).map((c) => [c.name, c]));
     expect(byName.document.receiver).toBe('post:/api/forms/files');
     expect(byName.document.extractValue).toBe(false);
     expect(byName.approver.pickerKind).toBe('userGroup');

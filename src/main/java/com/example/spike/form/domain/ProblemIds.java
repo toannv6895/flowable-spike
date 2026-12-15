@@ -21,6 +21,7 @@ public final class ProblemIds {
     public static final String MULTIPLE_PRIMARY_OUTCOMES = "multiplePrimaryOutcomes";
     public static final String INVALID_CONDITION = "invalidCondition";
     public static final String INVALID_DATASOURCE = "invalidDatasource";
+    public static final String INVALID_LAYOUT = "invalidLayout";
     // Submission (runtime) problems
     public static final String REQUIRED = "required";
     public static final String INVALID_TYPE = "invalidType";

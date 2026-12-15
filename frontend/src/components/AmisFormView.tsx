@@ -9,7 +9,9 @@ import { normalizeInitialVariables } from '../formspike/normalize';
 import { FormSchema, Locale, PageSchema } from '../formspike/schema';
 import { registerCustomRenderers } from '../formspike/CustomRenderers';
 import { registerUserPicker } from '../formspike/UserPicker';
+import { amisLocale, registerAmisLocales } from '../formspike/amis-locale';
 
+registerAmisLocales();
 registerUserPicker();
 registerCustomRenderers();
 
@@ -65,7 +67,7 @@ export const AmisFormView = memo(function AmisFormView({
         : undefined,
       currentUser: identity.user,
     });
-    return <div>{amisRender(amisSchema as never, {}, env as never)}</div>;
+    return <div>{amisRender(amisSchema as never, { locale: amisLocale(locale) } as never, env as never)}</div>;
   } catch (error) {
     return (
       <div className="alert error">
@@ -94,7 +96,7 @@ export const AmisPageView = memo(function AmisPageView({
 }: AmisPageViewProps) {
   const env = useStableEnv(identity, handlers);
   try {
-    return <div>{amisRender(pageToAmis(page, locale) as never, {}, env as never)}</div>;
+    return <div>{amisRender(pageToAmis(page, locale) as never, { locale: amisLocale(locale) } as never, env as never)}</div>;
   } catch (error) {
     return (
       <div className="alert error">

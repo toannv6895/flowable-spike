@@ -6,6 +6,8 @@ import {
   FormComponent,
   FormOutcome,
   FormSchema,
+  layoutOffset,
+  layoutSpan,
   LegacyDatasource,
   Locale,
   PageSchema,
@@ -153,7 +155,7 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
     return {
       type: 'panel',
       title: resolveLabel(c.label, locale),
-      body: (c.components ?? []).map((child) => componentToAmis(child, locale)),
+      body: componentsToAmis(c.components ?? [], locale),
       visibleOn: conditionToAmis(c.visibleWhen),
     };
   }
@@ -162,7 +164,7 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
       type: 'tabs',
       tabs: (c.tabs ?? []).map((tab) => ({
         title: resolveLabel(tab.label, locale),
-        body: tab.components.map((child) => componentToAmis(child, locale)),
+        body: componentsToAmis(tab.components, locale),
       })),
       visibleOn: conditionToAmis(c.visibleWhen),
     };
@@ -229,9 +231,71 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
         multiLine: true,
         addable: c.repeat ?? false,
         removable: c.repeat ?? false,
-        items: (c.components ?? []).map((child) => componentToAmis(child, locale)),
+        items: (c.components ?? []).map((child) => ({
+          ...componentToAmis(child, locale),
+          // Combo không nhận grid lồng; bề rộng con qua className
+          // flw-col-* + CSS trong styles.css (columnClassName bị combo
+          // bỏ qua ở mode normal — kiểm chứng browser 2026-12-15).
+          ...(layoutSpan(child) < 12
+            ? {
+                className: `flw-col-${layoutSpan(child)}`,
+                columnClassName: `flw-col-${layoutSpan(child)}`,
+              }
+            : {}),
+        })),
       };
   }
+}
+
+
+/**
+ * Đóng danh sách component thành hàng theo layout lưới 12 cột.
+ * Component span 12 (mặc định, definition cũ) giữ nguyên render trực tiếp
+ * một hàng như trước; các component span < 12 liên tiếp được gom vào một
+ * amis `grid` (columns md=span) cho tới khi đầy 12 cột thì xuống hàng.
+ * offset dịch bằng margin-left theo % vì grid amis không có offset class.
+ * visibleOn gắn cả lên cột để component ẩn không để lại khoảng trống.
+ */
+export function componentsToAmis(
+  components: FormComponent[],
+  locale: Locale,
+): AmisSchema[] {
+  const out: AmisSchema[] = [];
+  let columns: AmisSchema[] = [];
+  let used = 0;
+  const flush = () => {
+    if (columns.length > 0) {
+      out.push({ type: 'grid', columns });
+      columns = [];
+      used = 0;
+    }
+  };
+  for (const component of components) {
+    const span = layoutSpan(component);
+    const offset = layoutOffset(component);
+    if (component.type === 'hidden' || (span >= 12 && offset === 0)) {
+      flush();
+      out.push(componentToAmis(component, locale));
+      continue;
+    }
+    if (used + offset + span > 12) {
+      flush();
+    }
+    columns.push({
+      md: span,
+      ...(offset > 0
+        ? { style: { marginLeft: `${(offset / 12) * 100}%` } }
+        : {}),
+      visibleOn: conditionToAmis(component.visibleWhen),
+      body: [componentToAmis(component, locale)],
+    });
+    used += offset + span;
+    if (used >= 12) {
+      flush();
+    }
+  }
+  flush();
+  return out;
 }
 
 /** Mọi biến của form (kể cả subform là một biến mảng) cho payload outcome. */
@@ -358,7 +422,7 @@ export function formToAmis(
         // nên không bị gửi thành process variable).
         [FLW_CURRENT_USER_VARIABLE]: options.currentUser ?? '',
       },
-      body: form.components.map((c) => componentToAmis(c, locale)),
+      body: componentsToAmis(form.components, locale),
       actions: form.outcomes.map((o) => outcomeToAmis(form, o, locale, targetSubmitUrl, formId)),
     },
   };

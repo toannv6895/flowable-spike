@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  componentsToAmis,
   datasourceToAmis,
   formToAmis,
   normalizeDatasource,
@@ -7,6 +8,14 @@ import {
 } from './adapter';
 import { conditionNodeToExpression, conditionToAmis } from './condition';
 import { FormSchema, loanForm, resolveLabel } from './schema';
+
+/** Mở phẳng hàng grid layout thành danh sách component để tra theo name. */
+function flattenBody(body: Record<string, unknown>[]): Record<string, unknown>[] {
+  return body.flatMap((c) => c.type === 'grid'
+    ? (c.columns as { body: Record<string, unknown>[] }[]).flatMap((col) => col.body)
+    : [c]);
+}
+
 
 describe('condition translator', () => {
   it('keeps raw string conditions', () => {
@@ -68,7 +77,7 @@ describe('form adapter', () => {
   };
 
   it('maps core components and condition trees', () => {
-    const byName = Object.fromEntries(amis.body.body.map((c) => [c.name, c]));
+    const byName = Object.fromEntries(flattenBody(amis.body.body).map((c) => [c.name, c]));
     expect(byName.applicant.type).toBe('input-text');
     expect(byName.disbursementDate.type).toBe('input-date');
     expect(byName.channel.type).toBe('radios');
@@ -201,7 +210,7 @@ describe('datasource adapter', () => {
     const amis = formToAmis(loanForm, 'vi') as {
       body: { body: Record<string, unknown>[] };
     };
-    const loanType = amis.body.body.find((c) => c.name === 'loanType');
+    const loanType = flattenBody(amis.body.body).find((c) => c.name === 'loanType');
     expect(loanType?.source).toEqual({
       method: 'get',
       url: '/api/forms/datasources/master-data/businessTypes',
@@ -228,8 +237,8 @@ describe('i18n labels', () => {
     const en = formToAmis(loanForm, 'en') as typeof vi;
     expect(vi.title).toBe('Đơn vay');
     expect(en.title).toBe('Loan application');
-    const viByName = Object.fromEntries(vi.body.body.map((c) => [c.name, c]));
-    const enByName = Object.fromEntries(en.body.body.map((c) => [c.name, c]));
+    const viByName = Object.fromEntries(flattenBody(vi.body.body).map((c) => [c.name, c]));
+    const enByName = Object.fromEntries(flattenBody(en.body.body).map((c) => [c.name, c]));
     expect(viByName.applicant.label).toBe('Người vay');
     expect(viByName.applicant.placeholder).toBe('Họ và tên');
     expect(enByName.applicant.label).toBe('Applicant');
@@ -355,5 +364,77 @@ describe('adapter: richText/signature/image/badge/progress/panel/tabs', () => {
     expect(types).toContain('tag');
     expect(types).toContain('wrapper');
     expect(types).toContain('image');
+  });
+});
+
+describe('layout grid 12 cột (span/offset)', () => {
+  const text = (id: string, span?: number, offset?: number) => ({
+    id, type: 'text' as const, label: id, variable: id, span, offset,
+  });
+
+  it('definition cũ không layout render trực tiếp như cũ', () => {
+    const body = componentsToAmis([text('a'), text('b')], 'vi');
+    expect(body.map((c) => c.type)).toEqual(['input-text', 'input-text']);
+  });
+
+  it('hai span 6 đóng thành một hàng grid, span 12 xuống hàng riêng', () => {
+    const body = componentsToAmis(
+      [text('a', 6), text('b', 6), text('c'), text('d', 4), text('e', 4), text('f', 4)], 'vi');
+    expect(body).toHaveLength(3);
+    const first = body[0] as { type: string; columns: { md: number }[] };
+    expect(first.type).toBe('grid');
+    expect(first.columns.map((c) => c.md)).toEqual([6, 6]);
+    expect(body[1].type).toBe('input-text');
+    const third = body[2] as { columns: { md: number }[] };
+    expect(third.columns.map((c) => c.md)).toEqual([4, 4, 4]);
+  });
+
+  it('tràn 12 cột thì xuống hàng; offset dịch margin-left và tính vào hàng', () => {
+    const body = componentsToAmis([text('a', 8), text('b', 8), text('c', 6, 3)], 'vi');
+    expect(body).toHaveLength(3);
+    const last = body[2] as {
+      columns: { md: number; style?: { marginLeft: string } }[];
+    };
+    expect(last.columns[0].md).toBe(6);
+    expect(last.columns[0].style?.marginLeft).toBe('25%');
+  });
+
+  it('visibleOn gắn lên cột để ẩn không để khoảng trống', () => {
+    const body = componentsToAmis([{
+      ...text('a', 6),
+      visibleWhen: { op: 'gt' as const, variable: 'amount', value: 5 },
+    }], 'vi');
+    const grid = body[0] as { columns: { visibleOn?: string }[] };
+    expect(grid.columns[0].visibleOn).toBe('${amount > 5}');
+  });
+
+  it('panel/tabs con đóng hàng; subform con nhận columnClassName', () => {
+    const form: FormSchema = {
+      key: 'layoutForm', name: 'Layout',
+      components: [
+        { id: 'p', type: 'panel', label: 'Panel', components: [text('a', 6), text('b', 6)] },
+        {
+          id: 's', type: 'subform', label: 'Sub', variable: 'items', repeat: true,
+          components: [text('name', 6), text('amt', 6)],
+        },
+      ],
+      outcomes: [{ value: 'submit', label: 'Submit', primary: true }],
+    };
+    const amis = formToAmis(form, 'vi') as {
+      body: { body: Record<string, unknown>[] };
+    };
+    const panel = amis.body.body[0];
+    expect((panel.body as { type: string }[])[0].type).toBe('grid');
+    const combo = amis.body.body[1];
+    const items = combo.items as { columnClassName?: string }[];
+    expect(items.map((i) => i.columnClassName)).toEqual(['flw-col-6', 'flw-col-6']);
+  });
+
+  it('seed Loan có hàng 2 cột', () => {
+    const loan = formToAmis(loanForm, 'vi') as {
+      body: { body: Record<string, unknown>[] };
+    };
+    const grids = loan.body.body.filter((c) => c.type === 'grid');
+    expect(grids.length).toBeGreaterThanOrEqual(3);
   });
 });

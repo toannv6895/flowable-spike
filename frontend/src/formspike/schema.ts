@@ -113,6 +113,25 @@ export interface FormComponent {
   /** file: giới hạn dung lượng (byte) và accept. */
   maxSize?: number;
   accept?: string;
+  /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
+   *  và số cột trống phía trước (0-11). Adapter đóng các component liên
+   *  tiếp thành hàng grid amis; definition cũ không có layout render
+   *  như cũ (mỗi component một hàng). span+offset không được vượt 12. */
+  span?: number;
+  offset?: number;
+}
+
+/** Chuẩn hóa span về 1-12 (mặc định 12), offset về 0-11 (mặc định 0). */
+export function layoutSpan(component: FormComponent): number {
+  const span = component.span;
+  if (typeof span !== 'number' || !Number.isFinite(span)) return 12;
+  return Math.max(1, Math.min(12, Math.round(span)));
+}
+
+export function layoutOffset(component: FormComponent): number {
+  const offset = component.offset;
+  if (typeof offset !== 'number' || !Number.isFinite(offset)) return 0;
+  return Math.max(0, Math.min(11, Math.round(offset)));
 }
 
 export interface FormOutcome {
@@ -182,32 +201,32 @@ export const loanForm: FormSchema = {
         + '%3C/svg%3E',
     },
     {
-      id: 'c1', type: 'text', label: { vi: 'Người vay', en: 'Applicant' },
+      id: 'c1', span: 6, type: 'text', label: { vi: 'Người vay', en: 'Applicant' },
       variable: 'applicant', required: true,
       placeholder: { vi: 'Họ và tên', en: 'Full name' },
     },
     {
-      id: 'c2', type: 'number', label: { vi: 'Số tiền', en: 'Amount' },
+      id: 'c2', span: 6, type: 'number', label: { vi: 'Số tiền', en: 'Amount' },
       variable: 'amount', required: true,
     },
     {
-      id: 'c3', type: 'select', label: { vi: 'Loại khoản vay', en: 'Loan type' },
+      id: 'c3', span: 6, type: 'select', label: { vi: 'Loại khoản vay', en: 'Loan type' },
       variable: 'loanType', required: true,
       datasource: { type: 'masterData', collectionKey: 'businessTypes' },
     },
     {
-      id: 'c6', type: 'date', label: { vi: 'Ngày giải ngân', en: 'Disbursement date' },
+      id: 'c6', span: 6, type: 'date', label: { vi: 'Ngày giải ngân', en: 'Disbursement date' },
       variable: 'disbursementDate',
     },
     {
-      id: 'c7', type: 'radio', label: { vi: 'Kênh nộp', en: 'Channel' }, variable: 'channel',
+      id: 'c7', span: 6, type: 'radio', label: { vi: 'Kênh nộp', en: 'Channel' }, variable: 'channel',
       datasource: { type: 'static', options: [
         { label: { vi: 'Chi nhánh', en: 'Branch' }, value: 'branch' },
         { label: { vi: 'Trực tuyến', en: 'Online' }, value: 'online' },
       ] },
     },
     {
-      id: 'c8', type: 'switch', label: { vi: 'Có nợ hiện hữu', en: 'Has existing debt' },
+      id: 'c8', span: 6, type: 'switch', label: { vi: 'Có nợ hiện hữu', en: 'Has existing debt' },
       variable: 'hasDebt',
     },
     {
@@ -220,11 +239,11 @@ export const loanForm: FormSchema = {
       requiredWhen: { op: 'eq', variable: 'hasDebt', value: true },
     },
     {
-      id: 'c10', type: 'userPicker', label: { vi: 'Người phê duyệt', en: 'Approver' },
+      id: 'c10', span: 6, type: 'userPicker', label: { vi: 'Người phê duyệt', en: 'Approver' },
       variable: 'approver',
     },
     {
-      id: 'c11', type: 'file', label: { vi: 'Tài liệu kèm theo', en: 'Supporting document' },
+      id: 'c11', span: 6, type: 'file', label: { vi: 'Tài liệu kèm theo', en: 'Supporting document' },
       variable: 'document', maxSize: 5_000_000,
     },
     {
@@ -232,11 +251,11 @@ export const loanForm: FormSchema = {
       variable: 'guarantors', repeat: true,
       components: [
         {
-          id: 'c12a', type: 'text', label: { vi: 'Tên người bảo lãnh', en: 'Guarantor name' },
+          id: 'c12a', span: 6, type: 'text', label: { vi: 'Tên người bảo lãnh', en: 'Guarantor name' },
           variable: 'name', required: true,
         },
         {
-          id: 'c12b', type: 'number',
+          id: 'c12b', span: 6, type: 'number',
           label: { vi: 'Số tiền bảo lãnh', en: 'Guaranteed amount' },
           variable: 'guaranteedAmount',
         },

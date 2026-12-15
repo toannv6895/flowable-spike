@@ -46,6 +46,8 @@ public final class FormFields {
     public static final String SRC = "src";
     public static final String LEVEL = "level";
     public static final String TABS = "tabs";
+    public static final String SPAN = "span";
+    public static final String OFFSET = "offset";
 
     private FormFields() {
     }

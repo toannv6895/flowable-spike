@@ -171,6 +171,45 @@ class FormHttpTest {
     }
 
     @Test
+    void validateLayoutSpanOffset() throws Exception {
+        // span/offset hợp lệ (kể cả trong panel/subform) validate sạch.
+        mockMvc.perform(post("/api/forms/layoutForm/validate")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"layoutForm","name":"Layout",
+                                 "components":[
+                                   {"id":"a","type":"text","variable":"a","span":6},
+                                   {"id":"b","type":"text","variable":"b","span":6,"offset":0},
+                                   {"id":"c","type":"text","variable":"c","span":6,"offset":3},
+                                   {"id":"p","type":"panel","label":"P","components":[
+                                     {"id":"d","type":"text","variable":"d","span":4}]}],
+                                 "outcomes":[{"value":"submit","primary":true}]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.validationStatus").value("valid"));
+
+        // span ngoài 1-12, offset ngoài 0-11, span+offset > 12, sai kiểu.
+        mockMvc.perform(post("/api/forms/badLayout/validate")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"badLayout","name":"Bad layout",
+                                 "components":[
+                                   {"id":"a","type":"text","variable":"a","span":13},
+                                   {"id":"b","type":"text","variable":"b","span":0},
+                                   {"id":"c","type":"text","variable":"c","offset":12},
+                                   {"id":"d","type":"text","variable":"d","span":8,"offset":6},
+                                   {"id":"e","type":"text","variable":"e","span":"6"}],
+                                 "outcomes":[{"value":"submit","primary":true}]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.validationStatus").value("error"))
+                .andExpect(jsonPath("$.validations[?(@.problemId=='invalidLayout')]").isNotEmpty())
+                .andExpect(jsonPath("$.validations.length()").value(5));
+    }
+
+    @Test
     void deployInvalidReturns400WithValidations() throws Exception {
         mockMvc.perform(post("/api/forms")
                         .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)

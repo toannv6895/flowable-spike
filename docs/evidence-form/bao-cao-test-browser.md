@@ -95,3 +95,64 @@ thật và property panel mở đúng; chưa mô phỏng chuột kéo vật lý.
   trước khi sửa React/MobX có biểu hiện nặng hơn (store chết, panel
   kẹt fallback) — cần Olivia kiểm tra lại `npm run dev` trên máy thật
   sau các sửa dependency này.
+
+## Layout 12 cột + fix giao diện (đợt 2, 2026-12-15)
+
+Test Chromium headless (puppeteer), backend 8080 + frontend production
+build cổng 5174: **14 PASS / 0 FAIL**, screenshot 23–29 trong thư mục này
+(PNG local, không push được qua snapshot). Stack đã dừng, port sạch.
+Kiểm chứng kèm: vitest 83/83, mvn test 109/109, build pass heap mặc định.
+
+Thay đổi:
+
+- **Layout lưới 12 cột:** schema thêm `span` (1–12, mặc định 12) và
+  `offset` (0–11) trực tiếp trên component — thiết kế ít phá vỡ nhất,
+  definition cũ không layout render như cũ. Adapter đóng các component
+  span < 12 liên tiếp thành hàng amis `grid` (columns md=span, tràn 12
+  xuống hàng, offset dịch margin-left theo % vì grid amis không có
+  offset class, visibleOn gắn lên cột). Panel/tabs con đóng hàng đệ quy;
+  subform con qua className `flw-col-*` + CSS (combo bỏ qua
+  columnClassName ở mode normal — đã kiểm chứng DOM). Validator backend
+  problemId `invalidLayout` cho span/offset sai khoảng, sai kiểu hoặc
+  span+offset > 12. Seed Loan (backend + fallback frontend) span 6 theo
+  cặp: applicant|amount, loanType|disbursementDate, channel|hasDebt,
+  approver|document, guarantor name|amount.
+- **Builder:** canvas flex-wrap, item rộng theo span kèm badge `6/12`;
+  kéo cạnh phải resize span (badge `7/12 cột` khi kéo, chuột thật qua
+  puppeteer: 6 → 7), panel thuộc tính span/offset + nút chia nhanh
+  Cả hàng/1/2/1/3/1/4, thả kéo-thả chia chéo để đúng khi xếp ngang.
+  Preview amis phản ánh cột mới (md4 sau chia 1/3).
+- **Localize amis:** nạp en-US sẵn của amis-ui, dictionary vi-VN tự bổ
+  sung (~170 khóa: placeholder, upload, CRUD/pagination, combo, validation),
+  locale dự phòng en-US thay zh-CN, toggle VI/EN truyền locale khi render.
+  Kiểm chứng: không còn ký tự Trung trên UI chính ở cả VI lẫn EN
+  (placeholder "Vui lòng chọn"/"Chọn ngày", nút "Tải tệp lên"/"Thêm mới"/
+  "Tìm kiếm", `<Trống>` thay `<空>`).
+- **Label Approver:** nguyên nhân custom renderer đăng ký bằng
+  `registerRenderer` (isFormItem không bọc label); đổi sang
+  `registerFormItem` cho userPicker/richText/signature — label
+  Approver/Người phê duyệt hiển thị ở cả hai locale.
+- **Tương phản theme tối:** typography amis đặt màu heading tối đè heading
+  card trên nền tối; khôi phục màu chữ app cho heading trong card ngoài
+  vùng amis, label form amis bỏ uppercase của app, chữ builder item sáng
+  lại. Heading "Form Engine (amis)" đo được rgb(232,236,246).
+
+| # | Bước | Kết quả | Screenshot |
+|---|------|---------|------------|
+| 1 | Form Loan layout 2 cột (2 cặp field cùng hàng) | PASS | 23-layout-2-cot-locale-vi.png |
+| 2 | Locale VI không chữ Trung, placeholder/nút tiếng Việt | PASS | 23 |
+| 3 | Label Approver hiển thị (VI + EN) | PASS | 23, 24-locale-en-approver-label.png |
+| 4 | Subform Guarantors con 2 cột sau Thêm mới | PASS | 23 |
+| 5 | Heading card theme tối tương phản rõ | PASS | 23 |
+| 6 | Locale EN không chữ Trung | PASS | 24 |
+| 7 | Canvas builder item theo span + badge 6/12 | PASS | 25-builder-canvas-layout.png |
+| 8 | Kéo cạnh phải resize 6 → 7, badge khi kéo | PASS | 26-builder-resize-dang-keo.png, 27-builder-sau-resize.png |
+| 9 | Panel span/offset + chia nhanh 1/3 → span 4 | PASS | 27 |
+| 10 | Preview amis cột md4 | PASS | 28-builder-preview-layout.png |
+| 11 | Page datatable CRUD locale VI không chữ Trung | PASS | 29-page-datatable-locale-vi.png |
+
+Còn lại: 1 pageerror mobx-state-tree khi form remount (đã ghi từ đợt
+trước, không chặn luồng); vài chuỗi amis ngoài dictionary vi lùi về
+tiếng Anh (không còn tiếng Trung); label seed backend Loan vẫn tiếng Anh
+(Applicant/Approver…) nên toggle VI chỉ đổi chuỗi amis + nhãn song ngữ
+của definition, không dịch label seed.
