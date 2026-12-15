@@ -273,6 +273,7 @@ function outcomeToAmis(
   outcome: FormOutcome,
   locale: Locale,
   targetSubmitUrl: string,
+  formId: string,
 ): AmisSchema {
   const base: AmisSchema = {
     type: 'button',
@@ -307,8 +308,11 @@ function outcomeToAmis(
     onEvent: {
       click: {
         actions: [
-          { actionType: 'setValue', args: { value: { outcome: outcome.value } } },
-          { actionType: 'submit' },
+          // componentId bắt buộc: action submit/setValue không target
+          // thì amis không tìm thấy form, bấm outcome không phát request
+          // (phát hiện khi test browser thật 2026-12-15).
+          { actionType: 'setValue', componentId: formId, args: { value: { outcome: outcome.value } } },
+          { actionType: 'submit', componentId: formId },
         ],
       },
     },
@@ -323,11 +327,14 @@ export function formToAmis(
   const primaryOutcome = form.outcomes.find((o) => o.primary)?.value
     ?? form.outcomes[0]?.value;
   const targetSubmitUrl = options.submitUrl ?? submitUrl(form);
+  const formId = `flw-form-${form.key.replace(/[^A-Za-z0-9_-]/g, '-')}`;
   return {
     type: 'page',
     title: resolveLabel(form.name, locale),
     body: {
       type: 'form',
+      id: formId,
+      name: formId,
       title: '',
       // Submit thật {outcome, variables} tới endpoint theo ngữ cảnh:
       // /api/forms/{key}/submit | /api/forms/tasks/{taskId}/submit |
@@ -352,7 +359,7 @@ export function formToAmis(
         [FLW_CURRENT_USER_VARIABLE]: options.currentUser ?? '',
       },
       body: form.components.map((c) => componentToAmis(c, locale)),
-      actions: form.outcomes.map((o) => outcomeToAmis(form, o, locale, targetSubmitUrl)),
+      actions: form.outcomes.map((o) => outcomeToAmis(form, o, locale, targetSubmitUrl, formId)),
     },
   };
 }

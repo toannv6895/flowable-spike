@@ -175,3 +175,18 @@ Schema của mình là nguồn sự thật; amis là renderer sau lớp adapter.
 
 - (Không còn mục blocked trong danh sách partial cũ; các giới hạn còn lại
   nằm ở mục Partial phía trên.)
+
+## Test browser thật 2026-12-15
+
+Chạy Chromium headless (puppeteer) với backend 8080 + frontend production
+build: **23 PASS / 0 FAIL**, 22 screenshot + báo cáo tại
+`docs/evidence-form/bao-cao-test-browser.md` (PNG chỉ local, snapshot
+GitHub không hỗ trợ binary). Phát hiện và sửa 4 bug chặn luồng mà
+mvn/vitest không thấy: React 19 bỏ `findDOMNode` làm form trắng (hạ
+React 18.3.1), MobX hai phiên bản 7 vs 4 (chốt mobx 4.15.7 +
+mobx-react-lite 2.2.2), outcome submit thiếu `componentId` nên bấm
+Approve không phát request, user picker lệch envelope options và page
+seed lồng columns trong components[]. Còn ghi nhận: amis chưa localize
+(placeholder/nút tiếng Trung), label Approver không hiện, tương phản
+theme tối thấp ở một số heading, 1 pageerror mobx-state-tree khi form
+remount. Cần kiểm tra lại `npm run dev` trên máy thật sau sửa dependency.

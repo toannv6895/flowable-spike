@@ -46,7 +46,13 @@ function UserPicker(props: UserPickerProps) {
       if ((result.data?.status ?? 0) !== 0) {
         throw new Error(result.data?.msg ?? `HTTP ${result.status ?? '?'}`);
       }
-      return result.data?.data?.options ?? [];
+      // amis có thể bọc/gỡ một lớp envelope trước khi đưa fetcher cho
+      // custom renderer: nhận cả data.data.options lẫn data.options
+      // (phát hiện khi test browser thật 2026-12-15: options rỗng).
+      const envelope = result.data as
+        | { data?: { options?: IdentityOption[] }; options?: IdentityOption[] }
+        | undefined;
+      return envelope?.data?.options ?? envelope?.options ?? [];
     }))
       .then((lists) => {
         if (!cancelled) {

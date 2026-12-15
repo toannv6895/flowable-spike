@@ -156,9 +156,16 @@ export function normalizePageDefinition(
   fallbackKey: string,
 ): PageSchema | null {
   const unwrapped = unwrapDefinition(payload);
-  // Definition có thể lồng bảng trong datatable/table/body.
+  // Definition có thể lồng bảng trong datatable/table/body, hoặc trong
+  // components[] dạng component type datatable/table (seed backend).
+  const componentTable = unwrapped && Array.isArray(unwrapped.components)
+    ? unwrapped.components.find((component) => isRecord(component)
+      && (component.type === 'datatable' || component.type === 'table')
+      && Array.isArray(component.columns))
+    : undefined;
   const nested = unwrapped && !Array.isArray(unwrapped.columns)
-    ? [unwrapped.datatable, unwrapped.table, unwrapped.body].find(isRecord)
+    ? [unwrapped.datatable, unwrapped.table, unwrapped.body, componentTable]
+      .find(isRecord)
     : undefined;
   const record = unwrapped && nested ? { ...unwrapped, ...nested } : unwrapped;
   if (!record || !Array.isArray(record.columns)) {
