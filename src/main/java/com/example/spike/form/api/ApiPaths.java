@@ -10,6 +10,10 @@ public final class ApiPaths {
     public static final String FORM_SUBMISSIONS = "/{key}/submissions";
     public static final String TASK_FORM = "/tasks/{taskId}";
     public static final String TASK_SUBMIT = "/tasks/{taskId}/submit";
+    public static final String PROCESS_INSTANCE_FORM = "/process-instances/{processInstanceId}";
+    public static final String PROCESS_INSTANCE_SUBMIT = "/process-instances/{processInstanceId}/submit";
+    public static final String CASE_INSTANCE_FORM = "/case-instances/{caseInstanceId}";
+    public static final String CASE_INSTANCE_SUBMIT = "/case-instances/{caseInstanceId}/submit";
     public static final String DATASOURCE_MASTER_DATA = "/datasources/master-data/{collectionKey}";
     public static final String DATASOURCE_SERVICE_REGISTRY = "/datasources/service-registry";
     public static final String START_FORM = "/start/{processDefinitionKey}";

@@ -46,6 +46,27 @@ Mở http://localhost:5173, identity mặc định trong UI cần groups chứa
 
 ## Giới hạn đã biết
 
-Builder kéo-thả chưa có (amis-editor đã đánh giá, chưa tích hợp);
-identity là seed cấu hình; file chưa có xoá/list; inbox chưa lọc
-candidate groups.
+Identity là seed cấu hình; file chưa có xoá/list; inbox chưa lọc
+candidate groups; subform chưa kéo-thả component con.
+
+## Builder kéo-thả
+
+- Tab **Form spike** → chế độ Builder: kéo component từ palette vào canvas
+  (hoặc bấm để thêm cuối), kéo sắp xếp lại, click chọn để sửa thuộc tính
+  (label VI/EN, required, điều kiện hiện/bắt buộc đơn giản, datasource),
+  nhân bản/xoá; preview amis cập nhật trực tiếp bên dưới.
+- Mở definition có sẵn từ dropdown hoặc tạo mới key/name; Validate hiển thị
+  problems; Deploy lưu version mới. Tab JSON (nâng cao) đồng bộ hai chiều.
+
+## Form cấp process/case
+
+- Tab **Work**: sau khi start process mẫu, bảng process instance có nút
+  "Mở form scope" (`loanProcessOverview`) — sửa biến, submit Save, biến
+  process cập nhật, task review không bị complete.
+- "Start case mẫu" tạo `loanCaseSample`; mở form scope case
+  (`loanCaseOverview`) submit cập nhật biến case; task review của case mở
+  form `loanApplication` như task thường.
+- API: `GET/POST /api/forms/process-instances/{id}[/submit]`,
+  `GET/POST /api/forms/case-instances/{id}[/submit]`,
+  `GET /api/work/process-instances`, `GET /api/work/case-instances`,
+  `POST /api/work/sample-case/start`.

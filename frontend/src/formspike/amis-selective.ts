@@ -13,6 +13,7 @@ import 'amis/lib/renderers/Pagination';
 import 'amis/lib/renderers/Spinner';
 import 'amis/lib/renderers/Tpl';
 import 'amis/lib/renderers/Plain';
+import 'amis/lib/renderers/Divider';
 import 'amis/lib/renderers/Form/InputText';
 import 'amis/lib/renderers/Form/InputNumber';
 import 'amis/lib/renderers/Form/Textarea';

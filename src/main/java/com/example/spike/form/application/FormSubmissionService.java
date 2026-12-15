@@ -9,6 +9,7 @@ import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.form.domain.FormException;
 import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.domain.ScopeTypes;
 import com.example.spike.form.infrastructure.persistence.FormSubmissionEntity;
 import com.example.spike.form.infrastructure.persistence.FormSubmissionRepository;
 import tools.jackson.databind.JsonNode;
@@ -27,7 +28,8 @@ public class FormSubmissionService {
 
     /** Outcome of an accepted submission. */
     public record Submission(long submissionId, String formKey, int definitionVersion, String outcome,
-                             ObjectNode variables, String actor, String taskId, Instant createdAt) {
+                             ObjectNode variables, String actor, String taskId,
+                             String scopeType, String scopeId, Instant createdAt) {
     }
 
     private final FormDefinitionService definitionService;
@@ -57,6 +59,18 @@ public class FormSubmissionService {
     @Transactional
     public Submission submitAgainst(String tenantId, JsonNode definition, String outcome,
                                     JsonNode variables, String actor, String taskId) {
+        return submitAgainst(tenantId, definition, outcome, variables, actor, taskId,
+                taskId == null ? null : ScopeTypes.TASK, taskId);
+    }
+
+    /**
+     * As above, recording the scope the form was submitted against
+     * (task/process/case + scope id) on the audit record.
+     */
+    @Transactional
+    public Submission submitAgainst(String tenantId, JsonNode definition, String outcome,
+                                    JsonNode variables, String actor, String taskId,
+                                    String scopeType, String scopeId) {
         String formKey = definition.path(FormFields.KEY).asString();
         int version = definition.path(FormFields.VERSION).asInt(0);
         var result = submissionValidator.validate(definition, outcome, variables, actor);
@@ -73,9 +87,10 @@ public class FormSubmissionService {
         String effectiveActor = actor == null || actor.isBlank() ? FormDefaults.SYSTEM_ACTOR : actor;
         Instant createdAt = Instant.now();
         FormSubmissionEntity entity = submissionRepository.save(new FormSubmissionEntity(
-                tenant, formKey, version, outcome, toJson(cleaned), effectiveActor, taskId, createdAt));
+                tenant, formKey, version, outcome, toJson(cleaned), effectiveActor, taskId,
+                scopeType, scopeId, createdAt));
         return new Submission(entity.getId(), formKey, version, outcome, cleaned,
-                effectiveActor, taskId, createdAt);
+                effectiveActor, taskId, scopeType, scopeId, createdAt);
     }
 
     public List<Map<String, Object>> submissions(String tenantId, String formKey) {
@@ -96,6 +111,8 @@ public class FormSubmissionService {
         view.put("variables", fromJson(entity.getVariablesJson()));
         view.put("actor", entity.getActor());
         view.put("taskId", entity.getTaskId());
+        view.put("scopeType", entity.getScopeType());
+        view.put("scopeId", entity.getScopeId());
         view.put("createdAt", entity.getCreatedAt().toString());
         return view;
     }

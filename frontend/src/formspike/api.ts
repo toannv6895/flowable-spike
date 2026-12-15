@@ -1,21 +1,34 @@
 import { Identity } from '../api/types';
 import {
+  caseInstanceFormUrl,
   DEPLOY_SAMPLE_PROCESS_URL,
   fileDownloadUrl,
   FORM_API_BASE,
+  FORM_DEFINITIONS_URL,
+  formDefinitionUrl,
+  formValidateUrl,
   pageDefinitionUrl,
+  processInstanceFormUrl,
+  START_SAMPLE_CASE_URL,
   startFormUrl,
   taskFormUrl,
+  WORK_CASE_INSTANCES_URL,
+  WORK_PROCESS_INSTANCES_URL,
   WORK_TASKS_URL,
 } from './constants';
 import {
   extractProblems,
   FileRef,
+  FormDefinitionSummary,
   FormProblem,
   isRecord,
+  normalizeFormDefinitionList,
+  normalizeWorkInstances,
   normalizeWorkTasks,
+  WorkInstance,
   WorkTask,
 } from './normalize';
+import { FormSchema } from './schema';
 
 // Client HTTP cho Form/Work/Page/Identity: gắn identity header như api
 // client hiện tại (X-Tenant/X-User/X-Groups), lỗi mang theo problems 422
@@ -113,6 +126,43 @@ export const workApi = {
 
   getPageDefinition: (identity: Identity, pageKey: string) =>
     requestJson<unknown>(identity, pageDefinitionUrl(pageKey)),
+
+  // Builder: danh sách definition, validate, deploy version mới (PUT).
+  listFormDefinitions: async (identity: Identity): Promise<FormDefinitionSummary[]> =>
+    normalizeFormDefinitionList(await requestJson<unknown>(identity, FORM_DEFINITIONS_URL)),
+
+  validateFormDefinition: (identity: Identity, schema: FormSchema) =>
+    requestJson<unknown>(identity, formValidateUrl(schema.key), {
+      method: 'POST',
+      body: JSON.stringify(schema),
+    }),
+
+  deployFormDefinition: (identity: Identity, schema: FormSchema) =>
+    requestJson<unknown>(identity, formDefinitionUrl(schema.key), {
+      method: 'PUT',
+      body: JSON.stringify(schema),
+    }),
+
+  // Work form scope theo process/case instance.
+  listProcessInstances: async (identity: Identity): Promise<WorkInstance[]> =>
+    normalizeWorkInstances(
+      await requestJson<unknown>(identity, WORK_PROCESS_INSTANCES_URL), 'process'),
+
+  listCaseInstances: async (identity: Identity): Promise<WorkInstance[]> =>
+    normalizeWorkInstances(
+      await requestJson<unknown>(identity, WORK_CASE_INSTANCES_URL), 'case'),
+
+  getProcessInstanceForm: (identity: Identity, instanceId: string) =>
+    requestJson<unknown>(identity, processInstanceFormUrl(instanceId)),
+
+  getCaseInstanceForm: (identity: Identity, instanceId: string) =>
+    requestJson<unknown>(identity, caseInstanceFormUrl(instanceId)),
+
+  startSampleCase: (identity: Identity) =>
+    requestJson<Record<string, unknown>>(identity, START_SAMPLE_CASE_URL, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
 };
 
 /** Tải file qua fetch để gắn identity header (link <a> trần không gửi được). */

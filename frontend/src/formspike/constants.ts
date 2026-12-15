@@ -41,3 +41,22 @@ export const DEPLOY_SAMPLE_PROCESS_URL = `${WORK_API_BASE}/sample-process/deploy
 
 export const IDENTITY_USERS_URL = `${IDENTITY_API_BASE}/users`;
 export const IDENTITY_GROUPS_URL = `${IDENTITY_API_BASE}/groups`;
+
+export const FORM_DEFINITIONS_URL = FORM_API_BASE;
+export const formDefinitionUrl = (formKey: string): string =>
+  `${FORM_API_BASE}/${encodeURIComponent(formKey)}`;
+export const formValidateUrl = (formKey: string): string =>
+  `${formDefinitionUrl(formKey)}/validate`;
+
+export const WORK_PROCESS_INSTANCES_URL = `${WORK_API_BASE}/process-instances`;
+export const WORK_CASE_INSTANCES_URL = `${WORK_API_BASE}/case-instances`;
+export const START_SAMPLE_CASE_URL = `${WORK_API_BASE}/sample-case/start`;
+
+export const processInstanceFormUrl = (instanceId: string): string =>
+  `${FORM_API_BASE}/process-instances/${encodeURIComponent(instanceId)}`;
+export const processInstanceSubmitUrl = (instanceId: string): string =>
+  `${processInstanceFormUrl(instanceId)}/submit`;
+export const caseInstanceFormUrl = (instanceId: string): string =>
+  `${FORM_API_BASE}/case-instances/${encodeURIComponent(instanceId)}`;
+export const caseInstanceSubmitUrl = (instanceId: string): string =>
+  `${caseInstanceFormUrl(instanceId)}/submit`;

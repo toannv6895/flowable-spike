@@ -100,6 +100,28 @@ Schema của mình là nguồn sự thật; amis là renderer sau lớp adapter.
   FlwConditionTest 4 mới), vitest 38/38, build pass heap mặc định,
   dist 9.678.214 bytes, chunk amis 2,60 MB/gzip ~743 KB. Port sạch.
 
+- **Builder kéo-thả + form case/process scope (đợt 15/12):** builder tự xây
+  HTML5 drag-drop trên schema riêng (không amis-editor, không thêm dependency):
+  palette 14 type gồm display heading/label/divider mới, kéo chèn đúng vị trí,
+  sắp xếp lại, nhân bản/xoá, panel thuộc tính (variable, label/placeholder
+  vi/en, required, visibleWhen/requiredWhen đơn giản — condition phức tạp cũ
+  giữ nguyên nếu không sửa, datasource static/masterData/serviceRegistry),
+  outcome sửa được, canvas danh sách + preview amis thật cập nhật trực tiếp,
+  mở definition có sẵn/tạo mới/validate/deploy version mới, JSON nâng cao
+  đồng bộ hai chiều. Logic thuần `builder.ts` + vitest.
+  Form scope: `form:reference` trên `<process>` BPMN và `<case>` CMMN
+  (casePlanModel fallback), `GET/POST /api/forms/process-instances/{id}[/submit]`
+  và `case-instances/{id}[/submit]` validate server, submission kèm
+  scope_type/scope_id, ghi variables+outcome về scope, không complete task,
+  tenant khác/không form 404 problemId rõ. Seed `loanProcessOverview` gắn
+  process mẫu, case mẫu `loanCaseSample` + `loanCaseOverview` + human task;
+  `GET /api/work/process-instances|case-instances`,
+  `POST /api/work/sample-case/start`; Work UI mở form scope từ instance.
+- **Kiểm chứng đợt này:** mvn test 100/100 (FormScopeTest 8 mới), vitest
+  56/56 (+14 builder, +4 work scope), build pass heap mặc định, dist
+  9.678.214 → 9.712.167 bytes, chunk amis 2,61 MB/gzip ~744 KB. Port sạch.
+  Chưa chạy browser thật: kéo-thả/preview/submit scope cần test tay.
+
 ## Partial
 
 - Chunk form JS vẫn lớn (2,60 MB / gzip 740 KB) dù CSS đã cắt còn 1,00 MB;
@@ -110,9 +132,11 @@ Schema của mình là nguồn sự thật; amis là renderer sau lớp adapter.
   field hiện + bắt required); cần condition tree để validate đúng.
 - Unknown variables khi submit bị loại; file chưa có endpoint xoá/list, lỗi DB sau ghi bytes có thể để file mồ côi.
 - Chưa chạy thật trên trình duyệt trong sandbox; cần Olivia mở tab Form spike
-  trên máy thật kiểm tra theme, Reject không validation, subform repeat.
+  trên máy thật kiểm tra theme, Reject không validation, subform repeat,
+  kéo-thả builder và submit form scope. Subform chưa kéo-thả component con
+  (sửa tối thiểu/JSON); preview reset dữ liệu nhập thử khi sửa thuộc tính.
+  Submit scope ghi đè biến outcome của process/case.
 
 ## Blocked / chưa làm
 
-- Builder kéo-thả Design (amis-editor đã đánh giá, chưa tích hợp — xem Done),
-  form cho case/process scope, builder page kéo-thả.
+- Builder page kéo-thả.

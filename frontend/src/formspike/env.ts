@@ -18,7 +18,7 @@ import {
 // envelope amis {status, data}, và báo kết quả submit/upload về panel qua
 // handler để hiển thị submissionId/processInstanceId/problems/link file.
 
-export type SubmitKind = 'form' | 'task' | 'start';
+export type SubmitKind = 'form' | 'task' | 'start' | 'processScope' | 'caseScope';
 
 export interface SubmitResult {
   kind: SubmitKind;
@@ -45,6 +45,8 @@ interface FetcherConfig {
 export function classifySubmitUrl(url: string): SubmitKind | null {
   const path = url.split('?')[0];
   if (/^\/api\/forms\/start\/[^/]+\/submit$/.test(path)) return 'start';
+  if (/^\/api\/forms\/process-instances\/[^/]+\/submit$/.test(path)) return 'processScope';
+  if (/^\/api\/forms\/case-instances\/[^/]+\/submit$/.test(path)) return 'caseScope';
   if (/^\/api\/forms\/tasks\/[^/]+\/submit$/.test(path)) return 'task';
   if (/^\/api\/forms\/[^/]+\/submit$/.test(path)) return 'form';
   return null;

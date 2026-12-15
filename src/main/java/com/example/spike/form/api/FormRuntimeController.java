@@ -6,6 +6,7 @@ import java.util.Map;
 
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.application.FormDatasourceService;
+import com.example.spike.form.application.FormScopeService;
 import com.example.spike.form.application.FormSubmissionService;
 import com.example.spike.form.application.FormTaskService;
 import com.example.spike.form.domain.FormFields;
@@ -31,6 +32,15 @@ import org.springframework.web.bind.annotation.RestController;
  *       -&gt; {taskId, taskName, formKey, definition, variables, outcomes}</li>
  *   <li>POST /api/forms/tasks/{taskId}/submit {outcome, variables}
  *       -&gt; {submissionId, outcome, taskCompleted:true}</li>
+ *   <li>GET /api/forms/process-instances/{processInstanceId}
+ *       -&gt; {scopeType:"process", scopeId, processInstanceId,
+ *       processDefinitionKey, formKey, definition, variables, outcomes}</li>
+ *   <li>POST /api/forms/process-instances/{processInstanceId}/submit
+ *       {outcome, variables} -&gt; {submissionId, outcome, scopeType:"process",
+ *       scopeId, variables, definitionVersion} (writes variables to the
+ *       process scope, completes no task)</li>
+ *   <li>GET/POST /api/forms/case-instances/{caseInstanceId}[/submit]: same
+ *       shape with scopeType:"case" and caseDefinitionKey</li>
  *   <li>GET /api/forms/datasources/master-data/{collectionKey} -&gt; {items:[{label,value}]}</li>
  *   <li>POST /api/forms/datasources/service-registry
  *       {serviceKey, operationKey, parameters, labelField?, valueField?}
@@ -45,13 +55,16 @@ public class FormRuntimeController {
 
     private final FormSubmissionService submissionService;
     private final FormTaskService taskService;
+    private final FormScopeService scopeService;
     private final FormDatasourceService datasourceService;
     private final FormAccessControl accessControl;
 
     public FormRuntimeController(FormSubmissionService submissionService, FormTaskService taskService,
+                                 FormScopeService scopeService,
                                  FormDatasourceService datasourceService, FormAccessControl accessControl) {
         this.submissionService = submissionService;
         this.taskService = taskService;
+        this.scopeService = scopeService;
         this.datasourceService = datasourceService;
         this.accessControl = accessControl;
     }
@@ -105,6 +118,63 @@ public class FormRuntimeController {
         view.put("submissionId", submission.submissionId());
         view.put("outcome", submission.outcome());
         view.put("taskCompleted", true);
+        return view;
+    }
+
+    @GetMapping(ApiPaths.PROCESS_INSTANCE_FORM)
+    public Map<String, Object> processInstanceForm(
+            @PathVariable String processInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return scopeService.processForm(identity.effectiveTenant(), processInstanceId);
+    }
+
+    @PostMapping(ApiPaths.PROCESS_INSTANCE_SUBMIT)
+    public Map<String, Object> submitProcessInstanceForm(
+            @PathVariable String processInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        var identity = requireAccess(user, tenant, groups);
+        var submission = scopeService.submitProcessForm(identity.effectiveTenant(), processInstanceId,
+                outcome(body), variables(body), identity.userId());
+        return scopeSubmitView(submission);
+    }
+
+    @GetMapping(ApiPaths.CASE_INSTANCE_FORM)
+    public Map<String, Object> caseInstanceForm(
+            @PathVariable String caseInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return scopeService.caseForm(identity.effectiveTenant(), caseInstanceId);
+    }
+
+    @PostMapping(ApiPaths.CASE_INSTANCE_SUBMIT)
+    public Map<String, Object> submitCaseInstanceForm(
+            @PathVariable String caseInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        var identity = requireAccess(user, tenant, groups);
+        var submission = scopeService.submitCaseForm(identity.effectiveTenant(), caseInstanceId,
+                outcome(body), variables(body), identity.userId());
+        return scopeSubmitView(submission);
+    }
+
+    private Map<String, Object> scopeSubmitView(FormSubmissionService.Submission submission) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("submissionId", submission.submissionId());
+        view.put("outcome", submission.outcome());
+        view.put("scopeType", submission.scopeType());
+        view.put("scopeId", submission.scopeId());
+        view.put("variables", submission.variables());
+        view.put("definitionVersion", submission.definitionVersion());
         return view;
     }
 

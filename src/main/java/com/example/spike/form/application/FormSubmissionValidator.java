@@ -99,6 +99,11 @@ public class FormSubmissionValidator {
         for (JsonNode component : components) {
             String variable = text(component, FormFields.VARIABLE);
             String type = text(component, FormFields.TYPE);
+            // Display components (heading/label/divider) submit nothing:
+            // never required, never kept as a variable.
+            if (ComponentTypes.isDisplay(type)) {
+                continue;
+            }
             if (variable == null || type == null) {
                 continue;
             }

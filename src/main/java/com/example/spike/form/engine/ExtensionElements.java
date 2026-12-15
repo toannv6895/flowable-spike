@@ -1,8 +1,10 @@
 package com.example.spike.form.engine;
 
 /**
- * Extension element used to attach a form to a BPMN user task or CMMN human
- * task, mirroring {@code sla:reference}:
+ * Extension element used to attach a form to a BPMN user task, a CMMN human
+ * task, a whole process (on the {@code <process>} element) or a whole case
+ * (on the CMMN {@code <case>} element, or its {@code <casePlanModel>}),
+ * mirroring {@code sla:reference}:
  * <pre>
  * &lt;definitions xmlns:form="http://example.com/form" ...&gt;
  *   &lt;userTask id="review"&gt;

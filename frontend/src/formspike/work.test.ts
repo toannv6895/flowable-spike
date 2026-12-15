@@ -5,9 +5,12 @@ import { classifySubmitUrl, createAmisEnv } from './env';
 import {
   extractFileRefs,
   identityItemsToOptions,
+  normalizeFormDefinitionList,
   normalizeInitialVariables,
   normalizePageDefinition,
   normalizeRuntimeForm,
+  normalizeScopeForm,
+  normalizeWorkInstances,
   normalizeWorkTasks,
 } from './normalize';
 import { loanForm, slaDefinitionsPage } from './schema';
@@ -204,6 +207,8 @@ describe('amis env fetcher', () => {
     expect(classifySubmitUrl('/api/forms/loanApplication/submit')).toBe('form');
     expect(classifySubmitUrl('/api/forms/tasks/t1/submit')).toBe('task');
     expect(classifySubmitUrl('/api/forms/start/loanApprovalSample/submit')).toBe('start');
+    expect(classifySubmitUrl('/api/forms/process-instances/p1/submit')).toBe('processScope');
+    expect(classifySubmitUrl('/api/forms/case-instances/c1/submit')).toBe('caseScope');
     expect(classifySubmitUrl('/api/work/tasks')).toBeNull();
   });
 
@@ -280,5 +285,77 @@ describe('amis env fetcher', () => {
       kind: 'task', ok: false,
       problems: [expect.objectContaining({ problemId: 'NETWORK_ERROR' })],
     }));
+  });
+});
+
+
+describe('work form scope contract (process/case instance)', () => {
+  it('normalizes process/case instance lists from {items}', () => {
+    expect(normalizeWorkInstances({
+      items: [{
+        id: 'p1', processDefinitionKey: 'loanApprovalSample',
+        name: 'Loan 1', startTime: '2026-12-15T10:00:00Z',
+      }, { processDefinitionKey: 'noId' }],
+    }, 'process')).toEqual([{
+      id: 'p1', scopeType: 'process', definitionKey: 'loanApprovalSample',
+      name: 'Loan 1', startTime: '2026-12-15T10:00:00Z',
+    }]);
+    expect(normalizeWorkInstances({
+      items: [{ id: 'c1', caseDefinitionKey: 'loanCase', name: null, startTime: null }],
+    }, 'case')).toEqual([{
+      id: 'c1', scopeType: 'case', definitionKey: 'loanCase',
+      name: 'loanCase', startTime: null,
+    }]);
+    expect(normalizeWorkInstances(null, 'process')).toEqual([]);
+    expect(normalizeWorkInstances({ items: 'nope' }, 'case')).toEqual([]);
+  });
+
+  it('normalizes scope form payload {scopeType,scopeId,formKey,definition,variables,outcomes}', () => {
+    const scope = normalizeScopeForm({
+      scopeType: 'case',
+      scopeId: 'c1',
+      formKey: 'loanApplication',
+      definition: {
+        key: 'loanApplication',
+        name: { vi: 'Đơn vay', en: 'Loan' },
+        components: [{ id: 'c1', type: 'text', label: 'Applicant', variable: 'applicant' }],
+        outcomes: [{ value: 'approve', label: 'Approve', primary: true }],
+      },
+      variables: { applicant: 'Olivia' },
+      outcomes: [{ value: 'save', label: 'Save', primary: true }],
+    });
+    expect(scope.scopeType).toBe('case');
+    expect(scope.scopeId).toBe('c1');
+    expect(scope.formKey).toBe('loanApplication');
+    expect(scope.variables).toEqual({ applicant: 'Olivia' });
+    expect(scope.schema?.components).toHaveLength(1);
+    // outcomes ở lớp ngoài thắng outcomes trong definition.
+    expect(scope.schema?.outcomes[0].value).toBe('save');
+    expect(normalizeScopeForm(null).schema).toBeNull();
+  });
+
+  it('normalizes form definition list for the builder picker', () => {
+    expect(normalizeFormDefinitionList({
+      items: [
+        { key: 'loanApplication', name: { vi: 'Đơn vay', en: 'Loan' }, version: 3 },
+        { key: 'leaveRequest' },
+        { name: 'no key' },
+      ],
+    })).toEqual([
+      { key: 'loanApplication', name: { vi: 'Đơn vay', en: 'Loan' }, version: 3 },
+      { key: 'leaveRequest', name: 'leaveRequest', version: undefined },
+    ]);
+    expect(normalizeFormDefinitionList([{ key: 'a', name: 'A' }]))
+      .toEqual([{ key: 'a', name: 'A', version: undefined }]);
+    expect(normalizeFormDefinitionList(null)).toEqual([]);
+  });
+
+  it('scope submit urls carry {outcome, variables} via adapter data mapping', () => {
+    const amis = formToAmis(loanForm, 'vi', {
+      submitUrl: '/api/forms/case-instances/c1/submit',
+    }) as { body: { api: { url: string; data: Record<string, unknown> } } };
+    expect(amis.body.api.url).toBe('/api/forms/case-instances/c1/submit');
+    expect(amis.body.api.data.outcome).toBe('${outcome}');
+    expect(amis.body.api.data.variables).toMatchObject({ applicant: '${applicant}' });
   });
 });

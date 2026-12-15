@@ -32,6 +32,11 @@ public final class ProblemIds {
     // Start-form problems
     public static final String PROCESS_DEFINITION_NOT_FOUND = "processDefinitionNotFound";
     public static final String PROCESS_HAS_NO_START_FORM = "processHasNoStartForm";
+    // Process/case scope form problems
+    public static final String PROCESS_INSTANCE_NOT_FOUND = "processInstanceNotFound";
+    public static final String PROCESS_HAS_NO_FORM = "processHasNoForm";
+    public static final String CASE_INSTANCE_NOT_FOUND = "caseInstanceNotFound";
+    public static final String CASE_HAS_NO_FORM = "caseHasNoForm";
     // File upload problems
     public static final String FILE_NOT_FOUND = "fileNotFound";
     public static final String FILE_EMPTY = "fileEmpty";

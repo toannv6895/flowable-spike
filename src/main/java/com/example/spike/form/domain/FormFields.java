@@ -11,6 +11,7 @@ public final class FormFields {
     public static final String TYPE = "type";
     public static final String VARIABLE = "variable";
     public static final String LABEL = "label";
+    public static final String TEXT = "text";
     public static final String OPTIONS = "options";
     public static final String CONDITION = "condition";
     public static final String VISIBLE_WHEN = "visibleWhen";

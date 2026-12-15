@@ -35,7 +35,7 @@ public class FormDefinitionService {
     public FormDefinitionService(FormDefinitionRepository repository, FormDefinitionValidator validator) {
         this.repository = repository;
         this.validator = validator;
-        seedSample();
+        seedSamples();
     }
 
     public List<ValidationProblem> validate(JsonNode content) {
@@ -169,7 +169,37 @@ public class FormDefinitionService {
         return tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
     }
 
-    private void seedSample() {
+    private void seedSamples() {
+        seedIfAbsent(FormDefaults.SEED_PROCESS_FORM_KEY, """
+                {"key":"loanProcessOverview","name":"Loan process overview",
+                 "components":[
+                   {"id":"h1","type":"heading","label":{"vi":"Tổng quan quy trình vay","en":"Loan process overview"}},
+                   {"id":"l1","type":"label","text":{"vi":"Cập nhật thông tin tổng quan của quy trình.","en":"Update the overall process information."}},
+                   {"id":"d1","type":"divider"},
+                   {"id":"p1","type":"textarea","variable":"processNote","label":"Process note"},
+                   {"id":"p2","type":"select","variable":"priority","label":"Priority",
+                    "datasource":{"type":"static","options":[
+                      {"label":"Low","value":"low"},{"label":"Normal","value":"normal"},
+                      {"label":"High","value":"high"}]}},
+                   {"id":"d2","type":"divider"}],
+                 "outcomes":[
+                   {"value":"save","label":"Save","primary":true}]}
+                """);
+        seedIfAbsent(FormDefaults.SEED_CASE_FORM_KEY, """
+                {"key":"loanCaseOverview","name":"Loan case overview",
+                 "components":[
+                   {"id":"h1","type":"heading","label":{"vi":"Tổng quan hồ sơ vay","en":"Loan case overview"}},
+                   {"id":"l1","type":"label","text":{"vi":"Cập nhật thông tin tổng quan của hồ sơ.","en":"Update the overall case information."}},
+                   {"id":"d1","type":"divider"},
+                   {"id":"p1","type":"textarea","variable":"caseNote","label":"Case note"},
+                   {"id":"p2","type":"select","variable":"casePriority","label":"Case priority",
+                    "datasource":{"type":"static","options":[
+                      {"label":"Low","value":"low"},{"label":"Normal","value":"normal"},
+                      {"label":"High","value":"high"}]}},
+                   {"id":"d2","type":"divider"}],
+                 "outcomes":[
+                   {"value":"save","label":"Save","primary":true}]}
+                """);
         if (repository.findFirstByTenantIdAndFormKeyOrderByVersionDesc(
                 FormDefaults.DEFAULT_TENANT, FormDefaults.SEED_FORM_KEY).isPresent()) {
             return;
@@ -208,5 +238,12 @@ public class FormDefinitionService {
                    {"value":"reject","label":"Reject","ignoreValidation":true}]}
                 """);
         store(FormDefaults.DEFAULT_TENANT, FormDefaults.SEED_FORM_KEY, 1, sample);
+    }
+
+    private void seedIfAbsent(String key, String json) {
+        if (repository.findFirstByTenantIdAndFormKeyOrderByVersionDesc(
+                FormDefaults.DEFAULT_TENANT, key).isEmpty()) {
+            store(FormDefaults.DEFAULT_TENANT, key, 1, fromJson(json));
+        }
     }
 }

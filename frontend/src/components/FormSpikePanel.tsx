@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Identity } from '../api/types';
-import { describeError, identityHeaders, workApi } from '../formspike/api';
-import { parseFormDefinition } from '../formspike/adapter';
+import { describeError, workApi } from '../formspike/api';
 import { LOAN_FORM_KEY, SAMPLE_PAGE_KEY } from '../formspike/constants';
 import { AmisEnvHandlers, SubmitResult } from '../formspike/env';
 import {
   extractFileRefs,
-  extractProblems,
   FileRef,
   FormProblem,
   normalizeFormDefinition,
@@ -20,6 +18,7 @@ import {
   slaDefinitionsPage,
 } from '../formspike/schema';
 import { AmisFormView, AmisPageView } from './AmisFormView';
+import { FormBuilder } from './FormBuilder';
 import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
 
@@ -29,7 +28,7 @@ import { FormProblems } from './FormProblems';
 // datasource masterData/serviceRegistry resolve qua /api/forms/datasources/*;
 // page datatable tải definition GET /api/pages/slaDefinitionsPage và data
 // GET .../data (lỗi thì fallback definition hardcode, ghi rõ nguồn);
-// builder sửa JSON definition, validate/deploy qua /api/forms.
+// builder kéo-thả trên schema riêng (+ JSON nâng cao), validate/deploy /api/forms.
 
 interface Submission {
   submissionId?: string;
@@ -48,16 +47,14 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
   const [uploadedFiles, setUploadedFiles] = useState<FileRef[]>([]);
   const [apiError, setApiError] = useState<string | null>(null);
 
+  // Schema builder giữ ở panel để chuyển tab không mất bản sửa dở;
+  // definition tải từ backend chỉ ghi đè khi chưa sửa.
+  const [builderSchema, setBuilderSchema] = useState<FormSchema>(loanForm);
+  const builderDirty = useRef(false);
+
   const [pageSchema, setPageSchema] = useState<PageSchema>(slaDefinitionsPage);
   const [pageSource, setPageSource] = useState('hardcoded fallback (chưa tải backend)');
 
-  // Builder state.
-  const [editorText, setEditorText] = useState(() => JSON.stringify(loanForm, null, 2));
-  const editorDirty = useRef(false);
-  const [lastValidSchema, setLastValidSchema] = useState<FormSchema>(loanForm);
-  const [builderProblems, setBuilderProblems] = useState<FormProblem[] | null>(null);
-  const [builderMessage, setBuilderMessage] = useState<string | null>(null);
-  const [builderBusy, setBuilderBusy] = useState(false);
 
   // Form definition từ backend /api/forms nếu có; lỗi thì dùng bản hardcode.
   useEffect(() => {
@@ -69,9 +66,8 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
           const version = (definition as { version?: unknown })?.version;
           setFormSchema(content);
           setFormSource(`backend /api/forms/${LOAN_FORM_KEY} v${version ?? '?'}`);
-          if (!editorDirty.current) {
-            setEditorText(JSON.stringify(content, null, 2));
-            setLastValidSchema(content);
+          if (!builderDirty.current) {
+            setBuilderSchema(content);
           }
         } else if (!cancelled) {
           setFormSource('hardcoded fallback (backend trả definition không có components[])');
@@ -111,14 +107,6 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
     return () => { cancelled = true; };
   }, [identity]);
 
-  const parsedEditor = useMemo(() => parseFormDefinition(editorText), [editorText]);
-
-  useEffect(() => {
-    if (parsedEditor.schema) {
-      setLastValidSchema(parsedEditor.schema);
-    }
-  }, [parsedEditor.schema]);
-
   const handleSubmit = useCallback((result: SubmitResult) => {
     if (result.kind !== 'form') return;
     if (result.ok) {
@@ -138,71 +126,6 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
     onApiError: (message) => setApiError(message),
   }), [handleSubmit]);
 
-  const builderRequest = useCallback(
-    async (path: string, method: string, payload: unknown) => {
-      const response = await fetch(path, {
-        method,
-        headers: { ...identityHeaders(identity), 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const body = await response.json().catch(() => null);
-      return { response, body };
-    },
-    [identity],
-  );
-
-  const validateDefinition = async () => {
-    if (!parsedEditor.schema) return;
-    setBuilderBusy(true);
-    setBuilderMessage(null);
-    try {
-      const key = parsedEditor.schema.key || formSchema.key;
-      const { response, body } = await builderRequest(
-        `/api/forms/${encodeURIComponent(key)}/validate`, 'POST', parsedEditor.schema);
-      const problems = extractProblems(body);
-      setBuilderProblems(problems);
-      setBuilderMessage(response.ok
-        ? (problems.length === 0 ? 'Definition hợp lệ.' : null)
-        : `Validate lỗi HTTP ${response.status}.`);
-    } catch {
-      setBuilderProblems(null);
-      setBuilderMessage('Không kết nối được backend để validate.');
-    } finally {
-      setBuilderBusy(false);
-    }
-  };
-
-  const deployDefinition = async () => {
-    if (!parsedEditor.schema) return;
-    setBuilderBusy(true);
-    setBuilderMessage(null);
-    try {
-      const key = parsedEditor.schema.key || formSchema.key;
-      const { response, body } = await builderRequest(
-        `/api/forms/${encodeURIComponent(key)}`, 'PUT', parsedEditor.schema);
-      if (!response.ok) {
-        const problems = extractProblems(body);
-        setBuilderProblems(problems.length > 0 ? problems : null);
-        setBuilderMessage(`Deploy lỗi HTTP ${response.status}`
-          + `${(body as { message?: string })?.message ? `: ${(body as { message: string }).message}` : ''}.`);
-        return;
-      }
-      const content = normalizeFormDefinition(body, key) ?? parsedEditor.schema;
-      const version = (body as { version?: unknown })?.version;
-      setFormSchema(content);
-      setFormSource(`backend /api/forms/${key} v${version ?? '?'}`);
-      setEditorText(JSON.stringify(content, null, 2));
-      editorDirty.current = false;
-      setBuilderProblems([]);
-      setBuilderMessage(`Đã deploy ${key} version ${version ?? 'mới'}.`);
-    } catch {
-      setBuilderMessage('Không kết nối được backend để deploy.');
-    } finally {
-      setBuilderBusy(false);
-    }
-  };
-
-  const previewSchema = parsedEditor.schema ?? lastValidSchema;
   const identityKey = `${identity.tenant}-${identity.user}-${identity.groups}`;
 
   return (
@@ -268,78 +191,26 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
         ) : (
           <>
             <p className="muted">
-              Sửa definition JSON, preview cập nhật trực tiếp. Validate qua
-              POST /api/forms/{'{key}'}/validate, deploy lưu version mới qua
-              PUT /api/forms/{'{key}'}.
+              Builder kéo-thả trên schema của mình (không amis-editor): kéo từ
+              palette vào canvas, kéo sắp xếp lại, bấm để sửa thuộc tính,
+              preview amis cập nhật trực tiếp. Mở definition có sẵn từ
+              GET /api/forms, tạo mới, validate/deploy version mới; JSON là
+              chế độ nâng cao.
             </p>
-            <div className="grid-2">
-              <div>
-                <textarea
-                  value={editorText}
-                  spellCheck={false}
-                  rows={28}
-                  style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
-                  onChange={(event) => {
-                    editorDirty.current = true;
-                    setEditorText(event.target.value);
-                  }}
-                />
-                {parsedEditor.error && (
-                  <div className="alert error" style={{ marginTop: 10 }}>
-                    {parsedEditor.error} Preview giữ bản hợp lệ gần nhất.
-                  </div>
-                )}
-                <div className="row" style={{ marginTop: 10 }}>
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    disabled={builderBusy || !parsedEditor.schema}
-                    onClick={validateDefinition}
-                  >
-                    Validate
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={builderBusy || !parsedEditor.schema}
-                    onClick={deployDefinition}
-                  >
-                    Deploy version mới
-                  </button>
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={() => {
-                      editorDirty.current = false;
-                      setEditorText(JSON.stringify(formSchema, null, 2));
-                      setBuilderProblems(null);
-                      setBuilderMessage(null);
-                    }}
-                  >
-                    Reset từ definition hiện tại
-                  </button>
-                </div>
-                {builderMessage && (
-                  <div className="alert info" style={{ marginTop: 10 }}>{builderMessage}</div>
-                )}
-                {builderProblems !== null && builderProblems.length > 0 && (
-                  <div className="alert error" style={{ marginTop: 10 }}>
-                    Problems:
-                    <FormProblems problems={builderProblems} />
-                  </div>
-                )}
-              </div>
-              <div>
-                <h3 style={{ marginTop: 0 }}>Preview</h3>
-                <AmisFormView
-                  key={`preview-${locale}-${identityKey}`}
-                  identity={identity}
-                  schema={previewSchema}
-                  locale={locale}
-                  handlers={handlers}
-                />
-              </div>
-            </div>
+            <FormBuilder
+              identity={identity}
+              locale={locale}
+              schema={builderSchema}
+              onSchemaChange={(next, options) => {
+                builderDirty.current = options?.dirty ?? true;
+                setBuilderSchema(next);
+              }}
+              handlers={handlers}
+              onDeployed={(deployed, version) => {
+                setFormSchema(deployed);
+                setFormSource(`backend /api/forms/${deployed.key} v${version ?? '?'}`);
+              }}
+            />
           </>
         )}
 

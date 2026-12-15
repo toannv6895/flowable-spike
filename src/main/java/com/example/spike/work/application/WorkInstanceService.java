@@ -1,0 +1,121 @@
+package com.example.spike.work.application;
+
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.example.spike.work.domain.WorkDefaults;
+import org.flowable.cmmn.api.CmmnRepositoryService;
+import org.flowable.cmmn.api.CmmnRuntimeService;
+import org.flowable.cmmn.api.repository.CaseDefinition;
+import org.flowable.cmmn.api.runtime.CaseInstance;
+import org.flowable.engine.RepositoryService;
+import org.flowable.engine.RuntimeService;
+import org.flowable.engine.repository.ProcessDefinition;
+import org.flowable.engine.runtime.ProcessInstance;
+import org.springframework.stereotype.Service;
+
+/**
+ * Running process/case instances of the caller's tenant (blank Flowable
+ * tenant reads as the default tenant), oldest first. {@code name} is the
+ * instance name, falling back to the definition name when the instance is
+ * unnamed.
+ */
+@Service
+public class WorkInstanceService {
+
+    private final RuntimeService runtimeService;
+    private final RepositoryService repositoryService;
+    private final CmmnRuntimeService cmmnRuntimeService;
+    private final CmmnRepositoryService cmmnRepositoryService;
+
+    public WorkInstanceService(RuntimeService runtimeService, RepositoryService repositoryService,
+                               CmmnRuntimeService cmmnRuntimeService,
+                               CmmnRepositoryService cmmnRepositoryService) {
+        this.runtimeService = runtimeService;
+        this.repositoryService = repositoryService;
+        this.cmmnRuntimeService = cmmnRuntimeService;
+        this.cmmnRepositoryService = cmmnRepositoryService;
+    }
+
+    public Map<String, Object> processInstances(String tenantId) {
+        String tenant = effectiveTenant(tenantId);
+        Map<String, String> definitionNames = new HashMap<>();
+        List<ProcessInstance> instances = runtimeService.createProcessInstanceQuery().list().stream()
+                .filter(i -> tenant.equals(effectiveTenant(i.getTenantId())))
+                .sorted(Comparator.comparing(ProcessInstance::getStartTime,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        List<Map<String, Object>> items = instances.stream()
+                .map(i -> processView(i, definitionNames)).toList();
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("items", items);
+        return view;
+    }
+
+    public Map<String, Object> caseInstances(String tenantId) {
+        String tenant = effectiveTenant(tenantId);
+        Map<String, String> definitionNames = new HashMap<>();
+        List<CaseInstance> instances = cmmnRuntimeService.createCaseInstanceQuery().list().stream()
+                .filter(i -> tenant.equals(effectiveTenant(i.getTenantId())))
+                .sorted(Comparator.comparing(CaseInstance::getStartTime,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        List<Map<String, Object>> items = instances.stream()
+                .map(i -> caseView(i, definitionNames)).toList();
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("items", items);
+        return view;
+    }
+
+    private Map<String, Object> processView(ProcessInstance instance,
+                                            Map<String, String> definitionNames) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", instance.getId());
+        item.put("processDefinitionKey", instance.getProcessDefinitionKey());
+        item.put("name", instance.getName() != null && !instance.getName().isBlank()
+                ? instance.getName()
+                : definitionNames.computeIfAbsent(instance.getProcessDefinitionId(),
+                        this::processDefinitionName));
+        item.put("startTime", iso(instance.getStartTime()));
+        return item;
+    }
+
+    private Map<String, Object> caseView(CaseInstance instance,
+                                         Map<String, String> definitionNames) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", instance.getId());
+        item.put("caseDefinitionKey", instance.getCaseDefinitionKey());
+        item.put("name", instance.getName() != null && !instance.getName().isBlank()
+                ? instance.getName()
+                : definitionNames.computeIfAbsent(instance.getCaseDefinitionId(),
+                        this::caseDefinitionName));
+        item.put("startTime", iso(instance.getStartTime()));
+        return item;
+    }
+
+    private String processDefinitionName(String processDefinitionId) {
+        ProcessDefinition definition = processDefinitionId == null ? null
+                : repositoryService.createProcessDefinitionQuery()
+                        .processDefinitionId(processDefinitionId).singleResult();
+        return definition == null ? null : definition.getName();
+    }
+
+    private String caseDefinitionName(String caseDefinitionId) {
+        CaseDefinition definition = caseDefinitionId == null ? null
+                : cmmnRepositoryService.createCaseDefinitionQuery()
+                        .caseDefinitionId(caseDefinitionId).singleResult();
+        return definition == null ? null : definition.getName();
+    }
+
+    private String effectiveTenant(String tenantId) {
+        return tenantId == null || tenantId.isBlank() ? WorkDefaults.DEFAULT_TENANT : tenantId;
+    }
+
+    private String iso(Date date) {
+        return date == null ? null : date.toInstant().toString();
+    }
+}

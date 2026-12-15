@@ -299,6 +299,9 @@ export function normalizeInitialVariables(
   const result = { ...variables };
   const applyTo = (components: FormComponent[], target: Record<string, unknown>): void => {
     for (const component of components) {
+      if (!component.variable) {
+        continue;
+      }
       if (component.type === 'file' && component.variable in target) {
         target[component.variable] = normalizeFileValue(target[component.variable]);
       }
@@ -325,4 +328,89 @@ export function extractProblems(body: unknown): FormProblem[] {
   }
   const list = body.problems ?? body.validations;
   return Array.isArray(list) ? (list as FormProblem[]) : [];
+}
+
+// --- Form scope theo process/case instance + danh sách definition ---------
+
+export type ScopeType = 'process' | 'case';
+
+export interface WorkInstance {
+  id: string;
+  scopeType: ScopeType;
+  /** processDefinitionKey hoặc caseDefinitionKey tùy scopeType. */
+  definitionKey: string;
+  name: string;
+  startTime?: string | null;
+}
+
+/** GET /api/work/process-instances | case-instances:
+ *  {items:[{id,processDefinitionKey|caseDefinitionKey,name,startTime}]}. */
+export function normalizeWorkInstances(
+  payload: unknown,
+  scopeType: ScopeType,
+): WorkInstance[] {
+  const items = Array.isArray(payload)
+    ? payload
+    : isRecord(payload) && Array.isArray(payload.items)
+      ? payload.items
+      : [];
+  const keyField = scopeType === 'process' ? 'processDefinitionKey' : 'caseDefinitionKey';
+  return items.filter(isRecord).map((item) => ({
+    id: String(item.id ?? item.instanceId ?? ''),
+    scopeType,
+    definitionKey: asString(item[keyField]) ?? asString(item.definitionKey) ?? '',
+    name: asString(item.name) ?? asString(item[keyField]) ?? '(không tên)',
+    startTime: asString(item.startTime) ?? asString(item.createTime) ?? null,
+  })).filter((instance) => instance.id !== '');
+}
+
+export interface ScopeForm {
+  scopeType?: string;
+  scopeId?: string;
+  formKey?: string;
+  schema: FormSchema | null;
+  variables: Record<string, unknown>;
+}
+
+/** GET /api/forms/process-instances/{id} | case-instances/{id}:
+ *  {scopeType,scopeId,formKey,definition,variables,outcomes}. */
+export function normalizeScopeForm(payload: unknown): ScopeForm {
+  const record = isRecord(payload) ? payload : {};
+  const runtime = normalizeRuntimeForm(payload);
+  return {
+    scopeType: asString(record.scopeType),
+    scopeId: asString(record.scopeId)
+      ?? (typeof record.scopeId === 'number' ? String(record.scopeId) : undefined),
+    formKey: runtime.formKey,
+    schema: runtime.schema,
+    variables: runtime.variables,
+  };
+}
+
+export interface FormDefinitionSummary {
+  key: string;
+  name: LocalizedText;
+  version?: number;
+}
+
+/** GET /api/forms: {items:[{key,name,version}]} (mảng trần cũng nhận). */
+export function normalizeFormDefinitionList(
+  payload: unknown,
+): FormDefinitionSummary[] {
+  const items = Array.isArray(payload)
+    ? payload
+    : isRecord(payload) && Array.isArray(payload.items)
+      ? payload.items
+      : [];
+  return items.filter(isRecord).flatMap((item) => {
+    const key = asString(item.key);
+    if (!key) {
+      return [];
+    }
+    return [{
+      key,
+      name: asLocalizedText(item.name) ?? key,
+      version: typeof item.version === 'number' ? item.version : undefined,
+    }];
+  });
 }

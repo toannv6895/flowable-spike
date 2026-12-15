@@ -4,7 +4,11 @@ package com.example.spike.work.api;
 public final class ApiPaths {
     public static final String BASE = "/api/work";
     public static final String TASKS = "/tasks";
+    public static final String PROCESS_INSTANCES = "/process-instances";
+    public static final String CASE_INSTANCES = "/case-instances";
     public static final String SAMPLE_PROCESS_DEPLOY = "/sample-process/deploy";
+    public static final String SAMPLE_CASE_DEPLOY = "/sample-case/deploy";
+    public static final String SAMPLE_CASE_START = "/sample-case/start";
 
     private ApiPaths() {
     }

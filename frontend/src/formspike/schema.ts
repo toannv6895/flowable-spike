@@ -15,7 +15,17 @@ export type Condition = string | ConditionNode;
 export type ComponentType =
   | 'text' | 'number' | 'select' | 'textarea' | 'hidden'
   | 'date' | 'radio' | 'checkbox' | 'switch' | 'file'
-  | 'userPicker' | 'subform';
+  | 'userPicker' | 'subform'
+  // Display-only: chỉ hiển thị, không bind variable, không vào payload submit.
+  | 'heading' | 'label' | 'divider';
+
+export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
+  'heading', 'label', 'divider',
+];
+
+export function isDisplayComponent(type: ComponentType): boolean {
+  return DISPLAY_COMPONENT_TYPES.includes(type);
+}
 
 /** Nhãn song ngữ: chuỗi trần (mọi locale) hoặc {vi, en}. */
 export type Locale = 'vi' | 'en';
@@ -58,7 +68,8 @@ export interface FormComponent {
   id: string;
   type: ComponentType;
   label: LocalizedText;
-  variable: string; // binding vào biến process/case
+  /** Binding vào biến process/case; display component (heading/label/divider) không có. */
+  variable?: string;
   required?: boolean;
   visibleWhen?: Condition;
   requiredWhen?: Condition;

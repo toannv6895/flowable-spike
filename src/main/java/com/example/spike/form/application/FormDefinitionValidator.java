@@ -104,22 +104,30 @@ public class FormDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_TYPE,
                     "Unsupported component type: " + type));
         }
+        boolean display = ComponentTypes.isDisplay(type);
         String variable = text(component, FormFields.VARIABLE);
         if (isBlank(variable)) {
-            problems.add(ValidationProblem.of(ProblemIds.MISSING_COMPONENT_VARIABLE,
-                    "Every component requires a non-blank string variable"));
+            // Display components (heading/label/divider) carry no variable.
+            if (!display) {
+                problems.add(ValidationProblem.of(ProblemIds.MISSING_COMPONENT_VARIABLE,
+                        "Every component requires a non-blank string variable"));
+            }
         } else if (!variables.add(variable)) {
             problems.add(ValidationProblem.of(ProblemIds.DUPLICATE_VARIABLE,
                     "Duplicate component variable: " + variable));
         }
-        JsonNode options = component.get(FormFields.OPTIONS);
-        if (options != null && !options.isNull() && !options.isArray()) {
-            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
-                    "Component options must be an array"));
-        }
-        JsonNode datasource = component.get(FormFields.DATASOURCE);
-        if (datasource != null && !datasource.isNull()) {
-            validateDatasource(datasource, problems);
+        if (display) {
+            validateDisplayText(component, problems);
+        } else {
+            JsonNode options = component.get(FormFields.OPTIONS);
+            if (options != null && !options.isNull() && !options.isArray()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "Component options must be an array"));
+            }
+            JsonNode datasource = component.get(FormFields.DATASOURCE);
+            if (datasource != null && !datasource.isNull()) {
+                validateDatasource(datasource, problems);
+            }
         }
         for (String field : java.util.List.of(FormFields.CONDITION,
                 FormFields.VISIBLE_WHEN, FormFields.REQUIRED_WHEN)) {
@@ -130,6 +138,20 @@ public class FormDefinitionValidator {
         }
         if (ComponentTypes.SUBFORM.equals(type)) {
             validateSubform(component, problems, componentIds, variables, depth);
+        }
+    }
+
+    /**
+     * Display components: {@code label}/{@code text} are optional and may be a
+     * plain string or an i18n object ({vi, en}); anything else is invalid.
+     */
+    private void validateDisplayText(JsonNode component, List<ValidationProblem> problems) {
+        for (String field : List.of(FormFields.LABEL, FormFields.TEXT)) {
+            JsonNode value = component.get(field);
+            if (value != null && !value.isNull() && !value.isString() && !value.isObject()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "Display component " + field + " must be a string or an i18n object"));
+            }
         }
     }
 

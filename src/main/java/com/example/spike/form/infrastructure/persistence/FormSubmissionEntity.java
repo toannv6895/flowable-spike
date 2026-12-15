@@ -2,6 +2,8 @@ package com.example.spike.form.infrastructure.persistence;
 
 import java.time.Instant;
 
+import com.example.spike.form.domain.ScopeTypes;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -43,6 +45,13 @@ public class FormSubmissionEntity {
     @Column(name = "task_id")
     private String taskId;
 
+    /** task | process | case; null for standalone/start-form submissions. */
+    @Column(name = "scope_type")
+    private String scopeType;
+
+    @Column(name = "scope_id")
+    private String scopeId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -51,6 +60,13 @@ public class FormSubmissionEntity {
 
     public FormSubmissionEntity(String tenantId, String formKey, int definitionVersion, String outcome,
                                 String variablesJson, String actor, String taskId, Instant createdAt) {
+        this(tenantId, formKey, definitionVersion, outcome, variablesJson, actor, taskId,
+                taskId == null ? null : ScopeTypes.TASK, taskId, createdAt);
+    }
+
+    public FormSubmissionEntity(String tenantId, String formKey, int definitionVersion, String outcome,
+                                String variablesJson, String actor, String taskId,
+                                String scopeType, String scopeId, Instant createdAt) {
         this.tenantId = tenantId;
         this.formKey = formKey;
         this.definitionVersion = definitionVersion;
@@ -58,6 +74,8 @@ public class FormSubmissionEntity {
         this.variablesJson = variablesJson;
         this.actor = actor;
         this.taskId = taskId;
+        this.scopeType = scopeType;
+        this.scopeId = scopeId;
         this.createdAt = createdAt;
     }
 
@@ -91,6 +109,14 @@ public class FormSubmissionEntity {
 
     public String getTaskId() {
         return taskId;
+    }
+
+    public String getScopeType() {
+        return scopeType;
+    }
+
+    public String getScopeId() {
+        return scopeId;
     }
 
     public Instant getCreatedAt() {

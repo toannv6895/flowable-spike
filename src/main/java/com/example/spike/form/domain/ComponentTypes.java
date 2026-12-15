@@ -16,9 +16,19 @@ public final class ComponentTypes {
     public static final String FILE = "file";
     public static final String USER_PICKER = "userPicker";
     public static final String SUBFORM = "subform";
+    /** Display-only components: no variable, never required, nothing submitted. */
+    public static final String HEADING = "heading";
+    public static final String LABEL = "label";
+    public static final String DIVIDER = "divider";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
-            RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM);
+            RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, HEADING, LABEL, DIVIDER);
+
+    public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER);
+
+    public static boolean isDisplay(String type) {
+        return type != null && DISPLAY_VALUES.contains(type);
+    }
 
     private ComponentTypes() {
     }

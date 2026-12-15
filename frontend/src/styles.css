@@ -88,3 +88,50 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .metric .label { color: var(--muted); font-size: 13px; }
 .param-row { display: grid; grid-template-columns: 1.4fr 1fr .6fr 1.2fr auto; gap: 8px; margin-bottom: 8px; align-items: end; }
 @media (max-width: 700px) { .param-row { grid-template-columns: 1fr 1fr; } }
+
+/* Form builder kéo-thả: palette | canvas+outcome | thuộc tính, preview dưới. */
+.builder-layout {
+  display: grid; grid-template-columns: 200px minmax(0, 1fr) 320px;
+  gap: 16px; align-items: start;
+}
+@media (max-width: 1100px) { .builder-layout { grid-template-columns: 180px minmax(0, 1fr); } }
+@media (max-width: 760px) { .builder-layout { grid-template-columns: 1fr; } }
+.builder-palette-item {
+  display: block; width: 100%; text-align: left; margin-bottom: 8px;
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;
+  cursor: grab;
+}
+.builder-palette-item:active { cursor: grabbing; }
+.builder-canvas {
+  border: 1px dashed var(--border); border-radius: var(--radius);
+  padding: 10px; min-height: 120px; background: var(--bg);
+}
+.builder-item {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: grab;
+}
+.builder-item.selected { border-color: var(--accent); outline: 1px solid var(--accent); }
+.builder-item.drop-before { box-shadow: 0 -3px 0 var(--accent); }
+.builder-item.drop-after { box-shadow: 0 3px 0 var(--accent); }
+.builder-grip { color: var(--muted); cursor: grab; }
+.builder-item-label { font-weight: 600; }
+.builder-item-actions { margin-left: auto; display: flex; gap: 6px; }
+.btn.builder-mini { padding: 4px 10px; font-size: 12px; }
+.builder-properties {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px;
+}
+.builder-check {
+  display: inline-flex; gap: 6px; align-items: center;
+  text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text);
+}
+.builder-check input { width: auto; }
+.builder-outcome, .builder-option {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px;
+}
+.builder-outcome input, .builder-option input, .builder-option select {
+  width: auto; flex: 1 1 110px;
+}
+.builder-outcome .builder-check, .builder-option .builder-check { flex: 0 0 auto; }

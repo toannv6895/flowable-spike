@@ -6,12 +6,14 @@ import java.util.Map;
 import com.example.spike.form.application.FormDefinitionService;
 import com.example.spike.form.domain.FormException;
 import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.engine.FormReference;
 import com.example.spike.sla.application.SlaDefinitionService;
 import com.example.spike.sla.domain.SlaException;
 import com.example.spike.work.domain.WorkDefaults;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
+import org.flowable.bpmn.model.BpmnModel;
 import org.flowable.engine.RepositoryService;
 import org.flowable.engine.repository.Deployment;
 import org.flowable.engine.repository.ProcessDefinition;
@@ -23,8 +25,10 @@ import org.springframework.stereotype.Service;
 
 /**
  * Seeded sample process {@code loanApprovalSample}, deployable end to end:
- * start event with a {@code form:reference} to the seed form
- * {@code loanApplication} (start form), a review user task with the same
+ * a process-scope {@code form:reference} to {@code loanProcessOverview} on
+ * the {@code <process>} element, a start event with a {@code form:reference}
+ * to the seed form {@code loanApplication} (start form), a review user task
+ * with the same
  * form plus {@code sla:reference} to the seed SLA {@code loanApplicationSLA}
  * (completion 4h, 24_7), and an Approve/Reject gateway on the
  * {@code outcome} variable (reject goes to a rework task), mirroring the
@@ -34,7 +38,9 @@ import org.springframework.stereotype.Service;
  * Flowable tenant, matching the rest of the spike), or on demand via
  * {@code POST /api/work/sample-process/deploy} for the caller's tenant.
  * Deploying again when the key already exists in the tenant is a no-op
- * returning the existing definition ({@code deployed:false}). For a
+ * returning the existing definition ({@code deployed:false}); an existing
+ * definition that predates the process-scope form is redeployed as a new
+ * version. For a
  * non-default tenant the seed form/SLA definitions are copied into that
  * tenant first when missing, so the sample runs there too.
  *
@@ -59,6 +65,9 @@ public class SampleProcessService implements ApplicationRunner {
                          xmlns:sla="http://example.com/sla"
                          targetNamespace="http://example.com/spike">
               <process id="loanApprovalSample" name="Loan approval (sample)" isExecutable="true">
+                <extensionElements>
+                  <form:reference key="loanProcessOverview"/>
+                </extensionElements>
                 <startEvent id="start" name="Submit loan application">
                   <extensionElements>
                     <form:reference key="loanApplication"/>
@@ -118,7 +127,7 @@ public class SampleProcessService implements ApplicationRunner {
         String tenant = tenantId == null || tenantId.isBlank()
                 ? WorkDefaults.DEFAULT_TENANT : tenantId;
         ProcessDefinition existing = existingDefinition(tenant);
-        if (existing != null) {
+        if (existing != null && hasProcessScopeForm(existing)) {
             return view(existing, tenant, false);
         }
         ensureSeedDefinitions(tenant, actor);
@@ -150,19 +159,10 @@ public class SampleProcessService implements ApplicationRunner {
         return tenantId == null || tenantId.isBlank() ? WorkDefaults.DEFAULT_TENANT : tenantId;
     }
 
-    /** Copy the seed form + SLA into the tenant when they are missing there. */
+    /** Copy the seed forms + SLA into the tenant when they are missing there. */
     private void ensureSeedDefinitions(String tenant, String actor) {
-        try {
-            formDefinitionService.getRequired(tenant, WorkDefaults.SAMPLE_FORM_KEY, null);
-        } catch (FormException notFound) {
-            JsonNode seed = formDefinitionService.getRequired(
-                    WorkDefaults.DEFAULT_TENANT, WorkDefaults.SAMPLE_FORM_KEY, null);
-            ObjectNode copy = ((ObjectNode) seed).deepCopy();
-            copy.remove(FormFields.VERSION);
-            copy.remove(FormFields.TENANT_ID);
-            copy.remove(FormFields.DEPLOYED_AT);
-            formDefinitionService.deploy(tenant, copy);
-        }
+        ensureSeedForm(tenant, WorkDefaults.SAMPLE_FORM_KEY);
+        ensureSeedForm(tenant, WorkDefaults.SAMPLE_PROCESS_FORM_KEY);
         try {
             slaDefinitionService.getRequired(tenant, WorkDefaults.SAMPLE_SLA_KEY, null);
         } catch (SlaException notFound) {
@@ -173,6 +173,31 @@ public class SampleProcessService implements ApplicationRunner {
             copy.remove("version");
             slaDefinitionService.deploy(tenant, copy,
                     actor == null || actor.isBlank() ? WorkDefaults.SYSTEM_ACTOR : actor);
+        }
+    }
+
+    /** True when the deployed definition already carries the process-scope form. */
+    private boolean hasProcessScopeForm(ProcessDefinition definition) {
+        BpmnModel model = repositoryService.getBpmnModel(definition.getId());
+        if (model == null || model.getMainProcess() == null) {
+            return false;
+        }
+        FormReference reference = FormReference.fromBpmn(
+                model.getMainProcess().getExtensionElements());
+        return reference != null && WorkDefaults.SAMPLE_PROCESS_FORM_KEY.equals(reference.key());
+    }
+
+    private void ensureSeedForm(String tenant, String formKey) {
+        try {
+            formDefinitionService.getRequired(tenant, formKey, null);
+        } catch (FormException notFound) {
+            JsonNode seed = formDefinitionService.getRequired(
+                    WorkDefaults.DEFAULT_TENANT, formKey, null);
+            ObjectNode copy = ((ObjectNode) seed).deepCopy();
+            copy.remove(FormFields.VERSION);
+            copy.remove(FormFields.TENANT_ID);
+            copy.remove(FormFields.DEPLOYED_AT);
+            formDefinitionService.deploy(tenant, copy);
         }
     }
 

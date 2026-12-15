@@ -5,6 +5,10 @@ public final class FormDefaults {
     public static final String DEFAULT_TENANT = "default";
     public static final String PERMISSION_ACCESS_FORMS = "access-forms";
     public static final String SEED_FORM_KEY = "loanApplication";
+    /** Seed form attached at process scope to the sample process. */
+    public static final String SEED_PROCESS_FORM_KEY = "loanProcessOverview";
+    /** Seed form attached at case scope to the sample case. */
+    public static final String SEED_CASE_FORM_KEY = "loanCaseOverview";
     /** Process variable the chosen outcome is written to on task completion. */
     public static final String OUTCOME_VARIABLE = "outcome";
     public static final String SYSTEM_ACTOR = "system";

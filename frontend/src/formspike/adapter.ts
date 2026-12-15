@@ -79,7 +79,33 @@ export function datasourceToAmis(
   }
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
+  // Display-only: tpl/divider của amis, không name/variable/required,
+  // chỉ giữ visibleOn. Label được escape vì tpl render HTML.
+  if (c.type === 'heading' || c.type === 'label') {
+    const tag = c.type === 'heading' ? 'h3' : 'p';
+    return {
+      type: 'tpl',
+      tpl: `<${tag}>${escapeHtml(resolveLabel(c.label, locale))}</${tag}>`,
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
+  if (c.type === 'divider') {
+    const title = resolveLabel(c.label, locale);
+    return {
+      type: 'divider',
+      ...(title ? { title } : {}),
+      visibleOn: conditionToAmis(c.visibleWhen),
+    };
+  }
   const base: AmisSchema = {
     name: c.variable,
     label: resolveLabel(c.label, locale),
@@ -142,7 +168,10 @@ function componentToAmis(c: FormComponent, locale: Locale): AmisSchema {
 
 /** Mọi biến của form (kể cả subform là một biến mảng) cho payload outcome. */
 export function formVariables(form: FormSchema): string[] {
-  return form.components.map((c) => c.variable);
+  // Display component không có variable nên không vào payload submit.
+  return form.components
+    .map((c) => c.variable)
+    .filter((variable): variable is string => Boolean(variable));
 }
 
 /** Body submit chuẩn: {outcome, variables: {...}} dạng data-mapping amis
@@ -232,7 +261,9 @@ export function formToAmis(
       title: '',
       // Submit thật {outcome, variables} tới endpoint theo ngữ cảnh:
       // /api/forms/{key}/submit | /api/forms/tasks/{taskId}/submit |
-      // /api/forms/start/{processKey}/submit. Outcome thường đi qua form
+      // /api/forms/start/{processKey}/submit |
+      // /api/forms/process-instances/{id}/submit |
+      // /api/forms/case-instances/{id}/submit. Outcome thường đi qua form
       // submit (validate đầy đủ) với data-mapping lấy outcome từ biến
       // hidden; outcome ignoreValidation gọi ajax trực tiếp.
       api: {
