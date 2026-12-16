@@ -20,13 +20,27 @@ const IDENTITY_STORAGE_KEY = 'service-registry-identity';
 function loadIdentity(): Identity {
   try {
     const raw = localStorage.getItem(IDENTITY_STORAGE_KEY);
-    if (raw) return { tenant: 'default', user: 'olivia', groups: 'access-forms,approvers', ...JSON.parse(raw) };
+    if (raw) {
+      const saved = JSON.parse(raw) as Identity;
+      // Identity lưu từ trước đợt Channel/Event thiếu access-events/channels:
+      // bổ sung để editor event/channel mở được ngay, giữ nguyên phần còn lại.
+      const groups = new Set((saved.groups ?? '').split(',').map((g) => g.trim()).filter(Boolean));
+      if (saved.user === 'olivia') {
+        groups.add('access-events');
+        groups.add('access-channels');
+      }
+      return {
+        tenant: saved.tenant ?? 'default',
+        user: saved.user ?? 'olivia',
+        groups: [...groups].join(','),
+      };
+    }
   } catch {
     // fall through to defaults
   }
-  // Mặc định khớp identity seed backend (olivia thuộc access-forms + approvers)
+  // Mặc định khớp identity seed backend (olivia: access-forms/slas/events/channels + approvers/managers)
   // để inbox mine/claim thấy task candidateGroups=approvers ngay.
-  return { tenant: 'default', user: 'olivia', groups: 'access-forms,approvers' };
+  return { tenant: 'default', user: 'olivia', groups: 'access-forms,access-slas,access-events,access-channels,approvers,managers' };
 }
 
 export default function App() {

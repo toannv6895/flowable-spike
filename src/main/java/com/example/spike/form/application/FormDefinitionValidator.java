@@ -701,7 +701,9 @@ public class FormDefinitionValidator {
     /**
      * Action button: {@code action:{kind:"script", script}} needs a
      * non-blank script, {@code {kind:"service", serviceKey, operationKey}}
-     * needs both keys. The button is display-only: nothing is submitted.
+     * needs both keys, {@code {kind:"event", channelKey, eventKey}} publishes
+     * an internal event (Channel/Event module) and needs the channel key.
+     * The button is display-only: nothing is submitted.
      */
     private void validateAction(JsonNode component, List<ValidationProblem> problems) {
         validateAction(component, problems, true);
@@ -718,25 +720,30 @@ public class FormDefinitionValidator {
         if (action == null || action.isNull()) {
             if (required) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
-                        "Action button requires an action object {kind: script|service, ...}"));
+                        "Action button requires an action object {kind: script|service|event, ...}"));
             }
             return;
         }
         if (!action.isObject()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
-                    "Action button requires an action object {kind: script|service, ...}"));
+                    "Action button requires an action object {kind: script|service|event, ...}"));
             return;
         }
         String kind = text(action, FormFields.KIND);
         if (isBlank(kind) || !ComponentTypes.ACTION_KINDS.contains(kind)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
-                    "Action kind must be one of script, service"));
+                    "Action kind must be one of script, service, event"));
             return;
         }
         if ("script".equals(kind)) {
             if (isBlank(text(action, FormFields.SCRIPT))) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
                         "Script action requires a non-blank script"));
+            }
+        } else if ("event".equals(kind)) {
+            if (isBlank(text(action, FormFields.CHANNEL_KEY))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                        "Event action requires channelKey"));
             }
         } else if (isBlank(text(action, FormFields.SERVICE_KEY))
                 || isBlank(text(action, FormFields.OPERATION_KEY))) {

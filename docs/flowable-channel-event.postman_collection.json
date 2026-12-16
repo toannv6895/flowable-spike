@@ -1,0 +1,594 @@
+{
+  "info": {
+    "name": "Flowable Channel/Event",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Channel/Event API (EVT-01..05). Identity headers stand in for OIDC; webhook uses per-channel API key/HMAC."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    }
+  ],
+  "item": [
+    {
+      "name": "Events",
+      "item": [
+        {
+          "name": "List events",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "events"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Deploy event",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "events"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"loanApproved\",\n  \"name\": \"Loan approved\",\n  \"fields\": [\n    {\n      \"name\": \"loanId\",\n      \"type\": \"string\",\n      \"correlation\": true\n    },\n    {\n      \"name\": \"approvedBy\",\n      \"type\": \"string\"\n    },\n    {\n      \"name\": \"amount\",\n      \"type\": \"double\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Validate event",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/events/loanApproved/validate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "events",
+                "loanApproved",
+                "validate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"loanApproved\",\n  \"name\": \"Loan approved\",\n  \"fields\": [\n    {\n      \"name\": \"loanId\",\n      \"type\": \"string\",\n      \"correlation\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Event .event JSON",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/events/loanApproved/engine-json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "events",
+                "loanApproved",
+                "engine-json"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Channels",
+      "item": [
+        {
+          "name": "List channels",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/channels",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "channels"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Deploy internal channel",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/channels",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "channels"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"loanInternalInbound\",\n  \"name\": \"Loan internal inbound\",\n  \"direction\": \"inbound\",\n  \"type\": \"internal\",\n  \"eventKey\": \"loanApproved\",\n  \"format\": \"json\",\n  \"eventKeyDetectionMode\": \"fixed\",\n  \"eventKeyDetectionValue\": \"loanApproved\",\n  \"tenantDetectionMode\": \"fixed\",\n  \"tenantDetectionValue\": \"default\",\n  \"authMode\": \"none\",\n  \"options\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Channel .channel JSON",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/channels/orderKafkaInbound/engine-json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "channels",
+                "orderKafkaInbound",
+                "engine-json"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Test connection (kafka BLOCKED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/channels/orderKafkaInbound/test-connection",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "channels",
+                "orderKafkaInbound",
+                "test-connection"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mappings",
+      "item": [
+        {
+          "name": "List mappings",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/mappings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "mappings"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Mapping XML snippet",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/mappings/loanBoundaryMapping/xml-snippet",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "mappings",
+                "loanBoundaryMapping",
+                "xml-snippet"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Runtime",
+      "item": [
+        {
+          "name": "Publish internal loanApproved",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/runtime/publish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "runtime",
+                "publish"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channelKey\": \"loanInternalInbound\",\n  \"eventKey\": \"loanApproved\",\n  \"payload\": {\n    \"loanId\": \"L-100\",\n    \"approvedBy\": \"olivia\",\n    \"amount\": 5000\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Send outbound internal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/runtime/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "runtime",
+                "send"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channelKey\": \"loanInternalOutbound\",\n  \"eventKey\": \"loanApproved\",\n  \"payload\": {\n    \"loanId\": \"L-101\",\n    \"approvedBy\": \"olivia\",\n    \"amount\": 6000\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Audit",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/runtime/audit?eventKey=loanApproved",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "runtime",
+                "audit?eventKey=loanApproved"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Deployed definitions (engine)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User",
+                "value": "olivia"
+              },
+              {
+                "key": "X-Tenant",
+                "value": "default"
+              },
+              {
+                "key": "X-Groups",
+                "value": "access-events,access-channels"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/runtime/deployed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "runtime",
+                "deployed"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Webhook inbound",
+      "item": [
+        {
+          "name": "Order webhook (demo API key)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Key",
+                "value": "demo-order-key"
+              },
+              {
+                "key": "X-Dedup-Key",
+                "value": "order-O-1"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/event-registry/webhooks/orderWebhookInbound",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "event-registry",
+                "webhooks",
+                "orderWebhookInbound"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventKey\": \"orderPlaced\",\n  \"orderId\": \"O-1\",\n  \"customerId\": \"C-1\",\n  \"total\": 42\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

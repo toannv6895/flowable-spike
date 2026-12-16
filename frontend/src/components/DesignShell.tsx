@@ -13,6 +13,9 @@ import { LogsPanel } from './LogsPanel';
 import { MasterDataPanel } from './MasterDataPanel';
 import { OpenApiImport } from './OpenApiImport';
 import { SlaPanel } from './SlaPanel';
+import { EventRegistryPanel } from './eventregistry/EventRegistryPanel';
+import { eventApi } from './eventregistry/api';
+import { newChannel, newEvent } from './eventregistry/logic';
 import { TestPanel } from './TestPanel';
 import {
   ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
@@ -29,7 +32,8 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   dataDictionary: <BookOutlined />, dataObject: <DatabaseOutlined />,
   masterData: <UnorderedListOutlined />, sla: <SafetyCertificateOutlined />,
   bpmn: <NodeIndexOutlined />, cmmn: <BranchesOutlined />,
-  dmn: <ProfileOutlined />, channel: <ThunderboltOutlined />,
+  dmn: <ProfileOutlined />, event: <ThunderboltOutlined />,
+  channel: <ApiOutlined />,
 };
 
 const FormSpikePanel = lazy(() =>
@@ -38,8 +42,9 @@ const FormSpikePanel = lazy(() =>
 
 // Design shell v1: workspace/app selector + unified model list (filter by
 // type, search) + unified properties panel; clicking a model opens its
-// existing editor embedded in the shell. bpmn/cmmn/dmn/channel open a
-// placeholder that shows the seed XML/JSON until visual editors land.
+// existing editor embedded in the shell. event/channel open the
+// EventRegistryPanel focused on the model's definition; bpmn/cmmn/dmn
+// open a placeholder that shows the seed XML/JSON until visual editors land.
 // Logs & OpenAPI import stay reachable as utility views inside Design.
 
 type UtilityView = 'models' | 'logs' | 'import';
@@ -434,7 +439,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
                   <button type="button" className="btn secondary"
                     onClick={() => setCreating(false)}>Hủy</button>
                 </div>
-                <Hint text="Form/Page/Service/SLA tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
+                <Hint text="Form/Page/Service/SLA/Event/Channel tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
               </div>
             )}
           </section>
@@ -527,6 +532,16 @@ function ModelEditor({ identity, model, onDirtyChange }: {
       return <MasterDataPanel identity={identity} />;
     case 'sla':
       return <SlaPanel identity={identity} />;
+    case 'event':
+      return (
+        <EventRegistryPanel identity={identity} initialTab="events"
+          focusKey={model.refKey} onDirtyChange={onDirtyChange} />
+      );
+    case 'channel':
+      return (
+        <EventRegistryPanel identity={identity} initialTab="channels"
+          focusKey={model.refKey} onDirtyChange={onDirtyChange} />
+      );
     default:
       return <PlaceholderEditor identity={identity} model={model} />;
   }
@@ -611,7 +626,7 @@ function ServiceModelEditor({ identity, model }: { identity: Identity; model: De
   );
 }
 
-/** Placeholder for model types without a visual editor yet (bpmn/cmmn/dmn/channel). */
+/** Placeholder for model types without a visual editor yet (bpmn/cmmn/dmn). */
 function PlaceholderEditor({ identity, model }: { identity: Identity; model: DesignModel }) {
   const [content, setContent] = useState<string | null>(model.content ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -671,6 +686,14 @@ async function createUnderlyingDefinition(
       definition.name = name;
       definition.baseUrl = 'http://localhost:18080';
       await api.deployDefinition(identity, definition);
+    } else if (type === 'event') {
+      await eventApi.deployEvent(identity, {
+        ...newEvent(), key, name,
+      });
+    } else if (type === 'channel') {
+      await eventApi.deployChannel(identity, {
+        ...newChannel(), key, name,
+      });
     } else if (type === 'sla') {
       await slaApi.deployDefinition(identity, {
         key,

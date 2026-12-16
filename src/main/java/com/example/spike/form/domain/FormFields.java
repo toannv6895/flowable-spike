@@ -42,6 +42,8 @@ public final class FormFields {
     public static final String COLLECTION_KEY = "collectionKey";
     public static final String SERVICE_KEY = "serviceKey";
     public static final String OPERATION_KEY = "operationKey";
+    public static final String CHANNEL_KEY = "channelKey";
+    public static final String EVENT_KEY = "eventKey";
     public static final String PARAMETERS = "parameters";
     public static final String LABEL_FIELD = "labelField";
     public static final String VALUE_FIELD = "valueField";

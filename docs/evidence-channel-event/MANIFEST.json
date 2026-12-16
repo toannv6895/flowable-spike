@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-15T15:03:01.633Z",
+  "app": "http://127.0.0.1:15173/",
+  "backend": "http://127.0.0.1:18082",
+  "results": [
+    {
+      "name": "app loads",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "click Event & Channel tab",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "seed events listed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "engine status DEPLOYED shown",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "create+deploy event via UI",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "seed channels listed",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "kafka test-connection BLOCKED honest",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "mapping XML snippet shown",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "publish internal RECEIVED",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "audit row visible",
+      "status": "PASS",
+      "detail": ""
+    }
+  ],
+  "pass": 10,
+  "fail": 0,
+  "blocked": [
+    "Outbound REST webhook tới endpoint thật: sandbox chặn TCP loopback từ Java (request timed out) — verify ở transport seam + hướng dẫn test tay.",
+    "Broker thật Kafka/RabbitMQ/JMS: không có adapter/broker trong sandbox — config-only, test-connection BLOCKED."
+  ]
+}

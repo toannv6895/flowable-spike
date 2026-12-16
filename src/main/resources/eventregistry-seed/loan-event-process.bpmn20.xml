@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://example.com/event-registry-seed">
+
+  <!-- Started by the loanApproved event on the internal channel.
+       While the review task waits, a loanDisbursed event with matching
+       loanId correlation triggers the boundary event. -->
+  <process id="loanEventProcess" name="Loan Event Process" isExecutable="true">
+    <startEvent id="loanApprovedStart" name="Loan approved">
+      <extensionElements>
+        <flowable:eventType>loanApproved</flowable:eventType>
+        <flowable:channelKey>loanInternalInbound</flowable:channelKey>
+        <flowable:eventOutParameter source="loanId" sourceType="string" target="loanId"/>
+        <flowable:eventOutParameter source="approvedBy" sourceType="string" target="approvedBy"/>
+        <flowable:eventOutParameter source="amount" sourceType="double" target="loanAmount"/>
+      </extensionElements>
+    </startEvent>
+    <sequenceFlow id="flowStartReview" sourceRef="loanApprovedStart" targetRef="reviewLoan"/>
+
+    <userTask id="reviewLoan" name="Review approved loan" flowable:candidateGroups="approvers"/>
+    <sequenceFlow id="flowReviewEnd" sourceRef="reviewLoan" targetRef="endReviewed"/>
+
+    <boundaryEvent id="loanDisbursedBoundary" attachedToRef="reviewLoan" cancelActivity="true">
+      <extensionElements>
+        <flowable:eventType>loanDisbursed</flowable:eventType>
+        <flowable:channelKey>loanInternalInbound</flowable:channelKey>
+        <flowable:eventCorrelationParameter name="loanId" type="string" value="${loanId}"/>
+        <flowable:eventOutParameter source="disbursedAmount" sourceType="double" target="disbursedAmount"/>
+      </extensionElements>
+    </boundaryEvent>
+    <sequenceFlow id="flowDisbursedEnd" sourceRef="loanDisbursedBoundary" targetRef="endDisbursed"/>
+
+    <endEvent id="endReviewed" name="Reviewed"/>
+    <endEvent id="endDisbursed" name="Disbursed"/>
+  </process>
+</definitions>

@@ -32,7 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
  * to the caller's tenant, so another tenant sees empty lists and 404s.
  * Seeds the default tenant with workspace {@code default}, app
  * {@code loanApp} and models referencing the existing sample definitions,
- * plus bpmn/cmmn/dmn sample models carrying this project's own sample XML.
+ * plus bpmn/cmmn/dmn sample models carrying this project's own sample XML
+ * and event/channel models referencing the eventregistry seed definitions.
  */
 @Service
 public class DesignRegistryService {
@@ -256,16 +257,20 @@ public class DesignRegistryService {
 
     private void seedSamples() {
         String tenant = DesignDefaults.DEFAULT_TENANT;
-        if (workspaces.findFirstByTenantIdAndWorkspaceKeyOrderByVersionDesc(
-                tenant, DesignDefaults.SEED_WORKSPACE_KEY).isPresent()) {
-            return;
-        }
         Instant now = Instant.now();
-        workspaces.save(new DesignWorkspaceEntity(tenant, DesignDefaults.SEED_WORKSPACE_KEY,
-                DesignDefaults.SEED_WORKSPACE_NAME, "Workspace mặc định chứa app mẫu", 1, now));
-        apps.save(new DesignAppEntity(tenant, DesignDefaults.SEED_WORKSPACE_KEY,
-                DesignDefaults.SEED_APP_KEY, DesignDefaults.SEED_APP_NAME,
-                "App mẫu: các model tham chiếu definition hiện có", 1, now));
+        // Idempotent per row: a database seeded before a model type existed
+        // (e.g. event/channel) still gains the new seed models on restart.
+        if (workspaces.findFirstByTenantIdAndWorkspaceKeyOrderByVersionDesc(
+                tenant, DesignDefaults.SEED_WORKSPACE_KEY).isEmpty()) {
+            workspaces.save(new DesignWorkspaceEntity(tenant, DesignDefaults.SEED_WORKSPACE_KEY,
+                    DesignDefaults.SEED_WORKSPACE_NAME, "Workspace mặc định chứa app mẫu", 1, now));
+        }
+        if (apps.findFirstByTenantIdAndAppKeyOrderByVersionDesc(
+                tenant, DesignDefaults.SEED_APP_KEY).isEmpty()) {
+            apps.save(new DesignAppEntity(tenant, DesignDefaults.SEED_WORKSPACE_KEY,
+                    DesignDefaults.SEED_APP_KEY, DesignDefaults.SEED_APP_NAME,
+                    "App mẫu: các model tham chiếu definition hiện có", 1, now));
+        }
         seedModel(ModelTypes.FORM, "loanApplication", "Loan Application Form", null);
         seedModel(ModelTypes.FORM, "loanProcessOverview", "Loan Process Overview Form", null);
         seedModel(ModelTypes.FORM, "loanCaseOverview", "Loan Case Overview Form", null);
@@ -281,9 +286,21 @@ public class DesignRegistryService {
                 resourceText("cmmn/customer-case.cmmn"));
         seedModel(ModelTypes.DMN, "riskDecision", "Risk Decision",
                 resourceText("decisions/risk-decision.dmn.xml"));
+        // Channel/Event seed definitions (eventregistry module seeds the
+        // real definitions; the registry only references them by refKey).
+        seedModel(ModelTypes.EVENT, "loanApproved", "Loan Approved Event", null);
+        seedModel(ModelTypes.EVENT, "loanDisbursed", "Loan Disbursed Event", null);
+        seedModel(ModelTypes.EVENT, "orderPlaced", "Order Placed Event", null);
+        seedModel(ModelTypes.CHANNEL, "loanInternalInbound", "Loan Internal Inbound", null);
+        seedModel(ModelTypes.CHANNEL, "loanInternalOutbound", "Loan Internal Outbound", null);
+        seedModel(ModelTypes.CHANNEL, "orderWebhookInbound", "Order Webhook Inbound", null);
     }
 
     private void seedModel(String type, String key, String name, String content) {
+        if (models.findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
+                DesignDefaults.DEFAULT_TENANT, type, key).isPresent()) {
+            return;
+        }
         models.save(new DesignModelEntity(DesignDefaults.DEFAULT_TENANT,
                 DesignDefaults.SEED_WORKSPACE_KEY, DesignDefaults.SEED_APP_KEY, type, key, name,
                 null, key, content, 1, Instant.now()));

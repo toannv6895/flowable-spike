@@ -79,10 +79,13 @@ export interface FormStepSection {
 /** Hành động của actionButton: script giới hạn (chỉ gán literal cho biến,
  *  xem adapter.parseScriptAction) hoặc gọi service registry qua backend. */
 export interface FormAction {
-  kind: 'script' | 'service';
+  kind: 'script' | 'service' | 'event';
   script?: string;
   serviceKey?: string;
   operationKey?: string;
+  /** kind event: publish vào channel nội bộ (Channel/Event). */
+  channelKey?: string;
+  eventKey?: string;
   /** Tham số tĩnh gửi kèm operation (backend validator đã hỗ trợ). */
   parameters?: Record<string, unknown>;
 }

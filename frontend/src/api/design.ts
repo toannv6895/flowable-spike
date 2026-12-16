@@ -6,7 +6,7 @@ import { requestJson } from '../formspike/api';
 
 export type ModelType =
   | 'form' | 'page' | 'service' | 'dataDictionary' | 'dataObject'
-  | 'masterData' | 'sla' | 'bpmn' | 'cmmn' | 'dmn' | 'channel';
+  | 'masterData' | 'sla' | 'bpmn' | 'cmmn' | 'dmn' | 'event' | 'channel';
 
 export const MODEL_TYPES: { type: ModelType; label: string }[] = [
   { type: 'form', label: 'Form' },
@@ -19,6 +19,7 @@ export const MODEL_TYPES: { type: ModelType; label: string }[] = [
   { type: 'bpmn', label: 'Process (BPMN)' },
   { type: 'cmmn', label: 'Case (CMMN)' },
   { type: 'dmn', label: 'Decision (DMN)' },
+  { type: 'event', label: 'Event' },
   { type: 'channel', label: 'Channel' },
 ];
 

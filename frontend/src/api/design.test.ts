@@ -37,7 +37,7 @@ describe('designApi', () => {
   it('registers every model type the shell can open', () => {
     expect(MODEL_TYPES.map((t) => t.type)).toEqual([
       'form', 'page', 'service', 'dataDictionary', 'dataObject',
-      'masterData', 'sla', 'bpmn', 'cmmn', 'dmn', 'channel',
+      'masterData', 'sla', 'bpmn', 'cmmn', 'dmn', 'event', 'channel',
     ]);
   });
 });

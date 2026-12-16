@@ -156,3 +156,47 @@ của nhà cung cấp nào).
   hiện, Ctrl+K mở Customer Case thành tab thứ 2, outcome editor đủ field,
   0 pageerror. Evidence `docs/evidence-design/34..37` (PNG local).
   Stack đã dừng, port sạch.
+
+## Tích hợp Channel/Event vào dev (16/12/2026)
+- Olivia chốt ưu tiên tích hợp `channel-event` (`8cd0914`, gồm broker thật
+  Kafka/Rabbit/JMS enable flags mặc định off) vào `dev` (`0b45aae` P1
+  tab/breadcrumb/Ctrl+K/outcome); chưa làm BPMN/CMMN/DMN editor.
+- Backend: module `eventregistry` + seed BPMN/CMMN + test đưa nguyên vào
+  dev; `pom.xml`/`application.properties` ghép (identity groups
+  `access-events`/`access-channels`, broker flags
+  `spike.eventregistry.kafka|rabbit|jms.enabled=false` mặc định);
+  form domain/validator giữ actionButton kind `event`
+  (channelKey/eventKey) mà không mất outcome editor P1 của dev.
+- Design registry: model type `event` thêm cạnh `channel`
+  (`ModelTypes.java`, `api/design.ts`, tổng 12 type); seed model
+  event loanApproved/loanDisbursed/orderPlaced + channel
+  loanInternalInbound/loanInternalOutbound/orderWebhookInbound vào
+  workspace `default`/app `loanApp` (seed idempotent từng model nên DB cũ
+  cũng có thêm); tạo model event/channel kèm definition tối thiểu ở
+  module gốc như form/page/service/sla.
+- Frontend: bỏ tab Event & Channel kiểu cũ, `EventRegistryPanel` nhúng
+  shell làm editor model event/channel, mở đúng tab + definition theo
+  refKey; tab model/breadcrumb/Ctrl+K/Overview dùng chung, chấm dirty theo
+  draft editor; identity mặc định bổ sung access-events/access-channels
+  (identity đã lưu trong localStorage của olivia được bổ sung groups).
+  Xung đột App/FormBuilder/schema/styles giải giữ UI dev mới nhất (icon
+  toolbar, palette lưới, canvas rộng, gear/mắt/status dot, label 1 text);
+  FormBuilder thêm editor action kind `event`, runtime publish qua
+  `/api/event-registry/runtime/publish`.
+- Panel event/channel áp chuẩn icon gọn chữ (`docs/ui-ux-notes.md`): tab
+  icon+chữ ngắn, hint vào tooltip `?`, LocaleSelect combobox, refresh/tạo
+  mới/xóa dòng dạng icon button tooltip+aria-label, nút chính Deploy/
+  Validate/Publish giữ chữ ngắn kèm icon, bỏ đoạn giải thích dài.
+- Kiểm chứng: mvn 177 run / 174 pass / 3 skipped (2 Kafka embedded gate
+  `-Dspike.broker.kafka.test=true` BLOCKED sandbox, 1 Rabbit Testcontainers
+  skip không Docker; JMS embedded pass thật), vitest 83/83, tsc sạch,
+  build pass, browser Chromium thật + backend 18082/frontend 15173
+  9 PASS / 0 FAIL (model list filter event/channel seed, mở event editor
+  đúng loanApproved, Ctrl+K mở channel loanInternalInbound, tab
+  event+channel cùng mở, tạo event model từ Design kèm definition,
+  publish internal RECEIVED + audit, 0 pageerror), evidence
+  `docs/evidence-design/38..41` (PNG local). Stack đã dừng, port sạch.
+- Partial giữ nguyên từ channel-event: mapping panel chưa gắn BPMN/CMMN
+  editor, chưa đóng gói app package/Hub ops, EVT-06/07 chưa làm, Kafka/
+  Rabbit + outbound webhook mạng thật chờ máy Olivia/CI. Branch
+  `channel-event` giữ làm tham chiếu; không đụng main/form.

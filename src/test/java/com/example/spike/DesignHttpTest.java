@@ -43,7 +43,14 @@ class DesignHttpTest {
                 .andExpect(jsonPath("$[?(@.key=='loanApplication')].type").value("form"))
                 .andExpect(jsonPath("$[?(@.key=='customerService')].type").value("service"))
                 .andExpect(jsonPath("$[?(@.key=='loanApplicationSLA')].type").value("sla"))
-                .andExpect(jsonPath("$[?(@.key=='customerOnboarding')].type").value("bpmn"));
+                .andExpect(jsonPath("$[?(@.key=='customerOnboarding')].type").value("bpmn"))
+                .andExpect(jsonPath("$[?(@.key=='loanApproved')].type").value("event"))
+                .andExpect(jsonPath("$[?(@.key=='loanDisbursed')].type").value("event"))
+                .andExpect(jsonPath("$[?(@.key=='orderPlaced')].type").value("event"))
+                .andExpect(jsonPath("$[?(@.key=='loanInternalInbound')].type").value("channel"))
+                .andExpect(jsonPath("$[?(@.key=='loanInternalOutbound')].type").value("channel"))
+                .andExpect(jsonPath("$[?(@.key=='orderWebhookInbound')].refKey")
+                        .value("orderWebhookInbound"));
         mockMvc.perform(get("/api/design/models/customerOnboarding?type=bpmn").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isNotEmpty());
@@ -91,6 +98,36 @@ class DesignHttpTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("DESIGN_INVALID"));
+    }
+
+    @Test
+    void eventAndChannelModelsFilterAndCreate() throws Exception {
+        mockMvc.perform(get("/api/design/models?type=event").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.type!='event')]").isEmpty())
+                .andExpect(jsonPath("$[?(@.key=='loanApproved')]").isNotEmpty());
+        mockMvc.perform(get("/api/design/models?type=channel&q=loanInternal")
+                        .header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.key=='loanInternalInbound')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.key=='orderWebhookInbound')]").isEmpty());
+        mockMvc.perform(post("/api/design/models").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"designTestEvent","name":"Design Test Event","type":"event",
+                                 "workspaceKey":"default","appKey":"loanApp"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("event"))
+                .andExpect(jsonPath("$.refKey").value("designTestEvent"));
+        mockMvc.perform(post("/api/design/models").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"key":"designTestChannel","name":"Design Test Channel",
+                                 "type":"channel","workspaceKey":"default","appKey":"loanApp"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("channel"));
     }
 
     @Test
