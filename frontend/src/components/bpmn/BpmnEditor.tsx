@@ -82,10 +82,16 @@ const PALETTE_GLYPH: Record<BpmnNodeType, string> = {
 
 
 /** Diff chi tiết hai graph: node/edge add-remove-change kèm field đổi. */
+export interface BpmnDiffItem {
+  kind: 'add' | 'remove' | 'change'; label: string; nodeId?: string;
+  ghost?: { id: string; label: string; type: BpmnNodeType;
+    x: number; y: number; w?: number; h?: number };
+}
+
 function detailedGraphDiff(
   before: BpmnGraph, after: BpmnGraph,
-): { kind: 'add' | 'remove' | 'change'; label: string; nodeId?: string }[] {
-  const items: { kind: 'add' | 'remove' | 'change'; label: string; nodeId?: string }[] = [];
+): BpmnDiffItem[] {
+  const items: BpmnDiffItem[] = [];
   const beforeNodes = new Map(before.nodes.map((n) => [n.id, n]));
   const afterNodes = new Map(after.nodes.map((n) => [n.id, n]));
   const changedFields = (a: object, b: object): string[] => {
@@ -97,7 +103,7 @@ function detailedGraphDiff(
   for (const node of after.nodes) {
     const old = beforeNodes.get(node.id);
     if (!old) {
-      items.push({ kind: 'add', label: `+ node ${node.label} (${node.type})`, nodeId: node.id });
+      items.push({ kind: 'add', label: `${node.label || node.id} (${node.type})`, nodeId: node.id });
     } else if (JSON.stringify(old) !== JSON.stringify(node)) {
       const fields = [
         ...changedFields(
@@ -106,16 +112,24 @@ function detailedGraphDiff(
         ),
         ...changedFields(old.props, node.props).map((f) => `props.${f}`),
       ];
+      const friendly = fields.map((f) => f === 'x' || f === 'y' ? 'vị trí'
+        : f === 'label' ? 'tên' : f.replace(/^props\./, ''));
       items.push({
         kind: 'change',
-        label: `~ node ${node.label}: ${fields.join(', ') || 'props'}`,
+        label: `${node.label || node.id}: ${[...new Set(friendly)].join(', ') || 'thuộc tính'}`,
         nodeId: node.id,
       });
     }
   }
   for (const node of before.nodes) {
     if (!afterNodes.has(node.id)) {
-      items.push({ kind: 'remove', label: `- node ${node.label} (${node.type})` });
+      items.push({
+        kind: 'remove',
+        label: `${node.label || node.id} (${node.type})`,
+        nodeId: node.id,
+        ghost: { id: node.id, label: node.label, type: node.type,
+          x: node.x, y: node.y, w: node.w, h: node.h },
+      });
     }
   }
   const beforeEdges = new Map(before.edges.map((e) => [e.id, e]));
@@ -123,17 +137,18 @@ function detailedGraphDiff(
   for (const edge of after.edges) {
     const old = beforeEdges.get(edge.id);
     if (!old) {
-      items.push({ kind: 'add', label: `+ flow ${edge.source} → ${edge.target}` });
+      items.push({ kind: 'add', label: `flow ${edge.source} → ${edge.target}`, nodeId: edge.id });
     } else if (JSON.stringify(old) !== JSON.stringify(edge)) {
       items.push({
         kind: 'change',
-        label: `~ flow ${edge.source} → ${edge.target}: ${changedFields(old, edge).join(', ')}`,
+        label: `flow ${edge.source} → ${edge.target}: ${changedFields(old, edge).join(', ')}`,
+        nodeId: edge.id,
       });
     }
   }
   for (const edge of before.edges) {
     if (!afterEdges.has(edge.id)) {
-      items.push({ kind: 'remove', label: `- flow ${edge.source} → ${edge.target}` });
+      items.push({ kind: 'remove', label: `flow ${edge.source} → ${edge.target}` });
     }
   }
   return items;
@@ -291,9 +306,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const [serverVersions, setServerVersions] = useState<number[]>([]);
   const [diffA, setDiffA] = useState<number | null>(null);
   const [diffB, setDiffB] = useState<number | null>(null);
-  const [serverDiff, setServerDiff] = useState<
-    { kind: 'add' | 'remove' | 'change'; label: string; nodeId?: string }[] | null
-  >(null);
+  const [serverDiff, setServerDiff] = useState<BpmnDiffItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -566,6 +579,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     editorRef.current?.setDiffMarkers(
       items.filter((i) => i.kind === 'add' && i.nodeId).map((i) => i.nodeId as string),
       items.filter((i) => i.kind === 'change' && i.nodeId).map((i) => i.nodeId as string),
+      items.flatMap((i) => i.ghost ? [i.ghost] : []),
     );
   });
 
@@ -789,7 +803,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               <button type="button" className="bpmn-problem-link"
                 disabled={!item.nodeId}
                 onClick={() => item.nodeId
-                  && editorRef.current?.selectElement(item.nodeId)}>
+                  && editorRef.current?.focusDiffElement(item.nodeId)}>
                 ⚠ {item.message}
               </button>
             </li>
@@ -886,6 +900,11 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   editorRef.current?.setDiffMarkers([], []);
                 }}><CloseOutlined /></IconBtn>
               </div>
+              <div className="bpmn-diff-legend" aria-label="Chú thích diff">
+                <span><i className="bpmn-diff-badge add">+</i> thêm</span>
+                <span><i className="bpmn-diff-badge change">~</i> đổi</span>
+                <span><i className="bpmn-diff-badge remove">−</i> xóa</span>
+              </div>
               <div className="bpmn-diff-list" aria-label="Diff hai version server">
                 {serverVersions.length === 0
                   ? <span className="muted">Chưa có version</span>
@@ -899,7 +918,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                           className={`bpmn-diff-item ${item.kind}`}
                           disabled={!item.nodeId}
                           onClick={() => item.nodeId
-                            && editorRef.current?.selectElement(item.nodeId)}>
+                            && editorRef.current?.focusDiffElement(item.nodeId)}>
                           <span aria-hidden className="bpmn-diff-icon">
                             {item.kind === 'add' ? <PlusOutlined />
                               : item.kind === 'remove' ? <MinusOutlined />
@@ -919,7 +938,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                         className={`bpmn-diff-item ${item.kind}`}
                         disabled={!item.nodeId}
                         onClick={() => item.nodeId
-                          && editorRef.current?.selectElement(item.nodeId)}>
+                          && editorRef.current?.focusDiffElement(item.nodeId)}>
                         <span aria-hidden className="bpmn-diff-icon">
                           {item.kind === 'add' ? <PlusOutlined />
                             : item.kind === 'remove' ? <MinusOutlined />

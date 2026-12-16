@@ -227,3 +227,24 @@ service/data/SLA editor.
   export/import, delete bật khi chọn, 0 pageerror, 0 banner).
   Evidence 66-toast-validate, 67-toolbar-toast, 68-diff-floating,
   69-layout-sach, 70-auto-layout.
+
+## Diff highlight dễ nhìn (2026-12-16)
+
+Research: quiet context/loud change, không chỉ dựa màu, ghost nét đứt
+(kgdiff visual language; MaestroHub diff overlays; Camunda visual diff
+xanh + symbol + Changes list click highlight; Flowable revision border
+xanh/vàng/đỏ + hover chi tiết). Lỗi cũ: CSS stroke áp lên cả text
+label nên chữ dày màu cam/xanh khó đọc.
+
+Đã sửa: halo drop-shadow + viền dày + nền tint nhạt cho add/change,
+badge tròn +/~/− góc node (diagram-js overlays), phần không đổi mờ
+42%, node đã xóa hiện ghost nét đứt đỏ gạch tên tại vị trí cũ (không
+vào graph/save), legend icon gọn trong panel, click danh sách focus +
+pulse xanh (tôn trọng prefers-reduced-motion), label diff bỏ tiền tố
+ký hiệu trùng icon, x/y gộp thành "vị trí". Simulation marker cũng
+không còn nhuộm text.
+
+Kiểm chứng: vitest 106/106, tsc sạch, build pass, browser Chromium
+thật diff v1→v2 (+1 ~1 −3): badge 6 (3 canvas + 3 legend), add/change/
+remove mỗi 1, dim 14, click change có focus marker, 0 pageerror.
+Evidence `docs/evidence-design/71..72-bpmn-diff-*.png` (PNG local).

@@ -14,6 +14,7 @@ import LassoToolModule from 'diagram-js/lib/features/lasso-tool/index.js';
 import BendpointsModule from 'diagram-js/lib/features/bendpoints/index.js';
 import SnappingModule from 'diagram-js/lib/features/snapping/index.js';
 import GridSnappingModule from 'diagram-js/lib/features/grid-snapping/index.js';
+import OverlaysModule from 'diagram-js/lib/features/overlays/index.js';
 import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll/index.js';
 import MoveCanvasModule from 'diagram-js/lib/navigation/movecanvas/index.js';
 import BaseRenderer from 'diagram-js/lib/draw/BaseRenderer.js';
@@ -450,6 +451,11 @@ export interface BpmnViewport {
   x: number; y: number; width: number; height: number; scale: number;
 }
 
+export interface BpmnDiffGhost {
+  id: string; label: string; type: BpmnNodeType;
+  x: number; y: number; w?: number; h?: number;
+}
+
 export interface BpmnCanvasEditor {
   addShape: (type: BpmnNodeType, center?: { x: number; y: number }) => void;
   updateNode: (id: string, label: string, props: BpmnNodeProps) => void;
@@ -464,7 +470,9 @@ export interface BpmnCanvasEditor {
   zoomBy: (factor: number) => void;
   getGraph: () => BpmnGraph;
   setSimulationMarkers: (active: string[], visited: string[], edges: string[]) => void;
-  setDiffMarkers: (add: string[], change: string[]) => void;
+  setDiffMarkers: (add: string[], change: string[],
+    ghosts?: BpmnDiffGhost[]) => void;
+  focusDiffElement: (id: string) => void;
   refreshVisibility: () => void;
   selectElement: (id: string) => void;
   alignSelected: (mode: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
@@ -564,7 +572,7 @@ export function createBpmnEditor(
     modules: [
       ModelingModule, MoveModule, ConnectModule, ContextPadModule,
       AttachSupportModule, ResizeModule, ZoomScrollModule, MoveCanvasModule, LassoToolModule,
-      BendpointsModule, SnappingModule, GridSnappingModule,
+      BendpointsModule, SnappingModule, GridSnappingModule, OverlaysModule,
       {
         layouter: ['type', BpmnLayouter],
         renderer: ['type', Renderer],
@@ -582,6 +590,7 @@ export function createBpmnEditor(
   const commandStack = diagram.get('commandStack') as any;
   const selection = diagram.get('selection') as any;
   const eventBus = diagram.get('eventBus') as any;
+  const overlays = diagram.get('overlays') as any;
 
   const root = elementFactory.createRoot({ id: '__root', type: undefined });
   canvas.setRootElement(root);
@@ -796,7 +805,7 @@ export function createBpmnEditor(
       const nodes: BpmnNode[] = [];
       const edges: BpmnEdge[] = [];
       elementRegistry.forEach((el: any) => {
-        if (!el.type) return;
+        if (!el.type || el.diffGhost) return;
         if (el.waypoints) {
           edges.push({
             id: el.id, source: el.source.id, target: el.target.id,
@@ -863,14 +872,64 @@ export function createBpmnEditor(
         }
       });
     },
-    setDiffMarkers(add, change) {
+    setDiffMarkers(add, change, ghosts = []) {
+      // Dọn ghost + badge của lần diff trước.
+      const stale: any[] = [];
+      elementRegistry.forEach((el: any) => { if (el.diffGhost) stale.push(el); });
+      stale.forEach((el) => canvas.removeShape(el));
+      overlays.remove({ type: 'diff-badge' });
+      const active = add.length + change.length + ghosts.length > 0;
       elementRegistry.forEach((el: any) => {
-        if (!el.type) return;
+        if (!el.type || el.diffGhost) return;
         canvas.removeMarker(el, 'diff-add');
         canvas.removeMarker(el, 'diff-change');
+        canvas.removeMarker(el, 'diff-dim');
         if (add.includes(el.id)) canvas.addMarker(el, 'diff-add');
         else if (change.includes(el.id)) canvas.addMarker(el, 'diff-change');
+        // Quiet context: phần không đổi mờ nhẹ để thay đổi nổi lên.
+        else if (active && !isContainer(el.type)) canvas.addMarker(el, 'diff-dim');
       });
+      const badge = (el: any, kind: string, symbol: string) => {
+        const node = document.createElement('div');
+        node.className = `bpmn-diff-badge ${kind}`;
+        node.textContent = symbol;
+        node.setAttribute('aria-hidden', 'true');
+        overlays.add(el, 'diff-badge', {
+          position: { top: -10, right: -10 }, html: node,
+        });
+      };
+      add.forEach((id) => {
+        const el = elementRegistry.get(id);
+        if (el && !el.waypoints) badge(el, 'add', '+');
+      });
+      change.forEach((id) => {
+        const el = elementRegistry.get(id);
+        if (el && !el.waypoints) badge(el, 'change', '~');
+      });
+      // Ghost: node đã xóa vẽ nét đứt mờ tại vị trí cũ, không vào graph.
+      ghosts.forEach((ghost) => {
+        if (elementRegistry.get(ghost.id)) return;
+        const def = BPMN_NODE_TYPES[ghost.type];
+        const shape = elementFactory.createShape({
+          id: ghost.id, type: ghost.type, x: ghost.x, y: ghost.y,
+          width: ghost.w ?? def?.w ?? 100, height: ghost.h ?? def?.h ?? 60,
+          name: ghost.label, props: {}, diffGhost: true,
+        });
+        canvas.addShape(shape, root);
+        canvas.addMarker(shape, 'diff-remove');
+        badge(shape, 'remove', '−');
+      });
+    },
+    focusDiffElement(id) {
+      const element = elementRegistry.get(id);
+      if (!element) return;
+      selection.select(element);
+      canvas.scrollToElement(element);
+      canvas.removeMarker(element, 'diff-focus');
+      // Reflow để animation pulse chạy lại mỗi lần click.
+      void container.offsetWidth;
+      canvas.addMarker(element, 'diff-focus');
+      window.setTimeout(() => canvas.removeMarker(element, 'diff-focus'), 1400);
     },
     selectElement(id) {
       const element = elementRegistry.get(id);

@@ -785,3 +785,44 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .bpmn-diff-item.remove .bpmn-diff-icon { color:#a8071a; }
 .bpmn-diff-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .bpmn-diff-local summary { font-size:12px; color:var(--muted, #667); cursor:pointer; }
+
+/* Diff highlight dễ nhìn: halo + badge, không nhuộm text; quiet context.
+   Research: quiet context/loud change, không chỉ dựa màu (badge +/~/−,
+   ghost nét đứt), Flowable/Camunda border xanh/vàng/đỏ + symbol. */
+.bpmn-canvas .djs-element.sim-active .djs-visual > :not(text) { stroke:#1677ff !important; stroke-width:3px !important; }
+.bpmn-canvas .djs-element.sim-visited .djs-visual > :not(text) { stroke:#52c41a !important; }
+.bpmn-canvas .djs-element.diff-dim { opacity:.42; }
+.bpmn-canvas .djs-element.diff-add .djs-visual { filter:drop-shadow(0 0 5px rgba(82,196,26,.75)); }
+.bpmn-canvas .djs-element.diff-add .djs-visual > :not(text) {
+  stroke:#389e0d !important; stroke-width:3px !important; fill:#f6ffed !important; }
+.bpmn-canvas .djs-element.diff-change .djs-visual { filter:drop-shadow(0 0 5px rgba(250,173,20,.8)); }
+.bpmn-canvas .djs-element.diff-change .djs-visual > :not(text) {
+  stroke:#d48806 !important; stroke-width:3px !important; fill:#fffbe6 !important; }
+.bpmn-canvas .djs-element.diff-remove { opacity:.75; }
+.bpmn-canvas .djs-element.diff-remove .djs-visual > :not(text) {
+  stroke:#cf1322 !important; stroke-width:2.5px !important;
+  stroke-dasharray:6 4 !important; fill:#fff1f0 !important; }
+.bpmn-canvas .djs-element.diff-remove .djs-visual text {
+  fill:#a8071a !important; text-decoration:line-through; }
+.bpmn-canvas .djs-element.diff-focus .djs-visual {
+  animation:bpmn-diff-pulse .45s ease-in-out 3; }
+@keyframes bpmn-diff-pulse {
+  0%,100% { filter:drop-shadow(0 0 2px rgba(22,119,255,.4)); }
+  50% { filter:drop-shadow(0 0 10px rgba(22,119,255,.95)); } }
+@media (prefers-reduced-motion: reduce) {
+  .bpmn-canvas .djs-element.diff-focus .djs-visual { animation:none; } }
+.bpmn-diff-badge { display:inline-flex; align-items:center; justify-content:center;
+  width:20px; height:20px; border-radius:999px; color:#fff; font-size:14px;
+  font-weight:800; font-style:normal; line-height:1;
+  box-shadow:0 1px 4px rgba(0,0,0,.3); border:2px solid #fff; }
+.bpmn-diff-badge.add { background:#389e0d; }
+.bpmn-diff-badge.change { background:#d48806; }
+.bpmn-diff-badge.remove { background:#cf1322; }
+.bpmn-diff-legend { display:flex; gap:12px; font-size:11.5px; color:var(--muted,#667); }
+.bpmn-diff-legend span { display:inline-flex; align-items:center; gap:4px; }
+.bpmn-diff-legend .bpmn-diff-badge { width:16px; height:16px; font-size:11px; border-width:1px; }
+.bpmn-canvas .djs-element.diff-add .djs-visual text,
+.bpmn-canvas .djs-element.diff-change .djs-visual text,
+.bpmn-canvas .djs-element.diff-remove .djs-visual text,
+.bpmn-canvas .djs-element.sim-active .djs-visual text,
+.bpmn-canvas .djs-element.sim-visited .djs-visual text { stroke:none !important; }
