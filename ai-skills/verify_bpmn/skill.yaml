@@ -1,0 +1,5 @@
+name: verify_bpmn
+title: Verify BPMN
+description: Verify the BPMN editor and runtime with palette, canvas, XML round trip, deploy and start evidence, for any BPMN element, toolbar, simulation, diff or process execution change.
+category: Work and knowledge
+include_in_prompt: false

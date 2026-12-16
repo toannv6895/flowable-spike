@@ -1,0 +1,5 @@
+name: verify_work
+title: Verify Work
+description: Verify the Work inbox, task and case runtime UI with claim, form, SLA and quick menu evidence, for any Work surface or runtime action change.
+category: Work and knowledge
+include_in_prompt: false

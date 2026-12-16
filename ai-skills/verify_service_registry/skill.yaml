@@ -1,0 +1,5 @@
+name: verify_service_registry
+title: Verify Service Registry
+description: Verify service definitions, operation execution, mapping and auth with HTTP boundary and blocked network evidence, for any Service Registry change.
+category: Work and knowledge
+include_in_prompt: false

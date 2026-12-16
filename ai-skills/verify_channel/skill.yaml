@@ -1,0 +1,5 @@
+name: verify_channel
+title: Verify Channel
+description: Verify inbound and outbound channels across internal, REST webhook and broker transports with security and blocked state evidence, for any channel editor or transport change.
+category: Work and knowledge
+include_in_prompt: false

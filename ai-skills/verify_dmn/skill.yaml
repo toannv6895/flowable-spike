@@ -1,0 +1,5 @@
+name: verify_dmn
+title: Verify DMN
+description: Verify the DMN decision table, DRD and decision service with XML round trip, deploy and evaluate evidence in both result directions, for any DMN editor or decision change.
+category: Work and knowledge
+include_in_prompt: false

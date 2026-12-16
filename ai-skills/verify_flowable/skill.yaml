@@ -1,0 +1,5 @@
+name: verify_flowable
+title: Verify Flowable
+description: Route a Flowable Enterprise parity verification to the right module verify skills and combine their evidence into one honest report, for any verify, test, check or regression request on the Orchestrate Studio reimplementation.
+category: Work and knowledge
+include_in_prompt: true

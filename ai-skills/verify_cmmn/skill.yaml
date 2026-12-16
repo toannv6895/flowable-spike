@@ -1,0 +1,5 @@
+name: verify_cmmn
+title: Verify CMMN
+description: Verify the CMMN editor, case runtime and Work case view with sentry, discretionary planning, XML round trip, deploy and start evidence, for any CMMN element or case behavior change.
+category: Work and knowledge
+include_in_prompt: false

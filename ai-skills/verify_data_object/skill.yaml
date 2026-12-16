@@ -1,0 +1,5 @@
+name: verify_data_object
+title: Verify Data Object
+description: Verify data dictionary, data object and master data definitions, instances and runtime binding, for any data module change.
+category: Work and knowledge
+include_in_prompt: false

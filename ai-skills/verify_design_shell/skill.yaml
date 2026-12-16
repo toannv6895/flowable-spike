@@ -1,0 +1,5 @@
+name: verify_design_shell
+title: Verify Design Shell
+description: Verify the Design shell navigation, model registry, tabs, quick search and editor embedding, for any shell, registry or cross editor UI change.
+category: Work and knowledge
+include_in_prompt: false

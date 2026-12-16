@@ -1,0 +1,5 @@
+name: verify_app_package
+title: Verify App Package
+description: Verify app package deploy, rollback and atomic compensation across all model types, for any packaging, publish or deployment change.
+category: Work and knowledge
+include_in_prompt: false

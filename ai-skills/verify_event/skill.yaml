@@ -1,0 +1,5 @@
+name: verify_event
+title: Verify Event
+description: Verify event definitions, payload mapping and event driven start, boundary and listener behavior, for any Event Registry event model or mapping change.
+category: Work and knowledge
+include_in_prompt: false

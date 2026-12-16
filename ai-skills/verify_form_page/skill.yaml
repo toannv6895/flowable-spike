@@ -1,0 +1,5 @@
+name: verify_form_page
+title: Verify Form and Page
+description: Verify the form builder, page builder and runtime renderer with palette, canvas, outcome and datasource evidence, for any form component, page block or submission change.
+category: Work and knowledge
+include_in_prompt: false
