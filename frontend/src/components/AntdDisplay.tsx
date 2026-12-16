@@ -29,7 +29,7 @@ export function AntdLocale(props: { locale: Locale; children: React.ReactNode })
   return (
     <ConfigProvider
       locale={props.locale === 'vi' ? viVN : enUS}
-      theme={{ algorithm: theme.darkAlgorithm }}
+      theme={{ algorithm: theme.defaultAlgorithm }}
     >
       {props.children}
     </ConfigProvider>

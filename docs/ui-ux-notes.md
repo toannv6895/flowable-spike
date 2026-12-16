@@ -77,3 +77,31 @@ Tham khảo bố cục/nguyên tắc (clean-room, không copy asset/text):
   (vd gõ `hel` → `hello | Xin chào | Hello`), tạo entry nhanh từ builder;
   panel quản lý trong Design; renderer resolve theo locale, thiếu entry
   fallback inline rồi id. Khi làm mới quay lại đa ngôn ngữ trong builder.
+
+## Bố cục sáng phẳng kiểu Design tool (16/12/2026, clean-room)
+
+Đối chiếu ảnh mẫu Olivia gửi với UI cũ: cũ theme tối, card bo tròn,
+tab pill gradient, nhiều hàng header; mẫu sáng trung tính, header trắng
+một hàng, breadcrumb + Overview/Models/Editing dạng text gạch chân,
+tab model phẳng, toolbar icon nổi, palette trắng, canvas xám nhạt +
+giấy trắng viền nhấn, panel phải phẳng label/value, hierarchy dưới.
+
+Đã áp dụng (học bố cục/mật độ, không copy logo/icon asset/CSS/text,
+tên Orchestrate Studio giữ nguyên):
+- Theme sáng trung tính toàn app (CSS variables + antd defaultAlgorithm),
+  accent teal của riêng sản phẩm.
+- Header trắng, Design/Work text gạch chân; breadcrumb và
+  Overview/Models/Editing cùng hàng, Quick Search phải.
+- Tab model phẳng gạch chân accent; model list hàng phẳng ngăn bởi
+  đường kẻ, chọn có vạch trái.
+- Palette tile trắng icon xám, panel phẳng; canvas nền xám nhạt,
+  giấy trắng viền accent; toolbar trắng nổi đổ bóng nhẹ.
+- Properties label/value phẳng + Model hierarchy (app → type → model,
+  click mở, model hiện tại đậm) trong panel thuộc tính model.
+- Work cùng tông sáng phẳng.
+
+Còn khác mẫu: identity tenant/user/groups vẫn hiện ở header (stand-in
+OIDC, mẫu là avatar), hierarchy nằm trong panel thuộc tính thay vì
+đáy panel phải của từng editor, palette lưới icon thay vì list dọc
+(quyết định UX trước của Olivia giữ nguyên).
+Evidence: docs/evidence-design/49..52-ui-sang-*.png, browser 0 pageerror.

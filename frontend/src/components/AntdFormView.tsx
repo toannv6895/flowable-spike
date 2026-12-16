@@ -1109,7 +1109,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   return (
     <ConfigProvider
       locale={props.locale === 'vi' ? viVN : enUS}
-      theme={{ algorithm: theme.darkAlgorithm }}
+      theme={{ algorithm: theme.defaultAlgorithm }}
     >
       <Form
         form={form}

@@ -553,3 +553,156 @@ button.builder-palette-group-title .anticon { margin-left: auto; font-size: 11px
 .bpmn-sim-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .bpmn-sim-choices { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px; }
 .bpmn-sim-log { margin:8px 0 0; padding-left:20px; max-height:180px; overflow:auto; font-size:12.5px; }
+
+/* ===== Bố cục sáng phẳng kiểu Design tool (clean-room, 16/12/2026) =====
+   Học bố cục/mật độ từ ảnh mẫu: header trắng một hàng, breadcrumb +
+   Overview/Models/Editing dạng text, tab model phẳng, toolbar icon nổi,
+   palette trái danh sách trắng, canvas nền xám nhạt + giấy trắng viền
+   nhấn, panel phải phẳng label/value. Không copy asset/CSS/text gốc. */
+:root {
+  --bg: #f2f4f5;
+  --surface: #ffffff;
+  --surface-2: #f7f9fa;
+  --border: #dde3e6;
+  --text: #24313a;
+  --muted: #7a8791;
+  --accent: #0e7490;
+  --accent-2: #0e7490;
+  --success: #1a9e54;
+  --danger: #d64545;
+  --warning: #d9930d;
+  --radius: 6px;
+}
+body { background: var(--bg); font-size: 14px; }
+.app { max-width: none; padding: 0 0 32px; }
+input, select, textarea { background: #fff; border-radius: 4px; padding: 6px 9px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent); }
+label { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text); font-weight: 600; }
+pre { background: var(--surface-2); border-radius: 4px; }
+
+/* Header trắng một hàng: brand | breadcrumb area | identity phải */
+.topbar {
+  background: #fff; border-bottom: 1px solid var(--border);
+  padding: 0 18px; margin-bottom: 0; min-height: 56px; gap: 26px;
+}
+.brand h1 { font-size: 17px; font-weight: 700; color: var(--text); }
+.brand h1 .anticon { color: var(--accent); }
+.topbar-nav { display: flex; gap: 22px; }
+.tab {
+  background: transparent; border: none; border-radius: 0; color: var(--muted);
+  padding: 0 2px; height: 56px; font-size: 14px;
+  border-bottom: 3px solid transparent;
+}
+.tab:hover { color: var(--text); }
+.tab.active { background: transparent; color: var(--text); font-weight: 700; border-bottom-color: var(--accent); }
+.identity input { height: 32px; border-radius: 4px; background: #fff; }
+
+/* Hàng tiện ích + breadcrumb phẳng */
+.app > div { padding: 0 18px; }
+.design-breadcrumb { padding: 10px 0 6px; margin-bottom: 0; font-size: 14px; }
+.design-breadcrumb > button { color: var(--muted); }
+.design-breadcrumb > button.current { color: var(--text); }
+.design-app-tabs { margin-left: auto; gap: 20px; }
+.design-app-tabs .tab { height: 34px; }
+.design-quick-btn { margin-left: 18px; }
+.btn.secondary.design-quick-btn {
+  background: #fff; border: 1px solid var(--border); color: var(--muted);
+  border-radius: 4px; font-weight: 400; padding: 5px 10px;
+}
+.btn { background: var(--accent); border-radius: 4px; font-weight: 600; box-shadow: none; }
+.btn.secondary { background: #fff; color: var(--text); }
+.btn.builder-deploy { box-shadow: none; }
+
+/* Tab model phẳng như tab strip */
+.design-model-tabs { gap: 0; border-bottom: 1px solid var(--border); margin-bottom: 0; background: #fff; }
+.design-model-tab { border: none; border-right: 1px solid var(--border); border-radius: 0; background: transparent; }
+.design-model-tab.active { background: var(--surface-2); box-shadow: inset 0 -3px 0 var(--accent); font-weight: 700; }
+.design-model-tab button { padding: 9px 12px; }
+
+/* Panel/card phẳng, không bo tròn lớn, không đổ bóng */
+.card { background: #fff; border: 1px solid var(--border); border-radius: 4px; box-shadow: none; }
+.design-editor > .card { padding: 0; border: none; background: transparent; }
+.layout.design-layout { gap: 0; }
+.design-models { border-radius: 0; border-top: none; }
+.def-item {
+  background: transparent; border: none; border-bottom: 1px solid var(--border);
+  border-radius: 0; padding: 9px 6px; margin-bottom: 0;
+}
+.def-item:hover { background: var(--surface-2); }
+.def-item.selected { background: color-mix(in srgb, var(--accent) 8%, #fff); box-shadow: inset 3px 0 0 var(--accent); }
+.def-item .def-icon { color: var(--muted); }
+.badge { background: var(--surface-2); border-radius: 3px; }
+
+/* Editor: toolbar icon nổi, palette trắng, canvas xám + giấy trắng */
+.builder-topbar {
+  background: #fff; border: 1px solid var(--border); border-radius: 4px;
+  box-shadow: 0 2px 10px rgba(36,49,58,.10); padding: 6px 12px; margin: 12px 0 10px;
+}
+.icon-btn { background: transparent; border-color: transparent; border-radius: 4px; color: var(--muted); }
+.icon-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); border-color: transparent; }
+.icon-btn.active { background: color-mix(in srgb, var(--accent) 14%, #fff); color: var(--accent); }
+.builder-mode-toggle { background: var(--surface-2); border-radius: 4px; }
+.builder-mode-toggle button { border-radius: 3px; }
+.builder-mode-toggle button.active { background: #fff; color: var(--accent); box-shadow: 0 1px 4px rgba(36,49,58,.16); }
+.builder-palette, .builder-properties {
+  background: #fff; border: 1px solid var(--border); border-radius: 4px; padding: 12px;
+}
+.builder-left-tabs, .builder-settings-tabs, .builder-prop-tabs { border-bottom: 1px solid var(--border); }
+.builder-left-tab, .builder-settings-tab, .builder-prop-tab { border-radius: 0; }
+.builder-left-tab.active, .builder-settings-tab.active, .builder-prop-tab.active {
+  background: transparent; color: var(--accent); font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+button.builder-palette-group-title { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+.builder-palette-tile { background: #fff; border-color: transparent; border-radius: 4px; }
+.builder-palette-tile:hover { background: var(--surface-2); border-color: var(--border); transform: none; }
+.builder-palette-tile-icon { color: var(--muted); font-size: 18px; }
+.builder-canvas-stage { background: #eef1f2; border: none; border-radius: 0; padding: 18px; }
+.builder-paper {
+  background: #fff; border: 2px solid var(--accent); border-radius: 2px;
+  box-shadow: 0 4px 22px rgba(36,49,58,.12); padding: 22px 26px;
+}
+.builder-item.selected { outline: 2px solid var(--accent); box-shadow: none; }
+.mock-input, .mock-textarea, .mock-dashed { background: #fff; border-radius: 3px; }
+.builder-floating-toolbar { background: #fff; border-color: var(--border); border-radius: 4px; box-shadow: 0 4px 16px rgba(36,49,58,.18); }
+.builder-floating-toolbar button { border-radius: 3px; }
+.builder-tree-row.selected, .builder-tree-root.selected { background: color-mix(in srgb, var(--accent) 10%, #fff); outline: none; }
+
+/* Properties phải: label trên, value dưới, phẳng */
+.builder-properties .field { margin-bottom: 14px; }
+.props-grid { grid-template-columns: 1fr 1fr; gap: 12px 20px; }
+.props-grid label { color: var(--text); font-weight: 600; margin-bottom: 2px; }
+.props-grid code { color: var(--muted); font-family: inherit; }
+details.card { border-radius: 0; border-left: none; border-right: none; }
+.model-hierarchy { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 10px; }
+.model-hierarchy-head { font-weight: 700; margin-bottom: 8px; }
+.model-hierarchy-app { font-weight: 600; margin-bottom: 6px; }
+.model-hierarchy-group { margin: 8px 0 2px 14px; }
+.model-hierarchy-type { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.model-hierarchy-item {
+  display: flex; gap: 8px; align-items: center; width: 100%; text-align: left;
+  background: transparent; border: none; color: var(--text);
+  padding: 4px 8px; margin-left: 14px; border-radius: 3px; font-size: 13px;
+}
+.model-hierarchy-item:hover { background: var(--surface-2); }
+.model-hierarchy-item.current { font-weight: 700; color: var(--accent); }
+
+/* BPMN/DMN/Work cùng tông sáng phẳng */
+.bpmn-palette-item { background: #fff; border-color: transparent; border-radius: 3px; }
+.bpmn-palette-item:hover { background: var(--surface-2); border-color: var(--border); }
+.bpmn-palette-glyph { color: var(--muted); }
+.bpmn-canvas-wrap { border-radius: 2px; border: 2px solid var(--accent); background: #fff; }
+.bpmn-properties { background: #fff; border-radius: 4px; }
+.modeling-editor { background: transparent; }
+.dmn-table thead th { background: var(--surface-2); }
+.metric { background: #fff; border-radius: 4px; }
+.alert { border-radius: 4px; }
+.alert.error { color: #8c2b2b; background: #fdf0f0; }
+.alert.success { color: #14532d; background: #ecf8f1; }
+.alert.info { color: #164e63; background: #ecf6f9; }
+.quick-search { background: #fff; border-radius: 6px; }
+.ant-drawer-content, .ant-drawer-header, .ant-drawer-body { background: #fff !important; color: var(--text); }
+.ant-drawer-title, .ant-drawer-close { color: var(--text) !important; }
+.create-type-tile { background: #fff; border-radius: 4px; }
+.create-type-tile.active { background: color-mix(in srgb, var(--accent) 10%, #fff); }
+.dict-suggestions { background: #fff; border-radius: 4px; }

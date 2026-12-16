@@ -457,7 +457,9 @@ export function DesignShell({ identity }: { identity: Identity }) {
             {openTabs.length > 0 ? openTabs.map((model) => (
               <div key={`${tabId(model)}/${identity.tenant}`}
                 hidden={!selected || tabId(selected) !== tabId(model)}>
-                <PropertiesPanel model={model} />
+                <PropertiesPanel model={model} models={models}
+                  appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
+                  onOpen={openModel} />
                 <ModelEditor identity={identity} model={model}
                   onDirtyChange={(dirty) => setDirtyTabs((current) => (
                     current[tabId(model)] === dirty ? current
@@ -483,7 +485,10 @@ export function DesignShell({ identity }: { identity: Identity }) {
 }
 
 /** Unified properties panel shown for every model type. */
-function PropertiesPanel({ model }: { model: DesignModel }) {
+function PropertiesPanel({ model, models, appName, onOpen }: {
+  model: DesignModel; models: DesignModel[]; appName: string;
+  onOpen: (model: DesignModel) => void;
+}) {
   const rows: [string, string][] = [
     ['Key', model.key],
     ['Name', model.name],
@@ -509,6 +514,24 @@ function PropertiesPanel({ model }: { model: DesignModel }) {
         ))}
       </div>
       {model.description && <p className="muted">{model.description}</p>}
+      <div className="model-hierarchy" aria-label="Model hierarchy">
+        <div className="model-hierarchy-head">Model hierarchy</div>
+        <div className="model-hierarchy-app">{appName}</div>
+        {MODEL_TYPES.filter(({ type }) => models.some((m) => m.type === type))
+          .map(({ type, label }) => (
+            <div key={type} className="model-hierarchy-group">
+              <span className="model-hierarchy-type">{label}</span>
+              {models.filter((m) => m.type === type).map((m) => (
+                <button key={`${m.type}/${m.key}`} type="button"
+                  className={`model-hierarchy-item${m.type === model.type && m.key === model.key ? ' current' : ''}`}
+                  onClick={() => onOpen(m)}>
+                  <span aria-hidden>{TYPE_ICON[m.type] ?? <AppstoreOutlined />}</span>
+                  {m.name}
+                </button>
+              ))}
+            </div>
+          ))}
+      </div>
     </details>
   );
 }
