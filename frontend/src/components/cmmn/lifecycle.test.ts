@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { CmmnGraph, defaultCmmnGraph } from './model';
+import {
+  addLifecycleProcess, addLifecycleSentry, addLifecycleStage,
+  addLifecycleStep, deleteLifecycleNode, deleteLifecycleProcess,
+  moveLifecycleProcess, moveLifecycleStep, moveLifecycleStepToProcess,
+  patchLifecycleNode, patchLifecycleSentry, projectLifecycle,
+  regenerateLifecycleSentries, renameLifecycleNode,
+} from './lifecycle';
+import { cmmnGraphToXml, cmmnXmlToGraph } from './xml';
+
+const graph = (): CmmnGraph => ({
+  nodes: [
+    { id: 'intake', type: 'stage', label: 'Tiếp nhận', x: 0, y: 0, w: 460, h: 320, props: { lifecycleOrder: 0 } },
+    { id: 'approveStage', type: 'stage', label: 'Phê duyệt', x: 520, y: 0, w: 460, h: 320, props: { lifecycleOrder: 1 } },
+    { id: 'alt', type: 'stage', label: 'Bổ sung', x: 0, y: 420, w: 460, h: 320, props: { lifecycleKind: 'alternate', lifecycleOrder: 2 } },
+    { id: 'collect', type: 'humanTask', label: 'Nhập hồ sơ', x: 40, y: 70, props: { parentId: 'intake', lifecycleOrder: 0, assignee: 'olivia', formKey: 'loanApplication' } },
+    { id: 'check', type: 'decisionTask', label: 'Chấm điểm', x: 40, y: 170, props: { parentId: 'intake', lifecycleOrder: 1, decisionKey: 'loanDecision' } },
+    { id: 'approve', type: 'humanTask', label: 'Phê duyệt', x: 560, y: 70, props: { parentId: 'approveStage', slaKey: 'loanApplicationSLA' } },
+    { id: 'weird', type: 'signalEventListener', label: 'Signal lạ', x: 560, y: 170, props: { parentId: 'approveStage', signalRef: 'x' } },
+  ],
+  edges: [
+    { id: 'manual', kind: 'exit', source: 'approve', target: 'approveStage', condition: '${rejected}' },
+  ],
+});
+
+describe('Lifecycle projection', () => {
+  it('chiếu primary/alternate stage + step, advanced badge, giữ sentry tay', () => {
+    const p = projectLifecycle(graph());
+    expect(p.primary.map((s) => s.node.label)).toEqual(['Tiếp nhận', 'Phê duyệt']);
+    expect(p.alternate.map((s) => s.node.label)).toEqual(['Bổ sung']);
+    expect(p.primary[0].steps.map((s) => s.node.id)).toEqual(['collect', 'check']);
+    expect(p.advancedCount).toBeGreaterThan(0);
+  });
+
+  it('thêm/đổi tên/xóa stage-step, reorder sinh sentry generated', () => {
+    let g = graph();
+    const stage = addLifecycleStage(g); g = stage.graph;
+    const step = addLifecycleStep(g, stage.id); g = step.graph;
+    g = renameLifecycleNode(g, step.id, 'Step mới tên');
+    expect(g.nodes.find((n) => n.id === step.id)?.label).toBe('Step mới tên');
+    g = moveLifecycleStep(g, 'check', 'intake', 'collect');
+    const generated = g.edges.filter((e) => e.generated);
+    expect(generated.some((e) => e.source === 'check' && e.target === 'collect')).toBe(true);
+    expect(g.edges.some((e) => e.id === 'manual')).toBe(true);
+    g = deleteLifecycleNode(g, 'intake');
+    // Step của stage đã xóa thành orphan, không mất node.
+    expect(g.nodes.some((n) => n.id === 'collect')).toBe(true);
+    expect(projectLifecycle(g).orphans.map((s) => s.node.id)).toContain('collect');
+  });
+
+  it('patch persona/form/SLA/condition/optional/repeatable ghi graph', () => {
+    let g = patchLifecycleNode(graph(), 'approve', {
+      assignee: 'manager', formKey: 'loanApproval', slaKey: 'sla4h',
+      lifecycleCondition: '${riskScore <= 70}', repeatable: true,
+    });
+    const approve = g.nodes.find((n) => n.id === 'approve');
+    expect(approve?.props.assignee).toBe('manager');
+    expect(approve?.props.repeatable).toBe(true);
+    g = patchLifecycleNode(g, 'collect', { discretionary: true });
+    expect(g.nodes.find((n) => n.id === 'collect')?.props.discretionaryParentId)
+      .toBe('intake');
+    expect(g.edges.filter((e) => e.generated && e.target === 'collect')).toHaveLength(0);
+  });
+
+  it('XML round-trip giữ lifecycle metadata + sentry generated + advanced', async () => {
+    const g = regenerateLifecycleSentries(graph());
+    const xml = await cmmnGraphToXml(g, 'loanCase', 'Loan Case');
+    expect(xml).toContain('lifecycleKind="alternate"');
+    expect(xml).toContain('sentryGenerated="true"');
+    const back = await cmmnXmlToGraph(xml);
+    expect(back.nodes.find((n) => n.id === 'alt')?.props.lifecycleKind)
+      .toBe('alternate');
+    expect(back.edges.some((e) => e.generated && e.target === 'check')).toBe(true);
+    expect(back.nodes.some((n) => n.id === 'weird')).toBe(true);
+    expect(back.edges.some((e) => e.id === 'manual')).toBe(true);
+  });
+
+  it('process thêm/xóa/sắp xếp, step kéo vào process', () => {
+    let g = graph();
+    const p1 = addLifecycleProcess(g, 'intake'); g = p1.graph;
+    const p2 = addLifecycleProcess(g, 'intake'); g = p2.graph;
+    g = moveLifecycleStepToProcess(g, 'collect', p1.id);
+    let projection = projectLifecycle(g);
+    expect(projection.primary[0].processes
+      .find((p) => p.id === p1.id)?.steps.map((s) => s.node.id))
+      .toEqual(['collect']);
+    g = moveLifecycleProcess(g, p2.id, p1.id);
+    projection = projectLifecycle(g);
+    const fragmentOrder = projection.primary[0].processes
+      .filter((p) => p.fragment).map((p) => p.id);
+    expect(fragmentOrder).toEqual([p2.id, p1.id]);
+    g = deleteLifecycleProcess(g, p1.id);
+    expect(g.nodes.some((n) => n.id === 'collect')).toBe(true);
+    expect(g.nodes.find((n) => n.id === 'collect')?.props.parentId).toBe('intake');
+  });
+
+  it('alternate entry/return + sentry config đầy đủ', async () => {
+    let g = patchLifecycleNode(graph(), 'alt', {
+      lifecycleEntryCondition: '${missingDocuments}',
+      lifecycleReturnStageId: 'intake',
+      lifecycleReturnCondition: '${documentsComplete}',
+    });
+    expect(g.edges.some((e) => e.generated
+      && e.id === 'lifecycle_alt_entry_alt'
+      && e.condition === '${missingDocuments}')).toBe(true);
+    g = addLifecycleSentry(g, 'collect', 'approve');
+    const sentry = g.edges.find((e) => e.source === 'collect'
+      && e.target === 'approve' && !e.generated);
+    expect(sentry).toBeTruthy();
+    g = patchLifecycleSentry(g, sentry!.id, {
+      kind: 'exit', condition: '${done}', standardEvent: 'complete',
+    });
+    expect(g.edges.find((e) => e.id === sentry!.id)?.kind).toBe('exit');
+    const xml = await cmmnGraphToXml(g, 'loanCase', 'Loan Case');
+    expect(xml).toContain('lifecycleEntryCondition="${missingDocuments}"');
+    const back = await cmmnXmlToGraph(xml);
+    expect(back.nodes.find((n) => n.id === 'alt')
+      ?.props.lifecycleReturnStageId).toBe('intake');
+  });
+
+  it('default graph chiếu được một stage', () => {
+    const p = projectLifecycle(defaultCmmnGraph());
+    expect(p.primary).toHaveLength(1);
+    expect(p.primary[0].steps.length).toBeGreaterThan(0);
+  });
+});

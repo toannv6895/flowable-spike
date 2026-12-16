@@ -622,3 +622,46 @@ message/complete task (đã thêm), lock double-acquire race 500 (retry
 transaction mới). Partial: DI shape inputData/CMMN definition bị engine
 cảnh báo invalid reference (image không lưu), boundary timer cần async
 executor bật (mặc định vẫn tắt), DMN validator warning id decision phụ.
+
+## CMMN Lifecycle mode (2026-12-16)
+
+Segmented `Lifecycle | Diagram | XML` trong CMMN editor (mặc định Lifecycle).
+CMMN graph vẫn source of truth; Lifecycle là projection Stage/Process/Step
+kiểu Pega: chevron primary stage, alternate stage hàng dưới với entry
+condition + return stage/condition (connector ⤵/↩, entry ghi sentry
+generated từ return stage), process là planFragment thật, step card kéo
+thả sắp xếp giữa stage/process. Thêm/xóa/đổi tên stage/process/step rõ
+ràng (xóa stage/process không xóa step — step thành orphan/về stage cha).
+Thứ tự step sinh sentry entry generated đánh dấu `generated` +
+`sr:sentryGenerated` trong XML; sentry tay giữ nguyên. Metadata
+`lifecycleKind/Order/Process/Condition/EntryCondition/ReturnStageId/
+ReturnCondition` round-trip qua `sr:reference`.
+
+Quy tắc dấu check vs số: stage completed (simulation trong editor, trạng
+thái thật ở Work) hiện dấu check; stage đang chạy/chưa tới hiện số thứ tự
+(current tô accent). Tooltip trên chevron giải thích.
+
+Panel Lifecycle: persona/form/SLA/điều kiện/optional/repeatable + mục
+"Config đầy đủ (như Diagram)" gồm mọi property node (candidates, service/
+operation/event/data/process/case/decision reference, mapping in/out,
+timer/signal/variable/channel/correlation, delegate/class/expression/
+script/HTTP, definition/multiplicity, applicability/completion-neutral/
+completion condition, security/sequence/business status/case view/
+category/documentation), decorator required/manual/autoComplete/blocking
+và sentry editor (kind/condition/standardEvent, thêm/xóa). Phần tử
+advanced vẫn hiện card + badge mở Diagram, không ẩn/xóa. Work case view
+thêm chevron runtime theo trạng thái stage thật.
+
+Kiểm chứng: vitest 202/202 (lifecycle.test 7 test: projection primary/
+alternate, thêm/xóa/reorder stage/process/step, patch config, alternate
+entry/return, sentry editor, XML round-trip metadata+generated+advanced),
+tsc sạch, build pass, mvn 243 run / 0 fail / 3 skipped broker gate.
+Browser Chromium thật + backend: mở Loan Case ở Lifecycle, sửa tên step,
+chuyển Diagram thấy tên mới, XML thấy thay đổi, Deploy v2 thật, start case
+thật trả caseInstanceId, Work chevron stage Review đang chạy, 0 pageerror.
+Evidence `docs/evidence-design/106..112-lifecycle-*.png` (PNG local).
+Partial: return của alternate là metadata + connector (CMMN không có
+re-entry stage native; entry sentry generated chạy thật, return condition
+chưa sinh exit sentry riêng), process mặc định "Steps" cho step trực tiếp
+dưới stage không phải planFragment, drag HTML5 chưa test bằng chuột thật
+(logic move có unit test).

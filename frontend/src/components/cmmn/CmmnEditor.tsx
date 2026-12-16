@@ -21,7 +21,7 @@ import {
 } from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
-  CanvasXmlToggle, ModelingEditMode, ModelingLockButton, ModelingPalette,
+  ModelingEditMode, ModelingLockButton, ModelingPalette,
   XmlCodeEditor,
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
@@ -38,6 +38,7 @@ import {
   CmmnCanvasEditor, CmmnSelection, CmmnViewport, createCmmnEditor,
 } from './diagram';
 import { CmmnSimState, CmmnSimulation } from './simulation';
+import { LifecycleView } from './LifecycleView';
 
 const GLYPH: Record<CmmnNodeType, string> = {
   stage: '⬠', planFragment: '▱', humanTask: '▭', processTask: '⧉',
@@ -196,7 +197,7 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
   const [selection, setSelection] = useState<CmmnSelection | null>(null);
   const [epoch, setEpoch] = useState(0);
   const [undoRedo, setUndoRedo] = useState({ undo: false, redo: false });
-  const [mode, setMode] = useState<ModelingEditMode>('canvas');
+  const [mode, setMode] = useState<'lifecycle' | ModelingEditMode>('lifecycle');
   const [xmlText, setXmlText] = useState('');
   const [xmlBaseline, setXmlBaseline] = useState('');
   const [lock, setLock] = useState<ModelingLock | null>(null);
@@ -359,15 +360,25 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
     setEpoch((v) => v + 1);
     return parsed;
   };
-  const switchMode = (next: ModelingEditMode) => {
+  const switchMode = (next: 'lifecycle' | ModelingEditMode) => {
     if (next === mode) return;
     if (next === 'xml') void run(async () => {
       const xml = await cmmnGraphToXml(graphRef.current, key, model.name);
       setXmlText(xml); setXmlBaseline(xml); setMode('xml');
     });
-    else void run(async () => {
-      await applyXml(); setMode('canvas'); setNotice('Đã áp XML vào canvas.');
+    else if (mode === 'xml') void run(async () => {
+      const parsed = await applyXml();
+      initialRef.current = parsed; setEpoch((v) => v + 1);
+      setMode(next); setNotice('Đã áp XML.');
     });
+    else {
+      // Lifecycle sửa graph state; Diagram cần dựng lại từ graph mới nhất.
+      if (next === 'canvas') {
+        initialRef.current = graphRef.current;
+        setEpoch((v) => v + 1);
+      }
+      setMode(next);
+    }
   };
   const save = async (): Promise<number> => {
     const current = await applyXml();
@@ -497,7 +508,15 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
   return (
     <section className="card modeling-editor">
       <div className="modeling-toolbar">
-        <CanvasXmlToggle mode={mode} onMode={switchMode} />
+        <span className="builder-mode-toggle" role="group" aria-label="Chế độ sửa CMMN">
+          {([['lifecycle', 'Lifecycle'], ['canvas', 'Diagram'], ['xml', 'XML']] as const)
+            .map(([value, label]) => (
+              <button key={value} type="button" aria-label={label}
+                aria-pressed={mode === value}
+                className={mode === value ? 'active' : ''}
+                onClick={() => switchMode(value)}>{label}</button>
+            ))}
+        </span>
         <IconBtn label="Undo" disabled={!undoRedo.undo || mode === 'xml'}
           onClick={() => editorRef.current?.undo()}><UndoOutlined /></IconBtn>
         <IconBtn label="Redo" disabled={!undoRedo.redo}
@@ -643,7 +662,15 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
       {mode === 'xml' && (
         <XmlCodeEditor value={xmlText} onChange={setXmlText} ariaLabel="CMMN XML" />
       )}
-      <div className="bpmn-layout" style={mode === 'xml' ? { display: 'none' } : undefined}>
+      {mode === 'lifecycle' && !loading && (
+        <LifecycleView graph={graph} stageStatus={simState?.status}
+          onChange={(next) => { graphRef.current = next; setGraph(next); }}
+          onOpenDiagram={(nodeId) => {
+            switchMode('canvas');
+            if (nodeId) setSelection({ kind: 'node', id: nodeId });
+          }} />
+      )}
+      <div className="bpmn-layout" style={mode !== 'canvas' ? { display: 'none' } : undefined}>
         <ModelingPalette ariaLabel="Palette CMMN"
           dragMime="application/x-cmmn-node"
           hint="Nối sentry: chọn node, kéo icon nối. Kéo node vào stage để đổi cha."

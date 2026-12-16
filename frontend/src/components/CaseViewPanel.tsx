@@ -248,6 +248,24 @@ export function CaseViewPanel({ identity, instance, onClose, onChanged }: {
 
       {view && (
         <>
+          {view.planItems.some((item) => item.kind === 'stage') && (
+            <div className="lifecycle-chevrons work" role="list"
+              aria-label="Stage runtime" style={{ marginTop: 14 }}>
+              {view.planItems.filter((item) => item.kind === 'stage')
+                .map((item, index) => (
+                  <span key={`${item.planItemDefinitionId}-${index}`}
+                    role="listitem"
+                    className={`lifecycle-chevron runtime ${caseStateTone(item.state)}`}
+                    title={`${item.name}: ${caseStateLabel(item.state)}`}>
+                    <span className="lifecycle-chevron-num">
+                      {caseStateTone(item.state) === 'completed'
+                        ? <CheckCircleOutlined aria-hidden /> : index + 1}
+                    </span>
+                    {item.name}
+                  </span>
+                ))}
+            </div>
+          )}
           <div style={{ marginTop: 14 }}>
             {view.planItems.length === 0 && (
               <p className="muted">Chưa có plan item.</p>

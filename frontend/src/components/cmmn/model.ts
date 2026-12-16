@@ -128,6 +128,20 @@ export interface CmmnNodeProps {
   multiplicity?: string;
   /** timerEvent: chu kỳ lặp ISO-8601 (vd R3/PT1H), sr:reference giữ. */
   timerCycle?: string;
+  /** Lifecycle projection: primary stage trên chevron / alternate stage. */
+  lifecycleKind?: 'primary' | 'alternate';
+  /** Thứ tự stage/step trong Lifecycle (không đổi semantics CMMN). */
+  lifecycleOrder?: number;
+  /** Nhóm process hiển thị trong Lifecycle; planFragment vẫn là container thật. */
+  lifecycleProcess?: string;
+  /** Điều kiện vào step; đồng bộ vào sentry generated của Lifecycle. */
+  lifecycleCondition?: string;
+  /** Alternate stage: điều kiện rẽ nhánh vào alternate. */
+  lifecycleEntryCondition?: string;
+  /** Alternate stage: primary stage quay lại sau khi alternate xong. */
+  lifecycleReturnStageId?: string;
+  /** Alternate stage: điều kiện kết thúc/quay lại. */
+  lifecycleReturnCondition?: string;
 }
 
 /** Thuộc tính cấp case (panel Case khi không chọn element). */
@@ -182,6 +196,8 @@ export interface CmmnEdge {
   label?: string;
   /** Điểm gãy giữa của edge (không gồm 2 đầu neo vào node). */
   waypoints?: { x: number; y: number }[];
+  /** Sentry do Lifecycle sinh từ thứ tự step; sửa/xóa khi reorder. */
+  generated?: boolean;
 }
 
 export interface CmmnGraph {
@@ -363,7 +379,9 @@ const PROP_FIELDS = [
   'delegateExpression', 'className', 'expression', 'scriptFormat', 'script',
   'httpMethod', 'httpUrl', 'httpHeaders', 'httpBody', 'signalRef',
   'variableName', 'variableChangeType', 'channelKey', 'correlation',
-  'definitionType', 'multiplicity', 'timerCycle',
+  'definitionType', 'multiplicity', 'timerCycle', 'lifecycleKind',
+  'lifecycleProcess', 'lifecycleCondition', 'lifecycleEntryCondition',
+  'lifecycleReturnStageId', 'lifecycleReturnCondition',
 ] as const;
 const PROP_FLAGS = [
   'repeatable', 'required', 'manualActivation', 'discretionary', 'autoComplete',
@@ -386,6 +404,9 @@ export function normalizeCmmnGraph(raw: unknown): CmmnGraph | null {
     }
     for (const field of PROP_FLAGS) {
       if (typeof item[field] === 'boolean') flat[field] = item[field];
+    }
+    if (Number.isFinite(Number(item.lifecycleOrder))) {
+      flat.lifecycleOrder = Number(item.lifecycleOrder);
     }
     nodes.push({
       id: String(item.id),
@@ -432,6 +453,7 @@ export function normalizeCmmnGraph(raw: unknown): CmmnGraph | null {
       standardEvent: item.standardEvent ? String(item.standardEvent) : undefined,
       label: item.label ? String(item.label) : undefined,
       waypoints: waypoints?.length ? waypoints : undefined,
+      generated: item.generated ? true : undefined,
     });
   }
   // Backend seed tách sentries[] khỏi edges[]: gộp standardEvent/condition
@@ -526,6 +548,14 @@ export const SR_CMMN_MODDLE = {
       { name: 'sentryStandardEvent', isAttr: true, type: 'String' },
       { name: 'sentryTargetId', isAttr: true, type: 'String' },
       { name: 'operationKey', isAttr: true, type: 'String' },
+      { name: 'lifecycleKind', isAttr: true, type: 'String' },
+      { name: 'lifecycleOrder', isAttr: true, type: 'String' },
+      { name: 'lifecycleProcess', isAttr: true, type: 'String' },
+      { name: 'lifecycleCondition', isAttr: true, type: 'String' },
+      { name: 'lifecycleEntryCondition', isAttr: true, type: 'String' },
+      { name: 'lifecycleReturnStageId', isAttr: true, type: 'String' },
+      { name: 'lifecycleReturnCondition', isAttr: true, type: 'String' },
+      { name: 'sentryGenerated', isAttr: true, type: 'String' },
     ],
   }, {
     // Extension delegate serviceRegistryTask đọc thật khi chạy.
