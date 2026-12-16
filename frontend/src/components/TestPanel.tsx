@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { api } from '../api/client';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
+import { PlayCircleOutlined } from '@ant-design/icons';
 
 interface Props {
   identity: Identity;
@@ -52,7 +53,7 @@ export function TestPanel({ identity, definition, initialOperation }: Props) {
 
   return (
     <section className="card">
-      <h2>Test operation — {definition.key}</h2>
+      <h2>Test · {definition.key}</h2>
       <div className="field">
         <label>Operation</label>
         <select value={operationKey} onChange={(e) => setOperationKey(e.target.value)}>
@@ -79,9 +80,9 @@ export function TestPanel({ identity, definition, initialOperation }: Props) {
           )}
         </div>
       ))}
-      {(operation?.inputParameters ?? []).length === 0 && <p className="muted">Operation không có input parameter.</p>}
+      {(operation?.inputParameters ?? []).length === 0 && <p className="muted">Không có input.</p>}
       <button className="btn" onClick={run} disabled={running}>
-        {running ? 'Đang gọi…' : 'Gọi operation'}
+        <><PlayCircleOutlined /> {running ? 'Run…' : 'Run'}</>
       </button>
       {error && <div className="alert error" style={{ marginTop: 14 }}>{error}</div>}
       {result !== null && (

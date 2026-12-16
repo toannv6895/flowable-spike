@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { ApiError, ExecutionLog, Identity, Metrics } from '../api/types';
+import { ReloadOutlined } from '@ant-design/icons';
+import { IconBtn } from './ui';
 
 export function LogsPanel({ identity }: { identity: Identity }) {
   const [logs, setLogs] = useState<ExecutionLog[]>([]);
@@ -27,15 +29,15 @@ export function LogsPanel({ identity }: { identity: Identity }) {
   return (
     <section className="card">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2>Execution logs &amp; metrics</h2>
-        <button className="btn secondary" onClick={load} disabled={loading}>
-          {loading ? 'Đang tải…' : 'Tải lại'}
-        </button>
+        <h2>Logs</h2>
+        <IconBtn label="Tải lại" onClick={load} disabled={loading}>
+          <ReloadOutlined spin={loading} />
+        </IconBtn>
       </div>
       {error && <div className="alert error">{error}</div>}
       {metrics && (
         <div className="metrics">
-          <div className="metric"><div className="value" style={{ color: 'var(--success)' }}>{metrics.success}</div><div className="label">Thành công</div></div>
+          <div className="metric"><div className="value" style={{ color: 'var(--success)' }}>{metrics.success}</div><div className="label">OK</div></div>
           <div className="metric"><div className="value" style={{ color: 'var(--danger)' }}>{metrics.error}</div><div className="label">Lỗi</div></div>
           <div className="metric">
             <div className="value">
@@ -43,16 +45,16 @@ export function LogsPanel({ identity }: { identity: Identity }) {
                 ? '—'
                 : `${Math.round((metrics.success / (metrics.success + metrics.error)) * 100)}%`}
             </div>
-            <div className="label">Tỷ lệ thành công</div>
+            <div className="label">% OK</div>
           </div>
         </div>
       )}
       {logs.length === 0 ? (
-        <p className="muted">Chưa có lần thực thi nào trong tenant này.</p>
+        <p className="muted">Chưa có log.</p>
       ) : (
         <table>
           <thead>
-            <tr><th>Thời gian</th><th>Service</th><th>Operation</th><th>Version</th><th>Trạng thái</th><th>Thời lượng</th><th>Chi tiết</th></tr>
+            <tr><th>Lúc</th><th>Service</th><th>Op</th><th>v</th><th>Trạng thái</th><th>ms</th><th>Chi tiết</th></tr>
           </thead>
           <tbody>
             {logs.map((log) => (
@@ -61,8 +63,9 @@ export function LogsPanel({ identity }: { identity: Identity }) {
                 <td><code>{log.serviceKey}</code></td>
                 <td><code>{log.operationKey}</code></td>
                 <td>v{log.definitionVersion}</td>
-                <td><span className={`badge ${log.status.toLowerCase()}`}>{log.status}</span></td>
-                <td>{log.durationMs} ms</td>
+                <td><span className={`status-dot ${/success|ok/i.test(log.status) ? 'clean' : /error|fail/i.test(log.status) ? 'new' : 'dirty'}`}
+                    role="img" aria-label={log.status} title={log.status} /> {log.status}</td>
+                <td>{log.durationMs}</td>
                 <td>{log.errorCode ?? log.summary ?? '—'}</td>
               </tr>
             ))}

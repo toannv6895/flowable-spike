@@ -7,6 +7,9 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.form.application.FormDatasourceService;
+import com.example.spike.form.application.FormQueryTableService;
+import com.example.spike.work.application.WorkInstanceService;
+import com.example.spike.work.application.WorkTaskService;
 import com.example.spike.form.domain.DatasourceTypes;
 import com.example.spike.form.domain.FormException;
 import com.example.spike.masterdata.application.MasterDataService;
@@ -52,18 +55,27 @@ public class PageDataService {
     private final SlaDefinitionService slaDefinitionService;
     private final FormDatasourceService formDatasourceService;
     private final PageRowQuery rowQuery;
+    private final FormQueryTableService queryTableService;
+    private final WorkTaskService workTaskService;
+    private final WorkInstanceService workInstanceService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public PageDataService(PageDefinitionService definitionService,
                            MasterDataService masterDataService,
                            SlaDefinitionService slaDefinitionService,
                            FormDatasourceService formDatasourceService,
-                           PageRowQuery rowQuery) {
+                           PageRowQuery rowQuery,
+                           FormQueryTableService queryTableService,
+                           WorkTaskService workTaskService,
+                           WorkInstanceService workInstanceService) {
         this.definitionService = definitionService;
         this.masterDataService = masterDataService;
         this.slaDefinitionService = slaDefinitionService;
         this.formDatasourceService = formDatasourceService;
         this.rowQuery = rowQuery;
+        this.queryTableService = queryTableService;
+        this.workTaskService = workTaskService;
+        this.workInstanceService = workInstanceService;
     }
 
     public Map<String, Object> data(String userId, String tenantId, Set<String> groups,
@@ -261,7 +273,7 @@ public class PageDataService {
         }
         if (components != null && components.isArray()) {
             for (JsonNode component : components) {
-                if (PageComponentTypes.DATATABLE.equals(text(component, PageFields.TYPE))
+                if (PageComponentTypes.DATA_VALUES.contains(text(component, PageFields.TYPE))
                         && hasDatasource(component)) {
                     return component;
                 }
@@ -302,6 +314,13 @@ public class PageDataService {
             case DatasourceTypes.SERVICE_REGISTRY -> serviceRegistryRows(userId, tenantId, groups,
                     datasource);
             case DatasourceTypes.STATIC -> staticRows(datasource.get(PageFields.OPTIONS));
+            case DatasourceTypes.DATA_OBJECT -> dataObjectRows(userId, tenantId, groups, datasource);
+            case DatasourceTypes.QUERY -> queryRows(userId, tenantId, groups, datasource);
+            case DatasourceTypes.TASKS -> itemsRows(workTaskService.tasks(
+                    tenantId, null, false, userId, groups));
+            case DatasourceTypes.CASES -> itemsRows(workInstanceService.caseInstances(tenantId));
+            case DatasourceTypes.PROCESSES -> itemsRows(
+                    workInstanceService.processInstances(tenantId));
             default -> throw new PageException(ErrorCodes.DATASOURCE_INVALID, 400,
                     ProblemIds.INVALID_DATASOURCE, "Unsupported datasource type " + type);
         };
@@ -359,6 +378,50 @@ public class PageDataService {
         } catch (FormException e) {
             throw datasourceError(e.getStatus(), e.getMessage());
         }
+    }
+
+    private ArrayNode dataObjectRows(String userId, String tenantId, Set<String> groups,
+                                     JsonNode datasource) {
+        try {
+            Map<String, Object> result = formDatasourceService.dataObjectItems(
+                    userId, tenantId, groups,
+                    text(datasource, PageFields.DEFINITION_KEY),
+                    text(datasource, PageFields.LABEL_FIELD),
+                    text(datasource, PageFields.VALUE_FIELD));
+            JsonNode items = objectMapper.valueToTree(result.get(PageFields.ITEMS));
+            ArrayNode rows = objectMapper.createArrayNode();
+            if (items != null && items.isArray()) {
+                items.forEach(item -> rows.add(item.deepCopy()));
+            }
+            return rows;
+        } catch (FormException e) {
+            throw datasourceError(e.getStatus(), e.getMessage());
+        }
+    }
+
+    private ArrayNode queryRows(String userId, String tenantId, Set<String> groups,
+                                JsonNode datasource) {
+        try {
+            Map<String, Object> result = queryTableService.query(
+                    userId, tenantId, groups, datasource.get(PageFields.QUERY));
+            JsonNode items = objectMapper.valueToTree(result.get(PageFields.ITEMS));
+            ArrayNode rows = objectMapper.createArrayNode();
+            if (items != null && items.isArray()) {
+                items.forEach(item -> rows.add(item.deepCopy()));
+            }
+            return rows;
+        } catch (FormException e) {
+            throw datasourceError(e.getStatus(), e.getMessage());
+        }
+    }
+
+    private ArrayNode itemsRows(Map<String, Object> view) {
+        JsonNode items = objectMapper.valueToTree(view.get(PageFields.ITEMS));
+        ArrayNode rows = objectMapper.createArrayNode();
+        if (items != null && items.isArray()) {
+            items.forEach(item -> rows.add(item.deepCopy()));
+        }
+        return rows;
     }
 
     private ArrayNode staticRows(JsonNode options) {

@@ -32,6 +32,18 @@ public final class PageFields {
     public static final String DEPLOYED_AT = "deployedAt";
     public static final String VALIDATION_STATUS = "validationStatus";
     public static final String VALIDATIONS = "validations";
+    public static final String SPAN = "span";
+    public static final String OFFSET = "offset";
+    public static final String TEXT = "text";
+    public static final String CHART_TYPE = "chartType";
+    public static final String LABEL_FIELD = "labelField";
+    public static final String VALUE_FIELD = "valueField";
+    public static final String AGGREGATE = "aggregate";
+    public static final String DEFINITION_KEY = "definitionKey";
+    public static final String QUERY = "query";
+    public static final String FAVORITE = "favorite";
+    public static final String SCOPE_TYPE = "scopeType";
+    public static final String SCOPE_FORM_KEY = "scopeFormKey";
 
     private PageFields() {
     }

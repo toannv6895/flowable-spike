@@ -22,6 +22,7 @@ import { FormBuilder } from './FormBuilder';
 import { PageBuilder } from './PageBuilder';
 import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
+import { registerSaveHandler } from './saveAll';
 
 // Form Engine: schema của mình -> adapter -> antd render.
 // Outcome gọi POST /api/forms/{key}/submit thật; file upload POST
@@ -38,10 +39,23 @@ interface Submission {
   definitionVersion?: number;
 }
 
-export function FormSpikePanel({ identity }: { identity: Identity }) {
-  const [locale, setLocale] = useState<Locale>('vi');
-  const [mode, setMode] = useState<'run' | 'builder' | 'page'>('run');
-  const [formSchema, setFormSchema] = useState<FormSchema>(loanForm);
+export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_FORM_KEY,
+  pageKey = SAMPLE_PAGE_KEY, onDirtyChange, saveTabId }: {
+  identity: Identity;
+  initialMode?: 'run' | 'builder' | 'page';
+  formKey?: string;
+  pageKey?: string;
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Tab id ở Design shell (type/modelKey) cho save-all. */
+  saveTabId?: string;
+}) {
+  const [locale] = useState<Locale>('vi');
+  const [mode] = useState<'run' | 'builder' | 'page'>(initialMode);
+  const initialForm: FormSchema = formKey === LOAN_FORM_KEY ? loanForm
+    : { ...loanForm, key: formKey, name: formKey };
+  const initialPage: PageSchema = pageKey === SAMPLE_PAGE_KEY ? slaDefinitionsPage
+    : { ...slaDefinitionsPage, key: pageKey, name: pageKey };
+  const [formSchema, setFormSchema] = useState<FormSchema>(initialForm);
   const [formSource, setFormSource] = useState('hardcoded fallback (chưa tải backend)');
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [submitProblems, setSubmitProblems] = useState<FormProblem[]>([]);
@@ -50,26 +64,26 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
 
   // Schema builder giữ ở panel để chuyển tab không mất bản sửa dở;
   // definition tải từ backend chỉ ghi đè khi chưa sửa.
-  const [builderSchema, setBuilderSchema] = useState<FormSchema>(loanForm);
+  const [builderSchema, setBuilderSchema] = useState<FormSchema>(initialForm);
   const builderDirty = useRef(false);
 
-  const [pageSchema, setPageSchema] = useState<PageSchema>(slaDefinitionsPage);
+  const [pageSchema, setPageSchema] = useState<PageSchema>(initialPage);
   const [pageSource, setPageSource] = useState('hardcoded fallback (chưa tải backend)');
   // Page builder giữ schema riêng ở panel như form builder.
-  const [pageBuilderSchema, setPageBuilderSchema] = useState<PageSchema>(slaDefinitionsPage);
+  const [pageBuilderSchema, setPageBuilderSchema] = useState<PageSchema>(initialPage);
   const pageBuilderDirty = useRef(false);
 
 
   // Form definition từ backend /api/forms nếu có; lỗi thì dùng bản hardcode.
   useEffect(() => {
     let cancelled = false;
-    workApi.getFormDefinition(identity, LOAN_FORM_KEY)
+    workApi.getFormDefinition(identity, formKey)
       .then((definition) => {
-        const content = normalizeFormDefinition(definition, LOAN_FORM_KEY);
+        const content = normalizeFormDefinition(definition, formKey);
         if (!cancelled && content) {
           const version = (definition as { version?: unknown })?.version;
           setFormSchema(content);
-          setFormSource(`backend /api/forms/${LOAN_FORM_KEY} v${version ?? '?'}`);
+          setFormSource(`backend /api/forms/${formKey} v${version ?? '?'}`);
           if (!builderDirty.current) {
             setBuilderSchema(content);
           }
@@ -83,32 +97,32 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
         }
       });
     return () => { cancelled = true; };
-  }, [identity]);
+  }, [identity, formKey]);
 
   // Page definition từ backend /api/pages/{key}; lỗi thì fallback hardcode
   // (data vẫn từ /api/pages/{key}/data) và ghi rõ nguồn.
   useEffect(() => {
     let cancelled = false;
-    workApi.getPageDefinition(identity, SAMPLE_PAGE_KEY)
+    workApi.getPageDefinition(identity, pageKey)
       .then((definition) => {
-        const page = normalizePageDefinition(definition, SAMPLE_PAGE_KEY);
+        const page = normalizePageDefinition(definition, pageKey);
         if (!cancelled && page) {
           setPageSchema(page);
           if (!pageBuilderDirty.current) {
             setPageBuilderSchema(page);
           }
-          setPageSource(`backend /api/pages/${SAMPLE_PAGE_KEY}, data ${page.datasource.url}`);
+          setPageSource(`backend /api/pages/${pageKey}, data ${page.datasource.url}`);
         } else if (!cancelled) {
-          setPageSchema(slaDefinitionsPage);
+          setPageSchema(initialPage);
           setPageSource('hardcoded fallback (backend trả page definition không có columns[]), '
-            + `data ${slaDefinitionsPage.datasource.url}`);
+            + `data ${initialPage.datasource.url}`);
         }
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setPageSchema(slaDefinitionsPage);
+          setPageSchema(initialPage);
           setPageSource(`hardcoded fallback (lỗi tải backend: ${describeError(error)}), `
-            + `data ${slaDefinitionsPage.datasource.url}`);
+            + `data ${initialPage.datasource.url}`);
         }
       });
     return () => { cancelled = true; };
@@ -135,68 +149,47 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
 
   const identityKey = `${identity.tenant}-${identity.user}-${identity.groups}`;
 
+  // Save-all: form/page deploy definition đang sửa dở trong builder.
+  const saveAllState = useRef({ builderSchema, pageBuilderSchema, identity, mode });
+  saveAllState.current = { builderSchema, pageBuilderSchema, identity, mode };
+  useEffect(() => {
+    if (mode === 'run') return undefined;
+    const tabId = saveTabId ?? (mode === 'page' ? `page/${pageKey}` : `form/${formKey}`);
+    return registerSaveHandler(tabId, {
+      label: mode === 'page' ? pageKey : formKey,
+      isDirty: () => (mode === 'page'
+        ? pageBuilderDirty.current : builderDirty.current),
+      save: async () => {
+        const state = saveAllState.current;
+        if (state.mode === 'page') {
+          await workApi.deployPageDefinition(
+            state.identity, state.pageBuilderSchema);
+          pageBuilderDirty.current = false;
+          onDirtyChange?.(false);
+        } else {
+          await workApi.deployFormDefinition(
+            state.identity, state.builderSchema);
+          builderDirty.current = false;
+          onDirtyChange?.(false);
+        }
+      },
+    });
+    // onDirtyChange ổn định theo tab ở DesignShell.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, formKey, pageKey, saveTabId]);
+
   return (
     <div>
       <section className="card" style={{ marginBottom: 16 }}>
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0 }}>Form Engine (antd)</h2>
-          <div className="row">
-            <div className="tabs" style={{ marginBottom: 0 }}>
-              <button
-                type="button"
-                className={`tab${mode === 'run' ? ' active' : ''}`}
-                onClick={() => setMode('run')}
-              >
-                Chạy form
-              </button>
-              <button
-                type="button"
-                className={`tab${mode === 'builder' ? ' active' : ''}`}
-                onClick={() => setMode('builder')}
-              >
-                Builder
-              </button>
-              <button
-                type="button"
-                className={`tab${mode === 'page' ? ' active' : ''}`}
-                onClick={() => setMode('page')}
-              >
-                Page builder
-              </button>
-            </div>
-            <div className="tabs" style={{ marginBottom: 0 }}>
-              <button
-                type="button"
-                className={`tab${locale === 'vi' ? ' active' : ''}`}
-                onClick={() => setLocale('vi')}
-              >
-                VI
-              </button>
-              <button
-                type="button"
-                className={`tab${locale === 'en' ? ' active' : ''}`}
-                onClick={() => setLocale('en')}
-              >
-                EN
-              </button>
-            </div>
-          </div>
-        </div>
-
         {mode === 'page' ? (
           <>
-            <p className="muted">
-              Page builder kéo-thả: palette cột, kéo sắp xếp cột, sửa
-              name/label/sortable, filter field và datasource
-              (masterData/serviceRegistry/slaDefinitions/static), preview
-              datatable ProTable trực tiếp, validate/deploy qua /api/pages.
-            </p>
             <PageBuilder
               identity={identity}
               locale={locale}
               page={pageBuilderSchema}
               onPageChange={(next, options) => {
                 pageBuilderDirty.current = options?.dirty ?? true;
+                onDirtyChange?.(pageBuilderDirty.current);
                 setPageBuilderSchema(next);
               }}
               onDeployed={(deployed, version) => {
@@ -208,15 +201,6 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
           </>
         ) : mode === 'run' ? (
           <>
-            <p className="muted">
-              Form Loan từ schema của mình qua adapter. Amount trên 100,000 sẽ hiện field
-              Collateral và bắt buộc nhập. Loan type lấy từ datasource masterData
-              (businessTypes) qua endpoint resolve; approver từ /api/identity/users|groups;
-              file upload thật POST /api/forms/files, biến form lưu fileId/metadata.
-              Approve validate đầy đủ, Reject bỏ qua validation; cả hai
-              POST /api/forms/{formSchema.key}/submit thật.
-              Nguồn schema: {formSource}.
-            </p>
             <AntdFormView
               key={`run-${locale}-${formSource}-${identityKey}`}
               identity={identity}
@@ -227,23 +211,16 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
           </>
         ) : (
           <>
-            <p className="muted">
-              Builder kéo-thả trên schema của mình (không editor ngoài): kéo từ
-              palette vào canvas, kéo sắp xếp lại, bấm để sửa thuộc tính,
-              preview antd cập nhật trực tiếp. Mở definition có sẵn từ
-              GET /api/forms, tạo mới, validate/deploy version mới; JSON là
-              chế độ nâng cao.
-            </p>
             <FormBuilder
               identity={identity}
               locale={locale}
               schema={builderSchema}
               onSchemaChange={(next, options) => {
                 builderDirty.current = options?.dirty ?? true;
+                onDirtyChange?.(builderDirty.current);
                 setBuilderSchema(next);
               }}
               handlers={handlers}
-              onClose={() => setMode('run')}
               onDeployed={(deployed, version) => {
                 setFormSchema(deployed);
                 setFormSource(`backend /api/forms/${deployed.key} v${version ?? '?'}`);
@@ -274,12 +251,7 @@ export function FormSpikePanel({ identity }: { identity: Identity }) {
         )}
       </section>
       <section className="card">
-        <h2>Page datatable (ProTable)</h2>
-        <p className="muted">
-          Definition từ GET /api/pages/{SAMPLE_PAGE_KEY}, data từ
-          GET /api/pages/{SAMPLE_PAGE_KEY}/data {'{items,total}'}, có filter keyword,
-          sort cột và pagination. Nguồn definition: {pageSource}.
-        </p>
+        <h2>Page</h2>
         <AntdPageView
           key={`page-${locale}-${pageSource}-${identityKey}`}
           identity={identity}

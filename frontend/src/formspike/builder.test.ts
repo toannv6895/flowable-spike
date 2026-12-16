@@ -173,6 +173,23 @@ describe('builder: outcomes', () => {
     expect(switched[1].primary).toBe(true);
     expect(removeOutcome(outcomes, 0)).toHaveLength(1);
   });
+
+  it('outcome nâng cao: visible/enabled/navigation/style/ignorePayload', () => {
+    const outcomes = [{ value: 'approve', label: 'Approve', primary: true }];
+    const next = updateOutcome(outcomes, 0, {
+      visibleWhen: { op: 'gt', variable: 'amount', value: 0 },
+      enabledWhen: { op: 'notEmpty', variable: 'amount' },
+      optionalOutcomeFormKey: 'approveExtra',
+      navigationUrl: '/work',
+      styleClass: 'btn-approve',
+      ignorePayload: true,
+    });
+    expect(next[0].visibleWhen).toEqual({ op: 'gt', variable: 'amount', value: 0 });
+    expect(next[0].navigationUrl).toBe('/work');
+    expect(next[0].ignorePayload).toBe(true);
+    const cleared = updateOutcome(next, 0, { navigationUrl: undefined });
+    expect(cleared[0].navigationUrl).toBeUndefined();
+  });
 });
 
 describe('adapter: display components', () => {
@@ -496,7 +513,7 @@ describe('builder: parity +14 defaults', () => {
 
 import {
   componentBreadcrumb, moveSibling, PALETTE_GROUPS, paletteGroupOf,
-  paletteIcon, searchPalette,
+  paletteIcon, searchPalette, shortPaletteLabel,
 } from './builder';
 
 describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
@@ -508,6 +525,18 @@ describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
       expect(paletteIcon(item.type).length).toBeGreaterThan(0);
       expect(PALETTE_GROUPS.some((g) => g.id === paletteGroupOf(item.type))).toBe(true);
     }
+  });
+  it('nhãn ngắn ô palette lưới vi/en, không dài quá 2 dòng ô', () => {
+    for (const item of PALETTE) {
+      for (const locale of ['vi', 'en'] as const) {
+        const short = shortPaletteLabel(item, locale);
+        expect(short.length).toBeGreaterThan(0);
+        expect(short.length).toBeLessThanOrEqual(16);
+        expect(short).not.toContain('(');
+      }
+    }
+    const signature = PALETTE.find((i) => i.type === 'signature')!;
+    expect(shortPaletteLabel(signature, 'vi')).toBe('Chữ ký');
   });
   it('search không dấu theo vi/en/type', () => {
     expect(searchPalette('chu ky').map((i) => i.type)).toContain('signature');

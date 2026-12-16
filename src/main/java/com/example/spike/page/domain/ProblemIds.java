@@ -17,6 +17,8 @@ public final class ProblemIds {
     public static final String INVALID_COLUMNS = "invalidColumns";
     /** Page/datatable options: exportCsv must be boolean, pollingSeconds a number >= 0. */
     public static final String INVALID_PAGE_OPTION = "invalidPageOption";
+    public static final String INVALID_LAYOUT = "invalidLayout";
+    public static final String INVALID_BLOCK_OPTION = "invalidBlockOption";
     // Data endpoint problems
     public static final String PAGE_NOT_FOUND = "pageNotFound";
     public static final String COMPONENT_NOT_FOUND = "componentNotFound";

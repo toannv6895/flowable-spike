@@ -1,4 +1,6 @@
 import {
+  PageBlock,
+  PageBlockType,
   PageColumn,
   PageDatasource,
   PageDatasourceType,
@@ -138,6 +140,18 @@ export function withDatasourceType(
       return { type, serviceKey: '', operationKey: '', url: datasource.url };
     case 'static':
       return { type, items: [], url: datasource.url };
+    case 'dataObject':
+      return { type, definitionKey: '', url: datasource.url };
+    case 'query':
+      return {
+        type,
+        query: { source: 'dataObject', definitionKey: '', filters: [] },
+        url: datasource.url,
+      };
+    case 'tasks':
+    case 'cases':
+    case 'processes':
+      return { type, url: datasource.url };
   }
 }
 
@@ -146,11 +160,15 @@ export function withDatasourceType(
  *  Backend validator/data service đọc `components[]` chứa một datatable
  *  (như seed slaDefinitionsPage); giữ thêm field phẳng ở cấp page để
  *  normalize phía frontend đọc exportCsv/pollingSeconds/filterField. */
-export function pageDefinitionPayload(page: PageSchema): Record<string, unknown> {
-  const { url: _url, ...rest } = page.datasource;
-  const datasource = rest.type === 'static'
+function datasourcePayload(datasource: PageDatasource): Record<string, unknown> {
+  const { url: _url, ...rest } = datasource;
+  return rest.type === 'static'
     ? { type: 'static' as const, options: rest.items }
-    : rest;
+    : { ...rest };
+}
+
+export function pageDefinitionPayload(page: PageSchema): Record<string, unknown> {
+  const datasource = datasourcePayload(page.datasource);
   const options = {
     filterField: page.filterField ?? 'keyword',
     ...(page.exportCsv ? { exportCsv: true } : {}),
@@ -159,20 +177,23 @@ export function pageDefinitionPayload(page: PageSchema): Record<string, unknown>
       ? { pollingSeconds: page.pollingSeconds }
       : {}),
   };
+  const blocks = effectiveBlocks(page);
   return {
     key: page.key,
     name: page.name,
     columns: page.columns,
     ...options,
     datasource,
-    components: [{
-      id: 'table',
-      type: 'datatable',
-      label: page.name,
-      columns: page.columns,
-      datasource,
-      ...options,
-    }],
+    ...(page.favorite ? { favorite: true } : {}),
+    ...(page.scopeType && page.scopeType !== 'none'
+      ? { scopeType: page.scopeType, scopeFormKey: page.scopeFormKey }
+      : {}),
+    components: blocks.map((block) => ({
+      ...block,
+      ...(block.datasource
+        ? { datasource: datasourcePayload(block.datasource) }
+        : {}),
+    })),
   };
 }
 
@@ -209,6 +230,26 @@ export function localPageProblems(page: PageSchema): string[] {
   }
   if (ds.type === 'serviceRegistry' && (!ds.serviceKey.trim() || !ds.operationKey.trim())) {
     problems.push('Datasource serviceRegistry cần serviceKey và operationKey.');
+  }
+  if (ds.type === 'dataObject' && !ds.definitionKey.trim()) {
+    problems.push('Datasource dataObject cần definitionKey.');
+  }
+  const ids = new Set<string>();
+  for (const block of effectiveBlocks(page)) {
+    if (ids.has(block.id)) problems.push(`Block "${block.id}" bị trùng id.`);
+    ids.add(block.id);
+    const span = block.span ?? 12;
+    const offset = block.offset ?? 0;
+    if (span < 1 || span > 12 || offset < 0 || offset > 11 || span + offset > 12) {
+      problems.push(`Block "${block.id}" span/offset không hợp lệ (lưới 12 cột).`);
+    }
+    if (['datatable', 'chart', 'kpi', 'list'].includes(block.type) && !block.datasource) {
+      problems.push(`Block "${block.id}" cần datasource.`);
+    }
+    if (block.type === 'kpi' && block.aggregate && block.aggregate !== 'count'
+      && !block.valueField?.trim()) {
+      problems.push(`Block KPI "${block.id}" sum/avg cần valueField.`);
+    }
   }
   return problems;
 }
@@ -266,4 +307,149 @@ export function blankPage(key: string, name: string): PageSchema {
       { name: 'name', label: { vi: 'Tên', en: 'Name' }, sortable: true },
     ],
   };
+}
+
+// ---------- Block layout (page nhiều block, lưới 12 cột) ----------
+
+export interface BlockPaletteItem {
+  type: PageBlockType;
+  label: { vi: string; en: string };
+  span: number;
+  icon: string;
+}
+
+export const BLOCK_PALETTE: BlockPaletteItem[] = [
+  { type: 'heading', label: { vi: 'Tiêu đề', en: 'Heading' }, span: 12, icon: 'H' },
+  { type: 'text', label: { vi: 'Văn bản', en: 'Text' }, span: 12, icon: '¶' },
+  { type: 'kpi', label: { vi: 'KPI / thống kê', en: 'KPI / statistic' }, span: 4, icon: '#' },
+  { type: 'chart', label: { vi: 'Biểu đồ', en: 'Chart' }, span: 6, icon: '▥' },
+  { type: 'datatable', label: { vi: 'Bảng dữ liệu', en: 'Datatable' }, span: 12, icon: '▦' },
+  { type: 'list', label: { vi: 'Danh sách', en: 'List' }, span: 6, icon: '☰' },
+  { type: 'detail', label: { vi: 'Chi tiết scope', en: 'Scope detail' }, span: 8, icon: '▤' },
+  { type: 'filterBar', label: { vi: 'Thanh lọc', en: 'Filter bar' }, span: 12, icon: '⧩' },
+];
+
+/** Blocks hiệu lực: page cũ không blocks = một datatable span 12. */
+export function effectiveBlocks(page: PageSchema): PageBlock[] {
+  if (page.blocks && page.blocks.length > 0) return page.blocks;
+  return [{
+    id: 'table', type: 'datatable', label: page.name, span: 12,
+    datasource: page.datasource, columns: page.columns,
+    filterField: page.filterField, exportCsv: page.exportCsv,
+    sorts: page.sorts, pollingSeconds: page.pollingSeconds,
+  }];
+}
+
+export function createBlock(
+  blocks: PageBlock[], item: BlockPaletteItem, page: PageSchema,
+): PageBlock {
+  const base: string = item.type;
+  let id = base;
+  let n = 2;
+  const taken = new Set(blocks.map((b) => b.id));
+  while (taken.has(id)) { id = `${base}${n}`; n += 1; }
+  const block: PageBlock = {
+    id, type: item.type, label: { ...item.label }, span: item.span,
+  };
+  if (['datatable', 'chart', 'kpi', 'list'].includes(item.type)) {
+    block.datasource = page.datasource;
+  }
+  if (item.type === 'datatable' || item.type === 'list') {
+    block.columns = page.columns;
+  }
+  if (item.type === 'chart') {
+    block.chartType = 'bar'; block.labelField = 'name'; block.valueField = 'version';
+  }
+  if (item.type === 'kpi') block.aggregate = 'count';
+  if (item.type === 'text') block.text = { vi: 'Nội dung…', en: 'Content…' };
+  return block;
+}
+
+export function insertBlock(blocks: PageBlock[], block: PageBlock, index: number): PageBlock[] {
+  const at = Math.max(0, Math.min(index, blocks.length));
+  return [...blocks.slice(0, at), block, ...blocks.slice(at)];
+}
+
+export function moveBlockTo(blocks: PageBlock[], from: number, index: number): PageBlock[] {
+  if (from < 0 || from >= blocks.length) return blocks;
+  const target = Math.max(0, Math.min(from < index ? index - 1 : index, blocks.length - 1));
+  if (target === from) return blocks;
+  const next = [...blocks];
+  const [moved] = next.splice(from, 1);
+  next.splice(target, 0, moved);
+  return next;
+}
+
+export function removeBlock(blocks: PageBlock[], index: number): PageBlock[] {
+  return blocks.filter((_, i) => i !== index);
+}
+
+export function updateBlock(
+  blocks: PageBlock[], index: number, patch: Partial<PageBlock>,
+): PageBlock[] {
+  return blocks.map((block, i) => {
+    if (i !== index) return block;
+    const next: Record<string, unknown> = { ...block };
+    for (const [field, value] of Object.entries(patch)) {
+      if (value === undefined) delete next[field];
+      else next[field] = value;
+    }
+    return next as unknown as PageBlock;
+  });
+}
+
+export function duplicateBlock(
+  blocks: PageBlock[], index: number,
+): { blocks: PageBlock[]; index: number } {
+  const original = blocks[index];
+  if (!original) return { blocks, index: -1 };
+  const clone = JSON.parse(JSON.stringify(original)) as PageBlock;
+  let id = `${original.id}Copy`;
+  let n = 2;
+  const taken = new Set(blocks.map((b) => b.id));
+  while (taken.has(id)) { id = `${original.id}Copy${n}`; n += 1; }
+  clone.id = id;
+  return { blocks: insertBlock(blocks, clone, index + 1), index: index + 1 };
+}
+
+/** KPI aggregate trên rows: count / sum / avg của valueField (dotted path). */
+export function aggregateRows(
+  rows: Record<string, unknown>[], aggregate: string | undefined,
+  valueField: string | undefined,
+): number {
+  if (!aggregate || aggregate === 'count') return rows.length;
+  const values = rows
+    .map((row) => Number(pathValue(row, valueField ?? '')))
+    .filter((value) => Number.isFinite(value));
+  if (values.length === 0) return 0;
+  const sum = values.reduce((a, b) => a + b, 0);
+  return aggregate === 'avg' ? sum / values.length : sum;
+}
+
+export function pathValue(row: Record<string, unknown>, path: string): unknown {
+  let current: unknown = row;
+  for (const segment of path.split('.')) {
+    if (typeof current !== 'object' || current === null) return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
+}
+
+/** Điểm biểu đồ: gom theo labelField, cộng valueField (thiếu = đếm 1). */
+export function chartPoints(
+  rows: Record<string, unknown>[], labelField: string | undefined,
+  valueField: string | undefined,
+): { label: string; value: number }[] {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const label = String(pathValue(row, labelField ?? 'name') ?? '(trống)');
+    const raw = valueField ? Number(pathValue(row, valueField)) : 1;
+    totals.set(label, (totals.get(label) ?? 0) + (Number.isFinite(raw) ? raw : 0));
+  }
+  return [...totals.entries()].map(([label, value]) => ({ label, value }));
+}
+
+/** Export cấu hình page (JSON tải về / nhập lại). */
+export function exportPageConfig(page: PageSchema): string {
+  return JSON.stringify(pageDefinitionPayload(page), null, 2);
 }

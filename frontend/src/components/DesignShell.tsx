@@ -1,0 +1,904 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { api, slaApi } from '../api/client';
+import {
+  designApi, DesignApp, DesignModel, DesignWorkspace, MODEL_TYPES, ModelType,
+} from '../api/design';
+import { ApiError, Identity, ServiceDefinition } from '../api/types';
+import { describeError, workApi } from '../formspike/api';
+import { DataDictionaryPanel } from './DataDictionaryPanel';
+import { DataObjectsPanel } from './DataObjectsPanel';
+import { DefinitionDetail } from './DefinitionDetail';
+import { DefinitionEditor, newDefinition } from './DefinitionEditor';
+import { LogsPanel } from './LogsPanel';
+import { MasterDataPanel } from './MasterDataPanel';
+import { OpenApiImport } from './OpenApiImport';
+import { SlaPanel } from './SlaPanel';
+import { EventRegistryPanel } from './eventregistry/EventRegistryPanel';
+import { eventApi } from './eventregistry/api';
+import { newChannel, newEvent } from './eventregistry/logic';
+import { TestPanel } from './TestPanel';
+import {
+  ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
+  DatabaseOutlined, FormOutlined, ImportOutlined, LayoutOutlined,
+  ArrowLeftOutlined, CloseOutlined, HomeOutlined, NodeIndexOutlined, PlusOutlined, SaveOutlined,
+  ProfileOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined,
+  ThunderboltOutlined, UnorderedListOutlined,
+} from '@ant-design/icons';
+import { BuilderPanelRail, Hint, IconBtn } from './ui';
+import { saveAllDirty, saveAllDirtyIds, subscribeSaveAll } from './saveAll';
+import { PALETTE } from '../formspike/builder';
+import { resolveLabel } from '../formspike/schema';
+
+const TYPE_ICON: Record<string, React.ReactNode> = {
+  form: <FormOutlined />, page: <LayoutOutlined />, service: <ApiOutlined />,
+  dataDictionary: <BookOutlined />, dataObject: <DatabaseOutlined />,
+  masterData: <UnorderedListOutlined />, sla: <SafetyCertificateOutlined />,
+  bpmn: <NodeIndexOutlined />, cmmn: <BranchesOutlined />,
+  dmn: <ProfileOutlined />, event: <ThunderboltOutlined />,
+  channel: <ApiOutlined />,
+};
+
+const FormSpikePanel = lazy(() =>
+  import('./FormSpikePanel').then((m) => ({ default: m.FormSpikePanel })),
+);
+
+// BPMN kéo theo diagram-js/bpmn-moddle nên lazy để không nặng bundle chính.
+const BpmnEditor = lazy(() =>
+  import('./bpmn/BpmnEditor').then((m) => ({ default: m.BpmnEditor })),
+);
+const DmnEditor = lazy(() =>
+  import('./dmn/DmnEditor').then((m) => ({ default: m.DmnEditor })),
+);
+
+// Design shell v1: workspace/app selector + unified model list (filter by
+// type, search) + unified properties panel; clicking a model opens its
+// existing editor embedded in the shell. event/channel open the
+// EventRegistryPanel focused on the model's definition; bpmn/dmn open
+// visual editors (diagram-js canvas / decision table); cmmn placeholder.
+// Logs & OpenAPI import stay reachable as utility views inside Design.
+
+type UtilityView = 'models' | 'logs' | 'import';
+
+const TYPE_LABEL = new Map(MODEL_TYPES.map((t) => [t.type, t.label]));
+
+function describe(e: unknown): string {
+  return e instanceof ApiError ? `${e.errorCode}: ${e.message}` : describeError(e);
+}
+
+export function DesignShell({ identity }: { identity: Identity }) {
+  const [workspaces, setWorkspaces] = useState<DesignWorkspace[]>([]);
+  const [apps, setApps] = useState<DesignApp[]>([]);
+  const [models, setModels] = useState<DesignModel[]>([]);
+  const [workspaceKey, setWorkspaceKey] = useState('');
+  const [appKey, setAppKey] = useState('');
+  const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<DesignModel | null>(null);
+  // Mở form/page editor thì thu cột model list để canvas thoáng.
+  const [modelsCollapsed, setModelsCollapsed] = useState(false);
+  const [utility, setUtility] = useState<UtilityView>('models');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [newType, setNewType] = useState<ModelType>('form');
+  const [newKey, setNewKey] = useState('');
+  const [newName, setNewName] = useState('');
+  // Tab model mở nhiều: editor giữ mounted (ẩn) để không mất bản sửa dở.
+  const [openTabs, setOpenTabs] = useState<DesignModel[]>([]);
+  const tabId = (m: DesignModel) => `${m.type}/${m.key}`;
+  const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({});
+  const [appView, setAppView] = useState<'overview' | 'models' | 'editing'>('editing');
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [saveAllTick, setSaveAllTick] = useState(0);
+  const [savingAll, setSavingAll] = useState(false);
+  useEffect(() => subscribeSaveAll(() => setSaveAllTick((t) => t + 1)), []);
+  // saveAllTick chỉ để re-render đếm tab dirty đã đăng ký handler.
+  void saveAllTick;
+  const registeredDirty = saveAllDirtyIds();
+  const unregisteredDirty = openTabs.filter(
+    (m) => dirtyTabs[tabId(m)] && !registeredDirty.includes(tabId(m)),
+  );
+  const onSaveAll = async () => {
+    setSavingAll(true);
+    setError(null);
+    try {
+      const result = await saveAllDirty();
+      const parts: string[] = [];
+      if (result.saved.length) parts.push(`Đã lưu ${result.saved.length} tab`);
+      if (result.failed.length) {
+        parts.push(`lỗi: ${result.failed.map((f) => `${f.label} (${f.message})`).join('; ')}`);
+      }
+      if (unregisteredDirty.length) {
+        parts.push(`chưa save-all được: ${unregisteredDirty.map((m) => m.name).join(', ')}`);
+      }
+      setNotice(parts.join(' · ') || 'Không có tab dirty.');
+      if (result.failed.length) setError(parts.join(' · '));
+    } finally {
+      setSavingAll(false);
+    }
+  };
+
+
+  const openModel = useCallback((model: DesignModel) => {
+    setOpenTabs((tabs) => tabs.some((t) => tabId(t) === tabId(model))
+      ? tabs.map((t) => (tabId(t) === tabId(model) ? model : t))
+      : [...tabs, model]);
+    setSelected(model);
+    setAppView('editing');
+    if (['form', 'page', 'bpmn', 'dmn'].includes(model.type)) setModelsCollapsed(true);
+  }, []);
+  const closeTab = (model: DesignModel) => {
+    if (dirtyTabs[tabId(model)]
+      && !window.confirm(`Model ${model.name} có thay đổi chưa deploy. Đóng tab?`)) {
+      return;
+    }
+    setOpenTabs((tabs) => {
+      const next = tabs.filter((t) => tabId(t) !== tabId(model));
+      if (selected && tabId(selected) === tabId(model)) {
+        setSelected(next[next.length - 1] ?? null);
+      }
+      return next;
+    });
+    setDirtyTabs((dirty) => ({ ...dirty, [tabId(model)]: false }));
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setQuickOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [ws, appList] = await Promise.all([
+        designApi.listWorkspaces(identity),
+        designApi.listApps(identity),
+      ]);
+      setWorkspaces(ws);
+      setApps(appList);
+      const wsKey = workspaceKey || ws[0]?.key || '';
+      const scopedApps = appList.filter((a) => !wsKey || a.workspaceKey === wsKey);
+      const aKey = appKey && scopedApps.some((a) => a.key === appKey)
+        ? appKey : scopedApps[0]?.key || '';
+      if (wsKey !== workspaceKey) setWorkspaceKey(wsKey);
+      if (aKey !== appKey) setAppKey(aKey);
+      const list = await designApi.listModels(identity, {
+        workspaceKey: wsKey || undefined,
+        appKey: aKey || undefined,
+      });
+      setModels(list);
+      setSelected((current) => {
+        if (current) {
+          const again = list.find((m) => m.key === current.key && m.type === current.type);
+          if (again) return again;
+        }
+        const first = list.find((m) => m.type === 'form') ?? list[0] ?? null;
+        if (first) {
+          setOpenTabs((tabs) => tabs.length > 0 ? tabs : [first]);
+        }
+        return first;
+      });
+    } catch (e) {
+      setError(describe(e));
+    } finally {
+      setLoading(false);
+    }
+    // workspaceKey/appKey intentionally read as current selection seeds.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => void refresh(), 250);
+    return () => clearTimeout(timer);
+  }, [refresh]);
+
+  const visibleApps = useMemo(
+    () => apps.filter((a) => !workspaceKey || a.workspaceKey === workspaceKey),
+    [apps, workspaceKey],
+  );
+
+  const visibleModels = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return models.filter((m) =>
+      (typeFilter === 'all' || m.type === typeFilter)
+      && (!needle || m.key.toLowerCase().includes(needle)
+        || m.name.toLowerCase().includes(needle)));
+  }, [models, typeFilter, query]);
+
+  const selectWorkspace = async (key: string) => {
+    setWorkspaceKey(key);
+    const firstApp = apps.find((a) => a.workspaceKey === key);
+    setAppKey(firstApp?.key ?? '');
+    await reloadModels(key, firstApp?.key ?? '');
+  };
+
+  const selectApp = async (key: string) => {
+    setAppKey(key);
+    await reloadModels(workspaceKey, key);
+  };
+
+  const reloadModels = async (wsKey: string, aKey: string) => {
+    setError(null);
+    try {
+      const list = await designApi.listModels(identity, {
+        workspaceKey: wsKey || undefined,
+        appKey: aKey || undefined,
+      });
+      setModels(list);
+      if (list[0]) openModel(list[0]); else setSelected(null);
+    } catch (e) {
+      setError(describe(e));
+    }
+  };
+
+  const createModel = async () => {
+    const key = newKey.trim();
+    const name = newName.trim() || key;
+    if (!key || !workspaceKey || !appKey) {
+      setError('Thiếu workspace/app/key.');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await designApi.createModel(identity, {
+        key, name, type: newType, workspaceKey, appKey,
+      });
+      const warning = await createUnderlyingDefinition(identity, newType, key, name);
+      setCreating(false);
+      setNewKey('');
+      setNewName('');
+      setTypeFilter('all');
+      setQuery('');
+      await reloadModels(workspaceKey, appKey);
+      openModel(created);
+      if (['form', 'page', 'bpmn', 'dmn'].includes(newType)) setModelsCollapsed(true);
+      setCreating(false);
+      setNotice(warning
+        ? `✓ ${key} (${newType}) v${created.version} · ${warning}`
+        : `✓ ${key} (${newType}) v${created.version}`);
+    } catch (e) {
+      setError(describe(e));
+    }
+  };
+
+  return (
+    <div>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
+        <div className="tabs" style={{ marginBottom: 0 }}>
+          <button type="button" className={`tab${utility === 'models' ? ' active' : ''}`}
+            onClick={() => setUtility('models')}><AppstoreOutlined aria-hidden /> Models</button>
+          <IconBtn label="Logs" active={utility === 'logs'}
+            onClick={() => setUtility('logs')}><UnorderedListOutlined /></IconBtn>
+          <IconBtn label="Import OpenAPI" active={utility === 'import'}
+            onClick={() => setUtility('import')}><ImportOutlined /></IconBtn>
+        </div>
+        <IconBtn label="Tải lại" disabled={loading} onClick={() => void refresh()}>
+          <ReloadOutlined spin={loading} />
+        </IconBtn>
+      </div>
+
+      {error && <div className="alert error">{error}</div>}
+      {notice && <div className="alert success">{notice}</div>}
+
+      {utility === 'logs' && <LogsPanel identity={identity} />}
+      {utility === 'import' && (
+        <OpenApiImport
+          identity={identity}
+          onImported={(definition) => {
+            setNotice(`✓ ${definition.key} v${definition.version} · tạo model service cùng key ở Models.`);
+            setUtility('models');
+          }}
+        />
+      )}
+
+      {utility === 'models' && (
+        <>
+        <div className="design-breadcrumb" aria-label="Breadcrumb">
+          <button type="button" aria-label="Workspaces" title="Workspaces"
+            onClick={() => setAppView('overview')}><HomeOutlined aria-hidden /></button>
+          <span aria-hidden>/</span>
+          <button type="button" onClick={() => setAppView('overview')}>
+            {workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey}
+          </button>
+          <span aria-hidden>/</span>
+          <button type="button" onClick={() => setAppView('models')}>
+            {apps.find((a) => a.key === appKey)?.name ?? appKey}
+          </button>
+          {selected && (<>
+            <span aria-hidden>/</span>
+            <button type="button" className="current"
+              onClick={() => setAppView('editing')}>{selected.name}</button>
+          </>)}
+          <span className="design-app-tabs" role="tablist" aria-label="App">
+            {(['overview', 'models', 'editing'] as const).map((view) => (
+              <button key={view} type="button" role="tab"
+                aria-selected={appView === view}
+                className={`tab${appView === view ? ' active' : ''}`}
+                onClick={() => {
+                  setAppView(view);
+                  if (view === 'models') setModelsCollapsed(false);
+                }}>
+                {view === 'overview' ? 'Overview' : view === 'models' ? 'Models' : 'Editing'}
+              </button>
+            ))}
+          </span>
+          <span className="design-quick-btn">
+            <IconBtn label="Quick Search (Ctrl+K)" onClick={() => setQuickOpen(true)}>
+              <SearchOutlined />
+            </IconBtn>
+          </span>
+        </div>
+        {openTabs.length > 0 && (
+          <div className="design-model-tabs" role="tablist" aria-label="Model đang mở">
+            <IconBtn
+              label={`Save-all tab dirty (${registeredDirty.length})${unregisteredDirty.length ? ` · ${unregisteredDirty.length} tab chưa hỗ trợ` : ''}`}
+              disabled={savingAll || registeredDirty.length === 0}
+              onClick={() => void onSaveAll()}>
+              <SaveOutlined />
+            </IconBtn>
+            {openTabs.map((model) => (
+              <span key={tabId(model)}
+                className={`design-model-tab${selected && tabId(selected) === tabId(model) ? ' active' : ''}`}>
+                <button type="button" role="tab"
+                  aria-selected={Boolean(selected && tabId(selected) === tabId(model))}
+                  onClick={() => openModel(model)}>
+                  <span aria-hidden>{TYPE_ICON[model.type] ?? <AppstoreOutlined />}</span>
+                  {model.name}
+                  <span aria-hidden className={`status-dot ${dirtyTabs[tabId(model)] ? 'dirty' : 'clean'}`}
+                    title={dirtyTabs[tabId(model)] ? 'Chưa deploy' : 'Đã lưu'} />
+                </button>
+                <button type="button" aria-label={`Đóng tab ${model.name}`}
+                  title={`Đóng tab ${model.name}`}
+                  onClick={() => closeTab(model)}><CloseOutlined aria-hidden /></button>
+              </span>
+            ))}
+          </div>
+        )}
+        {appView === 'overview' ? (
+          <section className="card">
+            <h2>{apps.find((a) => a.key === appKey)?.name ?? appKey}</h2>
+            <p className="muted">
+              {workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey}
+              {' · '}{models.length}
+            </p>
+            <div className="props-grid">
+              {MODEL_TYPES.map(({ type, label }) => (
+                <div key={type}><label>{label}</label>
+                  <div>{models.filter((m) => m.type === type).length}</div></div>
+              ))}
+            </div>
+          </section>
+        ) : (
+        <div className={`layout design-layout${modelsCollapsed ? ' models-collapsed' : ''}`}>
+          {modelsCollapsed ? (
+            <BuilderPanelRail label="Mở danh sách model"
+              onExpand={() => setModelsCollapsed(false)} />
+          ) : (
+          <section className="card design-models">
+            
+            <div className="field">
+              <select id="design-workspace" aria-label="Workspace" title="Workspace"
+                value={workspaceKey}
+                onChange={(e) => void selectWorkspace(e.target.value)}>
+                {workspaces.length === 0 && <option value="">Workspace</option>}
+                {workspaces.map((w) => (
+                  <option key={w.key} value={w.key}>{w.name} ({w.key})</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <select id="design-app" aria-label="App" title="App" value={appKey}
+                onChange={(e) => void selectApp(e.target.value)}>
+                {visibleApps.length === 0 && <option value="">App</option>}
+                {visibleApps.map((a) => (
+                  <option key={a.key} value={a.key}>{a.name} ({a.key})</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <input id="design-search" aria-label="Tìm model" value={query}
+                placeholder="Tìm model…"
+                onChange={(e) => setQuery(e.target.value)} />
+            </div>
+            <div className="field">
+              <select id="design-type-filter" aria-label="Loại model" title="Loại model"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}>
+                <option value="all">Tất cả ({models.length})</option>
+                {MODEL_TYPES.map(({ type, label }) => (
+                  <option key={type} value={type}>
+                    {label} ({models.filter((m) => m.type === type).length})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              {visibleModels.length === 0 && (
+                <p className="muted">{loading ? 'Đang tải…' : 'Không có model.'}</p>
+              )}
+              {visibleModels.map((model) => (
+                <button key={`${model.type}/${model.key}`} type="button"
+                  title={`${TYPE_LABEL.get(model.type) ?? model.type} · ${model.key} · v${model.version}`}
+                  className={`def-item${selected?.key === model.key
+                    && selected?.type === model.type ? ' selected' : ''}`}
+                  onClick={() => openModel(model)}>
+                  <span className="def-icon" aria-hidden>{TYPE_ICON[model.type] ?? <AppstoreOutlined />}</span>
+                  <span className="def-main">
+                    <span className="key">{model.name}</span>
+                    <span className="meta">
+                      <code>{model.key}</code><span>v{model.version}</span>
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {!creating ? (
+              <button type="button" className="btn" onClick={() => setCreating(true)}>
+                <PlusOutlined aria-hidden /> Model
+              </button>
+            ) : (
+              <div style={{ marginTop: 8 }}>
+                <div className="field">
+                  <div className="create-type-grid" role="radiogroup"
+                    aria-label="Loại model">
+                    {MODEL_TYPES.map(({ type, label }) => (
+                      <button key={type} type="button" role="radio"
+                        aria-checked={newType === type}
+                        aria-label={`Tạo ${label}`}
+                        className={`create-type-tile${newType === type ? ' active' : ''}`}
+                        onClick={() => setNewType(type)}>
+                        <span className="create-type-icon" aria-hidden>
+                          {TYPE_ICON[type] ?? <AppstoreOutlined />}
+                        </span>
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <Hint text="Form và Page phân biệt ngay lúc tạo; vào edit không chuyển type." />
+                </div>
+                <div className="field">
+                  <input id="new-model-key" aria-label="Key" value={newKey}
+                    placeholder="Key · vd: creditCheckForm"
+                    onChange={(e) => setNewKey(e.target.value)} />
+                </div>
+                <div className="field">
+                  <input id="new-model-name" aria-label="Tên" value={newName}
+                    placeholder="Tên"
+                    onChange={(e) => setNewName(e.target.value)} />
+                </div>
+                <div className="row">
+                  <button type="button" className="btn" onClick={() => void createModel()}>
+                    Tạo
+                  </button>
+                  <IconBtn label="Hủy" onClick={() => setCreating(false)}>
+                    <CloseOutlined />
+                  </IconBtn>
+                </div>
+                <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/DMN tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
+              </div>
+            )}
+          </section>
+          )}
+
+          <div className="design-editor">
+            {openTabs.length > 0 ? openTabs.map((model) => (
+              <div key={`${tabId(model)}/${identity.tenant}`}
+                hidden={!selected || tabId(selected) !== tabId(model)}>
+                <PropertiesPanel model={model} models={models}
+                  appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
+                  onOpen={openModel} />
+                <ModelEditor identity={identity} model={model}
+                  onDirtyChange={(dirty) => setDirtyTabs((current) => (
+                    current[tabId(model)] === dirty ? current
+                      : { ...current, [tabId(model)]: dirty }))} />
+              </div>
+            )) : (
+              <section className="card empty-state">
+                <AppstoreOutlined aria-hidden /><span>Chọn model</span>
+              </section>
+            )}
+          </div>
+        </div>
+        )}
+        </>
+      )}
+      {quickOpen && (
+        <QuickSearch models={models} activeType={selected?.type}
+          onClose={() => setQuickOpen(false)}
+          onOpenModel={(model) => { openModel(model); setQuickOpen(false); }} />
+      )}
+    </div>
+  );
+}
+
+/** Unified properties panel shown for every model type. */
+function PropertiesPanel({ model, models, appName, onOpen }: {
+  model: DesignModel; models: DesignModel[]; appName: string;
+  onOpen: (model: DesignModel) => void;
+}) {
+  const rows: [string, string][] = [
+    ['Key', model.key],
+    ['Type', TYPE_LABEL.get(model.type) ?? model.type],
+    ['Version', String(model.version)],
+    ['Updated', model.updatedAt],
+    ...(model.refKey !== model.key
+      ? [['Ref key', model.refKey] as [string, string]] : []),
+  ];
+  return (
+    <details className="card" style={{ marginBottom: 12 }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 700 }}>{model.name}
+        <span className="badge" style={{ marginLeft: 8 }}>v{model.version}</span>
+      </summary>
+      <div className="props-grid">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <label>{label}</label>
+            <div><code>{value}</code></div>
+          </div>
+        ))}
+      </div>
+      {model.description && <p className="muted">{model.description}</p>}
+      <div className="model-hierarchy" aria-label="Model hierarchy">
+        <div className="model-hierarchy-head">Hierarchy</div>
+        <div className="model-hierarchy-app">{appName}</div>
+        {MODEL_TYPES.filter(({ type }) => models.some((m) => m.type === type))
+          .map(({ type, label }) => (
+            <div key={type} className="model-hierarchy-group">
+              <span className="model-hierarchy-type">{label}</span>
+              {models.filter((m) => m.type === type).map((m) => (
+                <button key={`${m.type}/${m.key}`} type="button"
+                  className={`model-hierarchy-item${m.type === model.type && m.key === model.key ? ' current' : ''}`}
+                  onClick={() => onOpen(m)}>
+                  <span aria-hidden>{TYPE_ICON[m.type] ?? <AppstoreOutlined />}</span>
+                  {m.name}
+                </button>
+              ))}
+            </div>
+          ))}
+      </div>
+    </details>
+  );
+}
+
+function ModelEditor({ identity, model, onDirtyChange }: {
+  identity: Identity; model: DesignModel;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  switch (model.type) {
+    case 'form':
+      return (
+        <Suspense fallback={<p className="muted">Loading…</p>}>
+          <FormSpikePanel identity={identity} initialMode="builder" formKey={model.refKey} onDirtyChange={onDirtyChange} saveTabId={`${model.type}/${model.key}`} />
+        </Suspense>
+      );
+    case 'page':
+      return (
+        <Suspense fallback={<p className="muted">Loading…</p>}>
+          <FormSpikePanel identity={identity} initialMode="page" pageKey={model.refKey} onDirtyChange={onDirtyChange} saveTabId={`${model.type}/${model.key}`} />
+        </Suspense>
+      );
+    case 'service':
+      return <ServiceModelEditor identity={identity} model={model} />;
+    case 'dataDictionary':
+      return <DataDictionaryPanel identity={identity} />;
+    case 'dataObject':
+      return <DataObjectsPanel identity={identity} />;
+    case 'masterData':
+      return <MasterDataPanel identity={identity} />;
+    case 'sla':
+      return <SlaPanel identity={identity} />;
+    case 'event':
+      return (
+        <EventRegistryPanel identity={identity} initialTab="events"
+          focusKey={model.refKey} onDirtyChange={onDirtyChange} />
+      );
+    case 'channel':
+      return (
+        <EventRegistryPanel identity={identity} initialTab="channels"
+          focusKey={model.refKey} onDirtyChange={onDirtyChange} />
+      );
+    case 'bpmn':
+      return (
+        <Suspense fallback={<p className="muted">Loading…</p>}>
+          <BpmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
+        </Suspense>
+      );
+    case 'dmn':
+      return (
+        <Suspense fallback={<p className="muted">Loading…</p>}>
+          <DmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
+        </Suspense>
+      );
+    default:
+      return <PlaceholderEditor identity={identity} model={model} />;
+  }
+}
+
+/** Service Registry editor embedded for one service model. */
+function ServiceModelEditor({ identity, model }: { identity: Identity; model: DesignModel }) {
+  const [definition, setDefinition] = useState<ServiceDefinition | null>(null);
+  const [mode, setMode] = useState<'view' | 'edit' | 'test'>('view');
+  const [testOperation, setTestOperation] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setDefinition(await api.getDefinition(identity, model.refKey));
+    } catch (e) {
+      setDefinition(null);
+      setError(describe(e));
+    }
+  }, [identity, model.refKey]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const save = async (next: ServiceDefinition) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const deployed = await api.deployDefinition(identity, next);
+      setDefinition(deployed);
+      setMode('view');
+      setNotice(`✓ ${deployed.key} v${deployed.version}`);
+    } catch (e) {
+      setError(describe(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!definition) return;
+    if (!window.confirm(`Xóa mọi version của ${definition.key} trong tenant ${identity.tenant}?`)) return;
+    try {
+      await api.deleteDefinition(identity, definition.key);
+      setDefinition(null);
+      setNotice(`✓ Đã xóa ${definition.key} · model vẫn còn.`);
+    } catch (e) {
+      setError(describe(e));
+    }
+  };
+
+  return (
+    <div>
+      {error && <div className="alert error">{error}</div>}
+      {notice && <div className="alert success">{notice}</div>}
+      {mode === 'edit' && definition ? (
+        <DefinitionEditor initial={definition} saving={saving}
+          onSave={(next) => void save(next)} onCancel={() => setMode('view')} />
+      ) : mode === 'test' && definition ? (
+        <>
+          <div className="row" style={{ marginBottom: 12 }}>
+            <IconBtn label="Quay lại" onClick={() => setMode('view')}>
+              <ArrowLeftOutlined />
+            </IconBtn>
+          </div>
+          <TestPanel identity={identity} definition={definition} initialOperation={testOperation} />
+        </>
+      ) : definition ? (
+        <DefinitionDetail definition={definition}
+          onEdit={() => setMode('edit')}
+          onDelete={() => void remove()}
+          onTest={(operationKey) => { setTestOperation(operationKey); setMode('test'); }} />
+      ) : (
+        <section className="card empty-state">
+          <ApiOutlined aria-hidden /><span>Chưa có definition <code>{model.refKey}</code></span>
+          <IconBtn label="Tải lại" onClick={() => void load()}><ReloadOutlined /></IconBtn>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** Placeholder for model types without a visual editor yet (cmmn). */
+function PlaceholderEditor({ identity, model }: { identity: Identity; model: DesignModel }) {
+  const [content, setContent] = useState<string | null>(model.content ?? null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    designApi.getModel(identity, model.key, model.type)
+      .then((full) => { if (!cancelled) setContent(full.content ?? null); })
+      .catch((e: unknown) => { if (!cancelled) setError(describe(e)); });
+    return () => { cancelled = true; };
+  }, [identity, model.key, model.type]);
+
+  return (
+    <section className="card">
+      <h2>{TYPE_LABEL.get(model.type) ?? model.type}
+        <Hint text="Chưa có visual editor; chỉ xem metadata/nội dung seed. Runtime chạy definition đã deploy." />
+      </h2>
+      {error && <div className="alert error">{error}</div>}
+      {content && <pre>{content}</pre>}
+    </section>
+  );
+}
+
+/**
+ * Creates a minimal real definition in the owning module for the types that
+ * already have editors. Returns a warning string when that step fails (the
+ * registry model itself was still created).
+ */
+async function createUnderlyingDefinition(
+  identity: Identity, type: ModelType, key: string, name: string,
+): Promise<string | null> {
+  try {
+    if (type === 'form') {
+      await workApi.deployFormDefinition(identity, {
+        key,
+        name: { vi: name, en: name },
+        components: [{
+          id: 'title', type: 'text', variable: 'title',
+          label: { vi: 'Tiêu đề', en: 'Title' },
+        }],
+        outcomes: [{ value: 'submit', label: { vi: 'Gửi', en: 'Submit' }, primary: true }],
+      } as never);
+    } else if (type === 'page') {
+      await workApi.deployPageDefinition(identity, {
+        key,
+        name: { vi: name, en: name },
+        datasource: { type: 'slaDefinitions', url: `/api/pages/${key}/data` },
+        filterField: 'keyword',
+        columns: [
+          { name: 'key', label: 'Key', sortable: true },
+          { name: 'name', label: { vi: 'Tên', en: 'Name' }, sortable: true },
+        ],
+      } as never);
+    } else if (type === 'service') {
+      const definition = newDefinition(identity.tenant);
+      definition.key = key;
+      definition.name = name;
+      definition.baseUrl = 'http://localhost:18080';
+      await api.deployDefinition(identity, definition);
+    } else if (type === 'event') {
+      await eventApi.deployEvent(identity, {
+        ...newEvent(), key, name,
+      });
+    } else if (type === 'channel') {
+      await eventApi.deployChannel(identity, {
+        ...newChannel(), key, name,
+      });
+    } else if (type === 'bpmn' || type === 'dmn') {
+      // Dynamic import: bpmn kéo bpmn-moddle, chỉ nạp khi tạo model loại này.
+      const [{ modelingApi }, dmn, bpmnModel, bpmnXml] = await Promise.all([
+        import('../api/modeling'),
+        import('./dmn/dmnLogic'),
+        import('./bpmn/model'),
+        import('./bpmn/xml'),
+      ]);
+      if (type === 'dmn') {
+        const content = dmn.defaultDmnContent();
+        await modelingApi.saveDefinition(identity, {
+          type, key, name, content,
+          xml: dmn.dmnContentToXml(content, key, name),
+        });
+      } else {
+        const content = bpmnModel.defaultBpmnGraph();
+        await modelingApi.saveDefinition(identity, {
+          type, key, name, content,
+          xml: await bpmnXml.bpmnGraphToXml(content, key, name),
+        });
+      }
+    } else if (type === 'sla') {
+      await slaApi.deployDefinition(identity, {
+        key,
+        name,
+        slaType: 'completion',
+        businessCalendarType: 'working_week',
+        businessCalendarValue: 'standard',
+        completionDueDateValue: '4',
+        completionDueDateTimeUnit: 'hour',
+        initializationDefinitions: [],
+        assignmentDefinitions: [],
+        escalationDefinitions: [],
+        completionDefinitions: [],
+      });
+    }
+    return null;
+  } catch (e) {
+    return `chưa có definition gốc (${describe(e)}) · mở editor tạo thủ công, kiểm tra groups.`;
+  }
+}
+
+const PROPERTY_ITEMS = [
+  'Label', 'Variable', 'Placeholder', 'Required', 'Visible when',
+  'Enabled when', 'Outcomes', 'Form Settings', 'Datasource', 'Validation',
+];
+
+/** Quick search Ctrl+K: model / component palette / property. */
+function QuickSearch({ models, activeType, onClose, onOpenModel }: {
+  models: DesignModel[];
+  activeType?: string;
+  onClose: () => void;
+  onOpenModel: (model: DesignModel) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [index, setIndex] = useState(0);
+  const needle = query.trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const match = (text: string) => !needle || text.toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(needle);
+  type Item = { kind: string; label: string; hint: string; run: () => void };
+  const items: Item[] = [
+    ...models.filter((m) => match(`${m.name} ${m.key} ${m.type}`)).map((m) => ({
+      kind: 'Model', label: m.name, hint: `${m.type} · ${m.key}`,
+      run: () => onOpenModel(m),
+    })),
+    ...(activeType === 'form' ? PALETTE
+      .filter((item) => match(`${resolveLabel(item.label, 'vi')} ${item.type}`))
+      .map((item) => ({
+        kind: 'Component', label: resolveLabel(item.label, 'vi'),
+        hint: item.type,
+        run: () => {
+          window.dispatchEvent(new CustomEvent('orchestrate:add-component',
+            { detail: item.type }));
+          onClose();
+        },
+      })) : []),
+    ...(activeType === 'form' ? PROPERTY_ITEMS.filter(match).map((label) => ({
+      kind: 'Property', label,
+      hint: label === 'Outcomes' || label === 'Form Settings'
+        ? 'Settings' : 'Property',
+      run: () => {
+        if (label === 'Outcomes' || label === 'Form Settings') {
+          window.dispatchEvent(new CustomEvent('orchestrate:open-form-settings'));
+        } else {
+          window.dispatchEvent(new CustomEvent('orchestrate:property-search',
+            { detail: label }));
+        }
+        onClose();
+      },
+    })) : []),
+  ].slice(0, 30);
+
+  return (
+    <div className="quick-search-backdrop" role="presentation"
+      onClick={onClose}>
+      <div className="quick-search" role="dialog" aria-label="Quick Search"
+        onClick={(event) => event.stopPropagation()}>
+        <input autoFocus aria-label="Quick Search" value={query}
+          placeholder="Model, component, property…"
+          onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') onClose();
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              setIndex((i) => Math.min(i + 1, items.length - 1));
+            }
+            if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              setIndex((i) => Math.max(i - 1, 0));
+            }
+            if (event.key === 'Enter' && items[index]) items[index].run();
+          }} />
+        <div className="quick-search-list">
+          {items.length === 0 && <p className="muted">Không thấy.</p>}
+          {items.map((item, i) => (
+            <button key={`${item.kind}/${item.label}/${item.hint}`} type="button"
+              className={`quick-search-item${i === index ? ' active' : ''}`}
+              onMouseEnter={() => setIndex(i)}
+              onClick={item.run}>
+              <span className="badge">{item.kind}</span>
+              <span>{item.label}</span>
+              <span className="muted">{item.hint}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

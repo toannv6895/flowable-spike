@@ -701,7 +701,9 @@ public class FormDefinitionValidator {
     /**
      * Action button: {@code action:{kind:"script", script}} needs a
      * non-blank script, {@code {kind:"service", serviceKey, operationKey}}
-     * needs both keys. The button is display-only: nothing is submitted.
+     * needs both keys, {@code {kind:"event", channelKey, eventKey}} publishes
+     * an internal event (Channel/Event module) and needs the channel key.
+     * The button is display-only: nothing is submitted.
      */
     private void validateAction(JsonNode component, List<ValidationProblem> problems) {
         validateAction(component, problems, true);
@@ -718,25 +720,30 @@ public class FormDefinitionValidator {
         if (action == null || action.isNull()) {
             if (required) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
-                        "Action button requires an action object {kind: script|service, ...}"));
+                        "Action button requires an action object {kind: script|service|event, ...}"));
             }
             return;
         }
         if (!action.isObject()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
-                    "Action button requires an action object {kind: script|service, ...}"));
+                    "Action button requires an action object {kind: script|service|event, ...}"));
             return;
         }
         String kind = text(action, FormFields.KIND);
         if (isBlank(kind) || !ComponentTypes.ACTION_KINDS.contains(kind)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
-                    "Action kind must be one of script, service"));
+                    "Action kind must be one of script, service, event"));
             return;
         }
         if ("script".equals(kind)) {
             if (isBlank(text(action, FormFields.SCRIPT))) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
                         "Script action requires a non-blank script"));
+            }
+        } else if ("event".equals(kind)) {
+            if (isBlank(text(action, FormFields.CHANNEL_KEY))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                        "Event action requires channelKey"));
             }
         } else if (isBlank(text(action, FormFields.SERVICE_KEY))
                 || isBlank(text(action, FormFields.OPERATION_KEY))) {
@@ -1408,6 +1415,37 @@ public class FormDefinitionValidator {
             JsonNode condition = outcome.get(FormFields.CONDITION);
             if (condition != null && !condition.isNull()) {
                 validateCondition(condition, problems, 0);
+            }
+            for (String field : List.of(FormFields.VISIBLE_WHEN, FormFields.ENABLED_WHEN)) {
+                JsonNode when = outcome.get(field);
+                if (when != null && !when.isNull()) {
+                    validateCondition(when, problems, 0);
+                }
+            }
+            for (String field : List.of(FormFields.IGNORE_VALIDATION,
+                    FormFields.IGNORE_PAYLOAD)) {
+                JsonNode flag = outcome.get(field);
+                if (flag != null && !flag.isNull() && !flag.isBoolean()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
+                            "Outcome " + field + " must be a boolean"));
+                }
+            }
+            String optionalForm = text(outcome, FormFields.OPTIONAL_OUTCOME_FORM_KEY);
+            if (optionalForm != null && !optionalForm.matches("[A-Za-z][A-Za-z0-9_-]*")) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
+                        "Outcome optionalOutcomeFormKey must be a valid form key"));
+            }
+            String navigationUrl = text(outcome, FormFields.NAVIGATION_URL);
+            if (navigationUrl != null && !(navigationUrl.startsWith("/")
+                    || navigationUrl.startsWith("https://")
+                    || navigationUrl.startsWith("http://"))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
+                        "Outcome navigationUrl must be relative or http(s)"));
+            }
+            String styleClass = text(outcome, FormFields.STYLE_CLASS);
+            if (styleClass != null && !styleClass.matches("[A-Za-z0-9 _-]+")) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
+                        "Outcome styleClass contains invalid characters"));
             }
         }
         if (primaryCount > 1) {

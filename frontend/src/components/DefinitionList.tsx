@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ServiceDefinition } from '../api/types';
+import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { IconBtn } from './ui';
 
 interface Props {
   definitions: ServiceDefinition[];
@@ -25,18 +27,18 @@ export function DefinitionList({ definitions, selectedKey, loading, onSelect, on
   return (
     <section className="card">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2>Service definitions</h2>
+        <h2>Services</h2>
         <div className="row">
-          <button className="btn secondary" onClick={onRefresh} disabled={loading}>
-            {loading ? 'Đang tải…' : 'Tải lại'}
-          </button>
-          <button className="btn" onClick={onCreate}>+ Tạo mới</button>
+          <IconBtn label="Tải lại" onClick={onRefresh} disabled={loading}>
+            <ReloadOutlined spin={loading} />
+          </IconBtn>
+          <button className="btn" onClick={onCreate}><PlusOutlined /> Tạo</button>
         </div>
       </div>
       <div className="field">
-        <input placeholder="Tìm theo key hoặc tên…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input placeholder="Tìm key/tên…" aria-label="Tìm service" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
-      {filtered.length === 0 && <p className="muted">Chưa có definition nào trong tenant này.</p>}
+      {filtered.length === 0 && <p className="muted">Chưa có service.</p>}
       {filtered.map((definition) => (
         <button
           key={definition.key}
@@ -48,8 +50,8 @@ export function DefinitionList({ definitions, selectedKey, loading, onSelect, on
           <span className="badge">v{definition.version}</span>
           <span className="meta">
             <span>{definition.name ?? '—'}</span>
-            <span>{Object.keys(definition.operations).length} operation</span>
-            {definition.allowedGroups.length > 0 && <span>groups: {definition.allowedGroups.join(', ')}</span>}
+            <span>{Object.keys(definition.operations).length} op</span>
+            {definition.allowedGroups.length > 0 && <span title="Groups">{definition.allowedGroups.join(', ')}</span>}
           </span>
         </button>
       ))}

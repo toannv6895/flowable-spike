@@ -7,6 +7,8 @@ import {
   Identity,
   InstancePage,
 } from '../api/types';
+import { CloseOutlined, DeleteOutlined, EditOutlined, LeftOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
+import { IconBtn } from './ui';
 
 const PAGE_SIZE = 10;
 
@@ -64,10 +66,10 @@ export function DataObjectsPanel({ identity }: { identity: Identity }) {
       const data = JSON.parse(editor);
       if (editing?.id != null) {
         await dataObjectApi.updateInstance(identity, selected.key, editing.id, data);
-        setNotice(`Đã cập nhật instance ${editing.id}.`);
+        setNotice(`Đã lưu #${editing.id}.`);
       } else {
         const created = await dataObjectApi.createInstance(identity, selected.key, data);
-        setNotice(`Đã tạo instance ${created.externalId ?? created.id}.`);
+        setNotice(`Đã tạo ${created.externalId ?? created.id}.`);
       }
       setEditing(null);
       await loadInstances();
@@ -82,7 +84,7 @@ export function DataObjectsPanel({ identity }: { identity: Identity }) {
     setError(null);
     try {
       await dataObjectApi.deleteInstance(identity, selected.key, instance.id);
-      setNotice('Đã xóa instance.');
+      setNotice('Đã xóa.');
       await loadInstances();
     } catch (e) {
       setError(describe(e));
@@ -105,7 +107,7 @@ export function DataObjectsPanel({ identity }: { identity: Identity }) {
     setError(null);
     try {
       const deployed = await dataObjectApi.deployDefinition(identity, JSON.parse(definitionEditor));
-      setNotice(`Đã deploy definition ${deployed.key} version ${deployed.version}.`);
+      setNotice(`Đã deploy ${deployed.key} v${deployed.version}.`);
       await loadDefinitions();
       setSelected(deployed);
     } catch (e) {
@@ -117,12 +119,12 @@ export function DataObjectsPanel({ identity }: { identity: Identity }) {
     <div className="layout">
       <section className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2>Data object definitions</h2>
-          <button className="btn secondary" onClick={() => void loadDefinitions()} disabled={loading}>
-            {loading ? 'Đang tải…' : 'Tải lại'}
-          </button>
+          <h2>Data objects</h2>
+          <IconBtn label="Tải lại" onClick={() => void loadDefinitions()} disabled={loading}>
+            <ReloadOutlined spin={loading} />
+          </IconBtn>
         </div>
-        {definitions.length === 0 && <p className="muted">Chưa có definition nào trong tenant này.</p>}
+        {definitions.length === 0 && <p className="muted">Chưa có data object.</p>}
         {definitions.map((definition) => (
           <button
             key={definition.key}
@@ -135,14 +137,14 @@ export function DataObjectsPanel({ identity }: { identity: Identity }) {
             <span className="meta">
               <span>{definition.name ?? '—'}</span>
               {definition.dictionaryKey && <span>{definition.dictionaryKey}/{definition.typeName}</span>}
-              {definition.serviceKey && <span>service: {definition.serviceKey}</span>}
+              {definition.serviceKey && <span title="Service">{definition.serviceKey}</span>}
             </span>
           </button>
         ))}
-        <h3>Editor definition (JSON)</h3>
-        <textarea rows={14} value={definitionEditor} onChange={(e) => setDefinitionEditor(e.target.value)} />
+        <h3>Editor JSON</h3>
+        <textarea rows={14} aria-label="Definition JSON" value={definitionEditor} onChange={(e) => setDefinitionEditor(e.target.value)} />
         <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn" onClick={() => void deployDefinition()}>Deploy definition</button>
+          <button className="btn" onClick={() => void deployDefinition()}>Deploy</button>
         </div>
       </section>
 
@@ -150,18 +152,18 @@ export function DataObjectsPanel({ identity }: { identity: Identity }) {
         {error && <div className="alert error">{error}</div>}
         {notice && <div className="alert success">{notice}</div>}
         <section className="card">
-          <h2>Instances{selected ? ` — ${selected.key}` : ''}</h2>
+          <h2>Instances{selected ? ` · ${selected.key}` : ''}</h2>
           <div className="row">
             <div style={{ flex: 1 }}>
-              <input placeholder="Tìm theo nội dung…" value={query}
+              <input placeholder="Tìm…" aria-label="Tìm instance" value={query}
                 onChange={(e) => { setQuery(e.target.value); setPageIndex(0); }} />
             </div>
-            <button className="btn secondary" onClick={() => void loadInstances()}>Tìm</button>
+            <IconBtn label="Tìm" onClick={() => void loadInstances()}><SearchOutlined /></IconBtn>
           </div>
-          {page && page.items.length === 0 && <p className="muted" style={{ marginTop: 12 }}>Không có instance nào.</p>}
+          {page && page.items.length === 0 && <p className="muted" style={{ marginTop: 12 }}>Chưa có instance.</p>}
           {page && page.items.length > 0 && (
             <table style={{ marginTop: 12 }}>
-              <thead><tr><th>ID</th><th>External ID</th><th>Dữ liệu</th><th>Version</th><th /></tr></thead>
+              <thead><tr><th>ID</th><th>Ext ID</th><th>Data</th><th>v</th><th /></tr></thead>
               <tbody>
                 {page.items.map((instance, index) => (
                   <tr key={instance.id ?? index}>
@@ -171,11 +173,11 @@ export function DataObjectsPanel({ identity }: { identity: Identity }) {
                     <td>v{instance.version}</td>
                     <td>
                       <div className="row">
-                        <button className="btn secondary" onClick={() => {
+                        <IconBtn label="Sửa" onClick={() => {
                           setEditing(instance);
                           setEditor(JSON.stringify(instance.data, null, 2));
-                        }}>Sửa</button>
-                        <button className="btn danger" onClick={() => void removeInstance(instance)}>Xóa</button>
+                        }}><EditOutlined /></IconBtn>
+                        <IconBtn label="Xóa" danger onClick={() => void removeInstance(instance)}><DeleteOutlined /></IconBtn>
                       </div>
                     </td>
                   </tr>
@@ -185,30 +187,30 @@ export function DataObjectsPanel({ identity }: { identity: Identity }) {
           )}
           {page && (
             <div className="row" style={{ marginTop: 12 }}>
-              <span className="muted">Tổng {page.total} instance · trang {page.page + 1}</span>
+              <span className="muted">{page.total} · trang {page.page + 1}</span>
               <span style={{ flex: 1 }} />
-              <button className="btn secondary" disabled={pageIndex === 0}
-                onClick={() => setPageIndex(pageIndex - 1)}>← Trước</button>
-              <button className="btn secondary"
+              <IconBtn label="Trang trước" disabled={pageIndex === 0}
+                onClick={() => setPageIndex(pageIndex - 1)}><LeftOutlined /></IconBtn>
+              <IconBtn label="Trang sau"
                 disabled={(pageIndex + 1) * PAGE_SIZE >= page.total}
-                onClick={() => setPageIndex(pageIndex + 1)}>Sau →</button>
+                onClick={() => setPageIndex(pageIndex + 1)}><RightOutlined /></IconBtn>
             </div>
           )}
         </section>
 
         <section className="card" style={{ marginTop: 18 }}>
-          <h2>{editing ? `Sửa instance ${editing.id}` : 'Tạo instance mới'}</h2>
-          <textarea rows={8} value={editor} onChange={(e) => setEditor(e.target.value)} />
+          <h2>{editing ? `Sửa #${editing.id}` : 'Tạo instance'}</h2>
+          <textarea rows={8} aria-label="Instance JSON" value={editor} onChange={(e) => setEditor(e.target.value)} />
           <div className="row" style={{ marginTop: 12 }}>
             <button className="btn" onClick={() => void saveInstance()} disabled={!selected}>
-              {editing ? 'Cập nhật' : 'Tạo instance'}
+              {editing ? 'Lưu' : 'Tạo'}
             </button>
-            {editing && <button className="btn secondary" onClick={() => setEditing(null)}>Hủy sửa</button>}
+            {editing && <IconBtn label="Hủy sửa" onClick={() => setEditing(null)}><CloseOutlined /></IconBtn>}
           </div>
-          <h3>Lookup theo external ID</h3>
+          <h3>Lookup</h3>
           <div className="row">
             <div style={{ flex: 1 }}>
-              <input placeholder="C-100" value={lookupId} onChange={(e) => setLookupId(e.target.value)} />
+              <input placeholder="Ext ID" aria-label="External ID" value={lookupId} onChange={(e) => setLookupId(e.target.value)} />
             </div>
             <button className="btn secondary" onClick={() => void lookup()} disabled={!selected || !lookupId}>
               Lookup

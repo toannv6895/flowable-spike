@@ -1,0 +1,250 @@
+# DMN + BPMN editor đợt đầu — 2026-12-16
+
+Branch `dev`. Canvas chốt **diagram-js** (MIT, không watermark; không dùng
+bpmn-js/dmn-js/cmmn-js) + bpmn-moddle cho XML, theo spike
+`spike-bpmn-cmmn-dmn` (`docs/canvas-spike.md` ở branch spike).
+
+## Đã làm
+
+- Backend module `modeling` (`/api/modeling/definitions`): definition
+  bpmn/dmn versioned + tenant isolation, validate tự viết (DMN hit policy/
+  cột/expression; BPMN start/end/edge/boundary), deploy/start BPMN và
+  deploy/evaluate DMN trên Flowable OSS 8.0.0 thật.
+- Seed tenant default: DMN `loanDecision` (FIRST, salary/riskTier →
+  approved/decision), BPMN `loanApproval` (user task form/SLA reference,
+  gateway, service task, boundary timer PT4H). Design registry thêm hai
+  model này; `customerOnboarding`/`riskDecision` cũ giữ nguyên.
+- DMN editor antd trong Design shell: decision table sửa inline, hit policy
+  7 loại + aggregation COLLECT, thêm/xóa input/output/rule, validate/
+  deploy/evaluate/export/import XML, panel variables JSON.
+- BPMN editor diagram-js: palette nhóm Events/Tasks/Gateways, kéo-thả/click
+  thêm, kéo nối, properties panel phải tooltip `?` (assignee/formKey/
+  slaKey/service/event/data reference, condition, timer/error), undo/redo,
+  zoom, validate/deploy/start/export/import XML. Graph JSON là schema của
+  mình, XML sinh qua bpmn-moddle kèm DI + extension `sr:reference`.
+- Tab/breadcrumb/Ctrl+K/Overview dùng chung; tạo model bpmn/dmn kèm
+  definition tối thiểu.
+
+## Kiểm chứng
+
+- mvn 183 run / 180 pass / 3 skipped (broker gate như trước), gồm
+  `ModelingHttpTest` 6 test deploy/start/evaluate thật.
+- vitest 95/95, tsc sạch, build pass (chunk lazy BpmnEditor ~125 kB).
+- Browser Chromium thật + backend/Vite: 8 PASS / 0 FAIL, 0 pageerror —
+  DMN table + evaluate salary 6000/low → APPROVE, BPMN canvas 14 element
+  + deploy + start instance. Evidence `docs/evidence-design/42..45`
+  (PNG local, snapshot không push binary). Stack đã dừng, port sạch.
+- Browser bắt được 2 lỗi unit test không thấy: attr `label` đụng setter
+  diagram-js làm crash canvas (đổi sang `name`), validator chưa nhận
+  `props.hostId` của boundary.
+
+## Partial / chưa parity
+
+- BPMN mới 8 node type; chưa subprocess/pool/lane/message event/script
+  task/DMN task/document task, chưa token simulation, DI waypoint thẳng.
+- DMN một decision table; chưa DRD/decision service, import XML là parser
+  cho một bảng, output chuỗi tự viết ngoặc kép.
+- CMMN vẫn placeholder. Chưa app package deploy Design→Work, chưa lock/
+  revision diff/save-all, chưa permission gate riêng cho modeling (chỉ
+  tenant isolation), identity vẫn stand-in chờ OIDC.
+
+## BPMN mở rộng subprocess/pool/message/DMN/simulation (2026-12-16)
+
+- Palette thêm Containers (subProcess/pool/lane) và message start/catch/
+  boundary, script task, DMN task, call activity. Kéo node vào/ra
+  container đổi `parentId` theo hình học; container resize được;
+  subprocess expanded/collapsed (collapsed ẩn node con, XML giữ nguyên).
+- Pool/lane: XML sinh collaboration + participant + laneSet/flowNodeRef;
+  nối xuyên pool thành message flow nét đứt, trong pool là sequence flow.
+- DMN task là `serviceTask flowable:type="dmn"` + field extension
+  `decisionTableReferenceKey` (businessRuleTask là Drools/kie, không dùng);
+  properties decision key/mapping/result variable. Script task
+  scriptFormat + script, call activity calledElement, message name.
+- Token simulation trong editor: step/play-pause/reset, highlight
+  node/edge, execution log, exclusive gateway theo condition biến hoặc
+  chờ user chọn path, parallel fork/join, vào/ra subprocess, message
+  flow gửi song song. Boundary không tự kích hoạt trong simulation.
+- Validator backend mở rộng: parent unknown, subprocess thiếu start/end
+  trong, DMN/call/script/message thiếu cấu hình, message flow cùng pool.
+- Kiểm chứng: mvn 185 run / 182 pass / 3 skipped (broker gate), gồm
+  deploy/start thật graph subprocess+lane+script+DMN+call+message catch;
+  vitest 100/100, tsc sạch, build pass; browser Chromium thật PASS
+  subprocess/pool/lane canvas, simulation 9 step tới Done, deploy +
+  start instance, 0 pageerror. Evidence `docs/evidence-design/46..48`
+  (PNG local). Stack đã dừng, port sạch.
+- Partial: DI waypoint thẳng (message flow chéo dài), pool phụ là
+  process không executable, chưa event subprocess/transaction/multi-
+  instance, chưa association/annotation/data object trên canvas, DMN
+  mapping mới lưu sr:reference chưa áp runtime, simulation chưa chạy
+  script/DMN thật và boundary không tự kích hoạt.
+
+## BPMN UI bổ sung palette/canvas/properties (2026-12-16)
+
+Đối chiếu Flowable editor: trước đợt này thiếu palette phụ, context pad
+append/duplicate, align/distribute, auto-layout, minimap, search element,
+validation click nhảy node, revision diff, data contract/where-used và
+properties sâu. Đã bổ sung:
+
+- Palette 30 type: thêm timer start/catch, boundary compensation,
+  error/terminate/compensate end, send/receive/manual task,
+  inclusive/event gateway, data object, text annotation; association
+  edge nối annotation/data object. XML round-trip giữ các type mới.
+- Context pad: connect, append user task/gateway/end nối tiếp,
+  duplicate, delete. Toolbar icon: lasso chọn nhiều, align
+  left/center/right/middle, distribute ngang, auto-layout theo rank
+  sequence flow, search element theo label/id/type/props click nhảy
+  node, minimap SVG click chọn node, zoom fit/in/out giữ nguyên.
+- Validation panel: problem client kèm nodeId, click nhảy tới node;
+  backend validator thêm priority/multi-instance/data-object warnings.
+- Revision diff gọn so với bản đã lưu (add/remove/change node/flow,
+  click nhảy node), data contract cấp process
+  (`name:type*` mỗi dòng, lưu graph + sr:reference trong XML),
+  where-used form/sla/service/event/data/decision/process click nhảy.
+- Properties: candidate users/groups, due date, priority, category,
+  listeners (task/execution), documentation, multi-instance
+  parallel/sequential + collection/element/completion, data object
+  variable/state, annotation text, subprocess event/transaction/
+  compensation flags (XML triggeredByEvent/Transaction/
+  isForCompensation).
+
+Kiểm chứng: mvn 185 run / 182 pass / 3 skipped broker gate; vitest
+102/102; tsc sạch; build pass; browser Chromium thật + backend/Vite:
+palette 30 item, thêm data object/annotation/inclusive, search
+"Loan" ra Review application và mở properties đầy đủ, auto-layout,
+validate hiện 2 warning click được, minimap hiện, 0 pageerror.
+Evidence `docs/evidence-design/57..60-bpmn-*.png` (PNG local).
+Stack đã dừng, port sạch.
+
+Còn thiếu/chưa parity: signal/escalation/conditional/link event,
+complex gateway, data store/input/output, group artifact, bendpoint
+kéo tay + DI waypoint cong, align/distribute mới ngang/giữa cơ bản,
+auto-layout chưa xử lý pool/lane/subprocess lồng nhau và tránh chồng
+artifact, minimap chưa vẽ viewport rectangle/kéo pan, revision diff
+chưa so hai version lịch sử trên server (mới so bản đã lưu hiện tại),
+where-used mới trong một process (chưa quét toàn app), data contract
+chưa validate biến dùng trong condition/form, event
+subprocess/transaction/compensation mới XML flags chưa test runtime
+sâu, listeners/MI chưa có picker class/collection, chưa lock/
+save-all/permission gate modeling.
+
+## BPMN event còn thiếu + bendpoint + minimap + diff server + lock/save-all (2026-12-16)
+
+- Palette 42 type: thêm signal start/catch/throw/boundary, escalation
+  start/boundary/throw, conditional start/catch/boundary, link
+  catch/throw. Properties signal name / escalation code / condition /
+  link name / cancel host (`cancelActivity`). XML round-trip đầy đủ
+  (root Signal/Escalation, event definition, FormalExpression);
+  validator local cảnh báo thiếu cấu hình và link không cặp.
+  Deploy/start thật PASS: signal boundary non-interrupting +
+  conditional catch + signal throw; escalation throw trong subprocess
+  + boundary escalation non-interrupting. Link event: XML chuẩn BPMN
+  nhưng parser Flowable OSS không nhận `linkEventDefinition`, nên
+  backend `LinkEventCompiler` compile cặp throw/catch cùng tên thành
+  sequence flow trực tiếp khi deploy (XML lưu giữ nguyên); link không
+  cặp deploy fail rõ ràng. Có test `deployCompilesLinkEventPairForEngine`.
+- Bendpoint kéo tay: diagram-js BendpointsModule — chọn flow hiện
+  handle tròn tại bendpoint và dấu `+` giữa segment, kéo để thêm/di
+  chuyển, double-click bendpoint để xóa, qua command stack
+  undo/redo. Waypoint giữa lưu vào graph `edge.waypoints`, DI waypoint
+  XML `[anchor nguồn, ...waypoints, anchor đích]`, import đọc lại.
+  Sửa bug cũ mất `kind: association` khi lấy graph từ canvas.
+- Minimap sửa sai tọa độ: bản cũ viewBox bắt đầu 0,0, đoán size node,
+  tâm edge lệch. Bản mới bounds từ kích thước node thật + waypoint +
+  viewport, viewBox bắt đầu minX/minY, preserveAspectRatio meet với
+  mapping pointer tính letterbox, edge polyline qua bendpoint, node
+  container vẽ sau, viewport rectangle teal đồng bộ pan/zoom qua
+  `canvas.viewbox.changed`, kéo minimap pan canvas, click nền nhảy
+  tâm, click node chọn node.
+- Diff hai version server: API `GET .../versions` (mới nhất trước,
+  đủ content+xml) và `GET .../versions/{version}`, tenant isolation.
+  UI chọn vA → vB, diff node/flow add/remove/change kèm field đổi
+  (`props.*`, waypoints...), click item nhảy node, node đổi được
+  highlight trên canvas. Diff local so bản đã lưu giữ ở dưới.
+- Lock/save-all: bảng `modeling_lock` unique tenant/type/key, TTL
+  5 phút, heartbeat 60s, owner từ `X-User` (thiếu -> `system`).
+  `POST/DELETE/GET .../lock`; owner khác còn hạn -> 409
+  `MODELING_LOCKED` nêu owner + hết hạn; unlock sai owner 409, không
+  lock idempotent. Save có `expectedVersion` (tương thích ngược):
+  lệch latest -> 409 `MODELING_VERSION_CONFLICT` nêu expected/actual;
+  save khi người khác giữ lock -> 409. UI BPMN tự lock khi mở, nút
+  lock/unlock kèm tooltip owner/hết hạn, banner xung đột + tải bản
+  mới nhất, nhả lock khi đóng tab. Save-all trên thanh tab lưu mọi
+  tab dirty đã đăng ký (BPMN/DMN/form/page), tab dirty chưa đăng ký
+  (event/channel/service/data/SLA) được cảnh báo tên rõ ràng.
+  DMN save cũng dùng expectedVersion (chưa có lock UI cho DMN).
+
+Kiểm chứng: mvn 188 run / 185 pass / 3 skipped broker gate
+(ModelingHttpTest 12/12 gồm versions/lock/conflict/link deploy);
+vitest 106/106; tsc sạch; build pass; API smoke lock conflict 409,
+stale save 409, deploy/start signal+conditional+link và escalation
+200. Browser Chromium thật: palette 42, thêm signal/link/conditional,
+minimap viewBox `-40 -40 1225 640` + viewport rect, kéo pan viewport
+x 0 -> 245, bendpoint handle kéo cong flow và persist vào version
+(diff v1->v2 hiện `~ flow start -> reviewApplication: waypoints`),
+diff server v1->v2 liệt kê node thêm + highlight, lock button +
+save-all hiện, save v3 với expectedVersion, 0 pageerror.
+Evidence `docs/evidence-design/61..65-bpmn-*.png` (PNG local).
+Stack đã dừng, port sạch.
+
+Còn thiếu/chưa parity: complex gateway, data store/input/output,
+group artifact, align/distribute cơ bản, auto-layout chưa pool/lane/
+subprocess lồng/artifact, where-used một process, data contract chưa
+validate biến, event subprocess/transaction/compensation runtime sâu,
+listeners/MI picker, permission gate modeling, lock UI cho DMN/form/
+page (API lock dùng chung type/key), save-all cho event/channel/
+service/data/SLA editor.
+
+## Toast + diff nổi + layout/routing sạch (2026-12-16)
+
+- Banner warning/notice/error/lock thường trực trên canvas đã bỏ:
+  toast antd góc trên phải tự tắt (success/info/warning/error, tối đa
+  3), lock/conflict là notification có nút "Tải bản mới nhất".
+  Problems panel đóng mặc định, chỉ mở khi bấm Validate, badge số
+  problem trên nút Validate, nút đóng panel. Áp dụng DMN/Form/Page.
+- Diff redesign: trước đây chưa follow Flowable (panel chữ lớn trên
+  canvas, highlight một màu). Nay panel nổi gọn góc phải canvas:
+  chọn vA→vB + nút chạy icon, đếm +/~ /− màu, danh sách icon màu
+  add xanh/change vàng/remove đỏ, click highlight node (marker
+  diff-add/diff-change trên canvas), local diff thu gọn. Chưa follow:
+  version explorer đầy đủ (danh sách revision kèm tác giả/thời gian),
+  so revision app-level, ghost node đã xóa trên canvas.
+- Layout/routing: phân tích trung thực — diagram-js cho sắp xếp tự
+  do như Flowable, nhưng seed/routing mặc định trước đây kém (đường
+  chéo, palette click xếp chéo chồng nhau) nên nhìn như lỗi UI.
+  Đã sửa: seed thẳng hàng tâm y=180, routing trực giao mặc định
+  (cùng hàng thẳng, khác hàng gập khuỷu, boundary đi xuống, flow
+  ngược vòng dưới; bendpoint tay giữ nguyên qua cờ manualWaypoints),
+  snap grid + snap hình khi kéo (diagram-js snapping/grid-snapping),
+  palette click đặt nối tiếp thẳng hàng, auto-layout cột rank căn
+  tâm khoảng 200/140, node chưa nối hàng riêng, boundary bám host.
+  User vẫn kéo tự do được.
+- Sửa kèm: lock acquire race (StrictMode gọi hai lần) gây HTTP 500
+  unique constraint — acquire/release/status synchronized.
+- Kiểm chứng: vitest 106/106, tsc sạch, build pass, browser thật
+  bấm từng nút toolbar BPMN 41/41 PASS (undo/redo, zoom/fit, lasso,
+  align/distribute, auto-layout, search, minimap, diff, simulation
+  step, validate+toast+badge+panel, lock, save, deploy, start,
+  export/import, delete bật khi chọn, 0 pageerror, 0 banner).
+  Evidence 66-toast-validate, 67-toolbar-toast, 68-diff-floating,
+  69-layout-sach, 70-auto-layout.
+
+## Diff highlight dễ nhìn (2026-12-16)
+
+Research: quiet context/loud change, không chỉ dựa màu, ghost nét đứt
+(kgdiff visual language; MaestroHub diff overlays; Camunda visual diff
+xanh + symbol + Changes list click highlight; Flowable revision border
+xanh/vàng/đỏ + hover chi tiết). Lỗi cũ: CSS stroke áp lên cả text
+label nên chữ dày màu cam/xanh khó đọc.
+
+Đã sửa: halo drop-shadow + viền dày + nền tint nhạt cho add/change,
+badge tròn +/~/− góc node (diagram-js overlays), phần không đổi mờ
+42%, node đã xóa hiện ghost nét đứt đỏ gạch tên tại vị trí cũ (không
+vào graph/save), legend icon gọn trong panel, click danh sách focus +
+pulse xanh (tôn trọng prefers-reduced-motion), label diff bỏ tiền tố
+ký hiệu trùng icon, x/y gộp thành "vị trí". Simulation marker cũng
+không còn nhuộm text.
+
+Kiểm chứng: vitest 106/106, tsc sạch, build pass, browser Chromium
+thật diff v1→v2 (+1 ~1 −3): badge 6 (3 canvas + 3 legend), add/change/
+remove mỗi 1, dim 14, click change có focus marker, 0 pageerror.
+Evidence `docs/evidence-design/71..72-bpmn-diff-*.png` (PNG local).

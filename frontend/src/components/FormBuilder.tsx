@@ -8,6 +8,20 @@ import React, {
   useState,
 } from 'react';
 import { Identity } from '../api/types';
+import {
+  CheckCircleOutlined, CloseOutlined, DeleteOutlined, DesktopOutlined,
+  ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined as DeleteIcon,
+  DownOutlined, MobileOutlined, RedoOutlined, RightOutlined,
+  RocketOutlined, TabletOutlined, UndoOutlined,
+  EyeInvisibleOutlined, EyeOutlined, SettingOutlined,
+  PlusOutlined, ReloadOutlined, FolderOpenOutlined, FileAddOutlined,
+  SwapOutlined,
+} from '@ant-design/icons';
+import { Drawer } from 'antd';
+import {
+  BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
+  Hint, IconBtn, StatusDot, useToastNotice,
+} from './ui';
 import { normalizeDatasource, parseFormDefinition } from '../formspike/antdAdapter';
 import { describeError, FormApiError, workApi } from '../formspike/api';
 import {
@@ -17,6 +31,8 @@ import {
   collectVariables,
   createComponent,
   createOutcome,
+  singleTextValue,
+  withSingleText,
   duplicateComponent,
   findComponent,
   findParentList,
@@ -35,6 +51,7 @@ import {
   removeComponent,
   removeOutcome,
   searchPalette,
+  shortPaletteLabel,
   SIMPLE_CONDITION_OPS,
   SimpleConditionOp,
   updateComponent,
@@ -66,6 +83,7 @@ import {
 import { AntdFormView } from './AntdFormView';
 import { GridOverlay, GridHighlight } from './GridOverlay';
 import { FormProblems } from './FormProblems';
+import { PaletteTypeIcon } from './PaletteIcons';
 
 // Builder kéo-thả tự xây trên schema riêng (KHÔNG editor ngoài: editor đó sửa
 // antd schema, còn nguồn sự thật ở đây là schema của mình). HTML5 drag-drop
@@ -131,26 +149,31 @@ export function FormBuilder({
   const [newName, setNewName] = useState('');
   const [problems, setProblems] = useState<FormProblem[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  useToastNotice(message, null, 'info');
   const [busy, setBusy] = useState(false);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const dragRef = useRef<DragPayload | null>(null);
   const [paletteQuery, setPaletteQuery] = useState('');
+  const [collapsedPaletteGroups, setCollapsedPaletteGroups] = useState<Set<string>>(new Set());
   // Lưới nét đứt canh cột/hàng: mặc định bật khi sửa, preview không có lưới.
   const [showGrid, setShowGrid] = useState(true);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [canvasZoom, setCanvasZoom] = useState<CanvasZoom>('fit');
   const [gridHighlight, setGridHighlight] = useState<GridHighlight | null>(null);
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
-  const [previewLocale, setPreviewLocale] = useState<Locale>(locale);
+  const previewLocale: Locale = 'vi'; // tạm bỏ chọn ngôn ngữ, chờ UI Dictionary
   // 4 điểm UX từ ảnh mẫu: tree panel, top bar, Field/Form settings, giấy.
   const [leftTab, setLeftTab] = useState<'palette' | 'tree'>('palette');
-  const [settingsTab, setSettingsTab] = useState<'field' | 'form'>('form');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [propQuery, setPropQuery] = useState('');
+  const [previewMode, setPreviewMode] = useState(false);
   const [treeQuery, setTreeQuery] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [treeDropId, setTreeDropId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [deployedVersion, setDeployedVersion] = useState<unknown>(null);
-  // Chọn component (canvas/cây/palette) tự chuyển sang Field Settings.
-  useEffect(() => { if (selectedId) setSettingsTab('field'); }, [selectedId]);
   // Undo/redo: stack schema trước mỗi thay đổi; gõ liên tục (<700ms) gộp một bước.
   const undoStack = useRef<FormSchema[]>([]);
   const redoStack = useRef<FormSchema[]>([]);
@@ -161,6 +184,17 @@ export function FormBuilder({
   });
 
   const previewSchema = useDeferredValue(schema);
+  // Property search: lọc field panel phải theo tên label.
+  useEffect(() => {
+    const q = propQuery.trim().toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    document.querySelectorAll<HTMLElement>('.builder-properties .field')
+      .forEach((field) => {
+        const text = (field.querySelector('label')?.textContent ?? '')
+          .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        field.style.display = !q || text.includes(q) ? '' : 'none';
+      });
+  }, [propQuery, selectedId]);
   const selected = findComponent(schema.components, selectedId);
   const selectedParent = selectedId
     ? findParentList(schema.components, selectedId)
@@ -322,6 +356,30 @@ export function FormBuilder({
       drop.listKey));
     setSelectedId(component.id);
   };
+
+  // Quick search Ctrl+K (Design shell): thêm component / mở settings /
+  // lọc property panel theo tên.
+  useEffect(() => {
+    const onAdd = (event: Event) => {
+      const type = (event as CustomEvent<string>).detail as ComponentType;
+      if (type) addFromPalette(type);
+    };
+    const onSettings = () => setSettingsOpen(true);
+    const onProperty = (event: Event) => {
+      setPropQuery((event as CustomEvent<string>).detail ?? '');
+      setRightCollapsed(false);
+    };
+    window.addEventListener('orchestrate:add-component', onAdd);
+    window.addEventListener('orchestrate:open-form-settings', onSettings);
+    window.addEventListener('orchestrate:property-search', onProperty);
+    return () => {
+      window.removeEventListener('orchestrate:add-component', onAdd);
+      window.removeEventListener('orchestrate:open-form-settings', onSettings);
+      window.removeEventListener('orchestrate:property-search', onProperty);
+    };
+    // addFromPalette đọc schema/selected hiện tại.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schema, selectedId]);
 
   const onDropAt = (target: DropTarget) => {
     const drag = dragRef.current;
@@ -584,7 +642,7 @@ export function FormBuilder({
         {!isCollapsed && component.detailComponents && (
           <>
             <div className="builder-tree-section" style={{ marginLeft: 14 }}>
-              Chi tiết (detail)
+              Detail
             </div>
             {renderTreeList(component.detailComponents, component.id,
               undefined, 'detailComponents', depth + 1)}
@@ -602,54 +660,42 @@ export function FormBuilder({
         <div className="builder-topbar-title">
           <strong>{resolveLabel(schema.name, locale) || schema.key}</strong>
           <code className="muted">{schema.key}</code>
-          <span className="badge">
-            {deployedVersion !== null ? `v${deployedVersion}` : 'chưa deploy'}
-          </span>
-          <span className={`builder-dirty${dirty ? ' is-dirty' : ''}`}>
-            {dirty ? '● Chưa lưu' : '○ Đã lưu'}
-          </span>
+          <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         </div>
         <div className="builder-topbar-tools">
-          <button type="button" className="btn secondary builder-mini"
-            disabled={historyCounts.undo === 0} onClick={undo}
-            title="Hoàn tác (Ctrl+Z)">↶</button>
-          <button type="button" className="btn secondary builder-mini"
-            disabled={historyCounts.redo === 0} onClick={redo}
-            title="Làm lại (Ctrl+Y)">↷</button>
+          <BuilderModeToggle mode={mode} onMode={switchMode} />
           <span className="builder-topbar-sep" aria-hidden />
-          {([['desktop', 'Desktop'], ['tablet', 'Tablet'], ['mobile', 'Mobile']] as const)
-            .map(([id, label]) => (
-              <button key={id} type="button"
-                className={`btn secondary builder-mini${previewDevice === id ? ' builder-tool-active' : ''}`}
-                aria-pressed={previewDevice === id}
-                onClick={() => setPreviewDevice(id)}>{label}</button>
+          <IconBtn label="Hoàn tác (Ctrl+Z)" disabled={historyCounts.undo === 0} onClick={undo}>
+            <UndoOutlined /></IconBtn>
+          <IconBtn label="Làm lại (Ctrl+Y)" disabled={historyCounts.redo === 0} onClick={redo}>
+            <RedoOutlined /></IconBtn>
+          <span className="builder-topbar-sep" aria-hidden />
+          {([['desktop', 'Desktop', <DesktopOutlined key="d" />],
+             ['tablet', 'Tablet', <TabletOutlined key="t" />],
+             ['mobile', 'Mobile', <MobileOutlined key="m" />]] as const)
+            .map(([id, label, icon]) => (
+              <IconBtn key={id} label={label} active={previewDevice === id}
+                onClick={() => setPreviewDevice(id)}>{icon}</IconBtn>
             ))}
           <span className="builder-topbar-sep" aria-hidden />
-          {(['vi', 'en'] as const).map((loc) => (
-            <button key={loc} type="button"
-              className={`btn secondary builder-mini${previewLocale === loc ? ' builder-tool-active' : ''}`}
-              aria-pressed={previewLocale === loc}
-              onClick={() => setPreviewLocale(loc)}>{loc.toUpperCase()}</button>
-          ))}
+          <IconBtn label={previewMode ? 'Quay lại sửa' : 'Preview'}
+            active={previewMode} onClick={() => setPreviewMode((v) => !v)}>
+            {previewMode ? <EyeInvisibleOutlined /> : <EyeOutlined />}</IconBtn>
+          <IconBtn label="Form Settings" active={settingsOpen}
+            onClick={() => setSettingsOpen(true)}><SettingOutlined /></IconBtn>
           <span className="builder-topbar-sep" aria-hidden />
-          <button type="button" className="btn secondary builder-mini" disabled={busy}
-            onClick={() => void validate()}>Validate</button>
+          <button type="button" className="btn secondary builder-mini"
+            disabled={busy} aria-label="Validate"
+            onClick={() => void validate()}>
+            <CheckCircleOutlined aria-hidden /> Validate</button>
           <button type="button" className="btn builder-deploy" disabled={busy}
-            onClick={() => void deploy()}>Deploy / Publish</button>
+            onClick={() => void deploy()}><RocketOutlined aria-hidden /> Deploy</button>
           {onClose && (
-            <button type="button" className="btn secondary builder-mini"
-              title="Đóng editor, về Chạy form" onClick={onClose}>✕ Đóng</button>
+            <IconBtn label="Đóng editor" onClick={onClose}><CloseOutlined /></IconBtn>
           )}
         </div>
       </div>
-      <div className="tabs" style={{ marginBottom: 10 }}>
-        <button type="button" className={`tab${mode === 'drag' ? ' active' : ''}`}
-          onClick={() => switchMode('drag')}>Kéo-thả</button>
-        <button type="button" className={`tab${mode === 'json' ? ' active' : ''}`}
-          onClick={() => switchMode('json')}>JSON (nâng cao)</button>
-      </div>
-
-      {mode === 'json' ? (
+      {previewMode ? null : mode === 'json' ? (
         <div>
           <textarea value={editorText} spellCheck={false} rows={24}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
@@ -668,7 +714,12 @@ export function FormBuilder({
           )}
         </div>
       ) : (
-        <div className="builder-layout">
+        <div className={`builder-layout${leftCollapsed ? ' left-collapsed' : ''}`
+          + `${rightCollapsed ? ' right-collapsed' : ''}`}>
+          {leftCollapsed ? (
+            <BuilderPanelRail label="Mở palette/cây"
+              onExpand={() => setLeftCollapsed(false)} />
+          ) : (
           <div className="builder-palette">
             <div className="builder-left-tabs" role="tablist" aria-label="Palette hoặc cây cấu trúc">
               <button type="button" role="tab" aria-selected={leftTab === 'palette'}
@@ -676,83 +727,103 @@ export function FormBuilder({
                 onClick={() => setLeftTab('palette')}>Palette</button>
               <button type="button" role="tab" aria-selected={leftTab === 'tree'}
                 className={`builder-left-tab${leftTab === 'tree' ? ' active' : ''}`}
-                onClick={() => setLeftTab('tree')}>Cây cấu trúc</button>
+                onClick={() => setLeftTab('tree')}>Cây</button>
             </div>
             {leftTab === 'tree' ? (
               <div className="builder-tree">
                 <input aria-label="Tìm trong cây" className="builder-palette-search"
-                  placeholder="Tìm component trong cây…"
+                  placeholder="Tìm…"
                   value={treeQuery}
                   onChange={(event) => setTreeQuery(event.target.value)} />
-                <p className="muted" style={{ fontSize: 12 }}>
-                  Bấm để chọn (đồng bộ canvas). Kéo node thả lên node khác để
-                  chèn trước, thả lên container để đưa vào trong.
-                </p>
+                <Hint text="Kéo node thả lên node khác để chèn trước, thả lên container để đưa vào trong." />
                 <button type="button"
                   className={`builder-tree-label builder-tree-root${selectedId === null ? ' selected' : ''}`}
-                  onClick={() => { setSelectedId(null); setSettingsTab('form'); }}>
-                  ▦ {resolveLabel(schema.name, locale) || schema.key} (form)
+                  onClick={() => { setSelectedId(null); setSettingsOpen(true); }}>
+                  ▦ {resolveLabel(schema.name, locale) || schema.key}
                 </button>
                 {renderTreeList(schema.components, null, undefined, undefined, 0)}
                 {schema.components.filter(treeMatches).length === 0 && (
                   <p className="muted" style={{ fontSize: 12 }}>
-                    Không có component khớp “{treeQuery}”.
+                    Không khớp “{treeQuery}”.
                   </p>
                 )}
               </div>
             ) : (<>
             <input aria-label="Tìm component" className="builder-palette-search"
-              placeholder={locale === 'vi' ? 'Tìm component… (vd: bảng, chọn, chữ ký)' : 'Search components…'}
+              placeholder={locale === 'vi' ? 'Tìm…' : 'Search…'}
               value={paletteQuery}
               onChange={(event) => setPaletteQuery(event.target.value)} />
-            <p className="muted" style={{ fontSize: 12 }}>
-              Kéo vào canvas/container, hoặc bấm để thêm. Phím tắt: Ctrl+Z/Y
-              hoàn tác/làm lại, Ctrl+D nhân bản, Delete xoá component đang chọn.
-            </p>
+            <Hint text="Kéo hoặc bấm để thêm. Ctrl+Z/Y hoàn tác/làm lại, Ctrl+D nhân bản, Delete xoá." />
             {PALETTE_GROUPS.map((group) => {
               const items = searchPalette(paletteQuery)
                 .filter((item) => paletteGroupOf(item.type) === group.id);
               if (items.length === 0) return null;
+              // Đang tìm kiếm thì luôn mở nhóm để thấy kết quả.
+              const collapsed = !paletteQuery.trim()
+                && collapsedPaletteGroups.has(group.id);
               return (
                 <div key={group.id} className="builder-palette-group">
-                  <div className="builder-palette-group-title">
-                    {resolveLabel(group.label, locale)}
-                    <span className="muted"> ({items.length})</span>
-                  </div>
-                  {items.map((item) => (
-                    <button key={item.type} type="button" className="builder-palette-item"
-                      draggable
-                      title={`${resolveLabel(item.label, locale)} (${item.type}) — kéo hoặc bấm để thêm`}
-                      onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })}
-                      onDragEnd={endDrag}
-                      onClick={() => addFromPalette(item.type)}>
-                      <span className="builder-palette-icon" aria-hidden>{paletteIcon(item.type)}</span>
-                      <span>{resolveLabel(item.label, locale)}</span>
-                      <code className="muted">{item.type}</code>
-                    </button>
-                  ))}
+                  <button type="button" className="builder-palette-group-title"
+                    aria-expanded={!collapsed}
+                    onClick={() => setCollapsedPaletteGroups((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(group.id)) next.delete(group.id);
+                      else next.add(group.id);
+                      return next;
+                    })}>
+                    <span>{resolveLabel(group.label, locale)}</span>
+                    <span className="muted">({items.length})</span>
+                    {collapsed ? <RightOutlined /> : <DownOutlined />}
+                  </button>
+                  {!collapsed && (
+                    <div className="builder-palette-grid">
+                      {items.map((item) => (
+                        <button key={item.type} type="button" className="builder-palette-tile"
+                          draggable
+                          aria-label={resolveLabel(item.label, locale)}
+                          title={`${resolveLabel(item.label, locale)} (${item.type}) — kéo hoặc bấm để thêm`}
+                          onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })}
+                          onDragEnd={endDrag}
+                          onClick={() => addFromPalette(item.type)}>
+                          <span className="builder-palette-tile-icon" aria-hidden>
+                            <PaletteTypeIcon type={item.type} />
+                          </span>
+                          <span className="builder-palette-tile-label">
+                            {shortPaletteLabel(item, locale)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}
             {searchPalette(paletteQuery).length === 0 && (
               <p className="muted" style={{ fontSize: 12 }}>
-                Không có component khớp “{paletteQuery}”.
+                Không khớp “{paletteQuery}”.
               </p>
             )}
             </>)}
           </div>
+          )}
 
-          <div>
+          <div className="builder-center">
             <div className="builder-canvas-head">
-              <h3 style={{ margin: 0 }}>Canvas ({schema.components.length} component)</h3>
+              <h3 style={{ margin: 0 }}>Canvas <span className="badge">{schema.components.length}</span></h3>
               <span className="builder-history">
                 <button type="button"
                   className={`btn secondary builder-mini${showGrid ? ' builder-tool-active' : ''}`}
                   aria-pressed={showGrid}
-                  title="Bật/tắt lưới nét đứt 12 cột để canh column/row"
+                  aria-label="Lưới" title="Bật/tắt lưới nét đứt 12 cột để canh column/row"
                   onClick={() => setShowGrid((value) => !value)}>
-                  ▦ Lưới
+                  ▦
                 </button>
+                <BuilderCanvasControls
+                  leftCollapsed={leftCollapsed}
+                  rightCollapsed={rightCollapsed}
+                  onToggleLeft={() => setLeftCollapsed((v) => !v)}
+                  onToggleRight={() => setRightCollapsed((v) => !v)}
+                  zoom={canvasZoom} onZoom={setCanvasZoom} />
               </span>
             </div>
             {selected && (
@@ -771,7 +842,8 @@ export function FormBuilder({
               </nav>
             )}
             <div className="builder-canvas-stage">
-            <div className={`builder-paper device-${previewDevice}`}>
+            <div className={`builder-paper device-${previewDevice}`}
+              style={{ zoom: canvasZoom === 'fit' ? 1 : canvasZoom } as React.CSSProperties}>
             <BuilderList
               components={schema.components}
               parentId={null}
@@ -823,62 +895,52 @@ export function FormBuilder({
 
           </div>
 
+          {rightCollapsed ? (
+            <BuilderPanelRail label="Mở thuộc tính"
+              onExpand={() => setRightCollapsed(false)} />
+          ) : (
           <div className="builder-properties">
-            <div className="builder-settings-tabs" role="tablist" aria-label="Field hoặc Form settings">
-              <button type="button" role="tab" aria-selected={settingsTab === 'field'}
-                className={`builder-settings-tab${settingsTab === 'field' ? ' active' : ''}`}
-                onClick={() => setSettingsTab('field')}>Field Settings</button>
-              <button type="button" role="tab" aria-selected={settingsTab === 'form'}
-                className={`builder-settings-tab${settingsTab === 'form' ? ' active' : ''}`}
-                onClick={() => setSettingsTab('form')}>Form Settings</button>
-            </div>
-            {settingsTab === 'field' ? (
-              selected ? (
-                <PropertyPanel
-                  component={selected}
-                  variables={variables.filter((v) => v !== selected.variable)}
-                  onPatch={patchSelected}
-                />
-              ) : (
-                <p className="muted">Bấm một component trên canvas hoặc trong
-                  cây cấu trúc để sửa thuộc tính. Cài đặt chung của form ở
-                  tab Form Settings.</p>
-              )
+            <h3 style={{ marginTop: 0 }}>Field</h3>
+            <input aria-label="Tìm property" className="builder-palette-search"
+              placeholder="Tìm property…"
+              value={propQuery}
+              onChange={(event) => setPropQuery(event.target.value)} />
+            {selected ? (
+              <PropertyPanel
+                component={selected}
+                variables={variables.filter((v) => v !== selected.variable)}
+                onPatch={patchSelected}
+              />
             ) : (
+              <p className="muted">Chọn component</p>
+            )}
+          </div>
+          )}
+        </div>
+      )}
+
+      <Drawer title="Settings" placement="right" width={420}
+        open={settingsOpen} onClose={() => setSettingsOpen(false)}>
               <div>
                 <div className="field">
-                  <label htmlFor="builder-key">Key</label>
+                  <label htmlFor="builder-key">Key
+                    <Hint text="Định danh form, dùng khi gắn vào task/case/process và deploy version." />
+                  </label>
                   <input id="builder-key" value={schema.key}
                     onChange={(event) => applySchema({ ...schema, key: event.target.value })} />
                 </div>
                 <div className="field">
-                  <label htmlFor="builder-name-vi">Tên form (VI)</label>
-                  <input id="builder-name-vi" value={localizedValue(schema.name, 'vi')}
+                  <label htmlFor="builder-name">Tên form
+                    <Hint text="Tên hiển thị trong Design/Work. Đa ngôn ngữ sẽ qua UI Dictionary." />
+                  </label>
+                  <input id="builder-name" value={singleTextValue(schema.name)}
                     onChange={(event) => applySchema({
-                      ...schema, name: withLocalizedValue(schema.name, 'vi', event.target.value),
+                      ...schema, name: withSingleText(event.target.value),
                     })} />
                 </div>
-                <div className="field">
-                  <label htmlFor="builder-name-en">Tên form (EN)</label>
-                  <input id="builder-name-en" value={localizedValue(schema.name, 'en')}
-                    onChange={(event) => applySchema({
-                      ...schema, name: withLocalizedValue(schema.name, 'en', event.target.value),
-                    })} />
-                </div>
-                <div className="field">
-                  <label htmlFor="builder-default-locale">Ngôn ngữ mặc định (preview)</label>
-                  <select id="builder-default-locale" value={previewLocale}
-                    onChange={(event) => setPreviewLocale(event.target.value as Locale)}>
-                    <option value="vi">Tiếng Việt</option>
-                    <option value="en">English</option>
-                  </select>
-                  <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>
-                    Schema chưa có defaultLocale/dialog size riêng; locale này
-                    chỉ áp cho preview trong editor, end user theo locale tài khoản.
-                  </p>
-                </div>
-                <h3>Outcomes</h3>
-            <h3>Outcome</h3>
+                <h3>Outcomes
+                  <Hint text="Nút hoàn thành task (vd Phê duyệt/Từ chối); value ghi vào biến outcome để gateway rẽ nhánh. Primary là nút chính. Bỏ validation: gửi khi form chưa hợp lệ. Bỏ payload: chỉ ghi outcome. Nâng cao: visible/enabled, form phụ, navigation, style." />
+                </h3>
             {schema.outcomes.map((outcome, index) => (
               <div key={index} className="builder-outcome">
                 <input aria-label="Outcome value" value={outcome.value}
@@ -887,19 +949,12 @@ export function FormBuilder({
                     outcomes: updateOutcome(schema.outcomes, index,
                       { value: event.target.value }),
                   })} />
-                <input aria-label="Outcome label VI"
-                  value={localizedValue(outcome.label, 'vi')} placeholder="Label VI"
+                <input aria-label="Outcome label"
+                  value={singleTextValue(outcome.label)} placeholder="Label"
                   onChange={(event) => applySchema({
                     ...schema,
                     outcomes: updateOutcome(schema.outcomes, index,
-                      { label: withLocalizedValue(outcome.label, 'vi', event.target.value) }),
-                  })} />
-                <input aria-label="Outcome label EN"
-                  value={localizedValue(outcome.label, 'en')} placeholder="Label EN"
-                  onChange={(event) => applySchema({
-                    ...schema,
-                    outcomes: updateOutcome(schema.outcomes, index,
-                      { label: withLocalizedValue(outcome.label, 'en', event.target.value) }),
+                      { label: withSingleText(event.target.value) }),
                   })} />
                 <label className="builder-check">
                   <input type="checkbox" checked={Boolean(outcome.primary)}
@@ -907,7 +962,7 @@ export function FormBuilder({
                       ...schema,
                       outcomes: updateOutcome(schema.outcomes, index,
                         { primary: event.target.checked || undefined }),
-                    })} /> primary
+                    })} /> Primary
                 </label>
                 <label className="builder-check">
                   <input type="checkbox" checked={Boolean(outcome.ignoreValidation)}
@@ -915,26 +970,81 @@ export function FormBuilder({
                       ...schema,
                       outcomes: updateOutcome(schema.outcomes, index,
                         { ignoreValidation: event.target.checked || undefined }),
-                    })} /> bỏ qua validation
+                    })} /> Bỏ validation
                 </label>
-                <button type="button" className="btn danger builder-mini"
-                  onClick={() => applySchema({
+                <label className="builder-check">
+                  <input type="checkbox" checked={Boolean(outcome.ignorePayload)}
+                    onChange={(event) => applySchema({
+                      ...schema,
+                      outcomes: updateOutcome(schema.outcomes, index,
+                        { ignorePayload: event.target.checked || undefined }),
+                    })} /> Bỏ payload
+                </label>
+                <IconBtn label="Xoá outcome" danger onClick={() => applySchema({
                     ...schema, outcomes: removeOutcome(schema.outcomes, index),
-                  })}>Xoá</button>
+                  })}><DeleteOutlined /></IconBtn>
+                <details className="builder-outcome-more">
+                  <summary>Nâng cao</summary>
+                  <ConditionEditor title="Hiện khi" hint="visibleWhen"
+                    condition={outcome.visibleWhen} variables={variables}
+                    onChange={(condition) => applySchema({
+                      ...schema,
+                      outcomes: updateOutcome(schema.outcomes, index,
+                        { visibleWhen: condition }),
+                    })} />
+                  <ConditionEditor title="Bật khi" hint="enabledWhen"
+                    condition={outcome.enabledWhen} variables={variables}
+                    onChange={(condition) => applySchema({
+                      ...schema,
+                      outcomes: updateOutcome(schema.outcomes, index,
+                        { enabledWhen: condition }),
+                    })} />
+                  <div className="field">
+                    <label>Form phụ
+                      <Hint text="Key form definition mở kèm outcome này." /></label>
+                    <input aria-label="Optional outcome form"
+                      value={outcome.optionalOutcomeFormKey ?? ''}
+                      placeholder="formKey"
+                      onChange={(event) => applySchema({
+                        ...schema,
+                        outcomes: updateOutcome(schema.outcomes, index,
+                          { optionalOutcomeFormKey: event.target.value || undefined }),
+                      })} />
+                  </div>
+                  <div className="field">
+                    <label>Navigation
+                      <Hint text="Điều hướng sau submit thành công; tương đối hoặc http/https." /></label>
+                    <input aria-label="Navigation URL"
+                      value={outcome.navigationUrl ?? ''} placeholder="/work"
+                      onChange={(event) => applySchema({
+                        ...schema,
+                        outcomes: updateOutcome(schema.outcomes, index,
+                          { navigationUrl: event.target.value || undefined }),
+                      })} />
+                  </div>
+                  <div className="field">
+                    <label>Style
+                      <Hint text="Class CSS gắn thêm vào nút outcome." /></label>
+                    <input aria-label="Style class"
+                      value={outcome.styleClass ?? ''} placeholder="vd: btn-approve"
+                      onChange={(event) => applySchema({
+                        ...schema,
+                        outcomes: updateOutcome(schema.outcomes, index,
+                          { styleClass: event.target.value || undefined }),
+                      })} />
+                  </div>
+                </details>
               </div>
             ))}
-            <button type="button" className="btn secondary"
-              onClick={() => applySchema({
+            <IconBtn label="Thêm outcome" onClick={() => applySchema({
                 ...schema, outcomes: [...schema.outcomes, createOutcome(schema.outcomes)],
-              })}>
-              Thêm outcome
-            </button>
+              })}><PlusOutlined /></IconBtn>
                 <h3>Definition</h3>
                 <div className="field">
-                  <label htmlFor="builder-open">Mở definition có sẵn</label>
+                  <label htmlFor="builder-open">Definition</label>
                   <select id="builder-open" value={openKey}
                     onChange={(event) => setOpenKey(event.target.value)}>
-                    <option value="">— definition có sẵn —</option>
+                    <option value="">— chọn —</option>
                     {definitions.map((definition) => (
                       <option key={definition.key} value={definition.key}>
                         {definition.key}
@@ -945,37 +1055,28 @@ export function FormBuilder({
                   </select>
                 </div>
                 <div className="row" style={{ marginBottom: 12 }}>
-                  <button type="button" className="btn secondary" disabled={busy || !openKey}
-                    onClick={() => void openDefinition()}>Mở để sửa</button>
-                  <button type="button" className="btn secondary" disabled={busy}
-                    onClick={() => void refreshDefinitions()}>Tải lại danh sách</button>
+                  <IconBtn label="Mở definition" disabled={busy || !openKey}
+                    onClick={() => void openDefinition()}><FolderOpenOutlined /></IconBtn>
+                  <IconBtn label="Tải lại danh sách" disabled={busy}
+                    onClick={() => void refreshDefinitions()}><ReloadOutlined /></IconBtn>
                 </div>
                 <div className="field">
-                  <label htmlFor="builder-new-key">Tạo form mới (key)</label>
+                  <label htmlFor="builder-new-key">Key mới</label>
                   <input id="builder-new-key" placeholder="vd: leaveRequest"
                     value={newKey}
                     onChange={(event) => setNewKey(event.target.value)} />
                 </div>
                 <div className="field">
-                  <label htmlFor="builder-new-name">Tên form mới</label>
-                  <input id="builder-new-name" placeholder="Tên form mới"
+                  <label htmlFor="builder-new-name">Tên mới</label>
+                  <input id="builder-new-name" placeholder="Tên"
                     value={newName}
                     onChange={(event) => setNewName(event.target.value)} />
                 </div>
-                <button type="button" className="btn secondary" onClick={createNew}>
-                  Tạo form mới
-                </button>
+                <IconBtn label="Tạo form mới" onClick={createNew}>
+                  <FileAddOutlined /></IconBtn>
               </div>
-            )}
-          </div>
-        </div>
-      )}
+      </Drawer>
 
-      <p className="muted" style={{ fontSize: 12, marginTop: 14 }}>
-        Validate/Deploy ở top bar · Validate POST /api/forms/{'{key}'}/validate
-        · Deploy PUT /api/forms/{'{key}'}
-      </p>
-      {message && <div className="alert info" style={{ marginTop: 10 }}>{message}</div>}
       {problems !== null && problems.length > 0 && (
         <div className="alert error" style={{ marginTop: 10 }}>
           Problems:
@@ -983,22 +1084,11 @@ export function FormBuilder({
         </div>
       )}
 
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h3>Preview (antd, cập nhật trực tiếp)</h3>
-        <span className="builder-preview-tools">
-          <span className="muted" style={{ fontSize: 12 }}>
-            Thiết bị/ngôn ngữ chọn ở top bar
-          </span>
-          <button type="button" className="btn secondary builder-mini"
-            onClick={resetPreviewData}>
-            Xoá dữ liệu nhập thử
-          </button>
-        </span>
+      {previewMode && (<>
+      <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <IconBtn label="Xoá nhập thử" onClick={resetPreviewData}>
+          <DeleteOutlined /></IconBtn>
       </div>
-      <p className="muted" style={{ fontSize: 12 }}>
-        Dữ liệu nhập thử được giữ khi sửa label/required/điều kiện; đổi
-        variable, xoá component hoặc mở definition khác thì phần liên quan reset.
-      </p>
       <div className={`builder-preview-frame device-${previewDevice}`}>
       <AntdFormView
         key={`builder-preview-${previewNonce}-${previewLocale}-${identity.tenant}-${identity.user}-${identity.groups}`}
@@ -1013,6 +1103,7 @@ export function FormBuilder({
         }}
       />
       </div>
+      </>)}
     </div>
   );
 }
@@ -1034,7 +1125,7 @@ function PropertyPanel({ component, variables, onPatch }: {
     <div>
       <p className="muted" style={{ marginTop: 0 }}>
         <span className="badge">{component.type}</span> <code>{component.id}</code>
-        {display ? ' · display, không bind variable' : ''}
+        {display && <Hint text="Display: không bind variable vào payload." />}
       </p>
       <div className="builder-prop-tabs" role="tablist" aria-label="Nhóm thuộc tính">
         {([['basic', 'Cơ bản'], ['datasource', 'Datasource'],
@@ -1054,12 +1145,12 @@ function PropertyPanel({ component, variables, onPatch }: {
         || component.type === 'attachmentList'
         || component.type === 'imageGallery') && (
         <div className="field">
-          <label htmlFor="prop-variable">
-            Variable{component.type === 'progress'
-              ? ' (đọc 0-100, để trống dùng value tĩnh)'
+          <label htmlFor="prop-variable">Variable
+            {component.type === 'progress'
+              ? <Hint text="Đọc 0-100; trống thì dùng value tĩnh." />
               : display
-                ? ' (đọc giá trị hiển thị, không vào payload)'
-                : ''}
+                ? <Hint text="Đọc giá trị hiển thị, không vào payload." />
+                : null}
           </label>
           <input id="prop-variable" value={component.variable ?? ''}
             onChange={(event) => onPatch({
@@ -1070,12 +1161,12 @@ function PropertyPanel({ component, variables, onPatch }: {
       {(component.type === 'image' || component.type === 'iframe'
         || component.type === 'pdfViewer') && (
         <div className="field">
-          <label htmlFor="prop-src">
-            {component.type === 'image'
-              ? 'Src ảnh (URL/data URL) — label là alt text'
+          <label htmlFor="prop-src">Src
+            <Hint text={component.type === 'image'
+              ? 'URL/data URL; label là alt text.'
               : component.type === 'iframe'
-                ? 'Src iframe (http/https, sandbox allow-scripts)'
-                : 'Src PDF (URL; để trống nếu dùng file/variable)'}
+                ? 'http/https, sandbox allow-scripts.'
+                : 'URL; trống nếu dùng file/variable.'} />
           </label>
           <input id="prop-src" value={component.src ?? ''}
             placeholder="https://… hoặc data:image/…"
@@ -1087,14 +1178,14 @@ function PropertyPanel({ component, variables, onPatch }: {
         <>
           <div className="grid-2">
             <div className="field">
-              <label htmlFor="prop-badge-vi">Text {component.type} (VI)</label>
+              <label htmlFor="prop-badge-vi">Text VI</label>
               <input id="prop-badge-vi" value={localizedValue(component.text, 'vi')}
                 onChange={(event) => onPatch({
                   text: withLocalizedValue(component.text, 'vi', event.target.value),
                 })} />
             </div>
             <div className="field">
-              <label htmlFor="prop-badge-en">Text {component.type} (EN)</label>
+              <label htmlFor="prop-badge-en">Text EN</label>
               <input id="prop-badge-en" value={localizedValue(component.text, 'en')}
                 onChange={(event) => onPatch({
                   text: withLocalizedValue(component.text, 'en', event.target.value),
@@ -1117,7 +1208,7 @@ function PropertyPanel({ component, variables, onPatch }: {
       )}
       {component.type === 'progress' && (
         <div className="field">
-          <label htmlFor="prop-progress-value">Value tĩnh (0-100)</label>
+          <label htmlFor="prop-progress-value">Value <Hint text="Tĩnh, 0-100." /></label>
           <input id="prop-progress-value" type="number" min={0} max={100}
             value={component.value ?? ''}
             onChange={(event) => onPatch({
@@ -1126,10 +1217,7 @@ function PropertyPanel({ component, variables, onPatch }: {
         </div>
       )}
       {component.type === 'panel' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Label là tiêu đề panel. Kéo component vào panel trên canvas;
-          biến của component con nằm phẳng cấp form.
-        </p>
+        <Hint text="Label là tiêu đề panel. Kéo component vào panel trên canvas; biến của component con nằm phẳng cấp form." />
       )}
       {(component.type === 'tabs' || component.type === 'wizard'
         || component.type === 'accordion') && (
@@ -1138,7 +1226,7 @@ function PropertyPanel({ component, variables, onPatch }: {
       {component.type === 'modal' && (
         <div className="grid-2">
           <div className="field">
-            <label htmlFor="prop-trigger-vi">Nhãn nút mở dialog (VI)</label>
+            <label htmlFor="prop-trigger-vi">Nút mở VI</label>
             <input id="prop-trigger-vi"
               value={localizedValue(component.triggerLabel, 'vi')}
               onChange={(event) => onPatch({
@@ -1147,7 +1235,7 @@ function PropertyPanel({ component, variables, onPatch }: {
               })} />
           </div>
           <div className="field">
-            <label htmlFor="prop-trigger-en">Nhãn nút mở dialog (EN)</label>
+            <label htmlFor="prop-trigger-en">Nút mở EN</label>
             <input id="prop-trigger-en"
               value={localizedValue(component.triggerLabel, 'en')}
               onChange={(event) => onPatch({
@@ -1180,55 +1268,34 @@ function PropertyPanel({ component, variables, onPatch }: {
       )}
       <ParityPropertyEditor component={component} onPatch={onPatch} />
       {component.type === 'validationPanel' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Hiển thị lỗi validation hiện tại của form (đọc từ form antd);
-          label là tiêu đề panel.
-        </p>
+        <Hint text="Hiển thị lỗi validation hiện tại của form (đọc từ form antd); label là tiêu đề panel." />
       )}
-      <div className="grid-2">
-        <div className="field">
-          <label htmlFor="prop-label-vi">Label (VI)</label>
-          <input id="prop-label-vi" value={localizedValue(component.label, 'vi')}
-            onChange={(event) => onPatch({
-              label: withLocalizedValue(component.label, 'vi', event.target.value),
-            })} />
-        </div>
-        <div className="field">
-          <label htmlFor="prop-label-en">Label (EN)</label>
-          <input id="prop-label-en" value={localizedValue(component.label, 'en')}
-            onChange={(event) => onPatch({
-              label: withLocalizedValue(component.label, 'en', event.target.value),
-            })} />
-        </div>
+      <div className="field">
+        <label htmlFor="prop-label">Label<Hint text="Nhãn hiển thị cho người dùng; 1 text tạm thời, đa ngôn ngữ qua UI Dictionary sau." /></label>
+        <input id="prop-label" value={singleTextValue(component.label)}
+          onChange={(event) => onPatch({
+            label: withSingleText(event.target.value),
+          })} />
       </div>
       {hasPlaceholder && (
-        <div className="grid-2">
-          <div className="field">
-            <label htmlFor="prop-ph-vi">Placeholder (VI)</label>
-            <input id="prop-ph-vi" value={localizedValue(component.placeholder, 'vi')}
-              onChange={(event) => onPatch({
-                placeholder: withLocalizedValue(component.placeholder, 'vi', event.target.value),
-              })} />
-          </div>
-          <div className="field">
-            <label htmlFor="prop-ph-en">Placeholder (EN)</label>
-            <input id="prop-ph-en" value={localizedValue(component.placeholder, 'en')}
-              onChange={(event) => onPatch({
-                placeholder: withLocalizedValue(component.placeholder, 'en', event.target.value),
-              })} />
-          </div>
+        <div className="field">
+          <label htmlFor="prop-placeholder">Placeholder<Hint text="Text gợi ý khi field trống, không phải giá trị." /></label>
+          <input id="prop-placeholder" value={singleTextValue(component.placeholder)}
+            onChange={(event) => onPatch({
+              placeholder: withSingleText(event.target.value),
+            })} />
         </div>
       )}
       {!display && component.type !== 'hidden' && (
         <label className="builder-check" style={{ marginBottom: 12 }}>
           <input type="checkbox" checked={Boolean(component.required)}
             onChange={(event) => onPatch({ required: event.target.checked || undefined })} />
-          Bắt buộc (required)
+          Bắt buộc
         </label>
       )}
       {component.type === 'userPicker' && (
         <div className="field">
-          <label htmlFor="prop-picker">Loại picker</label>
+          <label htmlFor="prop-picker">Picker</label>
           <select id="prop-picker" value={component.pickerKind ?? 'userGroup'}
             onChange={(event) => onPatch({ pickerKind: event.target.value as PickerKind })}>
             <option value="user">User</option>
@@ -1246,7 +1313,7 @@ function PropertyPanel({ component, variables, onPatch }: {
               onChange={(event) => onPatch({ accept: event.target.value || undefined })} />
           </div>
           <div className="field">
-            <label htmlFor="prop-maxsize">Max size (byte)</label>
+            <label htmlFor="prop-maxsize">Max size <Hint text="Byte." /></label>
             <input id="prop-maxsize" type="number" value={component.maxSize ?? ''}
               onChange={(event) => onPatch({
                 maxSize: event.target.value ? Number(event.target.value) : undefined,
@@ -1259,9 +1326,8 @@ function PropertyPanel({ component, variables, onPatch }: {
         <DatasourceEditor component={component} onPatch={onPatch} />
       ) : (
         <p className="muted" style={{ fontSize: 12 }}>
-          Component {component.type} không dùng datasource. Datasource có ở
-          select/radio/checkboxGroup/multiSelect, data object/service model
-          select/table, list và master-detail.
+          Không datasource
+          <Hint text="Có ở select/radio/checkboxGroup/multiSelect, data object/service model select/table, list, master-detail." />
         </p>
       ))}
       {propTab === 'basic' && (<>
@@ -1270,17 +1336,13 @@ function PropertyPanel({ component, variables, onPatch }: {
           <label className="builder-check" style={{ marginBottom: 8 }}>
             <input type="checkbox" checked={Boolean(component.repeat)}
               onChange={(event) => onPatch({ repeat: event.target.checked || undefined })} />
-            Lặp nhiều dòng (repeat)
+            Lặp
           </label>
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            Component con sửa trực tiếp trên canvas: kéo từ palette vào subform,
-            kéo sắp xếp, bấm để sửa thuộc tính. Không lồng subform/panel/tabs
-            trong subform.
-          </p>
+          <Hint text="Component con sửa trực tiếp trên canvas: kéo từ palette vào subform, kéo sắp xếp, bấm để sửa thuộc tính. Không lồng subform/panel/tabs trong subform." />
         </div>
       )}
       <div className="field">
-        <label>Layout lưới 12 cột (span / offset)</label>
+        <label>Layout <Hint text="Lưới 12 cột: span / offset." /></label>
         <div className="grid-2">
           <select aria-label="Span (số cột)" value={layoutSpan(component)}
             onChange={(event) => {
@@ -1289,7 +1351,7 @@ function PropertyPanel({ component, variables, onPatch }: {
             }}>
             {[12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((span) => (
               <option key={span} value={span}>
-                {span}/12{span === 12 ? ' (cả hàng)' : span === 6 ? ' (1/2)' : span === 4 ? ' (1/3)' : span === 3 ? ' (1/4)' : ''}
+                {span}/12
               </option>
             ))}
           </select>
@@ -1300,12 +1362,12 @@ function PropertyPanel({ component, variables, onPatch }: {
               onPatch({ offset: offset === 0 ? undefined : offset });
             }}>
             {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((offset) => (
-              <option key={offset} value={offset}>offset {offset}</option>
+              <option key={offset} value={offset}>{offset}</option>
             ))}
           </select>
         </div>
         <div className="builder-layout-quick">
-          {[{ label: 'Cả hàng', span: 12 }, { label: '1/2', span: 6 },
+          {[{ label: '12', span: 12 }, { label: '1/2', span: 6 },
             { label: '1/3', span: 4 }, { label: '1/4', span: 3 }].map((quick) => (
             <button key={quick.span} type="button"
               className="btn secondary builder-mini"
@@ -1316,60 +1378,37 @@ function PropertyPanel({ component, variables, onPatch }: {
             </button>
           ))}
         </div>
-        <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-          Hoặc kéo cạnh phải của component trên canvas để resize.
-          span + offset không vượt quá 12.
-        </p>
+        <Hint text="Hoặc kéo cạnh phải của component trên canvas để resize. span + offset không vượt quá 12." />
       </div>
       </>)}
       {propTab === 'advanced' && (<>
       <div className="grid-2">
         <div className="field">
-          <label htmlFor="prop-tooltip-vi">Tooltip (VI)</label>
-          <input id="prop-tooltip-vi" value={localizedValue(component.tooltip, 'vi')}
+          <label htmlFor="prop-tooltip">Tooltip<Hint text="Hiện icon ? cạnh label; hover để xem giải thích cho người dùng." /></label>
+          <input id="prop-tooltip" value={singleTextValue(component.tooltip)}
             onChange={(event) => onPatch({
               tooltip: event.target.value
-                ? withLocalizedValue(component.tooltip, 'vi', event.target.value)
-                : undefined,
+                ? withSingleText(event.target.value) : undefined,
             })} />
         </div>
         <div className="field">
-          <label htmlFor="prop-tooltip-en">Tooltip (EN)</label>
-          <input id="prop-tooltip-en" value={localizedValue(component.tooltip, 'en')}
-            onChange={(event) => onPatch({
-              tooltip: event.target.value
-                ? withLocalizedValue(component.tooltip, 'en', event.target.value)
-                : undefined,
-            })} />
-        </div>
-        <div className="field">
-          <label htmlFor="prop-desc-vi">Mô tả (VI)</label>
-          <input id="prop-desc-vi" value={localizedValue(component.description, 'vi')}
+          <label htmlFor="prop-desc">Mô tả<Hint text="Text phụ dưới field, vd định dạng nhập hoặc cách dùng giá trị." /></label>
+          <input id="prop-desc" value={singleTextValue(component.description)}
             onChange={(event) => onPatch({
               description: event.target.value
-                ? withLocalizedValue(component.description, 'vi', event.target.value)
-                : undefined,
+                ? withSingleText(event.target.value) : undefined,
             })} />
         </div>
         <div className="field">
-          <label htmlFor="prop-desc-en">Mô tả (EN)</label>
-          <input id="prop-desc-en" value={localizedValue(component.description, 'en')}
-            onChange={(event) => onPatch({
-              description: event.target.value
-                ? withLocalizedValue(component.description, 'en', event.target.value)
-                : undefined,
-            })} />
-        </div>
-        <div className="field">
-          <label htmlFor="prop-label-pos">Vị trí label</label>
+          <label htmlFor="prop-label-pos">Vị trí</label>
           <select id="prop-label-pos" value={component.labelPosition ?? ''}
             onChange={(event) => onPatch({
               labelPosition: (event.target.value || undefined) as
                 FormComponent['labelPosition'],
             })}>
-            <option value="">(mặc định)</option>
-            <option value="top">Trên (top)</option>
-            <option value="left">Trái (left)</option>
+            <option value="">Mặc định</option>
+            <option value="top">Trên</option>
+            <option value="left">Trái</option>
           </select>
         </div>
         <div className="field">
@@ -1395,20 +1434,20 @@ function PropertyPanel({ component, variables, onPatch }: {
               onChange={(event) => onPatch({
                 ignored: event.target.checked || undefined,
               })} />
-            Ignored (không vào payload submit)
+            Ignored <Hint text="Không vào payload submit." />
           </label>
         )}
       </div>
       </>)}
       {propTab === 'condition' && (<>
-      <ConditionEditor title="Hiện khi (visibleWhen)" condition={component.visibleWhen}
+      <ConditionEditor title="Hiện khi" hint="visibleWhen" condition={component.visibleWhen}
         variables={variables}
         onChange={(condition) => onPatch({ visibleWhen: condition })} />
-      <ConditionEditor title="Bật khi (enabledWhen)"
+      <ConditionEditor title="Bật khi" hint="enabledWhen"
         condition={component.enabledWhen} variables={variables}
         onChange={(condition) => onPatch({ enabledWhen: condition })} />
       {!display && (
-        <ConditionEditor title="Bắt buộc khi (requiredWhen)"
+        <ConditionEditor title="Bắt buộc khi" hint="requiredWhen"
           condition={component.requiredWhen} variables={variables}
           onChange={(condition) => onPatch({ requiredWhen: condition })} />
       )}
@@ -1428,7 +1467,7 @@ function ColumnsEditor({ component, onPatch }: {
     onPatch({ columns: next });
   return (
     <div className="field">
-      <label>Cột bảng (name = field trong dòng dữ liệu)</label>
+      <label>Cột <Hint text="name = field trong dòng dữ liệu." /></label>
       {columns.map((column, index) => (
         <div key={index} className="builder-option" style={{ marginTop: 6 }}>
           <input aria-label="Tên cột (field)" placeholder="field"
@@ -1464,20 +1503,15 @@ function ColumnsEditor({ component, onPatch }: {
                 ? { ...c, linkTemplate: event.target.value || undefined }
                 : c))} />
           )}
-          <button type="button" className="btn danger builder-mini"
+          <IconBtn label="Xoá cột" danger
             onClick={() => setColumns(columns.filter((_, i) => i !== index))}>
-            Xoá
-          </button>
+            <DeleteOutlined /></IconBtn>
         </div>
       ))}
-      <button type="button" className="btn secondary builder-mini"
-        style={{ marginTop: 6 }}
-        onClick={() => setColumns([...columns, {
+      <IconBtn label="Thêm cột" onClick={() => setColumns([...columns, {
           name: `column${columns.length + 1}`,
           label: { vi: 'Cột mới', en: 'New column' },
-        }])}>
-        Thêm cột
-      </button>
+        }])}><PlusOutlined /></IconBtn>
     </div>
   );
 }
@@ -1519,13 +1553,14 @@ function ParityPropertyEditor({ component, onPatch }: {
             onChange={(event) => onPatch({
               mineOnly: event.target.checked || undefined,
             })} />
-          Chỉ task của tôi (mineOnly, ?mine=true)
+          Task của tôi <Hint text="mineOnly (?mine=true)." />
         </label>
       )}
       {isList && (
         <div className="field">
-          <label htmlFor="prop-maxrows">
-            Số dòng tối đa (maxRows{type === 'queryTable' || type === 'dataObjectTable' ? ' = perPage' : ''})
+          <label htmlFor="prop-maxrows">Max rows
+            <Hint text={type === 'queryTable' || type === 'dataObjectTable'
+              ? 'maxRows = perPage.' : 'maxRows.'} />
           </label>
           <input id="prop-maxrows" type="number" min={1}
             value={component.maxRows ?? ''}
@@ -1537,7 +1572,7 @@ function ParityPropertyEditor({ component, onPatch }: {
       )}
       {type === 'queryTable' && (
         <div className="field">
-          <label htmlFor="prop-query-source">Nguồn truy vấn (query.source)</label>
+          <label htmlFor="prop-query-source">Nguồn <Hint text="query.source" /></label>
           <select id="prop-query-source" value={query.source}
             onChange={(event) => onPatch({
               query: {
@@ -1546,7 +1581,7 @@ function ParityPropertyEditor({ component, onPatch }: {
               },
             })}>
             <option value="dataObject">Data object</option>
-            <option value="processVariables">Process variables</option>
+            <option value="processVariables">Variables</option>
           </select>
           <div className="field" style={{ marginTop: 8 }}>
             <label htmlFor="prop-query-key">Definition key</label>
@@ -1556,7 +1591,7 @@ function ParityPropertyEditor({ component, onPatch }: {
                 query: { ...query, definitionKey: event.target.value },
               })} />
           </div>
-          <label>Bộ lọc (field / operator / value)</label>
+          <label>Filter <Hint text="field / operator / value. POST /api/forms/query-table {source, definitionKey, filters, page, perPage}." /></label>
           {query.filters.map((filter, index) => (
             <div key={index} className="builder-option" style={{ marginTop: 6 }}>
               <input aria-label="Filter field" placeholder="field"
@@ -1587,37 +1622,29 @@ function ParityPropertyEditor({ component, onPatch }: {
                       : f),
                   },
                 })} />
-              <button type="button" className="btn danger builder-mini"
-                onClick={() => onPatch({
+              <IconBtn label="Xoá filter" danger onClick={() => onPatch({
                   query: {
                     ...query,
                     filters: query.filters.filter((_, i) => i !== index),
                   },
-                })}>Xoá</button>
+                })}><DeleteOutlined /></IconBtn>
             </div>
           ))}
-          <button type="button" className="btn secondary builder-mini"
-            style={{ marginTop: 6 }}
-            onClick={() => onPatch({
+          <IconBtn label="Thêm filter" onClick={() => onPatch({
               query: {
                 ...query,
                 filters: [...query.filters,
                   { field: '', operator: 'eq', value: '' }],
               },
-            })}>
-            Thêm filter
-          </button>
-          <p className="muted" style={{ fontSize: 12 }}>
-            POST /api/forms/query-table {'{source, definitionKey, filters, page, perPage}'}.
-          </p>
+            })}><PlusOutlined /></IconBtn>
         </div>
       )}
       {(type === 'documentGallery' || type === 'pdfViewer'
         || type === 'attachmentList' || type === 'imageGallery') && (
         <div className="field">
-          <label htmlFor="prop-fileids">
-            File IDs{type === 'pdfViewer'
-              ? ' (lấy phần tử đầu)' : ' (mỗi dòng/mục một id)'}
+          <label htmlFor="prop-fileids">File IDs
+            <Hint text={type === 'pdfViewer'
+              ? 'Lấy phần tử đầu.' : 'Mỗi dòng/mục một id.'} />
           </label>
           <textarea id="prop-fileids" rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
@@ -1627,17 +1654,15 @@ function ParityPropertyEditor({ component, onPatch }: {
               fileIds: event.target.value
                 .split(/[\n,]/).map((id) => id.trim()).filter(Boolean),
             })} />
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            Hoặc để trống và bind Variable file ở trên.
-          </p>
+          <Hint text="Hoặc để trống và bind Variable file ở trên." />
         </div>
       )}
       {(type === 'blankSpace' || type === 'iframe' || type === 'pdfViewer'
         || type === 'documentGallery' || type === 'imageGallery') && (
         <div className="field">
-          <label htmlFor="prop-height">
-            Chiều cao px (height{type === 'documentGallery'
-              || type === 'imageGallery' ? ', kích thước thumbnail' : ''})
+          <label htmlFor="prop-height">Height (px)
+            {type === 'documentGallery' || type === 'imageGallery'
+              ? <Hint text="Kích thước thumbnail." /> : null}
           </label>
           <input id="prop-height" type="number" min={0}
             value={component.height ?? ''}
@@ -1649,7 +1674,7 @@ function ParityPropertyEditor({ component, onPatch }: {
       )}
       {(type === 'textList' || type === 'list') && (
         <div className="field">
-          <label>Dòng text (items)</label>
+          <label>Items</label>
           {(component.items ?? []).map((item, index) => (
             <div key={index} className="builder-option" style={{ marginTop: 6 }}>
               <input aria-label="Dòng text VI" placeholder="VI"
@@ -1664,41 +1689,31 @@ function ParityPropertyEditor({ component, onPatch }: {
                   items: (component.items ?? []).map((it, i) => i === index
                     ? withLocalizedValue(it, 'en', event.target.value) : it),
                 })} />
-              <button type="button" className="btn danger builder-mini"
-                onClick={() => onPatch({
+              <IconBtn label="Xoá dòng" danger onClick={() => onPatch({
                   items: (component.items ?? []).filter((_, i) => i !== index),
-                })}>Xoá</button>
+                })}><DeleteOutlined /></IconBtn>
             </div>
           ))}
-          <button type="button" className="btn secondary builder-mini"
-            style={{ marginTop: 6 }}
-            onClick={() => onPatch({
+          <IconBtn label="Thêm dòng" onClick={() => onPatch({
               items: [...(component.items ?? []),
                 { vi: 'Dòng mới', en: 'New item' }],
-            })}>
-            Thêm dòng
-          </button>
+            })}><PlusOutlined /></IconBtn>
         </div>
       )}
       {type === 'link' && (
         <div className="field">
-          <label htmlFor="prop-href">Href (URL đích)</label>
+          <label htmlFor="prop-href">Href <Hint text="Chỉ http/https/mailto/tel hoặc đường dẫn tương đối; {variable} thay bằng giá trị form. Href nguy hiểm (javascript:/data:) hiển thị disabled." /></label>
           <input id="prop-href" value={component.href ?? ''}
             placeholder="https://… hoặc /duong-dan/{variable}"
             onChange={(event) => onPatch({
               href: event.target.value || undefined,
             })} />
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            Chỉ http/https/mailto/tel hoặc đường dẫn tương đối;
-            {'{variable}'} thay bằng giá trị form. Href nguy hiểm
-            (javascript:/data:) hiển thị disabled.
-          </p>
         </div>
       )}
       {type === 'createInstanceButton' && (
         <>
           <div className="field">
-            <label htmlFor="prop-instance-kind">Loại instance (instanceKind)</label>
+            <label htmlFor="prop-instance-kind">Kind <Hint text="instanceKind" /></label>
             <select id="prop-instance-kind"
               value={component.instanceKind ?? 'process'}
               onChange={(event) => onPatch({
@@ -1710,8 +1725,8 @@ function ParityPropertyEditor({ component, onPatch }: {
             </select>
           </div>
           <div className="field">
-            <label htmlFor="prop-definition-key">
-              Definition key (process/case cần tạo)
+            <label htmlFor="prop-definition-key">Definition key
+              <Hint text="Process/case cần tạo. POST /api/forms/actions/create-instance {kind, key, variables}; variables lọc từ giá trị form." />
             </label>
             <input id="prop-definition-key"
               value={component.definitionKey ?? ''}
@@ -1719,17 +1734,13 @@ function ParityPropertyEditor({ component, onPatch }: {
               onChange={(event) => onPatch({
                 definitionKey: event.target.value,
               })} />
-            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-              POST /api/forms/actions/create-instance
-              {' {kind, key, variables}'} — variables lọc từ giá trị form.
-            </p>
           </div>
         </>
       )}
       {type === 'userEventListenerButton' && (
         <>
           <div className="field">
-            <label htmlFor="prop-plan-item">Plan item definition ID</label>
+            <label htmlFor="prop-plan-item">Plan item ID</label>
             <input id="prop-plan-item"
               value={component.planItemDefinitionId ?? ''}
               placeholder="planItemDefinitionId"
@@ -1738,8 +1749,8 @@ function ParityPropertyEditor({ component, onPatch }: {
               })} />
           </div>
           <div className="field">
-            <label htmlFor="prop-case-var">
-              Biến chứa caseInstanceId (caseInstanceIdVariable)
+            <label htmlFor="prop-case-var">Case variable
+              <Hint text="caseInstanceIdVariable: biến chứa caseInstanceId. POST /api/forms/actions/user-event {caseInstanceId, planItemDefinitionId}." />
             </label>
             <input id="prop-case-var"
               value={component.caseInstanceIdVariable ?? ''}
@@ -1747,16 +1758,12 @@ function ParityPropertyEditor({ component, onPatch }: {
               onChange={(event) => onPatch({
                 caseInstanceIdVariable: event.target.value || undefined,
               })} />
-            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-              POST /api/forms/actions/user-event
-              {' {caseInstanceId, planItemDefinitionId}'}.
-            </p>
           </div>
         </>
       )}
       {type === 'expressionButton' && (
         <div className="field">
-          <label htmlFor="prop-expression">Expression (gán literal)</label>
+          <label htmlFor="prop-expression">Expression</label>
           <textarea id="prop-expression" rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
             value={component.expression ?? ''}
@@ -1764,17 +1771,12 @@ function ParityPropertyEditor({ component, onPatch }: {
             onChange={(event) => onPatch({
               expression: event.target.value,
             })} />
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            Chỉ gán literal dạng biến = giá trị như actionButton,
-            không eval biểu thức tùy tiện.
-          </p>
+          <Hint text="Chỉ gán literal dạng biến = giá trị như actionButton, không eval biểu thức tùy tiện." />
         </div>
       )}
       {type === 'dataObjectTable' && (
         <div className="field">
-          <label htmlFor="prop-do-table-key">
-            Definition key (data object)
-          </label>
+          <label htmlFor="prop-do-table-key">Definition key</label>
           <input id="prop-do-table-key"
             value={component.definitionKey ?? query.definitionKey ?? ''}
             placeholder="definitionKey"
@@ -1786,70 +1788,40 @@ function ParityPropertyEditor({ component, onPatch }: {
                 filters: query.filters,
               },
             })} />
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            POST /api/forms/query-table source dataObject;
-            filter chi tiết sửa qua JSON nâng cao.
-          </p>
+          <Hint text="POST /api/forms/query-table source dataObject; filter chi tiết sửa qua JSON nâng cao." />
         </div>
       )}
       {type === 'serviceButton' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Gọi service registry qua datasource bên dưới (serviceRegistry:
-          serviceKey/operationKey/parameters qua JSON), hoặc khai
-          action {'{kind: "service", …}'} qua JSON nâng cao.
-        </p>
+        <div className="field"><label>Service
+          <Hint text="Qua datasource serviceRegistry bên dưới (serviceKey/operationKey/parameters qua JSON), hoặc action {kind: service, …} qua JSON nâng cao." />
+        </label></div>
       )}
       {type === 'serviceModelTable' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Bảng từ items của datasource service registry bên dưới;
-          để trống cột thì suy cột từ dòng dữ liệu đầu tiên.
-        </p>
+        <Hint text="Bảng từ items của datasource service registry bên dưới; để trống cột thì suy cột từ dòng dữ liệu đầu tiên." />
       )}
       {type === 'list' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Ưu tiên mảng trong Variable, rồi datasource bên dưới,
-          cuối cùng items tĩnh ở trên.
-        </p>
+        <Hint text="Ưu tiên mảng trong Variable, rồi datasource bên dưới, cuối cùng items tĩnh ở trên." />
       )}
       {type === 'person' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Chọn một user từ /api/identity/users; variable giữ user id (chuỗi).
-        </p>
+        <Hint text="Chọn một user từ /api/identity/users; variable giữ user id (chuỗi)." />
       )}
       {type === 'dataObjectSelect' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Chọn một bản ghi data object qua datasource bên dưới;
-          variable giữ giá trị đã chọn (chuỗi).
-        </p>
+        <Hint text="Chọn một bản ghi data object qua datasource bên dưới; variable giữ giá trị đã chọn (chuỗi)." />
       )}
       {type === 'serviceModelSelect' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Chọn một mục từ service registry qua datasource bên dưới;
-          variable giữ giá trị đã chọn (chuỗi).
-        </p>
+        <Hint text="Chọn một mục từ service registry qua datasource bên dưới; variable giữ giá trị đã chọn (chuỗi)." />
       )}
       {type === 'attachmentList' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Danh sách file tải xuống từ File IDs ở trên hoặc Variable file.
-        </p>
+        <Hint text="Danh sách file tải xuống từ File IDs ở trên hoặc Variable file." />
       )}
       {type === 'imageGallery' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Ảnh từ File IDs/Variable file, hoặc URL tĩnh trong items/src
-          (JSON nâng cao); bấm ảnh để xem lớn (preview group).
-        </p>
+        <Hint text="Ảnh từ File IDs/Variable file, hoặc URL tĩnh trong items/src (JSON nâng cao); bấm ảnh để xem lớn (preview group)." />
       )}
       {type === 'groupOfPeople' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Chọn nhiều group từ /api/identity/groups; variable giữ mảng group id.
-        </p>
+        <Hint text="Chọn nhiều group từ /api/identity/groups; variable giữ mảng group id." />
       )}
       {type === 'masterDetail' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Master list lấy từ datasource bên dưới (static/masterData/dataObject);
-          detail fields kéo-thả trên canvas trong masterDetail, variable của
-          detail field là tên field trong dòng master.
-        </p>
+        <Hint text="Master list lấy từ datasource bên dưới (static/masterData/dataObject); detail fields kéo-thả trên canvas trong masterDetail, variable của detail field là tên field trong dòng master." />
       )}
       {isList && <ColumnsEditor component={component} onPatch={onPatch} />}
     </div>
@@ -1884,11 +1856,11 @@ function DatasourceEditor({ component, onPatch }: {
             setDatasource({ type: 'serviceRegistry', serviceKey: '', operationKey: '' });
           }
         }}>
-        <option value="">(không có)</option>
-        <option value="static">Static options</option>
+        <option value="">Không</option>
+        <option value="static">Static</option>
         <option value="masterData">Master data</option>
         <option value="dataObject">Data object</option>
-        <option value="serviceRegistry">Service registry</option>
+        <option value="serviceRegistry">Service</option>
       </select>
       {datasource?.type === 'static' && (
         <div style={{ marginTop: 8 }}>
@@ -1916,21 +1888,19 @@ function DatasourceEditor({ component, onPatch }: {
                   options: datasource.options.map((o, i) => i === index
                     ? { ...o, value: event.target.value } : o),
                 })} />
-              <button type="button" className="btn danger builder-mini"
-                onClick={() => setDatasource({
+              <IconBtn label="Xoá option" danger onClick={() => setDatasource({
                   type: 'static',
                   options: datasource.options.filter((_, i) => i !== index),
-                })}>Xoá</button>
+                })}><DeleteOutlined /></IconBtn>
             </div>
           ))}
-          <button type="button" className="btn secondary builder-mini"
-            onClick={() => setDatasource({
+          <IconBtn label="Thêm option" onClick={() => setDatasource({
               type: 'static',
               options: [...datasource.options, {
                 label: { vi: 'Lựa chọn mới', en: 'New option' },
                 value: `option${datasource.options.length + 1}`,
               }],
-            })}>Thêm option</button>
+            })}><PlusOutlined /></IconBtn>
         </div>
       )}
       {datasource?.type === 'masterData' && (
@@ -1975,9 +1945,7 @@ function DatasourceEditor({ component, onPatch }: {
               })} />
           </div>
           <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
-          <p className="muted" style={{ fontSize: 12 }}>
-            Parameters cố định (nếu có) sửa qua chế độ JSON nâng cao.
-          </p>
+          <Hint text="Parameters cố định (nếu có) sửa qua chế độ JSON nâng cao." />
         </div>
       )}
     </div>
@@ -1993,14 +1961,14 @@ function DatasourceFieldMapping({ datasource, setDatasource }: {
     <div className="grid-2">
       <div className="field">
         <label>Label field</label>
-        <input value={datasource.labelField ?? ''} placeholder="(mặc định)"
+        <input value={datasource.labelField ?? ''} placeholder="Mặc định"
           onChange={(event) => setDatasource({
             ...datasource, labelField: event.target.value || undefined,
           })} />
       </div>
       <div className="field">
         <label>Value field</label>
-        <input value={datasource.valueField ?? ''} placeholder="(mặc định)"
+        <input value={datasource.valueField ?? ''} placeholder="Mặc định"
           onChange={(event) => setDatasource({
             ...datasource, valueField: event.target.value || undefined,
           })} />
@@ -2022,7 +1990,7 @@ function SectionsEditor({ component, onPatch }: {
   };
   return (
     <div className="field">
-      <label>{noun} (kéo component vào từng {noun.toLowerCase()} trên canvas)</label>
+      <label>{noun} <Hint text={`Kéo component vào từng ${noun.toLowerCase()} trên canvas.`} /></label>
       {sections.map((section, index) => (
         <div key={index} className="builder-option">
           <input aria-label={`Label ${noun} VI`} placeholder="Label VI"
@@ -2035,25 +2003,23 @@ function SectionsEditor({ component, onPatch }: {
             onChange={(event) => setSections(sections.map((t, i) => i === index
               ? { ...t, label: withLocalizedValue(t.label, 'en', event.target.value) }
               : t))} />
-          <span className="muted" style={{ fontSize: 12 }}>
-            {section.components.length} component
+          <span className="muted" style={{ fontSize: 12 }}
+            title={`${section.components.length} component`}>
+            {section.components.length}
           </span>
-          <button type="button" className="btn danger builder-mini"
+          <IconBtn label={`Xoá ${noun.toLowerCase()}`} danger
             onClick={() => setSections(sections.filter((_, i) => i !== index))}>
-            Xoá {noun.toLowerCase()}
-          </button>
+            <DeleteOutlined /></IconBtn>
         </div>
       ))}
-      <button type="button" className="btn secondary builder-mini"
+      <IconBtn label={`Thêm ${noun.toLowerCase()}`}
         onClick={() => setSections([...sections, {
           label: {
             vi: `${noun} ${sections.length + 1}`,
             en: `${noun} ${sections.length + 1}`,
           },
           components: [],
-        }])}>
-        Thêm {noun.toLowerCase()}
-      </button>
+        }])}><PlusOutlined /></IconBtn>
     </div>
   );
 }
@@ -2066,7 +2032,7 @@ function ActionEditor({ component, onPatch }: {
   const setAction = (next: FormComponent['action']) => onPatch({ action: next });
   return (
     <div className="field">
-      <label htmlFor="prop-action-kind">Hành động khi bấm</label>
+      <label htmlFor="prop-action-kind">Action</label>
       <select id="prop-action-kind"
         value={component.type === 'button' && !component.action
           ? '' : action.kind}
@@ -2074,15 +2040,38 @@ function ActionEditor({ component, onPatch }: {
           ? undefined
           : event.target.value === 'service'
             ? { kind: 'service', serviceKey: '', operationKey: '' }
-            : { kind: 'script', script: "status = 'done'" })}>
+            : event.target.value === 'event'
+              ? { kind: 'event', channelKey: '', eventKey: '' }
+              : { kind: 'script', script: "status = 'done'" })}>
         {component.type === 'button' && (
-          <option value="">Không hành động (nút thường)</option>
+          <option value="">Không</option>
         )}
-        <option value="script">Script (gán literal)</option>
-        <option value="service">Service registry</option>
+        <option value="script">Script</option>
+        <option value="service">Service</option>
+        <option value="event">Event</option>
       </select>
       {component.type === 'button' && !component.action ? null
-        : action.kind === 'script' ? (
+        : action.kind === 'event' ? (
+        <div className="grid-2">
+          <div className="field">
+            <label htmlFor="prop-action-channel">Channel key</label>
+            <input id="prop-action-channel" value={action.channelKey ?? ''}
+              placeholder="loanInternalInbound"
+              onChange={(event) => setAction({
+                ...action, channelKey: event.target.value,
+              })} />
+          </div>
+          <div className="field">
+            <label htmlFor="prop-action-event">Event key</label>
+            <input id="prop-action-event" value={action.eventKey ?? ''}
+              placeholder="loanApproved"
+              onChange={(event) => setAction({
+                ...action, eventKey: event.target.value,
+              })} />
+          </div>
+          <Hint text="Bấm nút sẽ publish event với payload là giá trị form hiện tại vào channel nội bộ (cần quyền access-events)." />
+        </div>
+      ) : action.kind === 'script' ? (
         <>
           <textarea aria-label="Script gán literal" rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
@@ -2091,11 +2080,7 @@ function ActionEditor({ component, onPatch }: {
             onChange={(event) => setAction({
               kind: 'script', script: event.target.value,
             })} />
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            Chỉ hỗ trợ gán literal dạng biến = giá trị (chuỗi/số/true/false/
-            null), cách nhau bởi ; — không eval biểu thức tùy tiện. Script
-            ngoài dạng này nút sẽ disabled kèm tooltip.
-          </p>
+          <Hint text="Chỉ hỗ trợ gán literal dạng biến = giá trị (chuỗi/số/true/false/ null), cách nhau bởi ; — không eval biểu thức tùy tiện. Script ngoài dạng này nút sẽ disabled kèm tooltip." />
         </>
       ) : (
         <div className="grid-2">
@@ -2114,7 +2099,7 @@ function ActionEditor({ component, onPatch }: {
               })} />
           </div>
           <div className="field">
-            <label htmlFor="prop-action-parameters">Parameters (JSON)</label>
+            <label htmlFor="prop-action-parameters">Parameters <Hint text="JSON." /></label>
             <textarea id="prop-action-parameters" rows={2}
               style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
               defaultValue={JSON.stringify(action.parameters ?? {})}
@@ -2146,13 +2131,13 @@ function ChartEditor({ component, onPatch }: {
   const setData = (next: FormComponent['data']) => onPatch({ data: next });
   return (
     <div className="field">
-      <label htmlFor="prop-chart-type">Loại biểu đồ</label>
+      <label htmlFor="prop-chart-type">Chart</label>
       <select id="prop-chart-type" value={component.chartType ?? 'bar'}
         onChange={(event) => onPatch({
           chartType: event.target.value as FormComponent['chartType'],
         })}>
-        <option value="bar">Cột (bar)</option>
-        <option value="line">Đường (line)</option>
+        <option value="bar">Bar</option>
+        <option value="line">Line</option>
       </select>
       {data.map((point, index) => (
         <div key={index} className="builder-option" style={{ marginTop: 6 }}>
@@ -2169,25 +2154,21 @@ function ChartEditor({ component, onPatch }: {
           <input aria-label="Giá trị điểm dữ liệu" type="number" value={point.value}
             onChange={(event) => setData(data.map((d, i) => i === index
               ? { ...d, value: Number(event.target.value) || 0 } : d))} />
-          <button type="button" className="btn danger builder-mini"
+          <IconBtn label="Xoá điểm" danger
             onClick={() => setData(data.filter((_, i) => i !== index))}>
-            Xoá
-          </button>
+            <DeleteOutlined /></IconBtn>
         </div>
       ))}
-      <button type="button" className="btn secondary builder-mini"
-        style={{ marginTop: 6 }}
-        onClick={() => setData([...data, {
+      <IconBtn label="Thêm điểm" onClick={() => setData([...data, {
           label: { vi: 'Mục mới', en: 'New' }, value: 0,
-        }])}>
-        Thêm điểm dữ liệu
-      </button>
+        }])}><PlusOutlined /></IconBtn>
     </div>
   );
 }
 
-function ConditionEditor({ title, condition, variables, onChange }: {
+function ConditionEditor({ title, hint, condition, variables, onChange }: {
   title: string;
+  hint?: string;
   condition: Condition | undefined;
   variables: string[];
   onChange: (condition: Condition | undefined) => void;
@@ -2198,23 +2179,18 @@ function ConditionEditor({ title, condition, variables, onChange }: {
   if (complex) {
     return (
       <div className="field">
-        <label>{title}</label>
-        <p className="muted" style={{ fontSize: 12, margin: '4px 0' }}>
-          Điều kiện phức tạp hiện tại được giữ nguyên nếu không sửa tại đây
-          (sửa chi tiết qua JSON nâng cao).
-        </p>
+        <label>{title}{hint && <Hint text={hint} />}</label>
+        <Hint text="Điều kiện phức tạp hiện tại được giữ nguyên nếu không sửa tại đây (sửa chi tiết qua JSON nâng cao)." />
         <pre style={{ maxHeight: 120 }}>
           {typeof condition === 'string' ? condition : JSON.stringify(condition, null, 2)}
         </pre>
         <div className="row">
-          <button type="button" className="btn secondary builder-mini"
-            onClick={() => onChange(undefined)}>Xoá điều kiện</button>
-          <button type="button" className="btn secondary builder-mini"
+          <IconBtn label="Xoá điều kiện" danger
+            onClick={() => onChange(undefined)}><DeleteOutlined /></IconBtn>
+          <IconBtn label="Điều kiện đơn giản"
             onClick={() => onChange(buildSimpleCondition({
               variable: variables[0] ?? '', op: 'eq', value: '',
-            }))}>
-            Thay bằng điều kiện đơn giản
-          </button>
+            }))}><SwapOutlined /></IconBtn>
         </div>
       </div>
     );
@@ -2226,7 +2202,7 @@ function ConditionEditor({ title, condition, variables, onChange }: {
           onChange={(event) => onChange(event.target.checked
             ? buildSimpleCondition({ variable: variables[0] ?? '', op: 'eq', value: '' })
             : undefined)} />
-        {title}
+        {title}{hint && <Hint text={hint} />}
       </label>
       {simple && (
         <div className="builder-option" style={{ marginTop: 6 }}>
@@ -2248,7 +2224,7 @@ function ConditionEditor({ title, condition, variables, onChange }: {
           </select>
           {simple.op !== 'empty' && simple.op !== 'notEmpty' && (
             <input aria-label="Giá trị điều kiện" value={simple.value}
-              placeholder="giá trị (true/false/số/chuỗi)"
+              placeholder="giá trị" title="true/false/số/chuỗi"
               onChange={(event) => onChange(buildSimpleCondition({
                 ...simple, value: event.target.value,
               }))} />
@@ -2330,17 +2306,12 @@ function BuilderList(props: BuilderListProps) {
       {components.length === 0 && (depth === 0 ? (
         <div className="builder-empty">
           <div className="builder-empty-icon" aria-hidden>⊞</div>
-          <strong>{blocked
-            ? 'Không thể thả loại component này vào đây.'
-            : 'Form chưa có component nào'}</strong>
-          <span>Kéo component đầu tiên từ palette bên trái vào đây,
-            hoặc bấm vào một component trong palette để thêm.</span>
+          <strong>{blocked ? 'Không thả được' : 'Trống'}</strong>
+          {!blocked && <span>Kéo từ palette</span>}
         </div>
       ) : (
         <p className="muted" style={{ margin: '4px 0', fontSize: 12 }}>
-          {blocked
-            ? 'Không thể thả loại component này vào đây.'
-            : 'Trống — kéo component từ palette vào đây.'}
+          {blocked ? 'Không thả được' : 'Trống'}
         </p>
       ))}
       {components.map((component, index) => (
@@ -2470,6 +2441,7 @@ function BuilderItem(props: BuilderListProps & {
         flex: `0 0 calc(${(span / 12) * 100}% - ${8 * (1 - span / 12)}px)`,
         marginLeft: offset > 0 ? `${(offset / 12) * 100}%` : undefined,
       }}
+      title={`${resolveLabel(component.label, locale)} · ${component.type}${component.variable ? ` · ${component.variable}` : ''}`}
       draggable={resizingSpan === null}
       onDragStart={(event) => {
         event.stopPropagation();
@@ -2494,15 +2466,13 @@ function BuilderItem(props: BuilderListProps & {
     >
       {resizingSpan !== null ? (
         <span className="builder-span-badge">
-          {offset > 0 ? `offset ${offset} · ` : ''}{resizingSpan}/12 cột
+          {offset > 0 ? `offset ${offset} · ` : ''}{resizingSpan}/12
         </span>
       ) : isSelected && props.showGrid ? (
         <span className="builder-span-badge">
           {offset > 0 ? `offset ${offset} · ` : ''}span {span}/12
         </span>
       ) : null}
-      <span className="builder-grip" aria-hidden>⋮⋮</span>
-      <span className="badge">{paletteIcon(component.type)} {component.type}</span>
       {editingLabel !== null ? (
         <input className="builder-inline-label" autoFocus
           aria-label="Sửa label inline"
@@ -2515,54 +2485,42 @@ function BuilderItem(props: BuilderListProps & {
             if (event.key === 'Escape') setEditingLabel(null);
             event.stopPropagation();
           }} />
-      ) : (
+      ) : ['heading','label','textDisplay','divider','blankSpace','checkbox','switch',
+        'button','actionButton','createInstanceButton','userEventListenerButton',
+        'expressionButton','serviceButton','link','badge','alert'].includes(component.type) ? null : (
         <span className="builder-item-label"
           title="Nhấp đúp để sửa label"
           onDoubleClick={(event) => {
             event.stopPropagation();
             setEditingLabel(resolveLabel(component.label, locale));
           }}>
-          {resolveLabel(component.label, locale) || '(không nhãn)'}
+          {resolveLabel(component.label, locale) || '—'}
           {component.required ? ' *' : ''}
         </span>
       )}
       <CanvasMock component={component} locale={locale} />
-      {component.variable
-        ? <code className="muted">{component.variable}</code>
-        : <span className="muted">(display)</span>}
-      {(component.visibleWhen || component.requiredWhen) && (
-        <span className="badge">điều kiện</span>
-      )}
-      {component.type === 'subform' && component.repeat && (
-        <span className="badge">repeat</span>
-      )}
-      {(span < 12 || offset > 0) && (
-        <span className="badge" title="Layout lưới 12 cột">
-          {offset > 0 ? `+${offset} · ` : ''}{span}/12
-        </span>
-      )}
-      {isSelected && (
+      {(
         <span className="builder-floating-toolbar" role="toolbar"
           aria-label="Thao tác component">
           <button type="button" title="Di chuyển lên" aria-label="Di chuyển lên"
             disabled={index === 0}
-            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, -1); }}>↑</button>
+            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, -1); }}><ArrowUpOutlined /></button>
           <button type="button" title="Di chuyển xuống" aria-label="Di chuyển xuống"
             disabled={index === props.listLength - 1}
-            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, 1); }}>↓</button>
+            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, 1); }}><ArrowDownOutlined /></button>
           {[12, 6, 4, 3].map((quickSpan) => (
             <button key={quickSpan} type="button"
               className={span === quickSpan ? 'active' : ''}
               title={`Bề rộng ${quickSpan}/12`}
               onClick={(event) => { event.stopPropagation(); props.onResize(component.id, quickSpan); }}>
-              {quickSpan === 12 ? 'Cả hàng' : `1/${12 / quickSpan}`}
+              {quickSpan === 12 ? '12' : `1/${12 / quickSpan}`}
             </button>
           ))}
           <button type="button" title="Nhân bản (Ctrl+D)" aria-label="Nhân bản"
-            onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }}>⧉</button>
+            onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }}><CopyOutlined /></button>
           <button type="button" title="Xoá (Delete)" aria-label="Xoá"
             className="danger"
-            onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }}>🗑</button>
+            onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }}><DeleteIcon /></button>
         </span>
       )}
       {(component.type === 'subform' || component.type === 'panel'
@@ -2582,7 +2540,7 @@ function BuilderItem(props: BuilderListProps & {
       {component.type === 'masterDetail' && (
         <div style={{ flexBasis: '100%' }}>
           <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
-            Detail fields (variable = tên field trong dòng master):
+            Detail
           </div>
           <BuilderList
             {...props}
@@ -2618,8 +2576,7 @@ function BuilderItem(props: BuilderListProps & {
           ))}
           {sectionListOf(component).length === 0 && (
             <p className="muted" style={{ fontSize: 12 }}>
-              Chưa có {sectionNoun(component.type).toLowerCase()} — thêm trong
-              panel thuộc tính.
+              Trống
             </p>
           )}
         </div>
@@ -2648,7 +2605,7 @@ function CanvasMock({ component, locale }: { component: FormComponent; locale: L
     case 'heading': return <span className="builder-mock mock-heading">{label}</span>;
     case 'label': case 'textDisplay': return <span className="builder-mock">{label}</span>;
     case 'divider': return <span className="builder-mock mock-divider" aria-hidden />;
-    case 'blankSpace': return <span className="builder-mock muted">(khoảng trống)</span>;
+    case 'blankSpace': return <span className="builder-mock muted">(trống)</span>;
     case 'checkbox': case 'switch':
       return <span className="builder-mock">{component.type === 'checkbox' ? '☑' : '⏻'} {label}</span>;
     case 'radio': case 'checkboxGroup':
@@ -2663,7 +2620,7 @@ function CanvasMock({ component, locale }: { component: FormComponent; locale: L
       return <span className="builder-mock mock-input">{component.type === 'slider' ? '●──────' : placeholder}</span>;
     case 'password': return <span className="builder-mock mock-input">••••••••</span>;
     case 'file': case 'signature':
-      return <span className="builder-mock mock-dashed">{component.type === 'file' ? '⇪ Tải tệp lên' : '✎ Ký tại đây'}</span>;
+      return <span className="builder-mock mock-dashed">{component.type === 'file' ? '⇪ File' : '✎ Ký'}</span>;
     case 'button': case 'actionButton': case 'createInstanceButton':
     case 'userEventListenerButton': case 'expressionButton': case 'serviceButton':
       return <span className="builder-mock mock-button">{label}</span>;

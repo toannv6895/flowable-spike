@@ -19,7 +19,7 @@ import {
   serviceRequestBody, staticOptions, userEventPayload, Values,
 } from '../formspike/antdAdapter';
 import {
-  CREATE_INSTANCE_ACTION_URL, DATA_OBJECT_DATASOURCE_URL, FILE_UPLOAD_URL,
+  CREATE_INSTANCE_ACTION_URL, DATA_OBJECT_DATASOURCE_URL, EVENT_PUBLISH_URL, FILE_UPLOAD_URL,
   SERVICE_REGISTRY_DATASOURCE_URL, USER_EVENT_ACTION_URL, formSubmitUrl,
   masterDataDatasourceUrl,
 } from '../formspike/constants';
@@ -32,7 +32,7 @@ import {
   FormComponent, FormOutcome, FormSchema, layoutOffset, layoutSpan, Locale,
   resolveLabel,
 } from '../formspike/schema';
-import { validateWizardStep } from '../formspike/wizard';
+import { evaluateCondition, validateWizardStep } from '../formspike/wizard';
 import {
   AttachmentListView, ChartView, DisplayDescription, DocumentGalleryView,
   ImageGalleryView, ListView, MasterDetailView, PdfViewerView,
@@ -322,7 +322,8 @@ function ActionButtonView(props: {
     || (c.type === 'createInstanceButton' && !c.definitionKey?.trim())
     || (c.type === 'userEventListenerButton'
       && !c.planItemDefinitionId?.trim())
-    || (action?.kind === 'service' && !serviceBody);
+    || (action?.kind === 'service' && !serviceBody)
+    || (action?.kind === 'event' && !action.channelKey?.trim());
   const tooltip = unsupported
     ? t(ctx.locale,
       'Script không hỗ trợ: chỉ gán literal dạng biến = giá trị.',
@@ -393,6 +394,35 @@ function ActionButtonView(props: {
           text: t(ctx.locale,
             'Đã kích hoạt user event listener.',
             'User event listener triggered.'),
+        });
+      } catch (error) {
+        fail(error);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (action?.kind === 'event') {
+      const variables = collectPayload(
+        ctx.schema, currentValues(), ctx.identity.user);
+      delete variables.outcome;
+      setBusy(true);
+      setStatus(null);
+      try {
+        const body = await requestJson<Record<string, unknown>>(
+          ctx.identity, EVENT_PUBLISH_URL, {
+            method: 'POST',
+            body: JSON.stringify({
+              channelKey: action.channelKey,
+              eventKey: action.eventKey,
+              payload: { ...(action.parameters ?? {}), ...variables },
+            }),
+          });
+        setStatus({
+          type: body?.status === 'FAILED' ? 'error' : 'success',
+          text: t(ctx.locale,
+            `Đã publish event ${String(body?.eventKey ?? action.eventKey ?? '')} (${String(body?.status ?? '')}).`,
+            `Published event ${String(body?.eventKey ?? action.eventKey ?? '')} (${String(body?.status ?? '')}).`),
         });
       } catch (error) {
         fail(error);
@@ -1032,7 +1062,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       }
     }
     const current = { ...values, ...form.getFieldsValue(true) };
-    const variables = collectPayload(props.schema, current, props.identity.user);
+    const variables = outcome.ignorePayload ? {} : collectPayload(props.schema, current, props.identity.user);
     setSubmitting(outcome.value);
     try {
       const response = await fetch(url, {
@@ -1047,6 +1077,9 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       let body: unknown = null;
       try { body = text ? JSON.parse(text) : null; } catch { body = text; }
       const problems = extractProblems(body);
+      if (response.ok && outcome.navigationUrl) {
+        window.location.assign(outcome.navigationUrl);
+      }
       handlersRef.current?.onSubmit?.({
         kind: classifySubmitUrl(url) ?? 'form',
         url,
@@ -1076,7 +1109,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   return (
     <ConfigProvider
       locale={props.locale === 'vi' ? viVN : enUS}
-      theme={{ algorithm: theme.darkAlgorithm }}
+      theme={{ algorithm: theme.defaultAlgorithm }}
     >
       <Form
         form={form}
@@ -1101,12 +1134,16 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         </Row>
         {props.schema.outcomes.length > 0 ? (
           <Space style={{ marginTop: 16 }} wrap>
-            {props.schema.outcomes.map((outcome) => (
+            {props.schema.outcomes
+              .filter((outcome) => evaluateCondition(outcome.visibleWhen, values, true))
+              .map((outcome) => (
               <Button
                 key={outcome.value}
-                className="flw-outcome-btn"
+                className={`flw-outcome-btn${outcome.styleClass ? ` ${outcome.styleClass}` : ''}`}
                 type={outcome.primary ? 'primary' : 'default'}
                 danger={outcome.ignoreValidation}
+                disabled={!evaluateCondition(outcome.enabledWhen, values, true)}
+                data-optional-form={outcome.optionalOutcomeFormKey}
                 loading={submitting === outcome.value}
                 aria-label={resolveLabel(outcome.label, props.locale)}
                 onClick={() => void submit(outcome)}

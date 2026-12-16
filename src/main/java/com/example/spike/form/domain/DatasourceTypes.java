@@ -22,12 +22,16 @@ public final class DatasourceTypes {
     public static final String DATA_OBJECT = "dataObject";
     /** Page datatable datasource: rows are the tenant's SLA definitions. */
     public static final String SLA_DEFINITIONS = "slaDefinitions";
+    public static final String QUERY = "query";
+    public static final String TASKS = "tasks";
+    public static final String CASES = "cases";
+    public static final String PROCESSES = "processes";
 
     public static final Set<String> VALUES = Set.of(STATIC, MASTER_DATA, SERVICE_REGISTRY,
             DATA_OBJECT);
     /** Datasource types a page datatable may use (form components use VALUES). */
     public static final Set<String> PAGE_VALUES = Set.of(STATIC, MASTER_DATA, SERVICE_REGISTRY,
-            SLA_DEFINITIONS);
+            SLA_DEFINITIONS, DATA_OBJECT, QUERY, TASKS, CASES, PROCESSES);
 
     private DatasourceTypes() {
     }

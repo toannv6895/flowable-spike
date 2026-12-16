@@ -88,13 +88,28 @@ public class FormSubmissionValidator {
         }
 
         Map<String, Object> context = toContext(submitted);
+        if (outcomeNode != null) {
+            JsonNode visibleWhen = outcomeNode.get(FormFields.VISIBLE_WHEN);
+            JsonNode enabledWhen = outcomeNode.get(FormFields.ENABLED_WHEN);
+            boolean available = (visibleWhen == null || visibleWhen.isNull()
+                    || conditionEvaluator.evaluate(visibleWhen, context, actor))
+                    && (enabledWhen == null || enabledWhen.isNull()
+                    || conditionEvaluator.evaluate(enabledWhen, context, actor));
+            if (!available) {
+                problems.add(ValidationProblem.of(ProblemIds.OUTCOME_NOT_AVAILABLE,
+                        "Outcome " + outcome + " is not available for the submitted variables"));
+            }
+        }
+        boolean ignorePayload = outcomeNode != null
+                && outcomeNode.path(FormFields.IGNORE_PAYLOAD).asBoolean(false);
         ObjectNode cleaned = objectMapper.createObjectNode();
         JsonNode components = definition.get(FormFields.COMPONENTS);
         if (components != null && components.isArray()) {
             cleanComponents(components, submitted, context, cleaned, problems, ignoreValidation,
                     false, "", actor);
         }
-        return new Result(outcome, ignoreValidation, cleaned, problems);
+        return new Result(outcome, ignoreValidation,
+                ignorePayload ? objectMapper.createObjectNode() : cleaned, problems);
     }
 
     private JsonNode findOutcome(JsonNode definition, String outcome, List<ValidationProblem> problems) {

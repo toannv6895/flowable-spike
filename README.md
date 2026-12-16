@@ -92,3 +92,25 @@ tab SLA trong React. Timer hiện chạy trên bảng `sla_timer` sau interface
 `EMAIL_QUEUED` chưa gửi SMTP thật. Test: 52/52 pass; chi tiết ở
 `docs/sla-status.md`, hướng dẫn test tay + Postman ở
 `docs/huong-dan-test-sla.md` và `docs/flowable-sla.postman_collection.json`.
+
+## Channel / Event epic (15/12/2026, tích hợp vào `dev` 16/12/2026)
+
+Module `eventregistry` (EVT-01..05 vertical slice): event/channel definition
+versioned theo tenant/key + validate problemId + permission
+`access-events`/`access-channels`, adapter sinh `.event`/`.channel` JSON
+deploy vào OSS Event Registry engine thật (internal/rest đăng ký thành
+channel type của engine), REST webhook inbound auth API key/HMAC qua
+`secret://`, outbound REST webhook, Kafka/RabbitMQ/JMS runtime thật qua
+adapter OSS (bật từng broker bằng `spike.eventregistry.*.enabled`, mặc định
+tắt thì `CONFIG_ONLY` + test-connection `BLOCKED` trung thực; JMS embedded
+đã chứng minh trong sandbox, Kafka/Rabbit chờ máy có socket/Docker),
+mapping BPMN/CMMN độc lập + seed process/case chạy correlation thật, audit
+event instance + dedup/idempotency, actionButton form publish event nội bộ.
+Từ 16/12/2026 module này nằm trong Design shell trên branch `dev`: model
+type `event`/`channel` trong registry (seed loanApproved/loanDisbursed/
+orderPlaced + loanInternalInbound/Outbound/orderWebhookInbound), editor
+nhúng shell mở đúng definition, tab model/breadcrumb/Ctrl+K dùng chung,
+panel theo chuẩn icon gọn chữ. Chi tiết done/partial/blocked:
+`docs/channel-event-status.md` + `docs/design-shell-status.md`; test tay:
+`docs/huong-dan-test-channel-event.md`; Postman:
+`docs/flowable-channel-event.postman_collection.json`.

@@ -1,0 +1,1057 @@
+// diagram-js canvas cho BPMN editor: renderer + rules + context pad tự vẽ
+// (diagram-js MIT, không watermark; không dùng bpmn-js). Adapt từ spike
+// canvas-spike/diagram-js/src/diagram.js, palette chuyển sang React để
+// nhóm icon Events/Tasks/Gateways theo ui-ux-notes.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import Diagram from 'diagram-js';
+import ModelingModule from 'diagram-js/lib/features/modeling/index.js';
+import MoveModule from 'diagram-js/lib/features/move/index.js';
+import ConnectModule from 'diagram-js/lib/features/connect/index.js';
+import ContextPadModule from 'diagram-js/lib/features/context-pad/index.js';
+import AttachSupportModule from 'diagram-js/lib/features/attach-support/index.js';
+import ResizeModule from 'diagram-js/lib/features/resize/index.js';
+import LassoToolModule from 'diagram-js/lib/features/lasso-tool/index.js';
+import BendpointsModule from 'diagram-js/lib/features/bendpoints/index.js';
+import SnappingModule from 'diagram-js/lib/features/snapping/index.js';
+import GridSnappingModule from 'diagram-js/lib/features/grid-snapping/index.js';
+import OverlaysModule from 'diagram-js/lib/features/overlays/index.js';
+import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll/index.js';
+import MoveCanvasModule from 'diagram-js/lib/navigation/movecanvas/index.js';
+import BaseRenderer from 'diagram-js/lib/draw/BaseRenderer.js';
+import RuleProvider from 'diagram-js/lib/features/rules/RuleProvider.js';
+import {
+  append as svgAppend, attr as svgAttr, create as svgCreate,
+} from 'tiny-svg';
+import {
+  BPMN_END_TYPES, BPMN_NODE_TYPES, BPMN_START_TYPES, BpmnEdge, BpmnGraph,
+  BpmnNode, BpmnNodeProps, BpmnNodeType, isBoundary, isContainer, nextBpmnId,
+} from './model';
+
+const STROKE = '#333', FILL = '#fff';
+
+function text(
+  parent: SVGElement, value: string, x: number, y: number,
+  size = 12, anchor = 'middle',
+): SVGElement {
+  const el = svgCreate('text');
+  svgAttr(el, {
+    x, y, 'text-anchor': anchor, 'font-size': size,
+    'font-family': 'sans-serif', fill: STROKE,
+  });
+  el.textContent = value || '';
+  svgAppend(parent, el);
+  return el;
+}
+
+function shapeEl(
+  parent: SVGElement, tag: string, attrs: Record<string, string | number>,
+): SVGElement {
+  const el = svgCreate(tag);
+  svgAttr(el, { fill: FILL, stroke: STROKE, 'stroke-width': 1.5, ...attrs });
+  svgAppend(parent, el);
+  return el;
+}
+
+class Renderer extends BaseRenderer {
+  constructor(eventBus: any) {
+    super(eventBus, 1500);
+  }
+
+  canRender(el: any): boolean {
+    return !!el.type;
+  }
+
+  drawShape(parent: SVGElement, el: any): SVGElement {
+    const { width: w, height: h, name: label, props = {} } = el;
+    const g = svgCreate('g');
+    svgAppend(parent, g);
+    switch (el.type as BpmnNodeType) {
+      case 'startEvent':
+      case 'messageStart':
+      case 'timerStart':
+      case 'intermediateMessage':
+      case 'intermediateTimer':
+      case 'endEvent':
+      case 'errorEnd':
+      case 'terminateEnd':
+      case 'compensateEnd':
+      case 'boundaryTimer':
+      case 'boundaryError':
+      case 'boundaryMessage':
+      case 'boundaryCompensation':
+      case 'signalStart':
+      case 'signalCatch':
+      case 'signalThrow':
+      case 'boundarySignal':
+      case 'escalationStart':
+      case 'boundaryEscalation':
+      case 'escalationThrow':
+      case 'conditionalStart':
+      case 'conditionalCatch':
+      case 'boundaryConditional':
+      case 'linkCatch':
+      case 'linkThrow': {
+        const nonInterrupting = isBoundary(el.type)
+          && (props.cancelActivity === false
+            || el.type === 'boundaryCompensation');
+        shapeEl(g, 'circle', {
+          cx: w / 2, cy: h / 2, r: w / 2 - 1,
+          'stroke-width': BPMN_END_TYPES.includes(el.type) ? 4 : 1.5,
+          'stroke-dasharray': nonInterrupting ? '4 2' : 'none',
+        });
+        // Catch/boundary: vòng tròn đôi; throw/start: vòng đơn.
+        if (isBoundary(el.type)
+          || ['intermediateMessage', 'intermediateTimer', 'signalCatch',
+            'conditionalCatch', 'linkCatch'].includes(el.type)) {
+          shapeEl(g, 'circle', {
+            cx: w / 2, cy: h / 2, r: w / 2 - 5, fill: 'none',
+            'stroke-dasharray': nonInterrupting ? '4 2' : 'none',
+          });
+        }
+        if (['signalStart', 'signalCatch', 'signalThrow', 'boundarySignal']
+          .includes(el.type)) {
+          shapeEl(g, 'path', {
+            d: `M ${w / 2} ${h / 2 - 9} L ${w / 2 + 9} ${h / 2 + 7}`
+              + ` L ${w / 2 - 9} ${h / 2 + 7} Z`,
+            fill: el.type === 'signalThrow' ? STROKE : 'none',
+          });
+        }
+        if (['escalationStart', 'boundaryEscalation', 'escalationThrow']
+          .includes(el.type)) {
+          shapeEl(g, 'path', {
+            d: `M ${w / 2} ${h / 2 - 10} L ${w / 2 + 7} ${h / 2 + 2}`
+              + ` L ${w / 2 + 3} ${h / 2 + 2} L ${w / 2 + 3} ${h / 2 + 10}`
+              + ` L ${w / 2 - 3} ${h / 2 + 10} L ${w / 2 - 3} ${h / 2 + 2}`
+              + ` L ${w / 2 - 7} ${h / 2 + 2} Z`,
+            fill: el.type === 'escalationThrow' ? STROKE : 'none',
+          });
+        }
+        if (['conditionalStart', 'conditionalCatch', 'boundaryConditional']
+          .includes(el.type)) {
+          shapeEl(g, 'rect', {
+            x: w / 2 - 7, y: h / 2 - 9, width: 14, height: 18, fill: 'none',
+          });
+          shapeEl(g, 'path', {
+            d: `M ${w / 2 - 4} ${h / 2 - 4} L ${w / 2 + 4} ${h / 2 - 4}`
+              + ` M ${w / 2 - 4} ${h / 2} L ${w / 2 + 4} ${h / 2}`
+              + ` M ${w / 2 - 4} ${h / 2 + 4} L ${w / 2 + 4} ${h / 2 + 4}`,
+            fill: 'none',
+          });
+        }
+        if (el.type === 'linkCatch' || el.type === 'linkThrow') {
+          shapeEl(g, 'path', {
+            d: `M ${w / 2 - 10} ${h / 2 - 4} L ${w / 2 + 2} ${h / 2 - 4}`
+              + ` L ${w / 2 + 2} ${h / 2 - 9} L ${w / 2 + 11} ${h / 2}`
+              + ` L ${w / 2 + 2} ${h / 2 + 9} L ${w / 2 + 2} ${h / 2 + 4}`
+              + ` L ${w / 2 - 10} ${h / 2 + 4} Z`,
+            fill: el.type === 'linkThrow' ? STROKE : 'none',
+          });
+        }
+        if (el.type === 'boundaryTimer' || el.type === 'timerStart' || el.type === 'intermediateTimer') {
+          if (el.type === 'timerStart') {
+            shapeEl(g, 'circle', { cx: w / 2, cy: h / 2, r: w / 2 - 7, fill: 'none' });
+          }
+          shapeEl(g, 'path', {
+            d: `M ${w / 2} ${h / 2 - 8} L ${w / 2} ${h / 2} L ${w / 2 + 6} ${h / 2 + 3}`,
+            fill: 'none',
+          });
+        }
+        if (el.type === 'messageStart' || el.type === 'intermediateMessage'
+          || el.type === 'boundaryMessage') {
+          shapeEl(g, 'rect', {
+            x: w / 2 - 9, y: h / 2 - 6, width: 18, height: 12, fill: 'none',
+          });
+          shapeEl(g, 'path', {
+            d: `M ${w / 2 - 9} ${h / 2 - 6} L ${w / 2} ${h / 2 + 2} L ${w / 2 + 9} ${h / 2 - 6}`,
+            fill: 'none',
+          });
+        }
+        if (el.type === 'boundaryError' || el.type === 'errorEnd') {
+          shapeEl(g, 'path', {
+            d: `M ${w / 2 + 3} ${h / 2 - 9} L ${w / 2 - 5} ${h / 2 + 1}`
+              + ` L ${w / 2 + 1} ${h / 2 + 1} L ${w / 2 - 3} ${h / 2 + 9}`
+              + ` L ${w / 2 + 6} ${h / 2 - 2} L ${w / 2} ${h / 2 - 2} Z`,
+            fill: STROKE,
+          });
+        }
+        if (el.type === 'terminateEnd') {
+          shapeEl(g, 'circle', { cx: w / 2, cy: h / 2, r: 8, fill: STROKE });
+        }
+        if (el.type === 'compensateEnd' || el.type === 'boundaryCompensation') {
+          shapeEl(g, 'path', {
+            d: `M ${w/2-2} ${h/2-8} L ${w/2-12} ${h/2} L ${w/2-2} ${h/2+8} Z M ${w/2+10} ${h/2-8} L ${w/2} ${h/2} L ${w/2+10} ${h/2+8} Z`,
+            fill: STROKE,
+          });
+        }
+        text(g, label, w / 2, h + 14, 11);
+        break;
+      }
+      case 'dataObject': {
+        shapeEl(g, 'path', {
+          d: `M 2 2 L ${w-14} 2 L ${w-2} 14 L ${w-2} ${h-2} L 2 ${h-2} Z`,
+        });
+        shapeEl(g, 'path', { d: `M ${w-14} 2 L ${w-14} 14 L ${w-2} 14`, fill: 'none' });
+        text(g, label, w / 2, h + 14, 11);
+        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 8, 10);
+        break;
+      }
+      case 'textAnnotation': {
+        shapeEl(g, 'path', {
+          d: `M 14 2 L 2 2 L 2 ${h-2} L 14 ${h-2}`, fill: 'none',
+        });
+        const lines = String(props.annotationText || label).split('\n').slice(0, 3);
+        lines.forEach((line: string, i: number) => text(g, line, 20, 20 + i * 15, 11, 'start'));
+        break;
+      }
+      case 'exclusiveGateway':
+      case 'parallelGateway':
+      case 'inclusiveGateway':
+      case 'eventGateway': {
+        shapeEl(g, 'path', {
+          d: `M ${w / 2} 1 L ${w - 1} ${h / 2} L ${w / 2} ${h - 1} L 1 ${h / 2} Z`,
+        });
+        const marker = el.type === 'exclusiveGateway'
+          ? `M ${w / 2 - 8} ${h / 2 - 8} L ${w / 2 + 8} ${h / 2 + 8}`
+            + ` M ${w / 2 + 8} ${h / 2 - 8} L ${w / 2 - 8} ${h / 2 + 8}`
+          : el.type === 'inclusiveGateway'
+            ? ''
+            : el.type === 'eventGateway'
+              ? ''
+              : `M ${w / 2} ${h / 2 - 10} L ${w / 2} ${h / 2 + 10}`
+                + ` M ${w / 2 - 10} ${h / 2} L ${w / 2 + 10} ${h / 2}`;
+        if (el.type === 'inclusiveGateway') {
+          shapeEl(g, 'circle', { cx: w/2, cy: h/2, r: 9, fill: 'none', 'stroke-width': 2.5 });
+        }
+        if (el.type === 'eventGateway') {
+          shapeEl(g, 'circle', { cx: w/2, cy: h/2, r: 11, fill: 'none' });
+          shapeEl(g, 'path', { d: `M ${w/2-6} ${h/2-6} L ${w/2+6} ${h/2+6} M ${w/2+6} ${h/2-6} L ${w/2-6} ${h/2+6}`, fill: 'none' });
+        }
+        shapeEl(g, 'path', { d: marker, fill: 'none', 'stroke-width': 2.5 });
+        text(g, label, w / 2, h + 14, 11);
+        break;
+      }
+      case 'subProcess':
+      case 'pool':
+      case 'lane': {
+        shapeEl(g, 'rect', {
+          x: 0, y: 0, width: w, height: h, rx: el.type === 'subProcess' ? 12 : 2,
+          fill: el.type === 'pool' ? '#f7f9fc' : el.type === 'lane' ? '#eef3fa' : '#fffdf5',
+          'stroke-dasharray': el.type === 'subProcess' ? 'none' : 'none',
+          'stroke-width': el.type === 'pool' ? 2 : 1.5,
+        });
+        if (el.type === 'pool') {
+          shapeEl(g, 'rect', { x: 0, y: 0, width: 28, height: h, fill: '#dbe7f5' });
+          const poolLabel = text(g, label, 14, h / 2, 12);
+          svgAttr(poolLabel, {
+            transform: `rotate(-90 14 ${h / 2})`,
+          });
+        } else {
+          text(g, label, 10, 18, 12, 'start');
+        }
+        if (el.type === 'subProcess' && props.expanded === false) {
+          shapeEl(g, 'rect', {
+            x: w / 2 - 9, y: h - 24, width: 18, height: 18, fill: '#fff',
+          });
+          text(g, '+', w / 2, h - 10, 14);
+        }
+        break;
+      }
+      default: { // tasks
+        shapeEl(g, 'rect', {
+          x: 0, y: 0, width: w, height: h, rx: 10,
+          'stroke-width': el.type === 'callActivity' ? 3.5 : 1.5,
+        });
+        if (el.type === 'userTask') {
+          shapeEl(g, 'circle', { cx: 16, cy: 13, r: 5, fill: 'none' });
+          shapeEl(g, 'path', { d: 'M 7 26 Q 16 18 25 26', fill: 'none' });
+        } else {
+          const glyph = el.type === 'scriptTask' ? '≡'
+            : el.type === 'dmnTask' ? '▦'
+              : el.type === 'callActivity' ? '⧉'
+                : el.type === 'sendTask' ? '✉'
+                  : el.type === 'receiveTask' ? '✉'
+                    : el.type === 'manualTask' ? '✋' : '⚙';
+          text(g, glyph, 16, 22, 15);
+        }
+        text(g, label, w / 2, h / 2 + 4, 12);
+        const sub = props.formKey || props.serviceKey || props.decisionKey
+          || props.calledElement || props.assignee;
+        if (sub) text(g, sub, w / 2, h - 8, 10);
+        if (props.multiInstance && props.multiInstance !== 'none') {
+          text(g, props.multiInstance === 'sequential' ? '≡' : '‖', w / 2, h - 8, 14);
+        }
+        if (props.compensation) text(g, '↩', 16, h - 8, 13);
+      }
+    }
+    return g;
+  }
+
+  drawConnection(parent: SVGElement, el: any): SVGElement {
+    const pts = el.waypoints || [];
+    const g = svgCreate('g');
+    svgAppend(parent, g);
+    const line = svgCreate('polyline');
+    svgAttr(line, {
+      points: pts.map((p: any) => `${p.x},${p.y}`).join(' '),
+      fill: 'none', stroke: STROKE, 'stroke-width': 1.5,
+      'stroke-dasharray': el.kind === 'message' ? '6 4' : el.kind === 'association' ? '2 4' : 'none',
+    });
+    svgAppend(g, line);
+    if (pts.length >= 2) {
+      const a = pts[pts.length - 2];
+      const b = pts[pts.length - 1];
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const point = (d: number, s: number) =>
+        `${b.x - d * Math.cos(ang + s * 0.42)},${b.y - d * Math.sin(ang + s * 0.42)}`;
+      const head = svgCreate('polygon');
+      svgAttr(head, {
+        points: `${b.x},${b.y} ${point(10, 1)} ${point(10, -1)}`, fill: STROKE,
+      });
+      svgAppend(g, head);
+      const label = el.condition || el.name;
+      if (label) text(g, label, (a.x + b.x) / 2, (a.y + b.y) / 2 - 6, 11);
+    }
+    return g;
+  }
+
+  getShapePath(el: any): string {
+    return `M ${el.x} ${el.y} h ${el.width} v ${el.height} h ${-el.width} Z`;
+  }
+
+  getConnectionPath(el: any): string {
+    return `M ${(el.waypoints || []).map((p: any) => `${p.x} ${p.y}`).join(' L ')}`;
+  }
+}
+(Renderer as any).$inject = ['eventBus'];
+
+function poolOfElement(el: any): any {
+  let current = el;
+  const seen = new Set<any>();
+  while (current && !seen.has(current)) {
+    if (current.type === 'pool') return current;
+    seen.add(current);
+    current = current.parent;
+  }
+  return null;
+}
+
+type Pt = { x: number; y: number };
+const center = (el: any): Pt => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
+
+/**
+ * Routing trực giao mặc định (như Flowable): không đường chéo.
+ * Boundary đi xuống từ đáy; cùng hàng đi thẳng; khác hàng gập khuỷu
+ * ở giữa khoảng trống; flow ngược vòng xuống dưới. Bendpoint tay
+ * (middle khác route tính sẵn) được giữ nguyên ở layoutConnection.
+ */
+export function orthogonalWaypoints(source: any, target: any): Pt[] {
+  const sc = center(source);
+  const tc = center(target);
+  if (isBoundary(source.type)) {
+    const start = { x: sc.x, y: source.y + source.height };
+    if (Math.abs(tc.x - sc.x) <= 4 && tc.y > sc.y) {
+      return [start, { x: tc.x, y: target.y }];
+    }
+    const midY = Math.round((start.y + target.y) / 2 / 10) * 10;
+    return [start, { x: sc.x, y: midY }, { x: tc.x, y: midY },
+      { x: tc.x, y: tc.y > sc.y ? target.y : target.y + target.height }];
+  }
+  if (Math.abs(tc.x - sc.x) <= 60 && tc.y > sc.y + 40) {
+    // Target ngay dưới source (gateway -> end rejected): đáy -> đỉnh.
+    const start = { x: sc.x, y: source.y + source.height };
+    if (Math.abs(tc.x - sc.x) <= 4) return [start, { x: tc.x, y: target.y }];
+    const midY = Math.round(((start.y + target.y) / 2) / 10) * 10;
+    return [start, { x: sc.x, y: midY }, { x: tc.x, y: midY },
+      { x: tc.x, y: target.y }];
+  }
+  if (Math.abs(sc.y - tc.y) <= 4 && tc.x > sc.x) {
+    return [{ x: source.x + source.width, y: sc.y }, { x: target.x, y: tc.y }];
+  }
+  if (tc.x > sc.x) {
+    const start = { x: source.x + source.width, y: sc.y };
+    const end = { x: target.x, y: tc.y };
+    const midX = target.x > start.x
+      ? Math.round(((start.x + end.x) / 2) / 10) * 10
+      : start.x + 30;
+    return [start, { x: midX, y: sc.y }, { x: midX, y: tc.y }, end];
+  }
+  // Flow ngược: vòng xuống dưới hai node rồi vào đáy target.
+  const belowY = Math.max(source.y + source.height, target.y + target.height) + 40;
+  const start = { x: sc.x, y: source.y + source.height };
+  return [start, { x: sc.x, y: belowY }, { x: tc.x, y: belowY },
+    { x: tc.x, y: target.y + target.height }];
+}
+
+/**
+ * Layouter giữ điểm gãy giữa khi kéo node/reconnect; chỉ thay 2 đầu neo.
+ * (BaseLayouter của diagram-js trả đúng 2 điểm, sẽ xóa bendpoint.)
+ */
+class BpmnLayouter {
+  layoutConnection(connection: any, hints: any = {}): { x: number; y: number }[] {
+    const source = hints.source || connection.source;
+    const target = hints.target || connection.target;
+    const existing = hints.waypoints || connection.waypoints || [];
+    const middle = existing.length > 2 ? existing.slice(1, -1) : [];
+    const auto = orthogonalWaypoints(source, target);
+    // Bendpoint tay (khác route trực giao tính sẵn) giữ nguyên;
+    // còn lại tính lại trực giao theo vị trí node hiện tại.
+    if (connection.manualWaypoints && middle.length > 0) {
+      return [auto[0], ...middle, auto[auto.length - 1]];
+    }
+    return auto;
+  }
+}
+
+class Rules extends RuleProvider {
+  init(): void {
+    this.addRule('connection.create', ({ source, target }: any) => {
+      if (!source || !target || source === target) return false;
+      if ((source.outgoing || []).some((c: any) => c.target === target)) return false;
+      // Link throw không có outgoing, link catch không có incoming
+      // (ghép cặp qua linkName, không qua flow) — kể cả message flow.
+      if (source.type === 'linkThrow' || target.type === 'linkCatch') return false;
+      if (source.type === 'textAnnotation' || target.type === 'textAnnotation'
+        || source.type === 'dataObject' || target.type === 'dataObject') {
+        return { type: 'association', kind: 'association' };
+      }
+      const sourcePool = poolOfElement(source);
+      const targetPool = poolOfElement(target);
+      const crossPool = source.type === 'pool' || target.type === 'pool'
+        || (sourcePool && targetPool && sourcePool !== targetPool)
+        || (!sourcePool && targetPool) || (sourcePool && !targetPool);
+      if (crossPool) return { type: 'messageFlow', kind: 'message' };
+      if (BPMN_END_TYPES.includes(source.type)
+        || BPMN_START_TYPES.includes(target.type)) return false;
+      if (isBoundary(target.type)) return false;
+      if (source.type === 'lane' || target.type === 'lane') return false;
+      return { type: 'sequenceFlow', kind: 'sequence' };
+    });
+    this.addRule('shape.attach', ({ shape, target }: any) => (
+      isBoundary(shape.type)
+        && ['userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
+          'subProcess'].includes(target.type)
+        ? 'attach' : false
+    ));
+    this.addRule('shape.create', ({ target }: any) => !!target);
+    this.addRule('elements.create', () => true);
+    this.addRule('elements.move', () => true);
+    this.addRule('shape.resize', ({ shape }: any) => isContainer(shape.type));
+    this.addRule('connection.reconnect', () => true);
+    this.addRule('connection.updateWaypoints', () => true);
+  }
+}
+(Rules as any).$inject = ['eventBus'];
+
+export interface BpmnSelection {
+  kind: 'node' | 'edge';
+  id: string;
+}
+
+export interface BpmnViewport {
+  x: number; y: number; width: number; height: number; scale: number;
+}
+
+export interface BpmnDiffGhost {
+  id: string; label: string; type: BpmnNodeType;
+  x: number; y: number; w?: number; h?: number;
+}
+
+export interface BpmnCanvasEditor {
+  addShape: (type: BpmnNodeType, center?: { x: number; y: number }) => void;
+  updateNode: (id: string, label: string, props: BpmnNodeProps) => void;
+  updateEdge: (id: string, label: string, condition: string) => void;
+  setBoundaryHost: (id: string, hostId: string) => void;
+  removeSelected: () => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
+  zoomFit: () => void;
+  zoomBy: (factor: number) => void;
+  getGraph: () => BpmnGraph;
+  setSimulationMarkers: (active: string[], visited: string[], edges: string[]) => void;
+  setDiffMarkers: (add: string[], change: string[],
+    ghosts?: BpmnDiffGhost[]) => void;
+  focusDiffElement: (id: string) => void;
+  refreshVisibility: () => void;
+  selectElement: (id: string) => void;
+  alignSelected: (mode: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
+  distributeSelected: (axis: 'x' | 'y') => void;
+  autoLayout: () => void;
+  startLasso: () => void;
+  getViewport: () => BpmnViewport;
+  /** Pan canvas để điểm (x, y) (toạ độ canvas) nằm giữa viewport, giữ scale. */
+  setViewportCenter: (x: number, y: number) => void;
+  toCanvasPoint: (clientX: number, clientY: number) => { x: number; y: number };
+  destroy: () => void;
+}
+
+export function createBpmnEditor(
+  container: HTMLElement,
+  graph: BpmnGraph,
+  callbacks: {
+    onSelect: (selection: BpmnSelection | null) => void;
+    onChange: () => void;
+    /** Bắn khi pan/zoom (canvas.viewbox.changed), cho minimap. */
+    onViewport?: (viewport: BpmnViewport) => void;
+  },
+): BpmnCanvasEditor {
+  function ContextPadProvider(this: any, contextPad: any, connect: any, modeling: any, elementFactory: any, selectionSvc: any) {
+    contextPad.registerProvider(this);
+    const append = (element: any, type: BpmnNodeType) => {
+      const def = BPMN_NODE_TYPES[type];
+      const shape = elementFactory.createShape({
+        id: nextBpmnId(type), type, width: def.w, height: def.h,
+        name: def.label, props: {},
+      });
+      modeling.createShape(shape, {
+        x: element.x + element.width + 90 + def.w / 2,
+        y: element.y + element.height / 2,
+      }, element.parent || root);
+      modeling.connect(element, shape);
+      selectionSvc.select(shape);
+    };
+    this.getContextPadEntries = (element: any) => {
+      if (!element.type || element.waypoints) return {};
+      const entries: any = {
+        connect: {
+          group: 'connect', className: 'bpmn-pad bpmn-pad-connect',
+          title: 'Nối flow (kéo)',
+          action: {
+            dragstart: (event: Event) => connect.start(event, element),
+            click: (event: Event) => connect.start(event, element, null, true),
+          },
+        },
+        appendTask: {
+          group: 'append', className: 'bpmn-pad bpmn-pad-append-task',
+          title: 'Thêm user task nối tiếp',
+          action: { click: () => append(element, 'userTask') },
+        },
+        appendGateway: {
+          group: 'append', className: 'bpmn-pad bpmn-pad-append-gateway',
+          title: 'Thêm gateway nối tiếp',
+          action: { click: () => append(element, 'exclusiveGateway') },
+        },
+        appendEnd: {
+          group: 'append', className: 'bpmn-pad bpmn-pad-append-end',
+          title: 'Thêm end nối tiếp',
+          action: { click: () => append(element, 'endEvent') },
+        },
+        duplicate: {
+          group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate', title: 'Nhân bản',
+          action: {
+            click: () => {
+              const copy = elementFactory.createShape({
+                id: nextBpmnId(element.type), type: element.type,
+                width: element.width, height: element.height,
+                name: element.name, props: { ...(element.props || {}), hostId: undefined },
+              });
+              modeling.createShape(copy, {
+                x: element.x + element.width / 2 + 40,
+                y: element.y + element.height / 2 + 40,
+              }, element.parent || root);
+              selectionSvc.select(copy);
+            },
+          },
+        },
+        delete: {
+          group: 'edit', className: 'bpmn-pad bpmn-pad-delete', title: 'Xóa',
+          action: { click: () => modeling.removeElements([element]) },
+        },
+      };
+      if ([...BPMN_END_TYPES, 'linkThrow', 'textAnnotation', 'dataObject'].includes(element.type)) {
+        delete entries.appendTask; delete entries.appendGateway; delete entries.appendEnd;
+      }
+      return entries;
+    };
+  }
+  (ContextPadProvider as any).$inject = ['contextPad', 'connect', 'modeling', 'elementFactory', 'selection'];
+
+  const diagram = new Diagram({
+    canvas: { container },
+    modules: [
+      ModelingModule, MoveModule, ConnectModule, ContextPadModule,
+      AttachSupportModule, ResizeModule, ZoomScrollModule, MoveCanvasModule, LassoToolModule,
+      BendpointsModule, SnappingModule, GridSnappingModule, OverlaysModule,
+      {
+        layouter: ['type', BpmnLayouter],
+        renderer: ['type', Renderer],
+        rulesProvider: ['type', Rules],
+        contextPadProvider: ['type', ContextPadProvider],
+        __init__: ['renderer', 'rulesProvider', 'contextPadProvider'],
+      },
+    ],
+  } as any);
+
+  const canvas = diagram.get('canvas') as any;
+  const elementFactory = diagram.get('elementFactory') as any;
+  const elementRegistry = diagram.get('elementRegistry') as any;
+  const modeling = diagram.get('modeling') as any;
+  const commandStack = diagram.get('commandStack') as any;
+  const selection = diagram.get('selection') as any;
+  const eventBus = diagram.get('eventBus') as any;
+  const overlays = diagram.get('overlays') as any;
+
+  const root = elementFactory.createRoot({ id: '__root', type: undefined });
+  canvas.setRootElement(root);
+
+  const shapesById: Record<string, any> = {};
+  const order = { pool: 0, lane: 1, subProcess: 2 } as Record<string, number>;
+  const sorted = [...graph.nodes].sort(
+    (a, b) => (order[a.type] ?? 3) - (order[b.type] ?? 3),
+  );
+  for (const node of sorted) {
+    const def = BPMN_NODE_TYPES[node.type];
+    const shape = elementFactory.createShape({
+      id: node.id, type: node.type, x: node.x, y: node.y,
+      width: node.w ?? def.w, height: node.h ?? def.h,
+      name: node.label, props: { ...node.props },
+    });
+    shapesById[node.id] = shape;
+    const parent = node.props.parentId && shapesById[node.props.parentId]
+      && isContainer(shapesById[node.props.parentId].type)
+      ? shapesById[node.props.parentId] : root;
+    canvas.addShape(shape, parent);
+  }
+  for (const node of graph.nodes) {
+    if (isBoundary(node.type) && node.props.hostId && shapesById[node.props.hostId]) {
+      shapesById[node.id].host = shapesById[node.props.hostId];
+    }
+  }
+  for (const edge of graph.edges) {
+    const source = shapesById[edge.source];
+    const target = shapesById[edge.target];
+    if (!source || !target) continue;
+    const connection = elementFactory.createConnection({
+      id: edge.id, type: 'sequenceFlow', source, target,
+      name: edge.label || '', condition: edge.condition || '',
+      kind: edge.kind || 'sequence', messageName: edge.messageName || '',
+      manualWaypoints: Boolean(edge.waypoints && edge.waypoints.length > 0),
+      waypoints: edge.waypoints && edge.waypoints.length > 0
+        ? [
+          orthogonalWaypoints(source, target)[0],
+          ...edge.waypoints.map((point) => ({ x: point.x, y: point.y })),
+          orthogonalWaypoints(source, target).slice(-1)[0],
+        ]
+        : orthogonalWaypoints(source, target),
+    });
+    canvas.addConnection(connection, root);
+  }
+
+  eventBus.on('selection.changed', ({ newSelection }: any) => {
+    const element = newSelection[0];
+    callbacks.onSelect(element
+      ? { kind: element.waypoints ? 'edge' : 'node', id: element.id }
+      : null);
+  });
+  eventBus.on('commandStack.changed', () => callbacks.onChange());
+  eventBus.on('commandStack.connection.updateWaypoints.executed', (event: any) => {
+    if (event.context?.connection) event.context.connection.manualWaypoints = true;
+  });
+  if (callbacks.onViewport) {
+    eventBus.on('canvas.viewbox.changed', () => {
+      const viewbox = canvas.viewbox();
+      callbacks.onViewport?.({
+        x: viewbox.x, y: viewbox.y, width: viewbox.width,
+        height: viewbox.height, scale: viewbox.scale,
+      });
+    });
+  }
+  // Double-click gần một bendpoint giữa -> xóa điểm đó (qua commandStack).
+  eventBus.on('element.dblclick', (event: any) => {
+    const element = event.element;
+    const original = event.originalEvent;
+    if (!element?.waypoints || element.waypoints.length <= 2 || !original) return;
+    const rect = container.getBoundingClientRect();
+    const viewbox = canvas.viewbox();
+    const point = {
+      x: viewbox.x + (original.clientX - rect.left) / viewbox.scale,
+      y: viewbox.y + (original.clientY - rect.top) / viewbox.scale,
+    };
+    const threshold = 12 / viewbox.scale;
+    let nearest = -1;
+    let nearestDistance = Infinity;
+    element.waypoints.forEach((waypoint: any, index: number) => {
+      if (index === 0 || index === element.waypoints.length - 1) return;
+      const distance = Math.hypot(waypoint.x - point.x, waypoint.y - point.y);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = index;
+      }
+    });
+    if (nearest > 0 && nearestDistance <= threshold) {
+      modeling.updateWaypoints(
+        element,
+        element.waypoints.filter((_: any, index: number) => index !== nearest),
+      );
+    }
+  });
+
+  const taskAt = (point: { x: number; y: number }) => {
+    let found: any = null;
+    elementRegistry.forEach((el: any) => {
+      if (['userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
+        'subProcess'].includes(el.type)
+        && point.x >= el.x && point.x <= el.x + el.width
+        && point.y >= el.y && point.y <= el.y + el.height) {
+        found = el;
+      }
+    });
+    return found;
+  };
+
+  const containerAt = (point: { x: number; y: number }, excludeId?: string) => {
+    let found: any = null;
+    let smallest = Infinity;
+    elementRegistry.forEach((el: any) => {
+      if (!isContainer(el.type) || el.id === excludeId) return;
+      if (point.x >= el.x && point.x <= el.x + el.width
+        && point.y >= el.y && point.y <= el.y + el.height
+        && el.width * el.height < smallest) {
+        found = el;
+        smallest = el.width * el.height;
+      }
+    });
+    return found;
+  };
+
+  const refreshVisibility = () => {
+    elementRegistry.forEach((el: any) => {
+      if (!el.type || el.waypoints) return;
+      const parent = el.parent;
+      const hidden = parent?.type === 'subProcess'
+        && parent.props?.expanded === false;
+      const gfx = canvas.getGraphics(el);
+      if (gfx) gfx.style.display = hidden ? 'none' : '';
+    });
+  };
+  refreshVisibility();
+
+  return {
+    addShape(type, center) {
+      const def = BPMN_NODE_TYPES[type];
+      const selected = selection.get()[0];
+      const shape = elementFactory.createShape({
+        id: nextBpmnId(type), type, width: def.w, height: def.h,
+        name: def.label,
+        props: type === 'boundaryTimer' ? { timerDuration: 'PT4H' }
+          : type === 'subProcess' ? { expanded: true }
+            : type === 'scriptTask' ? { scriptFormat: 'groovy', script: '' }
+              : {},
+      });
+      const host = isBoundary(type)
+        ? (center ? taskAt(center) : null)
+          || (selected && ['userTask', 'serviceTask', 'scriptTask', 'dmnTask',
+            'callActivity', 'subProcess'].includes(selected.type)
+            ? selected : null)
+        : null;
+      if (host && !center) {
+        modeling.createShape(shape, {
+          x: host.x + host.width / 2, y: host.y + host.height,
+        }, host.parent || root);
+        modeling.updateAttachment(shape, host);
+      } else {
+        // Click palette: đặt nối tiếp bên phải node ngoài cùng, thẳng hàng
+        // tâm với node đó (snap lưới 10) thay vì xếp chéo chồng nhau.
+        let rightmost: any = null;
+        elementRegistry.forEach((el: any) => {
+          if (!el.type || el.waypoints || isContainer(el.type) || isBoundary(el.type)) return;
+          if (!rightmost || el.x + el.width > rightmost.x + rightmost.width) rightmost = el;
+        });
+        const point = center || (rightmost
+          ? {
+            x: Math.round((rightmost.x + rightmost.width + 90 + def.w / 2) / 10) * 10,
+            y: Math.round((rightmost.y + rightmost.height / 2) / 10) * 10,
+          }
+          : { x: 200, y: 180 });
+        const parent = containerAt(point, shape.id) || root;
+        modeling.createShape(shape, point, parent);
+        if (host) modeling.updateAttachment(shape, host);
+      }
+      selection.select(shape);
+    },
+    updateNode(id, label, props) {
+      const element = elementRegistry.get(id);
+      if (!element) return;
+      modeling.updateProperties(element, { name: label, props: { ...props } });
+      refreshVisibility();
+    },
+    updateEdge(id, label, condition) {
+      const element = elementRegistry.get(id);
+      if (!element) return;
+      modeling.updateProperties(element, { name: label, condition });
+    },
+    setBoundaryHost(id, hostId) {
+      const element = elementRegistry.get(id);
+      const host = elementRegistry.get(hostId);
+      if (!element || !host) return;
+      modeling.updateAttachment(element, host);
+      modeling.moveElements([element], {
+        x: host.x + host.width / 2 - (element.x + element.width / 2),
+        y: host.y + host.height - (element.y + element.height / 2),
+      });
+    },
+    removeSelected() {
+      const selected = selection.get();
+      if (selected.length) modeling.removeElements(selected);
+    },
+    undo: () => commandStack.undo(),
+    redo: () => commandStack.redo(),
+    canUndo: () => commandStack.canUndo(),
+    canRedo: () => commandStack.canRedo(),
+    zoomFit: () => canvas.zoom('fit-viewport'),
+    zoomBy: (factor) => canvas.zoom(Math.min(3, Math.max(0.2, canvas.zoom() * factor))),
+    getGraph() {
+      const nodes: BpmnNode[] = [];
+      const edges: BpmnEdge[] = [];
+      elementRegistry.forEach((el: any) => {
+        if (!el.type || el.diffGhost) return;
+        if (el.waypoints) {
+          edges.push({
+            id: el.id, source: el.source.id, target: el.target.id,
+            label: el.name || undefined,
+            condition: el.condition || undefined,
+            kind: el.kind === 'message' || el.kind === 'association'
+              ? el.kind : undefined,
+            messageName: el.messageName || undefined,
+            waypoints: el.waypoints.length > 2 && el.manualWaypoints
+              ? el.waypoints.slice(1, -1).map((point: any) => ({
+                x: Math.round(point.x), y: Math.round(point.y),
+              }))
+              : undefined,
+          });
+        } else {
+          // Parent theo hình học: kéo node vào/ra container là đổi parent.
+          const center = { x: el.x + el.width / 2, y: el.y + el.height / 2 };
+          let parentId: string | undefined;
+          if (el.type === 'lane') {
+            parentId = containerAt(center, el.id)?.type === 'pool'
+              ? containerAt(center, el.id).id : (el.props || {}).parentId;
+          } else if (el.type !== 'pool') {
+            const container = containerAt(center, el.id);
+            parentId = container ? container.id : undefined;
+            if (isBoundary(el.type) && el.host?.parent?.type === 'subProcess') {
+              parentId = el.host.parent.id;
+            }
+          }
+          nodes.push({
+            id: el.id, type: el.type, label: el.name || '',
+            x: Math.round(el.x), y: Math.round(el.y),
+            w: isContainer(el.type) ? Math.round(el.width) : undefined,
+            h: isContainer(el.type) ? Math.round(el.height) : undefined,
+            props: {
+              ...(el.props || {}),
+              parentId,
+              hostId: el.host ? el.host.id : (el.props || {}).hostId,
+            },
+          });
+        }
+      });
+      return { nodes, edges };
+    },
+    toCanvasPoint(clientX, clientY) {
+      const rect = container.getBoundingClientRect();
+      const viewbox = canvas.viewbox();
+      return {
+        x: viewbox.x + (clientX - rect.left) / viewbox.scale,
+        y: viewbox.y + (clientY - rect.top) / viewbox.scale,
+      };
+    },
+    refreshVisibility,
+    setSimulationMarkers(active, visited, edgeIds) {
+      elementRegistry.forEach((el: any) => {
+        if (!el.type) return;
+        canvas.removeMarker(el, 'sim-active');
+        canvas.removeMarker(el, 'sim-visited');
+        if (el.waypoints) {
+          if (edgeIds.includes(el.id)) canvas.addMarker(el, 'sim-visited');
+        } else if (active.includes(el.id)) {
+          canvas.addMarker(el, 'sim-active');
+        } else if (visited.includes(el.id)) {
+          canvas.addMarker(el, 'sim-visited');
+        }
+      });
+    },
+    setDiffMarkers(add, change, ghosts = []) {
+      // Dọn ghost + badge của lần diff trước.
+      const stale: any[] = [];
+      elementRegistry.forEach((el: any) => { if (el.diffGhost) stale.push(el); });
+      stale.forEach((el) => canvas.removeShape(el));
+      overlays.remove({ type: 'diff-badge' });
+      const active = add.length + change.length + ghosts.length > 0;
+      elementRegistry.forEach((el: any) => {
+        if (!el.type || el.diffGhost) return;
+        canvas.removeMarker(el, 'diff-add');
+        canvas.removeMarker(el, 'diff-change');
+        canvas.removeMarker(el, 'diff-dim');
+        if (add.includes(el.id)) canvas.addMarker(el, 'diff-add');
+        else if (change.includes(el.id)) canvas.addMarker(el, 'diff-change');
+        // Quiet context: phần không đổi mờ nhẹ để thay đổi nổi lên.
+        else if (active && !isContainer(el.type)) canvas.addMarker(el, 'diff-dim');
+      });
+      const badge = (el: any, kind: string, symbol: string) => {
+        const node = document.createElement('div');
+        node.className = `bpmn-diff-badge ${kind}`;
+        node.textContent = symbol;
+        node.setAttribute('aria-hidden', 'true');
+        overlays.add(el, 'diff-badge', {
+          position: { top: -10, right: -10 }, html: node,
+        });
+      };
+      add.forEach((id) => {
+        const el = elementRegistry.get(id);
+        if (el && !el.waypoints) badge(el, 'add', '+');
+      });
+      change.forEach((id) => {
+        const el = elementRegistry.get(id);
+        if (el && !el.waypoints) badge(el, 'change', '~');
+      });
+      // Ghost: node đã xóa vẽ nét đứt mờ tại vị trí cũ, không vào graph.
+      ghosts.forEach((ghost) => {
+        if (elementRegistry.get(ghost.id)) return;
+        const def = BPMN_NODE_TYPES[ghost.type];
+        const shape = elementFactory.createShape({
+          id: ghost.id, type: ghost.type, x: ghost.x, y: ghost.y,
+          width: ghost.w ?? def?.w ?? 100, height: ghost.h ?? def?.h ?? 60,
+          name: ghost.label, props: {}, diffGhost: true,
+        });
+        canvas.addShape(shape, root);
+        canvas.addMarker(shape, 'diff-remove');
+        badge(shape, 'remove', '−');
+      });
+    },
+    focusDiffElement(id) {
+      const element = elementRegistry.get(id);
+      if (!element) return;
+      selection.select(element);
+      canvas.scrollToElement(element);
+      canvas.removeMarker(element, 'diff-focus');
+      // Reflow để animation pulse chạy lại mỗi lần click.
+      void container.offsetWidth;
+      canvas.addMarker(element, 'diff-focus');
+      window.setTimeout(() => canvas.removeMarker(element, 'diff-focus'), 1400);
+    },
+    selectElement(id) {
+      const element = elementRegistry.get(id);
+      if (!element) return;
+      selection.select(element);
+      if (!element.waypoints) {
+        canvas.scrollToElement(element);
+      }
+    },
+    alignSelected(mode) {
+      const selected = selection.get().filter((el: any) => !el.waypoints && el.type);
+      if (selected.length < 2) return;
+      const minX = Math.min(...selected.map((el: any) => el.x));
+      const maxX = Math.max(...selected.map((el: any) => el.x + el.width));
+      const minY = Math.min(...selected.map((el: any) => el.y));
+      const maxY = Math.max(...selected.map((el: any) => el.y + el.height));
+      for (const el of selected) {
+        let dx = 0; let dy = 0;
+        if (mode === 'left') dx = minX - el.x;
+        if (mode === 'right') dx = maxX - (el.x + el.width);
+        if (mode === 'center') dx = (minX + maxX) / 2 - (el.x + el.width / 2);
+        if (mode === 'top') dy = minY - el.y;
+        if (mode === 'bottom') dy = maxY - (el.y + el.height);
+        if (mode === 'middle') dy = (minY + maxY) / 2 - (el.y + el.height / 2);
+        if (dx || dy) modeling.moveElements([el], { x: dx, y: dy });
+      }
+    },
+    distributeSelected(axis) {
+      const selected = selection.get().filter((el: any) => !el.waypoints && el.type)
+        .sort((a: any, b: any) => axis === 'x' ? a.x - b.x : a.y - b.y);
+      if (selected.length < 3) return;
+      const first = selected[0];
+      const last = selected[selected.length - 1];
+      const start = axis === 'x' ? first.x + first.width / 2 : first.y + first.height / 2;
+      const end = axis === 'x' ? last.x + last.width / 2 : last.y + last.height / 2;
+      selected.forEach((el: any, index: number) => {
+        const target = start + ((end - start) * index) / (selected.length - 1);
+        const current = axis === 'x' ? el.x + el.width / 2 : el.y + el.height / 2;
+        const delta = target - current;
+        if (delta) modeling.moveElements([el], axis === 'x' ? { x: delta, y: 0 } : { x: 0, y: delta });
+      });
+    },
+    autoLayout() {
+      const graphNow = this.getGraph();
+      const movable = graphNow.nodes.filter((n) => !isContainer(n.type)
+        && !isBoundary(n.type) && n.type !== 'dataObject' && n.type !== 'textAnnotation'
+        && !graphNow.nodes.find((p) => p.id === n.props.parentId && p.type === 'subProcess'));
+      const ids = new Set(movable.map((n) => n.id));
+      const rank = new Map<string, number>();
+      movable.forEach((n) => rank.set(n.id, 0));
+      for (let pass = 0; pass < movable.length; pass += 1) {
+        let changed = false;
+        for (const edge of graphNow.edges) {
+          if (edge.kind || !ids.has(edge.source) || !ids.has(edge.target)) continue;
+          const next = (rank.get(edge.source) || 0) + 1;
+          if (next > (rank.get(edge.target) || 0) && next <= movable.length) {
+            rank.set(edge.target, next); changed = true;
+          }
+        }
+        if (!changed) break;
+      }
+      const connected = new Set<string>();
+      graphNow.edges.forEach((e) => { connected.add(e.source); connected.add(e.target); });
+      const byRank = new Map<number, BpmnNode[]>();
+      movable.filter((n) => connected.has(n.id)).forEach((n) => {
+        const r = rank.get(n.id) || 0;
+        byRank.set(r, [...(byRank.get(r) || []), n]);
+      });
+      for (const [r, nodes] of byRank) {
+        nodes.sort((a, b) => a.y - b.y).forEach((node, index) => {
+          const el = elementRegistry.get(node.id);
+          if (!el) return;
+          // Cột theo rank, hàng căn tâm quanh trục y=180, khoảng chuẩn
+          // 200 ngang / 140 dọc; boundary bám host sau khi host dời.
+          const targetCenterX = 110 + r * 200;
+          const targetCenterY = 180 + (index - (nodes.length - 1) / 2) * 140;
+          modeling.moveElements([el], {
+            x: targetCenterX - el.width / 2 - el.x,
+            y: targetCenterY - el.height / 2 - el.y,
+          });
+        });
+      }
+      // Node chưa nối xếp hàng riêng phía dưới, không chen cột rank 0.
+      movable.filter((n) => !connected.has(n.id)).forEach((node, index) => {
+        const el = elementRegistry.get(node.id);
+        if (!el) return;
+        modeling.moveElements([el], {
+          x: 110 + index * 200 - el.width / 2 - el.x,
+          y: 460 - el.height / 2 - el.y,
+        });
+      });
+      // Boundary bám đáy host sau auto-layout.
+      elementRegistry.forEach((el: any) => {
+        if (isBoundary(el.type) && el.host) {
+          modeling.moveElements([el], {
+            x: el.host.x + el.host.width / 2 - (el.x + el.width / 2),
+            y: el.host.y + el.host.height - (el.y + el.height / 2),
+          });
+        }
+      });
+      canvas.zoom('fit-viewport');
+    },
+    startLasso() {
+      const lassoTool = diagram.get('lassoTool') as any;
+      lassoTool.activateSelection();
+    },
+    getViewport() {
+      const viewbox = canvas.viewbox();
+      return {
+        x: viewbox.x, y: viewbox.y, width: viewbox.width,
+        height: viewbox.height, scale: viewbox.scale,
+      };
+    },
+    setViewportCenter(x, y) {
+      const viewbox = canvas.viewbox();
+      canvas.viewbox({
+        x: x - viewbox.width / 2,
+        y: y - viewbox.height / 2,
+        width: viewbox.width,
+        height: viewbox.height,
+      });
+    },
+    destroy: () => diagram.destroy(),
+  };
+}
