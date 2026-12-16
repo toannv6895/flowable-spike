@@ -119,6 +119,40 @@ describe('Lifecycle projection', () => {
       ?.props.lifecycleReturnStageId).toBe('intake');
   });
 
+  it('parity 3 mode: Persona/điều kiện/nhóm process/alternate qua XML', async () => {
+    let g = patchLifecycleNode(graph(), 'approve', {
+      assignee: 'manager', lifecycleCondition: '${approved}',
+      lifecycleProcess: 'Approval', discretionary: false, repeatable: true,
+    });
+    g = patchLifecycleNode(g, 'alt', {
+      lifecycleKind: 'alternate', lifecycleEntryCondition: '${missing}',
+      lifecycleReturnStageId: 'intake',
+      lifecycleReturnCondition: '${complete}',
+    });
+    const xml = await cmmnGraphToXml(g, 'loanCase', 'Loan Case');
+    for (const attr of ['lifecycleCondition="${approved}"',
+      'lifecycleProcess="Approval"', 'lifecycleKind="alternate"',
+      'lifecycleEntryCondition="${missing}"',
+      'lifecycleReturnStageId="intake"',
+      'lifecycleReturnCondition="${complete}"']) {
+      expect(xml).toContain(attr);
+    }
+    expect(xml).toContain('assignee="manager"');
+    const back = await cmmnXmlToGraph(xml);
+    const approve = back.nodes.find((n) => n.id === 'approve');
+    expect(approve?.props).toMatchObject({
+      assignee: 'manager', lifecycleCondition: '${approved}',
+      lifecycleProcess: 'Approval', repeatable: true,
+    });
+    expect(back.nodes.find((n) => n.id === 'alt')?.props).toMatchObject({
+      lifecycleKind: 'alternate', lifecycleEntryCondition: '${missing}',
+      lifecycleReturnStageId: 'intake',
+      lifecycleReturnCondition: '${complete}',
+    });
+    expect(projectLifecycle(back).primary.flatMap((stage) => stage.steps)
+      .map((step) => step.node.id)).toContain('weird');
+  });
+
   it('default graph chiếu được một stage', () => {
     const p = projectLifecycle(defaultCmmnGraph());
     expect(p.primary).toHaveLength(1);

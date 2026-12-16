@@ -115,3 +115,12 @@ thuật; identity header còn 3 ô text thường trực.
 Nguyên tắc đợt này: nút phụ icon+tooltip, nút chính chữ ngắn,
 mô tả -> tooltip ?, label ngắn, empty 1 câu, trạng thái chấm/icon,
 hành động phụ gom dropdown, aria-label đầy đủ.
+
+## Không ghi giải thích implement vào UI (16/12/2026, Olivia)
+
+- Không đưa câu giải thích cách triển khai/so sánh mode vào design/UI,
+  vd "Config đầy đủ (như Diagram)", "Lifecycle giữ nguyên, không ẩn/xóa".
+- UI chỉ có nhãn ngắn, icon, tooltip nghiệp vụ ngắn khi cần; giải thích
+  kỹ thuật nằm trong docs/báo cáo, không nằm trên màn hình.
+- Các mode sửa cùng dữ liệu phải dùng cùng tên trường và cùng giá trị;
+  chuyển mode không được mất/đổi dữ liệu.

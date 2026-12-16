@@ -87,7 +87,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
         )}
         {step.advanced && (
           <button type="button" className="lifecycle-chip advanced"
-            title="Phần tử advanced — sửa ở Diagram"
+            title="Advanced"
             onClick={(e) => { e.stopPropagation(); onOpenDiagram(step.node.id); }}>
             Advanced
           </button>
@@ -222,11 +222,11 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
         </div>
         {projection.orphans.length > 0 && (
           <div className="lifecycle-orphans">
-            <div className="lifecycle-process">Chưa vào stage</div>
+            <div className="lifecycle-process" title="Step chưa thuộc stage nào; kéo vào một stage">Step ngoài stage <Hint text="Step chưa thuộc stage nào; kéo vào một stage." /></div>
             <div className="lifecycle-orphan-row">
               {projection.orphans.map((step) => (
                 <span key={step.node.id} className="lifecycle-chip advanced"
-                  title="Kéo vào một stage hoặc sửa ở Diagram">
+                  title="Step chưa thuộc stage nào; kéo vào một stage">
                   {step.node.label}
                 </span>
               ))}
@@ -291,12 +291,6 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
             ))}
           </div>
         </div>
-        {projection.advancedCount > 0 && (
-          <p className="lifecycle-note">
-            {projection.advancedCount} phần tử advanced chỉ sửa ở Diagram
-            — Lifecycle giữ nguyên, không ẩn/xóa.
-          </p>
-        )}
       </div>
 
       <aside className="bpmn-properties lifecycle-panel" aria-label="Lifecycle properties">
@@ -316,7 +310,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
               selected.label,
               (v) => onChange(renameLifecycleNode(graph, selected.id, v)))}
             {selected.type === 'stage' && (
-              <div className="field">
+              <div className="field lifecycle-check">
                 <label>
                   <input type="checkbox" aria-label="Alternate stage"
                     checked={selected.props.lifecycleKind === 'alternate'}
@@ -358,9 +352,12 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
             )}
             {selected.type !== 'stage' && (
               <>
-                {textField('Persona', 'Assignee của human task; group dùng Candidates ở Diagram.',
+                {textField('Persona', 'CMMN assignee; candidate user/group ở Candidates, case role ở Case.',
                   selected.props.assignee,
                   (v) => patch({ assignee: v || undefined }), 'vd olivia')}
+                {textField('Candidates', 'CMMN candidateUsers/candidateGroups.',
+                  selected.props.candidates,
+                  (v) => patch({ candidates: v || undefined }))}
                 {textField('Form', 'Form key gắn với step.',
                   selected.props.formKey,
                   (v) => patch({ formKey: v || undefined }), 'loanApplication')}
@@ -368,14 +365,14 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
                   selected.props.slaKey,
                   (v) => patch({ slaKey: v || undefined }), 'loanApplicationSLA')}
                 {textField('Điều kiện vào',
-                  'Điều kiện ${...} ghi vào sentry generated nối từ step trước.',
+                  'Entry sentry ifPart: điều kiện ${...} để step bắt đầu.',
                   selected.props.lifecycleCondition,
                   (v) => patch({ lifecycleCondition: v || undefined }),
                   '${approved}')}
-                {textField('Process', 'Nhóm process hiển thị trong Lifecycle.',
+                {textField('Nhóm process', 'CMMN planFragment grouping; process task là step gọi BPMN process.',
                   selected.props.lifecycleProcess,
                   (v) => patch({ lifecycleProcess: v || undefined }), 'Steps')}
-                <div className="field">
+                <div className="field lifecycle-check">
                   <label>
                     <input type="checkbox" aria-label="Optional"
                       checked={Boolean(selected.props.discretionary)}
@@ -383,7 +380,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
                     {' '}Optional <Hint text="Discretionary trong planning table của stage." />
                   </label>
                 </div>
-                <div className="field">
+                <div className="field lifecycle-check">
                   <label>
                     <input type="checkbox" aria-label="Repeatable"
                       checked={Boolean(selected.props.repeatable)}
@@ -401,9 +398,9 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
               </>
             )}
             <details className="lifecycle-full-config" open>
-              <summary>Config đầy đủ (như Diagram)</summary>
+              <summary>Thêm</summary>
               {([
-                ['Candidates', 'candidates'], ['Service', 'serviceKey'],
+                ['Service', 'serviceKey'],
                 ['Operation', 'operationKey'], ['Event', 'eventKey'],
                 ['Data object', 'dataObjectKey'], ['Process key', 'processKey'],
                 ['Case key', 'caseKey'], ['Decision key', 'decisionKey'],
@@ -435,7 +432,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
                 ['Required', 'required'], ['Manual activation', 'manualActivation'],
                 ['Auto complete', 'autoComplete'], ['Blocking', 'blocking'],
               ] as [string, keyof CmmnNodeProps][]).map(([label, key]) => (
-                <div className="field" key={key}>
+                <div className="field lifecycle-check" key={key}>
                   <label>
                     <input type="checkbox" aria-label={label}
                       checked={key === 'blocking'

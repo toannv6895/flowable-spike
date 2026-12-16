@@ -925,8 +925,9 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .lifecycle-link { border:0; background:transparent; color:var(--accent); font:inherit; font-weight:650; cursor:pointer; padding:0; }
 .lifecycle-panel { position:sticky; top:8px; }
 .lifecycle-empty { margin:0 6px; }
-.lifecycle-panel .field label { display:flex; align-items:center; gap:6px; }
-.lifecycle-panel .field label input[type="checkbox"] { margin:0; }
+.lifecycle-panel .field > label { display:block; }
+.lifecycle-panel .field.lifecycle-check > label { display:flex; align-items:center; gap:8px; min-height:20px; line-height:20px; cursor:pointer; }
+.lifecycle-panel .field.lifecycle-check input[type="checkbox"] { margin:0; flex:0 0 16px; width:16px; height:16px; accent-color:var(--accent); }
 .lifecycle-chevron.done { background:#e6f4f1; color:#0f766e; }
 .lifecycle-chevron.now { background:var(--accent); color:#fff; }
 .lifecycle-process-block { margin-bottom:10px; }

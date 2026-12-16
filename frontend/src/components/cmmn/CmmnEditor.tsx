@@ -39,6 +39,7 @@ import {
 } from './diagram';
 import { CmmnSimState, CmmnSimulation } from './simulation';
 import { LifecycleView } from './LifecycleView';
+import { patchLifecycleNode } from './lifecycle';
 
 const GLYPH: Record<CmmnNodeType, string> = {
   stage: '⬠', planFragment: '▱', humanTask: '▭', processTask: '⧉',
@@ -477,6 +478,18 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
       selectedNode.id, label ?? selectedNode.label,
       { ...selectedNode.props, ...patch });
   };
+  const patchLifecycle = (patch: Partial<CmmnNodeProps>) => {
+    if (!selectedNode) return;
+    const next = patchLifecycleNode(graphRef.current, selectedNode.id, patch);
+    const node = next.nodes.find((n) => n.id === selectedNode.id);
+    if (node) editorRef.current?.updateNode(node.id, node.label, node.props);
+    graphRef.current = next; initialRef.current = next; setGraph(next);
+    // Điều kiện/alternate đổi sentry generated: dựng lại canvas từ graph.
+    if (['lifecycleCondition', 'lifecycleKind', 'lifecycleEntryCondition',
+      'lifecycleReturnStageId'].some((k) => k in patch)) {
+      setEpoch((v) => v + 1);
+    }
+  };
   const patchCase = (patch: Partial<CmmnCaseProps>) => {
     const caseProps = { ...(graphRef.current.caseProps || {}), ...patch };
     for (const k of Object.keys(caseProps) as (keyof CmmnCaseProps)[]) {
@@ -806,8 +819,39 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
               </div>
               {field('Label', 'Tên hiển thị.', selectedNode.label,
                 (v) => patchNode({}, v))}
+              {selectedNode.type === 'stage' && <>
+                {flag('Alternate stage', 'Stage rẽ nhánh.', selectedNode.props.lifecycleKind === 'alternate',
+                  (v) => patchLifecycle({ lifecycleKind: v ? 'alternate' : 'primary' }))}
+                {selectedNode.props.lifecycleKind === 'alternate' && <>
+                  {field('Entry condition', 'Điều kiện rẽ vào alternate stage.',
+                    selectedNode.props.lifecycleEntryCondition,
+                    (v) => patchLifecycle({ lifecycleEntryCondition: v || undefined }), '${missingDocuments}')}
+                  <div className="field">
+                    <label>Return stage <Hint text="Primary stage quay lại sau alternate." /></label>
+                    <select aria-label="Return stage" value={selectedNode.props.lifecycleReturnStageId ?? ''}
+                      onChange={(e) => patchLifecycle({ lifecycleReturnStageId: e.target.value || undefined })}>
+                      <option value="">—</option>
+                      {graph.nodes.filter((n) => n.type === 'stage' && n.props.lifecycleKind !== 'alternate' && n.id !== selectedNode.id)
+                        .map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+                    </select>
+                  </div>
+                  {field('Return condition', 'Điều kiện kết thúc alternate để quay lại.',
+                    selectedNode.props.lifecycleReturnCondition,
+                    (v) => patchLifecycle({ lifecycleReturnCondition: v || undefined }), '${documentsComplete}')}
+                </>}
+              </>}
+              {selectedNode.type !== 'stage' && <>
+                {selectedNode.type !== 'humanTask' && field('Persona', 'Người xử lý.',
+                  selectedNode.props.assignee, (v) => patchLifecycle({ assignee: v || undefined }))}
+                {field('Điều kiện vào', 'Entry sentry ifPart: điều kiện ${...} để step bắt đầu.',
+                  selectedNode.props.lifecycleCondition,
+                  (v) => patchLifecycle({ lifecycleCondition: v || undefined }), '${approved}')}
+                {field('Nhóm process', 'CMMN planFragment grouping; process task là step gọi BPMN process.',
+                  selectedNode.props.lifecycleProcess,
+                  (v) => patchLifecycle({ lifecycleProcess: v || undefined }), 'Steps')}
+              </>}
               {selectedNode.type === 'humanTask' && <>
-                {field('Assignee', 'Người xử lý, vd olivia hoặc ${initiator}.',
+                {field('Persona', 'CMMN assignee; vd olivia hoặc ${initiator}.',
                   selectedNode.props.assignee, (v) => patchNode({ assignee: v }))}
                 {field('Candidates', 'User/group cách nhau dấu phẩy.',
                   selectedNode.props.candidates, (v) => patchNode({ candidates: v }))}

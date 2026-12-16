@@ -641,8 +641,8 @@ Quy tắc dấu check vs số: stage completed (simulation trong editor, trạng
 thái thật ở Work) hiện dấu check; stage đang chạy/chưa tới hiện số thứ tự
 (current tô accent). Tooltip trên chevron giải thích.
 
-Panel Lifecycle: persona/form/SLA/điều kiện/optional/repeatable + mục
-"Config đầy đủ (như Diagram)" gồm mọi property node (candidates, service/
+Panel Lifecycle: persona/candidates/form/SLA/điều kiện/optional/repeatable + mục
+"Thêm" gồm mọi property node (candidates, service/
 operation/event/data/process/case/decision reference, mapping in/out,
 timer/signal/variable/channel/correlation, delegate/class/expression/
 script/HTTP, definition/multiplicity, applicability/completion-neutral/
@@ -652,7 +652,7 @@ và sentry editor (kind/condition/standardEvent, thêm/xóa). Phần tử
 advanced vẫn hiện card + badge mở Diagram, không ẩn/xóa. Work case view
 thêm chevron runtime theo trạng thái stage thật.
 
-Kiểm chứng: vitest 202/202 (lifecycle.test 7 test: projection primary/
+Kiểm chứng: vitest 203/203 (lifecycle.test 8 test: projection primary/
 alternate, thêm/xóa/reorder stage/process/step, patch config, alternate
 entry/return, sentry editor, XML round-trip metadata+generated+advanced),
 tsc sạch, build pass, mvn 243 run / 0 fail / 3 skipped broker gate.
@@ -665,3 +665,19 @@ re-entry stage native; entry sentry generated chạy thật, return condition
 chưa sinh exit sentry riêng), process mặc định "Steps" cho step trực tiếp
 dưới stage không phải planFragment, drag HTML5 chưa test bằng chuột thật
 (logic move có unit test).
+
+### Mapping thuật ngữ Lifecycle ↔ CMMN/BPMN (một khái niệm, một field)
+
+| Lifecycle/Pega | Chuẩn CMMN/BPMN | Field dùng chung |
+|---|---|---|
+| Persona | Human task assignee; candidateUsers/candidateGroups; caseRoles | `assignee` + `candidates` + case `caseRoles` |
+| Điều kiện vào | Entry sentry `ifPart` condition; applicabilityRule cho discretionary | Sentry generated condition, đồng bộ `lifecycleCondition` metadata |
+| Process (nhóm step) | CMMN planFragment / stage grouping | planFragment thật; `lifecycleProcess` chỉ là nhãn nhóm step trực tiếp dưới stage |
+| Process task (step) | CMMN processTask gọi BPMN process | `processKey` |
+| Optional | Discretionary item trong planning table | `discretionary` |
+| Alternate stage | Stage + entry sentry điều kiện rẽ nhánh | `lifecycleKind=alternate` + entry sentry generated |
+
+Ba mode Lifecycle/Diagram/XML sửa cùng graph: Persona/Điều kiện vào/
+Nhóm process/alternate hiện ở cả Lifecycle và Diagram properties với
+cùng tên/cùng giá trị, XML giữ qua `sr:reference` + assignee chuẩn.
+Step chưa thuộc stage nào hiện nhóm "Step ngoài stage".
