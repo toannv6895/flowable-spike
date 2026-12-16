@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.spike.datadictionary.application.DataDictionaryService;
 import com.example.spike.datadictionary.domain.DataDictionaryDefinition;
@@ -46,32 +47,50 @@ import tools.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
 
 /**
- * App package deploy/rollback: packages every model registered for an
- * app in the design registry (bpmn/cmmn/dmn/form/page/service/
- * dataDictionary/dataObject/masterData/sla/event/channel), snapshots
- * each owning module's current definition into a versioned manifest,
- * and deploys each model through its existing module service in
- * dependency order. Per-model failures are reported in the manifest
- * (status {@code FAILED} with the error) and never swallowed: the
- * package status is {@code DEPLOYED} (all ok), {@code PARTIAL} (some
- * failed) or {@code FAILED} (none ok), and the manifest is stored
- * either way. Rollback redeploys the snapshots of an earlier package
- * version (default: the previous one) as a new package version, so
- * history stays monotonic. Everything is tenant-scoped: another
- * tenant's app/package reads as 404.
+ * App package deploy/rollback, atomic by compensation: packages every
+ * model registered for an app in the design registry (bpmn/cmmn/dmn/
+ * form/page/service/dataDictionary/dataObject/masterData/sla/event/
+ * channel) and deploys them in dependency order in two phases.
+ * Phase 1 snapshots every model's current definition; if any snapshot
+ * fails, NOTHING is deployed (other entries {@code SKIPPED}) and the
+ * package is stored {@code FAILED} — the previous package stays
+ * effective. Phase 2 deploys sequentially; on the first failure the
+ * already-attempted models are compensated in reverse order by
+ * redeploying their snapshots from the latest {@code DEPLOYED}
+ * baseline package. Package status is then {@code ROLLED_BACK} when
+ * every attempted model was restored, or {@code FAILED} when some
+ * model could not be restored (no baseline snapshot — e.g. first-ever
+ * deploy — or compensation itself failed; per-model
+ * {@code compensation} in the manifest says which). There is no
+ * {@code PARTIAL} state anymore. Rollback redeploys an earlier
+ * package version's snapshots through the same atomic path, stored
+ * as a new package version so history stays monotonic. Deploys of one
+ * app are serialized on a per-app lock so package versions cannot
+ * race. Everything is tenant-scoped: another tenant's app/package
+ * reads as 404.
  *
- * <p>Note the honest limit: deploys are per-module, not one atomic
- * transaction across engines — a PARTIAL package has genuinely
- * deployed its successful models, which the manifest states plainly.
+ * <p>Honest limit: compensation is redeploy-of-previous-snapshot, not
+ * a cross-engine transaction — a model with no baseline snapshot
+ * cannot be un-deployed, which is exactly the {@code FAILED} case
+ * above, stated in the manifest rather than hidden.
  */
 @Service
 public class AppPackageService {
 
     public static final String STATUS_DEPLOYED = "DEPLOYED";
-    public static final String STATUS_PARTIAL = "PARTIAL";
+    public static final String STATUS_ROLLED_BACK = "ROLLED_BACK";
     public static final String STATUS_FAILED = "FAILED";
     public static final String MODEL_DEPLOYED = "DEPLOYED";
     public static final String MODEL_FAILED = "FAILED";
+    public static final String MODEL_SKIPPED = "SKIPPED";
+    public static final String COMPENSATION_ROLLED_BACK = "ROLLED_BACK";
+    public static final String COMPENSATION_FAILED = "FAILED";
+    public static final String COMPENSATION_NO_PREVIOUS =
+            "NO_PREVIOUS_SNAPSHOT";
+
+    /** Per tenant+workspace+app deploy serialization. */
+    private static final ConcurrentHashMap<String, Object> APP_LOCKS =
+            new ConcurrentHashMap<>();
 
     /** Dependency-first deploy order across model types. */
     private static final List<String> DEPLOY_ORDER = List.of(
@@ -138,17 +157,38 @@ public class AppPackageService {
                                       String workspaceKey, String actor) {
         String tenant = tenant(tenantId);
         DesignAppEntity app = requireApp(tenant, appKey, workspaceKey);
-        List<DesignModelEntity> appModels = latestAppModels(tenant, app);
-        if (appModels.isEmpty()) {
-            throw new DesignException(ErrorCodes.PACKAGE_EMPTY, 422,
-                    "App '" + appKey + "' in workspace '"
-                            + app.getWorkspaceKey() + "' has no models to deploy");
+        synchronized (lockFor(tenant, app)) {
+            List<DesignModelEntity> appModels = latestAppModels(tenant, app);
+            if (appModels.isEmpty()) {
+                throw new DesignException(ErrorCodes.PACKAGE_EMPTY, 422,
+                        "App '" + appKey + "' in workspace '"
+                                + app.getWorkspaceKey()
+                                + "' has no models to deploy");
+            }
+            // Phase 1: snapshot everything before deploying anything.
+            List<Prepared> prepared = new ArrayList<>();
+            for (DesignModelEntity model : appModels) {
+                ObjectNode entry = baseEntry(model.getModelType(),
+                        model.getModelKey(), refKey(model),
+                        model.getVersion());
+                JsonNode snapshot = null;
+                try {
+                    Snapshot taken = snapshotCurrent(tenant,
+                            model.getModelType(), refKey(model));
+                    snapshot = taken.content();
+                    entry.set("snapshot", snapshot);
+                    if (taken.definitionVersion() != null) {
+                        entry.put("definitionVersion",
+                                taken.definitionVersion());
+                    }
+                } catch (RuntimeException e) {
+                    markFailed(entry, e);
+                }
+                prepared.add(new Prepared(entry, model.getModelType(),
+                        refKey(model), snapshot));
+            }
+            return execute(tenant, app, "DEPLOY", null, prepared, actor);
         }
-        ArrayNode entries = objectMapper.createArrayNode();
-        for (DesignModelEntity model : appModels) {
-            entries.add(deployCurrent(tenant, model, actor));
-        }
-        return storePackage(tenant, app, "DEPLOY", null, entries, actor);
     }
 
     /**
@@ -177,11 +217,177 @@ public class AppPackageService {
                         "App '" + appKey + "' has no package version " + target
                                 + " to roll back to (latest is " + latest + ")"));
         JsonNode manifest = readManifest(source);
-        ArrayNode entries = objectMapper.createArrayNode();
-        for (JsonNode entry : manifest.path("models")) {
-            entries.add(deploySnapshot(tenant, entry, actor));
+        synchronized (lockFor(tenant, app)) {
+            List<Prepared> prepared = new ArrayList<>();
+            for (JsonNode sourceEntry : manifest.path("models")) {
+                String type = sourceEntry.path("type").asText();
+                String key = sourceEntry.path("key").asText();
+                String refKey = sourceEntry.path("refKey").asText(key);
+                ObjectNode entry = baseEntry(type, key, refKey,
+                        sourceEntry.path("registryVersion").asInt(0));
+                JsonNode snapshot = sourceEntry.get("snapshot");
+                if (snapshot == null || snapshot.isNull()) {
+                    entry.put("status", MODEL_FAILED);
+                    entry.put("error", "No snapshot in the source package "
+                            + "version (the model failed to snapshot then); "
+                            + "nothing to redeploy");
+                    prepared.add(new Prepared(entry, type, refKey, null));
+                    continue;
+                }
+                JsonNode copy = snapshot.deepCopy();
+                entry.set("snapshot", copy);
+                if (sourceEntry.hasNonNull("definitionVersion")) {
+                    entry.put("definitionVersion",
+                            sourceEntry.get("definitionVersion").asInt());
+                }
+                prepared.add(new Prepared(entry, type, refKey, copy));
+            }
+            return execute(tenant, app, "ROLLBACK", target, prepared, actor);
         }
-        return storePackage(tenant, app, "ROLLBACK", target, entries, actor);
+    }
+
+    /** One model ready for phase 2; snapshot null = phase 1 failed. */
+    private record Prepared(ObjectNode entry, String type, String refKey,
+                            JsonNode snapshot) {
+    }
+
+    /**
+     * Phase 2 + compensation (see class javadoc). Caller holds the
+     * per-app lock.
+     */
+    private Map<String, Object> execute(String tenant, DesignAppEntity app,
+                                        String action, Integer sourceVersion,
+                                        List<Prepared> prepared,
+                                        String actor) {
+        Baseline baseline = baseline(tenant, app);
+        ArrayNode entries = objectMapper.createArrayNode();
+        prepared.forEach(p -> entries.add(p.entry()));
+
+        boolean snapshotFailed = prepared.stream()
+                .anyMatch(p -> p.snapshot() == null);
+        if (snapshotFailed) {
+            for (Prepared p : prepared) {
+                if (p.snapshot() != null) {
+                    p.entry().put("status", MODEL_SKIPPED);
+                    p.entry().put("error", "Not deployed: package aborted "
+                            + "in the snapshot phase, nothing was deployed");
+                }
+            }
+            return storePackage(tenant, app, action, sourceVersion, entries,
+                    STATUS_FAILED,
+                    "Snapshot phase failed; no model was deployed"
+                            + baselineNote(baseline),
+                    baseline.version(), actor);
+        }
+
+        List<Prepared> attempted = new ArrayList<>();
+        Prepared failed = null;
+        for (Prepared p : prepared) {
+            attempted.add(p);
+            try {
+                markDeployed(p.entry(), deploySnapshotContent(tenant,
+                        p.type(), p.refKey(), p.snapshot(), actor));
+            } catch (RuntimeException e) {
+                markFailed(p.entry(), e);
+                failed = p;
+                break;
+            }
+        }
+        if (failed == null) {
+            return storePackage(tenant, app, action, sourceVersion, entries,
+                    STATUS_DEPLOYED, null, baseline.version(), actor);
+        }
+        for (Prepared p : prepared) {
+            if (!attempted.contains(p)) {
+                p.entry().put("status", MODEL_SKIPPED);
+                p.entry().put("error", "Not deployed: package aborted "
+                        + "after '" + failed.refKey() + "' failed");
+            }
+        }
+        boolean allRestored = compensate(tenant, attempted, baseline, actor);
+        String status = allRestored ? STATUS_ROLLED_BACK : STATUS_FAILED;
+        String message = allRestored
+                ? "Deploy of '" + failed.refKey() + "' failed; attempted "
+                        + "models were restored from baseline package v"
+                        + baseline.version()
+                : "Deploy of '" + failed.refKey() + "' failed and not "
+                        + "every attempted model could be restored"
+                        + baselineNote(baseline)
+                        + "; see per-model compensation";
+        return storePackage(tenant, app, action, sourceVersion, entries,
+                status, message, baseline.version(), actor);
+    }
+
+    /**
+     * Redeploys baseline snapshots for attempted models, reverse order.
+     * True when every attempted model was restored.
+     */
+    private boolean compensate(String tenant, List<Prepared> attempted,
+                               Baseline baseline, String actor) {
+        boolean allRestored = true;
+        for (int i = attempted.size() - 1; i >= 0; i--) {
+            Prepared p = attempted.get(i);
+            JsonNode previous = baseline.snapshots()
+                    .get(p.type() + "/" + p.refKey());
+            if (previous == null) {
+                p.entry().put("compensation", COMPENSATION_NO_PREVIOUS);
+                allRestored = false;
+                continue;
+            }
+            try {
+                DeployOutcome outcome = deploySnapshotContent(tenant,
+                        p.type(), p.refKey(), previous.deepCopy(), actor);
+                p.entry().put("compensation", COMPENSATION_ROLLED_BACK);
+                if (outcome.deployedVersion() != null) {
+                    p.entry().put("compensatedVersion",
+                            outcome.deployedVersion());
+                }
+            } catch (RuntimeException e) {
+                p.entry().put("compensation", COMPENSATION_FAILED);
+                p.entry().put("compensationError",
+                        String.valueOf(e.getMessage()));
+                allRestored = false;
+            }
+        }
+        return allRestored;
+    }
+
+    private record Baseline(Integer version,
+                            Map<String, JsonNode> snapshots) {
+    }
+
+    /** Latest DEPLOYED package's snapshots: the compensation baseline. */
+    private Baseline baseline(String tenant, DesignAppEntity app) {
+        for (DesignPackageEntity candidate : packages
+                .findByTenantIdAndWorkspaceKeyAndAppKeyOrderByVersionDesc(
+                        tenant, app.getWorkspaceKey(), app.getAppKey())) {
+            if (!STATUS_DEPLOYED.equals(candidate.getStatus())) {
+                continue;
+            }
+            Map<String, JsonNode> snapshots = new LinkedHashMap<>();
+            for (JsonNode entry : readManifest(candidate).path("models")) {
+                JsonNode snapshot = entry.get("snapshot");
+                if (snapshot != null && !snapshot.isNull()) {
+                    snapshots.put(entry.path("type").asText() + "/"
+                            + entry.path("refKey").asText(), snapshot);
+                }
+            }
+            return new Baseline(candidate.getVersion(), snapshots);
+        }
+        return new Baseline(null, Map.of());
+    }
+
+    private String baselineNote(Baseline baseline) {
+        return baseline.version() == null
+                ? " (no previous DEPLOYED package to restore from)"
+                : "; baseline package v" + baseline.version()
+                        + " remains the last DEPLOYED version";
+    }
+
+    private Object lockFor(String tenant, DesignAppEntity app) {
+        return APP_LOCKS.computeIfAbsent(
+                tenant + "/" + app.getWorkspaceKey() + "/" + app.getAppKey(),
+                key -> new Object());
     }
 
     /** Latest package status/manifest (snapshots stripped), 404 if none. */
@@ -208,54 +414,6 @@ public class AppPackageService {
     }
 
     // --- per-model deploy ---
-
-    private ObjectNode deployCurrent(String tenant, DesignModelEntity model,
-                                     String actor) {
-        ObjectNode entry = baseEntry(model.getModelType(), model.getModelKey(),
-                refKey(model), model.getVersion());
-        try {
-            Snapshot snapshot = snapshotCurrent(tenant, model.getModelType(),
-                    refKey(model));
-            entry.set("snapshot", snapshot.content());
-            if (snapshot.definitionVersion() != null) {
-                entry.put("definitionVersion", snapshot.definitionVersion());
-            }
-            DeployOutcome outcome = deploySnapshotContent(tenant,
-                    model.getModelType(), refKey(model), snapshot.content(), actor);
-            markDeployed(entry, outcome);
-        } catch (RuntimeException e) {
-            markFailed(entry, e);
-        }
-        return entry;
-    }
-
-    private ObjectNode deploySnapshot(String tenant, JsonNode sourceEntry,
-                                      String actor) {
-        String type = sourceEntry.path("type").asText();
-        String key = sourceEntry.path("key").asText();
-        String refKey = sourceEntry.path("refKey").asText(key);
-        ObjectNode entry = baseEntry(type, key, refKey,
-                sourceEntry.path("registryVersion").asInt(0));
-        JsonNode snapshot = sourceEntry.get("snapshot");
-        if (snapshot == null || snapshot.isNull()) {
-            entry.put("status", MODEL_FAILED);
-            entry.put("error", "No snapshot in the source package version "
-                    + "(the model failed to snapshot then); nothing to redeploy");
-            return entry;
-        }
-        entry.set("snapshot", snapshot.deepCopy());
-        if (sourceEntry.hasNonNull("definitionVersion")) {
-            entry.put("definitionVersion",
-                    sourceEntry.get("definitionVersion").asInt());
-        }
-        try {
-            markDeployed(entry, deploySnapshotContent(
-                    tenant, type, refKey, snapshot, actor));
-        } catch (RuntimeException e) {
-            markFailed(entry, e);
-        }
-        return entry;
-    }
 
     private record Snapshot(JsonNode content, Integer definitionVersion) {
     }
@@ -413,17 +571,14 @@ public class AppPackageService {
 
     // --- manifest / views ---
 
-    private Map<String, Object> storePackage(String tenant, DesignAppEntity app,
-                                             String action, Integer sourceVersion,
-                                             ArrayNode entries, String actor) {
-        long deployed = 0;
-        for (JsonNode entry : entries) {
-            if (MODEL_DEPLOYED.equals(entry.path("status").asText())) {
-                deployed++;
-            }
-        }
-        String status = deployed == entries.size() ? STATUS_DEPLOYED
-                : deployed == 0 ? STATUS_FAILED : STATUS_PARTIAL;
+    private Map<String, Object> storePackage(String tenant,
+                                             DesignAppEntity app,
+                                             String action,
+                                             Integer sourceVersion,
+                                             ArrayNode entries,
+                                             String status, String message,
+                                             Integer baselineVersion,
+                                             String actor) {
         int version = packages
                 .findFirstByTenantIdAndWorkspaceKeyAndAppKeyOrderByVersionDesc(
                         tenant, app.getWorkspaceKey(), app.getAppKey())
@@ -437,6 +592,12 @@ public class AppPackageService {
         manifest.put("action", action);
         if (sourceVersion != null) {
             manifest.put("sourceVersion", sourceVersion);
+        }
+        if (baselineVersion != null) {
+            manifest.put("baselineVersion", baselineVersion);
+        }
+        if (message != null) {
+            manifest.put("message", message);
         }
         manifest.put("actor", actor);
         manifest.put("deployedAt", Instant.now().toString());
@@ -459,6 +620,13 @@ public class AppPackageService {
         view.put("action", manifest.path("action").asText("DEPLOY"));
         if (manifest.hasNonNull("sourceVersion")) {
             view.put("sourceVersion", manifest.get("sourceVersion").asInt());
+        }
+        if (manifest.hasNonNull("baselineVersion")) {
+            view.put("baselineVersion",
+                    manifest.get("baselineVersion").asInt());
+        }
+        if (manifest.hasNonNull("message")) {
+            view.put("message", manifest.get("message").asText());
         }
         view.put("actor", manifest.path("actor").asText(null));
         view.put("deployedAt", manifest.path("deployedAt").asText(null));
@@ -485,6 +653,18 @@ public class AppPackageService {
             }
             if (entry.hasNonNull("errorCode")) {
                 model.put("errorCode", entry.get("errorCode").asText());
+            }
+            if (entry.hasNonNull("compensation")) {
+                model.put("compensation",
+                        entry.get("compensation").asText());
+            }
+            if (entry.hasNonNull("compensatedVersion")) {
+                model.put("compensatedVersion",
+                        entry.get("compensatedVersion").asInt());
+            }
+            if (entry.hasNonNull("compensationError")) {
+                model.put("compensationError",
+                        entry.get("compensationError").asText());
             }
             modelViews.add(model);
         }

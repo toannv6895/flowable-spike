@@ -1,0 +1,151 @@
+{
+  "caseProps": {
+    "initiator": "initiator",
+    "category": "loan"
+  },
+  "variables": [
+    {
+      "name": "salary",
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "riskTier",
+      "type": "string"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "reviewStage",
+      "type": "stage",
+      "label": "Review",
+      "x": 100,
+      "y": 60,
+      "w": 760,
+      "h": 560,
+      "props": {
+        "autoComplete": false
+      }
+    },
+    {
+      "id": "approveLoan",
+      "type": "userEventListener",
+      "label": "Approve loan",
+      "x": 160,
+      "y": 160,
+      "props": {
+        "parentId": "reviewStage"
+      }
+    },
+    {
+      "id": "reviewLoan",
+      "type": "humanTask",
+      "label": "Review loan",
+      "x": 340,
+      "y": 140,
+      "props": {
+        "parentId": "reviewStage",
+        "assignee": "olivia",
+        "formKey": "loanApplication",
+        "slaKey": "loanApplicationSLA"
+      }
+    },
+    {
+      "id": "decideLoan",
+      "type": "decisionTask",
+      "label": "Decide loan",
+      "x": 540,
+      "y": 140,
+      "props": {
+        "parentId": "reviewStage",
+        "decisionKey": "e2eLoanDecision",
+        "mappingIn": "salary=salary; riskTier=riskTier",
+        "mappingOut": "approved=approved; decision=decision"
+      }
+    },
+    {
+      "id": "reviewTimer",
+      "type": "timerEvent",
+      "label": "Review overdue (4h)",
+      "x": 340,
+      "y": 300,
+      "props": {
+        "parentId": "reviewStage",
+        "timerDuration": "PT4H"
+      }
+    },
+    {
+      "id": "reviewComplete",
+      "type": "milestone",
+      "label": "Review complete",
+      "x": 700,
+      "y": 150,
+      "props": {
+        "parentId": "reviewStage"
+      }
+    },
+    {
+      "id": "additionalChecks",
+      "type": "planFragment",
+      "label": "Additional checks",
+      "x": 160,
+      "y": 420,
+      "w": 320,
+      "h": 150,
+      "props": {
+        "parentId": "reviewStage",
+        "discretionary": true
+      }
+    },
+    {
+      "id": "requestDocuments",
+      "type": "humanTask",
+      "label": "Request documents",
+      "x": 220,
+      "y": 460,
+      "props": {
+        "parentId": "additionalChecks",
+        "discretionary": true,
+        "assignee": "olivia"
+      }
+    },
+    {
+      "id": "cancelReview",
+      "type": "userEventListener",
+      "label": "Cancel review",
+      "x": 940,
+      "y": 160,
+      "props": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "edgeApproveReview",
+      "source": "approveLoan",
+      "target": "reviewLoan",
+      "kind": "entry",
+      "standardEvent": "occur"
+    },
+    {
+      "id": "edgeReviewDecide",
+      "source": "reviewLoan",
+      "target": "decideLoan",
+      "kind": "entry",
+      "standardEvent": "complete"
+    },
+    {
+      "id": "edgeDecideMilestone",
+      "source": "decideLoan",
+      "target": "reviewComplete",
+      "kind": "entry",
+      "standardEvent": "complete"
+    },
+    {
+      "id": "edgeCancelStage",
+      "source": "cancelReview",
+      "target": "reviewStage",
+      "kind": "exit",
+      "standardEvent": "occur"
+    }
+  ]
+}

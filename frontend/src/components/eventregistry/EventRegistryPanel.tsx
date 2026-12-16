@@ -19,6 +19,7 @@ import {
   SendOutlined, ThunderboltOutlined,
 } from '@ant-design/icons';
 import { Hint, IconBtn, LocaleSelect } from '../ui';
+import { useSaveAllRegistration } from '../saveAll';
 
 type Locale = 'vi' | 'en';
 const t = (locale: Locale, vi: string, en: string) => (locale === 'vi' ? vi : en);
@@ -57,11 +58,13 @@ function engineTag(status?: string) {
  * access-events/access-channels trong identity.
  */
 export function EventRegistryPanel({ identity, initialTab = 'events',
-  focusKey, onDirtyChange }: {
+  focusKey, onDirtyChange, saveTabId, saveLabel }: {
   identity: Identity;
   initialTab?: 'events' | 'channels';
   focusKey?: string;
   onDirtyChange?: (dirty: boolean) => void;
+  saveTabId?: string;
+  saveLabel?: string;
 }) {
   const [locale, setLocale] = useState<Locale>('vi');
   const [activeTab, setActiveTab] = useState<string>(initialTab);
@@ -124,6 +127,8 @@ export function EventRegistryPanel({ identity, initialTab = 'events',
             children: (
               <EventEditor {...shared} events={events}
                 focusKey={initialTab === 'events' ? focusKey : undefined}
+                saveTabId={initialTab === 'events' ? saveTabId : undefined}
+                saveLabel={saveLabel}
                 onDirtyChange={initialTab === 'events' ? onDirtyChange : undefined} />
             ),
           },
@@ -133,6 +138,8 @@ export function EventRegistryPanel({ identity, initialTab = 'events',
             children: (
               <ChannelEditor {...shared} channels={channels} events={events}
                 focusKey={initialTab === 'channels' ? focusKey : undefined}
+                saveTabId={initialTab === 'channels' ? saveTabId : undefined}
+                saveLabel={saveLabel}
                 onDirtyChange={initialTab === 'channels' ? onDirtyChange : undefined} />
             ),
           },
@@ -170,6 +177,8 @@ function EventEditor(props: SharedProps & {
   events: EventDefinition[];
   focusKey?: string;
   onDirtyChange?: (dirty: boolean) => void;
+  saveTabId?: string;
+  saveLabel?: string;
 }) {
   const { identity, locale, events } = props;
   const [draft, setDraft] = useState<EventDefinition>(newEvent());
@@ -206,20 +215,32 @@ function EventEditor(props: SharedProps & {
     onDirtyChange?.(JSON.stringify(draft) !== baseline);
   }, [draft, baseline, onDirtyChange]);
 
-  const deploy = async () => {
-    const local = validateEvent(draft);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const deployCore = async () => {
+    const current = draftRef.current;
+    const local = validateEvent(current);
     setProblems(local);
-    if (local.length > 0) return;
+    if (local.length > 0) {
+      throw new Error(local.map((p) => p.description).join('; '));
+    }
+    const deployed = await eventApi.deployEvent(identity, current);
+    props.setNotice(t(locale,
+      `Đã deploy event ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`,
+      `Deployed event ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`));
+    props.setError(null);
+    select(deployed);
+    await props.refresh();
+  };
+  useSaveAllRegistration(props.saveTabId, props.saveLabel ?? 'Event',
+    JSON.stringify(draft) !== baseline, deployCore);
+  const deploy = async () => {
     try {
-      const deployed = await eventApi.deployEvent(identity, draft);
-      props.setNotice(t(locale,
-        `Đã deploy event ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`,
-        `Deployed event ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`));
-      props.setError(null);
-      select(deployed);
-      await props.refresh();
+      await deployCore();
     } catch (e) {
-      props.setError(describeError(e));
+      if (validateEvent(draftRef.current).length === 0) {
+        props.setError(describeError(e));
+      }
     }
   };
 
@@ -401,6 +422,8 @@ function ChannelEditor(props: SharedProps & {
   events: EventDefinition[];
   focusKey?: string;
   onDirtyChange?: (dirty: boolean) => void;
+  saveTabId?: string;
+  saveLabel?: string;
 }) {
   const { identity, locale, channels, events } = props;
   const [draft, setDraft] = useState<ChannelDefinition>(newChannel());
@@ -466,22 +489,38 @@ function ChannelEditor(props: SharedProps & {
     }
   };
 
-  const deploy = async () => {
+  const deployCore = async () => {
     const definition = currentDraft();
-    if (!definition) return;
+    if (!definition) {
+      throw new Error(t(locale,
+        'Options/payload mappings không phải JSON hợp lệ.',
+        'Options/payload mappings are not valid JSON.'));
+    }
     const local = validateChannel(definition);
     setProblems(local);
-    if (local.length > 0) return;
+    if (local.length > 0) {
+      throw new Error(local.map((p) => p.description).join('; '));
+    }
+    const deployed = await eventApi.deployChannel(identity, definition);
+    props.setNotice(t(locale,
+      `Đã deploy channel ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`,
+      `Deployed channel ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`));
+    props.setError(null);
+    select(deployed);
+    await props.refresh();
+  };
+  useSaveAllRegistration(props.saveTabId, props.saveLabel ?? 'Channel',
+    !baseline ? Boolean(props.focusKey)
+      : snapshot(draft, optionsText, mappingsText) !== baseline,
+    deployCore);
+  const deploy = async () => {
     try {
-      const deployed = await eventApi.deployChannel(identity, definition);
-      props.setNotice(t(locale,
-        `Đã deploy channel ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`,
-        `Deployed channel ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`));
-      props.setError(null);
-      select(deployed);
-      await props.refresh();
+      await deployCore();
     } catch (e) {
-      props.setError(describeError(e));
+      const definition = currentDraft();
+      if (definition && validateChannel(definition).length === 0) {
+        props.setError(describeError(e));
+      }
     }
   };
 

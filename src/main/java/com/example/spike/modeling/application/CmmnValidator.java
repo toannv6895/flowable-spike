@@ -302,10 +302,24 @@ public class CmmnValidator {
                                         + "' has no event reference"));
                     }
                 }
-                case "casefileitem" -> problems.add(ValidationProblem.warning(
-                        ProblemIds.CMMN_CASE_FILE_ITEM_NOT_SUPPORTED,
-                        "Case file item '" + id + "' is not run by the OSS "
-                                + "engine; modeling/XML only, deploy is blocked"));
+                case "casefileitem" -> {
+                    // Compiles at deploy to a case variable + variable
+                    // listener sentries + multiplicity enforcer
+                    // (CaseFileCompiler); only an invalid multiplicity
+                    // blocks deploy.
+                    String multiplicity = propsText(node, "multiplicity");
+                    if (multiplicity != null
+                            && !CaseFileCompiler.MULTIPLICITIES
+                                    .contains(multiplicity)) {
+                        problems.add(ValidationProblem.error(
+                                ProblemIds.CMMN_CASE_FILE_MULTIPLICITY_INVALID,
+                                "Case file item '" + id
+                                        + "' multiplicity '" + multiplicity
+                                        + "' must be one of "
+                                        + CaseFileCompiler.MULTIPLICITIES
+                                        + "; deploy is blocked"));
+                    }
+                }
                 default -> {
                     // stage / planFragment / milestone / userEventListener:
                     // no required reference configuration.
@@ -562,11 +576,13 @@ public class CmmnValidator {
             }
             problems.add(ValidationProblem.warning(
                     ProblemIds.CMMN_COMPLETION_NEUTRAL_NOT_RUNTIME,
-                    "Node '" + id + "' completion-neutral rule is stored/"
-                            + "modeling only: the OSS converter XSD rejects "
-                            + "completionNeutralRule, deploy strips it and "
-                            + "stage completion is not neutral at runtime "
-                            + "(partial)"));
+                    "Node '" + id + "' completion-neutral rule "
+                            + "compiles at deploy to a requiredRule of "
+                            + "!(neutral) (the OSS converter XSD rejects "
+                            + "completionNeutralRule itself); the engine "
+                            + "evaluates it when the plan item is created, "
+                            + "so a condition turning true later does not "
+                            + "retroactively unblock the stage (partial)"));
         }
     }
 
@@ -626,9 +642,12 @@ public class CmmnValidator {
         if (!seen.isEmpty()) {
             problems.add(ValidationProblem.warning(
                     ProblemIds.CMMN_CASE_ROLES_NOT_RUNTIME,
-                    "Case roles " + seen + " are modeling only: the OSS "
-                            + "engine has no case-role model and ignores "
-                            + "the group mapping at runtime (partial)"));
+                    "Case roles " + seen + " are enforced by the "
+                            + "modeling runtime on user-event trigger and "
+                            + "discretionary planning via "
+                            + "authorizedRoleRefs/performerRef (the OSS "
+                            + "engine itself has no case-role model; other "
+                            + "actions are not role-checked, partial)"));
         }
     }
 
@@ -775,6 +794,18 @@ public class CmmnValidator {
                             ProblemIds.CMMN_SENTRY_EVENT_INVALID,
                             "Sentry '" + label + "' standard event '"
                                     + source.standardEvent() + "' is not a CMMN event"));
+                }
+                if ("casefileitem".equals(typesById.get(source.sourceId()))
+                        && source.standardEvent() != null
+                        && "delete".equals(normalizedType(
+                                source.standardEvent()))) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_CASE_FILE_TRANSITION_NOT_SUPPORTED,
+                            "Sentry '" + label + "' waits for case file "
+                                    + "item '" + source.sourceId()
+                                    + "' delete: the OSS variable event "
+                                    + "listener has no delete change type, "
+                                    + "so deploy is blocked"));
                 }
             }
             String condition = sentry.condition();

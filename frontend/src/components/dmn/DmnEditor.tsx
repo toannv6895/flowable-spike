@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Input, Popover, Select } from 'antd';
+import { Input, Popover, Select, Tooltip } from 'antd';
 import {
-  CheckCircleOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined,
-  PlayCircleOutlined, PlusOutlined, RocketOutlined, SaveOutlined,
-  SettingOutlined, UploadOutlined,
+  ApartmentOutlined, CheckCircleOutlined, CodeOutlined, CopyOutlined,
+  DeleteOutlined, DownloadOutlined, PlayCircleOutlined, PlusOutlined,
+  RocketOutlined, SaveOutlined, SettingOutlined, TableOutlined,
+  UploadOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { DesignModel } from '../../api/design';
@@ -13,20 +14,29 @@ import {
 import { Hint, IconBtn, StatusDot, useToastNotice } from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
-  CanvasXmlToggle, ModelingEditMode, ProblemsList, XmlCodeEditor,
-  describeError, downloadText, parseVariables, readFileText,
+  ModelingLockButton, ProblemsList, XmlCodeEditor, describeError,
+  downloadText, parseVariables, readFileText, useModelingLock,
 } from '../modelingShared';
+import { FormApiError } from '../../formspike/api';
 import {
-  AGGREGATIONS, Aggregation, DMN_TYPE_REFS, DmnContent, DmnInput, DmnOutput,
-  HIT_POLICIES, HitPolicy, defaultDmnContent, dmnContentToXml,
-  dmnLocalProblems, dmnXmlToContent, nextDmnId, normalizeDmnContent,
+  AGGREGATIONS, Aggregation, DMN_TYPE_REFS, DecisionServiceEvaluation,
+  DmnContent, DmnInput, DmnModelContent, DmnOutput, HIT_POLICIES, HitPolicy,
+  addDecision, defaultDmnModel, dmnModelLocalProblems, dmnModelToStoredContent,
+  dmnModelToXml, dmnXmlToModel, evaluateDecisionService, nextDmnId,
+  normalizeDmnModel, primaryDecision, removeDecision,
 } from './dmnLogic';
+import { DrdCanvas } from './DrdCanvas';
+
+type DmnView = 'table' | 'drd' | 'xml';
 
 /**
- * Decision table editor (model type dmn) trong Design shell: sửa inline
- * inputs/outputs/rules, hit policy, validate/deploy/evaluate qua
- * /api/modeling, export/import DMN XML. Chưa có definition (404) thì
- * bắt đầu từ bảng duyệt vay mặc định, chưa lưu cho tới khi bấm Save/Deploy.
+ * DMN editor (model type dmn): nhiều decision table trong một model,
+ * DRD canvas (decision/input data/knowledge source/requirement), XML
+ * đầy đủ + DMNDI. Content cũ 1 bảng đọc tương thích ngược; khi lưu,
+ * bảng decision chính (id = key) mirror ở top-level.
+ * PARTIAL backend: deploy gửi nguyên XML nhiều decision, nhưng
+ * /evaluate chỉ chạy decision chính theo key trên engine; decision
+ * service evaluate ở frontend theo thứ tự dependency + input mapping.
  */
 export function DmnEditor({ identity, model, onDirtyChange }: {
   identity: Identity;
@@ -34,7 +44,10 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const key = model.refKey;
-  const [content, setContent] = useState<DmnContent>(() => defaultDmnContent());
+  const [dmnModel, setDmnModel] = useState<DmnModelContent>(
+    () => defaultDmnModel(key, model.name),
+  );
+  const [selectedId, setSelectedId] = useState(key);
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const [version, setVersion] = useState<number | null>(null);
   const [deployedVersion, setDeployedVersion] = useState<number | null>(null);
@@ -46,25 +59,31 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   useToastNotice(notice, error);
   const [problems, setProblems] = useState<ModelingProblem[]>([]);
   const [showEvaluate, setShowEvaluate] = useState(false);
-  const [editMode, setEditMode] = useState<ModelingEditMode>('canvas');
+  const [view, setView] = useState<DmnView>('table');
   const [xmlText, setXmlText] = useState('');
   const [xmlBaseline, setXmlBaseline] = useState('');
-  const editModeRef = useRef<ModelingEditMode>('canvas');
-  editModeRef.current = editMode;
+  const viewRef = useRef<DmnView>('table');
+  viewRef.current = view;
   const xmlTextRef = useRef('');
   xmlTextRef.current = xmlText;
   const [variablesText, setVariablesText] = useState(
     '{\n  "salary": 6000,\n  "riskTier": "low"\n}',
   );
-  const [evalResult, setEvalResult] = useState<string | null>(null);
+  const [serviceResult, setServiceResult] = useState<DecisionServiceEvaluation | null>(null);
+  const [engineResult, setEngineResult] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const identityRef = useRef(identity);
   identityRef.current = identity;
+  const modelingLock = useModelingLock(identity, 'dmn', key);
 
-  const snapshot = useMemo(() => JSON.stringify(content), [content]);
-  const xmlDirty = editMode === 'xml' && xmlText !== xmlBaseline;
+  const content = dmnModel.decisions.find((d) => d.id === selectedId)
+    ?? primaryDecision(dmnModel, key);
+  const snapshot = useMemo(() => JSON.stringify(dmnModel), [dmnModel]);
+  const xmlDirty = view === 'xml' && xmlText !== xmlBaseline;
   const dirty = savedSnapshot !== snapshot || xmlDirty;
-  const localProblems = useMemo(() => dmnLocalProblems(content), [content]);
+  const localProblems = useMemo(
+    () => dmnModelLocalProblems(dmnModel), [dmnModel],
+  );
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -76,10 +95,13 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     modelingApi.getDefinition(identityRef.current, 'dmn', key)
       .then((definition) => {
         if (cancelled) return;
-        const loaded = normalizeDmnContent(parseContent(definition.content))
-          ?? (definition.xml ? dmnXmlToContent(definition.xml) : null)
-          ?? defaultDmnContent();
-        setContent(loaded);
+        const loaded = normalizeDmnModel(
+          parseContent(definition.content), key, model.name,
+        ) ?? (definition.xml
+          ? dmnXmlToModel(definition.xml, key, model.name) : null)
+          ?? defaultDmnModel(key, model.name);
+        setDmnModel(loaded);
+        setSelectedId(primaryDecision(loaded, key).id);
         setSavedSnapshot(JSON.stringify(loaded));
         setVersion(definition.version);
         setDeployedVersion(null);
@@ -87,8 +109,9 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
       .catch((e: unknown) => {
         if (cancelled) return;
         if (isNotFound(e)) {
-          const fallback = defaultDmnContent();
-          setContent(fallback);
+          const fallback = defaultDmnModel(key, model.name);
+          setDmnModel(fallback);
+          setSelectedId(primaryDecision(fallback, key).id);
           setSavedSnapshot(null);
           setVersion(null);
           setNotice('Chưa có definition — Save/Deploy để tạo.');
@@ -100,56 +123,77 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
+    // model.name chỉ dùng làm tên mặc định lúc load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, identity.tenant]);
 
-  const update = (next: DmnContent) => {
-    setContent(next);
+  const updateModel = (next: DmnModelContent) => {
+    setDmnModel(next);
     setNotice(null);
   };
+  /** Sửa bảng của decision đang chọn. */
+  const update = (next: DmnContent) => updateModel({
+    ...dmnModel,
+    decisions: dmnModel.decisions.map(
+      (d) => (d.id === content.id ? { ...d, ...next } : d),
+    ),
+  });
 
-  const contentRef = useRef(content);
-  contentRef.current = content;
+  const modelRef = useRef(dmnModel);
+  modelRef.current = dmnModel;
   const versionRef = useRef<number | null>(null);
   useEffect(() => { versionRef.current = version; }, [version]);
-  /** Áp XML đang sửa vào bảng; lỗi parse ném ra, giữ nguyên mode XML. */
-  const applyXml = (): DmnContent => {
-    if (editModeRef.current !== 'xml') return contentRef.current;
-    const parsed = dmnXmlToContent(xmlTextRef.current);
+  /** Áp XML đang sửa vào model; lỗi parse ném ra, giữ nguyên mode XML. */
+  const applyXml = (): DmnModelContent => {
+    if (viewRef.current !== 'xml') return modelRef.current;
+    const parsed = dmnXmlToModel(xmlTextRef.current, key, model.name);
     if (!parsed) {
-      throw new Error('XML không chứa decisionTable đọc được.');
+      throw new Error('XML không chứa decision/decisionTable đọc được.');
     }
-    contentRef.current = parsed;
-    setContent(parsed);
+    modelRef.current = parsed;
+    setDmnModel(parsed);
+    setSelectedId(primaryDecision(parsed, key).id);
     setXmlBaseline(xmlTextRef.current);
     return parsed;
   };
 
-  const switchMode = (next: ModelingEditMode) => {
-    if (next === editMode) return;
+  const switchView = (next: DmnView) => {
+    if (next === view) return;
     if (next === 'xml') {
-      const xml = dmnContentToXml(contentRef.current, key, model.name);
+      const xml = dmnModelToXml(modelRef.current, key, model.name);
       setXmlText(xml);
       setXmlBaseline(xml);
-      setEditMode('xml');
-    } else {
+      setView('xml');
+    } else if (view === 'xml') {
       void run(async () => {
         applyXml();
-        setEditMode('canvas');
-        setNotice('Đã áp XML vào bảng.');
+        setView(next);
+        setNotice('Đã áp XML vào model.');
       });
+    } else {
+      setView(next);
     }
   };
 
   const save = async (): Promise<number> => {
     const current = applyXml();
-    const xml = dmnContentToXml(current, key, model.name);
-    const saved = await modelingApi.saveDefinition(identity, {
-      type: 'dmn', key, name: model.name, content: current, xml,
-      expectedVersion: versionRef.current ?? 0,
-    });
-    setSavedSnapshot(JSON.stringify(current));
-    setVersion(saved.version);
-    return saved.version;
+    const xml = dmnModelToXml(current, key, model.name);
+    try {
+      const saved = await modelingApi.saveDefinition(identity, {
+        type: 'dmn', key, name: model.name,
+        content: dmnModelToStoredContent(current, key), xml,
+        expectedVersion: versionRef.current ?? 0,
+      });
+      setSavedSnapshot(JSON.stringify(current));
+      setVersion(saved.version);
+      return saved.version;
+    } catch (e) {
+      if (e instanceof FormApiError && e.status === 409) {
+        modelingLock.refresh();
+        throw new Error(`Xung đột khi lưu (${e.errorCode}): ${e.message}`);
+      }
+      throw e;
+    }
   };
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -180,8 +224,10 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
 
   const onValidate = () => run(async () => {
     const current = applyXml();
-    const xml = dmnContentToXml(current, key, model.name);
-    const result = await modelingApi.validate(identity, 'dmn', key, { content: current, xml });
+    const xml = dmnModelToXml(current, key, model.name);
+    const result = await modelingApi.validate(identity, 'dmn', key, {
+      content: dmnModelToStoredContent(current, key), xml,
+    });
     setProblems(result.problems ?? []);
     setShowProblems(true);
     setNotice(result.valid
@@ -193,28 +239,59 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     if (dirty || version == null) await save();
     const result = await modelingApi.deployDmn(identity, key);
     setDeployedVersion(result.version);
-    setNotice(`Đã deploy ${result.key} v${result.version} (${result.deploymentId}).`);
+    const count = modelRef.current.decisions.length;
+    setNotice(`Đã deploy ${result.key} v${result.version} (${result.deploymentId})`
+      + (count > 1
+        ? ` — XML gồm ${count} decision; engine evaluate theo key chỉ chạy `
+          + 'decision chính, decision service chạy ở frontend.'
+        : '.'));
   };
 
-  const onEvaluate = () => run(async () => {
+  /** Evaluate decision service ở frontend: dependency → mapping → gộp. */
+  const onEvaluateService = () => run(async () => {
+    const current = applyXml();
+    const variables = parseVariables(variablesText);
+    setServiceResult(evaluateDecisionService(current, variables));
+    setEngineResult(null);
+  });
+
+  /** Evaluate decision chính trên engine qua backend (partial 1 decision). */
+  const onEvaluateEngine = () => run(async () => {
     const variables = parseVariables(variablesText);
     if (dirty || deployedVersion == null) await deploy();
     const result = await modelingApi.evaluateDmn(identity, key, variables);
-    setEvalResult(JSON.stringify(result, null, 2));
+    setEngineResult(JSON.stringify(result, null, 2));
   });
 
   const onImport = async (file: File) => {
     const xml = await readFileText(file);
-    const imported = dmnXmlToContent(xml);
+    const imported = dmnXmlToModel(xml, key, model.name);
     if (!imported) {
-      setError('File không chứa decisionTable đọc được.');
+      setError('File không chứa decision/decisionTable đọc được.');
       return;
     }
-    update(imported);
-    setNotice(`Đã import ${file.name} — Save/Deploy.`);
+    updateModel(imported);
+    setSelectedId(primaryDecision(imported, key).id);
+    setNotice(`Đã import ${file.name} (${imported.decisions.length} decision)`
+      + ' — Save/Deploy.');
   };
 
-  // --- sửa cấu trúc bảng ---
+  const onAddDecision = (openTable: boolean) => {
+    const result = addDecision(
+      dmnModel, `Decision ${dmnModel.decisions.length + 1}`,
+    );
+    updateModel(result.model);
+    setSelectedId(result.decisionId);
+    if (openTable) setView('table');
+  };
+
+  const onRemoveDecision = () => {
+    const next = removeDecision(dmnModel, content.id);
+    updateModel(next);
+    setSelectedId(primaryDecision(next, key).id);
+  };
+
+  // --- sửa cấu trúc bảng đang chọn ---
   const patchInput = (id: string, patch: Partial<DmnInput>) => update({
     ...content,
     inputs: content.inputs.map((i) => (i.id === id ? { ...i, ...patch } : i)),
@@ -319,28 +396,79 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     </div>
   );
 
+  const viewToggle = (
+    <span className="builder-mode-toggle" role="group" aria-label="Chế độ sửa">
+      {([
+        ['table', 'Bảng', <TableOutlined key="t" aria-hidden />],
+        ['drd', 'DRD', <ApartmentOutlined key="d" aria-hidden />],
+        ['xml', 'XML', <CodeOutlined key="x" aria-hidden />],
+      ] as [DmnView, string, React.ReactNode][]).map(([value, label, icon]) => (
+        <Tooltip key={value} title={label}>
+          <button type="button" aria-label={label}
+            aria-pressed={view === value}
+            className={view === value ? 'active' : ''}
+            onClick={() => switchView(value)}>
+            {icon} {label}
+          </button>
+        </Tooltip>
+      ))}
+    </span>
+  );
+
   return (
     <section className="card modeling-editor">
       <div className="modeling-toolbar">
-        <CanvasXmlToggle mode={editMode} onMode={switchMode} canvasLabel="Bảng" />
-        <Select<HitPolicy> disabled={editMode === 'xml'} value={content.hitPolicy} size="small"
-          aria-label="Hit policy" title="Hit policy" style={{ width: 150 }}
-          options={HIT_POLICIES.map((p) => ({ value: p, label: p }))}
-          onChange={(hitPolicy) => update({
-            ...content, hitPolicy,
-            aggregation: hitPolicy === 'COLLECT'
-              ? content.aggregation ?? 'SUM' : content.aggregation,
-          })} />
-        {content.hitPolicy === 'COLLECT' && (
-          <Select<Aggregation> value={content.aggregation ?? 'SUM'} size="small"
-            aria-label="Aggregation" title="Aggregation" style={{ width: 110 }}
-            options={AGGREGATIONS.map((a) => ({ value: a, label: a }))}
-            onChange={(aggregation) => update({ ...content, aggregation })} />
+        {viewToggle}
+        <Select<string> disabled={view === 'xml'} value={content.id} size="small"
+          aria-label="Decision" title="Decision" style={{ width: 170 }}
+          options={dmnModel.decisions.map((d) => ({
+            value: d.id, label: `${d.name} (${d.id})`,
+          }))}
+          onChange={(id) => { setSelectedId(id); setView('table'); }} />
+        <IconBtn label="Thêm decision" disabled={view === 'xml'}
+          onClick={() => onAddDecision(true)}><PlusOutlined /></IconBtn>
+        <IconBtn label="Xóa decision đang chọn" danger
+          disabled={view === 'xml' || dmnModel.decisions.length <= 1}
+          onClick={onRemoveDecision}><DeleteOutlined /></IconBtn>
+        {view === 'table' && (
+          <>
+            <Input value={content.name} size="small" style={{ width: 150 }}
+              aria-label="Tên decision" title={`Decision id: ${content.id}`}
+              onChange={(e) => updateModel({
+                ...dmnModel,
+                decisions: dmnModel.decisions.map((d) => (d.id === content.id
+                  ? { ...d, name: e.target.value } : d)),
+                drd: {
+                  ...dmnModel.drd,
+                  nodes: dmnModel.drd.nodes.map((n) => (
+                    n.kind === 'decision'
+                      && (n.decisionId ?? n.id) === content.id
+                      ? { ...n, name: e.target.value } : n)),
+                },
+              })} />
+            <Select<HitPolicy> value={content.hitPolicy} size="small"
+              aria-label="Hit policy" title="Hit policy" style={{ width: 150 }}
+              options={HIT_POLICIES.map((p) => ({ value: p, label: p }))}
+              onChange={(hitPolicy) => update({
+                ...content, hitPolicy,
+                aggregation: hitPolicy === 'COLLECT'
+                  ? content.aggregation ?? 'SUM' : content.aggregation,
+              })} />
+            {content.hitPolicy === 'COLLECT' && (
+              <Select<Aggregation> value={content.aggregation ?? 'SUM'} size="small"
+                aria-label="Aggregation" title="Aggregation" style={{ width: 110 }}
+                options={AGGREGATIONS.map((a) => ({ value: a, label: a }))}
+                onChange={(aggregation) => update({ ...content, aggregation })} />
+            )}
+            <Hint text="Hit policy: cách chọn rule khớp. Ô input rỗng = khớp mọi giá trị; chuỗi viết trong ngoặc kép." />
+          </>
         )}
-        <Hint text="Hit policy: cách chọn rule khớp. Ô input rỗng = khớp mọi giá trị; chuỗi viết trong ngoặc kép." />
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         {version != null && <span className="badge">v{version}</span>}
+        <ModelingLockButton lock={modelingLock.lock}
+          me={identity.user || 'anonymous'} disabled={busy || loading}
+          onToggle={() => void modelingLock.toggle()} />
         <IconBtn label="Lưu definition" disabled={busy || loading}
           onClick={() => void onSave()}><SaveOutlined /></IconBtn>
         <button type="button" className="btn secondary builder-mini"
@@ -356,12 +484,12 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           disabled={busy || loading} aria-label="Deploy"
           onClick={() => void run(deploy)}>
           <RocketOutlined aria-hidden /> Deploy</button>
-        <IconBtn label="Evaluate thử" active={showEvaluate}
+        <IconBtn label="Evaluate decision service" active={showEvaluate}
           onClick={() => setShowEvaluate((v) => !v)}><PlayCircleOutlined /></IconBtn>
-        <IconBtn label="Export DMN XML"
+        <IconBtn label="Export DMN XML (đủ decision + DRD DI)"
           onClick={() => downloadText(
             `${key}.dmn`,
-            editMode === 'xml' ? xmlText : dmnContentToXml(content, key, model.name),
+            view === 'xml' ? xmlText : dmnModelToXml(dmnModel, key, model.name),
           )}><DownloadOutlined /></IconBtn>
         <IconBtn label="Import DMN XML"
           onClick={() => fileRef.current?.click()}><UploadOutlined /></IconBtn>
@@ -376,12 +504,20 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
 
       {showProblems && <ProblemsList problems={problems} local={localProblems} />}
 
-      {editMode === 'xml' && (
+      {view === 'xml' && (
         <XmlCodeEditor value={xmlText} onChange={setXmlText}
           ariaLabel="DMN XML" />
       )}
+      {view === 'drd' && (
+        <DrdCanvas model={dmnModel} onChange={updateModel}
+          onAddDecision={() => onAddDecision(false)}
+          onOpenDecision={(decisionId) => {
+            setSelectedId(decisionId);
+            setView('table');
+          }} />
+      )}
       <div className="dmn-table-wrap"
-        style={editMode === 'xml' ? { display: 'none' } : undefined}>
+        style={view !== 'table' ? { display: 'none' } : undefined}>
         <table className="dmn-table">
           <thead>
             <tr>
@@ -402,7 +538,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                           },
                           {
                             label: 'Expression', value: input.expression,
-                            hint: 'Biến/biểu thức JUEL, vd salary.',
+                            hint: 'Biến/biểu thức JUEL, vd salary. Trùng tên output của decision khác = dependency.',
                             onChange: (expression) => patchInput(input.id, { expression }),
                           },
                         ],
@@ -437,7 +573,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                           },
                           {
                             label: 'Name', value: output.name,
-                            hint: 'Tên biến kết quả, vd approved.',
+                            hint: 'Tên biến kết quả, vd approved. Decision sau dùng làm input được.',
                             onChange: (name) => patchOutput(output.id, { name }),
                           },
                         ],
@@ -501,7 +637,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           </tbody>
         </table>
       </div>
-      {editMode === 'canvas' && (
+      {view === 'table' && (
         <IconBtn label="Thêm rule" onClick={() => addRule()}>
           <PlusOutlined /></IconBtn>
       )}
@@ -509,17 +645,130 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
       {showEvaluate && (
         <div className="modeling-run-panel">
           <div className="field">
+            <label>
+              Output decision{' '}
+              <Hint text="Decision xuất output của service; dependency tự chạy trước theo DRD/input mapping. Rỗng = mọi decision." />
+            </label>
+            <Select<string[]> mode="multiple" size="small"
+              style={{ width: '100%', maxWidth: 520 }}
+              aria-label="Output decision"
+              value={dmnModel.decisionService.outputDecisionIds}
+              options={dmnModel.decisions.map((d) => ({
+                value: d.id, label: `${d.name} (${d.id})`,
+              }))}
+              onChange={(outputDecisionIds) => updateModel({
+                ...dmnModel,
+                decisionService: {
+                  ...dmnModel.decisionService, outputDecisionIds,
+                },
+              })} />
+          </div>
+          <div className="field">
+            <label>
+              Input mapping{' '}
+              <Hint text="Gán biến nguồn trong pool (input hoặc output decision trước) vào biến đích trước khi evaluate decision đích." />
+            </label>
+            {dmnModel.decisionService.inputMappings.map((mapping) => (
+              <div key={mapping.id} className="row"
+                style={{ gap: 4, alignItems: 'center', marginBottom: 4 }}>
+                <Select<string> size="small" style={{ width: 170 }}
+                  aria-label="Decision đích mapping"
+                  value={mapping.targetDecisionId}
+                  options={dmnModel.decisions.map((d) => ({
+                    value: d.id, label: d.name,
+                  }))}
+                  onChange={(targetDecisionId) => updateModel({
+                    ...dmnModel,
+                    decisionService: {
+                      ...dmnModel.decisionService,
+                      inputMappings: dmnModel.decisionService.inputMappings
+                        .map((m) => (m.id === mapping.id
+                          ? { ...m, targetDecisionId } : m)),
+                    },
+                  })} />
+                <Input size="small" style={{ width: 140 }}
+                  aria-label="Biến đích mapping" placeholder="biến đích"
+                  value={mapping.targetVariable}
+                  onChange={(e) => updateModel({
+                    ...dmnModel,
+                    decisionService: {
+                      ...dmnModel.decisionService,
+                      inputMappings: dmnModel.decisionService.inputMappings
+                        .map((m) => (m.id === mapping.id
+                          ? { ...m, targetVariable: e.target.value } : m)),
+                    },
+                  })} />
+                <span aria-hidden>←</span>
+                <Input size="small" style={{ width: 140 }}
+                  aria-label="Biến nguồn mapping" placeholder="biến nguồn"
+                  value={mapping.sourceVariable}
+                  onChange={(e) => updateModel({
+                    ...dmnModel,
+                    decisionService: {
+                      ...dmnModel.decisionService,
+                      inputMappings: dmnModel.decisionService.inputMappings
+                        .map((m) => (m.id === mapping.id
+                          ? { ...m, sourceVariable: e.target.value } : m)),
+                    },
+                  })} />
+                <IconBtn label="Xóa mapping" danger onClick={() => updateModel({
+                  ...dmnModel,
+                  decisionService: {
+                    ...dmnModel.decisionService,
+                    inputMappings: dmnModel.decisionService.inputMappings
+                      .filter((m) => m.id !== mapping.id),
+                  },
+                })}><DeleteOutlined /></IconBtn>
+              </div>
+            ))}
+            <IconBtn label="Thêm input mapping" onClick={() => updateModel({
+              ...dmnModel,
+              decisionService: {
+                ...dmnModel.decisionService,
+                inputMappings: [...dmnModel.decisionService.inputMappings, {
+                  id: nextDmnId('map'),
+                  targetDecisionId: content.id,
+                  targetVariable: '', sourceVariable: '',
+                }],
+              },
+            })}><PlusOutlined /></IconBtn>
+          </div>
+          <div className="field">
             <label htmlFor="dmn-variables">
-              Variables <Hint text="Evaluate tự Save+Deploy trước nếu bảng đang sửa dở." />
+              Variables{' '}
+              <Hint text="Service evaluate ở frontend theo thứ tự dependency. Engine chỉ chạy decision chính (tự Save+Deploy trước nếu đang sửa dở)." />
             </label>
             <textarea id="dmn-variables" rows={5} value={variablesText}
               onChange={(e) => setVariablesText(e.target.value)} />
           </div>
-          <button type="button" className="btn" disabled={busy}
-            onClick={() => void onEvaluate()}>
-            <PlayCircleOutlined aria-hidden /> Evaluate
-          </button>
-          {evalResult && <pre>{evalResult}</pre>}
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn" disabled={busy}
+              onClick={() => void onEvaluateService()}>
+              <PlayCircleOutlined aria-hidden /> Evaluate service
+            </button>
+            <button type="button" className="btn secondary" disabled={busy}
+              title="Backend /evaluate theo key: chỉ decision chính trên engine"
+              onClick={() => void onEvaluateEngine()}>
+              Engine (chính)
+            </button>
+          </div>
+          {serviceResult && (
+            <div>
+              {serviceResult.steps.map((step, i) => (
+                <div key={step.decisionId} style={{ marginTop: 8 }}>
+                  <strong>{i + 1}. {step.name}</strong>{' '}
+                  <code>{step.decisionId}</code>{' '}
+                  <span style={{ color: 'var(--muted)', fontSize: 12 }}>
+                    rule khớp: {step.matchedRuleIds.join(', ') || '—'}
+                  </span>
+                  <pre>{JSON.stringify(step.outputs, null, 2)}</pre>
+                </div>
+              ))}
+              <strong>Output gộp</strong>
+              <pre>{JSON.stringify(serviceResult.outputs, null, 2)}</pre>
+            </div>
+          )}
+          {engineResult && <pre>{engineResult}</pre>}
         </div>
       )}
     </section>

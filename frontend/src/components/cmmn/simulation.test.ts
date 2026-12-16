@@ -168,3 +168,34 @@ describe('layoutCmmnGraph', () => {
     }
   });
 });
+
+describe('CmmnSimulation timer trigger', () => {
+  it('timerEvent available trong triggers, trigger kích entry sentry', () => {
+    const graph: CmmnGraph = {
+      nodes: [
+        {
+          id: 'slaTimer', type: 'timerEvent', label: 'SLA timer',
+          x: 0, y: 0, props: { timerDuration: 'PT4H' },
+        },
+        {
+          id: 'escalate', type: 'humanTask', label: 'Escalate',
+          x: 200, y: 0, props: {},
+        },
+      ],
+      edges: [{
+        id: 'e1', kind: 'entry', source: 'slaTimer', target: 'escalate',
+        standardEvent: 'occur',
+      }],
+    };
+    const sim = new CmmnSimulation(graph, {});
+    expect(sim.state.triggers).toEqual([
+      { nodeId: 'slaTimer', label: 'SLA timer', kind: 'timer' },
+    ]);
+    expect(sim.state.status.escalate).toBe('waiting');
+    sim.trigger('slaTimer');
+    expect(sim.state.status.slaTimer).toBe('completed');
+    expect(sim.state.status.escalate).toBe('active');
+    expect(sim.state.triggers).toEqual([]);
+    expect(sim.state.log.some((l) => l.note.includes('Timer occur'))).toBe(true);
+  });
+});

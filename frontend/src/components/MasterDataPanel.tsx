@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { masterDataApi } from '../api/client';
 import { ApiError, Identity, MasterDataCollection, MasterDataItem } from '../api/types';
 import { ReloadOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
 import { Hint, IconBtn } from './ui';
+import { useSaveAllRegistration } from './saveAll';
 
 const SAMPLE_IMPORT = JSON.stringify(
   {
@@ -19,12 +20,18 @@ const SAMPLE_IMPORT = JSON.stringify(
   null, 2,
 );
 
-export function MasterDataPanel({ identity }: { identity: Identity }) {
+export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
+  identity: Identity;
+  saveTabId?: string;
+  saveLabel?: string;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [collections, setCollections] = useState<MasterDataCollection[]>([]);
   const [selected, setSelected] = useState<MasterDataCollection | null>(null);
   const [suggestions, setSuggestions] = useState<MasterDataItem[]>([]);
   const [query, setQuery] = useState('');
   const [editor, setEditor] = useState(SAMPLE_IMPORT);
+  const [baseline, setBaseline] = useState(SAMPLE_IMPORT);
   const [mode, setMode] = useState('replace');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -58,13 +65,27 @@ export function MasterDataPanel({ identity }: { identity: Identity }) {
     return () => clearTimeout(timer);
   }, [identity, selected, query]);
 
+  const dirty = editor !== baseline;
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  const editorRef = useRef(editor);
+  editorRef.current = editor;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const importCore = async () => {
+    const text = editorRef.current;
+    const imported = await masterDataApi.importCollection(
+      identity, JSON.parse(text), modeRef.current);
+    setNotice(`Đã import ${imported.key} v${imported.version} (${imported.items.length} item).`);
+    setBaseline(text);
+    await load();
+    setSelected(imported);
+  };
+  useSaveAllRegistration(
+    saveTabId, saveLabel ?? 'Master Data', dirty, importCore);
   const importCollection = async () => {
     setError(null);
     try {
-      const imported = await masterDataApi.importCollection(identity, JSON.parse(editor), mode);
-      setNotice(`Đã import ${imported.key} v${imported.version} (${imported.items.length} item).`);
-      await load();
-      setSelected(imported);
+      await importCore();
     } catch (e) {
       setError(e instanceof SyntaxError ? 'JSON không hợp lệ: ' + e.message : describe(e));
     }

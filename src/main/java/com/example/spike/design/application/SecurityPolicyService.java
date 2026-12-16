@@ -25,13 +25,17 @@ import org.springframework.transaction.annotation.Transactional;
  * policy via {@code securityPolicyKey} (BPMN node/process props, CMMN
  * caseProps/node props, or the XML attribute of the same name).
  *
- * <p>Enforcement is deliberately basic until real OIDC/identity lands:
- * a defined policy allows callers whose declared groups intersect
- * {@code allowedGroups} (or {@code admin}); a caller with no declared
- * groups is the internal/system dev caller and passes with a warning;
- * a referenced policy with no definition warns and does not block
- * (partial — the reference is format-checked by the validators, but
- * there is nothing to enforce against yet).
+ * <p>Enforcement fails closed: a defined policy allows callers whose
+ * declared groups intersect {@code allowedGroups} (or {@code admin});
+ * a referenced policy with NO definition in the caller's tenant
+ * blocks the action with 422 {@code DESIGN_SECURITY_POLICY_UNDEFINED}
+ * for everyone (including admin and the dev/system caller) until the
+ * policy is defined — a dangling reference must never silently mean
+ * "unrestricted". The one remaining dev allowance: in dev-header mode
+ * a caller with no declared groups is the internal/system dev caller
+ * and passes a defined policy with a warning; in oidc mode the bridge
+ * always declares groups (sentinel when the token has none), so that
+ * allowance cannot trigger there.
  */
 @Service
 public class SecurityPolicyService {
@@ -89,8 +93,10 @@ public class SecurityPolicyService {
 
     /**
      * Enforces every referenced policy for one runtime action. Returns
-     * warnings (missing definition, dev-mode bypass); throws 403 when a
-     * defined policy does not allow the caller's declared groups.
+     * warnings (dev-mode bypass of a defined policy only); throws 422
+     * {@code DESIGN_SECURITY_POLICY_UNDEFINED} when a referenced policy
+     * has no definition in this tenant, and 403 when a defined policy
+     * does not allow the caller's declared groups.
      */
     public List<String> enforce(String tenantId, Set<String> callerGroups,
                                 Set<String> policyKeys, String action) {
@@ -104,10 +110,14 @@ public class SecurityPolicyService {
                     .findFirstByTenantIdAndPolicyKeyOrderByVersionDesc(
                             tenant(tenantId), policyKey);
             if (policy.isEmpty()) {
-                warnings.add("Security policy '" + policyKey + "' has no "
-                        + "definition in this tenant; " + action
-                        + " is not restricted by it (partial)");
-                continue;
+                throw new ModelingException(
+                        ErrorCodes.SECURITY_POLICY_UNDEFINED, 422,
+                        "Security policy '" + policyKey + "' has no "
+                                + "definition in tenant '"
+                                + tenant(tenantId) + "'; " + action
+                                + " is blocked until the policy is "
+                                + "defined (POST /api/design/"
+                                + "security-policies)");
             }
             List<String> allowed = parseGroupsText(policy.get().getAllowedGroups());
             if (groups.isEmpty()) {

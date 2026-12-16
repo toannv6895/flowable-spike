@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -13,8 +12,11 @@ import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.modeling.domain.ModelingTypes;
+import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.engine.RepositoryService;
 import org.flowable.engine.RuntimeService;
+import org.flowable.engine.TaskService;
+import org.flowable.engine.runtime.Execution;
 import org.flowable.engine.repository.Deployment;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.flowable.engine.runtime.ProcessInstance;
@@ -48,39 +50,76 @@ public class BpmnRuntimeService {
 
     private final ModelingDefinitionService definitionService;
     private final LinkEventCompiler linkEventCompiler;
+    private final MultipleEventCompiler multipleEventCompiler;
+    private final ComplexGatewayCompiler complexGatewayCompiler;
+    private final ChoreographyCompiler choreographyCompiler;
+    private final ConversationCompiler conversationCompiler;
     private final StandardLoopCompiler standardLoopCompiler;
     private final AdhocSubProcessCompiler adhocSubProcessCompiler;
+    private final HttpTaskCompiler httpTaskCompiler;
     private final SecurityPolicyService securityPolicyService;
     private final RepositoryService repositoryService;
     private final RuntimeService runtimeService;
+    private final TaskService taskService;
+    private final CmmnTaskService cmmnTaskService;
 
     public BpmnRuntimeService(ModelingDefinitionService definitionService,
                               LinkEventCompiler linkEventCompiler,
+                              MultipleEventCompiler multipleEventCompiler,
+                              ComplexGatewayCompiler complexGatewayCompiler,
+                              ChoreographyCompiler choreographyCompiler,
+                              ConversationCompiler conversationCompiler,
                               StandardLoopCompiler standardLoopCompiler,
                               AdhocSubProcessCompiler adhocSubProcessCompiler,
+                              HttpTaskCompiler httpTaskCompiler,
                               SecurityPolicyService securityPolicyService,
                               RepositoryService repositoryService,
-                              RuntimeService runtimeService) {
+                              RuntimeService runtimeService,
+                              TaskService taskService,
+                              CmmnTaskService cmmnTaskService) {
         this.definitionService = definitionService;
         this.linkEventCompiler = linkEventCompiler;
+        this.multipleEventCompiler = multipleEventCompiler;
+        this.complexGatewayCompiler = complexGatewayCompiler;
+        this.choreographyCompiler = choreographyCompiler;
+        this.conversationCompiler = conversationCompiler;
         this.standardLoopCompiler = standardLoopCompiler;
         this.adhocSubProcessCompiler = adhocSubProcessCompiler;
+        this.httpTaskCompiler = httpTaskCompiler;
         this.securityPolicyService = securityPolicyService;
         this.repositoryService = repositoryService;
         this.runtimeService = runtimeService;
+        this.taskService = taskService;
+        this.cmmnTaskService = cmmnTaskService;
     }
 
     public DeployResult deploy(String tenantId, String key) {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.BPMN, key);
         requireDeployable(definition);
-        // Link events are standard BPMN but the OSS parser rejects them;
-        // compile throw/catch pairs into direct flows for deploy only.
-        // Standard loops are likewise ignored by the OSS converter, so
-        // they compile to a gateway loop-back (or block deploy clearly).
-        String xml = adhocSubProcessCompiler.compile(
-                standardLoopCompiler.compile(
-                        linkEventCompiler.compile(requireXml(definition))));
+        // Engine-limit compiles for deploy only (stored XML keeps the
+        // standard form): conversation overlay -> grouping metadata
+        // on the executable process (grouped message exchanges run
+        // as modeled), choreography -> send/receive pair in the
+        // executable process, multiple event -> split events /
+        // event-based or parallel gateway, complex gateway ->
+        // inclusive/exclusive gateway with activation condition, link
+        // throw/catch -> direct flows, standard loop -> gateway
+        // loop-back. Shapes a compiler cannot rewrite safely throw a
+        // clear 422 instead of deploying a silently weaker model.
+        String xml = httpTaskCompiler.compile(
+                adhocSubProcessCompiler.compile(
+                        standardLoopCompiler.compile(linkEventCompiler
+                                .compile(complexGatewayCompiler.compile(
+                                        multipleEventCompiler.compile(
+                                                choreographyCompiler.compile(
+                                                        conversationCompiler
+                                                                .compile(
+                                                                        requireXml(definition),
+                                                                        key,
+                                                                        definition.content()),
+                                                        key,
+                                                        definition.content())))))));
         try {
             var builder = repositoryService.createDeployment()
                     .name(key)
@@ -138,6 +177,79 @@ public class BpmnRuntimeService {
         }
     }
 
+
+    public record MessageResult(String processInstanceId, String messageName,
+                                boolean processExists) {
+    }
+
+    public record CompleteTaskResult(String taskId, boolean completed) {
+    }
+
+    /**
+     * Correlates a BPMN message to the execution of this process instance
+     * waiting on it (intermediate message catch / message boundary).
+     * Another tenant's process reads as 404; no waiting execution is 409.
+     */
+    public MessageResult correlateMessage(String tenantId,
+                                          String processInstanceId,
+                                          String messageName,
+                                          Map<String, Object> variables) {
+        requireProcess(tenantId, processInstanceId);
+        if (messageName == null || messageName.isBlank()) {
+            throw new ModelingException(ErrorCodes.MESSAGE_NOT_CORRELATED, 400,
+                    "messageName is required");
+        }
+        Execution waiting = runtimeService.createExecutionQuery()
+                .processInstanceId(processInstanceId)
+                .messageEventSubscriptionName(messageName)
+                .singleResult();
+        if (waiting == null) {
+            throw new ModelingException(ErrorCodes.MESSAGE_NOT_CORRELATED, 409,
+                    "No execution of process '" + processInstanceId
+                            + "' is waiting for message '" + messageName + "'");
+        }
+        runtimeService.messageEventReceived(messageName, waiting.getId(),
+                variables == null ? Map.of() : variables);
+        boolean exists = runtimeService.createProcessInstanceQuery()
+                .processInstanceId(processInstanceId).singleResult() != null;
+        return new MessageResult(processInstanceId, messageName, exists);
+    }
+
+    /**
+     * Completes a BPMN user task or CMMN human task directly (tasks
+     * without a form; form tasks normally complete via form submit).
+     * Another tenant's task reads as 404.
+     */
+    public CompleteTaskResult completeTask(String tenantId, String taskId,
+                                           Map<String, Object> variables) {
+        Map<String, Object> vars = variables == null ? Map.of() : variables;
+        var bpmnTask = taskService.createTaskQuery().taskId(taskId).singleResult();
+        if (bpmnTask != null) {
+            requireTaskTenant(tenantId, bpmnTask.getTenantId(), taskId);
+            taskService.complete(taskId, vars);
+            return new CompleteTaskResult(taskId, true);
+        }
+        var cmmnTask = cmmnTaskService.createTaskQuery().taskId(taskId).singleResult();
+        if (cmmnTask != null) {
+            requireTaskTenant(tenantId, cmmnTask.getTenantId(), taskId);
+            cmmnTaskService.complete(taskId, vars);
+            return new CompleteTaskResult(taskId, true);
+        }
+        throw new ModelingException(ErrorCodes.TASK_NOT_FOUND, 404,
+                "No task '" + taskId + "' in this tenant");
+    }
+
+    private void requireTaskTenant(String tenantId, String taskTenantId,
+                                   String taskId) {
+        String engineTenant = EngineTenant.engineTenantId(tenantId);
+        boolean matches = engineTenant == null
+                ? taskTenantId == null || taskTenantId.isBlank()
+                : engineTenant.equals(taskTenantId);
+        if (!matches) {
+            throw new ModelingException(ErrorCodes.TASK_NOT_FOUND, 404,
+                    "No task '" + taskId + "' in this tenant");
+        }
+    }
 
     /**
      * Ad-hoc runtime: the OSS engine runs ad-hoc subprocesses for real
@@ -273,14 +385,19 @@ public class BpmnRuntimeService {
     }
 
     /**
-     * Modeling-only / engine-unsupported elements (multiple event,
-     * choreography, conversation, complex gateway, business rule task)
-     * vẽ/import/export được nhưng Flowable OSS không execute — chặn
-     * deploy rõ ràng thay vì để engine parse lỗi khó hiểu. Quét cả
-     * content graph lẫn XML (definition lưu chỉ có XML qua API).
+     * Deploy gate for elements with no compile: business rule task
+     * (needs Drools) blocks deploy clearly. Multiple event, complex
+     * gateway, choreography and conversation compile at deploy (see
+     * the compilers), so they only block here when the saved graph
+     * carries them but the saved XML does not contain the node —
+     * deploying the XML would silently drop the modeled element.
+     * Quét cả content graph lẫn XML (definition lưu chỉ có XML qua
+     * API); shape conversation không compilable do
+     * ConversationCompiler chặn với lý do chi tiết.
      */
     private void requireDeployable(ModelingDefinition definition) {
         List<String> blocked = new ArrayList<>();
+        List<String> missingFromXml = new ArrayList<>();
         var content = definition.content();
         if (content != null && content.hasNonNull("nodes")
                 && content.get("nodes").isArray()) {
@@ -289,17 +406,23 @@ public class BpmnRuntimeService {
                         ? node.get("type").asText("") : "";
                 String normalized = type.substring(type.lastIndexOf(':') + 1)
                         .toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+                String id = node.hasNonNull("id")
+                        ? node.get("id").asText("") : "?";
                 if (BpmnValidator.MODELING_ONLY_TYPES.contains(normalized)
                         || BpmnValidator.ENGINE_UNSUPPORTED_TYPES
                                 .contains(normalized)) {
-                    String id = node.hasNonNull("id")
-                            ? node.get("id").asText("") : "?";
                     blocked.add(type + " '" + id + "'");
+                } else if (BpmnValidator.COMPILABLE_TYPES.contains(normalized)
+                        && definition.xml() != null
+                        && !definition.xml().contains("id=\"" + id + "\"")) {
+                    missingFromXml.add(type + " '" + id + "'");
                 }
             }
         }
-        if (blocked.isEmpty() && definition.xml() != null) {
-            blocked.addAll(blockedXmlElements(definition.xml()));
+        if (blocked.isEmpty() && definition.xml() != null
+                && Pattern.compile("<(?:[A-Za-z0-9_]+:)?businessRuleTask[\\s>]")
+                        .matcher(definition.xml()).find()) {
+            blocked.add("businessRuleTask");
         }
         if (!blocked.isEmpty()) {
             throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
@@ -308,36 +431,14 @@ public class BpmnRuntimeService {
                             + blocked + " are not executed by the engine; "
                             + "remove or replace them before deploying");
         }
-    }
-
-    private List<String> blockedXmlElements(String xml) {
-        List<String> blocked = new ArrayList<>();
-        for (String element : List.of("complexGateway", "businessRuleTask",
-                "choreographyTask", "subChoreography", "callChoreography",
-                "conversation", "subConversation", "callConversation")) {
-            if (Pattern.compile("<[A-Za-z0-9_]+:" + element + "[\\s>]")
-                    .matcher(xml).find()) {
-                blocked.add(element);
-            }
+        if (!missingFromXml.isEmpty()) {
+            throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
+                    "BPMN deploy blocked for '" + definition.key()
+                            + "': graph elements " + missingFromXml
+                            + " are not present in the saved XML, so "
+                            + "deploying would silently drop them; "
+                            + "regenerate/save the XML from the editor");
         }
-        if (xml.contains("parallelMultiple=\"true\"")) {
-            blocked.add("parallelMultipleCatch");
-        }
-        // Multiple event trong XML: event chứa >1 event definition.
-        Matcher events = Pattern.compile(
-                "<[A-Za-z0-9_]+:(startEvent|intermediateCatchEvent"
-                        + "|boundaryEvent)\\b[^>]*>(.*?)"
-                        + "</[A-Za-z0-9_]+:\\1>",
-                Pattern.DOTALL).matcher(xml);
-        while (events.find()) {
-            long definitions = Pattern.compile("EventDefinition")
-                    .matcher(events.group(2)).results().count();
-            if (definitions > 1) {
-                blocked.add("multipleEvent");
-                break;
-            }
-        }
-        return blocked;
     }
 
     private String requireXml(ModelingDefinition definition) {

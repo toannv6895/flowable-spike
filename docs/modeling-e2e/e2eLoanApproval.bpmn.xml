@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:sr="http://orchestrate.example/sr" xmlns:flowable="http://flowable.org/bpmn" xmlns:form="http://example.com/form" xmlns:sla="http://example.com/sla" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_e2eLoanApproval" targetNamespace="http://orchestrate.example/bpmn">
+  <bpmn:process id="e2eLoanApproval" name="E2E Loan Approval" isExecutable="true">
+    <bpmn:extensionElements>
+      <sr:reference key="variable:salary" dataObjectKey="number" />
+      <sr:reference key="variable:amount" dataObjectKey="number" />
+      <sr:reference key="variable:riskTier" dataObjectKey="string" />
+    </bpmn:extensionElements>
+    <bpmn:startEvent id="start" name="Start">
+      <bpmn:outgoing>flowStart</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:scriptTask id="computeScore" name="Compute score" scriptFormat="groovy">
+      <bpmn:incoming>flowStart</bpmn:incoming>
+      <bpmn:outgoing>flowScript</bpmn:outgoing>
+      <bpmn:script>execution.setVariable('score', salary / 100)</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:serviceTask id="decideLoan" name="Decide loan" flowable:type="dmn" flowable:decisionTableReferenceKey="e2eLoanDecision" flowable:decisionTableSameDeployment="false" flowable:decisionTableThrowErrorOnNoHits="false" flowable:resultVariable="dmnResult">
+      <bpmn:extensionElements>
+        <sr:reference decisionKey="e2eLoanDecision" />
+        <flowable:field name="decisionTableReferenceKey">
+          <flowable:string>e2eLoanDecision</flowable:string>
+        </flowable:field>
+        <flowable:field name="decisionTableSameDeployment">
+          <flowable:string>false</flowable:string>
+        </flowable:field>
+        <flowable:field name="decisionTableThrowErrorOnNoHits">
+          <flowable:string>false</flowable:string>
+        </flowable:field>
+        <flowable:field name="resultVariable">
+          <flowable:string>dmnResult</flowable:string>
+        </flowable:field>
+      </bpmn:extensionElements>
+      <bpmn:incoming>flowScript</bpmn:incoming>
+      <bpmn:outgoing>flowDecide</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="assocData">
+        <bpmn:targetRef>loanData</bpmn:targetRef>
+      </bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="approvalGateway" name="Approved?">
+      <bpmn:incoming>flowDecide</bpmn:incoming>
+      <bpmn:outgoing>flowApprove</bpmn:outgoing>
+      <bpmn:outgoing>flowReject</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="calcVat" name="Calculate total with VAT" flowable:delegateExpression="${serviceRegistryTask}">
+      <bpmn:extensionElements>
+        <sr:reference key="e2eCalcService" serviceKey="e2eCalcService" operationKey="vat" />
+        <sr:service key="e2eCalcService" operation="vat" />
+        <sr:inputMapping>[{"name":"amount","variable":"amount"}]</sr:inputMapping>
+        <sr:outputMapping>[{"path":"total","variable":"totalWithVat","missing":"ignore","nullValue":"setToNull"}]</sr:outputMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>flowApprove</bpmn:incoming>
+      <bpmn:outgoing>flowVat</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="managerApprove" name="Manager approve" flowable:assignee="olivia" flowable:candidateGroups="managers" flowable:formKey="loanApplication">
+      <bpmn:extensionElements>
+        <sr:reference formKey="loanApplication" slaKey="loanApplicationSLA" />
+        <form:reference key="loanApplication" />
+        <sla:reference key="loanApplicationSLA" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>flowVat</bpmn:incoming>
+      <bpmn:outgoing>flowManager</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:boundaryEvent id="approveTimer" name="Approve overdue" attachedToRef="managerApprove">
+      <bpmn:outgoing>flowEscalate</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="approveTimer_timer">
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT30S</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:intermediateCatchEvent id="waitDisbursement" name="Wait disbursement">
+      <bpmn:incoming>flowManager</bpmn:incoming>
+      <bpmn:outgoing>flowDisbursed</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="waitDisbursement_messageDef" messageRef="Message_loanDisbursed" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:endEvent id="endApproved" name="Approved">
+      <bpmn:incoming>flowDisbursed</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:userTask id="notifyReject" name="Notify rejection" flowable:assignee="olivia">
+      <bpmn:incoming>flowReject</bpmn:incoming>
+      <bpmn:outgoing>flowNotifyEnd</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="endRejected" name="Rejected">
+      <bpmn:incoming>flowNotifyEnd</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="endEscalated" name="Escalated">
+      <bpmn:incoming>flowEscalate</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:dataObjectReference id="loanData" name="Loan application data" dataObjectRef="loanData_object" />
+    <bpmn:dataObject id="loanData_object" name="loanApplicationData" />
+    <bpmn:sequenceFlow id="flowStart" sourceRef="start" targetRef="computeScore" />
+    <bpmn:sequenceFlow id="flowScript" sourceRef="computeScore" targetRef="decideLoan" />
+    <bpmn:sequenceFlow id="flowDecide" sourceRef="decideLoan" targetRef="approvalGateway" />
+    <bpmn:sequenceFlow id="flowApprove" name="approved" sourceRef="approvalGateway" targetRef="calcVat">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${approved}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flowReject" name="not approved" sourceRef="approvalGateway" targetRef="notifyReject">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${!approved}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flowVat" sourceRef="calcVat" targetRef="managerApprove" />
+    <bpmn:sequenceFlow id="flowManager" sourceRef="managerApprove" targetRef="waitDisbursement" />
+    <bpmn:sequenceFlow id="flowDisbursed" sourceRef="waitDisbursement" targetRef="endApproved" />
+    <bpmn:sequenceFlow id="flowNotifyEnd" sourceRef="notifyReject" targetRef="endRejected" />
+    <bpmn:sequenceFlow id="flowEscalate" sourceRef="approveTimer" targetRef="endEscalated" />
+    <bpmn:textAnnotation id="note">
+      <bpmn:text>DMN decides, manager confirms</bpmn:text>
+    </bpmn:textAnnotation>
+    <bpmn:association id="assocNote" associationDirection="One" sourceRef="approvalGateway" targetRef="note" />
+  </bpmn:process>
+  <bpmn:message id="Message_loanDisbursed" name="loanDisbursed" />
+  <bpmndi:BPMNDiagram id="Diagram_1">
+    <bpmndi:BPMNPlane id="Plane_1" bpmnElement="e2eLoanApproval">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="60" y="200" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="computeScore_di" bpmnElement="computeScore">
+        <dc:Bounds x="170" y="178" width="130" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="decideLoan_di" bpmnElement="decideLoan">
+        <dc:Bounds x="330" y="178" width="130" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="approvalGateway_di" bpmnElement="approvalGateway">
+        <dc:Bounds x="500" y="185" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="calcVat_di" bpmnElement="calcVat">
+        <dc:Bounds x="610" y="120" width="130" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="managerApprove_di" bpmnElement="managerApprove">
+        <dc:Bounds x="790" y="120" width="130" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="approveTimer_di" bpmnElement="approveTimer">
+        <dc:Bounds x="837" y="182" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="waitDisbursement_di" bpmnElement="waitDisbursement">
+        <dc:Bounds x="980" y="132" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="endApproved_di" bpmnElement="endApproved">
+        <dc:Bounds x="1110" y="132" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="notifyReject_di" bpmnElement="notifyReject">
+        <dc:Bounds x="610" y="300" width="130" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="endRejected_di" bpmnElement="endRejected">
+        <dc:Bounds x="790" y="312" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="endEscalated_di" bpmnElement="endEscalated">
+        <dc:Bounds x="837" y="380" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="loanData_di" bpmnElement="loanData">
+        <dc:Bounds x="330" y="320" width="54" height="72" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="note_di" bpmnElement="note">
+        <dc:Bounds x="500" y="320" width="150" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="flowStart_di" bpmnElement="flowStart">
+        <di:waypoint x="96" y="218" />
+        <di:waypoint x="170" y="218" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flowScript_di" bpmnElement="flowScript">
+        <di:waypoint x="300" y="218" />
+        <di:waypoint x="330" y="218" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flowDecide_di" bpmnElement="flowDecide">
+        <di:waypoint x="460" y="218" />
+        <di:waypoint x="500" y="210" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flowApprove_di" bpmnElement="flowApprove">
+        <di:waypoint x="550" y="210" />
+        <di:waypoint x="610" y="160" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flowReject_di" bpmnElement="flowReject">
+        <di:waypoint x="550" y="210" />
+        <di:waypoint x="610" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flowVat_di" bpmnElement="flowVat">
+        <di:waypoint x="740" y="160" />
+        <di:waypoint x="790" y="160" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flowManager_di" bpmnElement="flowManager">
+        <di:waypoint x="920" y="160" />
+        <di:waypoint x="980" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flowDisbursed_di" bpmnElement="flowDisbursed">
+        <di:waypoint x="1016" y="150" />
+        <di:waypoint x="1110" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flowNotifyEnd_di" bpmnElement="flowNotifyEnd">
+        <di:waypoint x="740" y="340" />
+        <di:waypoint x="790" y="330" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="flowEscalate_di" bpmnElement="flowEscalate">
+        <di:waypoint x="873" y="200" />
+        <di:waypoint x="837" y="398" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="assocData_di" bpmnElement="assocData">
+        <di:waypoint x="460" y="218" />
+        <di:waypoint x="330" y="356" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="assocNote_di" bpmnElement="assocNote">
+        <di:waypoint x="550" y="210" />
+        <di:waypoint x="500" y="355" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

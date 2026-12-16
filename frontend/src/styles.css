@@ -724,6 +724,8 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 }
 .model-hierarchy-item:hover { background: var(--surface-2); }
 .model-hierarchy-item.current { font-weight: 700; color: var(--accent); }
+.model-refs { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.model-refs table { margin-top: 8px; font-size: 12.5px; }
 
 /* BPMN/DMN/Work cùng tông sáng phẳng */
 .bpmn-palette-item { background: #fff; border-color: transparent; border-radius: 3px; }

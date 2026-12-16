@@ -514,7 +514,7 @@ class ModelingBatchHttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.warnings.length()").value(0));
 
-        // Missing policy definition warns, does not block (partial).
+        // Missing policy definition blocks (422, fail closed).
         String missingKey = "missingPolicyProcess" + suffix;
         saveModeling("bpmn", missingKey,
                 content.replace(policyKey, "noSuchPolicy" + suffix),
@@ -524,9 +524,9 @@ class ModelingBatchHttpTest {
                         .header(GROUPS, WRITE)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"variables\":{}}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.warnings[0]").value(
-                        org.hamcrest.Matchers.containsString("no definition")));
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errorCode")
+                        .value("DESIGN_SECURITY_POLICY_UNDEFINED"));
 
         // CMMN trigger enforcement via caseProps policy.
         String caseKey = "policyCase" + suffix;
@@ -580,7 +580,7 @@ class ModelingBatchHttpTest {
     // --- app package ---
 
     @Test
-    void packageDeployPartialRollbackAndTenantIsolation() throws Exception {
+    void packageDeployAtomicRollbackAndTenantIsolation() throws Exception {
         String suffix = String.valueOf(System.nanoTime());
         String workspace = "pkgWs" + suffix;
         String app = "pkgApp" + suffix;
@@ -604,33 +604,55 @@ class ModelingBatchHttpTest {
         designPost("/models", modelBody(workspace, app, "form",
                 "missingForm" + suffix));
 
-        // v1: bpmn + seed form deploy, missing form fails clearly -> PARTIAL.
+        // v1: missing form fails the snapshot phase -> FAILED and
+        // NOTHING deploys (atomic; no PARTIAL anymore).
         JsonNode v1 = packagePost(app, "/package/deploy", workspace);
         assertThat(v1.path("version").asInt()).isEqualTo(1);
-        assertThat(v1.path("status").asText()).isEqualTo("PARTIAL");
-        assertThat(modelStatus(v1, "bpmn", processKey)).isEqualTo("DEPLOYED");
-        assertThat(modelStatus(v1, "form", "loanApplication")).isEqualTo("DEPLOYED");
+        assertThat(v1.path("status").asText()).isEqualTo("FAILED");
+        assertThat(modelStatus(v1, "bpmn", processKey)).isEqualTo("SKIPPED");
+        assertThat(modelStatus(v1, "form", "loanApplication"))
+                .isEqualTo("SKIPPED");
         JsonNode missing = modelEntry(v1, "form", "missingForm" + suffix);
         assertThat(missing.path("status").asText()).isEqualTo("FAILED");
         assertThat(missing.path("error").asText()).isNotBlank();
 
-        // Change the process, deploy v2, then roll back to v1 snapshots.
+        // Create the missing form, change the process, deploy v2.
+        mockMvc.perform(post("/api/forms")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS, "access-forms")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"missingForm" + suffix
+                                + "\",\"name\":\"Missing Form\","
+                                + "\"components\":[{\"id\":\"title\","
+                                + "\"type\":\"text\",\"variable\":\"title\"}],"
+                                + "\"outcomes\":[{\"value\":\"submit\","
+                                + "\"primary\":true}]}"))
+                .andExpect(status().isOk());
         saveModeling("bpmn", processKey, contentV1,
                 simpleProcessXml(processKey, "Review V2"));
         JsonNode v2 = packagePost(app, "/package/deploy", workspace);
         assertThat(v2.path("version").asInt()).isEqualTo(2);
+        assertThat(v2.path("status").asText()).isEqualTo("DEPLOYED");
+
+        // Deploy v3 (Review V3), then roll back to v2 snapshots.
+        saveModeling("bpmn", processKey, contentV1,
+                simpleProcessXml(processKey, "Review V3"));
+        JsonNode v3 = packagePost(app, "/package/deploy", workspace);
+        assertThat(v3.path("version").asInt()).isEqualTo(3);
+        assertThat(v3.path("status").asText()).isEqualTo("DEPLOYED");
         JsonNode rolledBack = packagePost(app, "/package/rollback", workspace);
-        assertThat(rolledBack.path("version").asInt()).isEqualTo(3);
+        assertThat(rolledBack.path("version").asInt()).isEqualTo(4);
         assertThat(rolledBack.path("action").asText()).isEqualTo("ROLLBACK");
-        assertThat(rolledBack.path("sourceVersion").asInt()).isEqualTo(1);
+        assertThat(rolledBack.path("sourceVersion").asInt()).isEqualTo(2);
+        assertThat(rolledBack.path("status").asText()).isEqualTo("DEPLOYED");
         assertThat(modelStatus(rolledBack, "bpmn", processKey))
                 .isEqualTo("DEPLOYED");
-        // The modeling definition is back to the V1 snapshot content.
+        // The modeling definition is back to the V2 snapshot content.
         MvcResult definition = mockMvc.perform(get(BASE + "/bpmn/" + processKey)
                         .header(USER, "olivia").header(TENANT, "default")
                         .header(GROUPS, WRITE))
                 .andExpect(status().isOk()).andReturn();
-        assertThat(read(definition).path("xml").asText()).contains("Review V1");
+        assertThat(read(definition).path("xml").asText()).contains("Review V2");
 
         // Status/versions reflect the rollback as latest.
         mockMvc.perform(get(DESIGN + "/apps/" + app + "/package/status")
@@ -638,7 +660,7 @@ class ModelingBatchHttpTest {
                         .header(USER, "olivia").header(TENANT, "default")
                         .header(GROUPS, "access-design"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.version").value(3))
+                .andExpect(jsonPath("$.version").value(4))
                 .andExpect(jsonPath("$.action").value("ROLLBACK"));
         MvcResult versions = mockMvc.perform(get(
                         DESIGN + "/apps/" + app + "/package/versions")
@@ -646,7 +668,7 @@ class ModelingBatchHttpTest {
                         .header(USER, "olivia").header(TENANT, "default")
                         .header(GROUPS, "access-design"))
                 .andExpect(status().isOk()).andReturn();
-        assertThat(read(versions).size()).isEqualTo(3);
+        assertThat(read(versions).size()).isEqualTo(4);
 
         // Tenant isolation: another tenant sees no app/package.
         mockMvc.perform(get(DESIGN + "/apps/" + app + "/package/status")

@@ -33,19 +33,24 @@ public class DmnRuntimeService {
     private final ModelingDefinitionService definitionService;
     private final DmnRepositoryService dmnRepositoryService;
     private final DmnDecisionService dmnDecisionService;
+    private final DmnDecisionServiceCompiler decisionServiceCompiler;
 
     public DmnRuntimeService(ModelingDefinitionService definitionService,
                              DmnRepositoryService dmnRepositoryService,
-                             DmnDecisionService dmnDecisionService) {
+                             DmnDecisionService dmnDecisionService,
+                             DmnDecisionServiceCompiler decisionServiceCompiler) {
         this.definitionService = definitionService;
         this.dmnRepositoryService = dmnRepositoryService;
         this.dmnDecisionService = dmnDecisionService;
+        this.decisionServiceCompiler = decisionServiceCompiler;
     }
 
     public DeployResult deploy(String tenantId, String key) {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.DMN, key);
-        String xml = requireXml(definition);
+        // Stored XML keeps the standard decisionService; the deploy copy
+        // drops it or the engine registers no decision by key.
+        String xml = decisionServiceCompiler.compile(requireXml(definition));
         try {
             var builder = dmnRepositoryService.createDeployment()
                     .name(key)
@@ -55,6 +60,19 @@ public class DmnRuntimeService {
                 builder.tenantId(engineTenant);
             }
             DmnDeployment deployment = builder.deploy();
+            if (engineTenant == null) {
+                // Default tenant deploys blank for BPMN/Work, but CMMN
+                // cases deploy under the explicit "default" tenant and a
+                // CMMN decision task resolves the decision in the case
+                // tenant with no blank-tenant fallback. Deploy a second
+                // copy under the explicit tenant so both resolve.
+                dmnRepositoryService.createDeployment()
+                        .name(key)
+                        .addString(key + ".dmn.xml", xml)
+                        .tenantId(com.example.spike.modeling.domain
+                                .ModelingDefaults.DEFAULT_TENANT)
+                        .deploy();
+            }
             DmnDecision deployed = dmnRepositoryService.createDecisionQuery()
                     .deploymentId(deployment.getId())
                     .decisionKey(key)

@@ -3,6 +3,7 @@ package com.example.spike.identity.api;
 import java.util.Map;
 
 import com.example.spike.form.application.FormAccessControl;
+import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.IdentityService;
 import com.example.spike.identity.domain.ErrorCodes;
 import com.example.spike.identity.domain.IdentityDefaults;
@@ -27,10 +28,38 @@ public class IdentityController {
 
     private final IdentityService identityService;
     private final FormAccessControl accessControl;
+    private final IdentityProperties properties;
 
-    public IdentityController(IdentityService identityService, FormAccessControl accessControl) {
+    public IdentityController(IdentityService identityService,
+                              FormAccessControl accessControl,
+                              IdentityProperties properties) {
         this.identityService = identityService;
         this.accessControl = accessControl;
+        this.properties = properties;
+    }
+
+    /**
+     * Caller's effective identity: {mode, userId, tenantId, groups}.
+     * In oidc mode the values come from the validated JWT claims (the
+     * bridge filter overwrites the headers); in dev-header mode from
+     * the stand-in headers (null userId = dev/system caller).
+     */
+    @GetMapping(ApiPaths.ME)
+    public Map<String, Object> me(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("mode", properties.isOidcMode()
+                ? IdentityProperties.MODE_OIDC
+                : IdentityProperties.MODE_DEV_HEADER);
+        body.put("userId", identity.userId());
+        body.put("tenantId", identity.effectiveTenant());
+        body.put("groups", identity.groups().stream()
+                .filter(g -> !IdentityDefaults.NO_GROUPS_SENTINEL.equals(g))
+                .sorted().toList());
+        return body;
     }
 
     @GetMapping(ApiPaths.USERS)

@@ -3,10 +3,10 @@ import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
   CheckCircleOutlined, CloseOutlined, ColumnWidthOutlined, DeleteOutlined,
   DownloadOutlined, EditOutlined, ExpandOutlined, LayoutOutlined,
-  LockOutlined, MinusOutlined, PauseCircleOutlined, PlayCircleOutlined,
+  MinusOutlined, PauseCircleOutlined, PlayCircleOutlined,
   PlusOutlined, RedoOutlined, ReloadOutlined, RocketOutlined, SaveOutlined,
   SearchOutlined, SelectOutlined, StepForwardOutlined, SwapOutlined,
-  UndoOutlined, UnlockOutlined, UploadOutlined,
+  UndoOutlined, UploadOutlined,
   VerticalAlignMiddleOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from '@ant-design/icons';
 import 'diagram-js/assets/diagram-js.css';
@@ -21,7 +21,8 @@ import {
 } from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
-  CanvasXmlToggle, ModelingEditMode, ModelingPalette, XmlCodeEditor,
+  CanvasXmlToggle, ModelingEditMode, ModelingLockButton, ModelingPalette,
+  XmlCodeEditor,
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
 import {
@@ -562,17 +563,14 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         {version != null && <span className="badge">v{version}</span>}
-        <IconBtn label={lock?.locked ? `Lock: ${lock.owner}` : 'Giữ lock'}
-          active={Boolean(lock?.locked && lock.owner === (identity.user || 'anonymous'))}
+        <ModelingLockButton lock={lock} me={identity.user || 'anonymous'}
           disabled={busy || loading}
-          onClick={() => void run(async () => {
+          onToggle={() => void run(async () => {
             const me = identity.user || 'anonymous';
             setLock(lock?.locked && lock.owner === me
               ? await modelingApi.releaseLock(identity, 'cmmn', key)
               : await modelingApi.acquireLock(identity, 'cmmn', key));
-          })}>
-          {lock?.locked ? <LockOutlined /> : <UnlockOutlined />}
-        </IconBtn>
+          })} />
         <IconBtn label="Lưu" disabled={busy || loading}
           onClick={() => void run(async () => setNotice(`Đã lưu ${key} v${await save()}.`))}>
           <SaveOutlined /></IconBtn>
@@ -976,6 +974,16 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
                       ))}
                   </select>
                 </div>
+                {field('Planning group',
+                  'Nhóm planning table lồng (planningTableId); trống = nằm trực tiếp trong table của owner.',
+                  selectedNode.props.planningTableId,
+                  (v) => patchNode({ planningTableId: v || undefined }),
+                  'vd: docsGroup')}
+                {field('Group parent',
+                  'Parent của nhóm: planning group cha hoặc id stage/human task owner; trống = cấp đầu.',
+                  selectedNode.props.planningTableParentId,
+                  (v) => patchNode({ planningTableParentId: v || undefined }),
+                  'vd: reviewStage')}
               </>)}
               {field('Documentation', 'Mô tả element.', selectedNode.props.documentation,
                 (v) => patchNode({ documentation: v }))}
@@ -1133,7 +1141,7 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
                     className="btn secondary builder-mini"
                     onClick={() => simRef.current
                       && applySim(simRef.current.trigger(node.id))}>
-                    ○ {node.label}
+                    {node.type === 'timerEvent' ? '◷' : '○'} {node.label}
                   </button>
                 ))}
             </div>

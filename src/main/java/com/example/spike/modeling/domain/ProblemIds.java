@@ -67,6 +67,29 @@ public final class ProblemIds {
      *  converter ignores standardLoopCharacteristics); shapes the compiler
      *  cannot rewrite block deploy instead of running once silently. */
     public static final String BPMN_LOOP_NOT_COMPILABLE = "BPMN_LOOP_NOT_COMPILABLE";
+    /** Multiple event shape the deploy compiler cannot rewrite safely
+     *  (see MultipleEventCompiler); deploy blocks instead of dropping
+     *  triggers. */
+    public static final String BPMN_MULTIPLE_EVENT_NOT_COMPILABLE =
+            "BPMN_MULTIPLE_EVENT_NOT_COMPILABLE";
+    /** Complex gateway activation condition outside the simple
+     *  token-count / gateway-condition grammar the compiler supports. */
+    public static final String BPMN_COMPLEX_GATEWAY_NOT_COMPILABLE =
+            "BPMN_COMPLEX_GATEWAY_NOT_COMPILABLE";
+    /** Choreography element without the participant/message (or with an
+     *  empty called choreography) needed to compile it to a
+     *  send/receive pair in an executable process. */
+    public static final String BPMN_CHOREOGRAPHY_NOT_COMPILABLE =
+            "BPMN_CHOREOGRAPHY_NOT_COMPILABLE";
+    public static final String BPMN_CHOREOGRAPHY_PARTICIPANT_MISSING =
+            "BPMN_CHOREOGRAPHY_PARTICIPANT_MISSING";
+    public static final String BPMN_CHOREOGRAPHY_MESSAGE_MISSING =
+            "BPMN_CHOREOGRAPHY_MESSAGE_MISSING";
+    /** Conversation shape outside the compilable overlay subset (pure
+     *  conversation diagram, dangling messageFlowRef/participantRef/
+     *  link, called collaboration missing); see ConversationCompiler. */
+    public static final String BPMN_CONVERSATION_NOT_COMPILABLE =
+            "BPMN_CONVERSATION_NOT_COMPILABLE";
 
     public static final String CMMN_NODES_EMPTY = "CMMN_NODES_EMPTY";
     public static final String CMMN_NODE_ID_MISSING = "CMMN_NODE_ID_MISSING";
@@ -146,6 +169,18 @@ public final class ProblemIds {
      *  engine has no case-role model; group mapping is modeling only. */
     public static final String CMMN_CASE_ROLES_NOT_RUNTIME =
             "CMMN_CASE_ROLES_NOT_RUNTIME";
+    /** Case file item multiplicity outside
+     *  ExactlyOne/ZeroOrOne/ZeroOrMore/OneOrMore/Unspecified. */
+    public static final String CMMN_CASE_FILE_MULTIPLICITY_INVALID =
+            "CMMN_CASE_FILE_MULTIPLICITY_INVALID";
+    /** Case file transition with no variable-listener equivalent
+     *  (delete); deploy blocks instead of faking the sentry. */
+    public static final String CMMN_CASE_FILE_TRANSITION_NOT_SUPPORTED =
+            "CMMN_CASE_FILE_TRANSITION_NOT_SUPPORTED";
+    /** Case file shape the deploy compiler cannot rewrite safely
+     *  (unknown sentry source, variable name collision, ...). */
+    public static final String CMMN_CASE_FILE_NOT_COMPILABLE =
+            "CMMN_CASE_FILE_NOT_COMPILABLE";
 
     private ProblemIds() {
     }

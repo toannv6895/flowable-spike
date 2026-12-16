@@ -540,7 +540,11 @@ export function createCmmnEditor(
     const counts = new Map<string, number>();
     elementRegistry.forEach((el: any) => {
       if (!el.type || el.waypoints || !el.props?.discretionary) return;
+      const groupParent = el.props.planningTableParentId
+        ? elementRegistry.get(el.props.planningTableParentId) : undefined;
       const ownerId = el.props.discretionaryParentId
+        || (groupParent && (groupParent.type === 'stage'
+          || groupParent.type === 'humanTask') ? groupParent.id : undefined)
         || (el.parent && el.parent.type === 'stage' ? el.parent.id : undefined);
       if (ownerId) counts.set(ownerId, (counts.get(ownerId) || 0) + 1);
     });

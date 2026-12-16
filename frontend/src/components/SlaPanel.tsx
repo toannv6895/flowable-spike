@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { slaApi } from '../api/client';
 import {
   ApiError,
@@ -10,6 +10,7 @@ import {
 } from '../api/types';
 import { PauseCircleOutlined, PlayCircleOutlined, RedoOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons';
 import { Hint, IconBtn } from './ui';
+import { useSaveAllRegistration } from './saveAll';
 
 const SAMPLE_DEFINITION = JSON.stringify(
   {
@@ -58,11 +59,17 @@ const SAMPLE_CSV = [
  * calendars (CSV import) and running instances. Management endpoints need
  * the access-slas group in the identity bar.
  */
-export function SlaPanel({ identity }: { identity: Identity }) {
+export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
+  identity: Identity;
+  saveTabId?: string;
+  saveLabel?: string;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [definitions, setDefinitions] = useState<SlaDefinition[]>([]);
   const [calendars, setCalendars] = useState<HolidayCalendar[]>([]);
   const [instances, setInstances] = useState<SlaInstance[]>([]);
   const [editor, setEditor] = useState(SAMPLE_DEFINITION);
+  const [baseline, setBaseline] = useState(SAMPLE_DEFINITION);
   const [problems, setProblems] = useState<SlaValidationProblem[]>([]);
   const [calendarKey, setCalendarKey] = useState('vn-holidays');
   const [csv, setCsv] = useState(SAMPLE_CSV);
@@ -108,15 +115,26 @@ export function SlaPanel({ identity }: { identity: Identity }) {
     }
   };
 
+  const dirty = editor !== baseline;
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  const editorRef = useRef(editor);
+  editorRef.current = editor;
+  const deployCore = async () => {
+    const text = editorRef.current;
+    const deployed = await slaApi.deployDefinition(
+      identity, JSON.parse(text) as { key: string } & Record<string, unknown>);
+    setNotice(`Đã deploy ${deployed.key} v${deployed.version}.`);
+    setProblems([]);
+    setBaseline(text);
+    await load();
+  };
+  useSaveAllRegistration(saveTabId, saveLabel ?? 'SLA', dirty, deployCore);
   const deploy = async () => {
     setError(null);
     try {
-      const deployed = await slaApi.deployDefinition(identity, parseEditor());
-      setNotice(`Đã deploy ${deployed.key} v${deployed.version}.`);
-      setProblems([]);
-      await load();
+      await deployCore();
     } catch (e) {
-      setError(describe(e));
+      setError(e instanceof SyntaxError ? 'JSON không hợp lệ: ' + e.message : describe(e));
     }
   };
 
@@ -162,7 +180,7 @@ export function SlaPanel({ identity }: { identity: Identity }) {
         <ul>
           {definitions.map((d) => (
             <li key={d.key}>
-              <button onClick={() => setEditor(JSON.stringify(d, null, 2))}>{d.key}</button>
+              <button onClick={() => { const text = JSON.stringify(d, null, 2); setEditor(text); setBaseline(text); }}>{d.key}</button>
               {' '}v{d.version} · {d.slaType} · {d.businessCalendarType}
               {d.businessCalendarValue ? `/${d.businessCalendarValue}` : ''}
               {' '}· {d.completionDueDateValue ?? '—'} {d.completionDueDateTimeUnit ?? ''}

@@ -23,14 +23,21 @@ import {
   DatabaseOutlined, FormOutlined, ImportOutlined, LayoutOutlined,
   ArrowLeftOutlined, CloseOutlined, HomeOutlined, NodeIndexOutlined, PlusOutlined, SaveOutlined,
   ProfileOutlined, ReloadOutlined, RocketOutlined, RollbackOutlined,
-  SafetyCertificateOutlined, SearchOutlined,
+  HistoryOutlined, LinkOutlined, SafetyCertificateOutlined, SearchOutlined,
   ThunderboltOutlined, UnorderedListOutlined,
 } from '@ant-design/icons';
 import {
   BuilderPanelRail, Hint, IconBtn, toastError, toastSuccess,
 } from './ui';
-import { saveAllDirty, saveAllDirtyIds, subscribeSaveAll } from './saveAll';
+import {
+  hasSaveHandler, saveAllDirty, saveAllDirtyIds, subscribeSaveAll,
+} from './saveAll';
 import { PALETTE } from '../formspike/builder';
+import {
+  fetchAppContents, normalizeVersionRows, VersionRow, whereUsedInApp,
+  WhereUsedHit,
+} from './whereUsed';
+import { modelingApi, ModelingType } from '../api/modeling';
 import { resolveLabel } from '../formspike/schema';
 
 const TYPE_ICON: Record<string, React.ReactNode> = {
@@ -147,7 +154,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
   void saveAllTick;
   const registeredDirty = saveAllDirtyIds();
   const unregisteredDirty = openTabs.filter(
-    (m) => dirtyTabs[tabId(m)] && !registeredDirty.includes(tabId(m)),
+    (m) => dirtyTabs[tabId(m)] && !hasSaveHandler(tabId(m)),
   );
   const onSaveAll = async () => {
     setSavingAll(true);
@@ -562,7 +569,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
             {openTabs.length > 0 ? openTabs.map((model) => (
               <div key={`${tabId(model)}/${identity.tenant}`}
                 hidden={!selected || tabId(selected) !== tabId(model)}>
-                <PropertiesPanel model={model} models={models}
+                <PropertiesPanel identity={identity} model={model} models={models}
                   appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
                   onOpen={openModel} />
                 <ModelEditor identity={identity} model={model}
@@ -590,10 +597,40 @@ export function DesignShell({ identity }: { identity: Identity }) {
 }
 
 /** Unified properties panel shown for every model type. */
-function PropertiesPanel({ model, models, appName, onOpen }: {
+function PropertiesPanel({ identity, model, models, appName, onOpen }: {
+  identity: Identity;
   model: DesignModel; models: DesignModel[]; appName: string;
   onOpen: (model: DesignModel) => void;
 }) {
+  const [whereUsed, setWhereUsed] = useState<
+    { hits: WhereUsedHit[]; errors: string[] } | null>(null);
+  const [versions, setVersions] = useState<VersionRow[] | null>(null);
+  const [panelBusy, setPanelBusy] = useState<'where' | 'versions' | null>(null);
+  const loadWhereUsed = async () => {
+    setPanelBusy('where');
+    try {
+      const { contents, errors } = await fetchAppContents(identity, models);
+      setWhereUsed({ hits: whereUsedInApp(model, models, contents), errors });
+    } finally {
+      setPanelBusy(null);
+    }
+  };
+  const loadVersions = async () => {
+    setPanelBusy('versions');
+    try {
+      if (['bpmn', 'cmmn', 'dmn'].includes(model.type)) {
+        const list = await modelingApi.listVersions(
+          identity, model.type as ModelingType, model.refKey)
+          .catch(() => null);
+        setVersions(normalizeVersionRows(list, model));
+      } else {
+        // Type khác chưa có versions API ở client: chỉ metadata hiện tại.
+        setVersions(normalizeVersionRows(null, model));
+      }
+    } finally {
+      setPanelBusy(null);
+    }
+  };
   const rows: [string, string][] = [
     ['Key', model.key],
     ['Type', TYPE_LABEL.get(model.type) ?? model.type],
@@ -634,6 +671,55 @@ function PropertiesPanel({ model, models, appName, onOpen }: {
             </div>
           ))}
       </div>
+      <div className="model-refs">
+        <span className="row" style={{ gap: 4 }}>
+          <IconBtn label="Where-used trong app" active={whereUsed !== null}
+            disabled={panelBusy !== null}
+            onClick={() => void loadWhereUsed()}>
+            <LinkOutlined /></IconBtn>
+          <IconBtn label="Versions" active={versions !== null}
+            disabled={panelBusy !== null}
+            onClick={() => void loadVersions()}>
+            <HistoryOutlined /></IconBtn>
+          {panelBusy && <span className="muted">Đang quét…</span>}
+        </span>
+        {whereUsed && (
+          <div aria-label="Where-used">
+            {whereUsed.hits.length === 0 && (
+              <p className="muted">Không model nào tham chiếu.</p>)}
+            {whereUsed.hits.map((hit) => (
+              <button key={`${hit.model.type}/${hit.model.key}`} type="button"
+                className="model-hierarchy-item"
+                title={hit.refs.join(', ')}
+                onClick={() => onOpen(hit.model)}>
+                <span aria-hidden>{TYPE_ICON[hit.model.type]
+                  ?? <AppstoreOutlined />}</span>
+                {hit.model.name}
+                <span className="muted"> {hit.model.type} · {hit.refs.length}</span>
+              </button>
+            ))}
+            {whereUsed.errors.length > 0 && (
+              <p className="muted" title={whereUsed.errors.join(', ')}>
+                Chưa quét được: {whereUsed.errors.join(', ')}
+              </p>)}
+          </div>
+        )}
+        {versions && (
+          <table aria-label="Versions">
+            <thead><tr><th>v</th><th>Tác giả</th><th>Thời gian</th></tr></thead>
+            <tbody>
+              {versions.map((row) => (
+                <tr key={row.version}>
+                  <td>v{row.version}</td>
+                  <td>{row.author}</td>
+                  <td>{row.time === '—' ? '—'
+                    : new Date(row.time).toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
     </details>
   );
 }
@@ -656,24 +742,26 @@ function ModelEditor({ identity, model, onDirtyChange }: {
         </Suspense>
       );
     case 'service':
-      return <ServiceModelEditor identity={identity} model={model} />;
+      return <ServiceModelEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />;
     case 'dataDictionary':
-      return <DataDictionaryPanel identity={identity} />;
+      return <DataDictionaryPanel identity={identity} saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} onDirtyChange={onDirtyChange} />;
     case 'dataObject':
-      return <DataObjectsPanel identity={identity} />;
+      return <DataObjectsPanel identity={identity} saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} onDirtyChange={onDirtyChange} />;
     case 'masterData':
-      return <MasterDataPanel identity={identity} />;
+      return <MasterDataPanel identity={identity} saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} onDirtyChange={onDirtyChange} />;
     case 'sla':
-      return <SlaPanel identity={identity} />;
+      return <SlaPanel identity={identity} saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} onDirtyChange={onDirtyChange} />;
     case 'event':
       return (
         <EventRegistryPanel identity={identity} initialTab="events"
-          focusKey={model.refKey} onDirtyChange={onDirtyChange} />
+          focusKey={model.refKey} onDirtyChange={onDirtyChange}
+          saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} />
       );
     case 'channel':
       return (
         <EventRegistryPanel identity={identity} initialTab="channels"
-          focusKey={model.refKey} onDirtyChange={onDirtyChange} />
+          focusKey={model.refKey} onDirtyChange={onDirtyChange}
+          saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} />
       );
     case 'bpmn':
       return (
@@ -699,7 +787,10 @@ function ModelEditor({ identity, model, onDirtyChange }: {
 }
 
 /** Service Registry editor embedded for one service model. */
-function ServiceModelEditor({ identity, model }: { identity: Identity; model: DesignModel }) {
+function ServiceModelEditor({ identity, model, onDirtyChange }: {
+  identity: Identity; model: DesignModel;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [definition, setDefinition] = useState<ServiceDefinition | null>(null);
   const [mode, setMode] = useState<'view' | 'edit' | 'test'>('view');
   const [testOperation, setTestOperation] = useState('');
@@ -726,9 +817,11 @@ function ServiceModelEditor({ identity, model }: { identity: Identity; model: De
       const deployed = await api.deployDefinition(identity, next);
       setDefinition(deployed);
       setMode('view');
+      onDirtyChange?.(false);
       setNotice(`✓ ${deployed.key} v${deployed.version}`);
     } catch (e) {
       setError(describe(e));
+      throw e;
     } finally {
       setSaving(false);
     }
@@ -752,7 +845,10 @@ function ServiceModelEditor({ identity, model }: { identity: Identity; model: De
       {notice && <div className="alert success">{notice}</div>}
       {mode === 'edit' && definition ? (
         <DefinitionEditor initial={definition} saving={saving}
-          onSave={(next) => void save(next)} onCancel={() => setMode('view')} />
+          saveTabId={`${model.type}/${model.key}`} saveLabel={model.name}
+          onDirtyChange={onDirtyChange}
+          onSave={save}
+          onCancel={() => { setMode('view'); onDirtyChange?.(false); }} />
       ) : mode === 'test' && definition ? (
         <>
           <div className="row" style={{ marginBottom: 12 }}>

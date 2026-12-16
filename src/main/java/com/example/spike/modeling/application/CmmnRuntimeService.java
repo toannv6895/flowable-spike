@@ -37,10 +37,10 @@ import org.springframework.stereotype.Service;
  * discretionary item (enable + start, so it becomes a real plan item
  * instance). Deploy always publishes the latest saved XML as a new engine
  * version; start deploys first only when the key is not deployed yet in
- * the caller's tenant. The default tenant deploys/starts with a blank
- * engine tenant (see {@link EngineTenant}), other tenants under their own
- * tenant id, mirroring {@link BpmnRuntimeService}; case lookups apply the
- * same tenant filter, so another tenant's case reads as 404.
+ * the caller's tenant. Cases deploy/start under the explicit engine
+ * tenant (including {@code default}) so event-registry subscriptions
+ * match channel publishes; legacy blank-tenant cases stay readable in
+ * the default tenant, and another tenant's case reads as 404.
  *
  * <p>The OSS converter ignores planningTable, so deploy compiles
  * discretionary items to manual-activation plan items
@@ -62,7 +62,8 @@ import org.springframework.stereotype.Service;
 @Service("modelingCmmnRuntimeService")
 public class CmmnRuntimeService {
 
-    public record DeployResult(String deploymentId, String key, int version) {
+    public record DeployResult(String deploymentId, String key, int version,
+                               List<String> warnings) {
     }
 
     public record StartResult(String caseInstanceId, String caseDefinitionKey,
@@ -95,52 +96,69 @@ public class CmmnRuntimeService {
     private final org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService;
     private final DynamicCmmnService dynamicCmmnService;
     private final DiscretionaryItemCompiler discretionaryItemCompiler;
+    private final CaseFileCompiler caseFileCompiler;
     private final SecurityPolicyService securityPolicyService;
     private final CmmnConditionEvaluator conditionEvaluator;
+    private final CaseRoleEnforcer caseRoleEnforcer;
+    private final GenericEventListenerRegistrar eventListenerRegistrar;
+    private final HttpTaskCompiler httpTaskCompiler;
 
     public CmmnRuntimeService(ModelingDefinitionService definitionService,
                               CmmnRepositoryService cmmnRepositoryService,
                               org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService,
                               DynamicCmmnService dynamicCmmnService,
                               DiscretionaryItemCompiler discretionaryItemCompiler,
+                              CaseFileCompiler caseFileCompiler,
                               SecurityPolicyService securityPolicyService,
-                              CmmnConditionEvaluator conditionEvaluator) {
+                              CmmnConditionEvaluator conditionEvaluator,
+                              CaseRoleEnforcer caseRoleEnforcer,
+                              GenericEventListenerRegistrar eventListenerRegistrar,
+                              HttpTaskCompiler httpTaskCompiler) {
         this.definitionService = definitionService;
         this.cmmnRepositoryService = cmmnRepositoryService;
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.dynamicCmmnService = dynamicCmmnService;
         this.discretionaryItemCompiler = discretionaryItemCompiler;
+        this.caseFileCompiler = caseFileCompiler;
         this.securityPolicyService = securityPolicyService;
         this.conditionEvaluator = conditionEvaluator;
+        this.caseRoleEnforcer = caseRoleEnforcer;
+        this.eventListenerRegistrar = eventListenerRegistrar;
+        this.httpTaskCompiler = httpTaskCompiler;
     }
 
     public DeployResult deploy(String tenantId, String key) {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
         String xml = requireXml(definition);
-        // OMG case file is not run by the OSS CMMN engine: block deploy
-        // with a clear error instead of silently dropping the items.
-        if (xml.contains("<caseFileItem") || xml.contains(":caseFileItem")) {
-            throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
-                    "CMMN deploy blocked for '" + key + "': case file items "
-                            + "are not supported by the OSS engine "
-                            + "(modeling/XML only); remove them to deploy");
-        }
+        // OMG case file is not run by the OSS CMMN engine: compile
+        // items to case variables + variable-listener sentries +
+        // multiplicity enforcer (or block clearly for delete
+        // transitions with no listener equivalent).
         try {
             var builder = cmmnRepositoryService.createDeployment()
                     .name(key)
-                    .addString(key + ".cmmn", discretionaryItemCompiler.compile(xml));
-            String engineTenant = EngineTenant.engineTenantId(tenantId);
-            if (engineTenant != null) {
-                builder.tenantId(engineTenant);
-            }
+                    .addString(key + ".cmmn", httpTaskCompiler.compile(
+                            discretionaryItemCompiler.compile(
+                                    caseFileCompiler.compile(xml))));
+            // Explicit engine tenant (incl. "default"): event-registry
+            // subscriptions are tenant-scoped and channels publish
+            // under the named tenant, so a blank-tenant case would
+            // never receive a generic event listener delivery.
+            builder.tenantId(effectiveTenant(tenantId));
             CmmnDeployment deployment = builder.deploy();
             CaseDefinition deployed = cmmnRepositoryService.createCaseDefinitionQuery()
                     .deploymentId(deployment.getId())
                     .caseDefinitionKey(key)
                     .singleResult();
             int version = deployed == null ? definition.version() : deployed.getVersion();
-            return new DeployResult(deployment.getId(), key, version);
+            // Generic event listeners only fire when their event/channel
+            // are registered in the Event Registry; ensure that here
+            // and warn (not fail) when a piece is still missing.
+            List<String> warnings = eventListenerRegistrar
+                    .ensureRegistered(tenantId, definition);
+            return new DeployResult(deployment.getId(), key, version,
+                    warnings);
         } catch (ModelingException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -164,19 +182,20 @@ public class CmmnRuntimeService {
         // 404 for another tenant's (or a missing) definition before touching the engine.
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
-        List<String> warnings = securityPolicyService.enforce(tenantId,
-                callerGroups, SecurityPolicyKeys.all(definition), "case start");
+        List<String> warnings = new ArrayList<>(
+                securityPolicyService.enforce(tenantId, callerGroups,
+                        SecurityPolicyKeys.all(definition), "case start"));
         if (latestDeployed(tenantId, key) == null) {
-            deploy(tenantId, key);
+            warnings.addAll(deploy(tenantId, key).warnings());
+        } else {
+            warnings.addAll(eventListenerRegistrar
+                    .ensureRegistered(tenantId, definition));
         }
         try {
             var builder = cmmnRuntimeService.createCaseInstanceBuilder()
                     .caseDefinitionKey(key)
                     .variables(variables == null ? Map.of() : variables);
-            String engineTenant = EngineTenant.engineTenantId(tenantId);
-            if (engineTenant != null) {
-                builder.tenantId(engineTenant);
-            }
+            builder.tenantId(effectiveTenant(tenantId));
             CaseInstance instance = builder.start();
             return new StartResult(instance.getId(),
                     instance.getCaseDefinitionKey(), warnings);
@@ -415,9 +434,16 @@ public class CmmnRuntimeService {
         }
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
-        return securityPolicyService.enforce(tenantId, callerGroups,
-                SecurityPolicyKeys.forNode(definition, planItemDefinitionId),
-                action);
+        List<String> warnings = new ArrayList<>(
+                securityPolicyService.enforce(tenantId, callerGroups,
+                        SecurityPolicyKeys.forNode(definition,
+                                planItemDefinitionId),
+                        action));
+        // Case roles (authorizedRoleRefs/performerRef -> groups) are
+        // ignored by the engine; enforce them here for trigger/plan.
+        warnings.addAll(caseRoleEnforcer.enforce(definition,
+                planItemDefinitionId, callerGroups, action));
+        return warnings;
     }
 
     /**
@@ -457,16 +483,17 @@ public class CmmnRuntimeService {
     }
 
     private CaseInstance requireCase(String tenantId, String caseInstanceId) {
-        var query = cmmnRuntimeService.createCaseInstanceQuery()
-                .caseInstanceId(caseInstanceId);
-        String engineTenant = EngineTenant.engineTenantId(tenantId);
-        if (engineTenant == null) {
-            query.caseInstanceWithoutTenantId();
-        } else {
-            query.caseInstanceTenantId(engineTenant);
-        }
-        CaseInstance instance = query.singleResult();
-        if (instance == null) {
+        CaseInstance instance = cmmnRuntimeService.createCaseInstanceQuery()
+                .caseInstanceId(caseInstanceId)
+                .singleResult();
+        // Default tenant also sees legacy blank-tenant cases deployed
+        // before explicit-tenant CMMN deploy; other tenants are exact.
+        boolean tenantMatches = instance != null
+                && (effectiveTenant(tenantId).equals(instance.getTenantId())
+                        || (EngineTenant.isDefault(tenantId)
+                                && (instance.getTenantId() == null
+                                        || instance.getTenantId().isBlank())));
+        if (!tenantMatches) {
             throw new ModelingException(ErrorCodes.CASE_NOT_FOUND, 404,
                     "No case instance '" + caseInstanceId + "' in this tenant");
         }
@@ -773,16 +800,18 @@ public class CmmnRuntimeService {
     }
 
     private CaseDefinition latestDeployed(String tenantId, String key) {
-        var query = cmmnRepositoryService.createCaseDefinitionQuery()
+        return cmmnRepositoryService.createCaseDefinitionQuery()
                 .caseDefinitionKey(key)
-                .latestVersion();
-        String engineTenant = EngineTenant.engineTenantId(tenantId);
-        if (engineTenant == null) {
-            query.caseDefinitionWithoutTenantId();
-        } else {
-            query.caseDefinitionTenantId(engineTenant);
-        }
-        return query.singleResult();
+                .caseDefinitionTenantId(effectiveTenant(tenantId))
+                .latestVersion()
+                .singleResult();
+    }
+
+    private String effectiveTenant(String tenantId) {
+        return tenantId == null || tenantId.isBlank()
+                ? com.example.spike.modeling.domain.ModelingDefaults
+                        .DEFAULT_TENANT
+                : tenantId;
     }
 
     private String requireXml(ModelingDefinition definition) {

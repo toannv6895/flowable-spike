@@ -8,19 +8,55 @@ import {
   BPMN_DATA_TYPES,
   BPMN_END_TYPES, BPMN_ENGINE_UNSUPPORTED_TYPES, BPMN_MODELING_ONLY_TYPES,
   BPMN_MULTIPLE_TYPES, BPMN_NODE_TYPES, BPMN_START_TYPES, BpmnGraph,
-  BpmnNode, BpmnNodeProps, BpmnNodeType, FLOWABLE_BPMN_MODDLE, SR_MODDLE,
-  isBoundary, isContainer, isFlowContainer, isSubProcess, nodeSize, poolOf,
+  BpmnNode, BpmnNodeProps, BpmnNodeType, FLOWABLE_BPMN_MODDLE, FORM_MODDLE,
+  SLA_MODDLE, SR_MODDLE,
+  choreographyParticipants, formatInterfaceOperations, formatIoEntries,
+  isBoundary, isContainer, isFlowContainer, isSubProcess, nodeSize,
+  parseInterfaceOperations, parseIoEntries, poolOf,
 } from './model';
 
 type El = ModdleElement & Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const bpmnModdle = () => new BpmnModdle({
   sr: SR_MODDLE, flowable: FLOWABLE_BPMN_MODDLE,
+  form: FORM_MODDLE, sla: SLA_MODDLE,
 }) as unknown as {
   create: (type: string, attrs?: Record<string, unknown>) => El;
   toXML: (el: El, options?: { format?: boolean }) => Promise<{ xml: string }>;
   fromXML: (xml: string) => Promise<{ rootElement: El }>;
 };
+
+/** "amount=amount; total=totalWithVat" -> [{name, variable}] cho delegate. */
+export function parseServiceMappings(
+  text?: string, output = false,
+): Record<string, string>[] {
+  if (!text) return [];
+  return text.split(/[;\n]/).map((part) => part.trim()).filter(Boolean)
+    .map((part): Record<string, string> => {
+      const eq = part.indexOf('=');
+      const left = (eq >= 0 ? part.slice(0, eq) : part).trim();
+      const right = (eq >= 0 ? part.slice(eq + 1) : part).trim();
+      return output
+        ? { path: left, variable: right, missing: 'ignore', nullValue: 'setToNull' }
+        : { name: left, variable: right };
+    })
+    .filter((mapping) => mapping.variable);
+}
+
+/** [{name|path, variable}] (JSON trong sr:*Mapping) -> text "a=b; c=d". */
+export function formatServiceMappings(body?: string): string | undefined {
+  if (!body) return undefined;
+  try {
+    const parsed = JSON.parse(body) as Record<string, string>[];
+    const text = parsed
+      .map((m) => `${m.name || m.path || ''}=${m.variable || ''}`)
+      .filter((part) => !part.startsWith('=') && !part.endsWith('='))
+      .join('; ');
+    return text || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function referenceAttrs(node: BpmnNode): Record<string, string> {
   const p = node.props;
@@ -156,6 +192,62 @@ export async function bpmnGraphToXml(
     return participant;
   };
 
+  // bpmn:ItemDefinition dùng chung theo structureRef+isCollection
+  // (itemSubjectRef của data object/store/input/output + task io).
+  const itemDefinitionElements: El[] = [];
+  const itemDefinitions = new Map<string, El>();
+  const itemDefinitionFor = (
+    structureRef?: string, isCollection?: boolean,
+  ): El | undefined => {
+    if (!structureRef && !isCollection) return undefined;
+    const key = `${structureRef || ''}|${isCollection ? '[]' : ''}`;
+    let definition = itemDefinitions.get(key);
+    if (!definition) {
+      definition = m.create('bpmn:ItemDefinition', {
+        id: `Item_${(structureRef || 'collection')
+          .replace(/[^A-Za-z0-9_]/g, '_')}${isCollection ? '_collection' : ''}`,
+        itemKind: 'Information',
+        structureRef: structureRef || undefined,
+        isCollection: isCollection || undefined,
+      });
+      itemDefinitions.set(key, definition);
+      itemDefinitionElements.push(definition);
+    }
+    return definition;
+  };
+  // bpmn:Interface (root) participant của pool implement; dùng chung
+  // theo tên khi nhiều pool cùng interface.
+  const interfaceElements: El[] = [];
+  const interfaces = new Map<string, El>();
+  const interfaceFor = (node: BpmnNode): El | undefined => {
+    const operations = parseInterfaceOperations(node.props.interfaceOperations);
+    const name = node.props.interfaceName
+      || (operations.length ? `${node.label}Interface` : undefined);
+    if (!name) return undefined;
+    let iface = interfaces.get(name);
+    if (!iface) {
+      iface = m.create('bpmn:Interface', {
+        id: `Interface_${name.replace(/[^A-Za-z0-9_]/g, '_')}`,
+        name,
+        operations: operations.map((operation) => m.create('bpmn:Operation', {
+          id: `Operation_${name.replace(/[^A-Za-z0-9_]/g, '_')}_${
+            operation.name.replace(/[^A-Za-z0-9_]/g, '_')}`,
+          name: operation.name,
+          inMessageRef: operation.inMessage
+            ? messageFor(operation.inMessage) : undefined,
+          outMessageRef: operation.outMessage
+            ? messageFor(operation.outMessage) : undefined,
+        })),
+      });
+      interfaces.set(name, iface);
+      interfaceElements.push(iface);
+    }
+    return iface;
+  };
+  // Data object/store dùng chung khi nhiều reference cùng dataReference.
+  const sharedDataObjects = new Map<string, El>();
+  const sharedDataStores = new Map<string, El>();
+
   /** Multiple event: parse props.eventDefinitions "kind:value; ..." */
   const multipleDefinitions = (node: BpmnNode): El[] => {
     const entries = (node.props.eventDefinitions || '')
@@ -278,6 +370,7 @@ export async function bpmnGraphToXml(
           dueDate: p.dueDate || undefined,
           priority: p.priority || undefined,
           category: p.category || undefined,
+          formKey: p.formKey || undefined,
         });
         break;
       case 'serviceTask':
@@ -442,11 +535,23 @@ export async function bpmnGraphToXml(
         });
         break;
       case 'dataObject': {
-        const dataObject = m.create('bpmn:DataObject', {
-          id: `${node.id}_object`, name: p.dataObjectName || node.label,
-        });
+        // Node là bpmn:DataObjectReference; dataReference trỏ DataObject
+        // dùng chung (nhiều reference một object), trống tự sinh riêng.
+        const objectId = p.dataReference
+          ? p.dataReference.replace(/[^A-Za-z0-9_]/g, '_')
+          : `${node.id}_object`;
+        let dataObject = sharedDataObjects.get(objectId);
+        if (!dataObject) {
+          dataObject = m.create('bpmn:DataObject', {
+            id: objectId, name: p.dataObjectName || node.label,
+            isCollection: p.isCollection || undefined,
+            itemSubjectRef: itemDefinitionFor(p.itemSubjectRef, p.isCollection),
+          });
+          sharedDataObjects.set(objectId, dataObject);
+        }
         el = m.create('bpmn:DataObjectReference', {
           id: node.id, name: node.label, dataObjectRef: dataObject,
+          itemSubjectRef: itemDefinitionFor(p.itemSubjectRef, p.isCollection),
           dataState: p.dataState
             ? m.create('bpmn:DataState', { name: p.dataState }) : undefined,
         });
@@ -527,15 +632,27 @@ export async function bpmnGraphToXml(
         });
         break;
       case 'dataStore': {
-        const dataStore = m.create('bpmn:DataStore', {
-          id: `${node.id}_store`, name: p.dataName || node.label,
-          capacity: p.capacity && !Number.isNaN(Number(p.capacity))
-            ? Number(p.capacity) : undefined,
-          isUnlimited: p.capacity ? undefined : true,
-        });
-        dataStoreElements.push(dataStore);
+        // Node là bpmn:DataStoreReference; dataReference trỏ DataStore
+        // dùng chung. isCollection của store nằm ở ItemDefinition
+        // (bpmn:DataStore không có attr isCollection).
+        const storeId = p.dataReference
+          ? p.dataReference.replace(/[^A-Za-z0-9_]/g, '_')
+          : `${node.id}_store`;
+        let dataStore = sharedDataStores.get(storeId);
+        if (!dataStore) {
+          dataStore = m.create('bpmn:DataStore', {
+            id: storeId, name: p.dataName || node.label,
+            capacity: p.capacity && !Number.isNaN(Number(p.capacity))
+              ? Number(p.capacity) : undefined,
+            isUnlimited: p.capacity ? undefined : true,
+            itemSubjectRef: itemDefinitionFor(p.itemSubjectRef, p.isCollection),
+          });
+          sharedDataStores.set(storeId, dataStore);
+          dataStoreElements.push(dataStore);
+        }
         el = m.create('bpmn:DataStoreReference', {
           id: node.id, name: node.label, dataStoreRef: dataStore,
+          itemSubjectRef: itemDefinitionFor(p.itemSubjectRef, p.isCollection),
           dataState: p.dataState
             ? m.create('bpmn:DataState', { name: p.dataState }) : undefined,
         });
@@ -545,6 +662,7 @@ export async function bpmnGraphToXml(
         el = m.create('bpmn:DataInput', {
           id: node.id, name: p.dataName || node.label,
           isCollection: p.isCollection || undefined,
+          itemSubjectRef: itemDefinitionFor(p.itemSubjectRef, p.isCollection),
           dataState: p.dataState
             ? m.create('bpmn:DataState', { name: p.dataState }) : undefined,
         });
@@ -553,6 +671,7 @@ export async function bpmnGraphToXml(
         el = m.create('bpmn:DataOutput', {
           id: node.id, name: p.dataName || node.label,
           isCollection: p.isCollection || undefined,
+          itemSubjectRef: itemDefinitionFor(p.itemSubjectRef, p.isCollection),
           dataState: p.dataState
             ? m.create('bpmn:DataState', { name: p.dataState }) : undefined,
         });
@@ -607,13 +726,17 @@ export async function bpmnGraphToXml(
       case 'choreographyTask':
       case 'callChoreography':
       case 'subChoreography': {
-        const participant = choreoParticipantFor(
-          p.participantName || 'Participant',
-        );
+        // Band 2 phía: initiating (trên) + non-initiating (dưới);
+        // participantRef chứa cả hai, initiatingParticipantRef là band trên.
+        const { initiating, nonInitiating } = choreographyParticipants(p);
+        const initiatingEl = choreoParticipantFor(initiating);
+        const participantRef = nonInitiating && nonInitiating !== initiating
+          ? [initiatingEl, choreoParticipantFor(nonInitiating)]
+          : [initiatingEl];
         const common = {
           id: node.id, name: node.label,
-          participantRef: [participant],
-          initiatingParticipantRef: participant,
+          participantRef,
+          initiatingParticipantRef: initiatingEl,
         };
         if (node.type === 'choreographyTask') {
           el = m.create('bpmn:ChoreographyTask', common);
@@ -622,9 +745,7 @@ export async function bpmnGraphToXml(
             id: (p.calledElement || `${node.id}_called`)
               .replace(/[^A-Za-z0-9_]/g, '_'),
             name: p.calledElement || node.label,
-            participants: [choreoParticipantFor(
-              p.participantName || 'Participant',
-            )],
+            participants: participantRef,
             flowElements: [],
           });
           extraRootElements.push(called);
@@ -656,12 +777,16 @@ export async function bpmnGraphToXml(
         break;
       }
       case 'callConversation': {
-        const called = m.create('bpmn:Collaboration', {
-          id: (p.calledElement || `${node.id}_called`)
-            .replace(/[^A-Za-z0-9_]/g, '_'),
-          name: p.calledElement || node.label,
-          participants: [],
-        });
+        const called = m.create(
+          p.globalConversation
+            ? 'bpmn:GlobalConversation' : 'bpmn:Collaboration',
+          {
+            id: (p.calledElement || `${node.id}_called`)
+              .replace(/[^A-Za-z0-9_]/g, '_'),
+            name: p.calledElement || node.label,
+            participants: [],
+          },
+        );
         extraRootElements.push(called);
         el = m.create('bpmn:CallConversation', {
           id: node.id, name: node.label,
@@ -676,6 +801,31 @@ export async function bpmnGraphToXml(
     const extensionValues: El[] = [];
     if (Object.keys(ref).length > 0) {
       extensionValues.push(m.create('sr:Reference', ref));
+    }
+    // Extension runtime đọc thật: form/sla reference cho user task,
+    // sr:service + mapping cho service task (delegate serviceRegistryTask).
+    if (p.formKey) {
+      extensionValues.push(m.create('form:Reference', { key: p.formKey }));
+    }
+    if (p.slaKey) {
+      extensionValues.push(m.create('sla:Reference', { key: p.slaKey }));
+    }
+    if (node.type === 'serviceTask' && p.serviceKey) {
+      extensionValues.push(m.create('sr:Service', {
+        key: p.serviceKey, operation: p.operationKey || undefined,
+      }));
+      const inputs = parseServiceMappings(p.mappingIn);
+      if (inputs.length > 0) {
+        extensionValues.push(m.create('sr:InputMapping', {
+          body: JSON.stringify(inputs),
+        }));
+      }
+      const outputs = parseServiceMappings(p.mappingOut, true);
+      if (outputs.length > 0) {
+        extensionValues.push(m.create('sr:OutputMapping', {
+          body: JSON.stringify(outputs),
+        }));
+      }
     }
     if (node.type === 'dmnTask') {
       // Flowable DMN task đọc decision key từ field extension, không phải attr.
@@ -722,6 +872,40 @@ export async function bpmnGraphToXml(
           : undefined,
       });
     }
+    // ioSpecification cấp activity (task/subprocess/call): dataInput/
+    // dataOutput riêng của activity + input/output set tham chiếu chúng;
+    // itemSubjectRef -> bpmn:ItemDefinition dùng chung.
+    if (BPMN_ACTIVITY_TYPES.includes(node.type)
+      && (p.ioDataInputs || p.ioDataOutputs)) {
+      const ioElement = (
+        entry: ReturnType<typeof parseIoEntries>[number], kind: string,
+      ) => m.create(kind === 'in' ? 'bpmn:DataInput' : 'bpmn:DataOutput', {
+        id: `${node.id}_${kind}_${
+          entry.name.replace(/[^A-Za-z0-9_]/g, '_')}`,
+        name: entry.name,
+        isCollection: entry.isCollection || undefined,
+        itemSubjectRef: itemDefinitionFor(
+          entry.itemSubjectRef, entry.isCollection,
+        ),
+      });
+      const inputs = parseIoEntries(p.ioDataInputs)
+        .map((entry) => ioElement(entry, 'in'));
+      const outputs = parseIoEntries(p.ioDataOutputs)
+        .map((entry) => ioElement(entry, 'out'));
+      if (inputs.length || outputs.length) {
+        el.ioSpecification = m.create('bpmn:InputOutputSpecification', {
+          id: `${node.id}_ioSpecification`,
+          dataInputs: inputs.length ? inputs : undefined,
+          dataOutputs: outputs.length ? outputs : undefined,
+          inputSets: inputs.length ? [m.create('bpmn:InputSet', {
+            id: `${node.id}_inputSet`, dataInputRefs: inputs,
+          })] : undefined,
+          outputSets: outputs.length ? [m.create('bpmn:OutputSet', {
+            id: `${node.id}_outputSet`, dataOutputRefs: outputs,
+          })] : undefined,
+        });
+      }
+    }
     if (extensionValues.length > 0) {
       el.extensionElements = m.create('bpmn:ExtensionElements', {
         values: extensionValues,
@@ -732,6 +916,33 @@ export async function bpmnGraphToXml(
     byId[node.id] = el;
     return el;
   };
+
+  // Participant của pool dựng sớm (multiplicity/interface) để
+  // conversationLink/messageFlow chạm pool resolve được; processRef
+  // gắn ở phần collaboration bên dưới.
+  const pools = graph.nodes.filter((n) => n.type === 'pool');
+  const poolParticipants = pools.map((pool) => {
+    const min = Number(pool.props.participantMultiplicityMin);
+    const max = Number(pool.props.participantMultiplicityMax);
+    const hasMultiplicity = (pool.props.participantMultiplicityMin
+      && Number.isInteger(min) && min >= 0)
+      || (pool.props.participantMultiplicityMax
+        && Number.isInteger(max) && max >= 0);
+    const iface = interfaceFor(pool);
+    const participant = m.create('bpmn:Participant', {
+      id: pool.id, name: pool.label,
+      interfaceRef: iface ? [iface] : undefined,
+      participantMultiplicity: hasMultiplicity
+        ? m.create('bpmn:ParticipantMultiplicity', {
+          minimum: pool.props.participantMultiplicityMin
+            && Number.isInteger(min) ? min : undefined,
+          maximum: pool.props.participantMultiplicityMax
+            && Number.isInteger(max) ? max : undefined,
+        }) : undefined,
+    });
+    byId[pool.id] = participant;
+    return participant;
+  });
 
   // Node cấp process: không phải pool/lane/artifact, không nằm trong
   // flow container (subProcess/subChoreography/subConversation).
@@ -773,7 +984,8 @@ export async function bpmnGraphToXml(
     .filter((n) => n.type === 'textAnnotation' || n.type === 'group')
     .map((node) => createNode(node));
   for (const node of artifactNodes.filter((n) => n.type === 'dataObject')) {
-    if (byId[node.id]?._dataObject) flowElements.push(byId[node.id]._dataObject);
+    const object = byId[node.id]?._dataObject;
+    if (object && !flowElements.includes(object)) flowElements.push(object);
   }
   for (const node of graph.nodes) {
     if (isBoundary(node.type) && node.props.hostId && byId[node.props.hostId]
@@ -811,12 +1023,20 @@ export async function bpmnGraphToXml(
   const containerFlows = new Map<string, El[]>();
   const choreoFlows: El[] = [];
   const conversationLinks: El[] = [];
-  const isConversationEdge = (edge: { source: string; target: string }) => {
+  // conversationLink: kind tường minh, hoặc legacy association/sequence
+  // giữa conversation với conversation/participant (pool).
+  const isConversationEdge = (edge: {
+    source: string; target: string; kind?: string;
+  }) => {
+    if (edge.kind === 'conversationLink') return true;
     const sourceType = nodeById[edge.source]?.type;
     const targetType = nodeById[edge.target]?.type;
-    return sourceType !== undefined && targetType !== undefined
-      && BPMN_CONVERSATION_TYPES.includes(sourceType)
-      && BPMN_CONVERSATION_TYPES.includes(targetType);
+    if (sourceType === undefined || targetType === undefined) return false;
+    const conversationSide = (type: BpmnNodeType) =>
+      BPMN_CONVERSATION_TYPES.includes(type);
+    return (conversationSide(sourceType)
+      && (conversationSide(targetType) || targetType === 'pool'))
+      || (conversationSide(targetType) && sourceType === 'pool');
   };
   for (const edge of graph.edges) {
     if (edge.kind === 'message') continue;
@@ -962,28 +1182,25 @@ export async function bpmnGraphToXml(
 
   // Collaboration: pool = participant; pool đầu gắn process chính, pool
   // còn lại là process không executable (black-box) để message flow hợp lệ.
-  const pools = graph.nodes.filter((n) => n.type === 'pool');
   const extraProcesses: El[] = [];
   const choreoMessageFlows: El[] = [];
   let collaboration: El | undefined;
   if (pools.length || conversationElements.length || conversationLinks.length
     || graph.edges.some((e) => e.kind === 'message')) {
-    const participants = pools.map((pool, index) => {
-      let processRef: El = process;
-      if (index > 0) {
-        processRef = m.create('bpmn:Process', {
+    const participants = poolParticipants;
+    pools.forEach((pool, index) => {
+      if (index === 0) {
+        participants[index].processRef = process;
+      } else {
+        const processRef = m.create('bpmn:Process', {
           id: `${key}_${pool.id}`, name: pool.label, isExecutable: false,
           flowElements: [],
         });
         extraProcesses.push(processRef);
+        participants[index].processRef = processRef;
       }
-      const participant = m.create('bpmn:Participant', {
-        id: pool.id, name: pool.label, processRef,
-      });
-      byId[pool.id] = participant;
-      return participant;
     });
-    for (const edge of graph.edges.filter((e) => e.kind === 'message')) {
+  for (const edge of graph.edges.filter((e) => e.kind === 'message')) {
       const source = byId[edge.source];
       const target = byId[edge.target];
       if (!source || !target) continue;
@@ -1001,29 +1218,86 @@ export async function bpmnGraphToXml(
       }
       edgeDi(edge.id, flow, edge.source, edge.target, edge.waypoints);
     }
-    // Conversation node gắn participant của pool cùng tên (nếu có).
+    // Conversation node gắn participant của pool cùng tên/id
+    // (participantName có thể là danh sách cách nhau dấu phẩy).
     for (const node of graph.nodes.filter(
       (n) => BPMN_CONVERSATION_TYPES.includes(n.type),
     )) {
-      const participant = participants.find(
-        (candidate) => candidate.name === node.props.participantName
-          || candidate.id === node.props.participantName,
-      );
-      if (participant && byId[node.id]) {
-        byId[node.id].participantRef = [participant];
+      const names = (node.props.participantName || '')
+        .split(',').map((value) => value.trim()).filter(Boolean);
+      const refs = names
+        .map((name) => participants.find(
+          (candidate) => candidate.name === name || candidate.id === name,
+        ))
+        .filter(Boolean) as El[];
+      if (refs.length && byId[node.id]) {
+        byId[node.id].participantRef = refs;
       }
     }
-    collaboration = m.create('bpmn:Collaboration', {
-      id: 'Collaboration_1', participants, messageFlows,
-      conversations: conversationElements.length
-        ? conversationElements : undefined,
-      conversationLinks: conversationLinks.length
-        ? conversationLinks : undefined,
-    });
+    // Global conversation: collaboration chứa conversation là
+    // bpmn:GlobalConversation (diagram conversation toàn cục).
+    const isGlobalConversation = graph.nodes.some(
+      (n) => (n.type === 'conversation' || n.type === 'subConversation')
+        && n.props.globalConversation,
+    );
+    collaboration = m.create(
+      isGlobalConversation
+        ? 'bpmn:GlobalConversation' : 'bpmn:Collaboration', {
+        id: 'Collaboration_1', participants, messageFlows,
+        conversations: conversationElements.length
+          ? conversationElements : undefined,
+        conversationLinks: conversationLinks.length
+          ? conversationLinks : undefined,
+      },
+    );
   }
 
-  // Choreography là root element riêng (diagram type riêng — partial:
-  // chung canvas với process, participant band chưa đầy đủ).
+  // Choreography task messageFlowRef: flow chạm task, hoặc tự sinh
+  // message flow initiating -> non-initiating participant theo
+  // messageName (đúng ngữ nghĩa choreography, không cần vẽ edge).
+  for (const node of graph.nodes.filter(
+    (n) => n.type === 'choreographyTask',
+  )) {
+    const el = byId[node.id];
+    if (!el) continue;
+    const touching = choreoMessageFlows.filter(
+      (flow) => flow.sourceRef === el || flow.targetRef === el,
+    );
+    if (touching.length) {
+      el.messageFlowRef = touching;
+    } else if (node.props.messageName) {
+      const { initiating, nonInitiating } = choreographyParticipants(
+        node.props,
+      );
+      const flow = m.create('bpmn:MessageFlow', {
+        id: `${node.id}_messageFlow`,
+        name: node.props.messageName,
+        sourceRef: choreoParticipantFor(initiating),
+        targetRef: choreoParticipantFor(nonInitiating || initiating),
+        messageRef: messageFor(node.props.messageName),
+      });
+      choreoMessageFlows.push(flow);
+      el.messageFlowRef = [flow];
+    }
+  }
+
+  // Conversation messageFlowRef: các message flow được nhóm
+  // (exchange chạy thật trong process/collaboration; conversation
+  // chỉ là lớp nhóm theo BPMN 2.0.2 clause 9.4).
+  for (const node of graph.nodes.filter(
+    (n) => n.type === 'conversation' || n.type === 'subConversation',
+  )) {
+    const el = byId[node.id];
+    if (!el || !node.props.messageFlowRefs) continue;
+    const ids = node.props.messageFlowRefs.split(/[,;\s]+/)
+      .map((value) => value.trim()).filter(Boolean);
+    const flows = [...messageFlows, ...choreoMessageFlows]
+      .filter((flow) => ids.includes(flow.id as string));
+    if (flows.length) el.messageFlowRefs = flows;
+  }
+
+  // Choreography là root element riêng; canvas có toggle lọc riêng
+  // choreography/conversation (diagram.ts setDiagramFilter).
   const choreography = choreoElements.length || choreoFlows.length
     ? m.create('bpmn:Choreography', {
       id: `${key}_choreography`, name: `${name || key} choreography`,
@@ -1057,7 +1331,8 @@ export async function bpmnGraphToXml(
       ...(choreography ? [choreography] : []),
       process, ...extraProcesses, ...errorElements, ...messageElements,
       ...signalElements, ...escalationElements, ...dataStoreElements,
-      ...categoryElements, ...extraRootElements,
+      ...categoryElements, ...interfaceElements, ...itemDefinitionElements,
+      ...extraRootElements,
     ],
     diagrams: [m.create('bpmndi:BPMNDiagram', { id: 'Diagram_1', plane })],
   });
@@ -1111,11 +1386,15 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
     .some((el: El) => el.$type === 'bpmn:Choreography');
   if (!process && !hasChoreography
     && !(definitions.rootElements || [])
-      .some((el: El) => el.$type === 'bpmn:Collaboration')) {
+      .some((el: El) => el.$type === 'bpmn:Collaboration'
+        || el.$type === 'bpmn:GlobalConversation')) {
     throw new Error('XML không có bpmn:Process.');
   }
   const collaboration = (definitions.rootElements || [])
-    .find((el: El) => el.$type === 'bpmn:Collaboration');
+    .find((el: El) => el.$type === 'bpmn:Collaboration'
+      || el.$type === 'bpmn:GlobalConversation');
+  const isGlobalConversationRoot =
+    collaboration?.$type === 'bpmn:GlobalConversation';
   const di: Record<string, El> = {};
   const diExpanded: Record<string, boolean> = {};
   const diWaypoints: Record<string, { x: number; y: number }[]> = {};
@@ -1147,13 +1426,32 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
 
   for (const participant of collaboration?.participants || []) {
     const bounds = boundsOf(participant.id);
+    const poolProps: BpmnNodeProps = {};
+    const multiplicity = participant.participantMultiplicity;
+    if (multiplicity?.minimum != null) {
+      poolProps.participantMultiplicityMin = String(multiplicity.minimum);
+    }
+    if (multiplicity?.maximum != null) {
+      poolProps.participantMultiplicityMax = String(multiplicity.maximum);
+    }
+    const iface = participant.interfaceRef?.[0];
+    if (iface) {
+      poolProps.interfaceName = iface.name || undefined;
+      poolProps.interfaceOperations = formatInterfaceOperations(
+        (iface.operations || []).map((operation: El) => ({
+          name: operation.name || operation.id,
+          inMessage: operation.inMessageRef?.name || undefined,
+          outMessage: operation.outMessageRef?.name || undefined,
+        })),
+      );
+    }
     graph.nodes.push({
       id: participant.id, type: 'pool',
       label: participant.name || 'Pool',
       x: Math.round(bounds.x), y: Math.round(bounds.y),
       w: bounds.width ? Math.round(bounds.width) : undefined,
       h: bounds.height ? Math.round(bounds.height) : undefined,
-      props: {},
+      props: poolProps,
     });
   }
   const poolId = graph.nodes.find((n) => n.type === 'pool')?.id;
@@ -1259,6 +1557,25 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         props.decisionKey = reference.decisionKey || undefined;
         props.decisionMapping = reference.decisionMapping || undefined;
       }
+      const formRef = el.extensionElements?.values
+        ?.find((value: El) => value.$type === 'form:Reference');
+      if (formRef?.key) props.formKey = formRef.key;
+      const slaRef = el.extensionElements?.values
+        ?.find((value: El) => value.$type === 'sla:Reference');
+      if (slaRef?.key) props.slaKey = slaRef.key;
+      const serviceEl = el.extensionElements?.values
+        ?.find((value: El) => value.$type === 'sr:Service');
+      if (serviceEl) {
+        props.serviceKey = props.serviceKey || serviceEl.key || undefined;
+        props.operationKey = props.operationKey
+          || serviceEl.operation || undefined;
+        const inEl = el.extensionElements?.values
+          ?.find((value: El) => value.$type === 'sr:InputMapping');
+        const outEl = el.extensionElements?.values
+          ?.find((value: El) => value.$type === 'sr:OutputMapping');
+        props.mappingIn = formatServiceMappings(inEl?.body);
+        props.mappingOut = formatServiceMappings(outEl?.body);
+      }
       if (type === 'userTask') {
         props.assignee = el.assignee || undefined;
         props.candidateUsers = el.candidateUsers || undefined;
@@ -1266,6 +1583,7 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         props.dueDate = el.dueDate || undefined;
         props.priority = el.priority || undefined;
         props.category = el.category || undefined;
+        props.formKey = props.formKey || el.formKey || undefined;
       }
       props.documentation = el.documentation?.[0]?.text || undefined;
       const listeners = (el.extensionElements?.values || [])
@@ -1293,6 +1611,13 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
       if (type === 'dataObject') {
         props.dataObjectName = el.dataObjectRef?.name || el.name || undefined;
         props.dataState = el.dataState?.name || undefined;
+        props.isCollection = el.dataObjectRef?.isCollection
+          || el.itemSubjectRef?.isCollection || undefined;
+        props.itemSubjectRef = el.itemSubjectRef?.structureRef
+          || el.dataObjectRef?.itemSubjectRef?.structureRef || undefined;
+        if (el.dataObjectRef?.id && el.dataObjectRef.id !== `${el.id}_object`) {
+          props.dataReference = el.dataObjectRef.id;
+        }
       }
       if (type === 'sendTask' || type === 'receiveTask') {
         props.messageName = el.messageRef?.name || undefined;
@@ -1327,11 +1652,35 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         props.dataState = el.dataState?.name || undefined;
         props.capacity = el.dataStoreRef?.capacity != null
           ? String(el.dataStoreRef.capacity) : undefined;
+        props.isCollection = el.itemSubjectRef?.isCollection
+          || el.dataStoreRef?.itemSubjectRef?.isCollection || undefined;
+        props.itemSubjectRef = el.itemSubjectRef?.structureRef
+          || el.dataStoreRef?.itemSubjectRef?.structureRef || undefined;
+        if (el.dataStoreRef?.id && el.dataStoreRef.id !== `${el.id}_store`) {
+          props.dataReference = el.dataStoreRef.id;
+        }
       }
       if (type === 'dataInput' || type === 'dataOutput') {
         props.dataName = el.name || undefined;
-        props.isCollection = el.isCollection || undefined;
+        props.isCollection = el.isCollection
+          || el.itemSubjectRef?.isCollection || undefined;
+        props.itemSubjectRef = el.itemSubjectRef?.structureRef || undefined;
         props.dataState = el.dataState?.name || undefined;
+      }
+      // ioSpecification cấp activity -> text ioDataInputs/ioDataOutputs.
+      if (el.ioSpecification && BPMN_ACTIVITY_TYPES.includes(type)) {
+        const ioEntry = (io: El) => ({
+          name: io.name || io.id,
+          itemSubjectRef: io.itemSubjectRef?.structureRef || undefined,
+          isCollection: io.isCollection
+            || io.itemSubjectRef?.isCollection || undefined,
+        });
+        props.ioDataInputs = formatIoEntries(
+          (el.ioSpecification.dataInputs || []).map(ioEntry),
+        );
+        props.ioDataOutputs = formatIoEntries(
+          (el.ioSpecification.dataOutputs || []).map(ioEntry),
+        );
       }
       if (type === 'group') {
         props.groupCategory = el.categoryValueRef?.value || undefined;
@@ -1363,18 +1712,46 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
           .map(describe).filter(Boolean);
         if (described.length) props.eventDefinitions = described.join('; ');
       }
-      if (BPMN_CHOREOGRAPHY_TYPES.includes(type)
-        || BPMN_CONVERSATION_TYPES.includes(type)) {
-        props.participantName = el.participantRef?.[0]?.name
-          || el.initiatingParticipantRef?.name || undefined;
+      if (BPMN_CHOREOGRAPHY_TYPES.includes(type)) {
+        const initiating = el.initiatingParticipantRef?.name
+          || el.participantRef?.[0]?.name || undefined;
+        const nonInitiating = (el.participantRef || [])
+          .map((participant: El) => participant.name)
+          .find((name: string) => name && name !== initiating);
+        props.participantName = initiating;
+        props.initiatingParticipantName = initiating;
+        props.nonInitiatingParticipantName = nonInitiating || undefined;
+        const messageFlow = el.messageFlowRef?.[0];
+        if (messageFlow) {
+          props.messageName = messageFlow.messageRef?.name
+            || messageFlow.name || undefined;
+        }
         if (type === 'callChoreography') {
           props.calledElement = el.calledChoreographyRef?.name
             || el.calledChoreographyRef?.id || undefined;
         }
+      }
+      if (BPMN_CONVERSATION_TYPES.includes(type)) {
+        const names = (el.participantRef || [])
+          .map((participant: El) => participant.name).filter(Boolean);
+        props.participantName = names.length ? names.join(', ') : undefined;
+        const groupedFlows = (el.messageFlowRefs || el.messageFlowRef || [])
+          .map((flow: El) => flow.id).filter(Boolean);
+        props.messageFlowRefs = groupedFlows.length
+          ? groupedFlows.join(', ') : undefined;
         if (type === 'callConversation') {
           props.calledElement = el.calledCollaborationRef?.name
             || el.calledCollaborationRef?.id || undefined;
+          if (el.calledCollaborationRef?.$type
+            === 'bpmn:GlobalConversation') {
+            props.globalConversation = true;
+          }
+        } else if (isGlobalConversationRoot) {
+          props.globalConversation = true;
         }
+      }
+      if (BPMN_CHOREOGRAPHY_TYPES.includes(type)
+        || BPMN_CONVERSATION_TYPES.includes(type)) {
         if (type === 'subChoreography' || type === 'subConversation') {
           props.expanded = diExpanded[el.id as string] !== false;
         }
@@ -1512,7 +1889,7 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
       graph.edges.push({
         id: link.id as string, source: link.sourceRef.id as string,
         target: link.targetRef.id as string, label: link.name || undefined,
-        kind: 'association',
+        kind: 'conversationLink',
         waypoints: diWaypoints[link.id as string],
       });
     }
@@ -1687,6 +2064,16 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
         + 'engine không execute, deploy sẽ bị chặn.',
       );
     }
+    if (BPMN_CONVERSATION_TYPES.includes(node.type)
+      && !graph.nodes.some((n) => !BPMN_CONVERSATION_TYPES.includes(n.type)
+        && n.type !== 'pool' && n.type !== 'lane'
+        && n.type !== 'textAnnotation' && n.type !== 'group')) {
+      problems.push(
+        `Conversation "${node.label}" là pure conversation diagram: `
+        + 'conversation chỉ nhóm message exchange, cần process/'
+        + 'choreography executable bên dưới thì deploy mới chạy được.',
+      );
+    }
     if (BPMN_ENGINE_UNSUPPORTED_TYPES.includes(node.type)) {
       problems.push(
         `"${node.label}" (${BPMN_NODE_TYPES[node.type].label}) engine không `
@@ -1738,6 +2125,46 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
       && !BPMN_CONVERSATION_TYPES.includes(node.type)
       && node.type !== 'group' && node.type !== 'textAnnotation') {
       problems.push(`Node "${node.label}" chưa nối sequence flow.`);
+    }
+  }
+  for (const node of graph.nodes) {
+    if (BPMN_CHOREOGRAPHY_TYPES.includes(node.type)
+      && !node.props.nonInitiatingParticipantName) {
+      problems.push(
+        `Choreography "${node.label}" chưa có non-initiating participant `
+        + '(band dưới).',
+      );
+    }
+    if (node.type === 'pool') {
+      const min = node.props.participantMultiplicityMin;
+      const max = node.props.participantMultiplicityMax;
+      for (const [label, value] of [['minimum', min], ['maximum', max]] as const) {
+        if (value && (!/^\d+$/.test(value.trim()))) {
+          problems.push(
+            `Pool "${node.label}" multiplicity ${label} "${value}" `
+            + 'phải là số nguyên không âm.',
+          );
+        }
+      }
+      if (min && max && /^\d+$/.test(min.trim()) && /^\d+$/.test(max.trim())
+        && Number(min) > Number(max)) {
+        problems.push(
+          `Pool "${node.label}" multiplicity minimum > maximum.`,
+        );
+      }
+    }
+  }
+  for (const edge of graph.edges.filter((e) => e.kind === 'conversationLink')) {
+    const sourceType = graph.nodes.find((n) => n.id === edge.source)?.type;
+    const targetType = graph.nodes.find((n) => n.id === edge.target)?.type;
+    const validSide = (type?: BpmnNodeType) => type !== undefined
+      && (BPMN_CONVERSATION_TYPES.includes(type) || type === 'pool');
+    if (!validSide(sourceType) || !validSide(targetType)
+      || (sourceType === 'pool' && targetType === 'pool')) {
+      problems.push(
+        `Conversation link "${edge.label || edge.id}" chỉ nối conversation `
+        + 'với participant (pool)/conversation.',
+      );
     }
   }
   for (const edge of graph.edges.filter((e) => e.kind === 'message')) {

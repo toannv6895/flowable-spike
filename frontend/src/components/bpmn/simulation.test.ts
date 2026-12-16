@@ -64,3 +64,102 @@ describe('BpmnSimulation', () => {
     expect(evalCondition(undefined, {})).toBeNull();
   });
 });
+
+describe('BpmnSimulation boundary/timer trigger', () => {
+  const boundaryGraph = (cancelActivity: boolean): BpmnGraph => ({
+    nodes: [
+      { id: 'start', type: 'startEvent', label: 'Start', x: 0, y: 0, props: {} },
+      { id: 'task', type: 'userTask', label: 'Review', x: 100, y: 0, props: {} },
+      {
+        id: 'timer', type: 'boundaryTimer', label: 'SLA timer', x: 140, y: 80,
+        props: { hostId: 'task', timerDuration: 'PT4H', cancelActivity },
+      },
+      { id: 'escalate', type: 'userTask', label: 'Escalate', x: 240, y: 120, props: {} },
+      { id: 'end', type: 'endEvent', label: 'End', x: 300, y: 0, props: {} },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'task' },
+      { id: 'e2', source: 'task', target: 'end' },
+      { id: 'e3', source: 'timer', target: 'escalate' },
+      { id: 'e4', source: 'escalate', target: 'end' },
+    ],
+  });
+
+  it('interrupting boundary hủy token host', () => {
+    const sim = new BpmnSimulation(boundaryGraph(true));
+    sim.step(); // start -> task
+    expect(sim.state.tokens).toEqual(['task']);
+    expect(sim.state.triggers).toEqual([
+      { nodeId: 'timer', label: 'SLA timer', kind: 'boundary' },
+    ]);
+    sim.trigger('timer');
+    expect(sim.state.tokens).toEqual(['escalate']);
+    expect(sim.state.triggers).toEqual([]);
+    sim.step();
+    expect(sim.state.tokens).toEqual(['end']);
+  });
+
+  it('non-interrupting boundary chạy song song host', () => {
+    const sim = new BpmnSimulation(boundaryGraph(false));
+    sim.step();
+    sim.trigger('timer');
+    expect(sim.state.tokens.sort()).toEqual(['escalate', 'task']);
+    // Host còn active nên trigger lại được.
+    expect(sim.state.triggers.map((t) => t.nodeId)).toContain('timer');
+  });
+
+  it('timer catch chờ trigger, step không tự qua', () => {
+    const graph: BpmnGraph = {
+      nodes: [
+        { id: 'start', type: 'timerStart', label: 'Daily', x: 0, y: 0, props: { timerDuration: 'R/P1D' } },
+        { id: 'wait', type: 'intermediateTimer', label: 'Wait 1d', x: 100, y: 0, props: { timerDuration: 'P1D' } },
+        { id: 'end', type: 'endEvent', label: 'End', x: 200, y: 0, props: {} },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'wait' },
+        { id: 'e2', source: 'wait', target: 'end' },
+      ],
+    };
+    const sim = new BpmnSimulation(graph);
+    expect(sim.state.triggers).toEqual([
+      { nodeId: 'start', label: 'Daily', kind: 'timer' },
+    ]);
+    const steps = sim.state.stepCount;
+    sim.step();
+    expect(sim.state.stepCount).toBe(steps);
+    expect(sim.state.tokens).toEqual(['start']);
+    sim.trigger('start');
+    expect(sim.state.tokens).toEqual(['wait']);
+    expect(sim.state.triggers[0].kind).toBe('timer');
+    sim.trigger('wait');
+    expect(sim.state.tokens).toEqual(['end']);
+  });
+
+  it('event gateway: catch trigger đầu tiên thắng', () => {
+    const graph: BpmnGraph = {
+      nodes: [
+        { id: 'start', type: 'startEvent', label: 'Start', x: 0, y: 0, props: {} },
+        { id: 'gw', type: 'eventGateway', label: 'Wait', x: 100, y: 0, props: {} },
+        { id: 'msg', type: 'intermediateMessage', label: 'Approved msg', x: 200, y: 0, props: {} },
+        { id: 'timer', type: 'intermediateTimer', label: 'Timeout', x: 200, y: 100, props: {} },
+        { id: 'ok', type: 'endEvent', label: 'OK', x: 300, y: 0, props: {} },
+        { id: 'late', type: 'endEvent', label: 'Late', x: 300, y: 100, props: {} },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'gw' },
+        { id: 'e2', source: 'gw', target: 'msg' },
+        { id: 'e3', source: 'gw', target: 'timer' },
+        { id: 'e4', source: 'msg', target: 'ok' },
+        { id: 'e5', source: 'timer', target: 'late' },
+      ],
+    };
+    const sim = new BpmnSimulation(graph);
+    sim.step(); // start -> gw
+    sim.step(); // gw -> msg + timer (chờ)
+    expect(sim.state.tokens.sort()).toEqual(['msg', 'timer']);
+    expect(sim.state.triggers.map((t) => t.nodeId).sort())
+      .toEqual(['msg', 'timer']);
+    sim.trigger('timer');
+    expect(sim.state.tokens).toEqual(['late']);
+  });
+});

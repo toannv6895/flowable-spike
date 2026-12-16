@@ -472,7 +472,7 @@ describe('complex/data/group/task/businessRule/cancel', () => {
   });
 });
 
-describe('multiple event + choreography/conversation (modeling-only)', () => {
+describe('multiple event + choreography/conversation (compile ở deploy)', () => {
   const graph: BpmnGraph = {
     nodes: [
       { id: 'mStart', type: 'multipleStart', label: 'Multi start', x: 60, y: 60, props: { eventDefinitions: 'message:loanRequested; timer:PT1H' } },
@@ -485,7 +485,7 @@ describe('multiple event + choreography/conversation (modeling-only)', () => {
       { id: 'subChoreo', type: 'subChoreography', label: 'Review choreo', x: 260, y: 190, w: 340, h: 200, props: { participantName: 'Bank', expanded: true } },
       { id: 'choreo2', type: 'choreographyTask', label: 'Approve', x: 320, y: 250, props: { parentId: 'subChoreo', participantName: 'Bank' } },
       { id: 'callChoreo', type: 'callChoreography', label: 'Call payment', x: 660, y: 220, props: { participantName: 'Bank', calledElement: 'paymentChoreography' } },
-      { id: 'conv1', type: 'conversation', label: 'Loan conversation', x: 60, y: 460, props: { participantName: 'Bank' } },
+      { id: 'conv1', type: 'conversation', label: 'Loan conversation', x: 60, y: 460, props: { participantName: 'Bank', messageFlowRefs: 'mf1' } },
       { id: 'subConv', type: 'subConversation', label: 'Docs conversation', x: 240, y: 430, w: 300, h: 180, props: { expanded: true } },
       { id: 'conv2', type: 'conversation', label: 'Upload docs', x: 320, y: 490, props: { parentId: 'subConv' } },
       { id: 'callConv', type: 'callConversation', label: 'Call support', x: 620, y: 460, props: { calledElement: 'supportCollaboration' } },
@@ -499,6 +499,7 @@ describe('multiple event + choreography/conversation (modeling-only)', () => {
       { id: 'c1', source: 'choreo1', target: 'subChoreo' },
       { id: 'c2', source: 'subChoreo', target: 'callChoreo' },
       { id: 'v1', source: 'conv1', target: 'callConv', kind: 'association' },
+      { id: 'mf1', source: 'work', target: 'end', kind: 'message', messageName: 'loanApproved' },
     ],
   };
 
@@ -510,6 +511,7 @@ describe('multiple event + choreography/conversation (modeling-only)', () => {
       '<bpmn:participantRef>', 'initiatingParticipantRef=',
       '<bpmn:conversation id="conv1"', 'subConversation', 'callConversation',
       'calledCollaborationRef="supportCollaboration"', 'conversationLink',
+      '<bpmn:messageFlowRefs>mf1</bpmn:messageFlowRefs>',
       'parallelMultiple="true"', 'cancelActivity="false"']) {
       expect(xml).toContain(needle);
     }
@@ -548,7 +550,9 @@ describe('multiple event + choreography/conversation (modeling-only)', () => {
     expect(byId.callChoreo).toMatchObject({
       type: 'callChoreography', props: { calledElement: 'paymentChoreography' },
     });
-    expect(byId.conv1.type).toBe('conversation');
+    expect(byId.conv1).toMatchObject({
+      type: 'conversation', props: { messageFlowRefs: 'mf1' },
+    });
     expect(byId.subConv.type).toBe('subConversation');
     expect(byId.conv2).toMatchObject({
       type: 'conversation', props: { parentId: 'subConv' },
@@ -557,14 +561,22 @@ describe('multiple event + choreography/conversation (modeling-only)', () => {
       type: 'callConversation', props: { calledElement: 'supportCollaboration' },
     });
     expect(parsed.edges.find((e) => e.id === 'v1')).toMatchObject({
-      source: 'conv1', target: 'callConv', kind: 'association',
+      source: 'conv1', target: 'callConv', kind: 'conversationLink',
     });
     expect(parsed.edges.filter((e) => e.id.startsWith('c'))).toHaveLength(2);
   });
 
-  it('problems: modeling-only + multiple thiếu definition', () => {
+  it('problems: compile được khi overlay + multiple thiếu definition', () => {
     const problems = bpmnLocalProblems(graph);
-    expect(problems.filter((p) => p.includes('modeling-only'))).toHaveLength(12);
+    expect(problems.filter((p) => p.includes('modeling-only'))).toHaveLength(0);
+    expect(problems.filter((p) => p.includes('pure conversation')))
+      .toHaveLength(0);
+    const pure: BpmnGraph = {
+      nodes: [{ id: 'conv', type: 'conversation', label: 'Talk', x: 0, y: 0, props: {} }],
+      edges: [],
+    };
+    expect(bpmnLocalProblems(pure)
+      .some((p) => p.includes('pure conversation diagram'))).toBe(true);
     const bad = structuredClone(graph);
     bad.nodes.find((n) => n.id === 'mCatch')!.props.eventDefinitions = 'message:only';
     expect(bpmnLocalProblems(bad)
@@ -742,5 +754,235 @@ describe('ad-hoc subprocess + standard loop', () => {
     expect(bpmnLocalProblems(graph)
       .filter((p) => p.includes('Ad-hoc') || p.includes('Standard loop')))
       .toEqual([]);
+  });
+});
+
+describe('choreography band 2 phía + conversationLink/global + data/io/pool', () => {
+  const graph: BpmnGraph = {
+    nodes: [
+      {
+        id: 'bankPool', type: 'pool', label: 'Bank', x: 40, y: 40,
+        w: 760, h: 260,
+        props: {
+          participantMultiplicityMin: '1', participantMultiplicityMax: '5',
+          interfaceName: 'LoanService',
+          interfaceOperations: 'approve(loanRequested->loanApproved); ping',
+        },
+      },
+      {
+        id: 'customerPool', type: 'pool', label: 'Customer', x: 40, y: 340,
+        w: 760, h: 180, props: {},
+      },
+      { id: 'start', type: 'startEvent', label: 'Start', x: 90, y: 140, props: {} },
+      {
+        id: 'review', type: 'userTask', label: 'Review', x: 220, y: 118,
+        props: {
+          ioDataInputs: 'amount:xsd:double; docs:com.acme.Doc[]',
+          ioDataOutputs: 'approved:xsd:boolean',
+        },
+      },
+      { id: 'end', type: 'endEvent', label: 'End', x: 460, y: 140, props: {} },
+      {
+        id: 'loanRef', type: 'dataObject', label: 'Loan', x: 240, y: 300,
+        props: {
+          dataObjectName: 'loan', dataReference: 'loanData',
+          isCollection: true, itemSubjectRef: 'com.acme.Loan',
+        },
+      },
+      {
+        id: 'loanRef2', type: 'dataObject', label: 'Loan copy', x: 360, y: 300,
+        props: {
+          dataObjectName: 'loan', dataReference: 'loanData',
+          isCollection: true, itemSubjectRef: 'com.acme.Loan',
+        },
+      },
+      {
+        id: 'storeRef', type: 'dataStore', label: 'Loan store', x: 480, y: 300,
+        props: {
+          dataName: 'loanStore', dataReference: 'loanStoreData',
+          isCollection: true, itemSubjectRef: 'com.acme.Loan',
+        },
+      },
+      {
+        id: 'choreo', type: 'choreographyTask', label: 'Request loan',
+        x: 90, y: 560,
+        props: {
+          initiatingParticipantName: 'Customer',
+          nonInitiatingParticipantName: 'Bank',
+          messageName: 'loanRequested',
+        },
+      },
+      {
+        id: 'conv', type: 'conversation', label: 'Loan conversation',
+        x: 360, y: 560,
+        props: { participantName: 'Bank, Customer', globalConversation: true },
+      },
+      {
+        id: 'callConv', type: 'callConversation', label: 'Call support',
+        x: 560, y: 560,
+        props: { calledElement: 'supportCollaboration', globalConversation: true },
+      },
+    ],
+    edges: [
+      { id: 'f1', source: 'start', target: 'review' },
+      { id: 'f2', source: 'review', target: 'end' },
+      { id: 'a1', source: 'loanRef', target: 'review', kind: 'association' },
+      { id: 'a2', source: 'review', target: 'storeRef', kind: 'association' },
+      { id: 'v1', source: 'conv', target: 'bankPool', kind: 'conversationLink' },
+      { id: 'v2', source: 'conv', target: 'callConv', kind: 'conversationLink' },
+    ],
+  };
+
+  it('XML: participantRef 2 phía + messageFlowRef + global + link tới pool', async () => {
+    const xml = await bpmnGraphToXml(graph, 'shouldA', 'Should A');
+    for (const needle of [
+      'initiatingParticipantRef="ChoreoParticipant_Customer"',
+      '<bpmn:participantRef>ChoreoParticipant_Customer</bpmn:participantRef>',
+      '<bpmn:participantRef>ChoreoParticipant_Bank</bpmn:participantRef>',
+      '<bpmn:messageFlowRef>choreo_messageFlow</bpmn:messageFlowRef>',
+      'id="choreo_messageFlow"',
+      'sourceRef="ChoreoParticipant_Customer"',
+      'targetRef="ChoreoParticipant_Bank"',
+      '<bpmn:globalConversation id="Collaboration_1"',
+      '<bpmn:globalConversation id="supportCollaboration"',
+      'conversationLink id="v1"',
+      'sourceRef="conv" targetRef="bankPool"',
+      'participantMultiplicity',
+      'minimum="1" maximum="5"',
+      '<bpmn:interface id="Interface_LoanService" name="LoanService">',
+      '<bpmn:interfaceRef>Interface_LoanService</bpmn:interfaceRef>',
+      '<bpmn:operation id="Operation_LoanService_approve" name="approve"',
+      '<bpmn:inMessageRef>Message_loanRequested</bpmn:inMessageRef>',
+      '<bpmn:outMessageRef>Message_loanApproved</bpmn:outMessageRef>',
+      '<bpmn:itemDefinition',
+      'structureRef="com.acme.Loan"',
+      'itemSubjectRef="Item_com_acme_Loan_collection"',
+      'dataObjectRef="loanData"',
+      'dataStoreRef="loanStoreData"',
+      'ioSpecification id="review_ioSpecification"',
+      'dataInput id="review_in_amount"',
+      'dataInput id="review_in_docs"', 'name="docs" isCollection="true"',
+      'dataOutput id="review_out_approved"',
+      '<bpmn:dataInputRefs>review_in_amount</bpmn:dataInputRefs>',
+      '<bpmn:dataInputRefs>review_in_docs</bpmn:dataInputRefs>',
+      '<bpmn:dataOutputRefs>review_out_approved</bpmn:dataOutputRefs>',
+    ]) expect(xml).toContain(needle);
+    // Hai reference dùng chung một DataObject loanData.
+    expect(xml.match(/<bpmn:dataObject id="loanData"/g)).toHaveLength(1);
+    expect(xml.match(/dataObjectReference/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('roundtrip giữ band/message/global/link/data/io/pool props', async () => {
+    const parsed = await bpmnXmlToGraph(
+      await bpmnGraphToXml(graph, 'shouldA', 'Should A'),
+    );
+    const byId = Object.fromEntries(parsed.nodes.map((n) => [n.id, n]));
+    expect(byId.choreo.props).toMatchObject({
+      initiatingParticipantName: 'Customer',
+      nonInitiatingParticipantName: 'Bank',
+      messageName: 'loanRequested',
+    });
+    expect(byId.conv.props).toMatchObject({
+      participantName: 'Bank, Customer', globalConversation: true,
+    });
+    expect(byId.callConv.props).toMatchObject({
+      calledElement: 'supportCollaboration', globalConversation: true,
+    });
+    expect(parsed.edges.find((e) => e.id === 'v1')).toMatchObject({
+      source: 'conv', target: 'bankPool', kind: 'conversationLink',
+    });
+    expect(byId.bankPool.props).toMatchObject({
+      participantMultiplicityMin: '1', participantMultiplicityMax: '5',
+      interfaceName: 'LoanService',
+      interfaceOperations: 'approve(loanRequested->loanApproved); ping',
+    });
+    expect(byId.loanRef.props).toMatchObject({
+      dataReference: 'loanData', isCollection: true,
+      itemSubjectRef: 'com.acme.Loan',
+    });
+    expect(byId.storeRef.props).toMatchObject({
+      dataReference: 'loanStoreData', isCollection: true,
+      itemSubjectRef: 'com.acme.Loan',
+    });
+    expect(byId.review.props).toMatchObject({
+      ioDataInputs: 'amount:xsd:double; docs:com.acme.Doc[]',
+      ioDataOutputs: 'approved:xsd:boolean',
+    });
+    // Message flow tự sinh giữa participant không thành edge ma.
+    expect(parsed.edges.some((e) => e.id === 'choreo_messageFlow')).toBe(false);
+  });
+
+  it('normalize graph JSON giữ props mới + kind conversationLink', () => {
+    const normalized = normalizeBpmnGraph(JSON.parse(JSON.stringify(graph)));
+    const choreo = normalized?.nodes.find((n) => n.id === 'choreo');
+    expect(choreo?.props.initiatingParticipantName).toBe('Customer');
+    expect(choreo?.props.nonInitiatingParticipantName).toBe('Bank');
+    expect(normalized?.edges.find((e) => e.id === 'v1')?.kind)
+      .toBe('conversationLink');
+    expect(normalized?.nodes.find((n) => n.id === 'conv')
+      ?.props.globalConversation).toBe(true);
+  });
+
+  it('problems: choreography thiếu band dưới + multiplicity sai + link sai', () => {
+    const bad = structuredClone(graph);
+    delete bad.nodes.find((n) => n.id === 'choreo')!
+      .props.nonInitiatingParticipantName;
+    bad.nodes.find((n) => n.id === 'bankPool')!
+      .props.participantMultiplicityMin = '9';
+    bad.edges.push({
+      id: 'vBad', source: 'bankPool', target: 'customerPool',
+      kind: 'conversationLink',
+    });
+    const problems = bpmnLocalProblems(bad).join('\n');
+    expect(problems).toContain('non-initiating participant');
+    expect(problems).toContain('minimum > maximum');
+    expect(problems).toContain('Conversation link');
+  });
+});
+
+describe('runtime extension elements', () => {
+  it('service/user task sinh sr:service+mapping, form/sla reference, formKey', async () => {
+    const graph: BpmnGraph = {
+      nodes: [
+        { id: 'start', type: 'startEvent', label: 'Start', x: 60, y: 100, props: {} },
+        {
+          id: 'calc', type: 'serviceTask', label: 'Calc', x: 200, y: 78,
+          props: {
+            serviceKey: 'calcService', operationKey: 'vat',
+            mappingIn: 'amount=amount', mappingOut: 'total=totalWithVat',
+          },
+        },
+        {
+          id: 'approve', type: 'userTask', label: 'Approve', x: 380, y: 78,
+          props: {
+            assignee: 'olivia', formKey: 'loanApplication',
+            slaKey: 'loanApplicationSLA',
+          },
+        },
+        { id: 'end', type: 'endEvent', label: 'End', x: 560, y: 100, props: {} },
+      ],
+      edges: [
+        { id: 'f1', source: 'start', target: 'calc' },
+        { id: 'f2', source: 'calc', target: 'approve' },
+        { id: 'f3', source: 'approve', target: 'end' },
+      ],
+    };
+    const xml = await bpmnGraphToXml(graph, 'runtimeExt', 'Runtime Ext');
+    expect(xml).toContain('<sr:service key="calcService" operation="vat"');
+    expect(xml).toContain('sr:inputMapping');
+    expect(xml).toContain('"name":"amount"');
+    expect(xml).toContain('sr:outputMapping');
+    expect(xml).toContain('"path":"total"');
+    expect(xml).toContain('flowable:formKey="loanApplication"');
+    expect(xml).toContain('<form:reference key="loanApplication"');
+    expect(xml).toContain('<sla:reference key="loanApplicationSLA"');
+    const parsed = await bpmnXmlToGraph(xml);
+    expect(parsed.nodes.find((n) => n.id === 'calc')?.props).toMatchObject({
+      serviceKey: 'calcService', operationKey: 'vat',
+      mappingIn: 'amount=amount', mappingOut: 'total=totalWithVat',
+    });
+    expect(parsed.nodes.find((n) => n.id === 'approve')?.props).toMatchObject({
+      formKey: 'loanApplication', slaKey: 'loanApplicationSLA',
+    });
   });
 });

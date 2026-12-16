@@ -515,3 +515,110 @@ security/sequence registry/runtime.
   grammar mở rộng, package atomic, OIDC thật thay header stand-in,
   authorizedRoleRefs, conversation link/participant band, data
   ioSpecification sâu, HTTP task gọi thật, generic listener channel e2e.
+
+## Must batch: OIDC/security/sequence/CMMN runtime/HTTP/simulation/lock/layout/where-used/package (2026-12-16)
+
+| Must | Trạng thái |
+|---|---|
+| OIDC thật | Done code+test JWT giả lập: resource server, issuer/JWKS env, claim user/groups/tenant, header chỉ dev-header profile; chưa test IdP thật, frontend chưa gửi Bearer |
+| Security/sequence runtime | Done: policy chưa định nghĩa chặn 422; sequence registry CRUD/next/batch concurrency-safe; sequence chưa gắn expression |
+| CMMN completion-neutral/caseRoles | Done runtime compile + enforcer 403; partial sibling terminate/neutral muộn |
+| HTTP/generic listener thật | Done guarded HTTP + channel e2e test; partial DNS rebinding khi không allowlist |
+| Simulation script/DMN/service thật | Done backend API sandbox/timeout + boundary/timer; client trigger UI; process/call pass-through |
+| Lock/save-all mọi editor | Save-all đủ editor; lock bpmn/cmmn/dmn (API modeling), editor khác chưa API lock |
+| Auto-layout lồng | Done pool/lane/subprocess/artifact đệ quy + test |
+| Where-used toàn app/version explorer | Done quét app; author backend chưa trả thì hiện — |
+| App package atomic | Done snapshot/compensate ROLLED_BACK/FAILED; không transaction xuyên engine, chưa baseline thì không un-deploy |
+
+Kiểm chứng tích hợp: mvn 226 run / 223 pass / 3 skipped broker gate;
+vitest 177/177; build pass; browser Chromium thật Design + BPMN
+loanApproval 0 pageerror, evidence 96..97-must-*.png; API smoke
+sequence next + simulation step PASS. Stack đã dừng, port sạch.
+
+## Should + giới hạn engine compile + simulation sâu (2026-12-16)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Choreography participant band/diagram riêng | Done frontend: band initiating/non-initiating, message, filter diagram; >2 participant chỉ giữ 2 đầu khi import |
+| Conversation link/global | Done frontend XML; execute modeling-only chặn rõ |
+| Data reference/collection/ioSpecification/itemDefinition | Done props/XML/render marker |
+| Participant multiplicity/interface/operation | Done props/XML |
+| Planning table lồng | Done export/import giữ nhóm lồng 2 cấp |
+| DMN DRD/decision service | Done frontend nhiều decision/requirement/evaluate service; engine chỉ decision chính |
+| Multiple/parallel multiple event | Compile deploy: OR gateway/boundary riêng, parallel join; shape không an toàn 422 |
+| Complex gateway | Compile activation đếm token/inclusive; grammar ngoài phạm vi 422 |
+| Choreography execute | Compile send/receive pair, sub/call; thiếu participant/message 422 |
+| Conversation execute | Modeling-only, deploy chặn 422 (không semantics executable an toàn) |
+| Case file runtime | Compile variable/enforcer/sentry transition; delete on-part 422 |
+| Simulation process/call/case thật | Done start con thật/poll/complete/merge variables; async timer trong con partial |
+
+Kiểm chứng tích hợp: mvn 239 run / 236 pass / 3 skipped broker gate;
+vitest 193/193; tsc sạch; build pass; browser Chromium thật Design +
+DMN Bảng/DRD toggle 0 pageerror, evidence 98..100-*.png. Stack đã dừng,
+port sạch.
+
+## Conversation execute: compile overlay (2026-12-16)
+
+Nghiên cứu BPMN 2.0.2 clause 9.4: conversation/sub-conversation/call
+conversation là **logical grouping của các message exchange liên
+quan** (`messageFlowRefs`, `participantRef`/conversation link,
+correlation key) — không có token, thứ tự, start/end hay execution
+semantics riêng. Bịa send/receive pair như choreography task là
+fake (choreography task có initiating participant + message nên
+compile được; conversation không khai báo cả hai). Flowable
+Enterprise/Camunda cũng không execute conversation như process.
+
+Fix được ở tập con xác định — **conversation overlay trên model
+executable** (`ConversationCompiler`, chạy trước
+`ChoreographyCompiler` khi deploy, XML lưu giữ chuẩn):
+
+| Shape | Kết quả |
+|---|---|
+| Conversation/sub/call overlay process executable (hoặc choreography compile được), grouped message flow đã vẽ | Deploy được: node/link strip khỏi bản deploy, grouping ghi `sr:conversation` extension metadata trên process (query được ở deployed definition), exchange đã vẽ (message flow/message event) chạy thật trên engine |
+| Call conversation, called collaboration/global conversation có trong cùng model | Compile như trên; participantAssociation/correlationKeyRef dangling thì 422 |
+| Pure conversation diagram (không process/choreography flow) | 422 `BPMN_CONVERSATION_NOT_COMPILABLE`: không có gì để chạy, không bịa thứ tự/message |
+| `messageFlowRefs`/`participantRef`/conversation link dangling | 422 nêu rõ ref thiếu; exchange phải vẽ thật thì mới chạy |
+| Global conversation còn participant/message flow | Bản deploy đổi thành collaboration thường; collaboration rỗng sau strip bị bỏ |
+
+Semantics giữ: participant, nhóm message flow, correlation ref,
+cấu trúc sub/call (metadata `parentId`/`calledCollaborationRef`),
+exchange chạy đúng như đã vẽ. Semantics không có/không bịa: thứ tự
+exchange, token/instance riêng cho conversation, correlation
+runtime riêng ngoài message name đã vẽ. Frontend: prop
+`messageFlowRefs` (id message flow cách nhau dấu phẩy) export/import
+XML round-trip, field "Message flows" trong properties, local
+problem chỉ còn pure conversation diagram; validator backend báo
+`BPMN_CONVERSATION_NOT_COMPILABLE` cho pure diagram.
+
+Kiểm chứng: test mới `conversationOverlayDeploysAndGroupedExchangeRuns`
+(deploy + metadata ở deployed definition + message exchange chạy
+thật tới user task rồi kết thúc) và
+`pureAndDanglingConversationShapesBlockDeploy` (pure/dangling
+messageFlowRef/call thiếu called đều 422) trong
+`ModelingEngineLimitsTest`. Full suite: mvn 241 run / 238 pass /
+3 skipped broker gate; vitest 193/193; tsc sạch; build pass;
+browser Chromium thật thêm Conversation từ palette, field
+Message flows/Participants hiện, 0 pageerror, evidence
+101..102-conversation-*.png (PNG local). Stack đã dừng, port sạch.
+
+## E2E sample BPMN/CMMN/DMN deploy + runtime (2026-12-16)
+
+Bộ model mẫu giàu element ở `docs/modeling-e2e/` (graph JSON + XML sinh
+từ code editor + `run_e2e.py` + báo cáo): DMN DRD 2 decision +
+decisionService, BPMN script/DMN/service/gateway/user task form-SLA/
+boundary timer/message catch, CMMN stage/human/user event/milestone/
+discretionary/sentry/decision task. Round-trip import giữ đủ
+node/edge; API E2E 29/29 PASS (evaluate 2 nhánh, approve/reject/timer
+PT30S với async executor bật khi test, trigger user event, plan
+discretionary, milestone). Browser evidence 103..105-e2e-*.png.
+
+Lỗi thật phát hiện và đã sửa: DMN decisionService làm evaluate theo
+key fail (strip khi deploy), thiếu groovy-jsr223 cho script task, service
+task thiếu sr:service/mapping, user/human task thiếu
+form:reference/sla:reference/flowable:formKey, CMMN decision/process
+task thiếu khai báo externalRef, DMN default tenant không resolve từ
+CMMN case (deploy thêm bản tenant default), thiếu API correlate
+message/complete task (đã thêm), lock double-acquire race 500 (retry
+transaction mới). Partial: DI shape inputData/CMMN definition bị engine
+cảnh báo invalid reference (image không lưu), boundary timer cần async
+executor bật (mặc định vẫn tắt), DMN validator warning id decision phụ.

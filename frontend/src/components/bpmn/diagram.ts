@@ -23,10 +23,12 @@ import {
   append as svgAppend, attr as svgAttr, create as svgCreate,
 } from 'tiny-svg';
 import {
-  BPMN_CONVERSATION_TYPES, BPMN_DATA_TYPES, BPMN_END_TYPES, BPMN_NODE_TYPES,
-  BPMN_START_TYPES, BpmnEdge, BpmnGraph, BpmnNode, BpmnNodeProps,
-  BpmnNodeType, isBoundary, isContainer, isFlowContainer, nextBpmnId,
+  BPMN_CHOREOGRAPHY_TYPES, BPMN_CONVERSATION_TYPES, BPMN_DATA_TYPES,
+  BPMN_END_TYPES, BPMN_NODE_TYPES, BPMN_START_TYPES, BpmnEdge, BpmnGraph,
+  BpmnNode, BpmnNodeProps, BpmnNodeType, choreographyParticipants,
+  isBoundary, isContainer, isFlowContainer, nextBpmnId,
 } from './model';
+import { layoutBpmnGraph } from './layout';
 
 /** Activity gắn được boundary event. */
 const BOUNDARY_HOST_TYPES: BpmnNodeType[] = [
@@ -58,6 +60,16 @@ function shapeEl(
   svgAttr(el, { fill: FILL, stroke: STROKE, 'stroke-width': 1.5, ...attrs });
   svgAppend(parent, el);
   return el;
+}
+
+/** Marker collection BPMN: ba vạch dọc ở đáy data element. */
+function collectionMarker(g: SVGElement, w: number, h: number): void {
+  for (const dx of [-7, 0, 7]) {
+    shapeEl(g, 'path', {
+      d: `M ${w / 2 + dx} ${h - 16} L ${w / 2 + dx} ${h - 4}`,
+      fill: 'none', 'stroke-width': 2,
+    });
+  }
 }
 
 class Renderer extends BaseRenderer {
@@ -230,7 +242,8 @@ class Renderer extends BaseRenderer {
         });
         shapeEl(g, 'path', { d: `M ${w-14} 2 L ${w-14} 14 L ${w-2} 14`, fill: 'none' });
         text(g, label, w / 2, h + 14, 11);
-        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 8, 10);
+        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 20, 10);
+        if (props.isCollection) collectionMarker(g, w, h);
         break;
       }
       case 'textAnnotation': {
@@ -253,7 +266,8 @@ class Renderer extends BaseRenderer {
           d: `M 2 22 A ${w / 2 - 2} 9 0 0 0 ${w - 2} 22`, fill: 'none',
         });
         text(g, label, w / 2, h + 14, 11);
-        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 16, 10);
+        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 24, 10);
+        if (props.isCollection) collectionMarker(g, w, h);
         break;
       }
       case 'dataInput':
@@ -276,7 +290,8 @@ class Renderer extends BaseRenderer {
           d: arrow, fill: el.type === 'dataOutput' ? STROKE : FILL,
         });
         text(g, label, w / 2, h + 14, 11);
-        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 8, 10);
+        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 20, 10);
+        if (props.isCollection) collectionMarker(g, w, h);
         break;
       }
       case 'group': {
@@ -295,21 +310,38 @@ class Renderer extends BaseRenderer {
           fill: el.type === 'subChoreography' ? '#fdf6ec' : FILL,
           'stroke-width': el.type === 'callChoreography' ? 3.5 : 1.5,
         });
-        // Band participant ở trên (initiating = trắng, còn lại xám).
-        shapeEl(g, 'path', {
-          d: `M 0 22 L ${w} 22`, fill: 'none',
-        });
+        // Band 2 phía: trên = initiating (trắng), dưới =
+        // non-initiating (xám); message name ở giữa dưới label.
+        const bandH = 22;
+        const { initiating, nonInitiating } = choreographyParticipants(props);
         shapeEl(g, 'rect', {
-          x: 1, y: 1, width: w - 2, height: 21, fill: '#e8e8e8',
+          x: 1, y: 1, width: w - 2, height: bandH - 1, fill: '#fff',
           stroke: 'none',
         });
-        text(g, props.participantName || 'Participant', w / 2, 16, 10);
-        text(g, label, w / 2, h / 2 + 16, 12);
+        shapeEl(g, 'path', { d: `M 0 ${bandH} L ${w} ${bandH}`, fill: 'none' });
+        text(g, initiating, w / 2, 16, 10);
+        shapeEl(g, 'rect', {
+          x: 1, y: h - bandH, width: w - 2, height: bandH - 1,
+          fill: '#e8e8e8', stroke: 'none',
+        });
+        shapeEl(g, 'path', {
+          d: `M 0 ${h - bandH} L ${w} ${h - bandH}`, fill: 'none',
+        });
+        text(g, nonInitiating || '—', w / 2, h - 7, 10);
+        if (el.type === 'subChoreography') {
+          text(g, label, w / 2, bandH + 16, 12);
+        } else {
+          text(g, label, w / 2, h / 2 + 2, 12);
+          if (props.messageName) {
+            text(g, `✉ ${props.messageName}`, w / 2, h / 2 + 18, 10);
+          }
+        }
         if (el.type === 'subChoreography' && props.expanded === false) {
           shapeEl(g, 'rect', {
-            x: w / 2 - 9, y: h - 24, width: 18, height: 18, fill: '#fff',
+            x: w / 2 - 9, y: h - bandH - 24, width: 18, height: 18,
+            fill: '#fff',
           });
-          text(g, '+', w / 2, h - 10, 14);
+          text(g, '+', w / 2, h - bandH - 10, 14);
         }
         break;
       }
@@ -324,10 +356,22 @@ class Renderer extends BaseRenderer {
           fill: el.type === 'subConversation' ? '#f3f8f3' : FILL,
           'stroke-width': el.type === 'callConversation' ? 3.5 : 1.5,
         });
+        if (props.globalConversation) {
+          // Global conversation: lục giác đôi.
+          const inner = Math.min(30, w / 4);
+          shapeEl(g, 'path', {
+            d: `M ${inner} 6 L ${w - inner} 6 L ${w - 6} ${h / 2}`
+              + ` L ${w - inner} ${h - 6} L ${inner} ${h - 6} L 6 ${h / 2} Z`,
+            fill: 'none',
+          });
+        }
         if (el.type === 'subConversation') {
           text(g, label, w / 2, 18, 12);
         } else {
-          text(g, label, w / 2, h / 2 + 4, 11);
+          text(g, label, w / 2, h / 2 + (props.participantName ? -2 : 4), 11);
+          if (props.participantName) {
+            text(g, props.participantName, w / 2, h / 2 + 14, 9);
+          }
         }
         break;
       }
@@ -380,6 +424,19 @@ class Renderer extends BaseRenderer {
           svgAttr(poolLabel, {
             transform: `rotate(-90 14 ${h / 2})`,
           });
+          if (props.participantMultiplicityMin
+            || props.participantMultiplicityMax) {
+            // Marker multiplicity ở đáy band participant.
+            for (const dx of [8, 14, 20]) {
+              shapeEl(g, 'path', {
+                d: `M ${dx} ${h - 24} L ${dx} ${h - 8}`,
+                fill: 'none', 'stroke-width': 2,
+              });
+            }
+          }
+          if (props.interfaceName) {
+            text(g, `⚙ ${props.interfaceName}`, 36, h - 8, 10, 'start');
+          }
         } else {
           text(g, label, 10, 18, 12, 'start');
         }
@@ -441,6 +498,7 @@ class Renderer extends BaseRenderer {
     svgAttr(line, {
       points: pts.map((p: any) => `${p.x},${p.y}`).join(' '),
       fill: 'none', stroke: STROKE, 'stroke-width': 1.5,
+      // conversationLink: nét liền không đầu mũi tên (chuẩn BPMN).
       'stroke-dasharray': el.kind === 'message' ? '6 4' : el.kind === 'association' ? '2 4' : 'none',
     });
     svgAppend(g, line);
@@ -450,11 +508,14 @@ class Renderer extends BaseRenderer {
       const ang = Math.atan2(b.y - a.y, b.x - a.x);
       const point = (d: number, s: number) =>
         `${b.x - d * Math.cos(ang + s * 0.42)},${b.y - d * Math.sin(ang + s * 0.42)}`;
-      const head = svgCreate('polygon');
-      svgAttr(head, {
-        points: `${b.x},${b.y} ${point(10, 1)} ${point(10, -1)}`, fill: STROKE,
-      });
-      svgAppend(g, head);
+      if (el.kind !== 'conversationLink') {
+        const head = svgCreate('polygon');
+        svgAttr(head, {
+          points: `${b.x},${b.y} ${point(10, 1)} ${point(10, -1)}`,
+          fill: STROKE,
+        });
+        svgAppend(g, head);
+      }
       const label = el.condition || el.name;
       if (label) text(g, label, (a.x + b.x) / 2, (a.y + b.y) / 2 - 6, 11);
     }
@@ -557,12 +618,22 @@ class Rules extends RuleProvider {
       // Link throw không có outgoing, link catch không có incoming
       // (ghép cặp qua linkName, không qua flow) — kể cả message flow.
       if (source.type === 'linkThrow' || target.type === 'linkCatch') return false;
+      // Conversation nối participant (pool)/conversation khác =
+      // conversationLink; nối loại khác = association.
+      if (BPMN_CONVERSATION_TYPES.includes(source.type)
+        || BPMN_CONVERSATION_TYPES.includes(target.type)) {
+        const other = BPMN_CONVERSATION_TYPES.includes(source.type)
+          ? target : source;
+        if (other.type === 'pool'
+          || BPMN_CONVERSATION_TYPES.includes(other.type)) {
+          return { type: 'conversationLink', kind: 'conversationLink' };
+        }
+        return { type: 'association', kind: 'association' };
+      }
       if (source.type === 'textAnnotation' || target.type === 'textAnnotation'
         || source.type === 'group' || target.type === 'group'
         || BPMN_DATA_TYPES.includes(source.type)
-        || BPMN_DATA_TYPES.includes(target.type)
-        || (BPMN_CONVERSATION_TYPES.includes(source.type)
-          && BPMN_CONVERSATION_TYPES.includes(target.type))) {
+        || BPMN_DATA_TYPES.includes(target.type)) {
         return { type: 'association', kind: 'association' };
       }
       const sourcePool = poolOfElement(source);
@@ -624,6 +695,8 @@ export interface BpmnCanvasEditor {
     ghosts?: BpmnDiffGhost[]) => void;
   focusDiffElement: (id: string) => void;
   refreshVisibility: () => void;
+  /** Lọc diagram riêng: 'choreography' chỉ hiện choreography/conversation. */
+  setDiagramFilter: (mode: 'all' | 'choreography') => void;
   selectElement: (id: string) => void;
   alignSelected: (mode: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
   distributeSelected: (axis: 'x' | 'y') => void;
@@ -865,14 +938,28 @@ export function createBpmnEditor(
     return found;
   };
 
+  let diagramFilter: 'all' | 'choreography' = 'all';
   const refreshVisibility = () => {
+    const hiddenIds = new Set<string>();
     elementRegistry.forEach((el: any) => {
       if (!el.type || el.waypoints) return;
       const parent = el.parent;
-      const hidden = parent && isFlowContainer(parent.type)
+      const collapsed = parent && isFlowContainer(parent.type)
         && parent.props?.expanded === false;
+      const filtered = diagramFilter === 'choreography'
+        && !BPMN_CHOREOGRAPHY_TYPES.includes(el.type)
+        && !BPMN_CONVERSATION_TYPES.includes(el.type);
+      if (collapsed || filtered) hiddenIds.add(el.id);
       const gfx = canvas.getGraphics(el);
-      if (gfx) gfx.style.display = hidden ? 'none' : '';
+      if (gfx) gfx.style.display = collapsed || filtered ? 'none' : '';
+    });
+    elementRegistry.forEach((el: any) => {
+      if (!el.waypoints) return;
+      const gfx = canvas.getGraphics(el);
+      if (gfx) {
+        gfx.style.display = hiddenIds.has(el.source?.id)
+          || hiddenIds.has(el.target?.id) ? 'none' : '';
+      }
     });
   };
   refreshVisibility();
@@ -887,13 +974,20 @@ export function createBpmnEditor(
         props: type === 'boundaryTimer' ? { timerDuration: 'PT4H' }
           : type === 'adHocSubProcess'
             ? { expanded: true, adHoc: true, adHocOrdering: 'parallel' as const }
-            : type === 'subProcess' || type === 'subChoreography'
-              || type === 'subConversation' ? { expanded: true }
+            : type === 'subProcess' || type === 'subConversation'
+              ? { expanded: true }
             : type === 'scriptTask' ? { scriptFormat: 'groovy', script: '' }
               : ['multipleStart', 'multipleCatch', 'parallelMultipleCatch',
                 'multipleBoundary'].includes(type)
                 ? { eventDefinitions: 'message:message; timer:PT4H' }
-                : {},
+                  : BPMN_CHOREOGRAPHY_TYPES.includes(type)
+                    ? {
+                      initiatingParticipantName: 'Participant A',
+                      nonInitiatingParticipantName: 'Participant B',
+                      ...(type === 'subChoreography'
+                        ? { expanded: true } : {}),
+                    }
+                    : {},
       });
       const host = isBoundary(type)
         ? (center ? taskAt(center) : null)
@@ -967,7 +1061,7 @@ export function createBpmnEditor(
             label: el.name || undefined,
             condition: el.condition || undefined,
             kind: el.kind === 'message' || el.kind === 'association'
-              ? el.kind : undefined,
+              || el.kind === 'conversationLink' ? el.kind : undefined,
             messageName: el.messageName || undefined,
             waypoints: el.waypoints.length > 2 && el.manualWaypoints
               ? el.waypoints.slice(1, -1).map((point: any) => ({
@@ -1018,6 +1112,11 @@ export function createBpmnEditor(
       };
     },
     refreshVisibility,
+    setDiagramFilter(mode) {
+      diagramFilter = mode;
+      refreshVisibility();
+      if (mode === 'choreography') canvas.zoom('fit-viewport');
+    },
     setSimulationMarkers(active, visited, edgeIds) {
       elementRegistry.forEach((el: any) => {
         if (!el.type) return;
@@ -1133,65 +1232,44 @@ export function createBpmnEditor(
       });
     },
     autoLayout() {
+      // Layout đệ quy pool/lane/subprocess/artifact (layout.ts thuần
+      // logic); áp container ngoài trước (resize rồi move, con dời
+      // theo), con sau chỉnh tuyệt đối về box đích, boundary cuối.
       const graphNow = this.getGraph();
-      const movable = graphNow.nodes.filter((n) => !isContainer(n.type)
-        && !isBoundary(n.type) && !BPMN_DATA_TYPES.includes(n.type)
-        && !BPMN_CONVERSATION_TYPES.includes(n.type)
-        && n.type !== 'group' && n.type !== 'textAnnotation'
-        && !graphNow.nodes.find((p) => p.id === n.props.parentId
-          && (p.type === 'subProcess' || p.type === 'adHocSubProcess')));
-      const ids = new Set(movable.map((n) => n.id));
-      const rank = new Map<string, number>();
-      movable.forEach((n) => rank.set(n.id, 0));
-      for (let pass = 0; pass < movable.length; pass += 1) {
-        let changed = false;
-        for (const edge of graphNow.edges) {
-          if (edge.kind || !ids.has(edge.source) || !ids.has(edge.target)) continue;
-          const next = (rank.get(edge.source) || 0) + 1;
-          if (next > (rank.get(edge.target) || 0) && next <= movable.length) {
-            rank.set(edge.target, next); changed = true;
-          }
+      const boxes = layoutBpmnGraph(graphNow);
+      const depthOf = (node: BpmnNode): number => {
+        let level = 0;
+        let cursor: BpmnNode | undefined = node;
+        const seen = new Set<string>();
+        while (cursor?.props.parentId && !seen.has(cursor.id)) {
+          seen.add(cursor.id);
+          level += 1;
+          cursor = graphNow.nodes.find((n) => n.id === cursor?.props.parentId);
         }
-        if (!changed) break;
-      }
-      const connected = new Set<string>();
-      graphNow.edges.forEach((e) => { connected.add(e.source); connected.add(e.target); });
-      const byRank = new Map<number, BpmnNode[]>();
-      movable.filter((n) => connected.has(n.id)).forEach((n) => {
-        const r = rank.get(n.id) || 0;
-        byRank.set(r, [...(byRank.get(r) || []), n]);
-      });
-      for (const [r, nodes] of byRank) {
-        nodes.sort((a, b) => a.y - b.y).forEach((node, index) => {
-          const el = elementRegistry.get(node.id);
-          if (!el) return;
-          // Cột theo rank, hàng căn tâm quanh trục y=180, khoảng chuẩn
-          // 200 ngang / 140 dọc; boundary bám host sau khi host dời.
-          const targetCenterX = 110 + r * 200;
-          const targetCenterY = 180 + (index - (nodes.length - 1) / 2) * 140;
-          modeling.moveElements([el], {
-            x: targetCenterX - el.width / 2 - el.x,
-            y: targetCenterY - el.height / 2 - el.y,
-          });
-        });
-      }
-      // Node chưa nối xếp hàng riêng phía dưới, không chen cột rank 0.
-      movable.filter((n) => !connected.has(n.id)).forEach((node, index) => {
+        return level;
+      };
+      const ordered = [...graphNow.nodes].sort((a, b) =>
+        Number(isBoundary(a.type)) - Number(isBoundary(b.type))
+        || depthOf(a) - depthOf(b));
+      for (const node of ordered) {
         const el = elementRegistry.get(node.id);
-        if (!el) return;
-        modeling.moveElements([el], {
-          x: 110 + index * 200 - el.width / 2 - el.x,
-          y: 460 - el.height / 2 - el.y,
-        });
-      });
-      // Boundary bám đáy host sau auto-layout.
-      elementRegistry.forEach((el: any) => {
-        if (isBoundary(el.type) && el.host) {
-          modeling.moveElements([el], {
-            x: el.host.x + el.host.width / 2 - (el.x + el.width / 2),
-            y: el.host.y + el.host.height - (el.y + el.height / 2),
+        const box = boxes[node.id];
+        if (!el || !box) continue;
+        if (isContainer(node.type)
+          && (el.width !== box.w || el.height !== box.h)) {
+          modeling.resizeShape(el, {
+            x: el.x, y: el.y, width: box.w, height: box.h,
           });
         }
+        const dx = box.x - el.x;
+        const dy = box.y - el.y;
+        if (dx || dy) modeling.moveElements([el], { x: dx, y: dy });
+      }
+      // Route lại trực giao, bỏ bendpoint cũ đã lệch vị trí.
+      elementRegistry.forEach((el: any) => {
+        if (!el.waypoints || el.diffGhost) return;
+        el.manualWaypoints = false;
+        modeling.updateWaypoints(el, orthogonalWaypoints(el.source, el.target));
       });
       canvas.zoom('fit-viewport');
     },
