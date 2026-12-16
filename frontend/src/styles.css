@@ -826,3 +826,16 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .bpmn-canvas .djs-element.diff-remove .djs-visual text,
 .bpmn-canvas .djs-element.sim-active .djs-visual text,
 .bpmn-canvas .djs-element.sim-visited .djs-visual text { stroke:none !important; }
+
+/* Editor XML Canvas|XML toggle: số dòng + highlight nhẹ */
+.xml-code-editor { display:flex; height:560px; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:#fbfcfd; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.5px; line-height:1.55; }
+.xml-code-gutter { margin:0; padding:12px 8px; min-width:44px; text-align:right; color:var(--muted); background:var(--surface-2); border-right:1px solid var(--border); overflow:hidden; font:inherit; }
+.xml-code-main { position:relative; flex:1; min-width:0; }
+.xml-code-highlight, .xml-code-input { position:absolute; inset:0; margin:0; padding:12px 14px; font:inherit; white-space:pre; overflow:auto; }
+.xml-code-highlight { color:var(--text); pointer-events:none; }
+.xml-code-input { background:transparent; color:transparent; caret-color:var(--text); border:0; resize:none; outline:none; }
+.xml-code-input::selection { background:rgba(14,116,144,.25); }
+.xml-tag { color:#0e7490; font-weight:600; }
+.xml-attr { color:#7c3aed; }
+.xml-value { color:#b45309; }
+.xml-comment { color:#94a3b8; font-style:italic; }

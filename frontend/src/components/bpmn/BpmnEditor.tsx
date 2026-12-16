@@ -22,6 +22,7 @@ import {
 } from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
+  CanvasXmlToggle, ModelingEditMode, XmlCodeEditor,
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
 import {
@@ -318,6 +319,13 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const [variablesText, setVariablesText] = useState('{\n  "approved": true\n}');
   const [startResult, setStartResult] = useState<string | null>(null);
   const [showSim, setShowSim] = useState(false);
+  const [editMode, setEditMode] = useState<ModelingEditMode>('canvas');
+  const [xmlText, setXmlText] = useState('');
+  const [xmlBaseline, setXmlBaseline] = useState('');
+  const editModeRef = useRef<ModelingEditMode>('canvas');
+  editModeRef.current = editMode;
+  const xmlTextRef = useRef('');
+  xmlTextRef.current = xmlText;
   const [showProblems, setShowProblems] = useState(false);
   const [simState, setSimState] = useState<SimState | null>(null);
   const [simPlaying, setSimPlaying] = useState(false);
@@ -336,7 +344,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const reloadLatestRef = useRef<() => Promise<void>>(async () => undefined);
 
   const snapshot = useMemo(() => JSON.stringify(graph), [graph]);
-  const dirty = savedSnapshot !== snapshot;
+  const xmlDirty = editMode === 'xml' && xmlText !== xmlBaseline;
+  const dirty = savedSnapshot !== snapshot || xmlDirty;
   const localProblemItems = useMemo(() => bpmnLocalProblemItems(graph), [graph]);
   const whereUsed = useMemo(() => bpmnWhereUsed(graph), [graph]);
   const problemCount = localProblemItems.length + problems.length;
@@ -475,7 +484,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       },
     });
     editorRef.current = editor;
-    editor.zoomFit();
+    // Canvas ẩn (mode XML/tab khác): zoomFit với width 0 cho scale NaN.
+    if (canvasRef.current.clientWidth > 0) editor.zoomFit();
     setViewport(editor.getViewport());
     let wasHidden = canvasRef.current.clientWidth === 0;
     const observer = new ResizeObserver(() => {
@@ -491,8 +501,39 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     };
   }, [canvasEpoch, loading]);
 
+  /** Áp XML đang sửa vào graph; lỗi parse ném ra, giữ nguyên mode XML. */
+  const applyXml = async (): Promise<BpmnGraph> => {
+    if (editModeRef.current !== 'xml') return graphRef.current;
+    const parsed = await bpmnXmlToGraph(xmlTextRef.current);
+    initialGraphRef.current = parsed;
+    graphRef.current = parsed;
+    setGraph(parsed);
+    setSelection(null);
+    setXmlBaseline(xmlTextRef.current);
+    setCanvasEpoch((epoch) => epoch + 1);
+    return parsed;
+  };
+
+  const switchMode = (next: ModelingEditMode) => {
+    if (next === editMode) return;
+    if (next === 'xml') {
+      void run(async () => {
+        const xml = await bpmnGraphToXml(graphRef.current, key, model.name);
+        setXmlText(xml);
+        setXmlBaseline(xml);
+        setEditMode('xml');
+      });
+    } else {
+      void run(async () => {
+        await applyXml();
+        setEditMode('canvas');
+        setNotice('Đã áp XML vào canvas.');
+      });
+    }
+  };
+
   const save = async (): Promise<number> => {
-    const current = graphRef.current;
+    const current = await applyXml();
     const xml = await bpmnGraphToXml(current, key, model.name);
     try {
       const saved = await modelingApi.saveDefinition(identityRef.current, {
@@ -603,9 +644,10 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   };
 
   const onValidate = () => run(async () => {
-    const xml = await bpmnGraphToXml(graph, key, model.name);
+    const current = await applyXml();
+    const xml = await bpmnGraphToXml(current, key, model.name);
     const result = await modelingApi.validate(identity, 'bpmn', key, {
-      content: graph, xml,
+      content: current, xml,
     });
     setProblems(result.problems ?? []);
     setShowProblems(true);
@@ -622,6 +664,10 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   });
 
   const onExport = () => run(async () => {
+    if (editModeRef.current === 'xml') {
+      downloadText(`${key}.bpmn20.xml`, xmlTextRef.current);
+      return;
+    }
     downloadText(`${key}.bpmn20.xml`, await bpmnGraphToXml(graph, key, model.name));
   });
 
@@ -693,7 +739,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   return (
     <section className="card modeling-editor">
       <div className="modeling-toolbar">
-        <IconBtn label="Undo" disabled={!canUndoRedo.undo}
+        <CanvasXmlToggle mode={editMode} onMode={switchMode} />
+        <IconBtn label="Undo" disabled={!canUndoRedo.undo || editMode === 'xml'}
           onClick={() => editorRef.current?.undo()}><UndoOutlined /></IconBtn>
         <IconBtn label="Redo" disabled={!canUndoRedo.redo}
           onClick={() => editorRef.current?.redo()}><RedoOutlined /></IconBtn>
@@ -817,7 +864,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           ))}
         </ul>
       )}
-      <div className="bpmn-layout">
+      {editMode === 'xml' && (
+        <XmlCodeEditor value={xmlText} onChange={setXmlText}
+          ariaLabel="BPMN XML" />
+      )}
+      <div className="bpmn-layout"
+        style={editMode === 'xml' ? { display: 'none' } : undefined}>
         <div className="bpmn-palette" aria-label="Palette BPMN">
           {BPMN_PALETTE_GROUPS.map((group) => (
             <div key={group} className="bpmn-palette-group">

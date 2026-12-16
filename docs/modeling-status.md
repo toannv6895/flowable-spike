@@ -248,3 +248,15 @@ Kiểm chứng: vitest 106/106, tsc sạch, build pass, browser Chromium
 thật diff v1→v2 (+1 ~1 −3): badge 6 (3 canvas + 3 legend), add/change/
 remove mỗi 1, dim 14, click change có focus marker, 0 pageerror.
 Evidence `docs/evidence-design/71..72-bpmn-diff-*.png` (PNG local).
+
+## Toggle Canvas/XML — 2026-12-16
+
+- Toolbar BPMN/DMN thêm segmented icon Canvas|XML (DMN: Bảng|XML).
+  Mode XML: editor code số dòng + highlight nhẹ, Tab chèn 2 khoảng trắng.
+- Chuyển về Canvas/Bảng parse XML (BPMN qua bpmn-moddle, DMN qua
+  dmnXmlToContent); lỗi parse toast và giữ mode XML, không mất nội dung.
+- Save/Deploy/Validate/Start/Evaluate từ mode XML tự áp XML trước;
+  Export lấy nguyên XML đang sửa; dirty dot tính cả sửa XML chưa áp.
+- Kiểm chứng: vitest 108/108, tsc sạch, build pass, browser Chromium
+  thật 10/10 PASS (toggle hai editor, sửa XML áp canvas/bảng, lỗi XML
+  giữ mode, save từ XML), 0 pageerror. Evidence 73–76.
