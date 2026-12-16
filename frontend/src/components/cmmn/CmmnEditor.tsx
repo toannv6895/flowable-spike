@@ -179,9 +179,10 @@ function CmmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
 }
 
 /** CMMN editor diagram-js: palette/stage/sentry/properties/XML/deploy/start. */
-export function CmmnEditor({ identity, model, onDirtyChange }: {
+export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
   identity: Identity; model: DesignModel;
   onDirtyChange?: (dirty: boolean) => void;
+  onOpenForm?: (formKey: string) => void;
 }) {
   const key = model.refKey;
   const [graph, setGraph] = useState<CmmnGraph>(() => defaultCmmnGraph());
@@ -486,7 +487,8 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
     graphRef.current = next; initialRef.current = next; setGraph(next);
     // Điều kiện/alternate đổi sentry generated: dựng lại canvas từ graph.
     if (['lifecycleCondition', 'lifecycleKind', 'lifecycleEntryCondition',
-      'lifecycleReturnStageId'].some((k) => k in patch)) {
+      'lifecycleReturnStageId', 'approvalApproveStageId',
+      'approvalRejectStageId', 'lifecycleTransition'].some((k) => k in patch)) {
       setEpoch((v) => v + 1);
     }
   };
@@ -676,7 +678,7 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
         <XmlCodeEditor value={xmlText} onChange={setXmlText} ariaLabel="CMMN XML" />
       )}
       {mode === 'lifecycle' && !loading && (
-        <LifecycleView graph={graph} stageStatus={simState?.status}
+        <LifecycleView graph={graph} stageStatus={simState?.status} identity={identity} onOpenForm={onOpenForm}
           onChange={(next) => { graphRef.current = next; setGraph(next); }}
           onOpenDiagram={(nodeId) => {
             switchMode('canvas');
@@ -839,6 +841,46 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
                     selectedNode.props.lifecycleReturnCondition,
                     (v) => patchLifecycle({ lifecycleReturnCondition: v || undefined }), '${documentsComplete}')}
                 </>}
+              </>}
+              {selectedNode.type === 'stage' && (
+                <div className="field">
+                  <label>Stage transition <Hint text="Auto/User event/Resolve case." /></label>
+                  <select aria-label="Stage transition"
+                    value={selectedNode.props.lifecycleTransition ?? 'auto'}
+                    onChange={(e) => patchLifecycle({
+                      lifecycleTransition: e.target.value as 'auto' | 'user' | 'resolve',
+                    })}>
+                    <option value="auto">Auto</option>
+                    <option value="user">User event</option>
+                    <option value="resolve">Resolve case</option>
+                  </select>
+                </div>
+              )}
+              {selectedNode.props.lifecyclePreset === 'approval' && <>
+                <div className="field">
+                  <label>On approve <Hint text="Entry criterion outcome=approve." /></label>
+                  <select aria-label="On approve" value={selectedNode.props.approvalApproveStageId ?? ''}
+                    onChange={(e) => patchLifecycle({ approvalApproveStageId: e.target.value || undefined })}>
+                    <option value="">—</option>
+                    {graph.nodes.filter((n) => n.type === 'stage').map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>On reject <Hint text="Entry criterion outcome=reject." /></label>
+                  <select aria-label="On reject" value={selectedNode.props.approvalRejectStageId ?? ''}
+                    onChange={(e) => patchLifecycle({ approvalRejectStageId: e.target.value || undefined })}>
+                    <option value="">—</option>
+                    {graph.nodes.filter((n) => n.type === 'stage').map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+                  </select>
+                </div>
+              </>}
+              {selectedNode.props.lifecyclePreset === 'email' && <>
+                {field('To', 'Người nhận email · chưa SMTP.', selectedNode.props.emailTo,
+                  (v) => patchLifecycle({ emailTo: v || undefined }))}
+                {field('Subject', 'Tiêu đề email.', selectedNode.props.emailSubject,
+                  (v) => patchLifecycle({ emailSubject: v || undefined }))}
+                {field('Body', 'Nội dung email.', selectedNode.props.emailBody,
+                  (v) => patchLifecycle({ emailBody: v || undefined }))}
               </>}
               {selectedNode.type !== 'stage' && <>
                 {selectedNode.type !== 'humanTask' && field('Assignee', 'Người xử lý plan item.',

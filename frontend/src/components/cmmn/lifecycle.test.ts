@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CmmnGraph, defaultCmmnGraph } from './model';
 import {
-  addLifecycleProcess, addLifecycleSentry, addLifecycleStage,
+  addLifecyclePreset, addLifecycleProcess, addLifecycleSentry, addLifecycleStage,
   addLifecycleStep, deleteLifecycleNode, deleteLifecycleProcess,
   moveLifecycleProcess, moveLifecycleStep, moveLifecycleStepToProcess,
   patchLifecycleNode, patchLifecycleSentry, projectLifecycle,
@@ -204,6 +204,57 @@ describe('Lifecycle projection', () => {
       .toMatchObject({ assignee: 'olivia', candidates: 'loan-reviewers',
         lifecycleCondition: '${approved}', discretionary: true });
     expect(back.caseProps?.caseRoles).toContain('reviewer');
+  });
+
+  it('preset Người/Tự động sinh node chuẩn + approval wiring + transition', async () => {
+    let g = graph();
+    for (const preset of ['humanForm', 'approval', 'service', 'decision',
+      'email', 'process', 'case', 'wait'] as const) {
+      const added = addLifecyclePreset(g, 'intake', preset);
+      g = added.graph;
+      expect(g.nodes.find((n) => n.id === added.id)?.props.lifecyclePreset)
+        .toBe(preset);
+    }
+    const approval = g.nodes.find((n) => n.props.lifecyclePreset === 'approval')!;
+    expect(approval.props.approvalApproveStageId).toBe('approveStage');
+    expect(approval.props.approvalRejectStageId).toBe('alt');
+    expect(g.edges.some((e) => e.generated && e.source === approval.id
+      && e.target === 'approveStage'
+      && e.condition === "${outcome == 'approve'}")).toBe(true);
+    expect(g.edges.some((e) => e.generated && e.source === approval.id
+      && e.target === 'alt'
+      && e.condition === "${outcome == 'reject'}")).toBe(true);
+    const email = g.nodes.find((n) => n.props.lifecyclePreset === 'email')!;
+    expect(email.type).toBe('scriptTask');
+    expect(email.props.script).toContain('emailQueued');
+    // Sentry tay cùng source/target không bị generated ghi đè.
+    g.edges.push({ id: 'manualApproval', kind: 'entry', source: approval.id,
+      target: 'approveStage', standardEvent: 'complete',
+      condition: '${manualApproved}' });
+    g = regenerateLifecycleSentries(g);
+    expect(g.edges.find((e) => e.id === 'manualApproval')?.condition)
+      .toBe('${manualApproved}');
+    expect(g.edges.some((e) => e.generated && e.source === approval.id
+      && e.target === 'approveStage')).toBe(false);
+    // Transition user sinh user event thật; resolve sinh exit sentry.
+    g = patchLifecycleNode(g, 'approveStage', { lifecycleTransition: 'user' });
+    expect(g.nodes.some((n) => n.id === 'lifecycle_transition_approveStage'
+      && n.type === 'userEventListener')).toBe(true);
+    expect(projectLifecycle(g).primary[0].steps
+      .some((step) => step.node.id.startsWith('lifecycle_transition_'))).toBe(false);
+    g = patchLifecycleNode(g, 'approveStage', { lifecycleTransition: 'resolve' });
+    expect(g.nodes.some((n) => n.id === 'lifecycle_transition_approveStage'))
+      .toBe(false);
+    expect(g.edges.some((e) => e.generated && e.kind === 'exit'
+      && e.source === 'approveStage' && e.target === 'intake')).toBe(true);
+    const xml = await cmmnGraphToXml(g, 'loanCase', 'Loan Case');
+    expect(xml).toContain('lifecyclePreset="approval"');
+    expect(xml).toContain('approvalRejectStageId="alt"');
+    expect(xml).toContain('lifecycleTransition="resolve"');
+    const back = await cmmnXmlToGraph(xml);
+    expect(back.nodes.find((n) => n.id === approval.id)?.props)
+      .toMatchObject({ lifecyclePreset: 'approval',
+        approvalApproveStageId: 'approveStage', approvalRejectStageId: 'alt' });
   });
 
   it('default graph chiếu được một stage', () => {
