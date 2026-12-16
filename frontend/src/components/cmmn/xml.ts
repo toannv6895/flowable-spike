@@ -92,6 +92,13 @@ function referenceAttrs(node: CmmnNode): Record<string, string> {
   put('definitionType', p.definitionType);
   put('multiplicity', p.multiplicity);
   put('timerCycle', p.timerCycle);
+  put('lifecycleKind', p.lifecycleKind);
+  if (p.lifecycleOrder != null) attrs.lifecycleOrder = String(p.lifecycleOrder);
+  put('lifecycleProcess', p.lifecycleProcess);
+  put('lifecycleCondition', p.lifecycleCondition);
+  put('lifecycleEntryCondition', p.lifecycleEntryCondition);
+  put('lifecycleReturnStageId', p.lifecycleReturnStageId);
+  put('lifecycleReturnCondition', p.lifecycleReturnCondition);
   // Discretionary trong planFragment bị hoist planningTable của stage;
   // giữ parent gốc để import khôi phục đúng container.
   if (p.discretionary) put('parentId', p.parentId);
@@ -156,7 +163,7 @@ export async function cmmnGraphToXml(
     }
     if (node.type === 'humanTask') {
       attrs.assignee = p.assignee || undefined;
-      attrs.candidateUsers = p.candidates || undefined;
+      attrs.candidateGroups = p.candidates || undefined;
       attrs.formKey = p.formKey || undefined;
     }
     if (node.type === 'processTask') {
@@ -481,6 +488,11 @@ export async function cmmnGraphToXml(
         })],
       });
     }
+    if (edge.generated) {
+      const values = sentry.extensionElements?.values || [];
+      values.push(create('sr:Reference', { sentryGenerated: 'true' }));
+      sentry.extensionElements = create('cmmn:ExtensionElements', { values });
+    }
     if (edge.condition) {
       sentry.ifPart = create('cmmn:IfPart', {
         condition: create('cmmn:Expression', { body: edge.condition }),
@@ -716,6 +728,16 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
     props.definitionType = reference.definitionType || undefined;
     props.multiplicity = reference.multiplicity || undefined;
     props.timerCycle = reference.timerCycle || undefined;
+    props.lifecycleKind = reference.lifecycleKind === 'alternate'
+      ? 'alternate' : reference.lifecycleKind === 'primary' ? 'primary' : undefined;
+    props.lifecycleOrder = reference.lifecycleOrder != null
+      && Number.isFinite(Number(reference.lifecycleOrder))
+      ? Number(reference.lifecycleOrder) : undefined;
+    props.lifecycleProcess = reference.lifecycleProcess || undefined;
+    props.lifecycleCondition = reference.lifecycleCondition || undefined;
+    props.lifecycleEntryCondition = reference.lifecycleEntryCondition || undefined;
+    props.lifecycleReturnStageId = reference.lifecycleReturnStageId || undefined;
+    props.lifecycleReturnCondition = reference.lifecycleReturnCondition || undefined;
   }
   const formRef = values.find((value) => value.$type === 'form:Reference');
   if (formRef?.key) props.formKey = formRef.key;
@@ -997,6 +1019,9 @@ export async function cmmnXmlToGraph(xml: string): Promise<CmmnGraph> {
     if (node && parent && isContainer(parent.type)) node.props.parentId = parentId;
   }
 
+  const sentryGenerated = (sentry: El): boolean => (sentry.extensionElements?.values || [])
+    .some((value: El) => value.$type === 'sr:Reference'
+      && value.sentryGenerated === 'true');
   for (const { kind, targetId, sentry } of criteria) {
     const condition = sentry.ifPart?.condition?.body || undefined;
     const onParts: El[] = (sentry.onParts || [])
@@ -1030,6 +1055,7 @@ export async function cmmnXmlToGraph(xml: string): Promise<CmmnGraph> {
             || reference.eventKey || undefined,
           label: sentry.name || undefined,
           waypoints: diWaypoints.get(sentry.id),
+          generated: sentryGenerated(sentry) || undefined,
         });
       }
       continue;
@@ -1046,6 +1072,7 @@ export async function cmmnXmlToGraph(xml: string): Promise<CmmnGraph> {
         standardEvent: onPart.standardEvent || undefined,
         label: sentry.name || undefined,
         waypoints: diWaypoints.get(sentry.id),
+        generated: sentryGenerated(sentry) || undefined,
       });
     });
   }
@@ -1072,6 +1099,7 @@ export async function cmmnXmlToGraph(xml: string): Promise<CmmnGraph> {
             || reference.sentryStandardEvent || undefined,
           label: sentry.name || undefined,
           waypoints: diWaypoints.get(sentry.id),
+          generated: sentryGenerated(sentry) || undefined,
         });
       }
     }

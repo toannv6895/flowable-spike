@@ -21,7 +21,7 @@ import {
 } from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
-  CanvasXmlToggle, ModelingEditMode, ModelingLockButton, ModelingPalette,
+  ModelingEditMode, ModelingLockButton, ModelingPalette,
   XmlCodeEditor,
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
@@ -38,6 +38,8 @@ import {
   CmmnCanvasEditor, CmmnSelection, CmmnViewport, createCmmnEditor,
 } from './diagram';
 import { CmmnSimState, CmmnSimulation } from './simulation';
+import { LifecycleView } from './LifecycleView';
+import { patchLifecycleNode } from './lifecycle';
 
 const GLYPH: Record<CmmnNodeType, string> = {
   stage: '⬠', planFragment: '▱', humanTask: '▭', processTask: '⧉',
@@ -196,7 +198,7 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
   const [selection, setSelection] = useState<CmmnSelection | null>(null);
   const [epoch, setEpoch] = useState(0);
   const [undoRedo, setUndoRedo] = useState({ undo: false, redo: false });
-  const [mode, setMode] = useState<ModelingEditMode>('canvas');
+  const [mode, setMode] = useState<'lifecycle' | ModelingEditMode>('lifecycle');
   const [xmlText, setXmlText] = useState('');
   const [xmlBaseline, setXmlBaseline] = useState('');
   const [lock, setLock] = useState<ModelingLock | null>(null);
@@ -359,15 +361,25 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
     setEpoch((v) => v + 1);
     return parsed;
   };
-  const switchMode = (next: ModelingEditMode) => {
+  const switchMode = (next: 'lifecycle' | ModelingEditMode) => {
     if (next === mode) return;
     if (next === 'xml') void run(async () => {
       const xml = await cmmnGraphToXml(graphRef.current, key, model.name);
       setXmlText(xml); setXmlBaseline(xml); setMode('xml');
     });
-    else void run(async () => {
-      await applyXml(); setMode('canvas'); setNotice('Đã áp XML vào canvas.');
+    else if (mode === 'xml') void run(async () => {
+      const parsed = await applyXml();
+      initialRef.current = parsed; setEpoch((v) => v + 1);
+      setMode(next); setNotice('Đã áp XML.');
     });
+    else {
+      // Lifecycle sửa graph state; Diagram cần dựng lại từ graph mới nhất.
+      if (next === 'canvas') {
+        initialRef.current = graphRef.current;
+        setEpoch((v) => v + 1);
+      }
+      setMode(next);
+    }
   };
   const save = async (): Promise<number> => {
     const current = await applyXml();
@@ -466,6 +478,18 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
       selectedNode.id, label ?? selectedNode.label,
       { ...selectedNode.props, ...patch });
   };
+  const patchLifecycle = (patch: Partial<CmmnNodeProps>) => {
+    if (!selectedNode) return;
+    const next = patchLifecycleNode(graphRef.current, selectedNode.id, patch);
+    const node = next.nodes.find((n) => n.id === selectedNode.id);
+    if (node) editorRef.current?.updateNode(node.id, node.label, node.props);
+    graphRef.current = next; initialRef.current = next; setGraph(next);
+    // Điều kiện/alternate đổi sentry generated: dựng lại canvas từ graph.
+    if (['lifecycleCondition', 'lifecycleKind', 'lifecycleEntryCondition',
+      'lifecycleReturnStageId'].some((k) => k in patch)) {
+      setEpoch((v) => v + 1);
+    }
+  };
   const patchCase = (patch: Partial<CmmnCaseProps>) => {
     const caseProps = { ...(graphRef.current.caseProps || {}), ...patch };
     for (const k of Object.keys(caseProps) as (keyof CmmnCaseProps)[]) {
@@ -497,7 +521,15 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
   return (
     <section className="card modeling-editor">
       <div className="modeling-toolbar">
-        <CanvasXmlToggle mode={mode} onMode={switchMode} />
+        <span className="builder-mode-toggle" role="group" aria-label="Chế độ sửa CMMN">
+          {([['lifecycle', 'Lifecycle'], ['canvas', 'Diagram'], ['xml', 'XML']] as const)
+            .map(([value, label]) => (
+              <button key={value} type="button" aria-label={label}
+                aria-pressed={mode === value}
+                className={mode === value ? 'active' : ''}
+                onClick={() => switchMode(value)}>{label}</button>
+            ))}
+        </span>
         <IconBtn label="Undo" disabled={!undoRedo.undo || mode === 'xml'}
           onClick={() => editorRef.current?.undo()}><UndoOutlined /></IconBtn>
         <IconBtn label="Redo" disabled={!undoRedo.redo}
@@ -643,7 +675,15 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
       {mode === 'xml' && (
         <XmlCodeEditor value={xmlText} onChange={setXmlText} ariaLabel="CMMN XML" />
       )}
-      <div className="bpmn-layout" style={mode === 'xml' ? { display: 'none' } : undefined}>
+      {mode === 'lifecycle' && !loading && (
+        <LifecycleView graph={graph} stageStatus={simState?.status}
+          onChange={(next) => { graphRef.current = next; setGraph(next); }}
+          onOpenDiagram={(nodeId) => {
+            switchMode('canvas');
+            if (nodeId) setSelection({ kind: 'node', id: nodeId });
+          }} />
+      )}
+      <div className="bpmn-layout" style={mode !== 'canvas' ? { display: 'none' } : undefined}>
         <ModelingPalette ariaLabel="Palette CMMN"
           dragMime="application/x-cmmn-node"
           hint="Nối sentry: chọn node, kéo icon nối. Kéo node vào stage để đổi cha."
@@ -779,10 +819,41 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
               </div>
               {field('Label', 'Tên hiển thị.', selectedNode.label,
                 (v) => patchNode({}, v))}
+              {selectedNode.type === 'stage' && <>
+                {flag('Alternate stage', 'Stage + entry criterion (sentry) rẽ nhánh.', selectedNode.props.lifecycleKind === 'alternate',
+                  (v) => patchLifecycle({ lifecycleKind: v ? 'alternate' : 'primary' }))}
+                {selectedNode.props.lifecycleKind === 'alternate' && <>
+                  {field('Entry criterion (sentry)', 'Entry criterion rẽ vào alternate stage.',
+                    selectedNode.props.lifecycleEntryCondition,
+                    (v) => patchLifecycle({ lifecycleEntryCondition: v || undefined }), '${missingDocuments}')}
+                  <div className="field">
+                    <label>Return stage <Hint text="Primary stage quay lại sau alternate." /></label>
+                    <select aria-label="Return stage" value={selectedNode.props.lifecycleReturnStageId ?? ''}
+                      onChange={(e) => patchLifecycle({ lifecycleReturnStageId: e.target.value || undefined })}>
+                      <option value="">—</option>
+                      {graph.nodes.filter((n) => n.type === 'stage' && n.props.lifecycleKind !== 'alternate' && n.id !== selectedNode.id)
+                        .map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+                    </select>
+                  </div>
+                  {field('Return condition', 'Điều kiện kết thúc alternate để quay lại.',
+                    selectedNode.props.lifecycleReturnCondition,
+                    (v) => patchLifecycle({ lifecycleReturnCondition: v || undefined }), '${documentsComplete}')}
+                </>}
+              </>}
+              {selectedNode.type !== 'stage' && <>
+                {selectedNode.type !== 'humanTask' && field('Assignee', 'Người xử lý plan item.',
+                  selectedNode.props.assignee, (v) => patchLifecycle({ assignee: v || undefined }))}
+                {field('Entry criterion (sentry)', 'Sentry ifPart ${...} để plan item bắt đầu.',
+                  selectedNode.props.lifecycleCondition,
+                  (v) => patchLifecycle({ lifecycleCondition: v || undefined }), '${approved}')}
+                {field('Plan fragment', 'CMMN planFragment/stage grouping.',
+                  selectedNode.props.lifecycleProcess,
+                  (v) => patchLifecycle({ lifecycleProcess: v || undefined }), 'Steps')}
+              </>}
               {selectedNode.type === 'humanTask' && <>
-                {field('Assignee', 'Người xử lý, vd olivia hoặc ${initiator}.',
+                {field('Assignee', 'CMMN assignee; vd olivia hoặc ${initiator}.',
                   selectedNode.props.assignee, (v) => patchNode({ assignee: v }))}
-                {field('Candidates', 'User/group cách nhau dấu phẩy.',
+                {field('Candidate groups', 'flowable:candidateGroups, cách nhau dấu phẩy.',
                   selectedNode.props.candidates, (v) => patchNode({ candidates: v }))}
                 {field('Form', 'Form key gắn task.', selectedNode.props.formKey,
                   (v) => patchNode({ formKey: v }), 'loanApplication')}

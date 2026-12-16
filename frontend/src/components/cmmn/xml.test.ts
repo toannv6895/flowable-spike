@@ -137,7 +137,7 @@ describe('cmmnGraphToXml', () => {
     expect(xml).toContain('sentryRef="sentry_exitStage"');
     expect(xml).toContain('${approved}');
     expect(xml).toContain('completionCondition="${reviewed}"');
-    expect(xml).toContain('candidateUsers="anna,bob"');
+    expect(xml).toContain('candidateGroups="anna,bob"');
   });
 });
 
