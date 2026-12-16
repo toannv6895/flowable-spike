@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Tooltip } from 'antd';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Button, message, notification, Tooltip } from 'antd';
 import type { Locale } from '../formspike/schema';
 import {
   CodeOutlined, DragOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
@@ -140,4 +140,72 @@ export function StatusDot({ dirty, deployedVersion }: {
       <span className={`status-dot ${state}`} role="img" aria-label={label} title={label} />
     </Tooltip>
   );
+}
+
+
+/** Toast góc trên phải thay banner thường trực chiếm canvas.
+ * Tự tắt, icon màu theo mức; maxCount tránh chồng toast khi thao tác nhanh. */
+message.config({ top: 72, maxCount: 3 });
+notification.config({ top: 72, maxCount: 3 });
+
+export function toastSuccess(text: string) {
+  void message.success({ content: text, duration: 3.5 });
+}
+export function toastInfo(text: string) {
+  void message.info({ content: text, duration: 3.5 });
+}
+export function toastWarning(text: string) {
+  void message.warning({ content: text, duration: 5 });
+}
+export function toastError(text: string) {
+  void message.error({ content: text, duration: 6 });
+}
+
+/** Toast lỗi có hành động (vd lock/conflict: tải bản mới nhất). */
+export function toastActionError(
+  text: string, actionLabel: string, onAction: () => void,
+) {
+  const key = `toast-action-${Date.now()}`;
+  notification.error({
+    key,
+    message: text,
+    duration: 8,
+    btn: (
+      <Button size="small" type="primary" onClick={() => {
+        notification.destroy(key);
+        onAction();
+      }}>
+        {actionLabel}
+      </Button>
+    ),
+  });
+}
+
+/**
+ * Chuyển state notice/error cũ thành toast đúng một lần mỗi giá trị mới,
+ * để editor bỏ banner mà không phải sửa mọi chỗ setNotice/setError.
+ * StrictMode chạy effect hai lần ở dev: ref chặn toast trùng.
+ */
+export function useToastNotice(
+  notice: string | null, error: string | null,
+  noticeKind: 'success' | 'info' = 'success',
+) {
+  const shown = useRef<{ notice: string | null; error: string | null }>({
+    notice: null, error: null,
+  });
+  useEffect(() => {
+    if (notice && shown.current.notice !== notice) {
+      shown.current.notice = notice;
+      if (noticeKind === 'info') toastInfo(notice);
+      else toastSuccess(notice);
+    }
+    if (!notice) shown.current.notice = null;
+  }, [notice, noticeKind]);
+  useEffect(() => {
+    if (error && shown.current.error !== error) {
+      shown.current.error = error;
+      toastError(error);
+    }
+    if (!error) shown.current.error = null;
+  }, [error]);
 }

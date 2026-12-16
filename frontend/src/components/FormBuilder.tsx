@@ -20,7 +20,7 @@ import {
 import { Drawer } from 'antd';
 import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
-  Hint, IconBtn, StatusDot,
+  Hint, IconBtn, StatusDot, useToastNotice,
 } from './ui';
 import { normalizeDatasource, parseFormDefinition } from '../formspike/antdAdapter';
 import { describeError, FormApiError, workApi } from '../formspike/api';
@@ -149,6 +149,7 @@ export function FormBuilder({
   const [newName, setNewName] = useState('');
   const [problems, setProblems] = useState<FormProblem[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  useToastNotice(message, null, 'info');
   const [busy, setBusy] = useState(false);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
@@ -1076,7 +1077,6 @@ export function FormBuilder({
               </div>
       </Drawer>
 
-      {message && <div className="alert info" style={{ marginTop: 10 }}>{message}</div>}
       {problems !== null && problems.length > 0 && (
         <div className="alert error" style={{ marginTop: 10 }}>
           Problems:

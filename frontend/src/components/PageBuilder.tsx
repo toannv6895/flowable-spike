@@ -12,7 +12,7 @@ import { Drawer } from 'antd';
 import { PaletteBlockIcon } from './PaletteIcons';
 import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
-  Hint, IconBtn, StatusDot,
+  Hint, IconBtn, StatusDot, useToastNotice,
 } from './ui';
 import { Identity } from '../api/types';
 import {
@@ -95,6 +95,7 @@ export function PageBuilder({
   const [newName, setNewName] = useState('');
   const [problems, setProblems] = useState<FormProblem[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  useToastNotice(message, null, 'info');
   const [busy, setBusy] = useState(false);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [showGrid, setShowGrid] = useState(true);
@@ -1122,7 +1123,6 @@ export function PageBuilder({
       </div>
 
       </>)}
-      {message && <div className="alert info" style={{ marginTop: 10 }}>{message}</div>}
       {problems !== null && problems.length > 0 && (
         <div className="alert error" style={{ marginTop: 10 }}>
           Problems:

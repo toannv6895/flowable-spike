@@ -193,3 +193,37 @@ validate biến, event subprocess/transaction/compensation runtime sâu,
 listeners/MI picker, permission gate modeling, lock UI cho DMN/form/
 page (API lock dùng chung type/key), save-all cho event/channel/
 service/data/SLA editor.
+
+## Toast + diff nổi + layout/routing sạch (2026-12-16)
+
+- Banner warning/notice/error/lock thường trực trên canvas đã bỏ:
+  toast antd góc trên phải tự tắt (success/info/warning/error, tối đa
+  3), lock/conflict là notification có nút "Tải bản mới nhất".
+  Problems panel đóng mặc định, chỉ mở khi bấm Validate, badge số
+  problem trên nút Validate, nút đóng panel. Áp dụng DMN/Form/Page.
+- Diff redesign: trước đây chưa follow Flowable (panel chữ lớn trên
+  canvas, highlight một màu). Nay panel nổi gọn góc phải canvas:
+  chọn vA→vB + nút chạy icon, đếm +/~ /− màu, danh sách icon màu
+  add xanh/change vàng/remove đỏ, click highlight node (marker
+  diff-add/diff-change trên canvas), local diff thu gọn. Chưa follow:
+  version explorer đầy đủ (danh sách revision kèm tác giả/thời gian),
+  so revision app-level, ghost node đã xóa trên canvas.
+- Layout/routing: phân tích trung thực — diagram-js cho sắp xếp tự
+  do như Flowable, nhưng seed/routing mặc định trước đây kém (đường
+  chéo, palette click xếp chéo chồng nhau) nên nhìn như lỗi UI.
+  Đã sửa: seed thẳng hàng tâm y=180, routing trực giao mặc định
+  (cùng hàng thẳng, khác hàng gập khuỷu, boundary đi xuống, flow
+  ngược vòng dưới; bendpoint tay giữ nguyên qua cờ manualWaypoints),
+  snap grid + snap hình khi kéo (diagram-js snapping/grid-snapping),
+  palette click đặt nối tiếp thẳng hàng, auto-layout cột rank căn
+  tâm khoảng 200/140, node chưa nối hàng riêng, boundary bám host.
+  User vẫn kéo tự do được.
+- Sửa kèm: lock acquire race (StrictMode gọi hai lần) gây HTTP 500
+  unique constraint — acquire/release/status synchronized.
+- Kiểm chứng: vitest 106/106, tsc sạch, build pass, browser thật
+  bấm từng nút toolbar BPMN 41/41 PASS (undo/redo, zoom/fit, lasso,
+  align/distribute, auto-layout, search, minimap, diff, simulation
+  step, validate+toast+badge+panel, lock, save, deploy, start,
+  export/import, delete bật khi chọn, 0 pageerror, 0 banner).
+  Evidence 66-toast-validate, 67-toolbar-toast, 68-diff-floating,
+  69-layout-sach, 70-auto-layout.

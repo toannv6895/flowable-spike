@@ -12,6 +12,8 @@ import AttachSupportModule from 'diagram-js/lib/features/attach-support/index.js
 import ResizeModule from 'diagram-js/lib/features/resize/index.js';
 import LassoToolModule from 'diagram-js/lib/features/lasso-tool/index.js';
 import BendpointsModule from 'diagram-js/lib/features/bendpoints/index.js';
+import SnappingModule from 'diagram-js/lib/features/snapping/index.js';
+import GridSnappingModule from 'diagram-js/lib/features/grid-snapping/index.js';
 import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll/index.js';
 import MoveCanvasModule from 'diagram-js/lib/navigation/movecanvas/index.js';
 import BaseRenderer from 'diagram-js/lib/draw/BaseRenderer.js';
@@ -332,6 +334,53 @@ function poolOfElement(el: any): any {
   return null;
 }
 
+type Pt = { x: number; y: number };
+const center = (el: any): Pt => ({ x: el.x + el.width / 2, y: el.y + el.height / 2 });
+
+/**
+ * Routing trực giao mặc định (như Flowable): không đường chéo.
+ * Boundary đi xuống từ đáy; cùng hàng đi thẳng; khác hàng gập khuỷu
+ * ở giữa khoảng trống; flow ngược vòng xuống dưới. Bendpoint tay
+ * (middle khác route tính sẵn) được giữ nguyên ở layoutConnection.
+ */
+export function orthogonalWaypoints(source: any, target: any): Pt[] {
+  const sc = center(source);
+  const tc = center(target);
+  if (isBoundary(source.type)) {
+    const start = { x: sc.x, y: source.y + source.height };
+    if (Math.abs(tc.x - sc.x) <= 4 && tc.y > sc.y) {
+      return [start, { x: tc.x, y: target.y }];
+    }
+    const midY = Math.round((start.y + target.y) / 2 / 10) * 10;
+    return [start, { x: sc.x, y: midY }, { x: tc.x, y: midY },
+      { x: tc.x, y: tc.y > sc.y ? target.y : target.y + target.height }];
+  }
+  if (Math.abs(tc.x - sc.x) <= 60 && tc.y > sc.y + 40) {
+    // Target ngay dưới source (gateway -> end rejected): đáy -> đỉnh.
+    const start = { x: sc.x, y: source.y + source.height };
+    if (Math.abs(tc.x - sc.x) <= 4) return [start, { x: tc.x, y: target.y }];
+    const midY = Math.round(((start.y + target.y) / 2) / 10) * 10;
+    return [start, { x: sc.x, y: midY }, { x: tc.x, y: midY },
+      { x: tc.x, y: target.y }];
+  }
+  if (Math.abs(sc.y - tc.y) <= 4 && tc.x > sc.x) {
+    return [{ x: source.x + source.width, y: sc.y }, { x: target.x, y: tc.y }];
+  }
+  if (tc.x > sc.x) {
+    const start = { x: source.x + source.width, y: sc.y };
+    const end = { x: target.x, y: tc.y };
+    const midX = target.x > start.x
+      ? Math.round(((start.x + end.x) / 2) / 10) * 10
+      : start.x + 30;
+    return [start, { x: midX, y: sc.y }, { x: midX, y: tc.y }, end];
+  }
+  // Flow ngược: vòng xuống dưới hai node rồi vào đáy target.
+  const belowY = Math.max(source.y + source.height, target.y + target.height) + 40;
+  const start = { x: sc.x, y: source.y + source.height };
+  return [start, { x: sc.x, y: belowY }, { x: tc.x, y: belowY },
+    { x: tc.x, y: target.y + target.height }];
+}
+
 /**
  * Layouter giữ điểm gãy giữa khi kéo node/reconnect; chỉ thay 2 đầu neo.
  * (BaseLayouter của diagram-js trả đúng 2 điểm, sẽ xóa bendpoint.)
@@ -342,13 +391,13 @@ class BpmnLayouter {
     const target = hints.target || connection.target;
     const existing = hints.waypoints || connection.waypoints || [];
     const middle = existing.length > 2 ? existing.slice(1, -1) : [];
-    const start = hints.connectionStart || existing[0] || {
-      x: source.x + source.width, y: source.y + source.height / 2,
-    };
-    const end = hints.connectionEnd || existing[existing.length - 1] || {
-      x: target.x, y: target.y + target.height / 2,
-    };
-    return [start, ...middle, end];
+    const auto = orthogonalWaypoints(source, target);
+    // Bendpoint tay (khác route trực giao tính sẵn) giữ nguyên;
+    // còn lại tính lại trực giao theo vị trí node hiện tại.
+    if (connection.manualWaypoints && middle.length > 0) {
+      return [auto[0], ...middle, auto[auto.length - 1]];
+    }
+    return auto;
   }
 }
 
@@ -415,6 +464,7 @@ export interface BpmnCanvasEditor {
   zoomBy: (factor: number) => void;
   getGraph: () => BpmnGraph;
   setSimulationMarkers: (active: string[], visited: string[], edges: string[]) => void;
+  setDiffMarkers: (add: string[], change: string[]) => void;
   refreshVisibility: () => void;
   selectElement: (id: string) => void;
   alignSelected: (mode: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
@@ -514,7 +564,7 @@ export function createBpmnEditor(
     modules: [
       ModelingModule, MoveModule, ConnectModule, ContextPadModule,
       AttachSupportModule, ResizeModule, ZoomScrollModule, MoveCanvasModule, LassoToolModule,
-      BendpointsModule,
+      BendpointsModule, SnappingModule, GridSnappingModule,
       {
         layouter: ['type', BpmnLayouter],
         renderer: ['type', Renderer],
@@ -567,11 +617,14 @@ export function createBpmnEditor(
       id: edge.id, type: 'sequenceFlow', source, target,
       name: edge.label || '', condition: edge.condition || '',
       kind: edge.kind || 'sequence', messageName: edge.messageName || '',
-      waypoints: [
-        { x: source.x + source.width, y: source.y + source.height / 2 },
-        ...(edge.waypoints || []).map((point) => ({ x: point.x, y: point.y })),
-        { x: target.x, y: target.y + target.height / 2 },
-      ],
+      manualWaypoints: Boolean(edge.waypoints && edge.waypoints.length > 0),
+      waypoints: edge.waypoints && edge.waypoints.length > 0
+        ? [
+          orthogonalWaypoints(source, target)[0],
+          ...edge.waypoints.map((point) => ({ x: point.x, y: point.y })),
+          orthogonalWaypoints(source, target).slice(-1)[0],
+        ]
+        : orthogonalWaypoints(source, target),
     });
     canvas.addConnection(connection, root);
   }
@@ -583,6 +636,9 @@ export function createBpmnEditor(
       : null);
   });
   eventBus.on('commandStack.changed', () => callbacks.onChange());
+  eventBus.on('commandStack.connection.updateWaypoints.executed', (event: any) => {
+    if (event.context?.connection) event.context.connection.manualWaypoints = true;
+  });
   if (callbacks.onViewport) {
     eventBus.on('canvas.viewbox.changed', () => {
       const viewbox = canvas.viewbox();
@@ -686,11 +742,19 @@ export function createBpmnEditor(
         }, host.parent || root);
         modeling.updateAttachment(shape, host);
       } else {
-        let count = 0;
-        elementRegistry.forEach((el: any) => { if (el.type) count += 1; });
-        const point = center || {
-          x: 320 + (count % 5) * 36, y: 300 + (count % 4) * 36,
-        };
+        // Click palette: đặt nối tiếp bên phải node ngoài cùng, thẳng hàng
+        // tâm với node đó (snap lưới 10) thay vì xếp chéo chồng nhau.
+        let rightmost: any = null;
+        elementRegistry.forEach((el: any) => {
+          if (!el.type || el.waypoints || isContainer(el.type) || isBoundary(el.type)) return;
+          if (!rightmost || el.x + el.width > rightmost.x + rightmost.width) rightmost = el;
+        });
+        const point = center || (rightmost
+          ? {
+            x: Math.round((rightmost.x + rightmost.width + 90 + def.w / 2) / 10) * 10,
+            y: Math.round((rightmost.y + rightmost.height / 2) / 10) * 10,
+          }
+          : { x: 200, y: 180 });
         const parent = containerAt(point, shape.id) || root;
         modeling.createShape(shape, point, parent);
         if (host) modeling.updateAttachment(shape, host);
@@ -741,7 +805,7 @@ export function createBpmnEditor(
             kind: el.kind === 'message' || el.kind === 'association'
               ? el.kind : undefined,
             messageName: el.messageName || undefined,
-            waypoints: el.waypoints.length > 2
+            waypoints: el.waypoints.length > 2 && el.manualWaypoints
               ? el.waypoints.slice(1, -1).map((point: any) => ({
                 x: Math.round(point.x), y: Math.round(point.y),
               }))
@@ -797,6 +861,15 @@ export function createBpmnEditor(
         } else if (visited.includes(el.id)) {
           canvas.addMarker(el, 'sim-visited');
         }
+      });
+    },
+    setDiffMarkers(add, change) {
+      elementRegistry.forEach((el: any) => {
+        if (!el.type) return;
+        canvas.removeMarker(el, 'diff-add');
+        canvas.removeMarker(el, 'diff-change');
+        if (add.includes(el.id)) canvas.addMarker(el, 'diff-add');
+        else if (change.includes(el.id)) canvas.addMarker(el, 'diff-change');
       });
     },
     selectElement(id) {
@@ -859,8 +932,10 @@ export function createBpmnEditor(
         }
         if (!changed) break;
       }
+      const connected = new Set<string>();
+      graphNow.edges.forEach((e) => { connected.add(e.source); connected.add(e.target); });
       const byRank = new Map<number, BpmnNode[]>();
-      movable.forEach((n) => {
+      movable.filter((n) => connected.has(n.id)).forEach((n) => {
         const r = rank.get(n.id) || 0;
         byRank.set(r, [...(byRank.get(r) || []), n]);
       });
@@ -868,11 +943,34 @@ export function createBpmnEditor(
         nodes.sort((a, b) => a.y - b.y).forEach((node, index) => {
           const el = elementRegistry.get(node.id);
           if (!el) return;
-          const targetX = 90 + r * 190;
-          const targetY = 120 + index * 130;
-          modeling.moveElements([el], { x: targetX - el.x, y: targetY - el.y });
+          // Cột theo rank, hàng căn tâm quanh trục y=180, khoảng chuẩn
+          // 200 ngang / 140 dọc; boundary bám host sau khi host dời.
+          const targetCenterX = 110 + r * 200;
+          const targetCenterY = 180 + (index - (nodes.length - 1) / 2) * 140;
+          modeling.moveElements([el], {
+            x: targetCenterX - el.width / 2 - el.x,
+            y: targetCenterY - el.height / 2 - el.y,
+          });
         });
       }
+      // Node chưa nối xếp hàng riêng phía dưới, không chen cột rank 0.
+      movable.filter((n) => !connected.has(n.id)).forEach((node, index) => {
+        const el = elementRegistry.get(node.id);
+        if (!el) return;
+        modeling.moveElements([el], {
+          x: 110 + index * 200 - el.width / 2 - el.x,
+          y: 460 - el.height / 2 - el.y,
+        });
+      });
+      // Boundary bám đáy host sau auto-layout.
+      elementRegistry.forEach((el: any) => {
+        if (isBoundary(el.type) && el.host) {
+          modeling.moveElements([el], {
+            x: el.host.x + el.host.width / 2 - (el.x + el.width / 2),
+            y: el.host.y + el.host.height - (el.y + el.height / 2),
+          });
+        }
+      });
       canvas.zoom('fit-viewport');
     },
     startLasso() {

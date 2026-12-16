@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
-  CheckCircleOutlined, ColumnWidthOutlined, DeleteOutlined, DownloadOutlined,
+  CheckCircleOutlined, CloseOutlined, ColumnWidthOutlined, DeleteOutlined,
+  DownloadOutlined,
   ExpandOutlined, LayoutOutlined, LockOutlined, PauseCircleOutlined, PlayCircleOutlined,
-  RedoOutlined, RocketOutlined, SaveOutlined, SearchOutlined,
+  EditOutlined, MinusOutlined, PlusOutlined, RedoOutlined, RocketOutlined,
+  SaveOutlined, SearchOutlined, SwapOutlined,
   SelectOutlined, StepForwardOutlined, UndoOutlined, UnlockOutlined, UploadOutlined,
   VerticalAlignMiddleOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from '@ant-design/icons';
@@ -14,7 +16,10 @@ import {
   isNotFound, modelingApi, ModelingLock, ModelingProblem, parseContent,
 } from '../../api/modeling';
 import { FormApiError } from '../../formspike/api';
-import { Hint, IconBtn, StatusDot } from '../ui';
+import {
+  Hint, IconBtn, StatusDot, toastActionError, toastSuccess,
+  toastWarning, useToastNotice,
+} from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
   describeError, downloadText, parseVariables, readFileText,
@@ -300,6 +305,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const [variablesText, setVariablesText] = useState('{\n  "approved": true\n}');
   const [startResult, setStartResult] = useState<string | null>(null);
   const [showSim, setShowSim] = useState(false);
+  const [showProblems, setShowProblems] = useState(false);
   const [simState, setSimState] = useState<SimState | null>(null);
   const [simPlaying, setSimPlaying] = useState(false);
   const simRef = useRef<BpmnSimulation | null>(null);
@@ -314,11 +320,26 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const lockRef = useRef<ModelingLock | null>(null);
   lockRef.current = lock;
   const initialGraphRef = useRef<BpmnGraph>(graph);
+  const reloadLatestRef = useRef<() => Promise<void>>(async () => undefined);
 
   const snapshot = useMemo(() => JSON.stringify(graph), [graph]);
   const dirty = savedSnapshot !== snapshot;
   const localProblemItems = useMemo(() => bpmnLocalProblemItems(graph), [graph]);
   const whereUsed = useMemo(() => bpmnWhereUsed(graph), [graph]);
+  const problemCount = localProblemItems.length + problems.length;
+  // Banner thường trực -> toast; lock/conflict có nút hành động trong toast.
+  useToastNotice(notice, error);
+  const lockToastShown = useRef<string | null>(null);
+  useEffect(() => {
+    if (lockError && lockToastShown.current !== lockError) {
+      lockToastShown.current = lockError;
+      toastActionError(lockError, 'Tải bản mới nhất', () => {
+        void reloadLatestRef.current();
+      });
+    }
+    if (!lockError) lockToastShown.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockError]);
   const [search, setSearch] = useState('');
   const [showMinimap, setShowMinimap] = useState(true);
   const [showDiff, setShowDiff] = useState(false);
@@ -524,6 +545,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     setCanvasEpoch((epoch) => epoch + 1);
     setNotice(`Đã tải bản mới nhất v${definition.version} (bỏ sửa local).`);
   });
+  reloadLatestRef.current = reloadLatest;
 
   const loadServerDiff = () => run(async () => {
     if (diffA == null || diffB == null) {
@@ -541,8 +563,10 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     }
     const items = detailedGraphDiff(graphA, graphB);
     setServerDiff(items);
-    const changedIds = items.filter((i) => i.nodeId).map((i) => i.nodeId as string);
-    editorRef.current?.setSimulationMarkers([], changedIds, []);
+    editorRef.current?.setDiffMarkers(
+      items.filter((i) => i.kind === 'add' && i.nodeId).map((i) => i.nodeId as string),
+      items.filter((i) => i.kind === 'change' && i.nodeId).map((i) => i.nodeId as string),
+    );
   });
 
   const run = async (action: () => Promise<void>) => {
@@ -570,9 +594,9 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       content: graph, xml,
     });
     setProblems(result.problems ?? []);
-    setNotice(result.valid
-      ? 'Validate OK.'
-      : `Validate có ${result.problems?.length ?? 0} problem.`);
+    setShowProblems(true);
+    if (result.valid) toastSuccess('Validate OK.');
+    else toastWarning(`Validate có ${result.problems?.length ?? 0} problem.`);
   });
 
   const onStart = () => run(async () => {
@@ -723,7 +747,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         <button type="button" className="btn secondary builder-mini"
           disabled={busy || loading} aria-label="Validate"
           onClick={() => void onValidate()}>
-          <CheckCircleOutlined aria-hidden /> Validate</button>
+          <CheckCircleOutlined aria-hidden /> Validate
+          {problemCount > 0 && (
+            <span className="problem-badge" aria-label={`${problemCount} problem`}>
+              {problemCount}
+            </span>
+          )}</button>
         <button type="button" className="btn builder-mini"
           disabled={busy || loading} aria-label="Deploy"
           onClick={() => void run(deploy)}>
@@ -748,17 +777,13 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           }} />
       </div>
 
-      {error && <div className="alert error">{error}</div>}
-      {notice && <div className="alert success">{notice}</div>}
-      {lockError && (
-        <div className="alert error">
-          <LockOutlined aria-hidden /> {lockError}{' '}
-          <button type="button" className="btn secondary builder-mini"
-            onClick={() => void reloadLatest()}>Tải bản mới nhất</button>
-        </div>
-      )}
-      {(localProblemItems.length > 0 || problems.length > 0) && (
+      {showProblems && (localProblemItems.length > 0 || problems.length > 0) && (
         <ul className="modeling-problems" aria-label="Problems">
+          <li className="modeling-problems-head">
+            <span>Problems ({problemCount})</span>
+            <IconBtn label="Đóng problems" onClick={() => setShowProblems(false)}>
+              <CloseOutlined /></IconBtn>
+          </li>
           {localProblemItems.map((item, index) => (
             <li key={`${item.message}-${index}`} className="warning">
               <button type="button" className="bpmn-problem-link"
@@ -778,62 +803,6 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           ))}
         </ul>
       )}
-      {showDiff && (
-        <div className="bpmn-diff-panel" aria-label="Revision diff">
-          <div className="bpmn-diff-controls">
-            <span className="muted">Server</span>
-            <select aria-label="Diff từ version" value={diffA ?? ''}
-              onChange={(e) => setDiffA(Number(e.target.value))}>
-              {serverVersions.map((v) => (
-                <option key={v} value={v}>v{v}</option>
-              ))}
-            </select>
-            <span aria-hidden>→</span>
-            <select aria-label="Diff tới version" value={diffB ?? ''}
-              onChange={(e) => setDiffB(Number(e.target.value))}>
-              {serverVersions.map((v) => (
-                <option key={v} value={v}>v{v}</option>
-              ))}
-            </select>
-            <button type="button" className="btn secondary builder-mini"
-              disabled={busy || serverVersions.length === 0}
-              onClick={() => void loadServerDiff()}>Diff</button>
-            {serverVersions.length === 0 && (
-              <span className="muted">Chưa có version server</span>
-            )}
-          </div>
-          <div className="bpmn-diff" aria-label="Diff hai version server">
-            {serverDiff === null
-              ? <span className="muted">Chọn hai version rồi bấm Diff; node đổi được highlight trên canvas.</span>
-              : serverDiff.length === 0
-                ? <span className="muted">Hai version giống nhau</span>
-                : serverDiff.map((item, index) => (
-                  <button key={`${item.label}-${index}`} type="button"
-                    className={`bpmn-diff-item ${item.kind}`}
-                    disabled={!item.nodeId}
-                    onClick={() => item.nodeId
-                      && editorRef.current?.selectElement(item.nodeId)}>
-                    {item.label}
-                  </button>
-                ))}
-          </div>
-          <div className="bpmn-diff" aria-label="Diff bản đã lưu">
-            <span className="muted">Local:</span>
-            {diff.length === 0
-              ? <span className="muted">không khác bản đã lưu</span>
-              : diff.map((item, index) => (
-                <button key={`${item.label}-${index}`} type="button"
-                  className={`bpmn-diff-item ${item.kind}`}
-                  disabled={!item.nodeId}
-                  onClick={() => item.nodeId
-                    && editorRef.current?.selectElement(item.nodeId)}>
-                  {item.label}
-                </button>
-              ))}
-          </div>
-        </div>
-      )}
-
       <div className="bpmn-layout">
         <div className="bpmn-palette" aria-label="Palette BPMN">
           {BPMN_PALETTE_GROUPS.map((group) => (
@@ -886,6 +855,84 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
             ? <p className="muted">Đang tải…</p>
             : <div ref={canvasRef} className="bpmn-canvas" tabIndex={0}
               aria-label="Canvas BPMN" />}
+          {showDiff && (
+            <div className="bpmn-diff-panel" aria-label="Revision diff">
+              <div className="bpmn-diff-controls">
+                <SwapOutlined aria-hidden />
+                <select aria-label="Diff từ version" value={diffA ?? ''}
+                  onChange={(e) => setDiffA(Number(e.target.value))}>
+                  {serverVersions.map((v) => (
+                    <option key={v} value={v}>v{v}</option>
+                  ))}
+                </select>
+                <span aria-hidden>→</span>
+                <select aria-label="Diff tới version" value={diffB ?? ''}
+                  onChange={(e) => setDiffB(Number(e.target.value))}>
+                  {serverVersions.map((v) => (
+                    <option key={v} value={v}>v{v}</option>
+                  ))}
+                </select>
+                <IconBtn label="So sánh hai version"
+                  disabled={busy || serverVersions.length === 0}
+                  onClick={() => void loadServerDiff()}>
+                  <PlayCircleOutlined /></IconBtn>
+                <span className="bpmn-diff-counts" aria-label="Tóm tắt diff">
+                  <span className="add">+{serverDiff?.filter((i) => i.kind === 'add').length ?? 0}</span>
+                  <span className="change">~{serverDiff?.filter((i) => i.kind === 'change').length ?? 0}</span>
+                  <span className="remove">−{serverDiff?.filter((i) => i.kind === 'remove').length ?? 0}</span>
+                </span>
+                <IconBtn label="Đóng diff" onClick={() => {
+                  setShowDiff(false);
+                  editorRef.current?.setDiffMarkers([], []);
+                }}><CloseOutlined /></IconBtn>
+              </div>
+              <div className="bpmn-diff-list" aria-label="Diff hai version server">
+                {serverVersions.length === 0
+                  ? <span className="muted">Chưa có version</span>
+                  : serverDiff === null
+                    ? <span className="muted">Chọn version → ▶</span>
+                    : serverDiff.length === 0
+                      ? <span className="muted">Giống nhau</span>
+                      : serverDiff.map((item, index) => (
+                        <button key={`${item.label}-${index}`} type="button"
+                          title={item.label}
+                          className={`bpmn-diff-item ${item.kind}`}
+                          disabled={!item.nodeId}
+                          onClick={() => item.nodeId
+                            && editorRef.current?.selectElement(item.nodeId)}>
+                          <span aria-hidden className="bpmn-diff-icon">
+                            {item.kind === 'add' ? <PlusOutlined />
+                              : item.kind === 'remove' ? <MinusOutlined />
+                                : <EditOutlined />}
+                          </span>
+                          <span className="bpmn-diff-label">{item.label}</span>
+                        </button>
+                      ))}
+              </div>
+              {diff.length > 0 && (
+                <details className="bpmn-diff-local">
+                  <summary>Local ({diff.length})</summary>
+                  <div className="bpmn-diff-list" aria-label="Diff bản đã lưu">
+                    {diff.map((item, index) => (
+                      <button key={`${item.label}-${index}`} type="button"
+                        title={item.label}
+                        className={`bpmn-diff-item ${item.kind}`}
+                        disabled={!item.nodeId}
+                        onClick={() => item.nodeId
+                          && editorRef.current?.selectElement(item.nodeId)}>
+                        <span aria-hidden className="bpmn-diff-icon">
+                          {item.kind === 'add' ? <PlusOutlined />
+                            : item.kind === 'remove' ? <MinusOutlined />
+                              : <EditOutlined />}
+                        </span>
+                        <span className="bpmn-diff-label">{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </div>
+          )}
           {showMinimap && graph.nodes.length > 0 && (
             <BpmnMinimap graph={graph} viewport={viewport}
               selectionId={selection?.id}

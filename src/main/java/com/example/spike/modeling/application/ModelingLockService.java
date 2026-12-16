@@ -35,7 +35,7 @@ public class ModelingLockService {
 
     /** Acquires or refreshes the lock for {@code user}; 409 if another owner holds it. */
     @Transactional
-    public ModelingLock acquire(String tenantId, String user, String type, String key) {
+    public synchronized ModelingLock acquire(String tenantId, String user, String type, String key) {
         requireSupportedType(type);
         String owner = effectiveUser(user);
         Instant now = Instant.now();
@@ -57,7 +57,7 @@ public class ModelingLockService {
      * No lock (or an expired one) is an idempotent success: locked=false.
      */
     @Transactional
-    public ModelingLock release(String tenantId, String user, String type, String key) {
+    public synchronized ModelingLock release(String tenantId, String user, String type, String key) {
         requireSupportedType(type);
         String owner = effectiveUser(user);
         Optional<ModelingLockEntity> existing = find(tenantId, type, key);
@@ -78,7 +78,7 @@ public class ModelingLockService {
 
     /** Current lock state; an expired lock reads as unlocked and is removed. */
     @Transactional
-    public ModelingLock status(String tenantId, String type, String key) {
+    public synchronized ModelingLock status(String tenantId, String type, String key) {
         requireSupportedType(type);
         Optional<ModelingLockEntity> existing = find(tenantId, type, key);
         if (existing.isEmpty()) {

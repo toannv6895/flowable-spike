@@ -77,21 +77,21 @@ public final class ModelingSeedDefinitions {
     public static final String BPMN_CONTENT = """
             {
               "nodes": [
-                {"id": "start", "type": "startEvent", "label": "Start", "x": 80, "y": 160},
+                {"id": "start", "type": "startEvent", "label": "Start", "x": 80, "y": 162},
                 {"id": "reviewApplication", "type": "userTask", "label": "Review application",
                  "assignee": "olivia", "formKey": "loanApplication", "slaKey": "loanApplicationSLA",
                  "x": 180, "y": 140},
                 {"id": "reviewTimer", "type": "boundaryEvent", "label": "Review overdue (4h)",
-                 "attachedTo": "reviewApplication", "timerDuration": "PT4H", "x": 240, "y": 220},
+                 "attachedTo": "reviewApplication", "timerDuration": "PT4H", "x": 227, "y": 202},
                 {"id": "approvalGateway", "type": "exclusiveGateway", "label": "Approved?",
-                 "x": 360, "y": 155},
+                 "x": 370, "y": 155},
                 {"id": "lookupCustomer", "type": "serviceTask", "label": "Lookup customer",
                  "delegateExpression": "${serviceRegistryTask}",
                  "serviceKey": "customerService", "operationKey": "lookupCustomer",
-                 "x": 460, "y": 140},
-                {"id": "endApproved", "type": "endEvent", "label": "Approved", "x": 620, "y": 160},
-                {"id": "endRejected", "type": "endEvent", "label": "Rejected", "x": 380, "y": 300},
-                {"id": "endEscalated", "type": "endEvent", "label": "Escalated", "x": 240, "y": 320}
+                 "x": 490, "y": 140},
+                {"id": "endApproved", "type": "endEvent", "label": "Approved", "x": 690, "y": 162},
+                {"id": "endRejected", "type": "endEvent", "label": "Rejected", "x": 377, "y": 320},
+                {"id": "endEscalated", "type": "endEvent", "label": "Escalated", "x": 227, "y": 340}
               ],
               "edges": [
                 {"id": "flowStart", "source": "start", "target": "reviewApplication"},

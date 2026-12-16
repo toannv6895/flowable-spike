@@ -10,7 +10,7 @@ import { DesignModel } from '../../api/design';
 import {
   isNotFound, modelingApi, ModelingProblem, parseContent,
 } from '../../api/modeling';
-import { Hint, IconBtn, StatusDot } from '../ui';
+import { Hint, IconBtn, StatusDot, useToastNotice } from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
   ProblemsList, describeError, downloadText, parseVariables, readFileText,
@@ -41,6 +41,8 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showProblems, setShowProblems] = useState(false);
+  useToastNotice(notice, error);
   const [problems, setProblems] = useState<ModelingProblem[]>([]);
   const [showEvaluate, setShowEvaluate] = useState(false);
   const [variablesText, setVariablesText] = useState(
@@ -142,6 +144,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     const xml = dmnContentToXml(content, key, model.name);
     const result = await modelingApi.validate(identity, 'dmn', key, { content, xml });
     setProblems(result.problems ?? []);
+    setShowProblems(true);
     setNotice(result.valid
       ? 'Validate OK.'
       : `Validate có ${result.problems?.length ?? 0} problem.`);
@@ -303,7 +306,12 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         <button type="button" className="btn secondary builder-mini"
           disabled={busy || loading} aria-label="Validate"
           onClick={() => void onValidate()}>
-          <CheckCircleOutlined aria-hidden /> Validate</button>
+          <CheckCircleOutlined aria-hidden /> Validate
+          {(problems.length + localProblems.length) > 0 && (
+            <span className="problem-badge">
+              {problems.length + localProblems.length}
+            </span>
+          )}</button>
         <button type="button" className="btn builder-mini"
           disabled={busy || loading} aria-label="Deploy"
           onClick={() => void run(deploy)}>
@@ -325,9 +333,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           }} />
       </div>
 
-      {error && <div className="alert error">{error}</div>}
-      {notice && <div className="alert success">{notice}</div>}
-      <ProblemsList problems={problems} local={localProblems} />
+      {showProblems && <ProblemsList problems={problems} local={localProblems} />}
 
       <div className="dmn-table-wrap">
         <table className="dmn-table">

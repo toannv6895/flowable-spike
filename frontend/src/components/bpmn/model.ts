@@ -223,7 +223,7 @@ export function nextBpmnId(type: string): string {
 export function defaultBpmnGraph(): BpmnGraph {
   return {
     nodes: [
-      { id: 'start', type: 'startEvent', label: 'Start', x: 90, y: 160, props: {} },
+      { id: 'start', type: 'startEvent', label: 'Start', x: 80, y: 162, props: {} },
       {
         id: 'loanDetails', type: 'userTask', label: 'Loan details', x: 210, y: 138,
         props: {
@@ -232,19 +232,19 @@ export function defaultBpmnGraph(): BpmnGraph {
         },
       },
       {
-        id: 'slaTimer', type: 'boundaryTimer', label: 'SLA timer', x: 257, y: 200,
+        id: 'slaTimer', type: 'boundaryTimer', label: 'SLA timer', x: 257, y: 202,
         props: { hostId: 'loanDetails', timerDuration: 'PT4H' },
       },
       {
         id: 'approvedGateway', type: 'exclusiveGateway', label: 'Approved?',
-        x: 430, y: 153, props: {},
+        x: 440, y: 155, props: {},
       },
       {
         id: 'customerServiceTask', type: 'serviceTask', label: 'Customer service',
-        x: 560, y: 138, props: { serviceKey: 'customerService' },
+        x: 580, y: 140, props: { serviceKey: 'customerService' },
       },
-      { id: 'end', type: 'endEvent', label: 'End', x: 780, y: 160, props: {} },
-      { id: 'escalated', type: 'endEvent', label: 'Escalated', x: 430, y: 300, props: {} },
+      { id: 'end', type: 'endEvent', label: 'End', x: 780, y: 162, props: {} },
+      { id: 'escalated', type: 'endEvent', label: 'Escalated', x: 447, y: 320, props: {} },
     ],
     edges: [
       { id: 'flow_start', source: 'start', target: 'loanDetails' },
