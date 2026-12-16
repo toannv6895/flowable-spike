@@ -3,6 +3,7 @@ package com.example.spike.modeling.api;
 import java.util.List;
 
 import com.example.spike.modeling.application.BpmnRuntimeService;
+import com.example.spike.modeling.application.CmmnRuntimeService;
 import com.example.spike.modeling.application.DmnRuntimeService;
 import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.modeling.application.ModelingDefinitionService;
@@ -23,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Modeling API for the DMN/BPMN editors: versioned definition store
+ * Modeling API for the DMN/BPMN/CMMN editors: versioned definition store
  * (version history, edit locks, optimistic save conflicts), content
  * validation, and deploy/start/evaluate against the Flowable engines.
  * Identity headers stand in for OIDC; every operation is scoped to the
@@ -39,6 +40,7 @@ public class ModelingController {
     private final ModelingValidationService validationService;
     private final BpmnRuntimeService bpmnRuntimeService;
     private final DmnRuntimeService dmnRuntimeService;
+    private final CmmnRuntimeService cmmnRuntimeService;
     private final ModelingAccessControl accessControl;
     private final ModelingJsonCodec codec;
 
@@ -47,6 +49,7 @@ public class ModelingController {
                               ModelingValidationService validationService,
                               BpmnRuntimeService bpmnRuntimeService,
                               DmnRuntimeService dmnRuntimeService,
+                              CmmnRuntimeService cmmnRuntimeService,
                               ModelingAccessControl accessControl,
                               ModelingJsonCodec codec) {
         this.definitionService = definitionService;
@@ -54,6 +57,7 @@ public class ModelingController {
         this.validationService = validationService;
         this.bpmnRuntimeService = bpmnRuntimeService;
         this.dmnRuntimeService = dmnRuntimeService;
+        this.cmmnRuntimeService = cmmnRuntimeService;
         this.accessControl = accessControl;
         this.codec = codec;
     }
@@ -190,6 +194,26 @@ public class ModelingController {
             @RequestBody(required = false) VariablesRequest request) {
         String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
         return dmnRuntimeService.evaluate(tenantId, key,
+                codec.variables(request == null ? null : request.variables()));
+    }
+
+    @PostMapping(ApiPaths.CMMN_DEPLOY)
+    public CmmnRuntimeService.DeployResult deployCmmn(@PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        return cmmnRuntimeService.deploy(tenantId, key);
+    }
+
+    @PostMapping(ApiPaths.CMMN_START)
+    public CmmnRuntimeService.StartResult startCmmn(@PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) VariablesRequest request) {
+        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        return cmmnRuntimeService.start(tenantId, key,
                 codec.variables(request == null ? null : request.variables()));
     }
 }

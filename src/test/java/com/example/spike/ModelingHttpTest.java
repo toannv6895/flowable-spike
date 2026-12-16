@@ -23,8 +23,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * HTTP-layer tests for the Modeling module: save/version, version history,
- * edit locks and save conflicts, tenant isolation, DMN/BPMN validation
- * problems, real BPMN deploy+start and DMN evaluate on the Flowable
+ * edit locks and save conflicts, tenant isolation, DMN/BPMN/CMMN validation
+ * problems, real BPMN/CMMN deploy+start and DMN evaluate on the Flowable
  * engines, and the default-tenant seeds.
  */
 @SpringBootTest
@@ -606,6 +606,225 @@ class ModelingHttpTest {
                         .content("{\"variables\":{}}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.processDefinitionKey").value(key));
+    }
+
+    @Test
+    void validateCmmnReportsParentSentryAndReferenceProblems() throws Exception {
+        String body = """
+                {"content":{"nodes":[
+                    {"id":"stageA","type":"stage","label":"A","props":{"parentId":"stageB"}},
+                    {"id":"stageB","type":"stage","label":"B","props":{"parentId":"stageA"}},
+                    {"id":"task1","type":"humanTask","label":"Review","props":{"parentId":"task2"}},
+                    {"id":"task2","type":"humanTask","label":"Check","props":{"assignee":"olivia"}},
+                    {"id":"proc","type":"processTask","label":"Process","props":{"parentId":"stageA"}},
+                    {"id":"caseT","type":"caseTask","label":"Case","props":{"parentId":"stageA"}},
+                    {"id":"dec","type":"decisionTask","label":"Decide","props":{"parentId":"stageA"}},
+                    {"id":"timer","type":"timerEvent","label":"Timer","props":{"parentId":"stageA"}},
+                    {"id":"weird","type":"gateway","label":"Nope","props":{}}],
+                   "edges":[{"id":"e1","source":"task1","target":"ghost"}],
+                   "sentries":[
+                    {"id":"s1","kind":"entry","targetId":"ghostTarget","sourceId":"task1",
+                     "standardEvent":"occur"},
+                    {"id":"s2","kind":"entry","targetId":"task1","sourceId":"ghostSource",
+                     "standardEvent":"complete"},
+                    {"id":"s3","kind":"exit","targetId":"task1","sourceId":"task2",
+                     "standardEvent":"bogusEvent","condition":"${amount >"},
+                    {"id":"s4","kind":"sideways","targetId":"task1"}]},
+                 "xml":"<definitions><case id=\\"otherCase\\"/></definitions>"}
+                """;
+        MvcResult result = mockMvc.perform(post(BASE + "/cmmn/loanCase/validate")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(false))
+                .andReturn();
+        JsonNode problems = objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("problems");
+        assertThat(problemIds(problems)).contains(
+                "CMMN_PARENT_CYCLE",
+                "CMMN_PARENT_NOT_STAGE",
+                "CMMN_NODE_TYPE_UNKNOWN",
+                "CMMN_EDGE_TARGET_UNKNOWN",
+                "CMMN_SENTRY_TARGET_UNKNOWN",
+                "CMMN_SENTRY_SOURCE_UNKNOWN",
+                "CMMN_SENTRY_SOURCE_MISSING",
+                "CMMN_SENTRY_KIND_INVALID",
+                "CMMN_SENTRY_EXIT_TARGET_NOT_STAGE",
+                "CMMN_SENTRY_EVENT_INVALID",
+                "CMMN_SENTRY_CONDITION_INVALID",
+                "CMMN_PROCESS_REFERENCE_MISSING",
+                "CMMN_CASE_REFERENCE_MISSING",
+                "CMMN_DECISION_REFERENCE_MISSING",
+                "CMMN_TIMER_EXPRESSION_MISSING",
+                "CMMN_HUMAN_TASK_ASSIGNEE_MISSING",
+                "MODELING_XML_ID_MISMATCH");
+        // Reference gaps and the case-id mismatch are warnings; structure is error.
+        for (JsonNode problem : problems) {
+            String id = problem.path("id").asString();
+            if (id.endsWith("_REFERENCE_MISSING") || "MODELING_XML_ID_MISMATCH".equals(id)) {
+                assertThat(problem.path("severity").asString()).isEqualTo("warning");
+            }
+            if ("CMMN_PARENT_CYCLE".equals(id)) {
+                assertThat(problem.path("severity").asString()).isEqualTo("error");
+            }
+        }
+    }
+
+    @Test
+    void seedCmmnExistsValidatesCleanDeploysAndStarts() throws Exception {
+        String otherTenant = "other" + System.nanoTime();
+        MvcResult seed = mockMvc.perform(get(BASE + "/cmmn/loanCase")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("cmmn"))
+                .andExpect(jsonPath("$.name").value("Loan Case"))
+                .andExpect(jsonPath("$.content.nodes.length()").value(8))
+                .andExpect(jsonPath("$.content.sentries.length()").value(3))
+                .andExpect(jsonPath("$.xml").value(containsString("planItemReviewLoan")))
+                .andExpect(jsonPath("$.xml").value(containsString("form:reference")))
+                .andExpect(jsonPath("$.xml").value(containsString("sla:reference")))
+                .andExpect(jsonPath("$.xml").value(containsString("discretionaryItem")))
+                .andExpect(jsonPath("$.xml").value(containsString("<timerExpression>PT4H")))
+                .andReturn();
+        JsonNode definition = objectMapper.readTree(seed.getResponse().getContentAsString());
+        String validateBody = objectMapper.writeValueAsString(java.util.Map.of(
+                "content", definition.path("content"),
+                "xml", definition.path("xml").asString()));
+        mockMvc.perform(post(BASE + "/cmmn/loanCase/validate")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON).content(validateBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.problems.length()").value(0));
+
+        mockMvc.perform(post(BASE + "/cmmn/loanCase/deploy")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deploymentId").isNotEmpty())
+                .andExpect(jsonPath("$.key").value("loanCase"))
+                .andExpect(jsonPath("$.version").isNumber());
+        mockMvc.perform(post(BASE + "/cmmn/loanCase/start")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"variables\":{\"applicant\":\"Olivia\",\"amount\":50000}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.caseInstanceId").isNotEmpty())
+                .andExpect(jsonPath("$.caseDefinitionKey").value("loanCase"));
+
+        // The seed belongs to the default tenant only.
+        mockMvc.perform(get(BASE + "/cmmn/loanCase")
+                        .header(USER, "other-tenant-user").header(TENANT, otherTenant))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post(BASE + "/cmmn/loanCase/deploy")
+                        .header(USER, "other-tenant-user").header(TENANT, otherTenant))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post(BASE + "/cmmn/loanCase/start")
+                        .header(USER, "other-tenant-user").header(TENANT, otherTenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"variables\":{}}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void saveDeployStartCmmnWithTenantIsolation() throws Exception {
+        String key = "loanCheckCase" + System.nanoTime();
+        String otherTenant = "other" + System.nanoTime();
+        String body = cmmnSaveBody(key);
+
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("cmmn"))
+                .andExpect(jsonPath("$.key").value(key))
+                .andExpect(jsonPath("$.version").value(1));
+        mockMvc.perform(get(BASE).param("type", "cmmn")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.key=='" + key + "')].version").value(hasItem(1)));
+
+        mockMvc.perform(post(BASE + "/cmmn/" + key + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deploymentId").isNotEmpty())
+                .andExpect(jsonPath("$.key").value(key))
+                .andExpect(jsonPath("$.version").isNumber());
+        mockMvc.perform(post(BASE + "/cmmn/" + key + "/start")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"variables\":{\"applicant\":\"Olivia\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.caseInstanceId").isNotEmpty())
+                .andExpect(jsonPath("$.caseDefinitionKey").value(key));
+
+        // Another tenant cannot read, deploy or start the default tenant's case.
+        mockMvc.perform(get(BASE + "/cmmn/" + key)
+                        .header(USER, "other-tenant-user").header(TENANT, otherTenant))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("MODELING_DEFINITION_NOT_FOUND"));
+        mockMvc.perform(post(BASE + "/cmmn/" + key + "/deploy")
+                        .header(USER, "other-tenant-user").header(TENANT, otherTenant))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post(BASE + "/cmmn/" + key + "/start")
+                        .header(USER, "other-tenant-user").header(TENANT, otherTenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"variables\":{}}"))
+                .andExpect(status().isNotFound());
+
+        // The same key saved in the other tenant deploys/starts under that tenant.
+        mockMvc.perform(post(BASE).header(USER, "other-tenant-user")
+                        .header(TENANT, otherTenant)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tenantId").value(otherTenant));
+        mockMvc.perform(post(BASE + "/cmmn/" + key + "/start")
+                        .header(USER, "other-tenant-user").header(TENANT, otherTenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"variables\":{\"applicant\":\"Other\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.caseInstanceId").isNotEmpty())
+                .andExpect(jsonPath("$.caseDefinitionKey").value(key));
+    }
+
+    private String cmmnSaveBody(String key) throws Exception {
+        String content = """
+                {"nodes":[
+                  {"id":"reviewStage","type":"stage","label":"Review","props":{}},
+                  {"id":"reviewLoan","type":"humanTask","label":"Review loan",
+                   "props":{"parentId":"reviewStage","assignee":"olivia",
+                            "formKey":"loanApplication","slaKey":"loanApplicationSLA"}}],
+                 "edges":[],"sentries":[]}
+                """;
+        String xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL"
+                             xmlns:flowable="http://flowable.org/cmmn"
+                             xmlns:form="http://example.com/form"
+                             xmlns:sla="http://example.com/sla"
+                             targetNamespace="http://example.com/spike">
+                  <case id="%s" name="Loan Check Case">
+                    <casePlanModel id="plan" name="Plan">
+                      <planItem id="planItemReviewStage" definitionRef="reviewStage"/>
+                      <stage id="reviewStage" name="Review">
+                        <planItem id="planItemReviewLoan" definitionRef="reviewLoan"/>
+                        <humanTask id="reviewLoan" name="Review loan"
+                                   flowable:assignee="olivia"
+                                   flowable:formKey="loanApplication">
+                          <extensionElements>
+                            <form:reference key="loanApplication"/>
+                          </extensionElements>
+                        </humanTask>
+                      </stage>
+                    </casePlanModel>
+                  </case>
+                </definitions>
+                """.formatted(key);
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("type", "cmmn");
+        body.put("key", key);
+        body.put("name", "Loan Check Case");
+        body.put("content", objectMapper.readTree(content));
+        body.put("xml", xml);
+        return objectMapper.writeValueAsString(body);
     }
 
     private String dmnSaveBody(String key, String name, Integer expectedVersion)

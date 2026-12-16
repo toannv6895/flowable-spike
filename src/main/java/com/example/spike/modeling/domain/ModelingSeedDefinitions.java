@@ -2,9 +2,10 @@ package com.example.spike.modeling.domain;
 
 /**
  * Seed definitions for the default tenant: the {@code loanDecision} DMN loan
- * decision table and the {@code loanApproval} BPMN process. Content is
- * the editor shape (DMN table / BPMN graph); XML is the matching engine
- * document and must deploy/evaluate/start on Flowable OSS as-is.
+ * decision table, the {@code loanApproval} BPMN process and the
+ * {@code loanCase} CMMN case. Content is the editor shape (DMN table /
+ * BPMN graph / CMMN plan-item graph); XML is the matching engine document
+ * and must deploy/evaluate/start on Flowable OSS as-is.
  */
 public final class ModelingSeedDefinitions {
 
@@ -12,6 +13,8 @@ public final class ModelingSeedDefinitions {
     public static final String DMN_NAME = "Loan Decision";
     public static final String BPMN_KEY = "loanApproval";
     public static final String BPMN_NAME = "Loan Approval";
+    public static final String CMMN_KEY = "loanCase";
+    public static final String CMMN_NAME = "Loan Case";
 
     public static final String DMN_CONTENT = """
             {
@@ -157,6 +160,131 @@ public final class ModelingSeedDefinitions {
                 <endEvent id="endRejected" name="Rejected"/>
                 <endEvent id="endEscalated" name="Escalated"/>
               </process>
+            </definitions>
+            """;
+
+    public static final String CMMN_CONTENT = """
+            {
+              "nodes": [
+                {"id": "reviewStage", "type": "stage", "label": "Review",
+                 "x": 120, "y": 80, "w": 640, "h": 540, "props": {}},
+                {"id": "approveLoan", "type": "userEventListener", "label": "Approve loan",
+                 "x": 180, "y": 180, "props": {"parentId": "reviewStage"}},
+                {"id": "reviewLoan", "type": "humanTask", "label": "Review loan",
+                 "x": 360, "y": 160,
+                 "props": {"parentId": "reviewStage", "assignee": "olivia",
+                           "formKey": "loanApplication", "slaKey": "loanApplicationSLA"}},
+                {"id": "reviewTimer", "type": "timerEvent", "label": "Review overdue (4h)",
+                 "x": 360, "y": 300,
+                 "props": {"parentId": "reviewStage", "timerDuration": "PT4H"}},
+                {"id": "reviewComplete", "type": "milestone", "label": "Review complete",
+                 "x": 580, "y": 180, "props": {"parentId": "reviewStage"}},
+                {"id": "additionalChecks", "type": "planFragment", "label": "Additional checks",
+                 "x": 160, "y": 440, "w": 300, "h": 140,
+                 "props": {"parentId": "reviewStage", "discretionary": true}},
+                {"id": "requestDocuments", "type": "humanTask", "label": "Request documents",
+                 "x": 220, "y": 480,
+                 "props": {"parentId": "additionalChecks", "discretionary": true,
+                           "assignee": "olivia"}},
+                {"id": "cancelReview", "type": "userEventListener", "label": "Cancel review",
+                 "x": 860, "y": 180, "props": {}}
+              ],
+              "edges": [
+                {"id": "edgeApproveReview", "source": "approveLoan",
+                 "target": "reviewLoan", "kind": "entry"},
+                {"id": "edgeReviewMilestone", "source": "reviewLoan",
+                 "target": "reviewComplete", "kind": "entry"},
+                {"id": "edgeCancelStage", "source": "cancelReview",
+                 "target": "reviewStage", "kind": "exit"}
+              ],
+              "sentries": [
+                {"id": "sentryReviewLoan", "kind": "entry", "targetId": "reviewLoan",
+                 "sourceId": "approveLoan", "standardEvent": "occur"},
+                {"id": "sentryReviewComplete", "kind": "entry",
+                 "targetId": "reviewComplete", "sourceId": "reviewLoan",
+                 "standardEvent": "complete"},
+                {"id": "sentryExitReview", "kind": "exit", "targetId": "reviewStage",
+                 "sourceId": "cancelReview", "standardEvent": "occur"}
+              ]
+            }
+            """;
+
+    /**
+     * Deployable/startable as-is: a review stage whose human task (assignee
+     * olivia, form + SLA references matching the form/sla modules) waits
+     * behind the approve-loan user event listener entry sentry, a 4h timer
+     * listener, a review-complete milestone, a discretionary plan fragment
+     * (request-documents human task, planned on demand from the stage
+     * planning table) and a cancel-review user event listener wired to the
+     * stage exit sentry. Plan item ids are {@code planItem<NodeId>};
+     * definitions carry the editor node ids.
+     */
+    public static final String CMMN_XML = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL"
+                         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                         xmlns:flowable="http://flowable.org/cmmn"
+                         xmlns:form="http://example.com/form"
+                         xmlns:sla="http://example.com/sla"
+                         targetNamespace="http://example.com/spike">
+              <case id="loanCase" name="Loan Case">
+                <casePlanModel id="loanCasePlan" name="Loan case plan">
+                  <planItem id="planItemReviewStage" definitionRef="reviewStage">
+                    <exitCriterion id="exitReviewStage" sentryRef="sentryExitReview"/>
+                  </planItem>
+                  <planItem id="planItemCancelReview" definitionRef="cancelReview"/>
+                  <sentry id="sentryExitReview">
+                    <planItemOnPart id="onPartCancelReview" sourceRef="planItemCancelReview">
+                      <standardEvent>occur</standardEvent>
+                    </planItemOnPart>
+                  </sentry>
+                  <stage id="reviewStage" name="Review">
+                    <planItem id="planItemApproveLoan" definitionRef="approveLoan"/>
+                    <planItem id="planItemReviewLoan" definitionRef="reviewLoan">
+                      <entryCriterion id="entryReviewLoan" sentryRef="sentryReviewLoan"/>
+                    </planItem>
+                    <planItem id="planItemReviewTimer" definitionRef="reviewTimer"/>
+                    <planItem id="planItemReviewComplete" definitionRef="reviewComplete">
+                      <entryCriterion id="entryReviewComplete"
+                                      sentryRef="sentryReviewComplete"/>
+                    </planItem>
+                    <sentry id="sentryReviewLoan">
+                      <planItemOnPart id="onPartApproveLoan" sourceRef="planItemApproveLoan">
+                        <standardEvent>occur</standardEvent>
+                      </planItemOnPart>
+                    </sentry>
+                    <sentry id="sentryReviewComplete">
+                      <planItemOnPart id="onPartReviewLoan" sourceRef="planItemReviewLoan">
+                        <standardEvent>complete</standardEvent>
+                      </planItemOnPart>
+                    </sentry>
+                    <planningTable id="reviewPlanningTable">
+                      <discretionaryItem id="discretionaryAdditionalChecks"
+                                         definitionRef="additionalChecks"/>
+                    </planningTable>
+                    <userEventListener id="approveLoan" name="Approve loan"/>
+                    <humanTask id="reviewLoan" name="Review loan"
+                               flowable:assignee="olivia"
+                               flowable:formKey="loanApplication">
+                      <extensionElements>
+                        <form:reference key="loanApplication"/>
+                        <sla:reference key="loanApplicationSLA"/>
+                      </extensionElements>
+                    </humanTask>
+                    <timerEventListener id="reviewTimer" name="Review overdue (4h)">
+                      <timerExpression>PT4H</timerExpression>
+                    </timerEventListener>
+                    <milestone id="reviewComplete" name="Review complete"/>
+                    <planFragment id="additionalChecks" name="Additional checks">
+                      <planItem id="planItemRequestDocuments"
+                                definitionRef="requestDocuments"/>
+                    </planFragment>
+                    <humanTask id="requestDocuments" name="Request documents"
+                               flowable:assignee="olivia"/>
+                  </stage>
+                  <userEventListener id="cancelReview" name="Cancel review"/>
+                </casePlanModel>
+              </case>
             </definitions>
             """;
 

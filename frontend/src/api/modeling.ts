@@ -1,11 +1,11 @@
 import { Identity } from './types';
 import { FormApiError, requestJson } from '../formspike/api';
 
-// Modeling client (/api/modeling): BPMN/DMN definition versioned theo
+// Modeling client (/api/modeling): BPMN/DMN/CMMN definition versioned theo
 // tenant, content = graph/bảng quyết định của editor, xml = bản deploy
 // xuống engine. Backend đang làm song song theo contract này.
 
-export type ModelingType = 'bpmn' | 'dmn';
+export type ModelingType = 'bpmn' | 'dmn' | 'cmmn';
 
 export interface ModelingDefinition {
   type: ModelingType;
@@ -39,6 +39,11 @@ export interface ModelingDeployResult {
 export interface BpmnStartResult {
   processInstanceId: string;
   processDefinitionKey: string;
+}
+
+export interface CmmnStartResult {
+  caseInstanceId: string;
+  caseDefinitionKey: string;
 }
 
 export interface ModelingLock {
@@ -144,6 +149,18 @@ export const modelingApi = {
 
   evaluateDmn: (identity: Identity, key: string, variables: Record<string, unknown>) =>
     requestJson<DmnEvaluateResult>(identity, `${BASE}/dmn/${enc(key)}/evaluate`, {
+      method: 'POST',
+      body: JSON.stringify({ variables }),
+    }),
+
+  deployCmmn: (identity: Identity, key: string) =>
+    requestJson<ModelingDeployResult>(identity, `${BASE}/cmmn/${enc(key)}/deploy`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  startCmmn: (identity: Identity, key: string, variables: Record<string, unknown>) =>
+    requestJson<CmmnStartResult>(identity, `${BASE}/cmmn/${enc(key)}/start`, {
       method: 'POST',
       body: JSON.stringify({ variables }),
     }),

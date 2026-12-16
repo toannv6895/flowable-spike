@@ -36,6 +36,34 @@ public final class ProblemIds {
     public static final String BPMN_MULTI_INSTANCE_COLLECTION_MISSING = "BPMN_MULTI_INSTANCE_COLLECTION_MISSING";
     public static final String BPMN_DATA_OBJECT_NAME_MISSING = "BPMN_DATA_OBJECT_NAME_MISSING";
 
+    public static final String CMMN_NODES_EMPTY = "CMMN_NODES_EMPTY";
+    public static final String CMMN_NODE_ID_MISSING = "CMMN_NODE_ID_MISSING";
+    public static final String CMMN_NODE_ID_DUPLICATE = "CMMN_NODE_ID_DUPLICATE";
+    public static final String CMMN_NODE_TYPE_UNKNOWN = "CMMN_NODE_TYPE_UNKNOWN";
+    public static final String CMMN_PARENT_UNKNOWN = "CMMN_PARENT_UNKNOWN";
+    public static final String CMMN_PARENT_NOT_STAGE = "CMMN_PARENT_NOT_STAGE";
+    public static final String CMMN_PARENT_CYCLE = "CMMN_PARENT_CYCLE";
+    public static final String CMMN_STAGE_EMPTY = "CMMN_STAGE_EMPTY";
+    public static final String CMMN_PLAN_FRAGMENT_EMPTY = "CMMN_PLAN_FRAGMENT_EMPTY";
+    public static final String CMMN_EDGE_SOURCE_UNKNOWN = "CMMN_EDGE_SOURCE_UNKNOWN";
+    public static final String CMMN_EDGE_TARGET_UNKNOWN = "CMMN_EDGE_TARGET_UNKNOWN";
+    public static final String CMMN_SENTRY_ID_MISSING = "CMMN_SENTRY_ID_MISSING";
+    public static final String CMMN_SENTRY_ID_DUPLICATE = "CMMN_SENTRY_ID_DUPLICATE";
+    public static final String CMMN_SENTRY_KIND_INVALID = "CMMN_SENTRY_KIND_INVALID";
+    public static final String CMMN_SENTRY_TARGET_MISSING = "CMMN_SENTRY_TARGET_MISSING";
+    public static final String CMMN_SENTRY_TARGET_UNKNOWN = "CMMN_SENTRY_TARGET_UNKNOWN";
+    public static final String CMMN_SENTRY_SOURCE_MISSING = "CMMN_SENTRY_SOURCE_MISSING";
+    public static final String CMMN_SENTRY_SOURCE_UNKNOWN = "CMMN_SENTRY_SOURCE_UNKNOWN";
+    public static final String CMMN_SENTRY_SOURCE_EQUALS_TARGET = "CMMN_SENTRY_SOURCE_EQUALS_TARGET";
+    public static final String CMMN_SENTRY_CONDITION_INVALID = "CMMN_SENTRY_CONDITION_INVALID";
+    public static final String CMMN_SENTRY_EVENT_INVALID = "CMMN_SENTRY_EVENT_INVALID";
+    public static final String CMMN_SENTRY_EXIT_TARGET_NOT_STAGE = "CMMN_SENTRY_EXIT_TARGET_NOT_STAGE";
+    public static final String CMMN_PROCESS_REFERENCE_MISSING = "CMMN_PROCESS_REFERENCE_MISSING";
+    public static final String CMMN_CASE_REFERENCE_MISSING = "CMMN_CASE_REFERENCE_MISSING";
+    public static final String CMMN_DECISION_REFERENCE_MISSING = "CMMN_DECISION_REFERENCE_MISSING";
+    public static final String CMMN_TIMER_EXPRESSION_MISSING = "CMMN_TIMER_EXPRESSION_MISSING";
+    public static final String CMMN_HUMAN_TASK_ASSIGNEE_MISSING = "CMMN_HUMAN_TASK_ASSIGNEE_MISSING";
+
     private ProblemIds() {
     }
 }

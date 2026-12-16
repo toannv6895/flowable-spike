@@ -260,3 +260,43 @@ Evidence `docs/evidence-design/71..72-bpmn-diff-*.png` (PNG local).
 - Kiểm chứng: vitest 108/108, tsc sạch, build pass, browser Chromium
   thật 10/10 PASS (toggle hai editor, sửa XML áp canvas/bảng, lỗi XML
   giữ mode, save từ XML), 0 pageerror. Evidence 73–76.
+
+## CMMN editor đợt đầu — 2026-12-16
+
+- Canvas diagram-js (MIT, không watermark) thay placeholder: palette
+  Containers/Tasks/Events/Milestones — stage, plan fragment, human /
+  process / case / decision task, user event listener, timer event,
+  milestone. Stage/plan fragment là container, kéo node vào/ra đổi
+  parent theo hình học; context pad connect/append/duplicate/delete,
+  undo/redo, zoom fit/in/out, lasso, align/distribute, lock + save-all.
+- Sentry entry/exit là edge dashed + diamond tại target (entry trắng,
+  exit đen), label standardEvent/condition; properties panel ít chữ +
+  tooltip: kind, standardEvent, condition, label. Node properties:
+  assignee/candidates, form/SLA/service/event/data reference,
+  process/case/decision key + mapping in/out, timer duration,
+  repeatable/required/manual activation, discretionary, completion,
+  autoComplete, documentation. Where-used reference chips.
+- Toggle Canvas/XML như BPMN; import/export `.cmmn` qua vendored
+  cmmn-moddle schema MIT + wrapper (packaging gốc hỏng). XML sinh
+  planItem/definition, entry/exit criterion + sentry onPart/ifPart,
+  itemControl, planningTable/discretionaryItem, flowable:in/out,
+  sr:reference giữ form/SLA/service/event/data/process/case/decision
+  key + mapping/completion/parent discretionary, DI shape+label/edge.
+- Backend modeling type `cmmn`: CmmnValidator (node type, parent
+  stage/cycle, sentry kind/source/target/standardEvent/condition,
+  reference/timer/assignee warning, XML case id), deploy/start thật
+  Flowable CMMN engine tenant-scoped, seed `loanCase` (stage Review,
+  approve user-event → review human task form/SLA, timer PT4H,
+  milestone, discretionary plan fragment, cancel exit sentry) +
+  Design registry model cạnh `customerCase`.
+- Kiểm chứng: mvn 192 run / 0 fail / 3 skipped (broker gate),
+  vitest 116/116, tsc sạch, build pass, browser Chromium thật PASS
+  canvas/sentry properties/validate/XML toggle/apply/deploy/start
+  case thật (caseInstanceId trả về), 0 pageerror. Evidence
+  `docs/evidence-design/77..81-cmmn-*.png` (PNG local).
+- Partial: completionCondition chỉ lưu sr:reference, chưa sinh exit
+  sentry tự động; sentry source discretionary giữ qua sr:reference
+  (engine chỉ thấy ifPart); chưa trigger user-event/plan discretionary
+  từ Work/modeling API; chưa validate tồn tại thật process/case/
+  decision reference; chưa diff/minimap/search như BPMN; planningTable
+  lồng trong humanTask khi import bị bỏ qua.

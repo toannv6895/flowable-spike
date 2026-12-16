@@ -13,6 +13,8 @@ public final class ApiPaths {
     public static final String BPMN_START = "/definitions/bpmn/{key}/start";
     public static final String DMN_DEPLOY = "/definitions/dmn/{key}/deploy";
     public static final String DMN_EVALUATE = "/definitions/dmn/{key}/evaluate";
+    public static final String CMMN_DEPLOY = "/definitions/cmmn/{key}/deploy";
+    public static final String CMMN_START = "/definitions/cmmn/{key}/start";
 
     private ApiPaths() {
     }

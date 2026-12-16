@@ -17,20 +17,25 @@ public class ModelingValidationService {
     private final ModelingDefinitionService definitionService;
     private final BpmnValidator bpmnValidator;
     private final DmnValidator dmnValidator;
+    private final CmmnValidator cmmnValidator;
 
     public ModelingValidationService(ModelingDefinitionService definitionService,
                                      BpmnValidator bpmnValidator,
-                                     DmnValidator dmnValidator) {
+                                     DmnValidator dmnValidator,
+                                     CmmnValidator cmmnValidator) {
         this.definitionService = definitionService;
         this.bpmnValidator = bpmnValidator;
         this.dmnValidator = dmnValidator;
+        this.cmmnValidator = cmmnValidator;
     }
 
     public ValidationResult validate(String type, String key, JsonNode content, String xml) {
         definitionService.requireSupportedType(type);
-        List<ValidationProblem> problems = ModelingTypes.BPMN.equals(type)
-                ? bpmnValidator.validate(key, content, xml)
-                : dmnValidator.validate(key, content, xml);
+        List<ValidationProblem> problems = switch (type) {
+            case ModelingTypes.BPMN -> bpmnValidator.validate(key, content, xml);
+            case ModelingTypes.CMMN -> cmmnValidator.validate(key, content, xml);
+            default -> dmnValidator.validate(key, content, xml);
+        };
         boolean valid = problems.stream().noneMatch(ValidationProblem::isError);
         return new ValidationResult(valid, problems);
     }

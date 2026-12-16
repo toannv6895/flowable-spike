@@ -49,12 +49,15 @@ const BpmnEditor = lazy(() =>
 const DmnEditor = lazy(() =>
   import('./dmn/DmnEditor').then((m) => ({ default: m.DmnEditor })),
 );
+const CmmnEditor = lazy(() =>
+  import('./cmmn/CmmnEditor').then((m) => ({ default: m.CmmnEditor })),
+);
 
 // Design shell v1: workspace/app selector + unified model list (filter by
 // type, search) + unified properties panel; clicking a model opens its
 // existing editor embedded in the shell. event/channel open the
 // EventRegistryPanel focused on the model's definition; bpmn/dmn open
-// visual editors (diagram-js canvas / decision table); cmmn placeholder.
+// visual editors (diagram-js canvas / decision table).
 // Logs & OpenAPI import stay reachable as utility views inside Design.
 
 type UtilityView = 'models' | 'logs' | 'import';
@@ -126,7 +129,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
       : [...tabs, model]);
     setSelected(model);
     setAppView('editing');
-    if (['form', 'page', 'bpmn', 'dmn'].includes(model.type)) setModelsCollapsed(true);
+    if (['form', 'page', 'bpmn', 'cmmn', 'dmn'].includes(model.type)) setModelsCollapsed(true);
   }, []);
   const closeTab = (model: DesignModel) => {
     if (dirtyTabs[tabId(model)]
@@ -260,7 +263,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
       setQuery('');
       await reloadModels(workspaceKey, appKey);
       openModel(created);
-      if (['form', 'page', 'bpmn', 'dmn'].includes(newType)) setModelsCollapsed(true);
+      if (['form', 'page', 'bpmn', 'cmmn', 'dmn'].includes(newType)) setModelsCollapsed(true);
       setCreating(false);
       setNotice(warning
         ? `✓ ${key} (${newType}) v${created.version} · ${warning}`
@@ -485,7 +488,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
                     <CloseOutlined />
                   </IconBtn>
                 </div>
-                <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/DMN tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
+                <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/CMMN/DMN tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
               </div>
             )}
           </section>
@@ -620,6 +623,12 @@ function ModelEditor({ identity, model, onDirtyChange }: {
           <DmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
         </Suspense>
       );
+    case 'cmmn':
+      return (
+        <Suspense fallback={<p className="muted">Loading…</p>}>
+          <CmmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
+        </Suspense>
+      );
     default:
       return <PlaceholderEditor identity={identity} model={model} />;
   }
@@ -704,7 +713,7 @@ function ServiceModelEditor({ identity, model }: { identity: Identity; model: De
   );
 }
 
-/** Placeholder for model types without a visual editor yet (cmmn). */
+/** Placeholder for model types without a visual editor yet. */
 function PlaceholderEditor({ identity, model }: { identity: Identity; model: DesignModel }) {
   const [content, setContent] = useState<string | null>(model.content ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -772,19 +781,27 @@ async function createUnderlyingDefinition(
       await eventApi.deployChannel(identity, {
         ...newChannel(), key, name,
       });
-    } else if (type === 'bpmn' || type === 'dmn') {
+    } else if (type === 'bpmn' || type === 'dmn' || type === 'cmmn') {
       // Dynamic import: bpmn kéo bpmn-moddle, chỉ nạp khi tạo model loại này.
-      const [{ modelingApi }, dmn, bpmnModel, bpmnXml] = await Promise.all([
+      const [{ modelingApi }, dmn, bpmnModel, bpmnXml, cmmnModel, cmmnXml] = await Promise.all([
         import('../api/modeling'),
         import('./dmn/dmnLogic'),
         import('./bpmn/model'),
         import('./bpmn/xml'),
+        import('./cmmn/model'),
+        import('./cmmn/xml'),
       ]);
       if (type === 'dmn') {
         const content = dmn.defaultDmnContent();
         await modelingApi.saveDefinition(identity, {
           type, key, name, content,
           xml: dmn.dmnContentToXml(content, key, name),
+        });
+      } else if (type === 'cmmn') {
+        const content = cmmnModel.defaultCmmnGraph();
+        await modelingApi.saveDefinition(identity, {
+          type, key, name, content,
+          xml: await cmmnXml.cmmnGraphToXml(content, key, name),
         });
       } else {
         const content = bpmnModel.defaultBpmnGraph();

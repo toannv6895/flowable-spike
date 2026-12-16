@@ -289,6 +289,7 @@ public class DesignRegistryService {
         // Modeling module seeds the real editor definitions for these.
         seedModel(ModelTypes.BPMN, "loanApproval", "Loan Approval Process", null);
         seedModel(ModelTypes.DMN, "loanDecision", "Loan Decision", null);
+        seedModel(ModelTypes.CMMN, "loanCase", "Loan Case", null);
         // Channel/Event seed definitions (eventregistry module seeds the
         // real definitions; the registry only references them by refKey).
         seedModel(ModelTypes.EVENT, "loanApproved", "Loan Approved Event", null);
