@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { dataObjectApi } from '../api/client';
 import {
   ApiError,
@@ -9,10 +9,16 @@ import {
 } from '../api/types';
 import { CloseOutlined, DeleteOutlined, EditOutlined, LeftOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { IconBtn } from './ui';
+import { useSaveAllRegistration } from './saveAll';
 
 const PAGE_SIZE = 10;
 
-export function DataObjectsPanel({ identity }: { identity: Identity }) {
+export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
+  identity: Identity;
+  saveTabId?: string;
+  saveLabel?: string;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [definitions, setDefinitions] = useState<DataObjectDefinition[]>([]);
   const [selected, setSelected] = useState<DataObjectDefinition | null>(null);
   const [page, setPage] = useState<InstancePage | null>(null);
@@ -23,6 +29,7 @@ export function DataObjectsPanel({ identity }: { identity: Identity }) {
   const [lookupId, setLookupId] = useState('');
   const [lookupResult, setLookupResult] = useState<string | null>(null);
   const [definitionEditor, setDefinitionEditor] = useState('');
+  const [definitionBaseline, setDefinitionBaseline] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -56,7 +63,11 @@ export function DataObjectsPanel({ identity }: { identity: Identity }) {
   useEffect(() => { void loadDefinitions(); }, [loadDefinitions]);
   useEffect(() => { void loadInstances(); }, [loadInstances]);
   useEffect(() => {
-    if (selected) setDefinitionEditor(JSON.stringify({ ...selected, version: 0 }, null, 2));
+    if (selected) {
+      const text = JSON.stringify({ ...selected, version: 0 }, null, 2);
+      setDefinitionEditor(text);
+      setDefinitionBaseline(text);
+    }
   }, [selected]);
 
   const saveInstance = async () => {
@@ -103,13 +114,25 @@ export function DataObjectsPanel({ identity }: { identity: Identity }) {
     }
   };
 
+  const dirty = definitionEditor !== definitionBaseline;
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  const definitionEditorRef = useRef(definitionEditor);
+  definitionEditorRef.current = definitionEditor;
+  const deployCore = async () => {
+    const text = definitionEditorRef.current;
+    const deployed = await dataObjectApi.deployDefinition(
+      identity, JSON.parse(text));
+    setNotice(`Đã deploy ${deployed.key} v${deployed.version}.`);
+    setDefinitionBaseline(text);
+    await loadDefinitions();
+    setSelected(deployed);
+  };
+  useSaveAllRegistration(
+    saveTabId, saveLabel ?? 'Data Object', dirty, deployCore);
   const deployDefinition = async () => {
     setError(null);
     try {
-      const deployed = await dataObjectApi.deployDefinition(identity, JSON.parse(definitionEditor));
-      setNotice(`Đã deploy ${deployed.key} v${deployed.version}.`);
-      await loadDefinitions();
-      setSelected(deployed);
+      await deployCore();
     } catch (e) {
       setError(e instanceof SyntaxError ? 'JSON không hợp lệ: ' + e.message : describe(e));
     }

@@ -23,6 +23,8 @@ public final class ApiPaths {
             "/processes/{processInstanceId}/adhoc/execute";
     public static final String PROCESS_ADHOC_COMPLETE =
             "/processes/{processInstanceId}/adhoc/complete";
+    public static final String SIMULATION_STEP =
+            "/definitions/{type}/{key}/simulation/step";
 
     private ApiPaths() {
     }

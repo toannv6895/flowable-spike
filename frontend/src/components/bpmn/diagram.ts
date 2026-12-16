@@ -27,6 +27,7 @@ import {
   BPMN_START_TYPES, BpmnEdge, BpmnGraph, BpmnNode, BpmnNodeProps,
   BpmnNodeType, isBoundary, isContainer, isFlowContainer, nextBpmnId,
 } from './model';
+import { layoutBpmnGraph } from './layout';
 
 /** Activity gắn được boundary event. */
 const BOUNDARY_HOST_TYPES: BpmnNodeType[] = [
@@ -1133,65 +1134,44 @@ export function createBpmnEditor(
       });
     },
     autoLayout() {
+      // Layout đệ quy pool/lane/subprocess/artifact (layout.ts thuần
+      // logic); áp container ngoài trước (resize rồi move, con dời
+      // theo), con sau chỉnh tuyệt đối về box đích, boundary cuối.
       const graphNow = this.getGraph();
-      const movable = graphNow.nodes.filter((n) => !isContainer(n.type)
-        && !isBoundary(n.type) && !BPMN_DATA_TYPES.includes(n.type)
-        && !BPMN_CONVERSATION_TYPES.includes(n.type)
-        && n.type !== 'group' && n.type !== 'textAnnotation'
-        && !graphNow.nodes.find((p) => p.id === n.props.parentId
-          && (p.type === 'subProcess' || p.type === 'adHocSubProcess')));
-      const ids = new Set(movable.map((n) => n.id));
-      const rank = new Map<string, number>();
-      movable.forEach((n) => rank.set(n.id, 0));
-      for (let pass = 0; pass < movable.length; pass += 1) {
-        let changed = false;
-        for (const edge of graphNow.edges) {
-          if (edge.kind || !ids.has(edge.source) || !ids.has(edge.target)) continue;
-          const next = (rank.get(edge.source) || 0) + 1;
-          if (next > (rank.get(edge.target) || 0) && next <= movable.length) {
-            rank.set(edge.target, next); changed = true;
-          }
+      const boxes = layoutBpmnGraph(graphNow);
+      const depthOf = (node: BpmnNode): number => {
+        let level = 0;
+        let cursor: BpmnNode | undefined = node;
+        const seen = new Set<string>();
+        while (cursor?.props.parentId && !seen.has(cursor.id)) {
+          seen.add(cursor.id);
+          level += 1;
+          cursor = graphNow.nodes.find((n) => n.id === cursor?.props.parentId);
         }
-        if (!changed) break;
-      }
-      const connected = new Set<string>();
-      graphNow.edges.forEach((e) => { connected.add(e.source); connected.add(e.target); });
-      const byRank = new Map<number, BpmnNode[]>();
-      movable.filter((n) => connected.has(n.id)).forEach((n) => {
-        const r = rank.get(n.id) || 0;
-        byRank.set(r, [...(byRank.get(r) || []), n]);
-      });
-      for (const [r, nodes] of byRank) {
-        nodes.sort((a, b) => a.y - b.y).forEach((node, index) => {
-          const el = elementRegistry.get(node.id);
-          if (!el) return;
-          // Cột theo rank, hàng căn tâm quanh trục y=180, khoảng chuẩn
-          // 200 ngang / 140 dọc; boundary bám host sau khi host dời.
-          const targetCenterX = 110 + r * 200;
-          const targetCenterY = 180 + (index - (nodes.length - 1) / 2) * 140;
-          modeling.moveElements([el], {
-            x: targetCenterX - el.width / 2 - el.x,
-            y: targetCenterY - el.height / 2 - el.y,
-          });
-        });
-      }
-      // Node chưa nối xếp hàng riêng phía dưới, không chen cột rank 0.
-      movable.filter((n) => !connected.has(n.id)).forEach((node, index) => {
+        return level;
+      };
+      const ordered = [...graphNow.nodes].sort((a, b) =>
+        Number(isBoundary(a.type)) - Number(isBoundary(b.type))
+        || depthOf(a) - depthOf(b));
+      for (const node of ordered) {
         const el = elementRegistry.get(node.id);
-        if (!el) return;
-        modeling.moveElements([el], {
-          x: 110 + index * 200 - el.width / 2 - el.x,
-          y: 460 - el.height / 2 - el.y,
-        });
-      });
-      // Boundary bám đáy host sau auto-layout.
-      elementRegistry.forEach((el: any) => {
-        if (isBoundary(el.type) && el.host) {
-          modeling.moveElements([el], {
-            x: el.host.x + el.host.width / 2 - (el.x + el.width / 2),
-            y: el.host.y + el.host.height - (el.y + el.height / 2),
+        const box = boxes[node.id];
+        if (!el || !box) continue;
+        if (isContainer(node.type)
+          && (el.width !== box.w || el.height !== box.h)) {
+          modeling.resizeShape(el, {
+            x: el.x, y: el.y, width: box.w, height: box.h,
           });
         }
+        const dx = box.x - el.x;
+        const dy = box.y - el.y;
+        if (dx || dy) modeling.moveElements([el], { x: dx, y: dy });
+      }
+      // Route lại trực giao, bỏ bendpoint cũ đã lệch vị trí.
+      elementRegistry.forEach((el: any) => {
+        if (!el.waypoints || el.diffGhost) return;
+        el.manualWaypoints = false;
+        modeling.updateWaypoints(el, orthogonalWaypoints(el.source, el.target));
       });
       canvas.zoom('fit-viewport');
     },

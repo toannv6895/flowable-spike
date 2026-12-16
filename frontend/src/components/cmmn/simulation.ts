@@ -15,8 +15,16 @@ export interface CmmnSimLogEntry {
   note: string;
 }
 
+export interface CmmnSimTrigger {
+  nodeId: string;
+  label: string;
+  kind: 'timer' | 'event';
+}
+
 export interface CmmnSimState {
   status: Record<string, CmmnSimStatus>;
+  /** User/timer/signal event đang available chờ trigger. */
+  triggers: CmmnSimTrigger[];
   /** Sentry đã kích hoạt (highlight edge). */
   firedEdges: string[];
   log: CmmnSimLogEntry[];
@@ -168,7 +176,7 @@ export class CmmnSimulation {
   private freshState(): CmmnSimState {
     const status: Record<string, CmmnSimStatus> = {};
     for (const node of this.graph.nodes) status[node.id] = 'waiting';
-    return { status, firedEdges: [], log: [], stepCount: 0, done: false };
+    return { status, triggers: [], firedEdges: [], log: [], stepCount: 0, done: false };
   }
 
   private log(nodeId: string, label: string, note: string): void {
@@ -315,7 +323,19 @@ export class CmmnSimulation {
     this.refreshDone();
   }
 
+  private refreshTriggers(): void {
+    this.state.triggers = this.graph.nodes
+      .filter((node) => EVENT_TYPES.has(node.type)
+        && ['available', 'active'].includes(this.state.status[node.id]))
+      .map((node) => ({
+        nodeId: node.id,
+        label: node.label,
+        kind: node.type === 'timerEvent' ? 'timer' as const : 'event' as const,
+      }));
+  }
+
   private refreshDone(): void {
+    this.refreshTriggers();
     const roots = this.graph.nodes.filter((n) => !n.props.parentId
       && !n.props.discretionary);
     const pool = roots.length ? roots : this.graph.nodes;

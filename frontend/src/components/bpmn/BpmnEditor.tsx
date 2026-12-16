@@ -3,10 +3,10 @@ import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
   CheckCircleOutlined, CloseOutlined, ColumnWidthOutlined, DeleteOutlined,
   DownloadOutlined,
-  ExpandOutlined, LayoutOutlined, LockOutlined, PauseCircleOutlined, PlayCircleOutlined,
+  ExpandOutlined, LayoutOutlined, PauseCircleOutlined, PlayCircleOutlined,
   EditOutlined, MinusOutlined, PlusOutlined, RedoOutlined, RocketOutlined,
   SaveOutlined, SearchOutlined, SwapOutlined,
-  SelectOutlined, StepForwardOutlined, UndoOutlined, UnlockOutlined, UploadOutlined,
+  SelectOutlined, StepForwardOutlined, UndoOutlined, UploadOutlined,
   VerticalAlignMiddleOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from '@ant-design/icons';
 import 'diagram-js/assets/diagram-js.css';
@@ -22,7 +22,8 @@ import {
 } from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
-  CanvasXmlToggle, ModelingEditMode, ModelingPalette, XmlCodeEditor,
+  CanvasXmlToggle, ModelingEditMode, ModelingLockButton, ModelingPalette,
+  XmlCodeEditor,
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
 import {
@@ -723,9 +724,11 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     const timer = window.setInterval(() => {
       const sim = simRef.current;
       if (!sim) return;
+      const before = sim.state.stepCount;
       const state = sim.step();
       applySim(state);
-      if (state.done || state.awaitingChoice) setSimPlaying(false);
+      if (state.done || state.awaitingChoice
+        || state.stepCount === before) setSimPlaying(false);
     }, 900);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -812,16 +815,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         {version != null && <span className="badge">v{version}</span>}
-        <IconBtn
-          label={lock?.locked
-            ? `Lock: ${lock.owner}${lock.expiresAt ? ` · hết hạn ${new Date(lock.expiresAt).toLocaleTimeString()}` : ''}${lock.owner === (identity.user || 'anonymous') ? ' · click nhả' : ''}`
-            : 'Giữ lock model'}
-          active={Boolean(lock?.locked && lock.owner === (identity.user || 'anonymous'))}
-          danger={Boolean(lock?.locked && lock.owner !== (identity.user || 'anonymous'))}
-          disabled={busy || loading}
-          onClick={() => void toggleLock()}>
-          {lock?.locked ? <LockOutlined /> : <UnlockOutlined />}
-        </IconBtn>
+        <ModelingLockButton lock={lock} me={identity.user || 'anonymous'}
+          disabled={busy || loading} onToggle={() => void toggleLock()} />
         <IconBtn label="Lưu definition" disabled={busy || loading}
           onClick={() => void run(async () => {
             setNotice(`Đã lưu ${key} v${await save()}.`);
@@ -1546,6 +1541,23 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   </button>
                 );
               })}
+            </div>
+          )}
+          {simState && simState.triggers.length > 0 && (
+            <div className="bpmn-sim-choices" aria-label="Trigger">
+              {simState.triggers.map((trigger) => (
+                <button key={trigger.nodeId} type="button"
+                  className="btn secondary builder-mini"
+                  title={trigger.kind === 'boundary'
+                    ? 'Boundary event' : trigger.kind === 'timer'
+                      ? 'Timer' : 'Catch event'}
+                  onClick={() => simRef.current
+                    && applySim(simRef.current.trigger(trigger.nodeId))}>
+                  {trigger.kind === 'timer' ? '◷'
+                    : trigger.kind === 'boundary' ? '⚡' : '◎'}{' '}
+                  {trigger.label}
+                </button>
+              ))}
             </div>
           )}
           <ol className="bpmn-sim-log" aria-label="Simulation log">

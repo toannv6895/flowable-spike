@@ -40,13 +40,24 @@ import org.xml.sax.InputSource;
  * the editor XML: {@code caseRoles} is moved after {@code casePlanModel}
  * (the XSD sequence is caseFileModel, casePlanModel, caseRoles, while
  * the editor emits roles first — deploy would otherwise fail XSD
- * validation; the engine then ignores the roles, partial), and
- * {@code completionNeutralRule} is stripped from {@code itemControl}
- * (the converter XSD does not allow it there at all, so keeping it
- * would fail deploy; the rule stays in the stored model and validation
- * warns it is not runtime-effective, partial). Applicability rules
- * disappear with their planning table; the modeling runtime enforces
- * them from the stored graph when listing/planning discretionary items.
+ * validation; the engine then ignores the roles, so the modeling
+ * runtime enforces them from the stored graph — see
+ * {@link CaseRoleEnforcer}), and {@code completionNeutralRule} is
+ * compiled into {@code itemControl} (the converter XSD does not allow
+ * the neutral rule there at all, so keeping it would fail deploy): a
+ * neutral item must not block its stage/case from completing. That
+ * compiles to a {@code requiredRule} of {@code !(neutralCondition)}
+ * (merged with any modeled required rule) plus an exit sentry on the
+ * neutral item whose on-parts are every non-discretionary sibling
+ * completing/occurring and whose if-part is the neutral condition:
+ * the engine's auto-complete waits for every child to reach a
+ * terminal state regardless of the required rule (probed on OSS
+ * 8.0.0), so the sentry is what actually terminates the neutral item
+ * once only it is left. Partial edges: a sibling that terminates
+ * instead of completing, or a neutral condition that turns true only
+ * after the last sibling completed, does not re-fire the sentry. Applicability rules disappear with
+ * their planning table; the modeling runtime enforces them from the
+ * stored graph when listing/planning discretionary items.
  */
 @Component
 public class DiscretionaryItemCompiler {
@@ -56,13 +67,19 @@ public class DiscretionaryItemCompiler {
     public String compile(String xml) {
         if (xml == null || (!xml.contains("discretionaryItem")
                 && !xml.contains("caseRoles")
-                && !xml.contains("completionNeutralRule"))) {
+                && !xml.contains("completionNeutralRule")
+                && !xml.contains("channelKey"))) {
             return xml;
         }
         try {
             Document document = parse(xml);
-            boolean changed = reorderCaseRoles(document)
-                    | stripCompletionNeutralRules(document);
+            boolean changed = reorderCaseRoles(document);
+            // Discretionary definitions never block stage completion, so
+            // they are excluded from completion-neutral exit sentries.
+            java.util.Set<String> discretionaryRefs = new java.util.HashSet<>();
+            for (Element item : elements(document, "discretionaryItem")) {
+                discretionaryRefs.add(item.getAttribute("definitionRef"));
+            }
             List<Element> tables = elements(document, "planningTable");
             for (Element table : tables) {
                 Element host = hostStage(table);
@@ -76,6 +93,10 @@ public class DiscretionaryItemCompiler {
                 }
                 table.getParentNode().removeChild(table);
             }
+            // After planning tables are compiled to plan items, so a
+            // discretionary item's neutral rule compiles too.
+            changed |= compileCompletionNeutralRules(document, discretionaryRefs);
+            changed |= requireGenericEventListeners(document);
             return changed ? serialize(document) : xml;
         } catch (Exception e) {
             // Deploy will surface the real parse error from the engine.
@@ -114,21 +135,235 @@ public class DiscretionaryItemCompiler {
         return changed;
     }
 
-    /** Removes completionNeutralRule (converter XSD rejects it). */
-    private boolean stripCompletionNeutralRules(Document document) {
+    /**
+     * Compiles each completionNeutralRule into a requiredRule of
+     * {@code !(neutral)} (ANDed with a modeled required rule) plus an
+     * exit sentry (see class javadoc): while the neutral condition
+     * holds, the item terminates as soon as every non-discretionary
+     * sibling completed/occurred, so an auto-complete stage/case
+     * completes without waiting for it. The neutral element itself is
+     * removed (converter XSD rejects it).
+     */
+    private boolean compileCompletionNeutralRules(Document document,
+            java.util.Set<String> discretionaryRefs) {
         boolean changed = false;
         for (Element rule : elements(document, "completionNeutralRule")) {
             Node parent = rule.getParentNode();
-            if (parent != null) {
-                parent.removeChild(rule);
-                changed = true;
-                // Drop an itemControl left empty by the strip.
-                if (parent instanceof Element control
-                        && "itemControl".equals(control.getLocalName())
-                        && childElements(control, null).isEmpty()
-                        && control.getParentNode() != null) {
-                    control.getParentNode().removeChild(control);
+            if (!(parent instanceof Element control)) {
+                continue;
+            }
+            String neutral = conditionBody(rule);
+            control.removeChild(rule);
+            changed = true;
+            if (neutral != null && !neutral.isBlank()) {
+                String required = "${!(" + unwrap(neutral) + ")}";
+                List<Element> existing =
+                        childElements(control, "requiredRule");
+                if (!existing.isEmpty()) {
+                    String modeled = conditionBody(existing.get(0));
+                    if (modeled != null && !modeled.isBlank()) {
+                        required = "${(" + unwrap(modeled) + ") && !("
+                                + unwrap(neutral) + ")}";
+                    }
+                    setConditionBody(document, existing.get(0), required);
+                } else {
+                    Element requiredRule = document.createElementNS(
+                            CMMN_NS, "requiredRule");
+                    setConditionBody(document, requiredRule, required);
+                    insertItemControlRule(control, requiredRule);
                 }
+                addNeutralExitSentry(document, control, neutral,
+                        discretionaryRefs);
+            }
+            // Drop an itemControl left empty by the compile.
+            if ("itemControl".equals(control.getLocalName())
+                    && childElements(control, null).isEmpty()
+                    && control.getParentNode() != null) {
+                control.getParentNode().removeChild(control);
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * Exit criterion + sentry terminating the neutral plan item once
+     * all non-discretionary siblings reached their standard event and
+     * the neutral condition holds. No such siblings: no sentry (an
+     * if-part-only sentry would terminate the item at case start; the
+     * requiredRule alone then governs, partial).
+     */
+    private void addNeutralExitSentry(Document document, Element control,
+            String neutral, java.util.Set<String> discretionaryRefs) {
+        if (!(control.getParentNode() instanceof Element planItem)
+                || !("planItem".equals(planItem.getLocalName()))
+                || !(planItem.getParentNode() instanceof Element stage)) {
+            return;
+        }
+        String planItemId = planItem.getAttribute("id");
+        if (planItemId == null || planItemId.isBlank()) {
+            return;
+        }
+        java.util.List<Element> siblings = childElements(stage, "planItem")
+                .stream()
+                .filter(sibling -> sibling != planItem
+                        && !discretionaryRefs.contains(
+                                sibling.getAttribute("definitionRef")))
+                .toList();
+        if (siblings.isEmpty()) {
+            return;
+        }
+        String sentryId = "neutralSentry_" + planItemId;
+        Element sentry = document.createElementNS(CMMN_NS, "sentry");
+        sentry.setAttribute("id", sentryId);
+        for (Element sibling : siblings) {
+            String siblingId = sibling.getAttribute("id");
+            if (siblingId == null || siblingId.isBlank()) {
+                continue;
+            }
+            Element onPart = document.createElementNS(CMMN_NS,
+                    "planItemOnPart");
+            onPart.setAttribute("id",
+                    "neutralOn_" + planItemId + "_" + siblingId);
+            onPart.setAttribute("sourceRef", siblingId);
+            Element standardEvent = document.createElementNS(CMMN_NS,
+                    "standardEvent");
+            standardEvent.setTextContent(standardEventOf(document,
+                    sibling.getAttribute("definitionRef")));
+            onPart.appendChild(standardEvent);
+            sentry.appendChild(onPart);
+        }
+        Element ifPart = document.createElementNS(CMMN_NS, "ifPart");
+        Element condition = document.createElementNS(CMMN_NS, "condition");
+        condition.setTextContent(neutral.trim().startsWith("${")
+                ? neutral.trim() : "${" + neutral.trim() + "}");
+        ifPart.appendChild(condition);
+        sentry.appendChild(ifPart);
+        insertSentry(stage, sentry);
+
+        Element exitCriterion = document.createElementNS(CMMN_NS,
+                "exitCriterion");
+        exitCriterion.setAttribute("id", "neutralExit_" + planItemId);
+        exitCriterion.setAttribute("sentryRef", sentryId);
+        // Converter XSD PlanItem sequence: entryCriterion*, itemControl?,
+        // exitCriterion* (probed: exit before itemControl fails XSD).
+        planItem.insertBefore(exitCriterion, control.getNextSibling());
+    }
+
+    /** Standard event that ends a sibling definition's lifecycle. */
+    private String standardEventOf(Document document, String definitionRef) {
+        NodeList definitions = document.getElementsByTagName("*");
+        for (int i = 0; i < definitions.getLength(); i++) {
+            Element element = (Element) definitions.item(i);
+            if (definitionRef != null
+                    && definitionRef.equals(element.getAttribute("id"))) {
+                return switch (element.getLocalName()) {
+                    case "eventListener", "userEventListener",
+                            "timerEventListener" -> "occur";
+                    case "milestone" -> "achieve";
+                    default -> "complete";
+                };
+            }
+        }
+        return "complete";
+    }
+
+    /** Inserts keeping the stage sequence: planItem*, sentry*, defs. */
+    private void insertSentry(Element stage, Element sentry) {
+        Element afterLast = null;
+        for (Element child : childElements(stage, null)) {
+            if ("planItem".equals(child.getLocalName())
+                    || "sentry".equals(child.getLocalName())) {
+                afterLast = child;
+            }
+        }
+        if (afterLast != null) {
+            stage.insertBefore(sentry, afterLast.getNextSibling());
+        } else if (stage.getFirstChild() != null) {
+            stage.insertBefore(sentry, stage.getFirstChild());
+        } else {
+            stage.appendChild(sentry);
+        }
+    }
+
+    /** Keeps the itemControl sequence: repetition, required, manual. */
+    private void insertItemControlRule(Element control, Element rule) {
+        for (Element child : childElements(control, null)) {
+            if ("manualActivationRule".equals(child.getLocalName())) {
+                control.insertBefore(rule, child);
+                return;
+            }
+        }
+        control.appendChild(rule);
+    }
+
+    /** Condition text of a rule element, either nested shape. */
+    private String conditionBody(Element rule) {
+        NodeList expressions =
+                rule.getElementsByTagNameNS(CMMN_NS, "expression");
+        if (expressions.getLength() > 0) {
+            return expressions.item(0).getTextContent();
+        }
+        List<Element> conditions = childElements(rule, "condition");
+        return conditions.isEmpty() ? rule.getTextContent()
+                : conditions.get(0).getTextContent();
+    }
+
+    /** Writes {@code <condition>body</condition>} (converter shape). */
+    private void setConditionBody(Document document, Element rule,
+                                  String body) {
+        while (rule.getFirstChild() != null) {
+            rule.removeChild(rule.getFirstChild());
+        }
+        Element condition = document.createElementNS(CMMN_NS, "condition");
+        condition.setTextContent(body);
+        rule.appendChild(condition);
+    }
+
+    private String unwrap(String condition) {
+        String body = condition.trim();
+        return body.startsWith("${") && body.endsWith("}")
+                ? body.substring(2, body.length() - 1).trim() : body;
+    }
+
+    /**
+     * A generic event listener plan item gets {@code requiredRule
+     * ${true}} (ANDed with a modeled rule, unless completion-neutral
+     * already compiled one): without it an auto-complete case/stage
+     * whose only live item is the listener completes immediately and
+     * the channel event can never activate anything. A listener that
+     * is genuinely optional opts out with a completion-neutral rule.
+     */
+    private boolean requireGenericEventListeners(Document document) {
+        java.util.Set<String> listenerIds = new java.util.HashSet<>();
+        for (Element listener : elements(document, "eventListener")) {
+            boolean generic = listener.getElementsByTagNameNS("*",
+                    "channelKey").getLength() > 0;
+            if (generic && listener.hasAttribute("id")) {
+                listenerIds.add(listener.getAttribute("id"));
+            }
+        }
+        if (listenerIds.isEmpty()) {
+            return false;
+        }
+        boolean changed = false;
+        for (Element planItem : elements(document, "planItem")) {
+            if (!listenerIds.contains(planItem.getAttribute(
+                    "definitionRef"))) {
+                continue;
+            }
+            List<Element> controls = childElements(planItem, "itemControl");
+            Element control = controls.isEmpty() ? null : controls.get(0);
+            if (control == null) {
+                control = document.createElementNS(CMMN_NS, "itemControl");
+                planItem.appendChild(control);
+            }
+            List<Element> required = childElements(control, "requiredRule");
+            if (required.isEmpty()) {
+                Element rule = document.createElementNS(CMMN_NS,
+                        "requiredRule");
+                setConditionBody(document, rule, "${true}");
+                insertItemControlRule(control, rule);
+                changed = true;
             }
         }
         return changed;

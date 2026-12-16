@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AuthType,
   OperationDefinition,
@@ -9,12 +9,17 @@ import {
 } from '../api/types';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Hint, IconBtn } from './ui';
+import { useSaveAllRegistration } from './saveAll';
 
 interface Props {
   initial: ServiceDefinition;
   saving: boolean;
-  onSave: (definition: ServiceDefinition) => void;
+  /** Trả Promise khi nhúng Design shell để save-all báo lỗi đúng tab. */
+  onSave: (definition: ServiceDefinition) => void | Promise<void>;
   onCancel: () => void;
+  saveTabId?: string;
+  saveLabel?: string;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const SERVICE_TYPES: ServiceType[] = ['REST', 'DATABASE', 'SCRIPT', 'BEAN', 'EXPRESSION'];
@@ -99,7 +104,9 @@ function ParameterEditor({
   );
 }
 
-export function DefinitionEditor({ initial, saving, onSave, onCancel }: Props) {
+export function DefinitionEditor({
+  initial, saving, onSave, onCancel, saveTabId, saveLabel, onDirtyChange,
+}: Props) {
   const [definition, setDefinition] = useState<ServiceDefinition>(() => structuredClone(initial));
   const operations = Object.values(definition.operations);
 
@@ -111,7 +118,12 @@ export function DefinitionEditor({ initial, saving, onSave, onCancel }: Props) {
     set({ operations: Object.fromEntries(next.map((op) => [op.key || `operation${next.indexOf(op) + 1}`, op])) });
   };
 
-  const save = () => {
+  const baseline = useMemo(() => JSON.stringify(initial), [initial]);
+  const dirty = JSON.stringify(definition) !== baseline;
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  useSaveAllRegistration(saveTabId, saveLabel ?? initial.key, dirty,
+    async () => { await save(); });
+  const save = async (): Promise<void> => {
     const cleaned: ServiceDefinition = {
       ...definition,
       version: 0,
@@ -128,7 +140,7 @@ export function DefinitionEditor({ initial, saving, onSave, onCancel }: Props) {
         ]),
       ),
     };
-    onSave(cleaned);
+    await onSave(cleaned);
   };
 
   return (
@@ -242,7 +254,7 @@ export function DefinitionEditor({ initial, saving, onSave, onCancel }: Props) {
         }}><PlusOutlined /> Operation</button>
         <span style={{ flex: 1 }} />
         <button className="btn secondary" onClick={onCancel}>Hủy</button>
-        <button className="btn" onClick={save} disabled={saving || !definition.key}>
+        <button className="btn" onClick={() => void save().catch(() => undefined)} disabled={saving || !definition.key}>
           {saving ? 'Deploy…' : 'Deploy'}
         </button>
       </div>

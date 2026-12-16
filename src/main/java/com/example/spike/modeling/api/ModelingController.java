@@ -10,6 +10,7 @@ import com.example.spike.modeling.application.ModelingDefinitionService;
 import com.example.spike.modeling.application.ModelingJsonCodec;
 import com.example.spike.modeling.application.ModelingLockService;
 import com.example.spike.modeling.application.ModelingValidationService;
+import com.example.spike.modeling.application.SimulationService;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingLock;
 import com.example.spike.serviceregistry.api.ApiHeaders;
@@ -46,6 +47,7 @@ public class ModelingController {
     private final CmmnRuntimeService cmmnRuntimeService;
     private final ModelingAccessControl accessControl;
     private final ModelingJsonCodec codec;
+    private final SimulationService simulationService;
 
     public ModelingController(ModelingDefinitionService definitionService,
                               ModelingLockService lockService,
@@ -54,7 +56,8 @@ public class ModelingController {
                               DmnRuntimeService dmnRuntimeService,
                               CmmnRuntimeService cmmnRuntimeService,
                               ModelingAccessControl accessControl,
-                              ModelingJsonCodec codec) {
+                              ModelingJsonCodec codec,
+                              SimulationService simulationService) {
         this.definitionService = definitionService;
         this.lockService = lockService;
         this.validationService = validationService;
@@ -63,6 +66,7 @@ public class ModelingController {
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.accessControl = accessControl;
         this.codec = codec;
+        this.simulationService = simulationService;
     }
 
     @PostMapping(ApiPaths.DEFINITIONS)
@@ -354,5 +358,27 @@ public class ModelingController {
         return bpmnRuntimeService.completeAdhoc(
                 identity.effectiveTenant(), processInstanceId,
                 request == null ? null : request.executionId());
+    }
+
+    /**
+     * One stateless simulation step (BPMN token / CMMN plan item):
+     * the client echoes the previous state and one action; auto nodes
+     * execute for real (sandbox script, Service Registry operation,
+     * DMN evaluate, guarded HTTP), so this is a write operation.
+     * See SimulationService / SimulationRequest for the contract.
+     */
+    @PostMapping(ApiPaths.SIMULATION_STEP)
+    public SimulationService.SimulationResult simulationStep(
+            @PathVariable String type, @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) SimulationRequest request) {
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        return simulationService.step(identity.effectiveTenant(),
+                identity.effectiveUser(), identity.groups(), type, key,
+                request);
     }
 }

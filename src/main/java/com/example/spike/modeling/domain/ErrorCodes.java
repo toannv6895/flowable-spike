@@ -23,6 +23,10 @@ public final class ErrorCodes {
             "MODELING_SECURITY_POLICY_FORBIDDEN";
     public static final String PLAN_ITEM_DEFINITION_REQUIRED =
             "MODELING_PLAN_ITEM_DEFINITION_REQUIRED";
+    public static final String CASE_ROLE_FORBIDDEN =
+            "MODELING_CASE_ROLE_FORBIDDEN";
+    public static final String SIMULATION_INVALID =
+            "MODELING_SIMULATION_INVALID";
 
     private ErrorCodes() {
     }

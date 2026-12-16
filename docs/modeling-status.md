@@ -515,3 +515,22 @@ security/sequence registry/runtime.
   grammar mở rộng, package atomic, OIDC thật thay header stand-in,
   authorizedRoleRefs, conversation link/participant band, data
   ioSpecification sâu, HTTP task gọi thật, generic listener channel e2e.
+
+## Must batch: OIDC/security/sequence/CMMN runtime/HTTP/simulation/lock/layout/where-used/package (2026-12-16)
+
+| Must | Trạng thái |
+|---|---|
+| OIDC thật | Done code+test JWT giả lập: resource server, issuer/JWKS env, claim user/groups/tenant, header chỉ dev-header profile; chưa test IdP thật, frontend chưa gửi Bearer |
+| Security/sequence runtime | Done: policy chưa định nghĩa chặn 422; sequence registry CRUD/next/batch concurrency-safe; sequence chưa gắn expression |
+| CMMN completion-neutral/caseRoles | Done runtime compile + enforcer 403; partial sibling terminate/neutral muộn |
+| HTTP/generic listener thật | Done guarded HTTP + channel e2e test; partial DNS rebinding khi không allowlist |
+| Simulation script/DMN/service thật | Done backend API sandbox/timeout + boundary/timer; client trigger UI; process/call pass-through |
+| Lock/save-all mọi editor | Save-all đủ editor; lock bpmn/cmmn/dmn (API modeling), editor khác chưa API lock |
+| Auto-layout lồng | Done pool/lane/subprocess/artifact đệ quy + test |
+| Where-used toàn app/version explorer | Done quét app; author backend chưa trả thì hiện — |
+| App package atomic | Done snapshot/compensate ROLLED_BACK/FAILED; không transaction xuyên engine, chưa baseline thì không un-deploy |
+
+Kiểm chứng tích hợp: mvn 226 run / 223 pass / 3 skipped broker gate;
+vitest 177/177; build pass; browser Chromium thật Design + BPMN
+loanApproval 0 pageerror, evidence 96..97-must-*.png; API smoke
+sequence next + simulation step PASS. Stack đã dừng, port sạch.

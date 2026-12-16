@@ -1,8 +1,12 @@
+import { useEffect, useRef } from 'react';
+
 // Registry save-all cho tab editor đang mở trong Design shell.
-// Mỗi editor đăng ký hàm lưu + trạng thái dirty theo tab id; nút
-// Save-all ở DesignShell gọi lưu mọi tab dirty đã đăng ký và báo
-// kết quả từng tab. Editor chưa đăng ký (event/channel/service...)
-// không được save-all — shell cảnh báo nếu tab dirty chưa có handler.
+// Mỗi editor (form/page/bpmn/cmmn/dmn/event/channel/service/data*/sla)
+// đăng ký hàm lưu + trạng thái dirty theo tab id; nút Save-all ở
+// DesignShell gọi lưu mọi tab dirty đã đăng ký và báo kết quả từng tab.
+// Editor chưa đăng ký không được save-all — shell cảnh báo nếu tab
+// dirty chưa có handler (hasSaveHandler phân biệt với "đã đăng ký
+// nhưng handler báo không dirty").
 
 export interface SaveAllEntry {
   label: string;
@@ -36,6 +40,11 @@ export function subscribeSaveAll(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Tab đã có handler save-all hay chưa (kể cả khi đang không dirty). */
+export function hasSaveHandler(tabId: string): boolean {
+  return entries.has(tabId);
+}
+
 export function saveAllDirtyIds(): string[] {
   return [...entries.entries()]
     .filter(([, entry]) => entry.isDirty())
@@ -65,4 +74,29 @@ export async function saveAllDirty(): Promise<SaveAllResult> {
   }
   notify();
   return result;
+}
+
+/**
+ * Đăng ký save-all cho editor nhúng trong Design shell (tabId undefined
+ * khi panel chạy độc lập ngoài shell thì không đăng ký). dirty/save
+ * đọc qua ref nên handler luôn thấy bản mới nhất.
+ */
+export function useSaveAllRegistration(
+  tabId: string | undefined,
+  label: string,
+  dirty: boolean,
+  save: () => Promise<void>,
+): void {
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    if (!tabId) return undefined;
+    return registerSaveHandler(tabId, {
+      label,
+      isDirty: () => dirtyRef.current,
+      save: () => saveRef.current(),
+    });
+  }, [tabId, label]);
 }

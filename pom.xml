@@ -40,6 +40,13 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-jpa</artifactId>
         </dependency>
+        <!-- OIDC resource server (identity module): JWT validation when
+             spike.identity.mode=oidc; dev-header mode permits all and the
+             existing X-User/X-Tenant/X-Groups stand-in applies. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+        </dependency>
         <!-- Jackson 3 (tools.jackson) to match Spring Boot 4 HTTP message conversion;
              version managed by the Boot parent. Jackson 2 databind at the HTTP
              boundary caused HTTP 500 on JsonNode request/response binding. -->
@@ -74,6 +81,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

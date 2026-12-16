@@ -1,7 +1,8 @@
 // Auto-layout CMMN thuần logic: xếp theo rank entry-sentry trong từng
-// container (stage/fragment), container tự giãn ôm con, discretionary
-// xếp hàng riêng dưới, node chưa nối hàng cuối. Trả vị trí tuyệt đối +
-// kích thước container; diagram.ts áp lên canvas qua modeling.
+// container (stage/fragment lồng nhau đệ quy), container tự giãn ôm
+// con, discretionary hàng riêng dưới, caseFileItem (artifact) shelf
+// cuối tránh chồng plan item. Trả vị trí tuyệt đối + kích thước
+// container; diagram.ts áp lên canvas qua modeling.
 import {
   CmmnGraph, CmmnNode, isContainer, nodeSize,
 } from './model';
@@ -57,8 +58,11 @@ export function layoutCmmnGraph(
   ): { w: number; h: number } => {
     if (siblings.length === 0) return { w: 0, h: 0 };
     const rank = ranks(siblings);
-    const main = siblings.filter((n) => !n.props.discretionary);
-    const discretionary = siblings.filter((n) => n.props.discretionary);
+    const artifacts = siblings.filter((n) => n.type === 'caseFileItem');
+    const main = siblings.filter(
+      (n) => !n.props.discretionary && n.type !== 'caseFileItem');
+    const discretionary = siblings.filter(
+      (n) => n.props.discretionary && n.type !== 'caseFileItem');
     const columns = new Map<number, CmmnNode[]>();
     for (const node of main) {
       // Node chưa nối (stage/manual/event độc lập) ở cột rank của nó,
@@ -96,6 +100,26 @@ export function layoutCmmnGraph(
       width = Math.max(width, dx - COL_GAP / 2 - originX);
       height = (dy - originY) + rowH;
     }
+    if (artifacts.length) {
+      // Shelf artifact dưới cùng, xuống hàng khi vượt bề rộng nhóm.
+      const maxW = Math.max(width, 760);
+      let ax = originX;
+      let ay = originY + (height ? height + ROW_GAP : 0);
+      let rowH = 0;
+      for (const node of artifacts.sort((a, b) => a.x - b.x)) {
+        const size = nodeSize(node);
+        if (ax > originX && ax + size.w > originX + maxW) {
+          ax = originX;
+          ay += rowH + ROW_GAP;
+          rowH = 0;
+        }
+        const placed = layoutNode(node, ax, ay);
+        ax += placed.w + COL_GAP / 2;
+        rowH = Math.max(rowH, placed.h);
+      }
+      width = Math.max(width, ax - COL_GAP / 2 - originX);
+      height = (ay - originY) + rowH;
+    }
     return { w: width, h: height };
   };
 
@@ -116,12 +140,15 @@ export function layoutCmmnGraph(
   };
 
   layoutGroup(childrenOf(undefined), 80, 80);
-  // Node sót (parent vòng/lạ) xếp hàng dưới để không mất khỏi canvas.
+  // Node sót (parent vòng/lạ) xếp hàng dưới nội dung thật.
   const missing = graph.nodes.filter((n) => !boxes[n.id]);
+  const maxBottom = Math.max(
+    80, ...Object.values(boxes).map((b) => b.y + b.h));
   missing.forEach((node, index) => {
     const size = nodeSize(node);
     boxes[node.id] = {
-      x: 80 + index * (size.w + COL_GAP), y: 720, w: size.w, h: size.h,
+      x: 80 + index * (size.w + COL_GAP),
+      y: maxBottom + ROW_GAP, w: size.w, h: size.h,
     };
   });
   return boxes;

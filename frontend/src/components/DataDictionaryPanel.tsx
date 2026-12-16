@@ -1,18 +1,25 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { dictionaryApi } from '../api/client';
 import { ApiError, DataDictionaryDefinition, Identity } from '../api/types';
 import { ReloadOutlined } from '@ant-design/icons';
 import { Hint, IconBtn } from './ui';
+import { useSaveAllRegistration } from './saveAll';
 
 const SAMPLE_VALUE = JSON.stringify(
   { id: 'C-100', name: 'Acme Ltd', email: 'a@acme.example', risk: { tier: 'HIGH', score: 87 }, tags: ['vip'] },
   null, 2,
 );
 
-export function DataDictionaryPanel({ identity }: { identity: Identity }) {
+export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
+  identity: Identity;
+  saveTabId?: string;
+  saveLabel?: string;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [definitions, setDefinitions] = useState<DataDictionaryDefinition[]>([]);
   const [selected, setSelected] = useState<DataDictionaryDefinition | null>(null);
   const [editor, setEditor] = useState('');
+  const [baseline, setBaseline] = useState('');
   const [typeName, setTypeName] = useState('Customer');
   const [value, setValue] = useState(SAMPLE_VALUE);
   const [result, setResult] = useState<string | null>(null);
@@ -38,16 +45,31 @@ export function DataDictionaryPanel({ identity }: { identity: Identity }) {
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    if (selected) setEditor(JSON.stringify({ ...selected, version: 0 }, null, 2));
+    if (selected) {
+      const text = JSON.stringify({ ...selected, version: 0 }, null, 2);
+      setEditor(text);
+      setBaseline(text);
+    }
   }, [selected]);
 
+  const dirty = editor !== baseline;
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  const editorRef = useRef(editor);
+  editorRef.current = editor;
+  const deployCore = async () => {
+    const text = editorRef.current;
+    const deployed = await dictionaryApi.deploy(identity, JSON.parse(text));
+    setResult(`Đã deploy ${deployed.key} v${deployed.version}.`);
+    setBaseline(text);
+    await load();
+    setSelected(deployed);
+  };
+  useSaveAllRegistration(
+    saveTabId, saveLabel ?? 'Data Dictionary', dirty, deployCore);
   const deploy = async () => {
     setError(null);
     try {
-      const deployed = await dictionaryApi.deploy(identity, JSON.parse(editor));
-      setResult(`Đã deploy ${deployed.key} v${deployed.version}.`);
-      await load();
-      setSelected(deployed);
+      await deployCore();
     } catch (e) {
       setError(e instanceof SyntaxError ? 'JSON không hợp lệ: ' + e.message : describe(e));
     }

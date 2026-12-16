@@ -13,9 +13,11 @@ import {
 import { Hint, IconBtn, StatusDot, useToastNotice } from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
-  CanvasXmlToggle, ModelingEditMode, ProblemsList, XmlCodeEditor,
-  describeError, downloadText, parseVariables, readFileText,
+  CanvasXmlToggle, ModelingEditMode, ModelingLockButton, ProblemsList,
+  XmlCodeEditor, describeError, downloadText, parseVariables, readFileText,
+  useModelingLock,
 } from '../modelingShared';
+import { FormApiError } from '../../formspike/api';
 import {
   AGGREGATIONS, Aggregation, DMN_TYPE_REFS, DmnContent, DmnInput, DmnOutput,
   HIT_POLICIES, HitPolicy, defaultDmnContent, dmnContentToXml,
@@ -60,6 +62,8 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   const fileRef = useRef<HTMLInputElement>(null);
   const identityRef = useRef(identity);
   identityRef.current = identity;
+  // Lock model như BPMN/CMMN (modeling lock API dùng chung).
+  const modelingLock = useModelingLock(identity, 'dmn', key);
 
   const snapshot = useMemo(() => JSON.stringify(content), [content]);
   const xmlDirty = editMode === 'xml' && xmlText !== xmlBaseline;
@@ -143,13 +147,22 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   const save = async (): Promise<number> => {
     const current = applyXml();
     const xml = dmnContentToXml(current, key, model.name);
-    const saved = await modelingApi.saveDefinition(identity, {
-      type: 'dmn', key, name: model.name, content: current, xml,
-      expectedVersion: versionRef.current ?? 0,
-    });
-    setSavedSnapshot(JSON.stringify(current));
-    setVersion(saved.version);
-    return saved.version;
+    try {
+      const saved = await modelingApi.saveDefinition(identity, {
+        type: 'dmn', key, name: model.name, content: current, xml,
+        expectedVersion: versionRef.current ?? 0,
+      });
+      setSavedSnapshot(JSON.stringify(current));
+      setVersion(saved.version);
+      return saved.version;
+    } catch (e) {
+      if (e instanceof FormApiError && e.status === 409) {
+        modelingLock.refresh();
+        throw new Error(
+          `Xung đột khi lưu (${e.errorCode}): ${e.message}`);
+      }
+      throw e;
+    }
   };
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -341,6 +354,9 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         {version != null && <span className="badge">v{version}</span>}
+        <ModelingLockButton lock={modelingLock.lock}
+          me={identity.user || 'anonymous'} disabled={busy || loading}
+          onToggle={() => void modelingLock.toggle()} />
         <IconBtn label="Lưu definition" disabled={busy || loading}
           onClick={() => void onSave()}><SaveOutlined /></IconBtn>
         <button type="button" className="btn secondary builder-mini"

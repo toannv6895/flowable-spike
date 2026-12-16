@@ -6,12 +6,15 @@ import java.util.Map;
 import com.example.spike.design.application.AppPackageService;
 import com.example.spike.design.application.DesignRegistryService;
 import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.design.application.SequenceService;
 import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,8 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Design shell registry API: workspaces, apps and models (list/create/get),
- * app package deploy/status/versions/rollback, and the security-policy
- * registry. POST with an existing key creates a new version. Identity
+ * app package deploy/status/versions/rollback, the security-policy
+ * registry, and the sequence registry (CRUD + runtime next-value). POST with an existing key creates a new version. Identity
  * headers stand in for OIDC; reads require access-design or
  * access-modeling, writes/deploys access-modeling-write (admin passes
  * both; no X-Groups is the dev/system caller — see
@@ -35,15 +38,18 @@ public class DesignController {
     private final DesignRegistryService registry;
     private final AppPackageService packages;
     private final SecurityPolicyService securityPolicies;
+    private final SequenceService sequences;
     private final ModelingAccessControl accessControl;
 
     public DesignController(DesignRegistryService registry,
                             AppPackageService packages,
                             SecurityPolicyService securityPolicies,
+                            SequenceService sequences,
                             ModelingAccessControl accessControl) {
         this.registry = registry;
         this.packages = packages;
         this.securityPolicies = securityPolicies;
+        this.sequences = sequences;
         this.accessControl = accessControl;
     }
 
@@ -214,6 +220,73 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         return securityPolicies.getRequired(
                 read(user, tenant, groups).effectiveTenant(), key);
+    }
+
+    // --- sequences ---
+
+    @GetMapping(ApiPaths.SEQUENCES)
+    public List<SequenceService.Sequence> listSequences(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return sequences.list(read(user, tenant, groups).effectiveTenant());
+    }
+
+    @PostMapping(ApiPaths.SEQUENCES)
+    public SequenceService.Sequence createSequence(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return sequences.create(write(user, tenant, groups).effectiveTenant(), body);
+    }
+
+    @GetMapping(ApiPaths.SEQUENCE)
+    public SequenceService.Sequence getSequence(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return sequences.getRequired(read(user, tenant, groups).effectiveTenant(), key);
+    }
+
+    @PutMapping(ApiPaths.SEQUENCE)
+    public SequenceService.Sequence updateSequence(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return sequences.update(write(user, tenant, groups).effectiveTenant(), key, body);
+    }
+
+    @DeleteMapping(ApiPaths.SEQUENCE)
+    public Map<String, Object> deleteSequence(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return sequences.delete(write(user, tenant, groups).effectiveTenant(), key);
+    }
+
+    /**
+     * Runtime allocation: next value(s) for tenant + key, concurrency
+     * safe. Read gate (not write) so runtime callers can allocate
+     * without design-write permission; body {count?} reserves a batch.
+     */
+    @PostMapping(ApiPaths.SEQUENCE_NEXT)
+    public SequenceService.Allocation nextSequenceValue(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        String effectiveTenant = read(user, tenant, groups).effectiveTenant();
+        int count = body != null && body.hasNonNull("count")
+                ? body.get("count").asInt(1) : 1;
+        return count == 1
+                ? sequences.next(effectiveTenant, key)
+                : sequences.nextBatch(effectiveTenant, key, count);
     }
 
     private ModelingAccessControl.Identity read(String user, String tenant,

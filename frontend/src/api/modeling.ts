@@ -17,6 +17,11 @@ export interface ModelingDefinition {
   content: unknown;
   xml: string;
   updatedAt: string;
+  /** Tác giả version nếu backend trả (version explorer); thiếu -> '—'. */
+  author?: string | null;
+  createdBy?: string | null;
+  updatedBy?: string | null;
+  createdAt?: string | null;
 }
 
 export interface ModelingProblem {

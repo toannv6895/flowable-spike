@@ -19,6 +19,13 @@ import java.util.List;
  */
 public final class IdentityDefaults {
     public static final String PERMISSION_ACCESS_FORMS = "access-forms";
+    /**
+     * Group value the OIDC bridge sends downstream when the token carries
+     * no groups, so header-based permission checks see a declared-but-
+     * unprivileged caller (403) instead of the no-groups dev/system
+     * bypass. Never a real group; filtered out of /api/identity/me.
+     */
+    public static final String NO_GROUPS_SENTINEL = "__oidc_no_groups__";
     public static final String DEFAULT_TENANT = "default";
     /** Second seed tenant, only to prove directory isolation. */
     public static final String OTHER_TENANT = "other";

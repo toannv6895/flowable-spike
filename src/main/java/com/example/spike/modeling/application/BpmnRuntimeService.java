@@ -50,6 +50,7 @@ public class BpmnRuntimeService {
     private final LinkEventCompiler linkEventCompiler;
     private final StandardLoopCompiler standardLoopCompiler;
     private final AdhocSubProcessCompiler adhocSubProcessCompiler;
+    private final HttpTaskCompiler httpTaskCompiler;
     private final SecurityPolicyService securityPolicyService;
     private final RepositoryService repositoryService;
     private final RuntimeService runtimeService;
@@ -58,6 +59,7 @@ public class BpmnRuntimeService {
                               LinkEventCompiler linkEventCompiler,
                               StandardLoopCompiler standardLoopCompiler,
                               AdhocSubProcessCompiler adhocSubProcessCompiler,
+                              HttpTaskCompiler httpTaskCompiler,
                               SecurityPolicyService securityPolicyService,
                               RepositoryService repositoryService,
                               RuntimeService runtimeService) {
@@ -65,6 +67,7 @@ public class BpmnRuntimeService {
         this.linkEventCompiler = linkEventCompiler;
         this.standardLoopCompiler = standardLoopCompiler;
         this.adhocSubProcessCompiler = adhocSubProcessCompiler;
+        this.httpTaskCompiler = httpTaskCompiler;
         this.securityPolicyService = securityPolicyService;
         this.repositoryService = repositoryService;
         this.runtimeService = runtimeService;
@@ -78,9 +81,10 @@ public class BpmnRuntimeService {
         // compile throw/catch pairs into direct flows for deploy only.
         // Standard loops are likewise ignored by the OSS converter, so
         // they compile to a gateway loop-back (or block deploy clearly).
-        String xml = adhocSubProcessCompiler.compile(
-                standardLoopCompiler.compile(
-                        linkEventCompiler.compile(requireXml(definition))));
+        String xml = httpTaskCompiler.compile(
+                adhocSubProcessCompiler.compile(
+                        standardLoopCompiler.compile(linkEventCompiler
+                                .compile(requireXml(definition)))));
         try {
             var builder = repositoryService.createDeployment()
                     .name(key)

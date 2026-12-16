@@ -15,6 +15,9 @@ public final class ApiPaths {
     public static final String APP_PACKAGE_VERSIONS = "/apps/{appKey}/package/versions";
     public static final String SECURITY_POLICIES = "/security-policies";
     public static final String SECURITY_POLICY = "/security-policies/{key}";
+    public static final String SEQUENCES = "/sequences";
+    public static final String SEQUENCE = "/sequences/{key}";
+    public static final String SEQUENCE_NEXT = "/sequences/{key}/next";
 
     private ApiPaths() {
     }

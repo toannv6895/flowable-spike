@@ -1,12 +1,16 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Tooltip } from 'antd';
 import {
-  AppstoreOutlined, CodeOutlined, DownOutlined, RightOutlined,
-  SearchOutlined,
+  AppstoreOutlined, CodeOutlined, DownOutlined, LockOutlined,
+  RightOutlined, SearchOutlined, UnlockOutlined,
 } from '@ant-design/icons';
 
-import { ModelingProblem } from '../api/modeling';
-import { describeError } from '../formspike/api';
+import {
+  ModelingLock, ModelingProblem, ModelingType, modelingApi,
+} from '../api/modeling';
+import { Identity } from '../api/types';
+import { describeError, FormApiError } from '../formspike/api';
+import { IconBtn, toastError, toastSuccess } from './ui';
 
 /** Tải XML xuống máy (export) không cần backend. */
 export function downloadText(filename: string, text: string): void {
@@ -49,6 +53,133 @@ export function ProblemsList({ problems, local }: {
 }
 
 export { describeError };
+
+/**
+ * Lock model qua modeling lock API (bpmn/cmmn/dmn): giữ khi mở editor,
+ * heartbeat 60s, nhả khi unmount. Xung đột (409) -> toast ngắn kèm
+ * owner; sửa local vẫn được nhưng Save bị backend chặn.
+ */
+export function useModelingLock(
+  identity: Identity, type: ModelingType, key: string,
+) {
+  const [lock, setLock] = useState<ModelingLock | null>(null);
+  const [lockError, setLockError] = useState<string | null>(null);
+  const identityRef = useRef(identity);
+  identityRef.current = identity;
+  const lockRef = useRef<ModelingLock | null>(null);
+  lockRef.current = lock;
+  const me = identity.user || 'anonymous';
+
+  useEffect(() => {
+    let cancelled = false;
+    modelingApi.acquireLock(identityRef.current, type, key)
+      .then((acquired) => {
+        if (!cancelled) { setLock(acquired); setLockError(null); }
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        const conflict = e instanceof FormApiError && e.status === 409;
+        modelingApi.getLock(identityRef.current, type, key)
+          .then((current) => {
+            if (cancelled) return;
+            setLock(current);
+            const text = conflict
+              ? `Đang khóa bởi ${current.owner ?? 'người khác'}`
+              : `Không lấy được lock: ${describeError(e)}`;
+            setLockError(text);
+            toastError(text);
+          })
+          .catch(() => {
+            if (cancelled) return;
+            const text = conflict
+              ? 'Model đang bị khóa'
+              : `Không lấy được lock: ${describeError(e)}`;
+            setLockError(text);
+            toastError(text);
+          });
+      });
+    return () => {
+      cancelled = true;
+      const held = lockRef.current;
+      if (held?.locked
+        && held.owner === (identityRef.current.user || 'anonymous')) {
+        void modelingApi.releaseLock(identityRef.current, type, key)
+          .catch(() => undefined);
+      }
+    };
+  }, [type, key, identity.tenant]);
+
+  useEffect(() => {
+    if (!lock?.locked || lock.owner !== me) return undefined;
+    const timer = window.setInterval(() => {
+      modelingApi.acquireLock(identityRef.current, type, key)
+        .then(setLock)
+        .catch((e: unknown) => {
+          const text = `Mất lock: ${describeError(e)}`;
+          setLockError(text);
+          toastError(text);
+        });
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, [lock?.locked, lock?.owner, me, type, key]);
+
+  const toggle = useCallback(async () => {
+    const current = lockRef.current;
+    try {
+      if (current?.locked
+        && current.owner === (identityRef.current.user || 'anonymous')) {
+        setLock(await modelingApi.releaseLock(identityRef.current, type, key));
+        toastSuccess('Đã nhả lock.');
+      } else {
+        setLock(await modelingApi.acquireLock(identityRef.current, type, key));
+        setLockError(null);
+        toastSuccess('Đã giữ lock.');
+      }
+    } catch (e) {
+      const text = e instanceof FormApiError && e.status === 409
+        ? 'Đang khóa bởi người khác'
+        : describeError(e);
+      setLockError(text);
+      toastError(text);
+      modelingApi.getLock(identityRef.current, type, key)
+        .then(setLock).catch(() => undefined);
+    }
+  }, [type, key]);
+
+  /** Làm mới trạng thái lock (sau xung đột 409 khi Save). */
+  const refresh = useCallback(() => {
+    modelingApi.getLock(identityRef.current, type, key)
+      .then(setLock).catch(() => undefined);
+  }, [type, key]);
+
+  return {
+    lock, lockError, toggle, refresh,
+    heldByMe: Boolean(lock?.locked && lock.owner === me),
+    heldByOther: Boolean(lock?.locked && lock.owner !== me),
+  };
+}
+
+/** Nút lock icon dùng chung mọi modeling editor — tooltip ít chữ. */
+export function ModelingLockButton({ lock, me, disabled, onToggle }: {
+  lock: ModelingLock | null;
+  me: string;
+  disabled?: boolean;
+  onToggle: () => void;
+}) {
+  const heldByMe = Boolean(lock?.locked && lock.owner === me);
+  const label = lock?.locked
+    ? `Lock: ${lock.owner ?? '—'}${lock.expiresAt
+      ? ` · hết hạn ${new Date(lock.expiresAt).toLocaleTimeString()}` : ''}`
+      + (heldByMe ? ' · click nhả' : '')
+    : 'Giữ lock';
+  return (
+    <IconBtn label={label} active={heldByMe}
+      danger={Boolean(lock?.locked && !heldByMe)}
+      disabled={disabled} onClick={onToggle}>
+      {lock?.locked ? <LockOutlined /> : <UnlockOutlined />}
+    </IconBtn>
+  );
+}
 
 /** Parse variables JSON cho evaluate/start; ném lỗi dễ đọc nếu sai. */
 export function parseVariables(text: string): Record<string, unknown> {

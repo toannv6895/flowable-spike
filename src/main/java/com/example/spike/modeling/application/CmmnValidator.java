@@ -562,11 +562,13 @@ public class CmmnValidator {
             }
             problems.add(ValidationProblem.warning(
                     ProblemIds.CMMN_COMPLETION_NEUTRAL_NOT_RUNTIME,
-                    "Node '" + id + "' completion-neutral rule is stored/"
-                            + "modeling only: the OSS converter XSD rejects "
-                            + "completionNeutralRule, deploy strips it and "
-                            + "stage completion is not neutral at runtime "
-                            + "(partial)"));
+                    "Node '" + id + "' completion-neutral rule "
+                            + "compiles at deploy to a requiredRule of "
+                            + "!(neutral) (the OSS converter XSD rejects "
+                            + "completionNeutralRule itself); the engine "
+                            + "evaluates it when the plan item is created, "
+                            + "so a condition turning true later does not "
+                            + "retroactively unblock the stage (partial)"));
         }
     }
 
@@ -626,9 +628,12 @@ public class CmmnValidator {
         if (!seen.isEmpty()) {
             problems.add(ValidationProblem.warning(
                     ProblemIds.CMMN_CASE_ROLES_NOT_RUNTIME,
-                    "Case roles " + seen + " are modeling only: the OSS "
-                            + "engine has no case-role model and ignores "
-                            + "the group mapping at runtime (partial)"));
+                    "Case roles " + seen + " are enforced by the "
+                            + "modeling runtime on user-event trigger and "
+                            + "discretionary planning via "
+                            + "authorizedRoleRefs/performerRef (the OSS "
+                            + "engine itself has no case-role model; other "
+                            + "actions are not role-checked, partial)"));
         }
     }
 
