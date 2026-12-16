@@ -13,7 +13,8 @@ import {
 import { Hint, IconBtn, StatusDot, useToastNotice } from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
-  ProblemsList, describeError, downloadText, parseVariables, readFileText,
+  CanvasXmlToggle, ModelingEditMode, ProblemsList, XmlCodeEditor,
+  describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
 import {
   AGGREGATIONS, Aggregation, DMN_TYPE_REFS, DmnContent, DmnInput, DmnOutput,
@@ -45,6 +46,13 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   useToastNotice(notice, error);
   const [problems, setProblems] = useState<ModelingProblem[]>([]);
   const [showEvaluate, setShowEvaluate] = useState(false);
+  const [editMode, setEditMode] = useState<ModelingEditMode>('canvas');
+  const [xmlText, setXmlText] = useState('');
+  const [xmlBaseline, setXmlBaseline] = useState('');
+  const editModeRef = useRef<ModelingEditMode>('canvas');
+  editModeRef.current = editMode;
+  const xmlTextRef = useRef('');
+  xmlTextRef.current = xmlText;
   const [variablesText, setVariablesText] = useState(
     '{\n  "salary": 6000,\n  "riskTier": "low"\n}',
   );
@@ -54,7 +62,8 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   identityRef.current = identity;
 
   const snapshot = useMemo(() => JSON.stringify(content), [content]);
-  const dirty = savedSnapshot !== snapshot;
+  const xmlDirty = editMode === 'xml' && xmlText !== xmlBaseline;
+  const dirty = savedSnapshot !== snapshot || xmlDirty;
   const localProblems = useMemo(() => dmnLocalProblems(content), [content]);
 
   useEffect(() => {
@@ -102,8 +111,37 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   contentRef.current = content;
   const versionRef = useRef<number | null>(null);
   useEffect(() => { versionRef.current = version; }, [version]);
+  /** Áp XML đang sửa vào bảng; lỗi parse ném ra, giữ nguyên mode XML. */
+  const applyXml = (): DmnContent => {
+    if (editModeRef.current !== 'xml') return contentRef.current;
+    const parsed = dmnXmlToContent(xmlTextRef.current);
+    if (!parsed) {
+      throw new Error('XML không chứa decisionTable đọc được.');
+    }
+    contentRef.current = parsed;
+    setContent(parsed);
+    setXmlBaseline(xmlTextRef.current);
+    return parsed;
+  };
+
+  const switchMode = (next: ModelingEditMode) => {
+    if (next === editMode) return;
+    if (next === 'xml') {
+      const xml = dmnContentToXml(contentRef.current, key, model.name);
+      setXmlText(xml);
+      setXmlBaseline(xml);
+      setEditMode('xml');
+    } else {
+      void run(async () => {
+        applyXml();
+        setEditMode('canvas');
+        setNotice('Đã áp XML vào bảng.');
+      });
+    }
+  };
+
   const save = async (): Promise<number> => {
-    const current = contentRef.current;
+    const current = applyXml();
     const xml = dmnContentToXml(current, key, model.name);
     const saved = await modelingApi.saveDefinition(identity, {
       type: 'dmn', key, name: model.name, content: current, xml,
@@ -141,8 +179,9 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   });
 
   const onValidate = () => run(async () => {
-    const xml = dmnContentToXml(content, key, model.name);
-    const result = await modelingApi.validate(identity, 'dmn', key, { content, xml });
+    const current = applyXml();
+    const xml = dmnContentToXml(current, key, model.name);
+    const result = await modelingApi.validate(identity, 'dmn', key, { content: current, xml });
     setProblems(result.problems ?? []);
     setShowProblems(true);
     setNotice(result.valid
@@ -283,7 +322,8 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   return (
     <section className="card modeling-editor">
       <div className="modeling-toolbar">
-        <Select<HitPolicy> value={content.hitPolicy} size="small"
+        <CanvasXmlToggle mode={editMode} onMode={switchMode} canvasLabel="Bảng" />
+        <Select<HitPolicy> disabled={editMode === 'xml'} value={content.hitPolicy} size="small"
           aria-label="Hit policy" title="Hit policy" style={{ width: 150 }}
           options={HIT_POLICIES.map((p) => ({ value: p, label: p }))}
           onChange={(hitPolicy) => update({
@@ -320,7 +360,8 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           onClick={() => setShowEvaluate((v) => !v)}><PlayCircleOutlined /></IconBtn>
         <IconBtn label="Export DMN XML"
           onClick={() => downloadText(
-            `${key}.dmn`, dmnContentToXml(content, key, model.name),
+            `${key}.dmn`,
+            editMode === 'xml' ? xmlText : dmnContentToXml(content, key, model.name),
           )}><DownloadOutlined /></IconBtn>
         <IconBtn label="Import DMN XML"
           onClick={() => fileRef.current?.click()}><UploadOutlined /></IconBtn>
@@ -335,7 +376,12 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
 
       {showProblems && <ProblemsList problems={problems} local={localProblems} />}
 
-      <div className="dmn-table-wrap">
+      {editMode === 'xml' && (
+        <XmlCodeEditor value={xmlText} onChange={setXmlText}
+          ariaLabel="DMN XML" />
+      )}
+      <div className="dmn-table-wrap"
+        style={editMode === 'xml' ? { display: 'none' } : undefined}>
         <table className="dmn-table">
           <thead>
             <tr>
@@ -455,8 +501,10 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           </tbody>
         </table>
       </div>
-      <IconBtn label="Thêm rule" onClick={() => addRule()}>
-        <PlusOutlined /></IconBtn>
+      {editMode === 'canvas' && (
+        <IconBtn label="Thêm rule" onClick={() => addRule()}>
+          <PlusOutlined /></IconBtn>
+      )}
 
       {showEvaluate && (
         <div className="modeling-run-panel">
