@@ -8,6 +8,8 @@ import {
   SlaInstance,
   SlaValidationProblem,
 } from '../api/types';
+import { PauseCircleOutlined, PlayCircleOutlined, RedoOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons';
+import { Hint, IconBtn } from './ui';
 
 const SAMPLE_DEFINITION = JSON.stringify(
   {
@@ -83,7 +85,7 @@ export function SlaPanel({ identity }: { identity: Identity }) {
       setCalendars(cals);
       setInstances(insts);
     } catch (e) {
-      setError(`${describe(e)} (quản trị SLA cần group "access-slas" ở thanh identity)`);
+      setError(`${describe(e)} (cần group "access-slas")`);
     } finally {
       setLoading(false);
     }
@@ -100,7 +102,7 @@ export function SlaPanel({ identity }: { identity: Identity }) {
       const definition = parseEditor();
       const result = await slaApi.validateDefinition(identity, definition.key || 'x', definition);
       setProblems(result.validations);
-      setNotice(result.validationStatus === 'valid' ? 'Definition hợp lệ.' : null);
+      setNotice(result.validationStatus === 'valid' ? 'Hợp lệ.' : null);
     } catch (e) {
       setError(describe(e));
     }
@@ -110,7 +112,7 @@ export function SlaPanel({ identity }: { identity: Identity }) {
     setError(null);
     try {
       const deployed = await slaApi.deployDefinition(identity, parseEditor());
-      setNotice(`Đã deploy SLA ${deployed.key} version ${deployed.version}.`);
+      setNotice(`Đã deploy ${deployed.key} v${deployed.version}.`);
       setProblems([]);
       await load();
     } catch (e) {
@@ -122,7 +124,7 @@ export function SlaPanel({ identity }: { identity: Identity }) {
     setError(null);
     try {
       const calendar = await slaApi.importHolidays(identity, calendarKey, 'csv', csv);
-      setNotice(`Đã import ${calendar.holidays.length} ngày lễ vào ${calendar.key} v${calendar.version}.`);
+      setNotice(`Đã import ${calendar.holidays.length} ngày · ${calendar.key} v${calendar.version}.`);
       await load();
     } catch (e) {
       setError(describe(e));
@@ -148,24 +150,31 @@ export function SlaPanel({ identity }: { identity: Identity }) {
       {error && <div className="alert error">{error}</div>}
       {notice && <div className="alert success">{notice}</div>}
 
-      <h2>SLA definitions</h2>
-      {loading ? <p>Đang tải…</p> : (
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2>Definitions<Hint text="Quản trị SLA cần group access-slas." /></h2>
+        <IconBtn label="Tải lại" onClick={() => void load()} disabled={loading}>
+          <ReloadOutlined spin={loading} />
+        </IconBtn>
+      </div>
+      {loading ? <p className="muted">Đang tải…</p> : definitions.length === 0 ? (
+        <p className="muted">Chưa có SLA.</p>
+      ) : (
         <ul>
           {definitions.map((d) => (
             <li key={d.key}>
               <button onClick={() => setEditor(JSON.stringify(d, null, 2))}>{d.key}</button>
               {' '}v{d.version} · {d.slaType} · {d.businessCalendarType}
               {d.businessCalendarValue ? `/${d.businessCalendarValue}` : ''}
-              {' '}· completion {d.completionDueDateValue ?? '—'} {d.completionDueDateTimeUnit ?? ''}
+              {' '}· {d.completionDueDateValue ?? '—'} {d.completionDueDateTimeUnit ?? ''}
             </li>
           ))}
         </ul>
       )}
 
-      <textarea value={editor} onChange={(e) => setEditor(e.target.value)} rows={24} cols={100} />
+      <textarea aria-label="SLA JSON" value={editor} onChange={(e) => setEditor(e.target.value)} rows={24} cols={100} />
       <div>
-        <button onClick={() => void validate()}>Validate</button>{' '}
-        <button onClick={() => void deploy()}>Deploy (version mới)</button>
+        <button className="btn secondary" onClick={() => void validate()}>Validate</button>{' '}
+        <button className="btn" onClick={() => void deploy()}>Deploy</button>
       </div>
       {problems.length > 0 && (
         <ul className="alert error">
@@ -173,25 +182,27 @@ export function SlaPanel({ identity }: { identity: Identity }) {
         </ul>
       )}
 
-      <h2>Holiday calendars</h2>
+      <h2>Holidays</h2>
+      {calendars.length === 0 && <p className="muted">Chưa có lịch lễ.</p>}
       <ul>
         {calendars.map((c) => (
-          <li key={c.key}>{c.key} v{c.version} · {c.holidays.length} ngày lễ</li>
+          <li key={c.key}>{c.key} v{c.version} · {c.holidays.length} ngày</li>
         ))}
       </ul>
       <label>
-        Calendar key{' '}
-        <input value={calendarKey} onChange={(e) => setCalendarKey(e.target.value)} />
+        Key{' '}
+        <input aria-label="Calendar key" value={calendarKey} onChange={(e) => setCalendarKey(e.target.value)} />
       </label>
-      <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={5} cols={100} />
-      <div><button onClick={() => void importCsv()}>Import CSV</button></div>
+      <textarea aria-label="Holiday CSV" value={csv} onChange={(e) => setCsv(e.target.value)} rows={5} cols={100} />
+      <div><button className="btn" onClick={() => void importCsv()}>Import</button></div>
 
-      <h2>SLA instances</h2>
+      <h2>Instances</h2>
+      {instances.length === 0 ? <p className="muted">Chưa có instance.</p> : (
       <table>
         <thead>
           <tr>
-            <th>ID</th><th>Definition</th><th>Scope</th><th>State</th>
-            <th>Reaction due</th><th>Completion due</th><th>Breached</th><th>Actions</th>
+            <th>ID</th><th>SLA</th><th>Scope</th><th>State</th>
+            <th>React</th><th>Complete</th><th>Breach</th><th />
           </tr>
         </thead>
         <tbody>
@@ -200,19 +211,24 @@ export function SlaPanel({ identity }: { identity: Identity }) {
               <td>{i.id}</td>
               <td>{i.definitionKey} v{i.definitionVersion}</td>
               <td>{i.scopeType} {i.scopeId}</td>
-              <td>{i.state}</td>
+              <td><span className={`status-dot ${/breach|fail/i.test(i.state) ? 'new' : /suspend|pause/i.test(i.state) ? 'dirty' : 'clean'}`}
+                role="img" aria-label={i.state} title={i.state} /> {i.state}</td>
               <td>{fmt(i.reactionDue)}</td>
               <td>{fmt(i.completionDue)}</td>
-              <td>{i.reactionBreached ? 'reaction ' : ''}{i.completionBreached ? 'completion' : ''}</td>
+              <td>{(i.reactionBreached || i.completionBreached)
+              ? <span title={[i.reactionBreached && 'reaction', i.completionBreached && 'completion'].filter(Boolean).join(', ')}
+                  aria-label="Breached"><WarningOutlined /></span>
+              : '—'}</td>
               <td>
-                <button onClick={() => void instanceAction('start', i.id)}>Start progress</button>{' '}
-                <button onClick={() => void instanceAction('suspend', i.id)}>Suspend</button>{' '}
-                <button onClick={() => void instanceAction('resume', i.id)}>Resume</button>
+                <IconBtn label="Start" onClick={() => void instanceAction('start', i.id)}><PlayCircleOutlined /></IconBtn>{' '}
+                <IconBtn label="Suspend" onClick={() => void instanceAction('suspend', i.id)}><PauseCircleOutlined /></IconBtn>{' '}
+                <IconBtn label="Resume" onClick={() => void instanceAction('resume', i.id)}><RedoOutlined /></IconBtn>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      )}
     </div>
   );
 }

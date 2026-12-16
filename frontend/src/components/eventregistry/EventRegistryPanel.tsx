@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Button, Card, Checkbox, Col, Input, Row, Select, Space, Table, Tabs, Tag,
+  Alert, Button, Card, Checkbox, Col, Input, Row, Select, Space, Table, Tabs,
 } from 'antd';
 import { Identity } from '../../api/types';
 import { eventApi, EventApiError } from './api';
@@ -42,10 +42,12 @@ function Problems({ problems }: { problems: ValidationProblem[] }) {
 }
 
 function engineTag(status?: string) {
-  const color = status === 'DEPLOYED' ? 'green'
-    : status === 'CONFIG_ONLY' ? 'orange'
-      : status === 'FAILED' ? 'red' : 'blue';
-  return <Tag color={color}>{status ?? '—'}</Tag>;
+  const dot = status === 'DEPLOYED' ? 'clean'
+    : status === 'FAILED' ? 'new' : 'dirty';
+  return (
+    <span><span className={`status-dot ${dot}`} role="img"
+      aria-label={status ?? '—'} title={status ?? '—'} /> {status ?? '—'}</span>
+  );
 }
 
 /**
@@ -144,7 +146,7 @@ export function EventRegistryPanel({ identity, initialTab = 'events',
           },
           {
             key: 'runtime',
-            label: <span><SendOutlined aria-hidden /> Publish &amp; Audit</span>,
+            label: <span><SendOutlined aria-hidden /> Runtime</span>,
             children: (
               <RuntimePanel {...shared} events={events} channels={channels}
                 auditRows={auditRows} />
@@ -211,8 +213,8 @@ function EventEditor(props: SharedProps & {
     try {
       const deployed = await eventApi.deployEvent(identity, draft);
       props.setNotice(t(locale,
-        `Đã deploy event ${deployed.key} version ${deployed.version} (${deployed.engineStatus}).`,
-        `Deployed event ${deployed.key} version ${deployed.version} (${deployed.engineStatus}).`));
+        `Đã deploy event ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`,
+        `Deployed event ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`));
       props.setError(null);
       select(deployed);
       await props.refresh();
@@ -226,7 +228,7 @@ function EventEditor(props: SharedProps & {
       const result = await eventApi.validateEvent(identity, draft);
       setProblems(result.validations);
       if (result.valid) {
-        props.setNotice(t(locale, 'Event hợp lệ.', 'Event is valid.'));
+        props.setNotice(t(locale, 'Hợp lệ.', 'Valid.'));
       }
     } catch (e) {
       props.setError(describeError(e));
@@ -244,10 +246,11 @@ function EventEditor(props: SharedProps & {
             </IconBtn>
           )}>
           <Table size="small" pagination={false} rowKey="key" dataSource={events}
+            locale={{ emptyText: t(locale, 'Chưa có event.', 'No events.') }}
             onRow={(record) => ({ onClick: () => select(record) })}
             columns={[
               { title: 'Key', dataIndex: 'key' },
-              { title: 'Version', dataIndex: 'version', width: 70 },
+              { title: 'v', dataIndex: 'version', width: 50 },
               {
                 title: 'Engine', dataIndex: 'engineStatus', width: 110,
                 render: (value: string) => engineTag(value),
@@ -276,7 +279,7 @@ function EventEditor(props: SharedProps & {
             </Col>
           </Row>
           <Table size="small" pagination={false} rowKey={(_, index) => String(index)}
-            style={{ marginTop: 12 }}
+            style={{ marginTop: 12 }} locale={{ emptyText: t(locale, 'Chưa có field.', 'No fields.') }}
             dataSource={draft.fields}
             columns={[
               {
@@ -337,7 +340,7 @@ function EventEditor(props: SharedProps & {
                 ),
               },
               {
-                title: 'DataDictionary', width: 150,
+                title: 'Dictionary', width: 150,
                 render: (_, field, index) => field.type === 'dataDictionary' ? (
                   <Input value={field.dataDictionaryKey ?? ''}
                     placeholder="dictionaryKey"
@@ -367,15 +370,15 @@ function EventEditor(props: SharedProps & {
               Validate</Button>
             <Button type="primary" icon={<RocketOutlined />}
               onClick={() => void deploy()}>Deploy</Button>
-            <Button icon={<CodeOutlined />} onClick={async () => {
+            <IconBtn label=".event JSON" onClick={async () => {
               try {
                 const json = await eventApi.eventEngineJson(identity, draft.key);
                 setEngineJson(JSON.stringify(json, null, 2));
               } catch (e) {
                 props.setError(describeError(e));
               }
-            }}>.event JSON</Button>
-            <Button danger icon={<DeleteOutlined />} onClick={async () => {
+            }}><CodeOutlined /></IconBtn>
+            <IconBtn label={t(locale, 'Xóa event', 'Delete event')} danger onClick={async () => {
               try {
                 await eventApi.deleteEvent(identity, draft.key);
                 props.setNotice(t(locale, `Đã xóa event ${draft.key}.`,
@@ -384,7 +387,7 @@ function EventEditor(props: SharedProps & {
               } catch (e) {
                 props.setError(describeError(e));
               }
-            }}>{t(locale, 'Xóa', 'Delete')}</Button>
+            }}><DeleteOutlined /></IconBtn>
           </Space>
           {engineJson && <pre style={{ marginTop: 12 }}>{engineJson}</pre>}
         </Card>
@@ -472,8 +475,8 @@ function ChannelEditor(props: SharedProps & {
     try {
       const deployed = await eventApi.deployChannel(identity, definition);
       props.setNotice(t(locale,
-        `Đã deploy channel ${deployed.key} version ${deployed.version} (${deployed.engineStatus}).`,
-        `Deployed channel ${deployed.key} version ${deployed.version} (${deployed.engineStatus}).`));
+        `Đã deploy channel ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`,
+        `Deployed channel ${deployed.key} v${deployed.version} (${deployed.engineStatus}).`));
       props.setError(null);
       select(deployed);
       await props.refresh();
@@ -483,10 +486,12 @@ function ChannelEditor(props: SharedProps & {
   };
 
   const textField = (label: string, value: string | undefined,
-    onChange: (value: string) => void, ariaLabel?: string) => (
+    onChange: (value: string) => void, ariaLabel?: string,
+    placeholder?: string) => (
     <Col span={8}>
       <label>{label}</label>
       <Input value={value ?? ''} aria-label={ariaLabel ?? label}
+        placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)} />
     </Col>
   );
@@ -500,7 +505,7 @@ function ChannelEditor(props: SharedProps & {
       return {};
     }
   };
-  const optionField = (label: string, name: string) => textField(label,
+  const optionField = (label: string, name: string, placeholder?: string) => textField(label,
     parsedOptions()[name] ?? '', (value) => {
       const next = { ...parsedOptions() };
       if (value.trim()) {
@@ -509,22 +514,22 @@ function ChannelEditor(props: SharedProps & {
         delete next[name];
       }
       setOptionsText(JSON.stringify(next, null, 2));
-    }, `Option ${name}`);
+    }, `Option ${name}`, placeholder);
 
   const brokerFields = () => {
     if (draft.type === 'kafka' && draft.direction === 'inbound') {
       return (<>
-        {optionField(t(locale, 'Group ID (trống = key-tenant)', 'Group ID (blank = key-tenant)'), 'groupId')}
+        {optionField('Group ID', 'groupId', t(locale, 'trống = key-tenant', 'blank = key-tenant'))}
         {optionField('Topic pattern', 'topicPattern')}
         {optionField('Client ID prefix', 'clientIdPrefix')}
         {optionField('Concurrency', 'concurrency')}
-        {optionField('Partition output field', 'partitionOutputName')}
-        {optionField('Offset output field', 'offsetOutputName')}
-        {optionField(t(locale, 'Retry attempts (non-blocking)', 'Retry attempts (non-blocking)'), 'retryAttempts')}
+        {optionField('Partition field', 'partitionOutputName')}
+        {optionField('Offset field', 'offsetOutputName')}
+        {optionField('Retry attempts', 'retryAttempts', 'non-blocking')}
         {optionField('Retry topic suffix', 'retryTopicSuffix')}
         {optionField('Dead-letter topic suffix', 'deadLetterTopicSuffix')}
-        {optionField('Retry backoff delay (ms)', 'retryBackoffDelay')}
-        {optionField('Auto-create retry topics (true/false)', 'autoCreateTopics')}
+        {optionField('Retry backoff', 'retryBackoffDelay', 'ms')}
+        {optionField('Auto-create topics', 'autoCreateTopics', 'true/false')}
       </>);
     }
     if (draft.type === 'kafka') {
@@ -532,31 +537,31 @@ function ChannelEditor(props: SharedProps & {
         {optionField(t(locale, 'Record key field', 'Record key field'), 'recordKeyField')}
         {optionField('Record key fixed', 'recordKeyFixed')}
         {optionField('Partition field', 'partitionField')}
-        {optionField('Partition round-robin (true/false)', 'partitionRoundRobin')}
+        {optionField('Partition round-robin', 'partitionRoundRobin', 'true/false')}
       </>);
     }
     if (draft.type === 'rabbitmq' && draft.direction === 'inbound') {
       return (<>
         {optionField('Concurrency', 'concurrency')}
-        {optionField('Exclusive (true/false)', 'exclusive')}
+        {optionField('Exclusive', 'exclusive', 'true/false')}
         {optionField('Priority', 'priority')}
-        {optionField('Ack mode (AUTO/MANUAL/NONE)', 'ackMode')}
-        {optionField('Durable queue (true/false)', 'durable')}
+        {optionField('Ack mode', 'ackMode', 'AUTO/MANUAL/NONE')}
+        {optionField('Durable queue', 'durable', 'true/false')}
       </>);
     }
     if (draft.type === 'rabbitmq') {
       return (<>
         {optionField('Exchange', 'exchange')}
-        {optionField('Exchange type (direct/topic/fanout)', 'exchangeType')}
+        {optionField('Exchange type', 'exchangeType', 'direct/topic/fanout')}
         {optionField('Routing key', 'routingKey')}
-        {optionField(t(locale, 'Declare + bind queue', 'Declare + bind queue'), 'declareQueue')}
+        {optionField('Declare queue', 'declareQueue', 'true/false')}
       </>);
     }
     if (draft.type === 'jms' && draft.direction === 'inbound') {
       return (<>
         {optionField('Concurrency', 'concurrency')}
         {optionField('Message selector', 'selector')}
-        {optionField(t(locale, 'Durable subscription name', 'Durable subscription name'), 'subscription')}
+        {optionField('Subscription', 'subscription')}
       </>);
     }
     return null;
@@ -573,6 +578,7 @@ function ChannelEditor(props: SharedProps & {
             </IconBtn>
           )}>
           <Table size="small" pagination={false} rowKey="key" dataSource={channels}
+            locale={{ emptyText: t(locale, 'Chưa có channel.', 'No channels.') }}
             onRow={(record) => ({ onClick: () => select(record) })}
             columns={[
               { title: 'Key', dataIndex: 'key' },
@@ -601,7 +607,7 @@ function ChannelEditor(props: SharedProps & {
                 onChange={(direction) => setDraft({ ...draft, direction })} />
             </Col>
             <Col span={8}>
-              <label>{t(locale, 'Loại channel', 'Channel type')}</label>
+              <label>{t(locale, 'Loại', 'Type')}</label>
               <Select value={draft.type} style={{ width: '100%' }}
                 options={CHANNEL_TYPES.map((v) => ({ value: v, label: v }))}
                 onChange={(type) => setDraft({ ...draft, type })} />
@@ -612,23 +618,23 @@ function ChannelEditor(props: SharedProps & {
                 options={events.map((e) => ({ value: e.key, label: e.key }))}
                 onChange={(eventKey) => setDraft({ ...draft, eventKey })} />
             </Col>
-            {textField(t(locale, 'Destination (topic/queue)', 'Destination (topic/queue)'),
-              draft.destination, (v) => setDraft({ ...draft, destination: v }))}
+            {textField('Destination', draft.destination,
+              (v) => setDraft({ ...draft, destination: v }), undefined, 'topic/queue')}
             <Col span={8}>
-              <label>{t(locale, 'Serializer/Deserializer', 'Serializer/Deserializer')}</label>
+              <label>Format</label>
               <Select value={draft.format ?? 'json'} style={{ width: '100%' }}
                 options={['json', 'xml'].map((v) => ({ value: v, label: v }))}
                 onChange={(format) => setDraft({ ...draft, format })} />
             </Col>
             <Col span={8}>
-              <label>{t(locale, 'Nhận diện event key', 'Event key detection')}</label>
+              <label>{t(locale, 'Nhận diện event', 'Event detection')}</label>
               <Select value={draft.eventKeyDetectionMode ?? 'fixed'}
                 style={{ width: '100%' }}
                 options={DETECTION_MODES.map((v) => ({ value: v, label: v }))}
                 onChange={(eventKeyDetectionMode) =>
                   setDraft({ ...draft, eventKeyDetectionMode })} />
             </Col>
-            {textField(t(locale, 'Giá trị nhận diện event', 'Event detection value'),
+            {textField(t(locale, 'Giá trị event', 'Event value'),
               draft.eventKeyDetectionValue,
               (v) => setDraft({ ...draft, eventKeyDetectionValue: v }))}
             <Col span={8}>
@@ -639,7 +645,7 @@ function ChannelEditor(props: SharedProps & {
                 onChange={(tenantDetectionMode) =>
                   setDraft({ ...draft, tenantDetectionMode })} />
             </Col>
-            {textField(t(locale, 'Giá trị nhận diện tenant', 'Tenant detection value'),
+            {textField(t(locale, 'Giá trị tenant', 'Tenant value'),
               draft.tenantDetectionValue,
               (v) => setDraft({ ...draft, tenantDetectionValue: v }))}
             <Col span={8}>
@@ -648,8 +654,8 @@ function ChannelEditor(props: SharedProps & {
                 options={['none', 'apiKey', 'hmac'].map((v) => ({ value: v, label: v }))}
                 onChange={(authMode) => setDraft({ ...draft, authMode })} />
             </Col>
-            {textField('Secret reference (secret://…)', draft.authSecretRef,
-              (v) => setDraft({ ...draft, authSecretRef: v }))}
+            {textField('Secret ref', draft.authSecretRef,
+              (v) => setDraft({ ...draft, authSecretRef: v }), undefined, 'secret://…')}
             {textField('Auth header', draft.authHeader,
               (v) => setDraft({ ...draft, authHeader: v }))}
           </Row>
@@ -658,13 +664,12 @@ function ChannelEditor(props: SharedProps & {
           )}
           <Row gutter={8} style={{ marginTop: 8 }}>
             <Col span={12}>
-              <label>Options (JSON: url, custom.*…)</label>
+              <label>Options JSON<Hint text="url, custom.*…" /></label>
               <Input.TextArea rows={4} value={optionsText} aria-label="Channel options"
                 onChange={(e) => setOptionsText(e.target.value)} />
             </Col>
             <Col span={12}>
-              <label>{t(locale, 'Payload extraction mapping (JSON)',
-                'Payload extraction mapping (JSON)')}</label>
+              <label>Payload mapping JSON</label>
               <Input.TextArea rows={4} value={mappingsText}
                 aria-label="Payload mappings"
                 onChange={(e) => setMappingsText(e.target.value)} />
@@ -678,7 +683,7 @@ function ChannelEditor(props: SharedProps & {
                 const result = await eventApi.validateChannel(identity, definition);
                 setProblems(result.validations);
                 if (result.valid) {
-                  props.setNotice(t(locale, 'Channel hợp lệ.', 'Channel is valid.'));
+                  props.setNotice(t(locale, 'Hợp lệ.', 'Valid.'));
                 }
               } catch (e) {
                 props.setError(describeError(e));
@@ -686,7 +691,7 @@ function ChannelEditor(props: SharedProps & {
             }}>Validate</Button>
             <Button type="primary" icon={<RocketOutlined />}
               onClick={() => void deploy()}>Deploy</Button>
-            <Button icon={<ApiOutlined />} onClick={async () => {
+            <IconBtn label="Test connection" onClick={async () => {
               try {
                 const result = await eventApi.testConnection(identity, draft.key);
                 setDetail(`${t(locale, 'Test connection', 'Test connection')}: `
@@ -695,16 +700,16 @@ function ChannelEditor(props: SharedProps & {
               } catch (e) {
                 props.setError(describeError(e));
               }
-            }}>Test connection</Button>
-            <Button icon={<CodeOutlined />} onClick={async () => {
+            }}><ApiOutlined /></IconBtn>
+            <IconBtn label=".channel JSON" onClick={async () => {
               try {
                 const json = await eventApi.channelEngineJson(identity, draft.key);
                 setDetail(JSON.stringify(json, null, 2));
               } catch (e) {
                 props.setError(describeError(e));
               }
-            }}>.channel JSON</Button>
-            <Button danger icon={<DeleteOutlined />} onClick={async () => {
+            }}><CodeOutlined /></IconBtn>
+            <IconBtn label={t(locale, 'Xóa channel', 'Delete channel')} danger onClick={async () => {
               try {
                 await eventApi.deleteChannel(identity, draft.key);
                 props.setNotice(t(locale, `Đã xóa channel ${draft.key}.`,
@@ -713,7 +718,7 @@ function ChannelEditor(props: SharedProps & {
               } catch (e) {
                 props.setError(describeError(e));
               }
-            }}>{t(locale, 'Xóa', 'Delete')}</Button>
+            }}><DeleteOutlined /></IconBtn>
           </Space>
           {detail && <pre style={{ marginTop: 12 }}>{detail}</pre>}
         </Card>
@@ -752,6 +757,7 @@ function MappingEditor(props: SharedProps & {
             </IconBtn>
           )}>
           <Table size="small" pagination={false} rowKey="key" dataSource={mappings}
+            locale={{ emptyText: t(locale, 'Chưa có mapping.', 'No mappings.') }}
             onRow={(record) => ({ onClick: () => select(record) })}
             columns={[
               { title: 'Key', dataIndex: 'key' },
@@ -794,10 +800,11 @@ function MappingEditor(props: SharedProps & {
             </Col>
           </Row>
           <Table size="small" pagination={false} rowKey={(_, index) => String(index)}
-            style={{ marginTop: 12 }} dataSource={draft.mappings}
+            style={{ marginTop: 12 }} locale={{ emptyText: t(locale, 'Chưa có dòng.', 'No rows.') }}
+            dataSource={draft.mappings}
             columns={[
               {
-                title: 'Payload field',
+                title: 'Field',
                 render: (_, entry, index) => (
                   <Input value={entry.payloadField}
                     onChange={(e) => {
@@ -832,7 +839,7 @@ function MappingEditor(props: SharedProps & {
                 ),
               },
               {
-                title: 'Expression (correlation)', width: 200,
+                title: 'Expression', width: 200,
                 render: (_, entry, index) => (
                   <Input value={entry.expression ?? ''} placeholder="${loanId}"
                     onChange={(e) => {
@@ -869,8 +876,8 @@ function MappingEditor(props: SharedProps & {
               try {
                 const deployed = await eventApi.deployMapping(identity, draft);
                 props.setNotice(t(locale,
-                  `Đã deploy mapping ${deployed.key} version ${deployed.version}.`,
-                  `Deployed mapping ${deployed.key} version ${deployed.version}.`));
+                  `Đã deploy mapping ${deployed.key} v${deployed.version}.`,
+                  `Deployed mapping ${deployed.key} v${deployed.version}.`));
                 props.setError(null);
                 await props.refresh();
               } catch (e) {
@@ -883,7 +890,7 @@ function MappingEditor(props: SharedProps & {
               } catch (e) {
                 props.setError(describeError(e));
               }
-            }}>XML snippet</Button>
+            }}>XML</Button>
           </Space>
           {snippet && <pre style={{ marginTop: 12 }}>{snippet}</pre>}
         </Card>
@@ -972,11 +979,11 @@ function RuntimePanel(props: SharedProps & {
                 onChange={(value) => setEventKey(value)} />
             </Col>
             <Col span={12} style={{ marginTop: 8 }}>
-              <label>Dedup key (idempotency)</label>
+              <label>Dedup key<Hint text="Idempotency key." /></label>
               <Input value={dedupKey} onChange={(e) => setDedupKey(e.target.value)} />
             </Col>
           </Row>
-          <label style={{ display: 'block', marginTop: 8 }}>Payload (JSON)</label>
+          <label style={{ display: 'block', marginTop: 8 }}>Payload JSON</label>
           <Input.TextArea rows={6} value={payloadText} aria-label="Publish payload"
             onChange={(e) => setPayloadText(e.target.value)} />
           <Space style={{ marginTop: 12 }}>
@@ -991,7 +998,7 @@ function RuntimePanel(props: SharedProps & {
               } catch (e) {
                 props.setError(describeError(e));
               }
-            }}>{t(locale, 'Đã deploy (engine)', 'Deployed (engine)')}</Button>
+            }}>{t(locale, 'Engine', 'Engine')}</Button>
           </Space>
           {result && (
             <Alert style={{ marginTop: 12 }}
@@ -1006,6 +1013,7 @@ function RuntimePanel(props: SharedProps & {
       <Col span={14}>
         <Card title="Audit">
           <Table size="small" pagination={{ pageSize: 10 }} rowKey="id"
+            locale={{ emptyText: t(locale, 'Chưa có audit.', 'No audit rows.') }}
             dataSource={auditRows}
             columns={[
               { title: '#', dataIndex: 'id', width: 50 },
@@ -1015,8 +1023,9 @@ function RuntimePanel(props: SharedProps & {
               {
                 title: t(locale, 'Trạng thái', 'Status'), dataIndex: 'status', width: 110,
                 render: (value: string) => (
-                  <Tag color={value === 'FAILED' || value === 'REJECTED' ? 'red'
-                    : value === 'DUPLICATE' ? 'orange' : 'green'}>{value}</Tag>
+                  <span><span className={`status-dot ${value === 'FAILED' || value === 'REJECTED' ? 'new'
+                    : value === 'DUPLICATE' ? 'dirty' : 'clean'}`}
+                    role="img" aria-label={value} title={value} /> {value}</span>
                 ),
               },
               {

@@ -5,7 +5,8 @@ import {
   DesktopOutlined, DownloadOutlined, EyeInvisibleOutlined, EyeOutlined,
   MobileOutlined, RedoOutlined, RocketOutlined, SettingOutlined,
   StarFilled, StarOutlined, TabletOutlined, UndoOutlined,
-  UploadOutlined,
+  UploadOutlined, PlusOutlined, ReloadOutlined, FolderOpenOutlined,
+  FileAddOutlined, ArrowUpOutlined,
 } from '@ant-design/icons';
 import { Drawer } from 'antd';
 import { PaletteBlockIcon } from './PaletteIcons';
@@ -351,24 +352,26 @@ export function PageBuilder({
               <IconBtn key={id} label={label} active={previewDevice === id}
                 onClick={() => setPreviewDevice(id)}>{icon}</IconBtn>
             ))}
-          <IconBtn label={previewMode ? 'Quay lại sửa' : 'Preview (con mắt)'}
+          <IconBtn label={previewMode ? 'Quay lại sửa' : 'Preview'}
             active={previewMode} onClick={() => setPreviewMode((v) => !v)}>
             {previewMode ? <EyeInvisibleOutlined /> : <EyeOutlined />}</IconBtn>
           <IconBtn label="Page Settings" active={settingsOpen}
             onClick={() => setSettingsOpen(true)}><SettingOutlined /></IconBtn>
           <span className="builder-topbar-sep" aria-hidden />
-          <IconBtn label="Validate" disabled={busy}
-            onClick={() => void validate()}><CheckCircleOutlined /></IconBtn>
+          <button type="button" className="btn secondary builder-mini"
+            disabled={busy} aria-label="Validate"
+            onClick={() => void validate()}>
+            <CheckCircleOutlined aria-hidden /> Validate</button>
           <button type="button" className="btn builder-deploy" disabled={busy}
             onClick={() => void deploy()}><RocketOutlined aria-hidden /> Deploy</button>
         </div>
       </div>
-      <Drawer title="Page Settings" placement="right" width={420}
+      <Drawer title="Settings" placement="right" width={420}
         open={settingsOpen} onClose={() => setSettingsOpen(false)}>
       <div className="row" style={{ marginBottom: 10 }}>
-        <select aria-label="Page definition có sẵn" style={{ width: 240 }}
+        <select aria-label="Definition" style={{ width: 240 }}
           value={openKey} onChange={(event) => setOpenKey(event.target.value)}>
-          <option value="">— page definition có sẵn —</option>
+          <option value="">— chọn —</option>
           {definitions.map((definition) => (
             <option key={definition.key} value={definition.key}>
               {definition.key}
@@ -377,21 +380,20 @@ export function PageBuilder({
             </option>
           ))}
         </select>
-        <button type="button" className="btn secondary" disabled={busy || !openKey}
-          onClick={() => void openDefinition()}>Mở để sửa</button>
-        <button type="button" className="btn secondary" disabled={busy}
-          onClick={() => void refreshDefinitions()}>Tải lại danh sách</button>
+        <IconBtn label="Mở definition" disabled={busy || !openKey}
+          onClick={() => void openDefinition()}><FolderOpenOutlined /></IconBtn>
+        <IconBtn label="Tải lại danh sách" disabled={busy}
+          onClick={() => void refreshDefinitions()}><ReloadOutlined /></IconBtn>
       </div>
       <div className="row" style={{ marginBottom: 10 }}>
-        <input aria-label="Key page mới" placeholder="key page mới (vd: customersPage)"
+        <input aria-label="Key page mới" placeholder="key (vd: customersPage)"
           style={{ width: 240 }} value={newKey}
           onChange={(event) => setNewKey(event.target.value)} />
-        <input aria-label="Tên page mới" placeholder="Tên page mới"
+        <input aria-label="Tên page mới" placeholder="Tên"
           style={{ width: 240 }} value={newName}
           onChange={(event) => setNewName(event.target.value)} />
-        <button type="button" className="btn secondary" onClick={createNew}>
-          Tạo page mới
-        </button>
+        <IconBtn label="Tạo page mới" onClick={createNew}>
+          <FileAddOutlined /></IconBtn>
       </div>
       <div className="grid-3" style={{ marginBottom: 10 }}>
         <div className="field">
@@ -415,12 +417,12 @@ export function PageBuilder({
             ...page,
             scopeType: event.target.value as PageSchema['scopeType'],
           })}>
-          <option value="none">Không scope</option>
-          <option value="case">Case page</option>
-          <option value="process">Process page</option>
+          <option value="none">Không</option>
+          <option value="case">Case</option>
+          <option value="process">Process</option>
         </select>
         {page.scopeType && page.scopeType !== 'none' && (
-          <input aria-label="Scope form key" placeholder="scope form key"
+          <input aria-label="Scope form key" placeholder="form key"
             style={{ width: 180 }} value={page.scopeFormKey ?? ''}
             onChange={(event) => apply({
               ...page, scopeFormKey: event.target.value || undefined,
@@ -429,11 +431,13 @@ export function PageBuilder({
         </div>
         <div className="row">
           <button type="button" className="btn secondary builder-mini"
+            aria-label="Favorite" title="Favorite"
             aria-pressed={Boolean(page.favorite)}
             onClick={() => apply({ ...page, favorite: page.favorite ? undefined : true })}>
             {page.favorite ? <StarFilled aria-hidden /> : <StarOutlined aria-hidden />}
           </button>
           <button type="button" className="btn secondary builder-mini"
+            aria-label="Export JSON" title="Export JSON"
             onClick={() => {
               const blob = new Blob([exportPageConfig(page)],
                 { type: 'application/json' });
@@ -443,9 +447,10 @@ export function PageBuilder({
               anchor.download = `${page.key || 'page'}-config.json`;
               anchor.click();
               URL.revokeObjectURL(url);
-            }}><DownloadOutlined aria-hidden /> JSON</button>
-          <label className="btn secondary builder-mini" style={{ cursor: 'pointer' }} title="Nhập cấu hình JSON">
-            <UploadOutlined aria-hidden /> JSON
+            }}><DownloadOutlined aria-hidden /></button>
+          <label className="btn secondary builder-mini" style={{ cursor: 'pointer' }}
+            title="Import JSON" aria-label="Import JSON">
+            <UploadOutlined aria-hidden />
             <input type="file" accept="application/json" hidden
               onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -625,7 +630,7 @@ export function PageBuilder({
       {selectedBlock !== null && blocks[selectedBlock] && (
         <div className="grid-3" style={{ marginBottom: 14 }}>
           <div className="field">
-            <label>Block label (VI)</label>
+            <label>Label VI</label>
             <input value={localizedValue(blocks[selectedBlock].label, 'vi')}
               onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
                 label: withLocalizedValue(
@@ -648,7 +653,7 @@ export function PageBuilder({
             </span>
           </div>
           <div className="field">
-            <label>Polling block (giây)</label>
+            <label>Polling (s)</label>
             <input type="number" min={1} aria-label="Polling block"
               value={blocks[selectedBlock].pollingSeconds ?? ''}
               onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
@@ -659,7 +664,7 @@ export function PageBuilder({
           {blocks[selectedBlock].type === 'chart' && (
             <>
               <div className="field">
-                <label>Chart type</label>
+                <label>Chart</label>
                 <select value={blocks[selectedBlock].chartType ?? 'bar'}
                   onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
                     chartType: event.target.value as PageBlock['chartType'],
@@ -670,7 +675,7 @@ export function PageBuilder({
                 </select>
               </div>
               <div className="field">
-                <label>Label / Value field</label>
+                <label>Label / Value</label>
                 <span className="row">
                   <input aria-label="Label field" value={blocks[selectedBlock].labelField ?? ''}
                     onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
@@ -686,7 +691,7 @@ export function PageBuilder({
           )}
           {blocks[selectedBlock].type === 'kpi' && (
             <div className="field">
-              <label>Aggregate / Value field</label>
+              <label>Aggregate / Value</label>
               <span className="row">
                 <select value={blocks[selectedBlock].aggregate ?? 'count'}
                   onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
@@ -706,16 +711,16 @@ export function PageBuilder({
           )}
           {blocks[selectedBlock].datasource && (
             <div className="field">
-              <label>Datasource block</label>
+              <label>Datasource</label>
               <select value={blocks[selectedBlock].datasource?.type}
                 onChange={(event) => applyBlocks(updateBlock(blocks, selectedBlock, {
                   datasource: withDatasourceType(
                     blocks[selectedBlock].datasource!,
                     event.target.value as PageDatasourceType),
                 }))}>
-                <option value="slaDefinitions">SLA definitions</option>
+                <option value="slaDefinitions">SLA</option>
                 <option value="masterData">Master data</option>
-                <option value="serviceRegistry">Service registry</option>
+                <option value="serviceRegistry">Service</option>
                 <option value="dataObject">Data object</option>
                 <option value="query">Query</option>
                 <option value="tasks">Tasks</option>
@@ -771,7 +776,7 @@ export function PageBuilder({
             Xuất CSV
           </label>
           <div className="field" style={{ marginTop: 12 }}>
-            <label htmlFor="page-polling">Polling (giây, trống = tắt)</label>
+            <label htmlFor="page-polling">Polling (s) <Hint text="Trống = tắt." /></label>
             <input id="page-polling" type="number" min={1}
               value={page.pollingSeconds ?? ''}
               onChange={(event) => apply({
@@ -781,10 +786,10 @@ export function PageBuilder({
               })} />
           </div>
           <div className="field" style={{ marginTop: 12 }}>
-            <label>Cột sort phụ (multi-sort)</label>
+            <label>Sort phụ <Hint text="Multi-sort." /></label>
             {(page.sorts ?? []).map((sort, index) => (
               <div key={index} className="builder-option" style={{ marginTop: 6 }}>
-                <select aria-label="Cột sort phụ" value={sort.field}
+                <select aria-label="Cột sort" value={sort.field}
                   onChange={(event) => apply({
                     ...page,
                     sorts: (page.sorts ?? []).map((item, i) => i === index
@@ -796,7 +801,7 @@ export function PageBuilder({
                     </option>
                   ))}
                 </select>
-                <select aria-label="Chiều sort phụ" value={sort.direction}
+                <select aria-label="Chiều sort" value={sort.direction}
                   onChange={(event) => apply({
                     ...page,
                     sorts: (page.sorts ?? []).map((item, i) => i === index
@@ -809,31 +814,26 @@ export function PageBuilder({
                   <option value="asc">asc</option>
                   <option value="desc">desc</option>
                 </select>
-                <button type="button" className="btn secondary builder-mini"
-                  disabled={index === 0}
+                <IconBtn label="Đưa sort lên" disabled={index === 0}
                   onClick={() => {
                     const sorts = [...(page.sorts ?? [])];
                     [sorts[index - 1], sorts[index]] =
                       [sorts[index], sorts[index - 1]];
                     apply({ ...page, sorts });
-                  }}>↑</button>
-                <button type="button" className="btn danger builder-mini"
-                  onClick={() => apply({
+                  }}><ArrowUpOutlined /></IconBtn>
+                <IconBtn label="Xoá sort" danger onClick={() => apply({
                     ...page,
                     sorts: (page.sorts ?? []).filter((_, i) => i !== index),
-                  })}>Xoá</button>
+                  })}><DeleteOutlined /></IconBtn>
               </div>
             ))}
-            <button type="button" className="btn secondary builder-mini"
-              style={{ marginTop: 6 }}
+            <IconBtn label="Thêm sort phụ"
               disabled={page.columns.length === 0}
               onClick={() => apply({
                 ...page,
                 sorts: [...(page.sorts ?? []),
                   { field: page.columns[0].name, direction: 'asc' as const }],
-              })}>
-              Thêm cột sort phụ
-            </button>
+              })}><PlusOutlined /></IconBtn>
             <Hint text="Gửi kèm data/export dạng sorts=field:asc,field2:desc; cột sort chính vẫn là cột bấm tiêu đề trong bảng." />
           </div>
           <div className="field" style={{ marginTop: 12 }}>
@@ -853,17 +853,17 @@ export function PageBuilder({
             <span className="builder-history">
               <button type="button"
                 className={`btn secondary builder-mini${showGrid ? ' builder-tool-active' : ''}`}
-                aria-pressed={showGrid}
-                title="Bật/tắt lưới nét đứt 12 cột để canh column/row"
+                aria-pressed={showGrid} aria-label="Lưới"
+                title="Lưới 12 cột"
                 onClick={() => setShowGrid((value) => !value)}>
-                ▦ Lưới
+                ▦
               </button>
-              <button type="button" className="btn secondary builder-mini"
-                disabled={historyCounts.undo === 0} onClick={undo}
-                title="Hoàn tác (Ctrl+Z)">↶ Hoàn tác</button>
-              <button type="button" className="btn secondary builder-mini"
-                disabled={historyCounts.redo === 0} onClick={redo}
-                title="Làm lại (Ctrl+Y)">↷ Làm lại</button>
+              <IconBtn label="Hoàn tác (Ctrl+Z)"
+                disabled={historyCounts.undo === 0} onClick={undo}>
+                <UndoOutlined /></IconBtn>
+              <IconBtn label="Làm lại (Ctrl+Y)"
+                disabled={historyCounts.redo === 0} onClick={redo}>
+                <RedoOutlined /></IconBtn>
             </span>
           </div>
           <div className={`builder-canvas${showGrid ? ' grid-on' : ''}`}
@@ -885,8 +885,8 @@ export function PageBuilder({
             {page.columns.length === 0 && (
               <div className="builder-empty">
                 <div className="builder-empty-icon" aria-hidden>▦</div>
-                <strong>Bảng chưa có cột nào</strong>
-                <span>Kéo cột đầu tiên từ palette vào đây, hoặc bấm vào một cột trong palette.</span>
+                <strong>Trống</strong>
+                <span>Kéo từ palette</span>
               </div>
             )}
             {page.columns.map((column, index) => (
@@ -916,7 +916,7 @@ export function PageBuilder({
                 title={`${resolveLabel(column.label, locale)} · ${column.name}`}
                 onClick={() => setSelected(index)}>
                 <span className="builder-item-label">
-                  {resolveLabel(column.label, locale) || '(không nhãn)'}
+                  {resolveLabel(column.label, locale) || '—'}
                 </span>
                 <span className="builder-floating-toolbar" role="toolbar"
                   aria-label="Thao tác cột">
@@ -938,19 +938,19 @@ export function PageBuilder({
             ))}
           </div>
 
-          <h3>Datasource</h3>
+          <h3>Datasource <Hint text={`Data do backend resolve tại GET /api/pages/${page.key || '{key}'}/data theo datasource đã deploy; đổi datasource cần deploy version mới thì preview data mới đổi theo.`} /></h3>
           <div className="field">
-            <label htmlFor="page-ds-type">Loại datasource</label>
+            <label htmlFor="page-ds-type">Loại</label>
             <select id="page-ds-type" value={datasource.type}
               onChange={(event) => apply({
                 ...page,
                 datasource: withDatasourceType(
                   datasource, event.target.value as PageDatasourceType),
               })}>
-              <option value="slaDefinitions">SLA definitions</option>
+              <option value="slaDefinitions">SLA</option>
               <option value="masterData">Master data</option>
-              <option value="serviceRegistry">Service registry</option>
-              <option value="static">Static items</option>
+              <option value="serviceRegistry">Service</option>
+              <option value="static">Static</option>
               <option value="dataObject">Data object</option>
               <option value="query">Query</option>
               <option value="tasks">Tasks</option>
@@ -990,7 +990,7 @@ export function PageBuilder({
                 </div>
               </div>
               <JsonField
-                label="Parameters (JSON object)"
+                label="Parameters" hint="JSON object."
                 value={datasource.parameters ?? {}}
                 parse={(text) => parseJsonObject(text)}
                 onValid={(parameters) => apply({
@@ -1017,7 +1017,7 @@ export function PageBuilder({
           {datasource.type === 'query' && (
             <div className="grid-2">
               <div className="field">
-                <label htmlFor="page-ds-query-source">Query source</label>
+                <label htmlFor="page-ds-query-source">Nguồn</label>
                 <select id="page-ds-query-source" value={datasource.query.source}
                   onChange={(event) => apply({
                     ...page,
@@ -1030,7 +1030,7 @@ export function PageBuilder({
                     },
                   })}>
                   <option value="dataObject">Data object</option>
-                  <option value="processVariables">Process variables</option>
+                  <option value="processVariables">Variables</option>
                 </select>
               </div>
               <div className="field">
@@ -1049,7 +1049,7 @@ export function PageBuilder({
           )}
           {datasource.type === 'static' && (
             <JsonField
-              label="Static items (JSON array các object)"
+              label="Static items" hint="JSON array các object."
               value={datasource.items}
               parse={(text) => parseStaticItems(text)}
               onValid={(items) => apply({
@@ -1058,11 +1058,6 @@ export function PageBuilder({
               })}
             />
           )}
-          <p className="muted" style={{ fontSize: 12 }}>
-            Data do backend resolve tại GET /api/pages/{page.key || '{key}'}/data
-            theo datasource đã deploy; đổi datasource cần deploy version mới
-            thì preview data mới đổi theo.
-          </p>
         </div>
 
         {rightCollapsed ? (
@@ -1070,11 +1065,11 @@ export function PageBuilder({
             onExpand={() => setRightCollapsed(false)} />
         ) : (
         <div className="builder-properties">
-          <h3 style={{ marginTop: 0 }}>Thuộc tính cột</h3>
+          <h3 style={{ marginTop: 0 }}>Cột</h3>
           {selectedColumn && selected !== null ? (
             <div>
               <div className="field">
-                <label htmlFor="col-name">Name (field)</label>
+                <label htmlFor="col-name">Name</label>
                 <input id="col-name" value={selectedColumn.name}
                   onChange={(event) => applyColumns(updateColumn(
                     page.columns, selected, { name: event.target.value }))} />
@@ -1095,30 +1090,27 @@ export function PageBuilder({
                 Sortable
               </label>
               <div className="field" style={{ marginTop: 12 }}>
-                <label htmlFor="col-celltype">Kiểu ô (cellType)</label>
+                <label htmlFor="col-celltype">Kiểu ô <Hint text="cellType" /></label>
                 <select id="col-celltype" value={selectedColumn.cellType ?? ''}
                   onChange={(event) => applyColumns(updateColumn(
                     page.columns, selected, {
                       cellType: (event.target.value || undefined) as
                         typeof selectedColumn.cellType,
                     }))}>
-                  <option value="">(text thường)</option>
+                  <option value="">Text</option>
                   <option value="badge">Badge</option>
                   <option value="link">Link</option>
                 </select>
               </div>
               {selectedColumn.cellType === 'link' && (
                 <div className="field">
-                  <label htmlFor="col-link">Link template</label>
+                  <label htmlFor="col-link">Link <Hint text="{field} hoặc ${field} lấy giá trị từ dòng." /></label>
                   <input id="col-link" value={selectedColumn.linkTemplate ?? ''}
                     placeholder="/items/{key}"
                     onChange={(event) => applyColumns(updateColumn(
                       page.columns, selected, {
                         linkTemplate: event.target.value || undefined,
                       }))} />
-                  <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-                    {'{field}'} hoặc {'${field}'} lấy giá trị từ dòng.
-                  </p>
                 </div>
               )}
             </div>
@@ -1153,8 +1145,9 @@ export function PageBuilder({
   );
 }
 
-function JsonField<T>({ label, value, parse, onValid }: {
+function JsonField<T>({ label, hint, value, parse, onValid }: {
   label: string;
+  hint?: string;
   value: T;
   parse: (text: string) => { value: T | null; error: string | null };
   onValid: (value: T) => void;
@@ -1178,7 +1171,7 @@ function JsonField<T>({ label, value, parse, onValid }: {
   }, [serialized]);
   return (
     <div className="field">
-      <label>{label}</label>
+      <label>{label}{hint && <Hint text={hint} />}</label>
       <textarea value={text} spellCheck={false} rows={6}
         style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
         onChange={(event) => {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api/client';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
+import { Hint } from './ui';
 
 interface Props {
   identity: Identity;
@@ -45,21 +46,18 @@ export function OpenApiImport({ identity, onImported }: Props) {
 
   return (
     <section className="card">
-      <h2>Import OpenAPI thành service definition</h2>
-      <p className="muted">
-        Mỗi path/method trong tài liệu OpenAPI 3 trở thành một operation; definition được deploy ngay sau khi import.
-      </p>
+      <h2>OpenAPI<Hint text="Mỗi path/method thành một operation; deploy ngay sau import." /></h2>
       <div className="field">
-        <label>Service key *</label>
+        <label>Key *</label>
         <input value={key} onChange={(e) => setKey(e.target.value)} placeholder="customerApiService" />
       </div>
       <div className="field">
-        <label>Tài liệu OpenAPI JSON</label>
+        <label>JSON</label>
         <textarea rows={16} value={document} onChange={(e) => setDocument(e.target.value)} />
       </div>
       {error && <div className="alert error">{error}</div>}
       <button className="btn" onClick={run} disabled={importing || !key}>
-        {importing ? 'Đang import…' : 'Import & deploy'}
+        {importing ? 'Import…' : 'Import'}
       </button>
     </section>
   );

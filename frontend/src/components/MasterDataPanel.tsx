@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { masterDataApi } from '../api/client';
 import { ApiError, Identity, MasterDataCollection, MasterDataItem } from '../api/types';
+import { ReloadOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
+import { Hint, IconBtn } from './ui';
 
 const SAMPLE_IMPORT = JSON.stringify(
   {
@@ -60,7 +62,7 @@ export function MasterDataPanel({ identity }: { identity: Identity }) {
     setError(null);
     try {
       const imported = await masterDataApi.importCollection(identity, JSON.parse(editor), mode);
-      setNotice(`Đã import ${imported.key} version ${imported.version} (${imported.items.length} item).`);
+      setNotice(`Đã import ${imported.key} v${imported.version} (${imported.items.length} item).`);
       await load();
       setSelected(imported);
     } catch (e) {
@@ -84,12 +86,12 @@ export function MasterDataPanel({ identity }: { identity: Identity }) {
     <div className="layout">
       <section className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2>Master data collections</h2>
-          <button className="btn secondary" onClick={() => void load()} disabled={loading}>
-            {loading ? 'Đang tải…' : 'Tải lại'}
-          </button>
+          <h2>Master data</h2>
+          <IconBtn label="Tải lại" onClick={() => void load()} disabled={loading}>
+            <ReloadOutlined spin={loading} />
+          </IconBtn>
         </div>
-        {collections.length === 0 && <p className="muted">Chưa có collection nào trong tenant này.</p>}
+        {collections.length === 0 && <p className="muted">Chưa có collection.</p>}
         {collections.map((collection) => (
           <button
             key={collection.key}
@@ -103,15 +105,15 @@ export function MasterDataPanel({ identity }: { identity: Identity }) {
             </span>
           </button>
         ))}
-        <h3>Import collection (JSON)</h3>
+        <h3>Import JSON</h3>
         <div className="field">
-          <label>Chế độ import</label>
+          <label>Mode<Hint text="Replace: thay toàn bộ. Merge: gộp theo id." /></label>
           <select value={mode} onChange={(e) => setMode(e.target.value)}>
-            <option value="replace">Replace — thay toàn bộ</option>
-            <option value="merge">Merge — gộp theo id</option>
+            <option value="replace">Replace</option>
+            <option value="merge">Merge</option>
           </select>
         </div>
-        <textarea rows={14} value={editor} onChange={(e) => setEditor(e.target.value)} />
+        <textarea rows={14} aria-label="Collection JSON" value={editor} onChange={(e) => setEditor(e.target.value)} />
         <div className="row" style={{ marginTop: 12 }}>
           <button className="btn" onClick={() => void importCollection()}>Import</button>
         </div>
@@ -121,10 +123,10 @@ export function MasterDataPanel({ identity }: { identity: Identity }) {
         {error && <div className="alert error">{error}</div>}
         {notice && <div className="alert success">{notice}</div>}
         <section className="card">
-          <h2>Items{selected ? ` — ${selected.key}` : ''}</h2>
+          <h2>Items{selected ? ` · ${selected.key}` : ''}</h2>
           {selected && selected.items.length > 0 ? (
             <table>
-              <thead><tr><th>Thứ tự</th><th>ID</th><th>Nhãn</th><th>Giá trị</th><th>Yêu thích</th></tr></thead>
+              <thead><tr><th>#</th><th>ID</th><th>Nhãn</th><th>Giá trị</th><th><StarOutlined aria-label="Yêu thích" /></th></tr></thead>
               <tbody>
                 {selected.items.map((item) => (
                   <tr key={item.id}>
@@ -133,35 +135,35 @@ export function MasterDataPanel({ identity }: { identity: Identity }) {
                     <td>{item.label}</td>
                     <td>{item.value ?? '—'}</td>
                     <td>
-                      <button className="btn secondary" onClick={() => void toggleFavorite(item)}>
-                        {item.favorite ? '★ Đã thích' : '☆ Thích'}
-                      </button>
+                      <IconBtn label={item.favorite ? 'Bỏ yêu thích' : 'Yêu thích'}
+                        active={item.favorite} onClick={() => void toggleFavorite(item)}>
+                        {item.favorite ? <StarFilled /> : <StarOutlined />}
+                      </IconBtn>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           ) : (
-            <p className="muted">Chưa chọn collection hoặc collection trống.</p>
+            <p className="muted">Chưa có item.</p>
           )}
         </section>
         <section className="card" style={{ marginTop: 18 }}>
-          <h2>Autocomplete (mô phỏng form select)</h2>
+          <h2>Autocomplete<Hint text="Mô phỏng form select." /></h2>
           <div className="field">
-            <label>Gõ để tìm</label>
-            <input placeholder="Ví dụ: tháng, bán, sản…" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input placeholder="Tìm…" aria-label="Tìm gợi ý" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           {suggestions.length === 0 ? (
             <p className="muted">Không có gợi ý.</p>
           ) : (
             <table>
-              <thead><tr><th>Nhãn</th><th>Giá trị lưu</th><th /></tr></thead>
+              <thead><tr><th>Nhãn</th><th>Giá trị</th><th /></tr></thead>
               <tbody>
                 {suggestions.map((item) => (
                   <tr key={item.id}>
                     <td>{item.label}</td>
                     <td><code>{item.value ?? item.id}</code></td>
-                    <td>{item.favorite ? <span className="badge success">favorite</span> : null}</td>
+                    <td>{item.favorite ? <StarFilled aria-label="Yêu thích" title="Yêu thích" /> : null}</td>
                   </tr>
                 ))}
               </tbody>

@@ -79,7 +79,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           setContent(fallback);
           setSavedSnapshot(null);
           setVersion(null);
-          setNotice('Chưa có definition; đang sửa bảng mặc định, Save/Deploy để tạo.');
+          setNotice('Chưa có definition — Save/Deploy để tạo.');
         } else {
           setError(describeError(e));
         }
@@ -153,7 +153,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
       return;
     }
     update(imported);
-    setNotice(`Đã import ${file.name}; kiểm tra rồi Save/Deploy.`);
+    setNotice(`Đã import ${file.name} — Save/Deploy.`);
   };
 
   // --- sửa cấu trúc bảng ---
@@ -256,9 +256,8 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           options={DMN_TYPE_REFS.map((t) => ({ value: t, label: t }))}
           onChange={onTypeRef} />
       </div>
-      <button type="button" className="btn danger" onClick={onRemove}>
-        <DeleteOutlined aria-hidden /> Xóa cột
-      </button>
+      <IconBtn label="Xóa cột" danger onClick={onRemove}>
+        <DeleteOutlined /></IconBtn>
     </div>
   );
 
@@ -285,10 +284,14 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         {version != null && <span className="badge">v{version}</span>}
         <IconBtn label="Lưu definition" disabled={busy || loading}
           onClick={() => void onSave()}><SaveOutlined /></IconBtn>
-        <IconBtn label="Validate" disabled={busy || loading}
-          onClick={() => void onValidate()}><CheckCircleOutlined /></IconBtn>
-        <IconBtn label="Deploy" disabled={busy || loading}
-          onClick={() => void run(deploy)}><RocketOutlined /></IconBtn>
+        <button type="button" className="btn secondary builder-mini"
+          disabled={busy || loading} aria-label="Validate"
+          onClick={() => void onValidate()}>
+          <CheckCircleOutlined aria-hidden /> Validate</button>
+        <button type="button" className="btn builder-mini"
+          disabled={busy || loading} aria-label="Deploy"
+          onClick={() => void run(deploy)}>
+          <RocketOutlined aria-hidden /> Deploy</button>
         <IconBtn label="Evaluate thử" active={showEvaluate}
           onClick={() => setShowEvaluate((v) => !v)}><PlayCircleOutlined /></IconBtn>
         <IconBtn label="Export DMN XML"
@@ -430,15 +433,14 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           </tbody>
         </table>
       </div>
-      <button type="button" className="btn secondary" onClick={() => addRule()}>
-        <PlusOutlined aria-hidden /> Rule
-      </button>
+      <IconBtn label="Thêm rule" onClick={() => addRule()}>
+        <PlusOutlined /></IconBtn>
 
       {showEvaluate && (
         <div className="modeling-run-panel">
           <div className="field">
             <label htmlFor="dmn-variables">
-              Variables JSON <Hint text="Evaluate tự Save+Deploy trước nếu bảng đang sửa dở." />
+              Variables <Hint text="Evaluate tự Save+Deploy trước nếu bảng đang sửa dở." />
             </label>
             <textarea id="dmn-variables" rows={5} value={variablesText}
               onChange={(e) => setVariablesText(e.target.value)} />

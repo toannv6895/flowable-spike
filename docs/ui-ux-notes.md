@@ -105,3 +105,13 @@ OIDC, mẫu là avatar), hierarchy nằm trong panel thuộc tính thay vì
 đáy panel phải của từng editor, palette lưới icon thay vì list dọc
 (quyết định UX trước của Olivia giữ nguyên).
 Evidence: docs/evidence-design/49..52-ui-sang-*.png, browser 0 pageerror.
+
+## Rà soát nhiều chữ toàn UI (16/12/2026, Olivia)
+
+Chỗ còn nhiều chữ sau đợt sáng phẳng: panel SR/Data/SLA/Event còn
+heading dài, nút chữ phụ, empty state dài, label form kèm giải thích;
+Work còn heading/mô tả; builder properties còn label dài kèm mã kỹ
+thuật; identity header còn 3 ô text thường trực.
+Nguyên tắc đợt này: nút phụ icon+tooltip, nút chính chữ ngắn,
+mô tả -> tooltip ?, label ngắn, empty 1 câu, trạng thái chấm/icon,
+hành động phụ gom dropdown, aria-label đầy đủ.

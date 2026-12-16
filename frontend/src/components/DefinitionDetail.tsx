@@ -1,4 +1,6 @@
 import { ParameterDef, ServiceDefinition } from '../api/types';
+import { CheckOutlined, DeleteOutlined, EditOutlined, PlayCircleOutlined } from '@ant-design/icons';
+import { IconBtn } from './ui';
 
 interface Props {
   definition: ServiceDefinition;
@@ -12,7 +14,7 @@ function ParameterTable({ title, parameters }: { title: string; parameters: Para
     return (
       <>
         <h3>{title}</h3>
-        <p className="muted">Không khai báo.</p>
+        <p className="muted">—</p>
       </>
     );
   }
@@ -28,7 +30,7 @@ function ParameterTable({ title, parameters }: { title: string; parameters: Para
             <tr key={param.name}>
               <td><code>{param.name}</code></td>
               <td>{param.type}</td>
-              <td>{param.required ? 'Có' : 'Không'}</td>
+              <td>{param.required ? <CheckOutlined aria-label="Bắt buộc" /> : '—'}</td>
               <td>{param.path ? <code>{param.path}</code> : '—'}</td>
             </tr>
           ))}
@@ -47,8 +49,8 @@ export function DefinitionDetail({ definition, onEdit, onDelete, onTest }: Props
           <span className="badge">v{definition.version}</span>
         </h2>
         <div className="row">
-          <button className="btn secondary" onClick={onEdit}>Sửa &amp; deploy version mới</button>
-          <button className="btn danger" onClick={onDelete}>Xóa</button>
+          <IconBtn label="Sửa (deploy version mới)" onClick={onEdit}><EditOutlined /></IconBtn>
+          <IconBtn label="Xóa" danger onClick={onDelete}><DeleteOutlined /></IconBtn>
         </div>
       </div>
       <table>
@@ -57,7 +59,7 @@ export function DefinitionDetail({ definition, onEdit, onDelete, onTest }: Props
           <tr><th>Tenant</th><td>{definition.tenantId ?? 'default'}</td></tr>
           {definition.baseUrl && <tr><th>Base URL</th><td><code>{definition.baseUrl}</code></td></tr>}
           <tr><th>Auth</th><td>{definition.auth?.type ?? 'NONE'}{definition.auth?.secretRef ? <> · <code>{definition.auth.secretRef}</code></> : null}</td></tr>
-          <tr><th>Allowed groups</th><td>{definition.allowedGroups.length ? definition.allowedGroups.join(', ') : 'Mọi người trong tenant'}</td></tr>
+          <tr><th>Groups</th><td>{definition.allowedGroups.length ? definition.allowedGroups.join(', ') : 'Tất cả'}</td></tr>
         </tbody>
       </table>
 
@@ -68,17 +70,17 @@ export function DefinitionDetail({ definition, onEdit, onDelete, onTest }: Props
               {operation.method && <span className="badge method">{operation.method}</span>}{' '}
               <code>{operation.key}</code> <span className="badge">{operation.type}</span>
             </h3>
-            <button className="btn" onClick={() => onTest(operation.key)}>Test operation</button>
+            <button className="btn" onClick={() => onTest(operation.key)}><PlayCircleOutlined /> Test</button>
           </div>
           {operation.pathTemplate && <p className="muted">Path: <code>{operation.pathTemplate}</code></p>}
-          {operation.bodyTemplate && <p className="muted">Body template: <code>{operation.bodyTemplate}</code></p>}
+          {operation.bodyTemplate && <p className="muted">Body: <code>{operation.bodyTemplate}</code></p>}
           {operation.script && <p className="muted">Script: <code>{operation.script}</code></p>}
           {operation.sql && <p className="muted">SQL: <code>{operation.sql}</code></p>}
           {operation.beanName && <p className="muted">Bean: <code>{operation.beanName}</code></p>}
-          <ParameterTable title="Input parameters" parameters={operation.inputParameters} />
-          <ParameterTable title="Output parameters" parameters={operation.outputParameters} />
+          <ParameterTable title="Input" parameters={operation.inputParameters} />
+          <ParameterTable title="Output" parameters={operation.outputParameters} />
           {operation.errorParameters.length > 0 && (
-            <ParameterTable title="Error parameters" parameters={operation.errorParameters} />
+            <ParameterTable title="Error" parameters={operation.errorParameters} />
           )}
         </div>
       ))}

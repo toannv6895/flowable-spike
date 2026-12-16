@@ -20,8 +20,9 @@ import { TestPanel } from './TestPanel';
 import {
   ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
   DatabaseOutlined, FormOutlined, ImportOutlined, LayoutOutlined,
-  NodeIndexOutlined, PlusOutlined, ProfileOutlined, ReloadOutlined,
-  SafetyCertificateOutlined, SearchOutlined, ThunderboltOutlined, UnorderedListOutlined,
+  ArrowLeftOutlined, CloseOutlined, HomeOutlined, NodeIndexOutlined, PlusOutlined,
+  ProfileOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined,
+  ThunderboltOutlined, UnorderedListOutlined,
 } from '@ant-design/icons';
 import { BuilderPanelRail, Hint, IconBtn } from './ui';
 import { PALETTE } from '../formspike/builder';
@@ -212,7 +213,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
     const key = newKey.trim();
     const name = newName.trim() || key;
     if (!key || !workspaceKey || !appKey) {
-      setError('Cần chọn workspace/app và nhập key cho model mới.');
+      setError('Thiếu workspace/app/key.');
       return;
     }
     setError(null);
@@ -232,8 +233,8 @@ export function DesignShell({ identity }: { identity: Identity }) {
       if (['form', 'page', 'bpmn', 'dmn'].includes(newType)) setModelsCollapsed(true);
       setCreating(false);
       setNotice(warning
-        ? `Đã tạo model ${key} (${newType}) v${created.version}. Lưu ý: ${warning}`
-        : `Đã tạo model ${key} (${newType}) v${created.version} và definition tối thiểu ở module gốc.`);
+        ? `✓ ${key} (${newType}) v${created.version} · ${warning}`
+        : `✓ ${key} (${newType}) v${created.version}`);
     } catch (e) {
       setError(describe(e));
     }
@@ -245,10 +246,10 @@ export function DesignShell({ identity }: { identity: Identity }) {
         <div className="tabs" style={{ marginBottom: 0 }}>
           <button type="button" className={`tab${utility === 'models' ? ' active' : ''}`}
             onClick={() => setUtility('models')}><AppstoreOutlined aria-hidden /> Models</button>
-          <button type="button" className={`tab${utility === 'logs' ? ' active' : ''}`}
-            onClick={() => setUtility('logs')}><UnorderedListOutlined aria-hidden /> Logs</button>
-          <button type="button" className={`tab${utility === 'import' ? ' active' : ''}`}
-            onClick={() => setUtility('import')}><ImportOutlined aria-hidden /> OpenAPI</button>
+          <IconBtn label="Logs" active={utility === 'logs'}
+            onClick={() => setUtility('logs')}><UnorderedListOutlined /></IconBtn>
+          <IconBtn label="Import OpenAPI" active={utility === 'import'}
+            onClick={() => setUtility('import')}><ImportOutlined /></IconBtn>
         </div>
         <IconBtn label="Tải lại" disabled={loading} onClick={() => void refresh()}>
           <ReloadOutlined spin={loading} />
@@ -263,8 +264,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
         <OpenApiImport
           identity={identity}
           onImported={(definition) => {
-            setNotice(`Đã import và deploy service ${definition.key} version ${definition.version}. `
-              + 'Tạo model type=service cùng key trong Models để đưa vào app.');
+            setNotice(`✓ ${definition.key} v${definition.version} · tạo model service cùng key ở Models.`);
             setUtility('models');
           }}
         />
@@ -273,7 +273,8 @@ export function DesignShell({ identity }: { identity: Identity }) {
       {utility === 'models' && (
         <>
         <div className="design-breadcrumb" aria-label="Breadcrumb">
-          <button type="button" onClick={() => setAppView('overview')}>Workspaces</button>
+          <button type="button" aria-label="Workspaces" title="Workspaces"
+            onClick={() => setAppView('overview')}><HomeOutlined aria-hidden /></button>
           <span aria-hidden>/</span>
           <button type="button" onClick={() => setAppView('overview')}>
             {workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey}
@@ -300,10 +301,11 @@ export function DesignShell({ identity }: { identity: Identity }) {
               </button>
             ))}
           </span>
-          <button type="button" className="btn secondary design-quick-btn"
-            onClick={() => setQuickOpen(true)}>
-            <SearchOutlined aria-hidden /> Quick Search <kbd>Ctrl+K</kbd>
-          </button>
+          <span className="design-quick-btn">
+            <IconBtn label="Quick Search (Ctrl+K)" onClick={() => setQuickOpen(true)}>
+              <SearchOutlined />
+            </IconBtn>
+          </span>
         </div>
         {openTabs.length > 0 && (
           <div className="design-model-tabs" role="tablist" aria-label="Model đang mở">
@@ -319,7 +321,8 @@ export function DesignShell({ identity }: { identity: Identity }) {
                     title={dirtyTabs[tabId(model)] ? 'Chưa deploy' : 'Đã lưu'} />
                 </button>
                 <button type="button" aria-label={`Đóng tab ${model.name}`}
-                  onClick={() => closeTab(model)}>×</button>
+                  title={`Đóng tab ${model.name}`}
+                  onClick={() => closeTab(model)}><CloseOutlined aria-hidden /></button>
               </span>
             ))}
           </div>
@@ -328,8 +331,8 @@ export function DesignShell({ identity }: { identity: Identity }) {
           <section className="card">
             <h2>{apps.find((a) => a.key === appKey)?.name ?? appKey}</h2>
             <p className="muted">
-              Workspace {workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey}
-              {' · '}{models.length} model
+              {workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey}
+              {' · '}{models.length}
             </p>
             <div className="props-grid">
               {MODEL_TYPES.map(({ type, label }) => (
@@ -347,33 +350,32 @@ export function DesignShell({ identity }: { identity: Identity }) {
           <section className="card design-models">
             
             <div className="field">
-              <label htmlFor="design-workspace">Workspace</label>
-              <select id="design-workspace" value={workspaceKey}
+              <select id="design-workspace" aria-label="Workspace" title="Workspace"
+                value={workspaceKey}
                 onChange={(e) => void selectWorkspace(e.target.value)}>
-                {workspaces.length === 0 && <option value="">(chưa có workspace)</option>}
+                {workspaces.length === 0 && <option value="">Workspace</option>}
                 {workspaces.map((w) => (
                   <option key={w.key} value={w.key}>{w.name} ({w.key})</option>
                 ))}
               </select>
             </div>
             <div className="field">
-              <label htmlFor="design-app">App</label>
-              <select id="design-app" value={appKey}
+              <select id="design-app" aria-label="App" title="App" value={appKey}
                 onChange={(e) => void selectApp(e.target.value)}>
-                {visibleApps.length === 0 && <option value="">(chưa có app)</option>}
+                {visibleApps.length === 0 && <option value="">App</option>}
                 {visibleApps.map((a) => (
                   <option key={a.key} value={a.key}>{a.name} ({a.key})</option>
                 ))}
               </select>
             </div>
             <div className="field">
-              <label htmlFor="design-search">Tìm model</label>
-              <input id="design-search" value={query} placeholder="key hoặc tên…"
+              <input id="design-search" aria-label="Tìm model" value={query}
+                placeholder="Tìm model…"
                 onChange={(e) => setQuery(e.target.value)} />
             </div>
             <div className="field">
-              <label htmlFor="design-type-filter">Loại model</label>
-              <select id="design-type-filter" value={typeFilter}
+              <select id="design-type-filter" aria-label="Loại model" title="Loại model"
+                value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}>
                 <option value="all">Tất cả ({models.length})</option>
                 {MODEL_TYPES.map(({ type, label }) => (
@@ -390,6 +392,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
               )}
               {visibleModels.map((model) => (
                 <button key={`${model.type}/${model.key}`} type="button"
+                  title={`${TYPE_LABEL.get(model.type) ?? model.type} · ${model.key} · v${model.version}`}
                   className={`def-item${selected?.key === model.key
                     && selected?.type === model.type ? ' selected' : ''}`}
                   onClick={() => openModel(model)}>
@@ -397,7 +400,6 @@ export function DesignShell({ identity }: { identity: Identity }) {
                   <span className="def-main">
                     <span className="key">{model.name}</span>
                     <span className="meta">
-                      <span>{TYPE_LABEL.get(model.type) ?? model.type}</span>
                       <code>{model.key}</code><span>v{model.version}</span>
                     </span>
                   </span>
@@ -412,7 +414,6 @@ export function DesignShell({ identity }: { identity: Identity }) {
             ) : (
               <div style={{ marginTop: 8 }}>
                 <div className="field">
-                  <label>Loại model</label>
                   <div className="create-type-grid" role="radiogroup"
                     aria-label="Loại model">
                     {MODEL_TYPES.map(({ type, label }) => (
@@ -431,21 +432,22 @@ export function DesignShell({ identity }: { identity: Identity }) {
                   <Hint text="Form và Page phân biệt ngay lúc tạo; vào edit không chuyển type." />
                 </div>
                 <div className="field">
-                  <label htmlFor="new-model-key">Key</label>
-                  <input id="new-model-key" value={newKey} placeholder="vd: creditCheckForm"
+                  <input id="new-model-key" aria-label="Key" value={newKey}
+                    placeholder="Key · vd: creditCheckForm"
                     onChange={(e) => setNewKey(e.target.value)} />
                 </div>
                 <div className="field">
-                  <label htmlFor="new-model-name">Tên</label>
-                  <input id="new-model-name" value={newName} placeholder="Tên hiển thị"
+                  <input id="new-model-name" aria-label="Tên" value={newName}
+                    placeholder="Tên"
                     onChange={(e) => setNewName(e.target.value)} />
                 </div>
                 <div className="row">
                   <button type="button" className="btn" onClick={() => void createModel()}>
-                    Tạo model
+                    Tạo
                   </button>
-                  <button type="button" className="btn secondary"
-                    onClick={() => setCreating(false)}>Hủy</button>
+                  <IconBtn label="Hủy" onClick={() => setCreating(false)}>
+                    <CloseOutlined />
+                  </IconBtn>
                 </div>
                 <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/DMN tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
               </div>
@@ -491,14 +493,11 @@ function PropertiesPanel({ model, models, appName, onOpen }: {
 }) {
   const rows: [string, string][] = [
     ['Key', model.key],
-    ['Name', model.name],
-    ['Type', `${TYPE_LABEL.get(model.type) ?? model.type} (${model.type})`],
+    ['Type', TYPE_LABEL.get(model.type) ?? model.type],
     ['Version', String(model.version)],
     ['Updated', model.updatedAt],
-    ['Workspace', model.workspaceKey],
-    ['App', model.appKey],
-    ['Ref key', model.refKey],
-    ['Tenant', model.tenantId],
+    ...(model.refKey !== model.key
+      ? [['Ref key', model.refKey] as [string, string]] : []),
   ];
   return (
     <details className="card" style={{ marginBottom: 12 }}>
@@ -515,7 +514,7 @@ function PropertiesPanel({ model, models, appName, onOpen }: {
       </div>
       {model.description && <p className="muted">{model.description}</p>}
       <div className="model-hierarchy" aria-label="Model hierarchy">
-        <div className="model-hierarchy-head">Model hierarchy</div>
+        <div className="model-hierarchy-head">Hierarchy</div>
         <div className="model-hierarchy-app">{appName}</div>
         {MODEL_TYPES.filter(({ type }) => models.some((m) => m.type === type))
           .map(({ type, label }) => (
@@ -543,13 +542,13 @@ function ModelEditor({ identity, model, onDirtyChange }: {
   switch (model.type) {
     case 'form':
       return (
-        <Suspense fallback={<p className="muted">Loading form editor…</p>}>
+        <Suspense fallback={<p className="muted">Loading…</p>}>
           <FormSpikePanel identity={identity} initialMode="builder" formKey={model.refKey} onDirtyChange={onDirtyChange} />
         </Suspense>
       );
     case 'page':
       return (
-        <Suspense fallback={<p className="muted">Loading page editor…</p>}>
+        <Suspense fallback={<p className="muted">Loading…</p>}>
           <FormSpikePanel identity={identity} initialMode="page" pageKey={model.refKey} onDirtyChange={onDirtyChange} />
         </Suspense>
       );
@@ -575,13 +574,13 @@ function ModelEditor({ identity, model, onDirtyChange }: {
       );
     case 'bpmn':
       return (
-        <Suspense fallback={<p className="muted">Loading BPMN editor…</p>}>
+        <Suspense fallback={<p className="muted">Loading…</p>}>
           <BpmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
         </Suspense>
       );
     case 'dmn':
       return (
-        <Suspense fallback={<p className="muted">Loading DMN editor…</p>}>
+        <Suspense fallback={<p className="muted">Loading…</p>}>
           <DmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
         </Suspense>
       );
@@ -618,7 +617,7 @@ function ServiceModelEditor({ identity, model }: { identity: Identity; model: De
       const deployed = await api.deployDefinition(identity, next);
       setDefinition(deployed);
       setMode('view');
-      setNotice(`Đã deploy ${deployed.key} version ${deployed.version}.`);
+      setNotice(`✓ ${deployed.key} v${deployed.version}`);
     } catch (e) {
       setError(describe(e));
     } finally {
@@ -632,7 +631,7 @@ function ServiceModelEditor({ identity, model }: { identity: Identity; model: De
     try {
       await api.deleteDefinition(identity, definition.key);
       setDefinition(null);
-      setNotice(`Đã xóa definition ${definition.key} (model trong registry vẫn còn).`);
+      setNotice(`✓ Đã xóa ${definition.key} · model vẫn còn.`);
     } catch (e) {
       setError(describe(e));
     }
@@ -648,9 +647,9 @@ function ServiceModelEditor({ identity, model }: { identity: Identity; model: De
       ) : mode === 'test' && definition ? (
         <>
           <div className="row" style={{ marginBottom: 12 }}>
-            <button type="button" className="btn secondary" onClick={() => setMode('view')}>
-              ←
-            </button>
+            <IconBtn label="Quay lại" onClick={() => setMode('view')}>
+              <ArrowLeftOutlined />
+            </IconBtn>
           </div>
           <TestPanel identity={identity} definition={definition} initialOperation={testOperation} />
         </>
@@ -775,8 +774,7 @@ async function createUnderlyingDefinition(
     }
     return null;
   } catch (e) {
-    return `chưa tạo được definition tối thiểu ở module gốc (${describe(e)}). `
-      + 'Mở editor của model để tạo thủ công (kiểm tra groups ở identity bar nếu thiếu quyền).';
+    return `chưa có definition gốc (${describe(e)}) · mở editor tạo thủ công, kiểm tra groups.`;
   }
 }
 
@@ -808,7 +806,7 @@ function QuickSearch({ models, activeType, onClose, onOpenModel }: {
       .filter((item) => match(`${resolveLabel(item.label, 'vi')} ${item.type}`))
       .map((item) => ({
         kind: 'Component', label: resolveLabel(item.label, 'vi'),
-        hint: `Thêm ${item.type} vào form đang mở`,
+        hint: item.type,
         run: () => {
           window.dispatchEvent(new CustomEvent('orchestrate:add-component',
             { detail: item.type }));
@@ -818,7 +816,7 @@ function QuickSearch({ models, activeType, onClose, onOpenModel }: {
     ...(activeType === 'form' ? PROPERTY_ITEMS.filter(match).map((label) => ({
       kind: 'Property', label,
       hint: label === 'Outcomes' || label === 'Form Settings'
-        ? 'Mở Form Settings' : 'Lọc property panel',
+        ? 'Settings' : 'Property',
       run: () => {
         if (label === 'Outcomes' || label === 'Form Settings') {
           window.dispatchEvent(new CustomEvent('orchestrate:open-form-settings'));
@@ -837,7 +835,7 @@ function QuickSearch({ models, activeType, onClose, onOpenModel }: {
       <div className="quick-search" role="dialog" aria-label="Quick Search"
         onClick={(event) => event.stopPropagation()}>
         <input autoFocus aria-label="Quick Search" value={query}
-          placeholder="Tìm model, component, property…"
+          placeholder="Model, component, property…"
           onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') onClose();
@@ -852,7 +850,7 @@ function QuickSearch({ models, activeType, onClose, onOpenModel }: {
             if (event.key === 'Enter' && items[index]) items[index].run();
           }} />
         <div className="quick-search-list">
-          {items.length === 0 && <p className="muted">Không có kết quả.</p>}
+          {items.length === 0 && <p className="muted">Không thấy.</p>}
           {items.map((item, i) => (
             <button key={`${item.kind}/${item.label}/${item.hint}`} type="button"
               className={`quick-search-item${i === index ? ' active' : ''}`}

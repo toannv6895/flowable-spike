@@ -706,3 +706,20 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .create-type-tile { background: #fff; border-radius: 4px; }
 .create-type-tile.active { background: color-mix(in srgb, var(--accent) 10%, #fff); }
 .dict-suggestions { background: #fff; border-radius: 4px; }
+
+/* Identity avatar + popover: header chỉ còn 1 icon, form sửa trong popover */
+.identity { margin-left: auto; }
+.identity-avatar {
+  position: relative; width: 34px; height: 34px; border-radius: 50%;
+  border: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 12%, #fff);
+  color: var(--accent); font: inherit; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.identity-avatar:hover { border-color: var(--accent); }
+.identity-dot { position: absolute; right: -1px; bottom: -1px; border: 2px solid #fff; }
+.identity-popover { width: 260px; }
+.identity-popover .field { margin-bottom: 10px; }
+.identity-popover .field:last-child { margin-bottom: 0; }
+.identity-popover input { width: 100%; box-sizing: border-box; height: 32px; }
+.tabs { align-items: center; }
+.design-quick-btn { margin-left: auto; display: inline-flex; }

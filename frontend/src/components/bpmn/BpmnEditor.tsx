@@ -118,7 +118,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           setGraph(fallback);
           setSavedSnapshot(null);
           setVersion(null);
-          setNotice('Chưa có definition; đang sửa quy trình mặc định, Save/Deploy để tạo.');
+          setNotice('Chưa có definition — Save/Deploy để tạo.');
           setCanvasEpoch((epoch) => epoch + 1);
         } else {
           setError(describeError(e));
@@ -218,7 +218,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       setGraph(imported);
       setSelection(null);
       setCanvasEpoch((epoch) => epoch + 1);
-      setNotice(`Đã import ${file.name}; kiểm tra rồi Save/Deploy.`);
+      setNotice(`Đã import ${file.name} — Save/Deploy.`);
     } catch (e) {
       setError(`Import lỗi: ${describeError(e)}`);
     }
@@ -298,10 +298,14 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           onClick={() => void run(async () => {
             setNotice(`Đã lưu ${key} v${await save()}.`);
           })}><SaveOutlined /></IconBtn>
-        <IconBtn label="Validate" disabled={busy || loading}
-          onClick={() => void onValidate()}><CheckCircleOutlined /></IconBtn>
-        <IconBtn label="Deploy" disabled={busy || loading}
-          onClick={() => void run(deploy)}><RocketOutlined /></IconBtn>
+        <button type="button" className="btn secondary builder-mini"
+          disabled={busy || loading} aria-label="Validate"
+          onClick={() => void onValidate()}>
+          <CheckCircleOutlined aria-hidden /> Validate</button>
+        <button type="button" className="btn builder-mini"
+          disabled={busy || loading} aria-label="Deploy"
+          onClick={() => void run(deploy)}>
+          <RocketOutlined aria-hidden /> Deploy</button>
         <IconBtn label="Start process thử" active={showStart}
           onClick={() => setShowStart((v) => !v)}><PlayCircleOutlined /></IconBtn>
         <IconBtn label="Token simulation" active={showSim}
@@ -382,7 +386,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
 
         <aside className="bpmn-properties" aria-label="Properties">
           {!selectedNode && !selectedEdge && (
-            <p className="muted">Chọn node/flow để sửa thuộc tính.</p>
+            <p className="muted">Chọn node/flow</p>
           )}
           {selectedNode && (
             <>
@@ -424,7 +428,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   {propField('Event key', 'Event Registry key liên quan (sr:reference eventKey).',
                     selectedNode.props.eventKey,
                     (eventKey) => patchNode({ eventKey }))}
-                  {propField('Data object key', 'Data Object key liên quan (sr:reference dataObjectKey).',
+                  {propField('Data key', 'Data Object key liên quan (sr:reference dataObjectKey).',
                     selectedNode.props.dataObjectKey,
                     (dataObjectKey) => patchNode({ dataObjectKey }))}
                 </>
@@ -432,13 +436,13 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {(selectedNode.type === 'messageStart'
                 || selectedNode.type === 'intermediateMessage'
                 || selectedNode.type === 'boundaryMessage') && propField(
-                'Message name', 'Tên message (bpmn:Message) để correlate.',
+                'Message', 'Tên message (bpmn:Message) để correlate.',
                 selectedNode.props.messageName,
                 (messageName) => patchNode({ messageName }), 'vd: loanApproved',
               )}
               {selectedNode.type === 'scriptTask' && (
                 <>
-                  {propField('Script format', 'Ngôn ngữ script, vd groovy/javascript.',
+                  {propField('Format', 'Ngôn ngữ script, vd groovy/javascript.',
                     selectedNode.props.scriptFormat,
                     (scriptFormat) => patchNode({ scriptFormat }), 'groovy')}
                   <div className="field">
@@ -459,7 +463,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     'Mapping biến vào/ra dạng salary=salary; approved=approved (sr:reference).',
                     selectedNode.props.decisionMapping,
                     (decisionMapping) => patchNode({ decisionMapping }))}
-                  {propField('Result variable', 'Biến chứa kết quả DMN.',
+                  {propField('Result var', 'Biến chứa kết quả DMN.',
                     selectedNode.props.resultVariable,
                     (resultVariable) => patchNode({ resultVariable }))}
                 </>
@@ -481,11 +485,11 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 || selectedNode.props.parentId) && (
                 <p className="muted">
                   {selectedNode.props.parentId
-                    ? `Trong: ${selectedNode.props.parentId}` : 'Container cấp ngoài'}
+                    ? `Trong: ${selectedNode.props.parentId}` : 'Cấp ngoài'}
                 </p>
               )}
               {selectedNode.type === 'boundaryTimer' && propField(
-                'Timer duration', 'ISO-8601 duration, vd PT4H = 4 giờ, P1D = 1 ngày.',
+                'Timer', 'ISO-8601 duration, vd PT4H = 4 giờ, P1D = 1 ngày.',
                 selectedNode.props.timerDuration,
                 (timerDuration) => patchNode({ timerDuration }), 'PT4H',
               )}
@@ -506,7 +510,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                         );
                       }
                     }}>
-                    <option value="">(chưa gắn)</option>
+                    <option value="">—</option>
                     {graph.nodes
                       .filter((n) => ['userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity', 'subProcess'].includes(n.type))
                       .map((n) => (
@@ -520,7 +524,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           {selectedEdge && (
             <>
               <div className="bpmn-properties-title">
-                {selectedEdge.kind === 'message' ? 'Message flow' : 'Sequence flow'}
+                {selectedEdge.kind === 'message' ? 'Message' : 'Sequence'}
                 <code>{selectedEdge.id}</code>
               </div>
               <p className="muted">
@@ -565,7 +569,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           </div>
           {simState?.awaitingChoice && (
             <div className="bpmn-sim-choices">
-              <span>Chọn path:</span>
+              <span>Path:</span>
               {simState.awaitingChoice.edgeIds.map((edgeId) => {
                 const edge = graph.edges.find((e) => e.id === edgeId);
                 return (
@@ -593,7 +597,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         <div className="modeling-run-panel">
           <div className="field">
             <label htmlFor="bpmn-variables">
-              Variables JSON <Hint text="Start tự Save+Deploy trước nếu graph đang sửa dở." />
+              Variables <Hint text="Start tự Save+Deploy trước nếu graph đang sửa dở." />
             </label>
             <textarea id="bpmn-variables" rows={4} value={variablesText}
               onChange={(e) => setVariablesText(e.target.value)} />

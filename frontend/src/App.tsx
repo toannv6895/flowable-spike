@@ -72,7 +72,7 @@ export default function App() {
 
       {area === 'design' && <DesignShell identity={identity} />}
       {area === 'work' && (
-        <Suspense fallback={<p className="muted">Loading work…</p>}>
+        <Suspense fallback={<p className="muted">Loading…</p>}>
           <WorkPanel identity={identity} />
         </Suspense>
       )}

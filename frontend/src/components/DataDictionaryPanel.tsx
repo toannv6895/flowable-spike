@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { dictionaryApi } from '../api/client';
 import { ApiError, DataDictionaryDefinition, Identity } from '../api/types';
+import { ReloadOutlined } from '@ant-design/icons';
+import { Hint, IconBtn } from './ui';
 
 const SAMPLE_VALUE = JSON.stringify(
   { id: 'C-100', name: 'Acme Ltd', email: 'a@acme.example', risk: { tier: 'HIGH', score: 87 }, tags: ['vip'] },
@@ -43,7 +45,7 @@ export function DataDictionaryPanel({ identity }: { identity: Identity }) {
     setError(null);
     try {
       const deployed = await dictionaryApi.deploy(identity, JSON.parse(editor));
-      setResult(`Đã deploy ${deployed.key} version ${deployed.version}.`);
+      setResult(`Đã deploy ${deployed.key} v${deployed.version}.`);
       await load();
       setSelected(deployed);
     } catch (e) {
@@ -56,7 +58,7 @@ export function DataDictionaryPanel({ identity }: { identity: Identity }) {
     setError(null);
     try {
       const outcome = await dictionaryApi.validate(identity, selected.key, typeName, JSON.parse(value));
-      setResult(outcome.valid ? 'Giá trị hợp lệ với kiểu ' + typeName + '.' : 'Không hợp lệ:\n' + outcome.errors.join('\n'));
+      setResult(outcome.valid ? 'Hợp lệ.' : 'Không hợp lệ:\n' + outcome.errors.join('\n'));
     } catch (e) {
       setError(e instanceof SyntaxError ? 'JSON không hợp lệ: ' + e.message : describe(e));
     }
@@ -66,13 +68,13 @@ export function DataDictionaryPanel({ identity }: { identity: Identity }) {
     <div className="layout">
       <section className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2>Data dictionaries</h2>
-          <button className="btn secondary" onClick={() => void load()} disabled={loading}>
-            {loading ? 'Đang tải…' : 'Tải lại'}
-          </button>
+          <h2>Dictionaries</h2>
+          <IconBtn label="Tải lại" onClick={() => void load()} disabled={loading}>
+            <ReloadOutlined spin={loading} />
+          </IconBtn>
         </div>
         {error && <div className="alert error">{error}</div>}
-        {definitions.length === 0 && <p className="muted">Chưa có dictionary nào trong tenant này.</p>}
+        {definitions.length === 0 && <p className="muted">Chưa có dictionary.</p>}
         {definitions.map((definition) => (
           <button
             key={definition.key}
@@ -88,9 +90,9 @@ export function DataDictionaryPanel({ identity }: { identity: Identity }) {
         ))}
         {selected && (
           <>
-            <h3>Các type trong {selected.key}</h3>
+            <h3>Types · {selected.key}</h3>
             <table>
-              <thead><tr><th>Type</th><th>Kind</th><th>Field / item</th></tr></thead>
+              <thead><tr><th>Type</th><th>Kind</th><th>Fields</th></tr></thead>
               <tbody>
                 {selected.types.map((type) => (
                   <tr key={type.name}>
@@ -113,20 +115,19 @@ export function DataDictionaryPanel({ identity }: { identity: Identity }) {
 
       <div>
         <section className="card">
-          <h2>Editor dictionary (JSON)</h2>
-          <p className="muted">Sửa rồi deploy để tạo version mới. Type gồm object/array/enum/contentItem, field có required và pattern.</p>
-          <textarea rows={16} value={editor} onChange={(e) => setEditor(e.target.value)} />
+          <h2>Editor JSON<Hint text="Deploy tạo version mới. Type: object/array/enum/contentItem; field có required, pattern." /></h2>
+          <textarea rows={16} aria-label="Dictionary JSON" value={editor} onChange={(e) => setEditor(e.target.value)} />
           <div className="row" style={{ marginTop: 12 }}>
-            <button className="btn" onClick={() => void deploy()}>Deploy dictionary</button>
+            <button className="btn" onClick={() => void deploy()}>Deploy</button>
           </div>
         </section>
         <section className="card" style={{ marginTop: 18 }}>
-          <h2>Kiểm tra giá trị theo type</h2>
+          <h2>Validate</h2>
           <div className="field">
-            <label>Type name</label>
+            <label>Type</label>
             <input value={typeName} onChange={(e) => setTypeName(e.target.value)} />
           </div>
-          <textarea rows={8} value={value} onChange={(e) => setValue(e.target.value)} />
+          <textarea rows={8} aria-label="Giá trị JSON" placeholder="JSON" value={value} onChange={(e) => setValue(e.target.value)} />
           <div className="row" style={{ marginTop: 12 }}>
             <button className="btn" onClick={() => void validate()} disabled={!selected}>Validate</button>
           </div>

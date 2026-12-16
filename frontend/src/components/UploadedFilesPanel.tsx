@@ -3,6 +3,8 @@ import { Identity } from '../api/types';
 import { describeError, workApi } from '../formspike/api';
 import { FileRef } from '../formspike/normalize';
 import { FileDownloadLinks } from './FileDownloadLinks';
+import { DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Hint, IconBtn } from './ui';
 
 // Danh sách file đã upload (GET /api/forms/files) + xoá (DELETE
 // /api/forms/files/{fileId}) + download qua fetch gắn identity header.
@@ -24,7 +26,7 @@ export function UploadedFilesPanel({ identity, refreshNonce = 0 }: {
       setFiles(await workApi.listFiles(identity));
       setError(null);
     } catch (loadError) {
-      setError(`Tải danh sách file (GET /api/forms/files) thất bại: `
+      setError(`Tải file thất bại: `
         + describeError(loadError));
     } finally {
       setLoading(false);
@@ -42,9 +44,9 @@ export function UploadedFilesPanel({ identity, refreshNonce = 0 }: {
     try {
       await workApi.deleteFile(identity, file.fileId);
       setFiles((current) => current.filter((item) => item.fileId !== file.fileId));
-      setNotice(`Đã xoá file ${file.name ?? file.fileId}.`);
+      setNotice(`Đã xoá ${file.name ?? file.fileId}.`);
     } catch (deleteError) {
-      setError(`Xoá file ${file.name ?? file.fileId} thất bại: `
+      setError(`Xoá ${file.name ?? file.fileId} thất bại: `
         + describeError(deleteError));
     } finally {
       setDeletingId(null);
@@ -54,20 +56,16 @@ export function UploadedFilesPanel({ identity, refreshNonce = 0 }: {
   return (
     <section className="card" style={{ marginBottom: 16 }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 style={{ margin: 0 }}>File đã upload ({files.length})</h2>
-        <button type="button" className="btn secondary" disabled={loading}
-          onClick={() => void refresh()}>
-          {loading ? 'Đang tải…' : 'Refresh file'}
-        </button>
+        <h2 style={{ margin: 0 }}>Files ({files.length})
+          <Hint text="GET/DELETE /api/forms/files/{fileId}" /></h2>
+        <IconBtn label="Tải lại" disabled={loading} onClick={() => void refresh()}>
+          <ReloadOutlined spin={loading} />
+        </IconBtn>
       </div>
-      <p className="muted">
-        GET /api/forms/files · download GET /api/forms/files/{'{fileId}'} ·
-        xoá DELETE /api/forms/files/{'{fileId}'}.
-      </p>
       {notice && <div className="alert success">{notice}</div>}
       {error && <div className="alert error">{error}</div>}
       {files.length === 0 && !loading && (
-        <p className="muted">Chưa có file nào được upload.</p>
+        <p className="muted">Chưa có file.</p>
       )}
       {files.map((file) => (
         <div key={file.fileId} className="row" style={{ marginBottom: 8 }}>
@@ -75,7 +73,7 @@ export function UploadedFilesPanel({ identity, refreshNonce = 0 }: {
             <strong>{file.name ?? file.fileId}</strong>{' '}
             <code className="muted">{file.fileId}</code>
             {file.size !== undefined && (
-              <span className="muted"> · {file.size} bytes</span>
+              <span className="muted"> · {file.size} B</span>
             )}
             {file.contentType && <span className="muted"> · {file.contentType}</span>}
             {file.uploadedBy && <span className="muted"> · {file.uploadedBy}</span>}
@@ -86,11 +84,11 @@ export function UploadedFilesPanel({ identity, refreshNonce = 0 }: {
             )}
           </span>
           <FileDownloadLinks identity={identity} files={[file]} />
-          <button type="button" className="btn danger builder-mini"
+          <IconBtn label={`Xoá ${file.name ?? file.fileId}`} danger
             disabled={deletingId === file.fileId}
             onClick={() => void deleteFile(file)}>
-            {deletingId === file.fileId ? 'Đang xoá…' : 'Xoá'}
-          </button>
+            <DeleteOutlined />
+          </IconBtn>
         </div>
       ))}
     </section>

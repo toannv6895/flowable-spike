@@ -14,6 +14,8 @@ import {
   DownOutlined, MobileOutlined, RedoOutlined, RightOutlined,
   RocketOutlined, TabletOutlined, UndoOutlined,
   EyeInvisibleOutlined, EyeOutlined, SettingOutlined,
+  PlusOutlined, ReloadOutlined, FolderOpenOutlined, FileAddOutlined,
+  SwapOutlined,
 } from '@ant-design/icons';
 import { Drawer } from 'antd';
 import {
@@ -639,7 +641,7 @@ export function FormBuilder({
         {!isCollapsed && component.detailComponents && (
           <>
             <div className="builder-tree-section" style={{ marginLeft: 14 }}>
-              Chi tiết (detail)
+              Detail
             </div>
             {renderTreeList(component.detailComponents, component.id,
               undefined, 'detailComponents', depth + 1)}
@@ -675,14 +677,16 @@ export function FormBuilder({
                 onClick={() => setPreviewDevice(id)}>{icon}</IconBtn>
             ))}
           <span className="builder-topbar-sep" aria-hidden />
-          <IconBtn label={previewMode ? 'Quay lại sửa' : 'Preview (con mắt)'}
+          <IconBtn label={previewMode ? 'Quay lại sửa' : 'Preview'}
             active={previewMode} onClick={() => setPreviewMode((v) => !v)}>
             {previewMode ? <EyeInvisibleOutlined /> : <EyeOutlined />}</IconBtn>
           <IconBtn label="Form Settings" active={settingsOpen}
             onClick={() => setSettingsOpen(true)}><SettingOutlined /></IconBtn>
           <span className="builder-topbar-sep" aria-hidden />
-          <IconBtn label="Validate" disabled={busy}
-            onClick={() => void validate()}><CheckCircleOutlined /></IconBtn>
+          <button type="button" className="btn secondary builder-mini"
+            disabled={busy} aria-label="Validate"
+            onClick={() => void validate()}>
+            <CheckCircleOutlined aria-hidden /> Validate</button>
           <button type="button" className="btn builder-deploy" disabled={busy}
             onClick={() => void deploy()}><RocketOutlined aria-hidden /> Deploy</button>
           {onClose && (
@@ -727,25 +731,25 @@ export function FormBuilder({
             {leftTab === 'tree' ? (
               <div className="builder-tree">
                 <input aria-label="Tìm trong cây" className="builder-palette-search"
-                  placeholder="Tìm component trong cây…"
+                  placeholder="Tìm…"
                   value={treeQuery}
                   onChange={(event) => setTreeQuery(event.target.value)} />
                 <Hint text="Kéo node thả lên node khác để chèn trước, thả lên container để đưa vào trong." />
                 <button type="button"
                   className={`builder-tree-label builder-tree-root${selectedId === null ? ' selected' : ''}`}
                   onClick={() => { setSelectedId(null); setSettingsOpen(true); }}>
-                  ▦ {resolveLabel(schema.name, locale) || schema.key} (form)
+                  ▦ {resolveLabel(schema.name, locale) || schema.key}
                 </button>
                 {renderTreeList(schema.components, null, undefined, undefined, 0)}
                 {schema.components.filter(treeMatches).length === 0 && (
                   <p className="muted" style={{ fontSize: 12 }}>
-                    Không có component khớp “{treeQuery}”.
+                    Không khớp “{treeQuery}”.
                   </p>
                 )}
               </div>
             ) : (<>
             <input aria-label="Tìm component" className="builder-palette-search"
-              placeholder={locale === 'vi' ? 'Tìm component… (vd: bảng, chọn, chữ ký)' : 'Search components…'}
+              placeholder={locale === 'vi' ? 'Tìm…' : 'Search…'}
               value={paletteQuery}
               onChange={(event) => setPaletteQuery(event.target.value)} />
             <Hint text="Kéo hoặc bấm để thêm. Ctrl+Z/Y hoàn tác/làm lại, Ctrl+D nhân bản, Delete xoá." />
@@ -795,7 +799,7 @@ export function FormBuilder({
             })}
             {searchPalette(paletteQuery).length === 0 && (
               <p className="muted" style={{ fontSize: 12 }}>
-                Không có component khớp “{paletteQuery}”.
+                Không khớp “{paletteQuery}”.
               </p>
             )}
             </>)}
@@ -895,9 +899,9 @@ export function FormBuilder({
               onExpand={() => setRightCollapsed(false)} />
           ) : (
           <div className="builder-properties">
-            <h3 style={{ marginTop: 0 }}>Field Settings</h3>
+            <h3 style={{ marginTop: 0 }}>Field</h3>
             <input aria-label="Tìm property" className="builder-palette-search"
-              placeholder="Tìm property… (vd: label, variable)"
+              placeholder="Tìm property…"
               value={propQuery}
               onChange={(event) => setPropQuery(event.target.value)} />
             {selected ? (
@@ -914,13 +918,9 @@ export function FormBuilder({
         </div>
       )}
 
-      <Drawer title="Form Settings" placement="right" width={420}
+      <Drawer title="Settings" placement="right" width={420}
         open={settingsOpen} onClose={() => setSettingsOpen(false)}>
               <div>
-                <div className="alert info builder-info-box">
-                  Cài đặt cấp form: key/tên, outcomes hoàn thành task và
-                  definition. Sửa field/component ở panel phải.
-                </div>
                 <div className="field">
                   <label htmlFor="builder-key">Key
                     <Hint text="Định danh form, dùng khi gắn vào task/case/process và deploy version." />
@@ -938,14 +938,8 @@ export function FormBuilder({
                     })} />
                 </div>
                 <h3>Outcomes
-                  <Hint text="Outcome là nút hoàn thành task (vd Phê duyệt/Từ chối); value ghi vào biến outcome để gateway rẽ nhánh." />
+                  <Hint text="Nút hoàn thành task (vd Phê duyệt/Từ chối); value ghi vào biến outcome để gateway rẽ nhánh. Primary là nút chính. Bỏ validation: gửi khi form chưa hợp lệ. Bỏ payload: chỉ ghi outcome. Nâng cao: visible/enabled, form phụ, navigation, style." />
                 </h3>
-                <div className="alert info builder-info-box">
-                  Primary là nút chính. Bỏ qua validation cho phép gửi khi
-                  form chưa hợp lệ (vd Từ chối); bỏ qua payload chỉ ghi
-                  outcome. Mở rộng từng outcome để đặt visible/enabled,
-                  form phụ, navigation và style.
-                </div>
             {schema.outcomes.map((outcome, index) => (
               <div key={index} className="builder-outcome">
                 <input aria-label="Outcome value" value={outcome.value}
@@ -967,7 +961,7 @@ export function FormBuilder({
                       ...schema,
                       outcomes: updateOutcome(schema.outcomes, index,
                         { primary: event.target.checked || undefined }),
-                    })} /> primary
+                    })} /> Primary
                 </label>
                 <label className="builder-check">
                   <input type="checkbox" checked={Boolean(outcome.ignoreValidation)}
@@ -975,7 +969,7 @@ export function FormBuilder({
                       ...schema,
                       outcomes: updateOutcome(schema.outcomes, index,
                         { ignoreValidation: event.target.checked || undefined }),
-                    })} /> bỏ qua validation
+                    })} /> Bỏ validation
                 </label>
                 <label className="builder-check">
                   <input type="checkbox" checked={Boolean(outcome.ignorePayload)}
@@ -983,22 +977,21 @@ export function FormBuilder({
                       ...schema,
                       outcomes: updateOutcome(schema.outcomes, index,
                         { ignorePayload: event.target.checked || undefined }),
-                    })} /> bỏ qua payload
+                    })} /> Bỏ payload
                 </label>
-                <button type="button" className="btn danger builder-mini"
-                  onClick={() => applySchema({
+                <IconBtn label="Xoá outcome" danger onClick={() => applySchema({
                     ...schema, outcomes: removeOutcome(schema.outcomes, index),
-                  })}>Xoá</button>
+                  })}><DeleteOutlined /></IconBtn>
                 <details className="builder-outcome-more">
                   <summary>Nâng cao</summary>
-                  <ConditionEditor title="Hiện khi (visibleWhen)"
+                  <ConditionEditor title="Hiện khi" hint="visibleWhen"
                     condition={outcome.visibleWhen} variables={variables}
                     onChange={(condition) => applySchema({
                       ...schema,
                       outcomes: updateOutcome(schema.outcomes, index,
                         { visibleWhen: condition }),
                     })} />
-                  <ConditionEditor title="Bật khi (enabledWhen)"
+                  <ConditionEditor title="Bật khi" hint="enabledWhen"
                     condition={outcome.enabledWhen} variables={variables}
                     onChange={(condition) => applySchema({
                       ...schema,
@@ -1006,7 +999,7 @@ export function FormBuilder({
                         { enabledWhen: condition }),
                     })} />
                   <div className="field">
-                    <label>Form phụ (optional outcome form)
+                    <label>Form phụ
                       <Hint text="Key form definition mở kèm outcome này." /></label>
                     <input aria-label="Optional outcome form"
                       value={outcome.optionalOutcomeFormKey ?? ''}
@@ -1018,7 +1011,7 @@ export function FormBuilder({
                       })} />
                   </div>
                   <div className="field">
-                    <label>Navigation URL
+                    <label>Navigation
                       <Hint text="Điều hướng sau submit thành công; tương đối hoặc http/https." /></label>
                     <input aria-label="Navigation URL"
                       value={outcome.navigationUrl ?? ''} placeholder="/work"
@@ -1029,7 +1022,7 @@ export function FormBuilder({
                       })} />
                   </div>
                   <div className="field">
-                    <label>Style class
+                    <label>Style
                       <Hint text="Class CSS gắn thêm vào nút outcome." /></label>
                     <input aria-label="Style class"
                       value={outcome.styleClass ?? ''} placeholder="vd: btn-approve"
@@ -1042,18 +1035,15 @@ export function FormBuilder({
                 </details>
               </div>
             ))}
-            <button type="button" className="btn secondary"
-              onClick={() => applySchema({
+            <IconBtn label="Thêm outcome" onClick={() => applySchema({
                 ...schema, outcomes: [...schema.outcomes, createOutcome(schema.outcomes)],
-              })}>
-              Thêm outcome
-            </button>
+              })}><PlusOutlined /></IconBtn>
                 <h3>Definition</h3>
                 <div className="field">
-                  <label htmlFor="builder-open">Mở definition có sẵn</label>
+                  <label htmlFor="builder-open">Definition</label>
                   <select id="builder-open" value={openKey}
                     onChange={(event) => setOpenKey(event.target.value)}>
-                    <option value="">— definition có sẵn —</option>
+                    <option value="">— chọn —</option>
                     {definitions.map((definition) => (
                       <option key={definition.key} value={definition.key}>
                         {definition.key}
@@ -1064,26 +1054,25 @@ export function FormBuilder({
                   </select>
                 </div>
                 <div className="row" style={{ marginBottom: 12 }}>
-                  <button type="button" className="btn secondary" disabled={busy || !openKey}
-                    onClick={() => void openDefinition()}>Mở để sửa</button>
-                  <button type="button" className="btn secondary" disabled={busy}
-                    onClick={() => void refreshDefinitions()}>Tải lại danh sách</button>
+                  <IconBtn label="Mở definition" disabled={busy || !openKey}
+                    onClick={() => void openDefinition()}><FolderOpenOutlined /></IconBtn>
+                  <IconBtn label="Tải lại danh sách" disabled={busy}
+                    onClick={() => void refreshDefinitions()}><ReloadOutlined /></IconBtn>
                 </div>
                 <div className="field">
-                  <label htmlFor="builder-new-key">Tạo form mới (key)</label>
+                  <label htmlFor="builder-new-key">Key mới</label>
                   <input id="builder-new-key" placeholder="vd: leaveRequest"
                     value={newKey}
                     onChange={(event) => setNewKey(event.target.value)} />
                 </div>
                 <div className="field">
-                  <label htmlFor="builder-new-name">Tên form mới</label>
-                  <input id="builder-new-name" placeholder="Tên form mới"
+                  <label htmlFor="builder-new-name">Tên mới</label>
+                  <input id="builder-new-name" placeholder="Tên"
                     value={newName}
                     onChange={(event) => setNewName(event.target.value)} />
                 </div>
-                <button type="button" className="btn secondary" onClick={createNew}>
-                  Tạo form mới
-                </button>
+                <IconBtn label="Tạo form mới" onClick={createNew}>
+                  <FileAddOutlined /></IconBtn>
               </div>
       </Drawer>
 
@@ -1136,7 +1125,7 @@ function PropertyPanel({ component, variables, onPatch }: {
     <div>
       <p className="muted" style={{ marginTop: 0 }}>
         <span className="badge">{component.type}</span> <code>{component.id}</code>
-        {display ? ' · display, không bind variable' : ''}
+        {display && <Hint text="Display: không bind variable vào payload." />}
       </p>
       <div className="builder-prop-tabs" role="tablist" aria-label="Nhóm thuộc tính">
         {([['basic', 'Cơ bản'], ['datasource', 'Datasource'],
@@ -1156,12 +1145,12 @@ function PropertyPanel({ component, variables, onPatch }: {
         || component.type === 'attachmentList'
         || component.type === 'imageGallery') && (
         <div className="field">
-          <label htmlFor="prop-variable">
-            Variable{component.type === 'progress'
-              ? ' (đọc 0-100, để trống dùng value tĩnh)'
+          <label htmlFor="prop-variable">Variable
+            {component.type === 'progress'
+              ? <Hint text="Đọc 0-100; trống thì dùng value tĩnh." />
               : display
-                ? ' (đọc giá trị hiển thị, không vào payload)'
-                : ''}
+                ? <Hint text="Đọc giá trị hiển thị, không vào payload." />
+                : null}
           </label>
           <input id="prop-variable" value={component.variable ?? ''}
             onChange={(event) => onPatch({
@@ -1172,12 +1161,12 @@ function PropertyPanel({ component, variables, onPatch }: {
       {(component.type === 'image' || component.type === 'iframe'
         || component.type === 'pdfViewer') && (
         <div className="field">
-          <label htmlFor="prop-src">
-            {component.type === 'image'
-              ? 'Src ảnh (URL/data URL) — label là alt text'
+          <label htmlFor="prop-src">Src
+            <Hint text={component.type === 'image'
+              ? 'URL/data URL; label là alt text.'
               : component.type === 'iframe'
-                ? 'Src iframe (http/https, sandbox allow-scripts)'
-                : 'Src PDF (URL; để trống nếu dùng file/variable)'}
+                ? 'http/https, sandbox allow-scripts.'
+                : 'URL; trống nếu dùng file/variable.'} />
           </label>
           <input id="prop-src" value={component.src ?? ''}
             placeholder="https://… hoặc data:image/…"
@@ -1189,14 +1178,14 @@ function PropertyPanel({ component, variables, onPatch }: {
         <>
           <div className="grid-2">
             <div className="field">
-              <label htmlFor="prop-badge-vi">Text {component.type} (VI)</label>
+              <label htmlFor="prop-badge-vi">Text VI</label>
               <input id="prop-badge-vi" value={localizedValue(component.text, 'vi')}
                 onChange={(event) => onPatch({
                   text: withLocalizedValue(component.text, 'vi', event.target.value),
                 })} />
             </div>
             <div className="field">
-              <label htmlFor="prop-badge-en">Text {component.type} (EN)</label>
+              <label htmlFor="prop-badge-en">Text EN</label>
               <input id="prop-badge-en" value={localizedValue(component.text, 'en')}
                 onChange={(event) => onPatch({
                   text: withLocalizedValue(component.text, 'en', event.target.value),
@@ -1219,7 +1208,7 @@ function PropertyPanel({ component, variables, onPatch }: {
       )}
       {component.type === 'progress' && (
         <div className="field">
-          <label htmlFor="prop-progress-value">Value tĩnh (0-100)</label>
+          <label htmlFor="prop-progress-value">Value <Hint text="Tĩnh, 0-100." /></label>
           <input id="prop-progress-value" type="number" min={0} max={100}
             value={component.value ?? ''}
             onChange={(event) => onPatch({
@@ -1237,7 +1226,7 @@ function PropertyPanel({ component, variables, onPatch }: {
       {component.type === 'modal' && (
         <div className="grid-2">
           <div className="field">
-            <label htmlFor="prop-trigger-vi">Nhãn nút mở dialog (VI)</label>
+            <label htmlFor="prop-trigger-vi">Nút mở VI</label>
             <input id="prop-trigger-vi"
               value={localizedValue(component.triggerLabel, 'vi')}
               onChange={(event) => onPatch({
@@ -1246,7 +1235,7 @@ function PropertyPanel({ component, variables, onPatch }: {
               })} />
           </div>
           <div className="field">
-            <label htmlFor="prop-trigger-en">Nhãn nút mở dialog (EN)</label>
+            <label htmlFor="prop-trigger-en">Nút mở EN</label>
             <input id="prop-trigger-en"
               value={localizedValue(component.triggerLabel, 'en')}
               onChange={(event) => onPatch({
@@ -1301,12 +1290,12 @@ function PropertyPanel({ component, variables, onPatch }: {
         <label className="builder-check" style={{ marginBottom: 12 }}>
           <input type="checkbox" checked={Boolean(component.required)}
             onChange={(event) => onPatch({ required: event.target.checked || undefined })} />
-          Bắt buộc (required)
+          Bắt buộc
         </label>
       )}
       {component.type === 'userPicker' && (
         <div className="field">
-          <label htmlFor="prop-picker">Loại picker</label>
+          <label htmlFor="prop-picker">Picker</label>
           <select id="prop-picker" value={component.pickerKind ?? 'userGroup'}
             onChange={(event) => onPatch({ pickerKind: event.target.value as PickerKind })}>
             <option value="user">User</option>
@@ -1324,7 +1313,7 @@ function PropertyPanel({ component, variables, onPatch }: {
               onChange={(event) => onPatch({ accept: event.target.value || undefined })} />
           </div>
           <div className="field">
-            <label htmlFor="prop-maxsize">Max size (byte)</label>
+            <label htmlFor="prop-maxsize">Max size <Hint text="Byte." /></label>
             <input id="prop-maxsize" type="number" value={component.maxSize ?? ''}
               onChange={(event) => onPatch({
                 maxSize: event.target.value ? Number(event.target.value) : undefined,
@@ -1337,9 +1326,8 @@ function PropertyPanel({ component, variables, onPatch }: {
         <DatasourceEditor component={component} onPatch={onPatch} />
       ) : (
         <p className="muted" style={{ fontSize: 12 }}>
-          Component {component.type} không dùng datasource. Datasource có ở
-          select/radio/checkboxGroup/multiSelect, data object/service model
-          select/table, list và master-detail.
+          Không datasource
+          <Hint text="Có ở select/radio/checkboxGroup/multiSelect, data object/service model select/table, list, master-detail." />
         </p>
       ))}
       {propTab === 'basic' && (<>
@@ -1348,13 +1336,13 @@ function PropertyPanel({ component, variables, onPatch }: {
           <label className="builder-check" style={{ marginBottom: 8 }}>
             <input type="checkbox" checked={Boolean(component.repeat)}
               onChange={(event) => onPatch({ repeat: event.target.checked || undefined })} />
-            Lặp nhiều dòng (repeat)
+            Lặp
           </label>
           <Hint text="Component con sửa trực tiếp trên canvas: kéo từ palette vào subform, kéo sắp xếp, bấm để sửa thuộc tính. Không lồng subform/panel/tabs trong subform." />
         </div>
       )}
       <div className="field">
-        <label>Layout lưới 12 cột (span / offset)</label>
+        <label>Layout <Hint text="Lưới 12 cột: span / offset." /></label>
         <div className="grid-2">
           <select aria-label="Span (số cột)" value={layoutSpan(component)}
             onChange={(event) => {
@@ -1363,7 +1351,7 @@ function PropertyPanel({ component, variables, onPatch }: {
             }}>
             {[12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((span) => (
               <option key={span} value={span}>
-                {span}/12{span === 12 ? ' (cả hàng)' : span === 6 ? ' (1/2)' : span === 4 ? ' (1/3)' : span === 3 ? ' (1/4)' : ''}
+                {span}/12
               </option>
             ))}
           </select>
@@ -1374,12 +1362,12 @@ function PropertyPanel({ component, variables, onPatch }: {
               onPatch({ offset: offset === 0 ? undefined : offset });
             }}>
             {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((offset) => (
-              <option key={offset} value={offset}>offset {offset}</option>
+              <option key={offset} value={offset}>{offset}</option>
             ))}
           </select>
         </div>
         <div className="builder-layout-quick">
-          {[{ label: 'Cả hàng', span: 12 }, { label: '1/2', span: 6 },
+          {[{ label: '12', span: 12 }, { label: '1/2', span: 6 },
             { label: '1/3', span: 4 }, { label: '1/4', span: 3 }].map((quick) => (
             <button key={quick.span} type="button"
               className="btn secondary builder-mini"
@@ -1412,15 +1400,15 @@ function PropertyPanel({ component, variables, onPatch }: {
             })} />
         </div>
         <div className="field">
-          <label htmlFor="prop-label-pos">Vị trí label</label>
+          <label htmlFor="prop-label-pos">Vị trí</label>
           <select id="prop-label-pos" value={component.labelPosition ?? ''}
             onChange={(event) => onPatch({
               labelPosition: (event.target.value || undefined) as
                 FormComponent['labelPosition'],
             })}>
-            <option value="">(mặc định)</option>
-            <option value="top">Trên (top)</option>
-            <option value="left">Trái (left)</option>
+            <option value="">Mặc định</option>
+            <option value="top">Trên</option>
+            <option value="left">Trái</option>
           </select>
         </div>
         <div className="field">
@@ -1446,20 +1434,20 @@ function PropertyPanel({ component, variables, onPatch }: {
               onChange={(event) => onPatch({
                 ignored: event.target.checked || undefined,
               })} />
-            Ignored (không vào payload submit)
+            Ignored <Hint text="Không vào payload submit." />
           </label>
         )}
       </div>
       </>)}
       {propTab === 'condition' && (<>
-      <ConditionEditor title="Hiện khi (visibleWhen)" condition={component.visibleWhen}
+      <ConditionEditor title="Hiện khi" hint="visibleWhen" condition={component.visibleWhen}
         variables={variables}
         onChange={(condition) => onPatch({ visibleWhen: condition })} />
-      <ConditionEditor title="Bật khi (enabledWhen)"
+      <ConditionEditor title="Bật khi" hint="enabledWhen"
         condition={component.enabledWhen} variables={variables}
         onChange={(condition) => onPatch({ enabledWhen: condition })} />
       {!display && (
-        <ConditionEditor title="Bắt buộc khi (requiredWhen)"
+        <ConditionEditor title="Bắt buộc khi" hint="requiredWhen"
           condition={component.requiredWhen} variables={variables}
           onChange={(condition) => onPatch({ requiredWhen: condition })} />
       )}
@@ -1479,7 +1467,7 @@ function ColumnsEditor({ component, onPatch }: {
     onPatch({ columns: next });
   return (
     <div className="field">
-      <label>Cột bảng (name = field trong dòng dữ liệu)</label>
+      <label>Cột <Hint text="name = field trong dòng dữ liệu." /></label>
       {columns.map((column, index) => (
         <div key={index} className="builder-option" style={{ marginTop: 6 }}>
           <input aria-label="Tên cột (field)" placeholder="field"
@@ -1515,20 +1503,15 @@ function ColumnsEditor({ component, onPatch }: {
                 ? { ...c, linkTemplate: event.target.value || undefined }
                 : c))} />
           )}
-          <button type="button" className="btn danger builder-mini"
+          <IconBtn label="Xoá cột" danger
             onClick={() => setColumns(columns.filter((_, i) => i !== index))}>
-            Xoá
-          </button>
+            <DeleteOutlined /></IconBtn>
         </div>
       ))}
-      <button type="button" className="btn secondary builder-mini"
-        style={{ marginTop: 6 }}
-        onClick={() => setColumns([...columns, {
+      <IconBtn label="Thêm cột" onClick={() => setColumns([...columns, {
           name: `column${columns.length + 1}`,
           label: { vi: 'Cột mới', en: 'New column' },
-        }])}>
-        Thêm cột
-      </button>
+        }])}><PlusOutlined /></IconBtn>
     </div>
   );
 }
@@ -1570,13 +1553,14 @@ function ParityPropertyEditor({ component, onPatch }: {
             onChange={(event) => onPatch({
               mineOnly: event.target.checked || undefined,
             })} />
-          Chỉ task của tôi (mineOnly, ?mine=true)
+          Task của tôi <Hint text="mineOnly (?mine=true)." />
         </label>
       )}
       {isList && (
         <div className="field">
-          <label htmlFor="prop-maxrows">
-            Số dòng tối đa (maxRows{type === 'queryTable' || type === 'dataObjectTable' ? ' = perPage' : ''})
+          <label htmlFor="prop-maxrows">Max rows
+            <Hint text={type === 'queryTable' || type === 'dataObjectTable'
+              ? 'maxRows = perPage.' : 'maxRows.'} />
           </label>
           <input id="prop-maxrows" type="number" min={1}
             value={component.maxRows ?? ''}
@@ -1588,7 +1572,7 @@ function ParityPropertyEditor({ component, onPatch }: {
       )}
       {type === 'queryTable' && (
         <div className="field">
-          <label htmlFor="prop-query-source">Nguồn truy vấn (query.source)</label>
+          <label htmlFor="prop-query-source">Nguồn <Hint text="query.source" /></label>
           <select id="prop-query-source" value={query.source}
             onChange={(event) => onPatch({
               query: {
@@ -1597,7 +1581,7 @@ function ParityPropertyEditor({ component, onPatch }: {
               },
             })}>
             <option value="dataObject">Data object</option>
-            <option value="processVariables">Process variables</option>
+            <option value="processVariables">Variables</option>
           </select>
           <div className="field" style={{ marginTop: 8 }}>
             <label htmlFor="prop-query-key">Definition key</label>
@@ -1607,7 +1591,7 @@ function ParityPropertyEditor({ component, onPatch }: {
                 query: { ...query, definitionKey: event.target.value },
               })} />
           </div>
-          <label>Bộ lọc (field / operator / value)</label>
+          <label>Filter <Hint text="field / operator / value. POST /api/forms/query-table {source, definitionKey, filters, page, perPage}." /></label>
           {query.filters.map((filter, index) => (
             <div key={index} className="builder-option" style={{ marginTop: 6 }}>
               <input aria-label="Filter field" placeholder="field"
@@ -1638,37 +1622,29 @@ function ParityPropertyEditor({ component, onPatch }: {
                       : f),
                   },
                 })} />
-              <button type="button" className="btn danger builder-mini"
-                onClick={() => onPatch({
+              <IconBtn label="Xoá filter" danger onClick={() => onPatch({
                   query: {
                     ...query,
                     filters: query.filters.filter((_, i) => i !== index),
                   },
-                })}>Xoá</button>
+                })}><DeleteOutlined /></IconBtn>
             </div>
           ))}
-          <button type="button" className="btn secondary builder-mini"
-            style={{ marginTop: 6 }}
-            onClick={() => onPatch({
+          <IconBtn label="Thêm filter" onClick={() => onPatch({
               query: {
                 ...query,
                 filters: [...query.filters,
                   { field: '', operator: 'eq', value: '' }],
               },
-            })}>
-            Thêm filter
-          </button>
-          <p className="muted" style={{ fontSize: 12 }}>
-            POST /api/forms/query-table {'{source, definitionKey, filters, page, perPage}'}.
-          </p>
+            })}><PlusOutlined /></IconBtn>
         </div>
       )}
       {(type === 'documentGallery' || type === 'pdfViewer'
         || type === 'attachmentList' || type === 'imageGallery') && (
         <div className="field">
-          <label htmlFor="prop-fileids">
-            File IDs{type === 'pdfViewer'
-              ? ' (lấy phần tử đầu)' : ' (mỗi dòng/mục một id)'}
+          <label htmlFor="prop-fileids">File IDs
+            <Hint text={type === 'pdfViewer'
+              ? 'Lấy phần tử đầu.' : 'Mỗi dòng/mục một id.'} />
           </label>
           <textarea id="prop-fileids" rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
@@ -1684,9 +1660,9 @@ function ParityPropertyEditor({ component, onPatch }: {
       {(type === 'blankSpace' || type === 'iframe' || type === 'pdfViewer'
         || type === 'documentGallery' || type === 'imageGallery') && (
         <div className="field">
-          <label htmlFor="prop-height">
-            Chiều cao px (height{type === 'documentGallery'
-              || type === 'imageGallery' ? ', kích thước thumbnail' : ''})
+          <label htmlFor="prop-height">Height (px)
+            {type === 'documentGallery' || type === 'imageGallery'
+              ? <Hint text="Kích thước thumbnail." /> : null}
           </label>
           <input id="prop-height" type="number" min={0}
             value={component.height ?? ''}
@@ -1698,7 +1674,7 @@ function ParityPropertyEditor({ component, onPatch }: {
       )}
       {(type === 'textList' || type === 'list') && (
         <div className="field">
-          <label>Dòng text (items)</label>
+          <label>Items</label>
           {(component.items ?? []).map((item, index) => (
             <div key={index} className="builder-option" style={{ marginTop: 6 }}>
               <input aria-label="Dòng text VI" placeholder="VI"
@@ -1713,41 +1689,31 @@ function ParityPropertyEditor({ component, onPatch }: {
                   items: (component.items ?? []).map((it, i) => i === index
                     ? withLocalizedValue(it, 'en', event.target.value) : it),
                 })} />
-              <button type="button" className="btn danger builder-mini"
-                onClick={() => onPatch({
+              <IconBtn label="Xoá dòng" danger onClick={() => onPatch({
                   items: (component.items ?? []).filter((_, i) => i !== index),
-                })}>Xoá</button>
+                })}><DeleteOutlined /></IconBtn>
             </div>
           ))}
-          <button type="button" className="btn secondary builder-mini"
-            style={{ marginTop: 6 }}
-            onClick={() => onPatch({
+          <IconBtn label="Thêm dòng" onClick={() => onPatch({
               items: [...(component.items ?? []),
                 { vi: 'Dòng mới', en: 'New item' }],
-            })}>
-            Thêm dòng
-          </button>
+            })}><PlusOutlined /></IconBtn>
         </div>
       )}
       {type === 'link' && (
         <div className="field">
-          <label htmlFor="prop-href">Href (URL đích)</label>
+          <label htmlFor="prop-href">Href <Hint text="Chỉ http/https/mailto/tel hoặc đường dẫn tương đối; {variable} thay bằng giá trị form. Href nguy hiểm (javascript:/data:) hiển thị disabled." /></label>
           <input id="prop-href" value={component.href ?? ''}
             placeholder="https://… hoặc /duong-dan/{variable}"
             onChange={(event) => onPatch({
               href: event.target.value || undefined,
             })} />
-          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-            Chỉ http/https/mailto/tel hoặc đường dẫn tương đối;
-            {'{variable}'} thay bằng giá trị form. Href nguy hiểm
-            (javascript:/data:) hiển thị disabled.
-          </p>
         </div>
       )}
       {type === 'createInstanceButton' && (
         <>
           <div className="field">
-            <label htmlFor="prop-instance-kind">Loại instance (instanceKind)</label>
+            <label htmlFor="prop-instance-kind">Kind <Hint text="instanceKind" /></label>
             <select id="prop-instance-kind"
               value={component.instanceKind ?? 'process'}
               onChange={(event) => onPatch({
@@ -1759,8 +1725,8 @@ function ParityPropertyEditor({ component, onPatch }: {
             </select>
           </div>
           <div className="field">
-            <label htmlFor="prop-definition-key">
-              Definition key (process/case cần tạo)
+            <label htmlFor="prop-definition-key">Definition key
+              <Hint text="Process/case cần tạo. POST /api/forms/actions/create-instance {kind, key, variables}; variables lọc từ giá trị form." />
             </label>
             <input id="prop-definition-key"
               value={component.definitionKey ?? ''}
@@ -1768,17 +1734,13 @@ function ParityPropertyEditor({ component, onPatch }: {
               onChange={(event) => onPatch({
                 definitionKey: event.target.value,
               })} />
-            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-              POST /api/forms/actions/create-instance
-              {' {kind, key, variables}'} — variables lọc từ giá trị form.
-            </p>
           </div>
         </>
       )}
       {type === 'userEventListenerButton' && (
         <>
           <div className="field">
-            <label htmlFor="prop-plan-item">Plan item definition ID</label>
+            <label htmlFor="prop-plan-item">Plan item ID</label>
             <input id="prop-plan-item"
               value={component.planItemDefinitionId ?? ''}
               placeholder="planItemDefinitionId"
@@ -1787,8 +1749,8 @@ function ParityPropertyEditor({ component, onPatch }: {
               })} />
           </div>
           <div className="field">
-            <label htmlFor="prop-case-var">
-              Biến chứa caseInstanceId (caseInstanceIdVariable)
+            <label htmlFor="prop-case-var">Case variable
+              <Hint text="caseInstanceIdVariable: biến chứa caseInstanceId. POST /api/forms/actions/user-event {caseInstanceId, planItemDefinitionId}." />
             </label>
             <input id="prop-case-var"
               value={component.caseInstanceIdVariable ?? ''}
@@ -1796,16 +1758,12 @@ function ParityPropertyEditor({ component, onPatch }: {
               onChange={(event) => onPatch({
                 caseInstanceIdVariable: event.target.value || undefined,
               })} />
-            <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-              POST /api/forms/actions/user-event
-              {' {caseInstanceId, planItemDefinitionId}'}.
-            </p>
           </div>
         </>
       )}
       {type === 'expressionButton' && (
         <div className="field">
-          <label htmlFor="prop-expression">Expression (gán literal)</label>
+          <label htmlFor="prop-expression">Expression</label>
           <textarea id="prop-expression" rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
             value={component.expression ?? ''}
@@ -1818,9 +1776,7 @@ function ParityPropertyEditor({ component, onPatch }: {
       )}
       {type === 'dataObjectTable' && (
         <div className="field">
-          <label htmlFor="prop-do-table-key">
-            Definition key (data object)
-          </label>
+          <label htmlFor="prop-do-table-key">Definition key</label>
           <input id="prop-do-table-key"
             value={component.definitionKey ?? query.definitionKey ?? ''}
             placeholder="definitionKey"
@@ -1836,11 +1792,9 @@ function ParityPropertyEditor({ component, onPatch }: {
         </div>
       )}
       {type === 'serviceButton' && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Gọi service registry qua datasource bên dưới (serviceRegistry:
-          serviceKey/operationKey/parameters qua JSON), hoặc khai
-          action {'{kind: "service", …}'} qua JSON nâng cao.
-        </p>
+        <div className="field"><label>Service
+          <Hint text="Qua datasource serviceRegistry bên dưới (serviceKey/operationKey/parameters qua JSON), hoặc action {kind: service, …} qua JSON nâng cao." />
+        </label></div>
       )}
       {type === 'serviceModelTable' && (
         <Hint text="Bảng từ items của datasource service registry bên dưới; để trống cột thì suy cột từ dòng dữ liệu đầu tiên." />
@@ -1902,11 +1856,11 @@ function DatasourceEditor({ component, onPatch }: {
             setDatasource({ type: 'serviceRegistry', serviceKey: '', operationKey: '' });
           }
         }}>
-        <option value="">(không có)</option>
-        <option value="static">Static options</option>
+        <option value="">Không</option>
+        <option value="static">Static</option>
         <option value="masterData">Master data</option>
         <option value="dataObject">Data object</option>
-        <option value="serviceRegistry">Service registry</option>
+        <option value="serviceRegistry">Service</option>
       </select>
       {datasource?.type === 'static' && (
         <div style={{ marginTop: 8 }}>
@@ -1934,21 +1888,19 @@ function DatasourceEditor({ component, onPatch }: {
                   options: datasource.options.map((o, i) => i === index
                     ? { ...o, value: event.target.value } : o),
                 })} />
-              <button type="button" className="btn danger builder-mini"
-                onClick={() => setDatasource({
+              <IconBtn label="Xoá option" danger onClick={() => setDatasource({
                   type: 'static',
                   options: datasource.options.filter((_, i) => i !== index),
-                })}>Xoá</button>
+                })}><DeleteOutlined /></IconBtn>
             </div>
           ))}
-          <button type="button" className="btn secondary builder-mini"
-            onClick={() => setDatasource({
+          <IconBtn label="Thêm option" onClick={() => setDatasource({
               type: 'static',
               options: [...datasource.options, {
                 label: { vi: 'Lựa chọn mới', en: 'New option' },
                 value: `option${datasource.options.length + 1}`,
               }],
-            })}>Thêm option</button>
+            })}><PlusOutlined /></IconBtn>
         </div>
       )}
       {datasource?.type === 'masterData' && (
@@ -2009,14 +1961,14 @@ function DatasourceFieldMapping({ datasource, setDatasource }: {
     <div className="grid-2">
       <div className="field">
         <label>Label field</label>
-        <input value={datasource.labelField ?? ''} placeholder="(mặc định)"
+        <input value={datasource.labelField ?? ''} placeholder="Mặc định"
           onChange={(event) => setDatasource({
             ...datasource, labelField: event.target.value || undefined,
           })} />
       </div>
       <div className="field">
         <label>Value field</label>
-        <input value={datasource.valueField ?? ''} placeholder="(mặc định)"
+        <input value={datasource.valueField ?? ''} placeholder="Mặc định"
           onChange={(event) => setDatasource({
             ...datasource, valueField: event.target.value || undefined,
           })} />
@@ -2038,7 +1990,7 @@ function SectionsEditor({ component, onPatch }: {
   };
   return (
     <div className="field">
-      <label>{noun} (kéo component vào từng {noun.toLowerCase()} trên canvas)</label>
+      <label>{noun} <Hint text={`Kéo component vào từng ${noun.toLowerCase()} trên canvas.`} /></label>
       {sections.map((section, index) => (
         <div key={index} className="builder-option">
           <input aria-label={`Label ${noun} VI`} placeholder="Label VI"
@@ -2051,25 +2003,23 @@ function SectionsEditor({ component, onPatch }: {
             onChange={(event) => setSections(sections.map((t, i) => i === index
               ? { ...t, label: withLocalizedValue(t.label, 'en', event.target.value) }
               : t))} />
-          <span className="muted" style={{ fontSize: 12 }}>
-            {section.components.length} component
+          <span className="muted" style={{ fontSize: 12 }}
+            title={`${section.components.length} component`}>
+            {section.components.length}
           </span>
-          <button type="button" className="btn danger builder-mini"
+          <IconBtn label={`Xoá ${noun.toLowerCase()}`} danger
             onClick={() => setSections(sections.filter((_, i) => i !== index))}>
-            Xoá {noun.toLowerCase()}
-          </button>
+            <DeleteOutlined /></IconBtn>
         </div>
       ))}
-      <button type="button" className="btn secondary builder-mini"
+      <IconBtn label={`Thêm ${noun.toLowerCase()}`}
         onClick={() => setSections([...sections, {
           label: {
             vi: `${noun} ${sections.length + 1}`,
             en: `${noun} ${sections.length + 1}`,
           },
           components: [],
-        }])}>
-        Thêm {noun.toLowerCase()}
-      </button>
+        }])}><PlusOutlined /></IconBtn>
     </div>
   );
 }
@@ -2082,7 +2032,7 @@ function ActionEditor({ component, onPatch }: {
   const setAction = (next: FormComponent['action']) => onPatch({ action: next });
   return (
     <div className="field">
-      <label htmlFor="prop-action-kind">Hành động khi bấm</label>
+      <label htmlFor="prop-action-kind">Action</label>
       <select id="prop-action-kind"
         value={component.type === 'button' && !component.action
           ? '' : action.kind}
@@ -2094,11 +2044,11 @@ function ActionEditor({ component, onPatch }: {
               ? { kind: 'event', channelKey: '', eventKey: '' }
               : { kind: 'script', script: "status = 'done'" })}>
         {component.type === 'button' && (
-          <option value="">Không hành động (nút thường)</option>
+          <option value="">Không</option>
         )}
-        <option value="script">Script (gán literal)</option>
-        <option value="service">Service registry</option>
-        <option value="event">Publish event (channel nội bộ)</option>
+        <option value="script">Script</option>
+        <option value="service">Service</option>
+        <option value="event">Event</option>
       </select>
       {component.type === 'button' && !component.action ? null
         : action.kind === 'event' ? (
@@ -2149,7 +2099,7 @@ function ActionEditor({ component, onPatch }: {
               })} />
           </div>
           <div className="field">
-            <label htmlFor="prop-action-parameters">Parameters (JSON)</label>
+            <label htmlFor="prop-action-parameters">Parameters <Hint text="JSON." /></label>
             <textarea id="prop-action-parameters" rows={2}
               style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
               defaultValue={JSON.stringify(action.parameters ?? {})}
@@ -2181,13 +2131,13 @@ function ChartEditor({ component, onPatch }: {
   const setData = (next: FormComponent['data']) => onPatch({ data: next });
   return (
     <div className="field">
-      <label htmlFor="prop-chart-type">Loại biểu đồ</label>
+      <label htmlFor="prop-chart-type">Chart</label>
       <select id="prop-chart-type" value={component.chartType ?? 'bar'}
         onChange={(event) => onPatch({
           chartType: event.target.value as FormComponent['chartType'],
         })}>
-        <option value="bar">Cột (bar)</option>
-        <option value="line">Đường (line)</option>
+        <option value="bar">Bar</option>
+        <option value="line">Line</option>
       </select>
       {data.map((point, index) => (
         <div key={index} className="builder-option" style={{ marginTop: 6 }}>
@@ -2204,25 +2154,21 @@ function ChartEditor({ component, onPatch }: {
           <input aria-label="Giá trị điểm dữ liệu" type="number" value={point.value}
             onChange={(event) => setData(data.map((d, i) => i === index
               ? { ...d, value: Number(event.target.value) || 0 } : d))} />
-          <button type="button" className="btn danger builder-mini"
+          <IconBtn label="Xoá điểm" danger
             onClick={() => setData(data.filter((_, i) => i !== index))}>
-            Xoá
-          </button>
+            <DeleteOutlined /></IconBtn>
         </div>
       ))}
-      <button type="button" className="btn secondary builder-mini"
-        style={{ marginTop: 6 }}
-        onClick={() => setData([...data, {
+      <IconBtn label="Thêm điểm" onClick={() => setData([...data, {
           label: { vi: 'Mục mới', en: 'New' }, value: 0,
-        }])}>
-        Thêm điểm dữ liệu
-      </button>
+        }])}><PlusOutlined /></IconBtn>
     </div>
   );
 }
 
-function ConditionEditor({ title, condition, variables, onChange }: {
+function ConditionEditor({ title, hint, condition, variables, onChange }: {
   title: string;
+  hint?: string;
   condition: Condition | undefined;
   variables: string[];
   onChange: (condition: Condition | undefined) => void;
@@ -2233,20 +2179,18 @@ function ConditionEditor({ title, condition, variables, onChange }: {
   if (complex) {
     return (
       <div className="field">
-        <label>{title}</label>
+        <label>{title}{hint && <Hint text={hint} />}</label>
         <Hint text="Điều kiện phức tạp hiện tại được giữ nguyên nếu không sửa tại đây (sửa chi tiết qua JSON nâng cao)." />
         <pre style={{ maxHeight: 120 }}>
           {typeof condition === 'string' ? condition : JSON.stringify(condition, null, 2)}
         </pre>
         <div className="row">
-          <button type="button" className="btn secondary builder-mini"
-            onClick={() => onChange(undefined)}>Xoá điều kiện</button>
-          <button type="button" className="btn secondary builder-mini"
+          <IconBtn label="Xoá điều kiện" danger
+            onClick={() => onChange(undefined)}><DeleteOutlined /></IconBtn>
+          <IconBtn label="Điều kiện đơn giản"
             onClick={() => onChange(buildSimpleCondition({
               variable: variables[0] ?? '', op: 'eq', value: '',
-            }))}>
-            Thay bằng điều kiện đơn giản
-          </button>
+            }))}><SwapOutlined /></IconBtn>
         </div>
       </div>
     );
@@ -2258,7 +2202,7 @@ function ConditionEditor({ title, condition, variables, onChange }: {
           onChange={(event) => onChange(event.target.checked
             ? buildSimpleCondition({ variable: variables[0] ?? '', op: 'eq', value: '' })
             : undefined)} />
-        {title}
+        {title}{hint && <Hint text={hint} />}
       </label>
       {simple && (
         <div className="builder-option" style={{ marginTop: 6 }}>
@@ -2280,7 +2224,7 @@ function ConditionEditor({ title, condition, variables, onChange }: {
           </select>
           {simple.op !== 'empty' && simple.op !== 'notEmpty' && (
             <input aria-label="Giá trị điều kiện" value={simple.value}
-              placeholder="giá trị (true/false/số/chuỗi)"
+              placeholder="giá trị" title="true/false/số/chuỗi"
               onChange={(event) => onChange(buildSimpleCondition({
                 ...simple, value: event.target.value,
               }))} />
@@ -2362,17 +2306,12 @@ function BuilderList(props: BuilderListProps) {
       {components.length === 0 && (depth === 0 ? (
         <div className="builder-empty">
           <div className="builder-empty-icon" aria-hidden>⊞</div>
-          <strong>{blocked
-            ? 'Không thể thả loại component này vào đây.'
-            : 'Form chưa có component nào'}</strong>
-          <span>Kéo component đầu tiên từ palette bên trái vào đây,
-            hoặc bấm vào một component trong palette để thêm.</span>
+          <strong>{blocked ? 'Không thả được' : 'Trống'}</strong>
+          {!blocked && <span>Kéo từ palette</span>}
         </div>
       ) : (
         <p className="muted" style={{ margin: '4px 0', fontSize: 12 }}>
-          {blocked
-            ? 'Không thể thả loại component này vào đây.'
-            : 'Trống — kéo component từ palette vào đây.'}
+          {blocked ? 'Không thả được' : 'Trống'}
         </p>
       ))}
       {components.map((component, index) => (
@@ -2527,7 +2466,7 @@ function BuilderItem(props: BuilderListProps & {
     >
       {resizingSpan !== null ? (
         <span className="builder-span-badge">
-          {offset > 0 ? `offset ${offset} · ` : ''}{resizingSpan}/12 cột
+          {offset > 0 ? `offset ${offset} · ` : ''}{resizingSpan}/12
         </span>
       ) : isSelected && props.showGrid ? (
         <span className="builder-span-badge">
@@ -2555,7 +2494,7 @@ function BuilderItem(props: BuilderListProps & {
             event.stopPropagation();
             setEditingLabel(resolveLabel(component.label, locale));
           }}>
-          {resolveLabel(component.label, locale) || '(không nhãn)'}
+          {resolveLabel(component.label, locale) || '—'}
           {component.required ? ' *' : ''}
         </span>
       )}
@@ -2574,7 +2513,7 @@ function BuilderItem(props: BuilderListProps & {
               className={span === quickSpan ? 'active' : ''}
               title={`Bề rộng ${quickSpan}/12`}
               onClick={(event) => { event.stopPropagation(); props.onResize(component.id, quickSpan); }}>
-              {quickSpan === 12 ? 'Cả hàng' : `1/${12 / quickSpan}`}
+              {quickSpan === 12 ? '12' : `1/${12 / quickSpan}`}
             </button>
           ))}
           <button type="button" title="Nhân bản (Ctrl+D)" aria-label="Nhân bản"
@@ -2637,8 +2576,7 @@ function BuilderItem(props: BuilderListProps & {
           ))}
           {sectionListOf(component).length === 0 && (
             <p className="muted" style={{ fontSize: 12 }}>
-              Chưa có {sectionNoun(component.type).toLowerCase()} — thêm trong
-              panel thuộc tính.
+              Trống
             </p>
           )}
         </div>
@@ -2667,7 +2605,7 @@ function CanvasMock({ component, locale }: { component: FormComponent; locale: L
     case 'heading': return <span className="builder-mock mock-heading">{label}</span>;
     case 'label': case 'textDisplay': return <span className="builder-mock">{label}</span>;
     case 'divider': return <span className="builder-mock mock-divider" aria-hidden />;
-    case 'blankSpace': return <span className="builder-mock muted">(khoảng trống)</span>;
+    case 'blankSpace': return <span className="builder-mock muted">(trống)</span>;
     case 'checkbox': case 'switch':
       return <span className="builder-mock">{component.type === 'checkbox' ? '☑' : '⏻'} {label}</span>;
     case 'radio': case 'checkboxGroup':
@@ -2682,7 +2620,7 @@ function CanvasMock({ component, locale }: { component: FormComponent; locale: L
       return <span className="builder-mock mock-input">{component.type === 'slider' ? '●──────' : placeholder}</span>;
     case 'password': return <span className="builder-mock mock-input">••••••••</span>;
     case 'file': case 'signature':
-      return <span className="builder-mock mock-dashed">{component.type === 'file' ? '⇪ Tải tệp lên' : '✎ Ký tại đây'}</span>;
+      return <span className="builder-mock mock-dashed">{component.type === 'file' ? '⇪ File' : '✎ Ký'}</span>;
     case 'button': case 'actionButton': case 'createInstanceButton':
     case 'userEventListenerButton': case 'expressionButton': case 'serviceButton':
       return <span className="builder-mock mock-button">{label}</span>;

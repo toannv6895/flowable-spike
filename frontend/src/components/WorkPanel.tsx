@@ -27,9 +27,11 @@ import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
 import { UploadedFilesPanel } from './UploadedFilesPanel';
 import {
-  PlayCircleOutlined, ReloadOutlined, RocketOutlined,
+  CloseOutlined, FormOutlined, MoreOutlined, PlayCircleOutlined,
+  ReloadOutlined, RocketOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
-import { IconBtn, LocaleSelect } from './ui';
+import { Dropdown, Tooltip } from 'antd';
+import { Hint, IconBtn, LocaleSelect } from './ui';
 
 // Work UI: deploy + start process mẫu qua start form, danh sách task thật
 // (GET /api/work/tasks) kèm dueDate/SLA, mở form từ task; form scope theo
@@ -115,7 +117,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       setTasks(await workApi.listTasks(identity, mineOnly));
       if (clearErrorOnSuccess) setError(null);
     } catch (loadError) {
-      setError(`Tải danh sách task thất bại: ${describeError(loadError)}`);
+      setError(`Task: ${describeError(loadError)}`);
     } finally {
       setLoadingTasks(false);
     }
@@ -131,11 +133,11 @@ export function WorkPanel({ identity }: { identity: Identity }) {
     setNotice(null);
     try {
       await workApi.claimTask(identity, task.taskId);
-      setNotice(`Đã claim task ${task.taskId} cho ${identity.user}.`);
+      setNotice(`✓ Claim ${task.taskId} · ${identity.user}`);
       await refreshTasks(false);
     } catch (claimError) {
       // 409: task đã có assignee (người khác claim trước) — hiện rõ lỗi.
-      setError(`Claim task ${task.taskId} thất bại: ${describeError(claimError)}`);
+      setError(`Claim ${task.taskId}: ${describeError(claimError)}`);
       await refreshTasks(false);
     } finally {
       setClaimingId(null);
@@ -155,9 +157,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
     } catch (loadError) {
       errors.push(`case instances: ${describeError(loadError)}`);
     }
-    setInstanceError(errors.length > 0
-      ? `Tải danh sách instance thất bại (${errors.join('; ')}).`
-      : null);
+    setInstanceError(errors.length > 0 ? `Instance: ${errors.join('; ')}` : null);
     setLoadingInstances(false);
   }, [identity]);
 
@@ -173,14 +173,13 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       const body = await workApi.startSampleCase(identity);
       const caseInstanceId = extractCaseInstanceId(body);
       setNotice(caseInstanceId
-        ? `Đã start case mẫu, caseInstanceId: ${caseInstanceId}`
-        : `Đã gọi ${START_SAMPLE_CASE_URL} nhưng backend không trả caseInstanceId/id.`);
+        ? `✓ Case ${caseInstanceId}`
+        : `✓ ${START_SAMPLE_CASE_URL} · không có caseInstanceId`);
       await refreshInstances();
       await refreshTasks(false);
     } catch (startError) {
       // Backend đặt tên endpoint khác thì lỗi hiện rõ tại đây để đối chiếu.
-      setError(`Start case mẫu qua POST ${START_SAMPLE_CASE_URL} thất bại: `
-        + describeError(startError));
+      setError(`Case mẫu POST ${START_SAMPLE_CASE_URL}: ` + describeError(startError));
     } finally {
       setStartingCase(false);
     }
@@ -205,8 +204,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
         schema = normalizeFormDefinition(definition, scope.formKey);
       }
       if (!schema) {
-        setError(`${label} instance ${instance.id}: backend không trả form definition `
-          + 'có components[] (scope chưa gắn form?).');
+        setError(`${label} ${instance.id}: chưa gắn form.`);
         return;
       }
       setScopeSchema(schema);
@@ -214,8 +212,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       setScopeFormKey(scope.formKey ?? schema.key);
       setUploadedFiles((current) => mergeFiles(current, extractFileRefs(scope.variables)));
     } catch (loadError) {
-      setError(`Mở form scope của ${label.toLowerCase()} instance ${instance.id} `
-        + `thất bại: ${describeError(loadError)}`);
+      setError(`Form ${label.toLowerCase()} ${instance.id}: ${describeError(loadError)}`);
     } finally {
       setScopeLoading(false);
     }
@@ -227,14 +224,14 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       const payload = await workApi.getStartForm(identity, SAMPLE_PROCESS_KEY);
       const { schema, variables } = normalizeRuntimeForm(payload, SAMPLE_PROCESS_KEY);
       if (!schema) {
-        setError(`Start form ${SAMPLE_PROCESS_KEY}: backend trả definition không có components[].`);
+        setError(`Start form ${SAMPLE_PROCESS_KEY}: không có components[].`);
         return;
       }
       setStartSchema(schema);
       setStartVariables(variables);
       setStartProblems([]);
     } catch (loadError) {
-      setError(`Tải start form thất bại: ${describeError(loadError)}`);
+      setError(`Start form: ${describeError(loadError)}`);
     } finally {
       setStartLoading(false);
     }
@@ -246,13 +243,12 @@ export function WorkPanel({ identity }: { identity: Identity }) {
     setNotice(null);
     try {
       const body = await workApi.deploySampleProcess(identity);
-      setNotice(`Đã deploy process mẫu ${SAMPLE_PROCESS_KEY} (${summarizeDeploy(body ?? {})}). `
-        + 'Điền start form bên dưới để khởi tạo process.');
+      setNotice(`✓ ${SAMPLE_PROCESS_KEY} (${summarizeDeploy(body ?? {})})`);
       await loadStartForm();
       // Không xóa lỗi tải start form (nếu có) khi refresh task thành công.
       await refreshTasks(false);
     } catch (deployError) {
-      setError(`Deploy process mẫu thất bại: ${describeError(deployError)}`);
+      setError(`Deploy ${SAMPLE_PROCESS_KEY}: ${describeError(deployError)}`);
     } finally {
       setDeploying(false);
     }
@@ -274,14 +270,14 @@ export function WorkPanel({ identity }: { identity: Identity }) {
         schema = normalizeFormDefinition(definition, runtime.formKey ?? task.formKey ?? undefined);
       }
       if (!schema) {
-        setError(`Task ${task.taskId}: backend không trả form definition có components[].`);
+        setError(`Task ${task.taskId}: chưa gắn form.`);
         return;
       }
       setTaskSchema(schema);
       setTaskVariables(runtime.variables);
       setUploadedFiles((current) => mergeFiles(current, extractFileRefs(runtime.variables)));
     } catch (loadError) {
-      setError(`Mở form của task ${task.taskId} thất bại: ${describeError(loadError)}`);
+      setError(`Form task ${task.taskId}: ${describeError(loadError)}`);
     } finally {
       setTaskLoading(false);
     }
@@ -294,8 +290,8 @@ export function WorkPanel({ identity }: { identity: Identity }) {
         setProcessInstanceId(instanceId);
         setStartProblems([]);
         setNotice(instanceId
-          ? `Đã khởi tạo process, processInstanceId: ${instanceId}`
-          : 'Đã submit start form nhưng backend không trả processInstanceId.');
+          ? `✓ Process ${instanceId}`
+          : '✓ Start form · không có processInstanceId');
         setStartNonce((nonce) => nonce + 1);
         void refreshTasks();
       } else {
@@ -306,8 +302,8 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       if (result.ok) {
         setScopeResult(isRecord(result.body) ? result.body : { result: result.body });
         setScopeProblems([]);
-        setNotice(`Đã submit form scope${scopeInstance
-          ? ` của ${scopeInstance.scopeType} instance ${scopeInstance.id}` : ''}.`);
+        setNotice(`✓ ${scopeInstance
+          ? `${scopeInstance.scopeType} ${scopeInstance.id}` : 'Form scope'}`);
         void refreshInstances();
         void refreshTasks(false);
       } else {
@@ -318,9 +314,9 @@ export function WorkPanel({ identity }: { identity: Identity }) {
     if (result.kind === 'task') {
       if (result.ok) {
         const body = isRecord(result.body) ? result.body : {};
-        setNotice(`Đã hoàn thành task${selectedTask ? ` ${selectedTask.taskId}` : ''}`
-          + `${body.submissionId ? `, submissionId ${String(body.submissionId)}` : ''}`
-          + `${body.outcome ? `, outcome ${String(body.outcome)}` : ''}.`);
+        setNotice(`✓ Task${selectedTask ? ` ${selectedTask.taskId}` : ''}`
+          + `${body.submissionId ? ` · ${String(body.submissionId)}` : ''}`
+          + `${body.outcome ? ` · ${String(body.outcome)}` : ''}`);
         setTaskProblems([]);
         setSelectedTask(null);
         setTaskSchema(null);
@@ -368,30 +364,41 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           <LocaleSelect value={locale} onChange={setLocale} />
         </div>
         <div className="row">
-          <button type="button" className="btn" disabled={deploying || startLoading}
-            onClick={() => void deployAndStart()}>
-            <RocketOutlined aria-hidden /> {deploying ? 'Đang deploy…' : 'Start process mẫu'}
-          </button>
-          <button type="button" className="btn secondary" disabled={startLoading}
-            onClick={() => void loadStartForm()}>
-            <PlayCircleOutlined aria-hidden /> Start form
-          </button>
-          <IconBtn label="Tải lại task" disabled={loadingTasks}
-            onClick={() => void refreshTasks()}>
-            <ReloadOutlined spin={loadingTasks} /></IconBtn>
-          <button type="button" className="btn secondary" disabled={startingCase}
-            onClick={() => void startSampleCase()}>
-            <PlayCircleOutlined aria-hidden /> {startingCase ? 'Đang start…' : 'Case mẫu'}
-          </button>
-          <IconBtn label="Tải lại instance" disabled={loadingInstances}
-            onClick={() => void refreshInstances()}>
-            <ReloadOutlined spin={loadingInstances} /></IconBtn>
+          <Tooltip title="Deploy + start process mẫu">
+            <button type="button" className="btn" disabled={deploying || startLoading}
+              aria-label="Deploy + start process mẫu"
+              onClick={() => void deployAndStart()}>
+              <RocketOutlined aria-hidden /> {deploying ? 'Deploy…' : 'Process mẫu'}
+            </button>
+          </Tooltip>
+          <Dropdown trigger={['click']} placement="bottomLeft" menu={{
+            items: [
+              { key: 'start-form', icon: <PlayCircleOutlined />,
+                label: 'Start form', disabled: startLoading },
+              { key: 'case', icon: <PlayCircleOutlined />,
+                label: startingCase ? 'Case…' : 'Case mẫu', disabled: startingCase },
+              { type: 'divider' },
+              { key: 'tasks', icon: <ReloadOutlined spin={loadingTasks} />,
+                label: 'Tải lại task', disabled: loadingTasks },
+              { key: 'instances', icon: <ReloadOutlined spin={loadingInstances} />,
+                label: 'Tải lại instance', disabled: loadingInstances },
+            ],
+            onClick: ({ key }) => {
+              if (key === 'start-form') void loadStartForm();
+              if (key === 'case') void startSampleCase();
+              if (key === 'tasks') void refreshTasks();
+              if (key === 'instances') void refreshInstances();
+            },
+          }}>
+            <button type="button" className="icon-btn" aria-label="Hành động khác"
+              title="Hành động khác"><MoreOutlined aria-hidden /></button>
+          </Dropdown>
         </div>
         {notice && <div className="alert success" style={{ marginTop: 12 }}>{notice}</div>}
         {error && <div className="alert error" style={{ marginTop: 12 }}>{error}</div>}
         <FileDownloadLinks identity={identity} files={uploadedFiles} />
 
-        {startLoading && <p className="muted">Đang tải start form…</p>}
+        {startLoading && <p className="muted">Loading…</p>}
         {startSchema && (
           <div style={{ marginTop: 16 }}>
             <h3>Start form — {SAMPLE_PROCESS_KEY}</h3>
@@ -406,12 +413,12 @@ export function WorkPanel({ identity }: { identity: Identity }) {
             />
             {processInstanceId && (
               <div className="alert success" style={{ marginTop: 12 }}>
-                processInstanceId: <code>{processInstanceId}</code>
+                Process <code>{processInstanceId}</code>
               </div>
             )}
             {startProblems.length > 0 && (
               <div className="alert error" style={{ marginTop: 12 }}>
-                Start form bị từ chối (problems):
+                Lỗi:
                 <FormProblems problems={startProblems} />
               </div>
             )}
@@ -422,14 +429,15 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0 }}>Task ({tasks.length})</h2>
-          <label className="builder-check">
+          <label className="builder-check"
+            title={`mine=true · assignee/candidate của ${identity.user}`}>
             <input type="checkbox" checked={mineOnly}
               onChange={(event) => setMineOnly(event.target.checked)} />
-            Của tôi (mine=true: assignee/candidate của {identity.user})
+            Của tôi
           </label>
         </div>
         {tasks.length === 0 && !loadingTasks && (
-          <p className="muted">Chưa có task nào. Deploy + start process mẫu ở trên, hoặc Refresh.</p>
+          <p className="muted">Chưa có task.</p>
         )}
         {tasks.length > 0 && (
           <div style={{ overflowX: 'auto' }}>
@@ -439,10 +447,10 @@ export function WorkPanel({ identity }: { identity: Identity }) {
                   <th>Task</th>
                   <th>Assignee</th>
                   <th>Candidate</th>
-                  <th>Tạo lúc</th>
-                  <th>Due date</th>
+                  <th>Tạo</th>
+                  <th>Due</th>
                   <th>SLA</th>
-                  <th>Process instance</th>
+                  <th>Instance</th>
                   <th>Form</th>
                   <th />
                 </tr>
@@ -457,10 +465,12 @@ export function WorkPanel({ identity }: { identity: Identity }) {
                     <td>{task.assignee ?? '—'}</td>
                     <td>
                       {task.candidateUsers.length > 0 && (
-                        <div>user: {task.candidateUsers.join(', ')}</div>
+                        <div title="Candidate user"><UserOutlined aria-hidden />{' '}
+                          {task.candidateUsers.join(', ')}</div>
                       )}
                       {task.candidateGroups.length > 0 && (
-                        <div>group: {task.candidateGroups.join(', ')}</div>
+                        <div title="Candidate group"><TeamOutlined aria-hidden />{' '}
+                          {task.candidateGroups.join(', ')}</div>
                       )}
                       {task.candidateUsers.length === 0
                         && task.candidateGroups.length === 0 && '—'}
@@ -469,17 +479,17 @@ export function WorkPanel({ identity }: { identity: Identity }) {
                     <td>{formatDate(task.dueDate)}</td>
                     <td>
                       {task.sla ? (
-                        <div>
-                          <span className={`badge ${task.sla.breached ? 'error' : 'success'}`}>
-                            {task.sla.state ?? 'sla'}{task.sla.breached ? ' · breached' : ''}
-                          </span>
-                          {task.sla.completionDue && (
-                            <div className="muted">completion: {formatDate(task.sla.completionDue)}</div>
-                          )}
-                          {task.sla.reactionDue && (
-                            <div className="muted">reaction: {formatDate(task.sla.reactionDue)}</div>
-                          )}
-                        </div>
+                        <span title={[
+                          task.sla.breached ? 'Breached' : 'On track',
+                          task.sla.completionDue
+                            ? `completion ${formatDate(task.sla.completionDue)}` : '',
+                          task.sla.reactionDue
+                            ? `reaction ${formatDate(task.sla.reactionDue)}` : '',
+                        ].filter(Boolean).join(' · ')}>
+                          <span aria-hidden
+                            className={`status-dot ${task.sla.breached ? 'new' : 'clean'}`} />{' '}
+                          {task.sla.state ?? 'SLA'}
+                        </span>
                       ) : '—'}
                     </td>
                     <td><code>{task.processInstanceId ?? '—'}</code></td>
@@ -490,14 +500,14 @@ export function WorkPanel({ identity }: { identity: Identity }) {
                           <button type="button" className="btn"
                             disabled={claimingId === task.taskId}
                             onClick={() => void claimTask(task)}>
-                            {claimingId === task.taskId ? 'Đang claim…' : 'Claim'}
+                            {claimingId === task.taskId ? 'Claim…' : 'Claim'}
                           </button>
                         )}
-                        <button type="button" className="btn secondary"
+                        <IconBtn label="Mở form"
                           disabled={taskLoading && selectedTask?.taskId === task.taskId}
                           onClick={() => void openTask(task)}>
-                          Mở form
-                        </button>
+                          <FormOutlined />
+                        </IconBtn>
                       </div>
                     </td>
                   </tr>
@@ -511,19 +521,19 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       <UploadedFilesPanel identity={identity} refreshNonce={filesNonce} />
 
       <InstanceSection
-        title={`Process instance (${processInstances.length})`}
+        title={`Process (${processInstances.length})`}
         instances={processInstances}
         loading={loadingInstances}
-        emptyText="Chưa có process instance nào. Deploy + start process mẫu ở trên, hoặc Refresh instance."
+        emptyText="Chưa có process."
         scopeLoading={scopeLoading}
         selectedId={scopeInstance?.scopeType === 'process' ? scopeInstance.id : null}
         onOpen={(instance) => void openScopeForm(instance)}
       />
       <InstanceSection
-        title={`Case instance (${caseInstances.length})`}
+        title={`Case (${caseInstances.length})`}
         instances={caseInstances}
         loading={loadingInstances}
-        emptyText="Chưa có case instance nào. Bấm Start case mẫu ở trên, hoặc Refresh instance."
+        emptyText="Chưa có case."
         scopeLoading={scopeLoading}
         selectedId={scopeInstance?.scopeType === 'case' ? scopeInstance.id : null}
         onOpen={(instance) => void openScopeForm(instance)}
@@ -536,24 +546,24 @@ export function WorkPanel({ identity }: { identity: Identity }) {
         <section className="card" style={{ marginBottom: 16 }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0 }}>
-              Form scope — {scopeInstance.scopeType} instance{' '}
+              {scopeInstance.scopeType === 'process' ? 'Process' : 'Case'}{' '}
               <code className="muted">{scopeInstance.id}</code>
+              <Hint text={`POST /api/forms/${scopeInstance.scopeType === 'process'
+                ? 'process-instances' : 'case-instances'}/${scopeInstance.id}/submit {outcome, variables}`} />
             </h2>
-            <button type="button" className="btn secondary"
+            <IconBtn label="Đóng"
               onClick={() => { setScopeInstance(null); setScopeSchema(null); }}>
-              Đóng
-            </button>
+              <CloseOutlined />
+            </IconBtn>
           </div>
-          <p className="muted">
-            {scopeInstance.definitionKey && (
-              <>Definition <code>{scopeInstance.definitionKey}</code> · </>
-            )}
-            {scopeFormKey && <>form <code>{scopeFormKey}</code> · </>}
-            Submit outcome POST /api/forms/
-            {scopeInstance.scopeType === 'process' ? 'process-instances' : 'case-instances'}
-            /{scopeInstance.id}/submit {'{outcome, variables}'}.
-          </p>
-          {scopeLoading && <p className="muted">Đang tải form scope…</p>}
+          {(scopeInstance.definitionKey || scopeFormKey) && (
+            <p className="muted">
+              {scopeInstance.definitionKey && <code>{scopeInstance.definitionKey}</code>}
+              {scopeInstance.definitionKey && scopeFormKey && ' · '}
+              {scopeFormKey && <code>{scopeFormKey}</code>}
+            </p>
+          )}
+          {scopeLoading && <p className="muted">Loading…</p>}
           {scopeSchema && (
             <AntdFormView
               key={`scope-${scopeInstance.scopeType}-${scopeInstance.id}-${locale}`
@@ -570,18 +580,17 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           )}
           {scopeResult && (
             <div className="alert success" style={{ marginTop: 12 }}>
-              Đã submit form scope
+              ✓
               {scopeResult.submissionId
-                ? <>, submissionId <code>{String(scopeResult.submissionId)}</code></> : null}
+                ? <> <code>{String(scopeResult.submissionId)}</code></> : null}
               {scopeResult.outcome
-                ? <>, outcome <code>{String(scopeResult.outcome)}</code></> : null}
-              .
+                ? <> · <code>{String(scopeResult.outcome)}</code></> : null}
               <pre style={{ marginTop: 8 }}>{JSON.stringify(scopeResult, null, 2)}</pre>
             </div>
           )}
           {scopeProblems.length > 0 && (
             <div className="alert error" style={{ marginTop: 12 }}>
-              Submit bị từ chối (problems):
+              Lỗi:
               <FormProblems problems={scopeProblems} />
             </div>
           )}
@@ -594,22 +603,23 @@ export function WorkPanel({ identity }: { identity: Identity }) {
             <h2 style={{ margin: 0 }}>
               {selectedTask.name} <code className="muted">{selectedTask.taskId}</code>
             </h2>
-            <button type="button" className="btn secondary"
+            <IconBtn label="Đóng"
               onClick={() => { setSelectedTask(null); setTaskSchema(null); }}>
-              Đóng
-            </button>
+              <CloseOutlined />
+            </IconBtn>
           </div>
           <p className="muted">
-            Due date: {formatDate(selectedTask.dueDate)}
-            {selectedTask.sla
-              ? ` · SLA ${selectedTask.sla.state ?? ''}`
-                + `${selectedTask.sla.breached ? ' (breached)' : ''}`
-                + `${selectedTask.sla.completionDue
-                  ? `, completion due ${formatDate(selectedTask.sla.completionDue)}` : ''}`
-              : ''}
-            . Submit outcome POST /api/forms/tasks/{selectedTask.taskId}/submit để hoàn thành task.
+            Due {formatDate(selectedTask.dueDate)}
+            {selectedTask.sla && (<>
+              {' · '}<span aria-hidden
+                className={`status-dot ${selectedTask.sla.breached ? 'new' : 'clean'}`} />{' '}
+              SLA {selectedTask.sla.state ?? ''}
+              {selectedTask.sla.completionDue
+                ? ` · ${formatDate(selectedTask.sla.completionDue)}` : ''}
+            </>)}
+            <Hint text={`POST /api/forms/tasks/${selectedTask.taskId}/submit`} />
           </p>
-          {taskLoading && <p className="muted">Đang tải form của task…</p>}
+          {taskLoading && <p className="muted">Loading…</p>}
           {taskSchema && (
             <AntdFormView
               key={`task-${selectedTask.taskId}-${locale}-${identity.tenant}-${identity.user}-${identity.groups}`}
@@ -623,7 +633,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           )}
           {taskProblems.length > 0 && (
             <div className="alert error" style={{ marginTop: 12 }}>
-              Submit bị từ chối (problems):
+              Lỗi:
               <FormProblems problems={taskProblems} />
             </div>
           )}
@@ -662,7 +672,7 @@ function InstanceSection({ title, instances, loading, emptyText, scopeLoading,
               <tr>
                 <th>Instance</th>
                 <th>Definition</th>
-                <th>Bắt đầu lúc</th>
+                <th>Bắt đầu</th>
                 <th />
               </tr>
             </thead>
@@ -676,11 +686,11 @@ function InstanceSection({ title, instances, loading, emptyText, scopeLoading,
                   <td><code>{instance.definitionKey || '—'}</code></td>
                   <td>{formatDate(instance.startTime)}</td>
                   <td>
-                    <button type="button" className="btn secondary"
+                    <IconBtn label="Mở form"
                       disabled={scopeLoading && selectedId === instance.id}
                       onClick={() => onOpen(instance)}>
-                      Mở form scope
-                    </button>
+                      <FormOutlined />
+                    </IconBtn>
                   </td>
                 </tr>
               ))}
