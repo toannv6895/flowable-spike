@@ -24,6 +24,21 @@ import org.springframework.stereotype.Component;
 @Component
 public class BpmnValidator {
 
+    /** Normalized types vẽ/import/export được nhưng deploy bị chặn. */
+    static final Set<String> MODELING_ONLY_TYPES = Set.of(
+            "multiplestart", "multiplecatch", "parallelmultiplecatch",
+            "multipleboundary", "choreographytask", "subchoreography",
+            "callchoreography", "conversation", "subconversation",
+            "callconversation");
+
+    /** Engine không execute: warning ở validate, chặn ở deploy. */
+    static final Set<String> ENGINE_UNSUPPORTED_TYPES = Set.of(
+            "complexgateway", "businessruletask");
+
+    private static final Set<String> MULTIPLE_TYPES = Set.of(
+            "multiplestart", "multiplecatch", "parallelmultiplecatch",
+            "multipleboundary");
+
     private final XmlInspector xmlInspector;
 
     public BpmnValidator(XmlInspector xmlInspector) {
@@ -198,6 +213,73 @@ public class BpmnValidator {
                         ProblemIds.BPMN_DATA_OBJECT_NAME_MISSING,
                         "Data object '" + id + "' has no variable name"));
             }
+            if (MODELING_ONLY_TYPES.contains(type)) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.BPMN_MODELING_ONLY_NOT_DEPLOYABLE,
+                        "Element '" + id + "' (" + type + ") is modeling-only: "
+                                + "the engine does not execute it and deploy "
+                                + "is blocked"));
+            }
+            if (ENGINE_UNSUPPORTED_TYPES.contains(type)) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_ENGINE_NOT_SUPPORTED,
+                        "Element '" + id + "' (" + type + ") is not executed "
+                                + "by the engine (complex gateway / business "
+                                + "rule task needs Drools); deploy is blocked"));
+            }
+            if (MULTIPLE_TYPES.contains(type)) {
+                String definitions = propsText(node, "eventDefinitions");
+                long count = definitions == null ? 0
+                        : java.util.Arrays.stream(definitions.split(";"))
+                                .map(String::trim)
+                                .filter(definition -> !definition.isEmpty()).count();
+                if (count < 2) {
+                    problems.add(ValidationProblem.warning(
+                            ProblemIds.BPMN_MULTIPLE_EVENT_DEFINITIONS_MISSING,
+                            "Multiple event '" + id + "' needs at least 2 "
+                                    + "event definitions"));
+                }
+            }
+            if ("boundarycancel".equals(type)) {
+                String hostId = propsText(node, "hostId");
+                if (hostId == null) {
+                    hostId = JsonNodes.text(node, "attachedTo");
+                }
+                JsonNode host = hostId == null ? null : nodesById.get(hostId);
+                if (host != null && !isTransaction(host, typesById.get(hostId))) {
+                    problems.add(ValidationProblem.warning(
+                            ProblemIds.BPMN_CANCEL_NOT_IN_TRANSACTION,
+                            "Boundary cancel '" + id + "' must attach to a "
+                                    + "transaction subprocess"));
+                }
+            }
+            if ("cancelend".equals(type)) {
+                JsonNode parent = parentId == null ? null
+                        : nodesById.get(parentId);
+                if (parent == null
+                        || !isTransaction(parent, typesById.get(parentId))) {
+                    problems.add(ValidationProblem.warning(
+                            ProblemIds.BPMN_CANCEL_NOT_IN_TRANSACTION,
+                            "Cancel end '" + id + "' is only valid inside a "
+                                    + "transaction subprocess"));
+                }
+            }
+            if (("datastore".equals(type) || "datainput".equals(type)
+                    || "dataoutput".equals(type))
+                    && propsText(node, "dataName") == null) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_DATA_NAME_MISSING,
+                        "Data element '" + id + "' (" + type
+                                + ") has no data name"));
+            }
+            if (("callchoreography".equals(type)
+                    || "callconversation".equals(type))
+                    && propsText(node, "calledElement") == null) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_CALL_ELEMENT_MISSING,
+                        "Element '" + id + "' (" + type
+                                + ") has no calledElement"));
+            }
             if ("subprocess".equals(type) || "transaction".equals(type)) {
                 boolean childStart = false;
                 boolean childEnd = false;
@@ -239,6 +321,18 @@ public class BpmnValidator {
             current = node == null ? null : propsText(node, "parentId");
         }
         return null;
+    }
+
+    private boolean isTransaction(JsonNode node, String normalizedType) {
+        if ("transaction".equals(normalizedType)) {
+            return true;
+        }
+        if (!"subprocess".equals(normalizedType)) {
+            return false;
+        }
+        JsonNode props = node.hasNonNull("props") ? node.get("props") : node;
+        JsonNode transaction = props.get("transaction");
+        return transaction != null && transaction.asBoolean(false);
     }
 
     private String propsText(JsonNode node, String field) {

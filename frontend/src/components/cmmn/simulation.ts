@@ -74,7 +74,11 @@ export function evalCmmnCondition(
   }
 }
 
-const EVENT_TYPES = new Set(['userEventListener', 'timerEvent']);
+// Listener chờ trigger ngoài; caseFileItem chờ "create" thủ công.
+const EVENT_TYPES = new Set([
+  'userEventListener', 'timerEvent', 'signalEventListener',
+  'variableEventListener', 'genericEventListener', 'caseFileItem',
+]);
 
 export class CmmnSimulation {
   private readonly byId: Map<string, CmmnNode>;
@@ -120,7 +124,9 @@ export class CmmnSimulation {
     if (EVENT_TYPES.has(node.type)
       && (status === 'available' || status === 'active')) {
       this.setStatus(node, 'completed',
-        node.type === 'timerEvent' ? 'Timer occur' : 'User event occur');
+        node.type === 'timerEvent' ? 'Timer occur'
+          : node.type === 'caseFileItem' ? 'Case file item create'
+            : 'Event occur');
     } else if (status === 'available') {
       this.setStatus(node, 'active',
         node.props.discretionary ? 'Plan discretionary item' : 'Manual start');

@@ -59,13 +59,23 @@ public class CmmnValidator {
 
     private static final Set<String> NODE_TYPES = Set.of(
             STAGE, HUMAN_TASK, PROCESS_TASK, CASE_TASK, DECISION_TASK,
-            "usereventlistener", "milestone", TIMER_EVENT, PLAN_FRAGMENT);
+            "usereventlistener", "milestone", TIMER_EVENT, PLAN_FRAGMENT,
+            // Untyped task + Flowable task variants (cmmn:Task +
+            // flowable:type) and Flowable event listeners
+            // (cmmn:eventListener); caseFileItem is OMG case file, which
+            // the OSS engine does not run (warning + deploy blocked).
+            "task", "servicetask", "scripttask", "httptask",
+            "signaleventlistener", "variableeventlistener",
+            "genericeventlistener", "casefileitem");
 
     /** CMMN standard events (normalised: lower-case, letters only). */
     private static final Set<String> STANDARD_EVENTS = Set.of(
             "create", "enable", "disable", "reenable", "start", "manualstart",
             "suspend", "resume", "parentsuspend", "parentresume", "complete",
-            "fault", "terminate", "exit", "occur");
+            "fault", "terminate", "exit", "occur", "close",
+            // CaseFileItemTransition values for case-file on-parts.
+            "update", "delete", "addchild", "removechild", "addreference",
+            "removereference", "replace");
 
     private static final String KIND_ENTRY = "entry";
     private static final String KIND_EXIT = "exit";
@@ -245,6 +255,57 @@ public class CmmnValidator {
                                 "Human task '" + id + "' has no assignee or candidates"));
                     }
                 }
+                case "servicetask" -> {
+                    if (propsText(node, "serviceKey", "delegateExpression",
+                            "className", "class", "expression") == null) {
+                        problems.add(ValidationProblem.warning(
+                                ProblemIds.CMMN_SERVICE_TASK_CONFIG_MISSING,
+                                "Service task '" + id + "' has no service key, "
+                                        + "delegate expression, class or expression"));
+                    }
+                }
+                case "scripttask" -> {
+                    if (propsText(node, "script") == null) {
+                        problems.add(ValidationProblem.warning(
+                                ProblemIds.CMMN_SCRIPT_TASK_SCRIPT_MISSING,
+                                "Script task '" + id + "' has no script"));
+                    }
+                }
+                case "httptask" -> {
+                    if (propsText(node, "httpUrl", "url", "requestUrl") == null) {
+                        problems.add(ValidationProblem.warning(
+                                ProblemIds.CMMN_HTTP_TASK_URL_MISSING,
+                                "HTTP task '" + id + "' has no request URL"));
+                    }
+                }
+                case "signaleventlistener" -> {
+                    if (propsText(node, "signalRef", "signalName") == null) {
+                        problems.add(ValidationProblem.warning(
+                                ProblemIds.CMMN_SIGNAL_REFERENCE_MISSING,
+                                "Signal event listener '" + id
+                                        + "' has no signal reference"));
+                    }
+                }
+                case "variableeventlistener" -> {
+                    if (propsText(node, "variableName") == null) {
+                        problems.add(ValidationProblem.warning(
+                                ProblemIds.CMMN_VARIABLE_LISTENER_NAME_MISSING,
+                                "Variable event listener '" + id
+                                        + "' has no variable name"));
+                    }
+                }
+                case "genericeventlistener" -> {
+                    if (propsText(node, "eventKey", "eventType") == null) {
+                        problems.add(ValidationProblem.warning(
+                                ProblemIds.CMMN_EVENT_LISTENER_EVENT_MISSING,
+                                "Event listener '" + id
+                                        + "' has no event reference"));
+                    }
+                }
+                case "casefileitem" -> problems.add(ValidationProblem.warning(
+                        ProblemIds.CMMN_CASE_FILE_ITEM_NOT_SUPPORTED,
+                        "Case file item '" + id + "' is not run by the OSS "
+                                + "engine; modeling/XML only, deploy is blocked"));
                 default -> {
                     // stage / planFragment / milestone / userEventListener:
                     // no required reference configuration.

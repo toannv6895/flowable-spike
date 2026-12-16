@@ -14,7 +14,16 @@ export type BpmnNodeType =
   | 'signalStart' | 'signalCatch' | 'signalThrow' | 'boundarySignal'
   | 'escalationStart' | 'boundaryEscalation' | 'escalationThrow'
   | 'conditionalStart' | 'conditionalCatch' | 'boundaryConditional'
-  | 'linkCatch' | 'linkThrow';
+  | 'linkCatch' | 'linkThrow'
+  // Bổ sung: complex gateway, data store/input/output, group, generic +
+  // business rule task, cancel (transaction), multiple event,
+  // choreography/conversation (modeling-only, deploy bị chặn).
+  | 'complexGateway' | 'dataStore' | 'dataInput' | 'dataOutput' | 'group'
+  | 'task' | 'businessRuleTask' | 'boundaryCancel' | 'cancelEnd'
+  | 'multipleStart' | 'multipleCatch' | 'parallelMultipleCatch'
+  | 'multipleBoundary'
+  | 'choreographyTask' | 'subChoreography' | 'callChoreography'
+  | 'conversation' | 'subConversation' | 'callConversation';
 
 export interface BpmnNodeProps {
   assignee?: string;
@@ -73,6 +82,22 @@ export interface BpmnNodeProps {
   eventSubProcess?: boolean;
   transaction?: boolean;
   compensation?: boolean;
+  /** Complex gateway: điều kiện kích hoạt join (activationCondition). */
+  activationCondition?: string;
+  /** Tên biến/kho cho dataStore/dataInput/dataOutput. */
+  dataName?: string;
+  /** Data input/output/store là collection. */
+  isCollection?: boolean;
+  /** Data store: sức chứa (số) hoặc rỗng = không giới hạn. */
+  capacity?: string;
+  /** Group artifact: tên category (bpmn:CategoryValue). */
+  groupCategory?: string;
+  /** Multiple event: mỗi mục kind:value cách nhau ';', vd
+   *  "message:loanApproved; timer:PT4H; signal:go; error:CODE;
+   *   escalation:CODE; conditional:${amount > 0}". */
+  eventDefinitions?: string;
+  /** Choreography/conversation: participant liên quan (tên). */
+  participantName?: string;
 }
 
 export interface BpmnNode {
@@ -113,9 +138,12 @@ export interface BpmnGraph {
   variables?: BpmnVariable[];
 }
 
+export type BpmnPaletteGroup = 'Events' | 'Tasks' | 'Gateways' | 'Containers'
+  | 'Artifacts' | 'Choreography';
+
 export const BPMN_NODE_TYPES: Record<BpmnNodeType, {
   label: string; w: number; h: number;
-  group: 'Events' | 'Tasks' | 'Gateways' | 'Containers' | 'Artifacts';
+  group: BpmnPaletteGroup;
 }> = {
   startEvent: { label: 'Start', w: 36, h: 36, group: 'Events' },
   messageStart: { label: 'Message start', w: 36, h: 36, group: 'Events' },
@@ -159,28 +187,89 @@ export const BPMN_NODE_TYPES: Record<BpmnNodeType, {
   linkThrow: { label: 'Link throw', w: 36, h: 36, group: 'Events' },
   dataObject: { label: 'Data object', w: 54, h: 72, group: 'Artifacts' },
   textAnnotation: { label: 'Annotation', w: 150, h: 70, group: 'Artifacts' },
+  complexGateway: { label: 'Complex', w: 50, h: 50, group: 'Gateways' },
+  dataStore: { label: 'Data store', w: 70, h: 60, group: 'Artifacts' },
+  dataInput: { label: 'Data input', w: 54, h: 72, group: 'Artifacts' },
+  dataOutput: { label: 'Data output', w: 54, h: 72, group: 'Artifacts' },
+  group: { label: 'Group', w: 260, h: 160, group: 'Artifacts' },
+  task: { label: 'Task', w: 130, h: 80, group: 'Tasks' },
+  businessRuleTask: { label: 'Business rule', w: 130, h: 80, group: 'Tasks' },
+  boundaryCancel: { label: 'Boundary cancel', w: 36, h: 36, group: 'Events' },
+  cancelEnd: { label: 'Cancel end', w: 36, h: 36, group: 'Events' },
+  multipleStart: { label: 'Multiple start', w: 36, h: 36, group: 'Events' },
+  multipleCatch: { label: 'Multiple catch', w: 36, h: 36, group: 'Events' },
+  parallelMultipleCatch: { label: 'Parallel multiple', w: 36, h: 36, group: 'Events' },
+  multipleBoundary: { label: 'Boundary multiple', w: 36, h: 36, group: 'Events' },
+  choreographyTask: { label: 'Choreography task', w: 150, h: 90, group: 'Choreography' },
+  subChoreography: { label: 'Sub-choreography', w: 360, h: 230, group: 'Choreography' },
+  callChoreography: { label: 'Call choreography', w: 150, h: 90, group: 'Choreography' },
+  conversation: { label: 'Conversation', w: 110, h: 70, group: 'Choreography' },
+  subConversation: { label: 'Sub-conversation', w: 300, h: 200, group: 'Choreography' },
+  callConversation: { label: 'Call conversation', w: 110, h: 70, group: 'Choreography' },
 };
 
-export const BPMN_PALETTE_GROUPS: ('Events' | 'Tasks' | 'Gateways' | 'Containers' | 'Artifacts')[] = [
-  'Events', 'Tasks', 'Gateways', 'Containers', 'Artifacts',
+export const BPMN_PALETTE_GROUPS: BpmnPaletteGroup[] = [
+  'Events', 'Tasks', 'Gateways', 'Containers', 'Artifacts', 'Choreography',
 ];
 
 export function isBoundary(type: BpmnNodeType): boolean {
   return type === 'boundaryTimer' || type === 'boundaryError'
     || type === 'boundaryMessage' || type === 'boundaryCompensation'
     || type === 'boundarySignal' || type === 'boundaryEscalation'
-    || type === 'boundaryConditional';
+    || type === 'boundaryConditional' || type === 'boundaryCancel'
+    || type === 'multipleBoundary';
 }
 
 /** Start event mọi loại (không có incoming sequence flow). */
 export const BPMN_START_TYPES: BpmnNodeType[] = [
   'startEvent', 'messageStart', 'timerStart', 'signalStart',
-  'escalationStart', 'conditionalStart',
+  'escalationStart', 'conditionalStart', 'multipleStart',
 ];
 
 /** End event mọi loại (không có outgoing sequence flow). */
 export const BPMN_END_TYPES: BpmnNodeType[] = [
-  'endEvent', 'errorEnd', 'terminateEnd', 'compensateEnd',
+  'endEvent', 'errorEnd', 'terminateEnd', 'compensateEnd', 'cancelEnd',
+];
+
+/** Multiple event (nhiều event definition trên một event). */
+export const BPMN_MULTIPLE_TYPES: BpmnNodeType[] = [
+  'multipleStart', 'multipleCatch', 'parallelMultipleCatch',
+  'multipleBoundary',
+];
+
+/** Choreography activity (sống trong bpmn:Choreography, không phải process). */
+export const BPMN_CHOREOGRAPHY_TYPES: BpmnNodeType[] = [
+  'choreographyTask', 'subChoreography', 'callChoreography',
+];
+
+/** Conversation node (sống trong collaboration.conversations). */
+export const BPMN_CONVERSATION_TYPES: BpmnNodeType[] = [
+  'conversation', 'subConversation', 'callConversation',
+];
+
+/**
+ * Modeling-only: vẽ/import/export XML được nhưng engine Flowable OSS
+ * không execute — validator báo lỗi và deploy bị chặn rõ (backend).
+ * Choreography/conversation là diagram type riêng, ở đây chỉ partial
+ * (nằm chung canvas process, không có participant band đầy đủ).
+ */
+export const BPMN_MODELING_ONLY_TYPES: BpmnNodeType[] = [
+  ...BPMN_MULTIPLE_TYPES, ...BPMN_CHOREOGRAPHY_TYPES,
+  ...BPMN_CONVERSATION_TYPES,
+];
+
+/**
+ * Engine không execute (complex gateway; business rule task cần
+ * Drools/KIE không có trong stack — DMN dùng dmnTask): validator
+ * warning, deploy bị chặn rõ ở backend.
+ */
+export const BPMN_ENGINE_UNSUPPORTED_TYPES: BpmnNodeType[] = [
+  'complexGateway', 'businessRuleTask',
+];
+
+/** Data artifact nối bằng data association thay vì sequence flow. */
+export const BPMN_DATA_TYPES: BpmnNodeType[] = [
+  'dataObject', 'dataStore', 'dataInput', 'dataOutput',
 ];
 
 export function isStartEvent(type: BpmnNodeType): boolean {
@@ -192,7 +281,14 @@ export function isEndEvent(type: BpmnNodeType): boolean {
 }
 
 export function isContainer(type: BpmnNodeType): boolean {
-  return type === 'subProcess' || type === 'pool' || type === 'lane';
+  return type === 'subProcess' || type === 'pool' || type === 'lane'
+    || type === 'subChoreography' || type === 'subConversation';
+}
+
+/** Container chứa flow/conversation node con (không phải pool/lane). */
+export function isFlowContainer(type: BpmnNodeType): boolean {
+  return type === 'subProcess' || type === 'subChoreography'
+    || type === 'subConversation';
 }
 
 export function nodeSize(node: BpmnNode): { w: number; h: number } {
@@ -291,12 +387,17 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       'documentation', 'listeners', 'multiInstance', 'miCollection',
       'signalName', 'escalationCode', 'conditionExpression', 'linkName',
       'miElementVariable', 'miCompletionCondition', 'dataObjectName',
-      'dataState', 'annotationText'] as const) {
+      'dataState', 'annotationText', 'activationCondition', 'dataName',
+      'capacity', 'groupCategory', 'eventDefinitions',
+      'participantName'] as const) {
       if (item[field]) flat[field] = item[field];
     }
     if (item.attachedTo) flat.hostId = item.attachedTo;
     if (typeof item.cancelActivity === 'boolean') {
       flat.cancelActivity = item.cancelActivity;
+    }
+    if (typeof item.isCollection === 'boolean') {
+      flat.isCollection = item.isCollection;
     }
     nodes.push({
       id: String(item.id),

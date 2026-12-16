@@ -475,3 +475,214 @@ describe('CMMN parity: completion/case props/planning table/validate/diff', () =
     expect(diff.some((d) => d.label.startsWith('Case:'))).toBe(true);
   });
 });
+
+describe('CMMN elements bổ sung: task variants/listeners/caseFileItem', () => {
+  function extraGraph(): CmmnGraph {
+    return {
+      nodes: [
+        { id: 'plain', type: 'task', label: 'Manual', x: 80, y: 80, props: {} },
+        {
+          id: 'svc', type: 'serviceTask', label: 'Lookup', x: 280, y: 80,
+          props: { serviceKey: 'customerService', blocking: false },
+        },
+        {
+          id: 'scr', type: 'scriptTask', label: 'Calc', x: 480, y: 80,
+          props: { scriptFormat: 'groovy', script: 'execution.setVariable("x", 1)' },
+        },
+        {
+          id: 'http', type: 'httpTask', label: 'Call API', x: 680, y: 80,
+          props: {
+            httpMethod: 'POST', httpUrl: 'https://api.example.com/${loanId}',
+            httpHeaders: 'Content-Type: application/json',
+            httpBody: '{"id": ${loanId}}',
+          },
+        },
+        {
+          id: 'sig', type: 'signalEventListener', label: 'Signal', x: 80, y: 240,
+          props: { signalRef: 'loanSignal' },
+        },
+        {
+          id: 'varL', type: 'variableEventListener', label: 'Var', x: 280, y: 240,
+          props: { variableName: 'approved', variableChangeType: 'update' },
+        },
+        {
+          id: 'gen', type: 'genericEventListener', label: 'Event', x: 480, y: 240,
+          props: {
+            eventKey: 'loanApproved', channelKey: 'loanInbound',
+            correlation: 'loanId=${loanId}', mappingOut: 'approvedBy=approvedBy',
+          },
+        },
+        {
+          id: 'doc', type: 'caseFileItem', label: 'Loan doc', x: 680, y: 240,
+          props: {
+            definitionType: 'CMISDocument', multiplicity: 'ZeroOrMore',
+            dataObjectKey: 'loanDocument',
+          },
+        },
+        {
+          id: 'human', type: 'humanTask', label: 'Review', x: 880, y: 160,
+          props: { assignee: 'olivia', blocking: false },
+        },
+      ],
+      edges: [
+        {
+          id: 'sentry_sig', kind: 'entry', source: 'sig', target: 'human',
+          standardEvent: 'occur',
+        },
+        {
+          id: 'sentry_doc', kind: 'entry', source: 'doc', target: 'human',
+          standardEvent: 'create',
+        },
+        {
+          id: 'sentry_todoc', kind: 'entry', source: 'plain', target: 'doc',
+          standardEvent: 'complete',
+        },
+      ],
+    };
+  }
+
+  it('export: flowable:type/attr/extension + caseFileModel, không planItem cho caseFileItem', async () => {
+    const xml = await cmmnGraphToXml(extraGraph(), 'extraCase', 'Extra');
+    expect(xml).toContain('<cmmn:task id="plain"');
+    expect(xml).not.toContain('id="plain" flowable:type');
+    expect(xml).toContain('flowable:type="java"');
+    expect(xml).toContain('flowable:delegateExpression="${serviceRegistryTask}"');
+    expect(xml).toContain('flowable:type="script"');
+    expect(xml).toContain('flowable:scriptFormat="groovy"');
+    expect(xml).toContain('<flowable:script>');
+    expect(xml).toContain('flowable:type="http"');
+    expect(xml).toContain('name="requestMethod"');
+    expect(xml).toContain('name="requestUrl"');
+    expect(xml).toContain('flowable:signalRef="loanSignal"');
+    expect(xml).toContain('flowable:variableName="approved"');
+    expect(xml).toContain('flowable:variableChangeType="update"');
+    expect(xml).toContain('<flowable:eventType>loanApproved</flowable:eventType>');
+    expect(xml).toContain('<flowable:channelKey>loanInbound</flowable:channelKey>');
+    expect(xml).toContain('eventCorrelationParameter');
+    expect(xml).toContain('eventOutParameter');
+    expect(xml).toContain('<cmmn:caseFileModel');
+    expect(xml).toContain('<cmmn:caseFileItem id="doc"');
+    expect(xml).toContain('multiplicity="ZeroOrMore"');
+    expect(xml).toContain('<cmmn:caseFileItemDefinition id="doc_definition"');
+    expect(xml).not.toContain('definitionRef="doc"');
+    expect(xml).toContain('<cmmn:caseFileItemOnPart');
+    expect(xml).toContain('isBlocking="false"');
+  });
+
+  it('roundtrip giữ type/props/edge của mọi type mới', async () => {
+    const xml = await cmmnGraphToXml(extraGraph(), 'extraCase', 'Extra');
+    const back = await cmmnXmlToGraph(xml);
+    const byId = new Map(back.nodes.map((n) => [n.id, n]));
+    expect(byId.get('plain')?.type).toBe('task');
+    expect(byId.get('svc')).toMatchObject({
+      type: 'serviceTask',
+      props: { serviceKey: 'customerService', blocking: false },
+    });
+    expect(byId.get('scr')).toMatchObject({
+      type: 'scriptTask',
+      props: {
+        scriptFormat: 'groovy',
+        script: 'execution.setVariable("x", 1)',
+      },
+    });
+    expect(byId.get('http')).toMatchObject({
+      type: 'httpTask',
+      props: {
+        httpMethod: 'POST', httpUrl: 'https://api.example.com/${loanId}',
+        httpHeaders: 'Content-Type: application/json',
+        httpBody: '{"id": ${loanId}}',
+      },
+    });
+    expect(byId.get('sig')).toMatchObject({
+      type: 'signalEventListener', props: { signalRef: 'loanSignal' },
+    });
+    expect(byId.get('varL')).toMatchObject({
+      type: 'variableEventListener',
+      props: { variableName: 'approved', variableChangeType: 'update' },
+    });
+    expect(byId.get('gen')).toMatchObject({
+      type: 'genericEventListener',
+      props: {
+        eventKey: 'loanApproved', channelKey: 'loanInbound',
+        correlation: 'loanId=${loanId}', mappingOut: 'approvedBy=approvedBy',
+      },
+    });
+    expect(byId.get('doc')).toMatchObject({
+      type: 'caseFileItem',
+      props: {
+        definitionType: 'CMISDocument', multiplicity: 'ZeroOrMore',
+        dataObjectKey: 'loanDocument',
+      },
+    });
+    expect(byId.get('human')?.props.blocking).toBe(false);
+    expect(back.edges.map((e) => e.id).sort())
+      .toEqual(['sentry_doc', 'sentry_sig', 'sentry_todoc']);
+    expect(back.edges.find((e) => e.id === 'sentry_doc'))
+      .toMatchObject({ source: 'doc', target: 'human', standardEvent: 'create' });
+    expect(back.edges.find((e) => e.id === 'sentry_todoc'))
+      .toMatchObject({ source: 'plain', target: 'doc' });
+  });
+
+  it('import XML ngoài: task flowable:type + eventListener attr phân loại đúng', async () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL"
+  xmlns:flowable="http://flowable.org/cmmn" targetNamespace="http://x">
+  <case id="c1"><casePlanModel id="planModel">
+    <planItem id="pi_a" definitionRef="a"/>
+    <planItem id="pi_b" definitionRef="b"/>
+    <planItem id="pi_c" definitionRef="c"/>
+    <task id="a" name="A" flowable:type="java" flowable:class="com.example.Delegate"/>
+    <eventListener id="b" name="B" flowable:signalRef="mySignal"/>
+    <eventListener id="c" name="C">
+      <extensionElements>
+        <flowable:eventType>orderCreated</flowable:eventType>
+        <flowable:channelKey>orderInbound</flowable:channelKey>
+      </extensionElements>
+    </eventListener>
+  </casePlanModel></case>
+</definitions>`;
+    const graph = await cmmnXmlToGraph(xml);
+    const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+    expect(byId.get('a')).toMatchObject({
+      type: 'serviceTask', props: { className: 'com.example.Delegate' },
+    });
+    expect(byId.get('b')).toMatchObject({
+      type: 'signalEventListener', props: { signalRef: 'mySignal' },
+    });
+    expect(byId.get('c')).toMatchObject({
+      type: 'genericEventListener',
+      props: { eventKey: 'orderCreated', channelKey: 'orderInbound' },
+    });
+  });
+
+  it('validate client: thiếu config type mới + caseFileItem cảnh báo deploy chặn', () => {
+    const graph: CmmnGraph = {
+      nodes: [
+        { id: 'svc', type: 'serviceTask', label: 'Svc', x: 0, y: 0, props: {} },
+        { id: 'scr', type: 'scriptTask', label: 'Scr', x: 0, y: 0, props: {} },
+        { id: 'http', type: 'httpTask', label: 'Http', x: 0, y: 0, props: {} },
+        { id: 'sig', type: 'signalEventListener', label: 'Sig', x: 0, y: 0, props: {} },
+        { id: 'varL', type: 'variableEventListener', label: 'Var', x: 0, y: 0, props: {} },
+        { id: 'gen', type: 'genericEventListener', label: 'Gen', x: 0, y: 0, props: {} },
+        { id: 'doc', type: 'caseFileItem', label: 'Doc', x: 0, y: 0, props: {} },
+        {
+          id: 'timer', type: 'timerEvent', label: 'Timer', x: 0, y: 0,
+          props: { timerDuration: 'PT1H', timerCycle: 'every hour' },
+        },
+      ],
+      edges: [],
+    };
+    const problems = cmmnLocalProblems(graph).join('\n');
+    expect(problems).toContain('Service task "Svc"');
+    expect(problems).toContain('Script task "Scr"');
+    expect(problems).toContain('HTTP task "Http"');
+    expect(problems).toContain('Signal event "Sig"');
+    expect(problems).toContain('Variable event "Var"');
+    expect(problems).toContain('Event listener "Gen"');
+    expect(problems).toContain('deploy sẽ bị chặn');
+    expect(problems).toContain('repeating interval');
+    // normalize giữ type mới
+    const normalized = normalizeCmmnGraph(graph);
+    expect(normalized?.nodes).toHaveLength(8);
+  });
+});

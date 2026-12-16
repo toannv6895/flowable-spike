@@ -4,9 +4,11 @@
 // activity. Graph JSON là schema của mình; XML là bản deploy cho engine.
 import { BpmnModdle, ModdleElement } from 'bpmn-moddle';
 import {
-  BPMN_END_TYPES, BPMN_NODE_TYPES, BPMN_START_TYPES, BpmnGraph, BpmnNode,
-  BpmnNodeProps, BpmnNodeType, FLOWABLE_BPMN_MODDLE, SR_MODDLE, isBoundary,
-  isContainer, nodeSize, poolOf,
+  BPMN_CHOREOGRAPHY_TYPES, BPMN_CONVERSATION_TYPES, BPMN_DATA_TYPES,
+  BPMN_END_TYPES, BPMN_ENGINE_UNSUPPORTED_TYPES, BPMN_MODELING_ONLY_TYPES,
+  BPMN_MULTIPLE_TYPES, BPMN_NODE_TYPES, BPMN_START_TYPES, BpmnGraph,
+  BpmnNode, BpmnNodeProps, BpmnNodeType, FLOWABLE_BPMN_MODDLE, SR_MODDLE,
+  isBoundary, isContainer, isFlowContainer, nodeSize, poolOf,
 } from './model';
 
 type El = ModdleElement & Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -118,6 +120,105 @@ export async function bpmnGraphToXml(
     }),
   ];
 
+  const categoryElements: El[] = [];
+  const categories = new Map<string, El>();
+  const categoryValueFor = (category: string): El => {
+    let value = categories.get(category);
+    if (!value) {
+      const safe = category.replace(/[^A-Za-z0-9_]/g, '_');
+      value = m.create('bpmn:CategoryValue', {
+        id: `CategoryValue_${safe}`, value: category,
+      });
+      categories.set(category, value);
+      categoryElements.push(m.create('bpmn:Category', {
+        id: `Category_${safe}`, name: category, categoryValue: [value],
+      }));
+    }
+    return value;
+  };
+  const dataStoreElements: El[] = [];
+  const extraRootElements: El[] = [];
+  // Participant riêng cho choreography (không dùng chung element với
+  // collaboration của pool để tránh trùng id khi serialize).
+  const choreoParticipantElements: El[] = [];
+  const choreoParticipants = new Map<string, El>();
+  const choreoParticipantFor = (name: string): El => {
+    let participant = choreoParticipants.get(name);
+    if (!participant) {
+      participant = m.create('bpmn:Participant', {
+        id: `ChoreoParticipant_${name.replace(/[^A-Za-z0-9_]/g, '_')}`,
+        name,
+      });
+      choreoParticipants.set(name, participant);
+      choreoParticipantElements.push(participant);
+    }
+    return participant;
+  };
+
+  /** Multiple event: parse props.eventDefinitions "kind:value; ..." */
+  const multipleDefinitions = (node: BpmnNode): El[] => {
+    const entries = (node.props.eventDefinitions || '')
+      .split(';').map((entry) => entry.trim()).filter(Boolean)
+      .map((entry) => {
+        const at = entry.indexOf(':');
+        return at < 0
+          ? { kind: entry.toLowerCase(), value: '' }
+          : {
+            kind: entry.slice(0, at).trim().toLowerCase(),
+            value: entry.slice(at + 1).trim(),
+          };
+      })
+      .filter((entry) => ['message', 'timer', 'signal', 'error',
+        'escalation', 'conditional'].includes(entry.kind));
+    const effective = entries.length ? entries : [
+      { kind: 'message', value: node.props.messageName || 'message' },
+      { kind: 'timer', value: node.props.timerDuration || 'PT4H' },
+    ];
+    return effective.map((entry, index) => {
+      const id = `${node.id}_def${index}`;
+      switch (entry.kind) {
+        case 'timer':
+          return m.create('bpmn:TimerEventDefinition', {
+            id,
+            timeDuration: m.create('bpmn:FormalExpression', {
+              body: entry.value || 'PT4H',
+            }),
+          });
+        case 'signal':
+          return m.create('bpmn:SignalEventDefinition', {
+            id, signalRef: signalFor(entry.value || node.label || node.id),
+          });
+        case 'error': {
+          const error = m.create('bpmn:Error', {
+            id: `${id}_error`, name: entry.value || node.label,
+            errorCode: entry.value || undefined,
+          });
+          errorElements.push(error);
+          return m.create('bpmn:ErrorEventDefinition', {
+            id, errorRef: error,
+          });
+        }
+        case 'escalation':
+          return m.create('bpmn:EscalationEventDefinition', {
+            id,
+            escalationRef: escalationFor(entry.value || node.label || node.id),
+          });
+        case 'conditional':
+          return m.create('bpmn:ConditionalEventDefinition', {
+            id,
+            condition: m.create('bpmn:FormalExpression', {
+              body: entry.value || '',
+            }),
+          });
+        default:
+          return m.create('bpmn:MessageEventDefinition', {
+            id,
+            messageRef: messageFor(entry.value || node.label || node.id),
+          });
+      }
+    });
+  };
+
   const timerDefinition = (node: BpmnNode) => [
     m.create('bpmn:TimerEventDefinition', {
       id: `${node.id}_timer`,
@@ -142,6 +243,7 @@ export async function bpmnGraphToXml(
     });
 
   const createNode = (node: BpmnNode): El => {
+    if (byId[node.id]) return byId[node.id];
     const p = node.props;
     let el: El;
     switch (node.type) {
@@ -386,6 +488,169 @@ export async function bpmnGraphToXml(
               ? escalationDefinition(node) : conditionalDefinition(node),
         });
         break;
+      case 'complexGateway':
+        el = m.create('bpmn:ComplexGateway', {
+          id: node.id, name: node.label,
+          activationCondition: p.activationCondition
+            ? m.create('bpmn:FormalExpression', {
+              body: p.activationCondition,
+            }) : undefined,
+        });
+        break;
+      case 'task':
+        el = m.create('bpmn:Task', { id: node.id, name: node.label });
+        break;
+      case 'businessRuleTask':
+        // BPMN business rule task (Drools/KIE) — khác dmnTask (serviceTask
+        // type=dmn). decisionKey mang ở sr:reference + implementation.
+        el = m.create('bpmn:BusinessRuleTask', {
+          id: node.id, name: node.label,
+          implementation: p.decisionKey || undefined,
+        });
+        break;
+      case 'dataStore': {
+        const dataStore = m.create('bpmn:DataStore', {
+          id: `${node.id}_store`, name: p.dataName || node.label,
+          capacity: p.capacity && !Number.isNaN(Number(p.capacity))
+            ? Number(p.capacity) : undefined,
+          isUnlimited: p.capacity ? undefined : true,
+        });
+        dataStoreElements.push(dataStore);
+        el = m.create('bpmn:DataStoreReference', {
+          id: node.id, name: node.label, dataStoreRef: dataStore,
+          dataState: p.dataState
+            ? m.create('bpmn:DataState', { name: p.dataState }) : undefined,
+        });
+        break;
+      }
+      case 'dataInput':
+        el = m.create('bpmn:DataInput', {
+          id: node.id, name: p.dataName || node.label,
+          isCollection: p.isCollection || undefined,
+          dataState: p.dataState
+            ? m.create('bpmn:DataState', { name: p.dataState }) : undefined,
+        });
+        break;
+      case 'dataOutput':
+        el = m.create('bpmn:DataOutput', {
+          id: node.id, name: p.dataName || node.label,
+          isCollection: p.isCollection || undefined,
+          dataState: p.dataState
+            ? m.create('bpmn:DataState', { name: p.dataState }) : undefined,
+        });
+        break;
+      case 'group':
+        el = m.create('bpmn:Group', {
+          id: node.id,
+          categoryValueRef: p.groupCategory || node.label
+            ? categoryValueFor(p.groupCategory || node.label) : undefined,
+        });
+        break;
+      case 'boundaryCancel':
+        // Chỉ hợp lệ gắn vào transaction subprocess; cancel luôn interrupting.
+        el = m.create('bpmn:BoundaryEvent', {
+          id: node.id, name: node.label, cancelActivity: true,
+          eventDefinitions: [m.create('bpmn:CancelEventDefinition', {
+            id: `${node.id}_cancelDef`,
+          })],
+        });
+        break;
+      case 'cancelEnd':
+        el = m.create('bpmn:EndEvent', {
+          id: node.id, name: node.label,
+          eventDefinitions: [m.create('bpmn:CancelEventDefinition', {
+            id: `${node.id}_cancelDef`,
+          })],
+        });
+        break;
+      case 'multipleStart':
+        el = m.create('bpmn:StartEvent', {
+          id: node.id, name: node.label,
+          isInterrupting: p.cancelActivity === false ? false : undefined,
+          eventDefinitions: multipleDefinitions(node),
+        });
+        break;
+      case 'multipleCatch':
+      case 'parallelMultipleCatch':
+        el = m.create('bpmn:IntermediateCatchEvent', {
+          id: node.id, name: node.label,
+          parallelMultiple: node.type === 'parallelMultipleCatch'
+            ? true : undefined,
+          eventDefinitions: multipleDefinitions(node),
+        });
+        break;
+      case 'multipleBoundary':
+        el = m.create('bpmn:BoundaryEvent', {
+          id: node.id, name: node.label,
+          cancelActivity: p.cancelActivity !== false,
+          eventDefinitions: multipleDefinitions(node),
+        });
+        break;
+      case 'choreographyTask':
+      case 'callChoreography':
+      case 'subChoreography': {
+        const participant = choreoParticipantFor(
+          p.participantName || 'Participant',
+        );
+        const common = {
+          id: node.id, name: node.label,
+          participantRef: [participant],
+          initiatingParticipantRef: participant,
+        };
+        if (node.type === 'choreographyTask') {
+          el = m.create('bpmn:ChoreographyTask', common);
+        } else if (node.type === 'callChoreography') {
+          const called = m.create('bpmn:Choreography', {
+            id: (p.calledElement || `${node.id}_called`)
+              .replace(/[^A-Za-z0-9_]/g, '_'),
+            name: p.calledElement || node.label,
+            participants: [choreoParticipantFor(
+              p.participantName || 'Participant',
+            )],
+            flowElements: [],
+          });
+          extraRootElements.push(called);
+          el = m.create('bpmn:CallChoreography', {
+            ...common, calledChoreographyRef: called,
+          });
+        } else {
+          const children = graph.nodes
+            .filter((n) => n.props.parentId === node.id)
+            .map((child) => createNode(child));
+          el = m.create('bpmn:SubChoreography', {
+            ...common, flowElements: children,
+          });
+        }
+        break;
+      }
+      case 'conversation':
+        el = m.create('bpmn:Conversation', {
+          id: node.id, name: node.label,
+        });
+        break;
+      case 'subConversation': {
+        const children = graph.nodes
+          .filter((n) => n.props.parentId === node.id)
+          .map((child) => createNode(child));
+        el = m.create('bpmn:SubConversation', {
+          id: node.id, name: node.label, conversationNodes: children,
+        });
+        break;
+      }
+      case 'callConversation': {
+        const called = m.create('bpmn:Collaboration', {
+          id: (p.calledElement || `${node.id}_called`)
+            .replace(/[^A-Za-z0-9_]/g, '_'),
+          name: p.calledElement || node.label,
+          participants: [],
+        });
+        extraRootElements.push(called);
+        el = m.create('bpmn:CallConversation', {
+          id: node.id, name: node.label,
+          calledCollaborationRef: called,
+        });
+        break;
+      }
       default:
         el = m.create('bpmn:Task', { id: node.id, name: node.label });
     }
@@ -415,7 +680,9 @@ export async function bpmnGraphToXml(
       el.documentation = [m.create('bpmn:Documentation', { text: p.documentation })];
     }
     if (p.multiInstance && p.multiInstance !== 'none'
-      && !['pool', 'lane', 'dataObject', 'textAnnotation'].includes(node.type)) {
+      && !['pool', 'lane', 'dataObject', 'textAnnotation', 'dataStore',
+        'dataInput', 'dataOutput', 'group', 'conversation',
+        'subConversation', 'callConversation'].includes(node.type)) {
       el.loopCharacteristics = m.create('bpmn:MultiInstanceLoopCharacteristics', {
         isSequential: p.multiInstance === 'sequential',
         collection: p.miCollection || undefined,
@@ -436,17 +703,44 @@ export async function bpmnGraphToXml(
     return el;
   };
 
-  // Node cấp process: không phải pool/lane, không nằm trong subprocess.
+  // Node cấp process: không phải pool/lane/artifact, không nằm trong
+  // flow container (subProcess/subChoreography/subConversation).
+  // Choreography/conversation/data IO sống ở root riêng (xem dưới).
   const parentType = (node: BpmnNode) => graph.nodes
     .find((n) => n.id === node.props.parentId)?.type;
+  const inFlowContainer = (node: BpmnNode) => {
+    const parent = parentType(node);
+    return parent !== undefined && isFlowContainer(parent);
+  };
   const artifactNodes = graph.nodes.filter(
-    (n) => n.type === 'textAnnotation' || n.type === 'dataObject',
+    (n) => n.type === 'textAnnotation' || n.type === 'dataObject'
+      || n.type === 'group',
+  );
+  const choreoNodes = graph.nodes.filter(
+    (n) => BPMN_CHOREOGRAPHY_TYPES.includes(n.type) && !inFlowContainer(n),
+  );
+  const conversationNodes = graph.nodes.filter(
+    (n) => BPMN_CONVERSATION_TYPES.includes(n.type) && !inFlowContainer(n),
+  );
+  const dataIoNodes = graph.nodes.filter(
+    (n) => n.type === 'dataInput' || n.type === 'dataOutput',
   );
   const topNodes = graph.nodes.filter((n) => n.type !== 'pool' && n.type !== 'lane'
-    && n.type !== 'textAnnotation' && parentType(n) !== 'subProcess');
+    && n.type !== 'textAnnotation' && n.type !== 'group'
+    && !BPMN_CHOREOGRAPHY_TYPES.includes(n.type)
+    && !BPMN_CONVERSATION_TYPES.includes(n.type)
+    && n.type !== 'dataInput' && n.type !== 'dataOutput'
+    && !inFlowContainer(n));
   const flowElements: El[] = topNodes.map((node) => createNode(node));
+  const choreoElements: El[] = choreoNodes.map((node) => createNode(node));
+  const conversationElements: El[] = conversationNodes
+    .map((node) => createNode(node));
+  const dataInputElements: El[] = dataIoNodes
+    .filter((n) => n.type === 'dataInput').map((node) => createNode(node));
+  const dataOutputElements: El[] = dataIoNodes
+    .filter((n) => n.type === 'dataOutput').map((node) => createNode(node));
   const artifacts: El[] = artifactNodes
-    .filter((n) => n.type === 'textAnnotation')
+    .filter((n) => n.type === 'textAnnotation' || n.type === 'group')
     .map((node) => createNode(node));
   for (const node of artifactNodes.filter((n) => n.type === 'dataObject')) {
     if (byId[node.id]?._dataObject) flowElements.push(byId[node.id]._dataObject);
@@ -482,13 +776,33 @@ export async function bpmnGraphToXml(
     }));
   };
 
-  // Sequence flow thuộc process hoặc subprocess chứa source.
-  const subFlows = new Map<string, El[]>();
+  // Sequence flow thuộc process, flow container chứa source, hoặc
+  // choreography; cạnh giữa conversation node là conversationLink.
+  const containerFlows = new Map<string, El[]>();
+  const choreoFlows: El[] = [];
+  const conversationLinks: El[] = [];
+  const isConversationEdge = (edge: { source: string; target: string }) => {
+    const sourceType = nodeById[edge.source]?.type;
+    const targetType = nodeById[edge.target]?.type;
+    return sourceType !== undefined && targetType !== undefined
+      && BPMN_CONVERSATION_TYPES.includes(sourceType)
+      && BPMN_CONVERSATION_TYPES.includes(targetType);
+  };
   for (const edge of graph.edges) {
-    if (edge.kind === 'message' || edge.kind === 'association') continue;
+    if (edge.kind === 'message') continue;
     const source = byId[edge.source];
     const target = byId[edge.target];
     if (!source || !target) continue;
+    if (isConversationEdge(edge)) {
+      const link = m.create('bpmn:ConversationLink', {
+        id: edge.id, name: edge.label || undefined,
+        sourceRef: source, targetRef: target,
+      });
+      conversationLinks.push(link);
+      edgeDi(edge.id, link, edge.source, edge.target, edge.waypoints);
+      continue;
+    }
+    if (edge.kind === 'association') continue;
     const flow = m.create('bpmn:SequenceFlow', {
       id: edge.id, name: edge.label || undefined,
       sourceRef: source, targetRef: target,
@@ -498,24 +812,69 @@ export async function bpmnGraphToXml(
         body: edge.condition,
       });
     }
+    source.outgoing = source.outgoing || [];
+    target.incoming = target.incoming || [];
     source.outgoing.push(flow);
     target.incoming.push(flow);
     const parentId = nodeById[edge.source]?.props.parentId;
-    if (parentId && nodeById[parentId]?.type === 'subProcess') {
-      subFlows.set(parentId, [...(subFlows.get(parentId) || []), flow]);
+    const parentNodeType = parentId ? nodeById[parentId]?.type : undefined;
+    if (parentId && (parentNodeType === 'subProcess'
+      || parentNodeType === 'subChoreography')) {
+      containerFlows.set(parentId, [...(containerFlows.get(parentId) || []), flow]);
+    } else if (BPMN_CHOREOGRAPHY_TYPES.includes(nodeById[edge.source].type)) {
+      choreoFlows.push(flow);
     } else {
       flowElements.push(flow);
     }
     edgeDi(edge.id, flow, edge.source, edge.target, edge.waypoints);
   }
-  for (const [subId, flows] of subFlows) {
-    if (byId[subId]) byId[subId].flowElements.push(...flows);
+  for (const [containerId, flows] of containerFlows) {
+    if (byId[containerId]) byId[containerId].flowElements.push(...flows);
   }
 
+  // Association: data <-> activity thành dataInput/OutputAssociation
+  // trên activity; còn lại (annotation/group) là bpmn:Association.
+  const ACTIVITY_TYPES: BpmnNodeType[] = [
+    'userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
+    'sendTask', 'receiveTask', 'manualTask', 'task', 'businessRuleTask',
+    'subProcess',
+  ];
   for (const edge of graph.edges.filter((e) => e.kind === 'association')) {
+    if (isConversationEdge(edge)) continue;
     const source = byId[edge.source];
     const target = byId[edge.target];
     if (!source || !target) continue;
+    const sourceType = nodeById[edge.source].type;
+    const targetType = nodeById[edge.target].type;
+    const dataNode = BPMN_DATA_TYPES.includes(sourceType)
+      ? nodeById[edge.source]
+      : BPMN_DATA_TYPES.includes(targetType) ? nodeById[edge.target] : null;
+    const activityNode = ACTIVITY_TYPES.includes(sourceType)
+      ? nodeById[edge.source]
+      : ACTIVITY_TYPES.includes(targetType) ? nodeById[edge.target] : null;
+    if (dataNode && activityNode) {
+      const activity = byId[activityNode.id];
+      const data = byId[dataNode.id];
+      const isInput = dataNode.type === 'dataInput'
+        || (dataNode.type !== 'dataOutput' && edge.source === dataNode.id);
+      const association = m.create(
+        isInput ? 'bpmn:DataInputAssociation' : 'bpmn:DataOutputAssociation',
+        isInput
+          ? { id: edge.id, sourceRef: [data] }
+          : { id: edge.id, targetRef: data },
+      );
+      if (isInput) {
+        activity.dataInputAssociations = [
+          ...(activity.dataInputAssociations || []), association,
+        ];
+      } else {
+        activity.dataOutputAssociations = [
+          ...(activity.dataOutputAssociations || []), association,
+        ];
+      }
+      edgeDi(edge.id, association, edge.source, edge.target, edge.waypoints);
+      continue;
+    }
     const association = m.create('bpmn:Association', {
       id: edge.id, sourceRef: source, targetRef: target,
       associationDirection: 'One',
@@ -531,7 +890,11 @@ export async function bpmnGraphToXml(
     lanes: lanes.map((lane) => m.create('bpmn:Lane', {
       id: lane.id, name: lane.label,
       flowNodeRef: graph.nodes
-        .filter((n) => n.props.parentId === lane.id && byId[n.id])
+        .filter((n) => n.props.parentId === lane.id && byId[n.id]
+          && !BPMN_CHOREOGRAPHY_TYPES.includes(n.type)
+          && !BPMN_CONVERSATION_TYPES.includes(n.type)
+          && !['dataInput', 'dataOutput', 'group', 'textAnnotation']
+            .includes(n.type))
         .map((n) => byId[n.id]),
     })),
   }) : undefined;
@@ -543,6 +906,19 @@ export async function bpmnGraphToXml(
     id: key, name: name || key, isExecutable: true, flowElements,
     artifacts: artifacts.length ? artifacts : undefined,
     laneSets: laneSet ? [laneSet] : undefined,
+    // Data input/output cấp process (ioSpecification + input/output set).
+    ioSpecification: dataInputElements.length || dataOutputElements.length
+      ? m.create('bpmn:InputOutputSpecification', {
+        id: `${key}_ioSpecification`,
+        dataInputs: dataInputElements,
+        dataOutputs: dataOutputElements,
+        inputSets: dataInputElements.length ? [m.create('bpmn:InputSet', {
+          id: `${key}_inputSet`, dataInputRefs: dataInputElements,
+        })] : undefined,
+        outputSets: dataOutputElements.length ? [m.create('bpmn:OutputSet', {
+          id: `${key}_outputSet`, dataOutputRefs: dataOutputElements,
+        })] : undefined,
+      }) : undefined,
   });
   if (graph.variables?.length) {
     process.extensionElements = m.create('bpmn:ExtensionElements', {
@@ -557,8 +933,10 @@ export async function bpmnGraphToXml(
   // còn lại là process không executable (black-box) để message flow hợp lệ.
   const pools = graph.nodes.filter((n) => n.type === 'pool');
   const extraProcesses: El[] = [];
+  const choreoMessageFlows: El[] = [];
   let collaboration: El | undefined;
-  if (pools.length || graph.edges.some((e) => e.kind === 'message')) {
+  if (pools.length || conversationElements.length || conversationLinks.length
+    || graph.edges.some((e) => e.kind === 'message')) {
     const participants = pools.map((pool, index) => {
       let processRef: El = process;
       if (index > 0) {
@@ -583,13 +961,46 @@ export async function bpmnGraphToXml(
         sourceRef: source, targetRef: target,
         messageRef: edge.messageName ? messageFor(edge.messageName) : undefined,
       });
-      messageFlows.push(flow);
+      // Message flow chạm choreography activity thuộc choreography.
+      if (BPMN_CHOREOGRAPHY_TYPES.includes(nodeById[edge.source]?.type)
+        || BPMN_CHOREOGRAPHY_TYPES.includes(nodeById[edge.target]?.type)) {
+        choreoMessageFlows.push(flow);
+      } else {
+        messageFlows.push(flow);
+      }
       edgeDi(edge.id, flow, edge.source, edge.target, edge.waypoints);
+    }
+    // Conversation node gắn participant của pool cùng tên (nếu có).
+    for (const node of graph.nodes.filter(
+      (n) => BPMN_CONVERSATION_TYPES.includes(n.type),
+    )) {
+      const participant = participants.find(
+        (candidate) => candidate.name === node.props.participantName
+          || candidate.id === node.props.participantName,
+      );
+      if (participant && byId[node.id]) {
+        byId[node.id].participantRef = [participant];
+      }
     }
     collaboration = m.create('bpmn:Collaboration', {
       id: 'Collaboration_1', participants, messageFlows,
+      conversations: conversationElements.length
+        ? conversationElements : undefined,
+      conversationLinks: conversationLinks.length
+        ? conversationLinks : undefined,
     });
   }
+
+  // Choreography là root element riêng (diagram type riêng — partial:
+  // chung canvas với process, participant band chưa đầy đủ).
+  const choreography = choreoElements.length || choreoFlows.length
+    ? m.create('bpmn:Choreography', {
+      id: `${key}_choreography`, name: `${name || key} choreography`,
+      participants: choreoParticipantElements,
+      messageFlows: choreoMessageFlows.length
+        ? choreoMessageFlows : undefined,
+      flowElements: [...choreoElements, ...choreoFlows],
+    }) : undefined;
 
   const plane = m.create('bpmndi:BPMNPlane', {
     id: 'Plane_1', bpmnElement: collaboration || process,
@@ -597,7 +1008,7 @@ export async function bpmnGraphToXml(
       ...graph.nodes.filter((n) => byId[n.id]).map((n) => m.create(
         'bpmndi:BPMNShape', {
           id: `${n.id}_di`, bpmnElement: byId[n.id],
-          isExpanded: n.type === 'subProcess'
+          isExpanded: isFlowContainer(n.type)
             ? n.props.expanded !== false : undefined,
           bounds: m.create('dc:Bounds', {
             x: n.x, y: n.y, width: nodeSize(n).w, height: nodeSize(n).h,
@@ -612,8 +1023,10 @@ export async function bpmnGraphToXml(
     targetNamespace: 'http://orchestrate.example/bpmn',
     rootElements: [
       ...(collaboration ? [collaboration] : []),
+      ...(choreography ? [choreography] : []),
       process, ...extraProcesses, ...errorElements, ...messageElements,
-      ...signalElements, ...escalationElements,
+      ...signalElements, ...escalationElements, ...dataStoreElements,
+      ...categoryElements, ...extraRootElements,
     ],
     diagrams: [m.create('bpmndi:BPMNDiagram', { id: 'Diagram_1', plane })],
   });
@@ -626,7 +1039,19 @@ const XML_TYPE_MAP: Record<string, BpmnNodeType> = {
   'bpmn:UserTask': 'userTask',
   'bpmn:ServiceTask': 'serviceTask',
   'bpmn:ScriptTask': 'scriptTask',
-  'bpmn:BusinessRuleTask': 'dmnTask',
+  'bpmn:BusinessRuleTask': 'businessRuleTask',
+  'bpmn:Task': 'task',
+  'bpmn:ComplexGateway': 'complexGateway',
+  'bpmn:DataStoreReference': 'dataStore',
+  'bpmn:DataInput': 'dataInput',
+  'bpmn:DataOutput': 'dataOutput',
+  'bpmn:Group': 'group',
+  'bpmn:ChoreographyTask': 'choreographyTask',
+  'bpmn:SubChoreography': 'subChoreography',
+  'bpmn:CallChoreography': 'callChoreography',
+  'bpmn:Conversation': 'conversation',
+  'bpmn:SubConversation': 'subConversation',
+  'bpmn:CallConversation': 'callConversation',
   'bpmn:CallActivity': 'callActivity',
   'bpmn:SubProcess': 'subProcess',
   'bpmn:ExclusiveGateway': 'exclusiveGateway',
@@ -649,7 +1074,14 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
     .filter((el: El) => el.$type === 'bpmn:Process');
   const process = processes.find((el: El) => el.isExecutable !== false)
     || processes[0];
-  if (!process) throw new Error('XML không có bpmn:Process.');
+  // Choreography/conversation diagram có thể không có process.
+  const hasChoreography = (definitions.rootElements || [])
+    .some((el: El) => el.$type === 'bpmn:Choreography');
+  if (!process && !hasChoreography
+    && !(definitions.rootElements || [])
+      .some((el: El) => el.$type === 'bpmn:Collaboration')) {
+    throw new Error('XML không có bpmn:Process.');
+  }
   const collaboration = (definitions.rootElements || [])
     .find((el: El) => el.$type === 'bpmn:Collaboration');
   const di: Record<string, El> = {};
@@ -693,7 +1125,7 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
     });
   }
   const poolId = graph.nodes.find((n) => n.type === 'pool')?.id;
-  for (const laneSet of process.laneSets || []) {
+  for (const laneSet of process?.laneSets || []) {
     for (const lane of laneSet.lanes || []) {
       const bounds = boundsOf(lane.id);
       graph.nodes.push({
@@ -718,28 +1150,33 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         continue;
       }
       const eventDefinition = (el.eventDefinitions || [])[0];
+      const isMultiple = (el.eventDefinitions || []).length > 1
+        || el.parallelMultiple === true;
       let type = XML_TYPE_MAP[el.$type];
       if (el.$type === 'bpmn:StartEvent') {
-        type = eventDefinition?.$type === 'bpmn:MessageEventDefinition'
-          ? 'messageStart'
-          : eventDefinition?.$type === 'bpmn:TimerEventDefinition'
-            ? 'timerStart'
-            : eventDefinition?.$type === 'bpmn:SignalEventDefinition'
-              ? 'signalStart'
-              : eventDefinition?.$type === 'bpmn:EscalationEventDefinition'
-                ? 'escalationStart'
-                : eventDefinition?.$type === 'bpmn:ConditionalEventDefinition'
-                  ? 'conditionalStart' : 'startEvent';
+        type = isMultiple ? 'multipleStart'
+          : eventDefinition?.$type === 'bpmn:MessageEventDefinition'
+            ? 'messageStart'
+            : eventDefinition?.$type === 'bpmn:TimerEventDefinition'
+              ? 'timerStart'
+              : eventDefinition?.$type === 'bpmn:SignalEventDefinition'
+                ? 'signalStart'
+                : eventDefinition?.$type === 'bpmn:EscalationEventDefinition'
+                  ? 'escalationStart'
+                  : eventDefinition?.$type === 'bpmn:ConditionalEventDefinition'
+                    ? 'conditionalStart' : 'startEvent';
       }
       if (el.$type === 'bpmn:IntermediateCatchEvent') {
-        type = eventDefinition?.$type === 'bpmn:TimerEventDefinition'
-          ? 'intermediateTimer'
-          : eventDefinition?.$type === 'bpmn:SignalEventDefinition'
-            ? 'signalCatch'
-            : eventDefinition?.$type === 'bpmn:ConditionalEventDefinition'
-              ? 'conditionalCatch'
-              : eventDefinition?.$type === 'bpmn:LinkEventDefinition'
-                ? 'linkCatch' : 'intermediateMessage';
+        type = isMultiple
+          ? (el.parallelMultiple ? 'parallelMultipleCatch' : 'multipleCatch')
+          : eventDefinition?.$type === 'bpmn:TimerEventDefinition'
+            ? 'intermediateTimer'
+            : eventDefinition?.$type === 'bpmn:SignalEventDefinition'
+              ? 'signalCatch'
+              : eventDefinition?.$type === 'bpmn:ConditionalEventDefinition'
+                ? 'conditionalCatch'
+                : eventDefinition?.$type === 'bpmn:LinkEventDefinition'
+                  ? 'linkCatch' : 'intermediateMessage';
       }
       if (el.$type === 'bpmn:IntermediateThrowEvent') {
         type = eventDefinition?.$type === 'bpmn:SignalEventDefinition'
@@ -753,21 +1190,26 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
           : eventDefinition.$type === 'bpmn:TerminateEventDefinition'
             ? 'terminateEnd'
             : eventDefinition.$type === 'bpmn:CompensateEventDefinition'
-              ? 'compensateEnd' : 'endEvent';
+              ? 'compensateEnd'
+              : eventDefinition.$type === 'bpmn:CancelEventDefinition'
+                ? 'cancelEnd' : 'endEvent';
       }
       if (el.$type === 'bpmn:BoundaryEvent') {
-        type = eventDefinition?.$type === 'bpmn:ErrorEventDefinition'
-          ? 'boundaryError'
-          : eventDefinition?.$type === 'bpmn:MessageEventDefinition'
-            ? 'boundaryMessage'
-            : eventDefinition?.$type === 'bpmn:CompensateEventDefinition'
-              ? 'boundaryCompensation'
-              : eventDefinition?.$type === 'bpmn:SignalEventDefinition'
-                ? 'boundarySignal'
-                : eventDefinition?.$type === 'bpmn:EscalationEventDefinition'
-                  ? 'boundaryEscalation'
-                  : eventDefinition?.$type === 'bpmn:ConditionalEventDefinition'
-                    ? 'boundaryConditional' : 'boundaryTimer';
+        type = isMultiple ? 'multipleBoundary'
+          : eventDefinition?.$type === 'bpmn:ErrorEventDefinition'
+            ? 'boundaryError'
+            : eventDefinition?.$type === 'bpmn:MessageEventDefinition'
+              ? 'boundaryMessage'
+              : eventDefinition?.$type === 'bpmn:CompensateEventDefinition'
+                ? 'boundaryCompensation'
+                : eventDefinition?.$type === 'bpmn:CancelEventDefinition'
+                  ? 'boundaryCancel'
+                  : eventDefinition?.$type === 'bpmn:SignalEventDefinition'
+                    ? 'boundarySignal'
+                    : eventDefinition?.$type === 'bpmn:EscalationEventDefinition'
+                      ? 'boundaryEscalation'
+                      : eventDefinition?.$type === 'bpmn:ConditionalEventDefinition'
+                        ? 'boundaryConditional' : 'boundaryTimer';
       }
       if (!type) continue;
       const bounds = boundsOf(el.id as string);
@@ -832,6 +1274,88 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
       if (type === 'callActivity') {
         props.calledElement = el.calledElement || undefined;
       }
+      if (type === 'complexGateway') {
+        props.activationCondition = el.activationCondition?.body || undefined;
+      }
+      if (type === 'businessRuleTask') {
+        props.decisionKey = props.decisionKey || el.implementation || undefined;
+      }
+      if (type === 'dataStore') {
+        props.dataName = el.dataStoreRef?.name || el.name || undefined;
+        props.dataState = el.dataState?.name || undefined;
+        props.capacity = el.dataStoreRef?.capacity != null
+          ? String(el.dataStoreRef.capacity) : undefined;
+      }
+      if (type === 'dataInput' || type === 'dataOutput') {
+        props.dataName = el.name || undefined;
+        props.isCollection = el.isCollection || undefined;
+        props.dataState = el.dataState?.name || undefined;
+      }
+      if (type === 'group') {
+        props.groupCategory = el.categoryValueRef?.value || undefined;
+      }
+      if (BPMN_MULTIPLE_TYPES.includes(type)) {
+        const describe = (definition: El): string | null => {
+          switch (definition.$type) {
+            case 'bpmn:MessageEventDefinition':
+              return `message:${definition.messageRef?.name || ''}`;
+            case 'bpmn:TimerEventDefinition':
+              return `timer:${definition.timeDuration?.body
+                || definition.timeDate?.body
+                || definition.timeCycle?.body || ''}`;
+            case 'bpmn:SignalEventDefinition':
+              return `signal:${definition.signalRef?.name || ''}`;
+            case 'bpmn:ErrorEventDefinition':
+              return `error:${definition.errorRef?.errorCode
+                || definition.errorRef?.name || ''}`;
+            case 'bpmn:EscalationEventDefinition':
+              return `escalation:${definition.escalationRef?.escalationCode
+                || definition.escalationRef?.name || ''}`;
+            case 'bpmn:ConditionalEventDefinition':
+              return `conditional:${definition.condition?.body || ''}`;
+            default:
+              return null;
+          }
+        };
+        const described = (el.eventDefinitions || [])
+          .map(describe).filter(Boolean);
+        if (described.length) props.eventDefinitions = described.join('; ');
+      }
+      if (BPMN_CHOREOGRAPHY_TYPES.includes(type)
+        || BPMN_CONVERSATION_TYPES.includes(type)) {
+        props.participantName = el.participantRef?.[0]?.name
+          || el.initiatingParticipantRef?.name || undefined;
+        if (type === 'callChoreography') {
+          props.calledElement = el.calledChoreographyRef?.name
+            || el.calledChoreographyRef?.id || undefined;
+        }
+        if (type === 'callConversation') {
+          props.calledElement = el.calledCollaborationRef?.name
+            || el.calledCollaborationRef?.id || undefined;
+        }
+        if (type === 'subChoreography' || type === 'subConversation') {
+          props.expanded = diExpanded[el.id as string] !== false;
+        }
+      }
+      // Data association trên activity -> association edge data <-> task.
+      for (const association of el.dataInputAssociations || []) {
+        for (const sourceRef of association.sourceRef || []) {
+          graph.edges.push({
+            id: association.id as string, source: sourceRef.id as string,
+            target: el.id as string, kind: 'association',
+            waypoints: diWaypoints[association.id as string],
+          });
+        }
+      }
+      for (const association of el.dataOutputAssociations || []) {
+        if (association.targetRef) {
+          graph.edges.push({
+            id: association.id as string, source: el.id as string,
+            target: association.targetRef.id as string, kind: 'association',
+            waypoints: diWaypoints[association.id as string],
+          });
+        }
+      }
       if (eventDefinition?.$type === 'bpmn:MessageEventDefinition') {
         props.messageName = eventDefinition.messageRef?.name || undefined;
       }
@@ -869,18 +1393,24 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         props.compensation = el.isForCompensation || undefined;
       }
       graph.nodes.push({
-        id: el.id as string, type, label: el.name || BPMN_NODE_TYPES[type].label,
+        id: el.id as string, type,
+        label: el.name || props.groupCategory || BPMN_NODE_TYPES[type].label,
         x: Math.round(bounds.x), y: Math.round(bounds.y),
-        w: isContainer(type) && bounds.width
+        w: (isContainer(type) || type === 'group') && bounds.width
           ? Math.round(bounds.width) : undefined,
-        h: isContainer(type) && bounds.height
+        h: (isContainer(type) || type === 'group') && bounds.height
           ? Math.round(bounds.height) : undefined,
         props,
       });
-      if (type === 'subProcess') readElements(el.flowElements || [], el.id as string);
+      if (type === 'subProcess' || type === 'subChoreography') {
+        readElements(el.flowElements || [], el.id as string);
+      }
+      if (type === 'subConversation') {
+        readElements(el.conversationNodes || [], el.id as string);
+      }
     }
   };
-  for (const artifact of process.artifacts || []) {
+  for (const artifact of process?.artifacts || []) {
     if (artifact.$type === 'bpmn:TextAnnotation') {
       const bounds = boundsOf(artifact.id as string);
       graph.nodes.push({
@@ -891,6 +1421,8 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         h: bounds.height ? Math.round(bounds.height) : undefined,
         props: { annotationText: artifact.text || undefined },
       });
+    } else if (artifact.$type === 'bpmn:Group') {
+      readElements([artifact]);
     } else if (artifact.$type === 'bpmn:Association'
       && artifact.sourceRef && artifact.targetRef) {
       graph.edges.push({
@@ -900,7 +1432,7 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
       });
     }
   }
-  const contractVars = (process.extensionElements?.values || [])
+  const contractVars = (process?.extensionElements?.values || [])
     .filter((v: El) => typeof v.key === 'string' && v.key.startsWith('variable:'))
     .map((v: El) => ({
       name: v.key.slice('variable:'.length),
@@ -909,8 +1441,29 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
   if (contractVars.length) graph.variables = contractVars;
   const laneAssignments = new Map<string, string>();
   // Lane đọc trước cần map; chạy lại phần lane nếu map chưa có lúc đọc.
-  readElements(process.flowElements || []);
-  for (const laneSet of process.laneSets || []) {
+  readElements(process?.flowElements || []);
+  // Data input/output cấp process nằm trong ioSpecification.
+  readElements([
+    ...(process?.ioSpecification?.dataInputs || []),
+    ...(process?.ioSpecification?.dataOutputs || []),
+  ]);
+  // Choreography là root riêng; conversation nằm trong collaboration.
+  const choreography = (definitions.rootElements || [])
+    .find((el: El) => el.$type === 'bpmn:Choreography'
+      && (el.flowElements || []).length > 0);
+  if (choreography) readElements(choreography.flowElements || []);
+  readElements(collaboration?.conversations || []);
+  for (const link of collaboration?.conversationLinks || []) {
+    if (link.sourceRef && link.targetRef) {
+      graph.edges.push({
+        id: link.id as string, source: link.sourceRef.id as string,
+        target: link.targetRef.id as string, label: link.name || undefined,
+        kind: 'association',
+        waypoints: diWaypoints[link.id as string],
+      });
+    }
+  }
+  for (const laneSet of process?.laneSets || []) {
     for (const lane of laneSet.lanes || []) {
       for (const ref of lane.flowNodeRef || []) {
         laneAssignments.set(ref.id, lane.id);
@@ -921,7 +1474,8 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
     const laneId = laneAssignments.get(node.id);
     if (laneId && !node.props.parentId) node.props.parentId = laneId;
   }
-  for (const flow of collaboration?.messageFlows || []) {
+  for (const flow of [...(collaboration?.messageFlows || []),
+    ...(choreography?.messageFlows || [])]) {
     graph.edges.push({
       id: flow.id as string, source: flow.sourceRef.id as string, target: flow.targetRef.id as string,
       label: flow.name || undefined, kind: 'message',
@@ -970,7 +1524,7 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
       if (!children.some((n) => BPMN_START_TYPES.includes(n.type))) {
         problems.push(`Subprocess "${node.label}" chưa có start event bên trong.`);
       }
-      if (!children.some((n) => n.type === 'endEvent')) {
+      if (!children.some((n) => BPMN_END_TYPES.includes(n.type))) {
         problems.push(`Subprocess "${node.label}" chưa có end event bên trong.`);
       }
     }
@@ -1020,9 +1574,62 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
       && graph.edges.some((e) => e.target === node.id && !e.kind)) {
       problems.push(`Link catch "${node.label}" không được có incoming flow.`);
     }
+    if (BPMN_MODELING_ONLY_TYPES.includes(node.type)) {
+      problems.push(
+        `"${node.label}" (${BPMN_NODE_TYPES[node.type].label}) là modeling-only: `
+        + 'engine không execute, deploy sẽ bị chặn.',
+      );
+    }
+    if (BPMN_ENGINE_UNSUPPORTED_TYPES.includes(node.type)) {
+      problems.push(
+        `"${node.label}" (${BPMN_NODE_TYPES[node.type].label}) engine không `
+        + 'execute (complex gateway / business rule cần Drools) — deploy bị chặn.',
+      );
+    }
+    if (BPMN_MULTIPLE_TYPES.includes(node.type)) {
+      const entries = (node.props.eventDefinitions || '')
+        .split(';').map((entry) => entry.trim()).filter(Boolean);
+      if (entries.length < 2) {
+        problems.push(
+          `Multiple event "${node.label}" cần ít nhất 2 event definition `
+          + '(vd message:...; timer:PT4H).',
+        );
+      }
+    }
+    if (node.type === 'boundaryCancel' && node.props.hostId) {
+      const host = graph.nodes.find((n) => n.id === node.props.hostId);
+      if (host && !(host.type === 'subProcess' && host.props.transaction)) {
+        problems.push(
+          `Boundary cancel "${node.label}" chỉ gắn được vào transaction subprocess.`,
+        );
+      }
+    }
+    if (node.type === 'cancelEnd') {
+      const parent = graph.nodes.find((n) => n.id === node.props.parentId);
+      if (!parent || parent.type !== 'subProcess' || !parent.props.transaction) {
+        problems.push(
+          `Cancel end "${node.label}" chỉ hợp lệ bên trong transaction subprocess.`,
+        );
+      }
+    }
+    if (['dataStore', 'dataInput', 'dataOutput'].includes(node.type)
+      && !node.props.dataName) {
+      problems.push(
+        `${BPMN_NODE_TYPES[node.type].label} "${node.label}" chưa có tên dữ liệu.`,
+      );
+    }
+    if ((node.type === 'callChoreography' || node.type === 'callConversation')
+      && !node.props.calledElement) {
+      problems.push(
+        `"${node.label}" chưa chọn ${node.type === 'callChoreography'
+          ? 'choreography' : 'collaboration'} đích.`,
+      );
+    }
     if (!isContainer(node.type) && !connected.has(node.id)
       && graph.nodes.length > 1 && !isBoundary(node.type)
-      && node.type !== 'dataObject' && node.type !== 'textAnnotation') {
+      && !BPMN_DATA_TYPES.includes(node.type)
+      && !BPMN_CONVERSATION_TYPES.includes(node.type)
+      && node.type !== 'group' && node.type !== 'textAnnotation') {
       problems.push(`Node "${node.label}" chưa nối sequence flow.`);
     }
   }

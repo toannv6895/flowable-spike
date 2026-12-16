@@ -6,7 +6,14 @@
 
 export type CmmnNodeType =
   | 'stage' | 'humanTask' | 'processTask' | 'caseTask' | 'decisionTask'
-  | 'userEventListener' | 'milestone' | 'timerEvent' | 'planFragment';
+  | 'userEventListener' | 'milestone' | 'timerEvent' | 'planFragment'
+  // Task không phân loại (cmmn:Task) + biến thể Flowable qua flowable:type
+  // (service=java, script, http); listener Flowable là cmmn:eventListener
+  // + attr/extension flowable:; caseFileItem là OMG case file (engine OSS
+  // không chạy — modeling/XML round-trip, deploy bị chặn rõ).
+  | 'task' | 'serviceTask' | 'scriptTask' | 'httpTask'
+  | 'signalEventListener' | 'variableEventListener' | 'genericEventListener'
+  | 'caseFileItem';
 
 export interface CmmnNodeProps {
   assignee?: string;
@@ -59,6 +66,42 @@ export interface CmmnNodeProps {
    * hình học trên canvas).
    */
   discretionaryParentId?: string;
+  /** Task blocking (cmmn isBlocking, mặc định true); false = non-blocking. */
+  blocking?: boolean;
+  /** serviceTask: flowable:delegateExpression, vd ${myDelegate}. */
+  delegateExpression?: string;
+  /** serviceTask: flowable:class (FQCN PlanItemJavaDelegate). */
+  className?: string;
+  /** serviceTask: flowable:expression. */
+  expression?: string;
+  /** scriptTask: ngôn ngữ script (groovy/javascript/...). */
+  scriptFormat?: string;
+  /** scriptTask: nội dung script. */
+  script?: string;
+  /** httpTask: GET/POST/PUT/DELETE/PATCH. */
+  httpMethod?: string;
+  /** httpTask: URL (có thể chứa ${biến}). */
+  httpUrl?: string;
+  /** httpTask: headers, mỗi dòng "Name: value". */
+  httpHeaders?: string;
+  /** httpTask: request body (có thể chứa ${biến}). */
+  httpBody?: string;
+  /** signalEventListener: tên signal (flowable:signalRef). */
+  signalRef?: string;
+  /** variableEventListener: tên biến theo dõi (flowable:variableName). */
+  variableName?: string;
+  /** variableEventListener: create|update|createAndUpdate (trống = mọi). */
+  variableChangeType?: string;
+  /** genericEventListener: channel key inbound (flowable:channelKey). */
+  channelKey?: string;
+  /** genericEventListener correlation: "name=${expr}; a=${b}". */
+  correlation?: string;
+  /** caseFileItem: definitionType (vd CMISDocument/xsd type). */
+  definitionType?: string;
+  /** caseFileItem: ExactlyOne|ZeroOrOne|ZeroOrMore|OneOrMore|Unspecified. */
+  multiplicity?: string;
+  /** timerEvent: chu kỳ lặp ISO-8601 (vd R3/PT1H), sr:reference giữ. */
+  timerCycle?: string;
 }
 
 /** Thuộc tính cấp case (panel Case khi không chọn element). */
@@ -141,28 +184,46 @@ export function formatDataContract(variables?: CmmnVariable[]): string {
 
 export const CMMN_NODE_TYPES: Record<CmmnNodeType, {
   label: string; w: number; h: number;
-  group: 'Containers' | 'Tasks' | 'Events' | 'Milestones';
+  group: 'Containers' | 'Tasks' | 'Events' | 'Milestones' | 'Data';
 }> = {
   stage: { label: 'Stage', w: 460, h: 300, group: 'Containers' },
   planFragment: { label: 'Plan fragment', w: 380, h: 240, group: 'Containers' },
   humanTask: { label: 'Human task', w: 140, h: 80, group: 'Tasks' },
+  task: { label: 'Task', w: 140, h: 80, group: 'Tasks' },
+  serviceTask: { label: 'Service task', w: 140, h: 80, group: 'Tasks' },
+  scriptTask: { label: 'Script task', w: 140, h: 80, group: 'Tasks' },
+  httpTask: { label: 'HTTP task', w: 140, h: 80, group: 'Tasks' },
   processTask: { label: 'Process task', w: 140, h: 80, group: 'Tasks' },
   caseTask: { label: 'Case task', w: 140, h: 80, group: 'Tasks' },
   decisionTask: { label: 'Decision task', w: 140, h: 80, group: 'Tasks' },
   userEventListener: { label: 'User event', w: 130, h: 80, group: 'Events' },
   timerEvent: { label: 'Timer event', w: 130, h: 80, group: 'Events' },
+  signalEventListener: { label: 'Signal event', w: 130, h: 80, group: 'Events' },
+  variableEventListener: { label: 'Variable event', w: 130, h: 80, group: 'Events' },
+  genericEventListener: { label: 'Event listener', w: 130, h: 80, group: 'Events' },
   milestone: { label: 'Milestone', w: 140, h: 56, group: 'Milestones' },
+  caseFileItem: { label: 'Case file item', w: 140, h: 64, group: 'Data' },
 };
 
-export const CMMN_PALETTE_GROUPS: ('Containers' | 'Tasks' | 'Events' | 'Milestones')[] = [
-  'Containers', 'Tasks', 'Events', 'Milestones',
-];
+export const CMMN_PALETTE_GROUPS: (
+  'Containers' | 'Tasks' | 'Events' | 'Milestones' | 'Data'
+)[] = ['Containers', 'Tasks', 'Events', 'Milestones', 'Data'];
+
+/** Listener (occur) — gồm cả biến thể Flowable. */
+export function isListener(type: CmmnNodeType): boolean {
+  return type === 'userEventListener' || type === 'timerEvent'
+    || type === 'signalEventListener' || type === 'variableEventListener'
+    || type === 'genericEventListener';
+}
 
 /** standardEvent hợp lệ cho PlanItemOnPart (CMMN 1.1). */
 export const CMMN_STANDARD_EVENTS = [
   'create', 'enable', 'disable', 'reenable', 'start', 'manualStart',
   'suspend', 'resume', 'complete', 'terminate', 'exit', 'fault',
   'parentSuspend', 'parentResume', 'occur', 'close',
+  // CaseFileItemTransition (onPart của caseFileItem).
+  'update', 'delete', 'addChild', 'removeChild', 'addReference',
+  'removeReference', 'replace',
 ] as const;
 
 export function isContainer(type: CmmnNodeType): boolean {
@@ -171,8 +232,10 @@ export function isContainer(type: CmmnNodeType): boolean {
 
 /** standardEvent mặc định khi connect: listener/milestone occur, còn lại complete. */
 export function defaultStandardEvent(type: CmmnNodeType): string {
-  return type === 'userEventListener' || type === 'timerEvent'
-    || type === 'milestone' ? 'occur' : 'complete';
+  if (isListener(type) || type === 'milestone') return 'occur';
+  // CaseFileItemOnPart transition mặc định khi item được tạo.
+  if (type === 'caseFileItem') return 'create';
+  return 'complete';
 }
 
 export function nodeSize(node: CmmnNode): { w: number; h: number } {
@@ -230,9 +293,14 @@ const PROP_FIELDS = [
   'mappingOut', 'completionCondition', 'timerDuration', 'parentId',
   'documentation', 'securityPolicyKey', 'sequenceKey', 'businessStatus',
   'caseViewPageKey', 'category', 'discretionaryParentId',
+  'delegateExpression', 'className', 'expression', 'scriptFormat', 'script',
+  'httpMethod', 'httpUrl', 'httpHeaders', 'httpBody', 'signalRef',
+  'variableName', 'variableChangeType', 'channelKey', 'correlation',
+  'definitionType', 'multiplicity', 'timerCycle',
 ] as const;
 const PROP_FLAGS = [
   'repeatable', 'required', 'manualActivation', 'discretionary', 'autoComplete',
+  'blocking',
 ] as const;
 
 /** Chuẩn hoá content đọc từ backend; null nếu không phải graph. */
@@ -367,8 +435,26 @@ export const SR_CMMN_MODDLE = {
       { name: 'initiator', isAttr: true, type: 'String' },
       { name: 'candidateStarterGroups', isAttr: true, type: 'String' },
       { name: 'dataContract', isAttr: true, type: 'String' },
+      { name: 'delegateExpression', isAttr: true, type: 'String' },
+      { name: 'className', isAttr: true, type: 'String' },
+      { name: 'expression', isAttr: true, type: 'String' },
+      { name: 'scriptFormat', isAttr: true, type: 'String' },
+      { name: 'script', isAttr: true, type: 'String' },
+      { name: 'httpMethod', isAttr: true, type: 'String' },
+      { name: 'httpUrl', isAttr: true, type: 'String' },
+      { name: 'httpHeaders', isAttr: true, type: 'String' },
+      { name: 'httpBody', isAttr: true, type: 'String' },
+      { name: 'signalRef', isAttr: true, type: 'String' },
+      { name: 'variableName', isAttr: true, type: 'String' },
+      { name: 'variableChangeType', isAttr: true, type: 'String' },
+      { name: 'channelKey', isAttr: true, type: 'String' },
+      { name: 'correlation', isAttr: true, type: 'String' },
+      { name: 'definitionType', isAttr: true, type: 'String' },
+      { name: 'multiplicity', isAttr: true, type: 'String' },
+      { name: 'timerCycle', isAttr: true, type: 'String' },
       { name: 'sentrySourceId', isAttr: true, type: 'String' },
       { name: 'sentryStandardEvent', isAttr: true, type: 'String' },
+      { name: 'sentryTargetId', isAttr: true, type: 'String' },
     ],
   }],
 };
@@ -392,6 +478,64 @@ export const FLOWABLE_CMMN_MODDLE = {
       name: 'DecisionTask', extends: ['cmmn:DecisionTask'],
       properties: [
         { name: 'decisionTableReferenceKey', isAttr: true, type: 'String' },
+      ],
+    },
+    {
+      // cmmn:Task + flowable:type phân biệt service/script/http task.
+      name: 'Task', extends: ['cmmn:Task'],
+      properties: [
+        { name: 'type', isAttr: true, type: 'String' },
+        { name: 'class', isAttr: true, type: 'String' },
+        { name: 'delegateExpression', isAttr: true, type: 'String' },
+        { name: 'expression', isAttr: true, type: 'String' },
+        { name: 'scriptFormat', isAttr: true, type: 'String' },
+      ],
+    },
+    {
+      // cmmn:eventListener + attr phân biệt signal/variable listener.
+      name: 'EventListener', extends: ['cmmn:EventListener'],
+      properties: [
+        { name: 'signalRef', isAttr: true, type: 'String' },
+        { name: 'variableName', isAttr: true, type: 'String' },
+        { name: 'variableChangeType', isAttr: true, type: 'String' },
+      ],
+    },
+    {
+      name: 'EventType', superClass: ['Element'],
+      properties: [{ name: 'body', isBody: true, type: 'String' }],
+    },
+    {
+      name: 'ChannelKey', superClass: ['Element'],
+      properties: [{ name: 'body', isBody: true, type: 'String' }],
+    },
+    {
+      name: 'Script', superClass: ['Element'],
+      properties: [{ name: 'body', isBody: true, type: 'String' }],
+    },
+    {
+      name: 'EventCorrelationParameter', superClass: ['Element'],
+      properties: [
+        { name: 'name', isAttr: true, type: 'String' },
+        { name: 'type', isAttr: true, type: 'String' },
+        { name: 'value', isAttr: true, type: 'String' },
+      ],
+    },
+    {
+      name: 'EventOutParameter', superClass: ['Element'],
+      properties: [
+        { name: 'source', isAttr: true, type: 'String' },
+        { name: 'sourceType', isAttr: true, type: 'String' },
+        { name: 'target', isAttr: true, type: 'String' },
+      ],
+    },
+    {
+      // flowable:field của http task (requestMethod/requestUrl/...),
+      // dạng attr stringValue/expression mà converter engine đọc.
+      name: 'Field', superClass: ['Element'],
+      properties: [
+        { name: 'name', isAttr: true, type: 'String' },
+        { name: 'stringValue', isAttr: true, type: 'String' },
+        { name: 'expression', isAttr: true, type: 'String' },
       ],
     },
     {

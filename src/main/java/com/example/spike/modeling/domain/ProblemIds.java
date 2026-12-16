@@ -35,6 +35,18 @@ public final class ProblemIds {
     public static final String BPMN_PRIORITY_INVALID = "BPMN_PRIORITY_INVALID";
     public static final String BPMN_MULTI_INSTANCE_COLLECTION_MISSING = "BPMN_MULTI_INSTANCE_COLLECTION_MISSING";
     public static final String BPMN_DATA_OBJECT_NAME_MISSING = "BPMN_DATA_OBJECT_NAME_MISSING";
+    /** Modeling-only element (multiple event, choreography, conversation):
+     *  vẽ/import/export được nhưng engine không execute, deploy bị chặn. */
+    public static final String BPMN_MODELING_ONLY_NOT_DEPLOYABLE =
+            "BPMN_MODELING_ONLY_NOT_DEPLOYABLE";
+    /** Complex gateway / business rule task: engine không execute. */
+    public static final String BPMN_ENGINE_NOT_SUPPORTED =
+            "BPMN_ENGINE_NOT_SUPPORTED";
+    public static final String BPMN_MULTIPLE_EVENT_DEFINITIONS_MISSING =
+            "BPMN_MULTIPLE_EVENT_DEFINITIONS_MISSING";
+    public static final String BPMN_CANCEL_NOT_IN_TRANSACTION =
+            "BPMN_CANCEL_NOT_IN_TRANSACTION";
+    public static final String BPMN_DATA_NAME_MISSING = "BPMN_DATA_NAME_MISSING";
 
     public static final String CMMN_NODES_EMPTY = "CMMN_NODES_EMPTY";
     public static final String CMMN_NODE_ID_MISSING = "CMMN_NODE_ID_MISSING";
@@ -80,6 +92,19 @@ public final class ProblemIds {
     public static final String CMMN_COMPLETION_SENTRY_MISSING = "CMMN_COMPLETION_SENTRY_MISSING";
     public static final String CMMN_DISCRETIONARY_PARENT_UNKNOWN = "CMMN_DISCRETIONARY_PARENT_UNKNOWN";
     public static final String CMMN_DISCRETIONARY_PARENT_INVALID = "CMMN_DISCRETIONARY_PARENT_INVALID";
+    public static final String CMMN_SERVICE_TASK_CONFIG_MISSING =
+            "CMMN_SERVICE_TASK_CONFIG_MISSING";
+    public static final String CMMN_SCRIPT_TASK_SCRIPT_MISSING =
+            "CMMN_SCRIPT_TASK_SCRIPT_MISSING";
+    public static final String CMMN_HTTP_TASK_URL_MISSING = "CMMN_HTTP_TASK_URL_MISSING";
+    public static final String CMMN_SIGNAL_REFERENCE_MISSING =
+            "CMMN_SIGNAL_REFERENCE_MISSING";
+    public static final String CMMN_VARIABLE_LISTENER_NAME_MISSING =
+            "CMMN_VARIABLE_LISTENER_NAME_MISSING";
+    public static final String CMMN_EVENT_LISTENER_EVENT_MISSING =
+            "CMMN_EVENT_LISTENER_EVENT_MISSING";
+    public static final String CMMN_CASE_FILE_ITEM_NOT_SUPPORTED =
+            "CMMN_CASE_FILE_ITEM_NOT_SUPPORTED";
 
     private ProblemIds() {
     }

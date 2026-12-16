@@ -108,6 +108,14 @@ public class CmmnRuntimeService {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
         String xml = requireXml(definition);
+        // OMG case file is not run by the OSS CMMN engine: block deploy
+        // with a clear error instead of silently dropping the items.
+        if (xml.contains("<caseFileItem") || xml.contains(":caseFileItem")) {
+            throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
+                    "CMMN deploy blocked for '" + key + "': case file items "
+                            + "are not supported by the OSS engine "
+                            + "(modeling/XML only); remove them to deploy");
+        }
         try {
             var builder = cmmnRepositoryService.createDeployment()
                     .name(key)
@@ -480,6 +488,9 @@ public class CmmnRuntimeService {
         String type = item.getPlanItemDefinitionType();
         return !PlanItemDefinitionType.USER_EVENT_LISTENER.equals(type)
                 && !PlanItemDefinitionType.TIMER_EVENT_LISTENER.equals(type)
+                && !"signaleventlistener".equals(type)
+                && !"variableeventlistener".equals(type)
+                && !"genericeventlistener".equals(type)
                 && !PlanItemDefinitionType.MILESTONE.equals(type);
     }
 
@@ -604,6 +615,8 @@ public class CmmnRuntimeService {
             case "casepagetask" -> "casePageTask";
             case "decisiontask" -> "decisionTask";
             case "servicetask" -> "serviceTask";
+            case "scripttask" -> "scriptTask";
+            case "httptask" -> "httpTask";
             case "usereventlistener" -> "userEventListener";
             case "timereventlistener" -> "timerEvent";
             case "signaleventlistener" -> "signalEventListener";

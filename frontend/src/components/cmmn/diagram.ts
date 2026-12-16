@@ -74,6 +74,19 @@ class Renderer extends BaseRenderer {
     const { width: w, height: h, name: label, props = {} } = el;
     const g = svgCreate('g');
     svgAppend(parent, g);
+    // Decorator plan item control dùng chung mọi type:
+    // # repeatable, ! required, ▷ manual activation, ◇ discretionary,
+    // ∥ non-blocking. Planning table owner: badge ▦n (n discretionary).
+    const markers = [
+      props.repeatable ? '#' : '', props.required ? '!' : '',
+      props.manualActivation ? '▷' : '', props.discretionary ? '◇' : '',
+      props.blocking === false ? '∥' : '',
+    ].filter(Boolean).join(' ');
+    const planningBadge = () => {
+      if (el.planningCount) {
+        text(g, `▦${el.planningCount}`, w - 10, 20, 11, 'end');
+      }
+    };
     switch (el.type as CmmnNodeType) {
       case 'stage':
       case 'planFragment': {
@@ -84,21 +97,49 @@ class Renderer extends BaseRenderer {
           'stroke-width': el.type === 'stage' ? 2 : 1.5,
         });
         text(g, label, 16, 20, 12, 'start');
-        if (props.autoComplete) text(g, 'auto', w - 12, 20, 10, 'end');
+        if (props.autoComplete) text(g, 'auto', w - 34, 20, 10, 'end');
+        planningBadge();
+        if (markers) text(g, markers, w - 10, h - 8, 11, 'end');
         break;
       }
       case 'milestone': {
         // Pentagon nhọn phải.
         shapeEl(g, 'path', {
           d: `M 0 0 L ${w - 18} 0 L ${w} ${h / 2} L ${w - 18} ${h} L 0 ${h} Z`,
+          'stroke-dasharray': props.discretionary ? '5 3' : 'none',
         });
         text(g, '⚑', 16, h / 2 + 5, 14);
         text(g, label, w / 2 + 6, h / 2 + 4, 12);
+        if (markers) text(g, markers, w - 24, h - 6, 10, 'end');
+        break;
+      }
+      case 'caseFileItem': {
+        // Document gập góc (case file, không chạy trên engine OSS).
+        shapeEl(g, 'path', {
+          d: `M 0 0 L ${w - 14} 0 L ${w} 14 L ${w} ${h} L 0 ${h} Z`,
+          fill: '#f5f0ff',
+          'stroke-dasharray': props.discretionary ? '5 3' : 'none',
+        });
+        shapeEl(g, 'path', {
+          d: `M ${w - 14} 0 L ${w - 14} 14 L ${w} 14`, fill: 'none',
+        });
+        text(g, '▤', 16, 22, 15);
+        text(g, label, w / 2, h / 2 + 4, 12);
+        const sub = props.definitionType || props.dataObjectKey
+          || props.multiplicity;
+        if (sub) text(g, sub, w / 2, h - 8, 10);
+        if (markers) text(g, markers, w - 10, h - 8, 11, 'end');
         break;
       }
       case 'userEventListener':
-      case 'timerEvent': {
-        shapeEl(g, 'circle', { cx: 26, cy: h / 2, r: 17 });
+      case 'timerEvent':
+      case 'signalEventListener':
+      case 'variableEventListener':
+      case 'genericEventListener': {
+        shapeEl(g, 'circle', {
+          cx: 26, cy: h / 2, r: 17,
+          'stroke-dasharray': props.discretionary ? '5 3' : 'none',
+        });
         shapeEl(g, 'circle', { cx: 26, cy: h / 2, r: 13, fill: 'none' });
         if (el.type === 'timerEvent') {
           shapeEl(g, 'path', {
@@ -106,11 +147,17 @@ class Renderer extends BaseRenderer {
             fill: 'none',
           });
         } else {
-          text(g, '✋', 26, h / 2 + 5, 13);
+          const glyph = el.type === 'signalEventListener' ? '≋'
+            : el.type === 'variableEventListener' ? '𝑥'
+              : el.type === 'genericEventListener' ? '⚡' : '✋';
+          text(g, glyph, 26, h / 2 + 5, 13);
         }
         text(g, label, 52, h / 2 + 4, 12, 'start');
-        const sub = props.timerDuration || props.eventKey;
+        const sub = props.timerCycle || props.timerDuration
+          || props.signalRef || props.variableName || props.eventKey
+          || props.channelKey;
         if (sub) text(g, sub, 52, h - 8, 10, 'start');
+        if (markers) text(g, markers, w - 8, h - 8, 11, 'end');
         break;
       }
       default: { // tasks
@@ -124,18 +171,22 @@ class Renderer extends BaseRenderer {
           shapeEl(g, 'path', { d: 'M 7 26 Q 16 18 25 26', fill: 'none' });
         } else {
           const glyph = el.type === 'decisionTask' ? '▦'
-            : el.type === 'caseTask' ? '▣' : '⧉';
+            : el.type === 'caseTask' ? '▣'
+              : el.type === 'serviceTask' ? '⚙'
+                : el.type === 'scriptTask' ? '≡'
+                  : el.type === 'httpTask' ? '⇄'
+                    : el.type === 'task' ? '▢' : '⧉';
           text(g, glyph, 16, 22, 15);
         }
-        // Marker plan item control: # repeatable, ! required, ▷ manual.
-        const markers = [
-          props.repeatable ? '#' : '', props.required ? '!' : '',
-          props.manualActivation ? '▷' : '',
-        ].filter(Boolean).join(' ');
+        planningBadge();
         if (markers) text(g, markers, w - 10, h - 8, 11, 'end');
         text(g, label, w / 2, h / 2 + 4, 12);
         const sub = props.formKey || props.processKey || props.caseKey
-          || props.decisionKey || props.serviceKey || props.assignee;
+          || props.decisionKey || props.serviceKey || props.delegateExpression
+          || props.className || props.scriptFormat
+          || (props.httpUrl
+            ? `${props.httpMethod || 'GET'} ${props.httpUrl}` : undefined)
+          || props.assignee;
         if (sub) text(g, sub, w / 2, h - 8, 10);
       }
     }
@@ -417,6 +468,7 @@ export function createCmmnEditor(
   const selection = diagram.get('selection') as any;
   const eventBus = diagram.get('eventBus') as any;
   const overlays = diagram.get('overlays') as any;
+  const graphicsFactory = diagram.get('graphicsFactory') as any;
 
   root = elementFactory.createRoot({ id: '__root', type: undefined });
   canvas.setRootElement(root);
@@ -482,7 +534,31 @@ export function createCmmnEditor(
       }
     });
   }
-  eventBus.on('commandStack.changed', () => callbacks.onChange());
+  // Badge planning table trên owner (stage/humanTask): đếm discretionary
+  // item thuộc owner (discretionaryParentId, hoặc stage chứa nó).
+  const refreshPlanningBadges = () => {
+    const counts = new Map<string, number>();
+    elementRegistry.forEach((el: any) => {
+      if (!el.type || el.waypoints || !el.props?.discretionary) return;
+      const ownerId = el.props.discretionaryParentId
+        || (el.parent && el.parent.type === 'stage' ? el.parent.id : undefined);
+      if (ownerId) counts.set(ownerId, (counts.get(ownerId) || 0) + 1);
+    });
+    elementRegistry.forEach((el: any) => {
+      if (!el.type || el.waypoints) return;
+      const count = counts.get(el.id) || 0;
+      if ((el.planningCount || 0) !== count) {
+        el.planningCount = count;
+        const gfx = canvas.getGraphics(el);
+        if (gfx) graphicsFactory.update('shape', el, gfx);
+      }
+    });
+  };
+  refreshPlanningBadges();
+  eventBus.on('commandStack.changed', () => {
+    refreshPlanningBadges();
+    callbacks.onChange();
+  });
   eventBus.on('commandStack.connection.updateWaypoints.executed', (event: any) => {
     if (event.context?.connection) event.context.connection.manualWaypoints = true;
   });
@@ -531,7 +607,11 @@ export function createCmmnEditor(
         id: nextCmmnId(type), type, width: def.w, height: def.h,
         name: def.label,
         props: type === 'timerEvent' ? { timerDuration: 'PT4H' }
-          : type === 'stage' ? { autoComplete: true } : {},
+          : type === 'stage' ? { autoComplete: true }
+            : type === 'scriptTask' ? { scriptFormat: 'groovy' }
+              : type === 'httpTask' ? { httpMethod: 'GET' }
+                : type === 'caseFileItem'
+                  ? { multiplicity: 'ExactlyOne' } : {},
       });
       let point = centerPoint;
       if (!point && selected && isContainer(selected.type)

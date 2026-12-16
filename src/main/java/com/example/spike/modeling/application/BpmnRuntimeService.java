@@ -1,6 +1,11 @@
 package com.example.spike.modeling.application;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
@@ -46,6 +51,7 @@ public class BpmnRuntimeService {
     public DeployResult deploy(String tenantId, String key) {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.BPMN, key);
+        requireDeployable(definition);
         // Link events are standard BPMN but the OSS parser rejects them;
         // compile throw/catch pairs into direct flows for deploy only.
         String xml = linkEventCompiler.compile(requireXml(definition));
@@ -101,6 +107,74 @@ public class BpmnRuntimeService {
             query.processDefinitionTenantId(engineTenant);
         }
         return query.singleResult();
+    }
+
+    /**
+     * Modeling-only / engine-unsupported elements (multiple event,
+     * choreography, conversation, complex gateway, business rule task)
+     * vẽ/import/export được nhưng Flowable OSS không execute — chặn
+     * deploy rõ ràng thay vì để engine parse lỗi khó hiểu. Quét cả
+     * content graph lẫn XML (definition lưu chỉ có XML qua API).
+     */
+    private void requireDeployable(ModelingDefinition definition) {
+        List<String> blocked = new ArrayList<>();
+        var content = definition.content();
+        if (content != null && content.hasNonNull("nodes")
+                && content.get("nodes").isArray()) {
+            for (var node : content.get("nodes")) {
+                String type = node.hasNonNull("type")
+                        ? node.get("type").asText("") : "";
+                String normalized = type.substring(type.lastIndexOf(':') + 1)
+                        .toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+                if (BpmnValidator.MODELING_ONLY_TYPES.contains(normalized)
+                        || BpmnValidator.ENGINE_UNSUPPORTED_TYPES
+                                .contains(normalized)) {
+                    String id = node.hasNonNull("id")
+                            ? node.get("id").asText("") : "?";
+                    blocked.add(type + " '" + id + "'");
+                }
+            }
+        }
+        if (blocked.isEmpty() && definition.xml() != null) {
+            blocked.addAll(blockedXmlElements(definition.xml()));
+        }
+        if (!blocked.isEmpty()) {
+            throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
+                    "BPMN deploy blocked for '" + definition.key()
+                            + "': modeling-only/engine-unsupported elements "
+                            + blocked + " are not executed by the engine; "
+                            + "remove or replace them before deploying");
+        }
+    }
+
+    private List<String> blockedXmlElements(String xml) {
+        List<String> blocked = new ArrayList<>();
+        for (String element : List.of("complexGateway", "businessRuleTask",
+                "choreographyTask", "subChoreography", "callChoreography",
+                "conversation", "subConversation", "callConversation")) {
+            if (Pattern.compile("<[A-Za-z0-9_]+:" + element + "[\\s>]")
+                    .matcher(xml).find()) {
+                blocked.add(element);
+            }
+        }
+        if (xml.contains("parallelMultiple=\"true\"")) {
+            blocked.add("parallelMultipleCatch");
+        }
+        // Multiple event trong XML: event chứa >1 event definition.
+        Matcher events = Pattern.compile(
+                "<[A-Za-z0-9_]+:(startEvent|intermediateCatchEvent"
+                        + "|boundaryEvent)\\b[^>]*>(.*?)"
+                        + "</[A-Za-z0-9_]+:\\1>",
+                Pattern.DOTALL).matcher(xml);
+        while (events.find()) {
+            long definitions = Pattern.compile("EventDefinition")
+                    .matcher(events.group(2)).results().count();
+            if (definitions > 1) {
+                blocked.add("multipleEvent");
+                break;
+            }
+        }
+        return blocked;
     }
 
     private String requireXml(ModelingDefinition definition) {

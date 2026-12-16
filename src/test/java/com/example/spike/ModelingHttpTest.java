@@ -156,6 +156,54 @@ class ModelingHttpTest {
     }
 
     @Test
+    void validateAndDeployBlockModelingOnlyBpmnElements() throws Exception {
+        String key = "modelingOnly" + System.nanoTime();
+        String content = """
+                {"nodes":[
+                    {"id":"start","type":"multipleStart","label":"Start",
+                     "props":{"eventDefinitions":"message:go; timer:PT1H"}},
+                    {"id":"complex","type":"complexGateway","label":"Join","props":{}},
+                    {"id":"choreo","type":"choreographyTask","label":"Choreo",
+                     "props":{"participantName":"Bank"}},
+                    {"id":"store","type":"dataStore","label":"Store","props":{}},
+                    {"id":"end","type":"cancelEnd","label":"Cancel","props":{}}],
+                 "edges":[{"id":"e1","source":"start","target":"complex"},
+                          {"id":"e2","source":"complex","target":"end"}]}
+                """;
+        String validateBody = "{\"content\":" + content + "}";
+        MvcResult result = mockMvc.perform(
+                        post(BASE + "/bpmn/" + key + "/validate")
+                                .header(USER, "olivia").header(TENANT, "default")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(validateBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(false))
+                .andReturn();
+        JsonNode problems = objectMapper
+                .readTree(result.getResponse().getContentAsString())
+                .path("problems");
+        assertThat(problemIds(problems)).contains(
+                "BPMN_MODELING_ONLY_NOT_DEPLOYABLE",
+                "BPMN_ENGINE_NOT_SUPPORTED",
+                "BPMN_CANCEL_NOT_IN_TRANSACTION",
+                "BPMN_DATA_NAME_MISSING");
+
+        String saveBody = "{\"type\":\"bpmn\",\"key\":\"" + key
+                + "\",\"name\":\"Modeling Only\",\"content\":" + content
+                + ",\"xml\":\"<definitions><process id=\\\"" + key
+                + "\\\"/></definitions>\"}";
+        mockMvc.perform(post(BASE).header(USER, "olivia")
+                        .header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON).content(saveBody))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/bpmn/" + key + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value(
+                        containsString("modeling-only")));
+    }
+
+    @Test
     void seedsExistAndValidateClean() throws Exception {
         mockMvc.perform(get(BASE + "/dmn/loanDecision")
                         .header(USER, "olivia").header(TENANT, "default"))
@@ -668,6 +716,172 @@ class ModelingHttpTest {
                 assertThat(problem.path("severity").asString()).isEqualTo("error");
             }
         }
+    }
+
+    @Test
+    void cmmnExtraElementsValidateDeployStartAndCaseFileBlocked() throws Exception {
+        // New node types are whitelisted; missing config warns per type and
+        // caseFileItem warns that the OSS engine does not run it.
+        String validateBody = """
+                {"content":{"nodes":[
+                    {"id":"plain","type":"task","label":"Manual","props":{}},
+                    {"id":"svc","type":"serviceTask","label":"Svc","props":{}},
+                    {"id":"scr","type":"scriptTask","label":"Scr","props":{}},
+                    {"id":"http","type":"httpTask","label":"Http","props":{}},
+                    {"id":"sig","type":"signalEventListener","label":"Sig","props":{}},
+                    {"id":"varL","type":"variableEventListener","label":"Var","props":{}},
+                    {"id":"gen","type":"genericEventListener","label":"Gen","props":{}},
+                    {"id":"doc","type":"caseFileItem","label":"Doc","props":{}}],
+                   "edges":[],"sentries":[]}}
+                """;
+        MvcResult validated = mockMvc.perform(post(BASE + "/cmmn/extraCase/validate")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON).content(validateBody))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode problems = objectMapper
+                .readTree(validated.getResponse().getContentAsString()).path("problems");
+        assertThat(problemIds(problems)).contains(
+                "CMMN_SERVICE_TASK_CONFIG_MISSING",
+                "CMMN_SCRIPT_TASK_SCRIPT_MISSING",
+                "CMMN_HTTP_TASK_URL_MISSING",
+                "CMMN_SIGNAL_REFERENCE_MISSING",
+                "CMMN_VARIABLE_LISTENER_NAME_MISSING",
+                "CMMN_EVENT_LISTENER_EVENT_MISSING",
+                "CMMN_CASE_FILE_ITEM_NOT_SUPPORTED")
+                .doesNotContain("CMMN_NODE_TYPE_UNKNOWN");
+
+        // Engine-accepted XML for the new types deploys and starts; script
+        // and http tasks sit behind a user-event sentry so they do not run.
+        String key = "extraElementsCase" + System.nanoTime();
+        String content = """
+                {"nodes":[
+                  {"id":"review","type":"humanTask","label":"Review",
+                   "props":{"assignee":"olivia","blocking":false}},
+                  {"id":"svc","type":"serviceTask","label":"Svc",
+                   "props":{"expression":"${true}"}},
+                  {"id":"sig","type":"signalEventListener","label":"Sig",
+                   "props":{"signalRef":"extraSignal"}},
+                  {"id":"varL","type":"variableEventListener","label":"Var",
+                   "props":{"variableName":"approved","variableChangeType":"update"}},
+                  {"id":"gen","type":"genericEventListener","label":"Gen",
+                   "props":{"eventKey":"loanApproved","channelKey":"loanInternalInbound"}},
+                  {"id":"gate","type":"userEventListener","label":"Gate","props":{}},
+                  {"id":"scr","type":"scriptTask","label":"Scr",
+                   "props":{"scriptFormat":"groovy","script":"1"}},
+                  {"id":"http","type":"httpTask","label":"Http",
+                   "props":{"httpMethod":"GET","httpUrl":"https://example.com"}}],
+                 "edges":[],"sentries":[]}
+                """;
+        String xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL"
+                             xmlns:flowable="http://flowable.org/cmmn"
+                             targetNamespace="http://example.com/spike">
+                  <case id="%s" name="Extra Elements">
+                    <casePlanModel id="plan" name="Plan" autoComplete="true">
+                      <planItem id="pi_review" definitionRef="review"/>
+                      <planItem id="pi_svc" definitionRef="svc"/>
+                      <planItem id="pi_sig" definitionRef="sig"/>
+                      <planItem id="pi_varL" definitionRef="varL"/>
+                      <planItem id="pi_gen" definitionRef="gen"/>
+                      <planItem id="pi_gate" definitionRef="gate"/>
+                      <planItem id="pi_scr" definitionRef="scr">
+                        <entryCriterion id="ec_scr" sentryRef="sentry_gate"/>
+                      </planItem>
+                      <planItem id="pi_http" definitionRef="http">
+                        <entryCriterion id="ec_http" sentryRef="sentry_gate2"/>
+                      </planItem>
+                      <sentry id="sentry_gate">
+                        <planItemOnPart id="on_gate" sourceRef="pi_gate">
+                          <standardEvent>occur</standardEvent>
+                        </planItemOnPart>
+                      </sentry>
+                      <sentry id="sentry_gate2">
+                        <planItemOnPart id="on_gate2" sourceRef="pi_gate">
+                          <standardEvent>occur</standardEvent>
+                        </planItemOnPart>
+                      </sentry>
+                      <humanTask id="review" name="Review" isBlocking="false"
+                                 flowable:assignee="olivia"/>
+                      <task id="svc" name="Svc" flowable:type="java"
+                            flowable:expression="${true}"/>
+                      <eventListener id="sig" name="Sig"
+                                     flowable:signalRef="extraSignal"/>
+                      <eventListener id="varL" name="Var"
+                                     flowable:variableName="approved"
+                                     flowable:variableChangeType="update"/>
+                      <eventListener id="gen" name="Gen">
+                        <extensionElements>
+                          <flowable:eventType>loanApproved</flowable:eventType>
+                          <flowable:channelKey>loanInternalInbound</flowable:channelKey>
+                        </extensionElements>
+                      </eventListener>
+                      <userEventListener id="gate" name="Gate"/>
+                      <task id="scr" name="Scr" flowable:type="script"
+                            flowable:scriptFormat="groovy">
+                        <extensionElements>
+                          <flowable:script>1</flowable:script>
+                        </extensionElements>
+                      </task>
+                      <task id="http" name="Http" flowable:type="http">
+                        <extensionElements>
+                          <flowable:field name="requestMethod" stringValue="GET"/>
+                          <flowable:field name="requestUrl"
+                                          stringValue="https://example.com"/>
+                        </extensionElements>
+                      </task>
+                    </casePlanModel>
+                  </case>
+                </definitions>
+                """.formatted(key);
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("type", "cmmn");
+        body.put("key", key);
+        body.put("name", "Extra Elements");
+        body.put("content", objectMapper.readTree(content));
+        body.put("xml", xml);
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/cmmn/" + key + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value(key));
+        mockMvc.perform(post(BASE + "/cmmn/" + key + "/start")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"variables\":{}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.caseInstanceId").isNotEmpty());
+
+        // Case file items save as modeling/XML but deploy is blocked clearly.
+        String docKey = "caseFileCase" + System.nanoTime();
+        body.put("key", docKey);
+        body.put("content", objectMapper.readTree(
+                "{\"nodes\":[{\"id\":\"doc\",\"type\":\"caseFileItem\","
+                        + "\"label\":\"Doc\",\"props\":{}}],"
+                        + "\"edges\":[],\"sentries\":[]}"));
+        body.put("xml", """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL"
+                             targetNamespace="http://example.com/spike">
+                  <case id="%s" name="Case File">
+                    <caseFileModel id="caseFileModel">
+                      <caseFileItem id="doc" name="Doc"/>
+                    </caseFileModel>
+                    <casePlanModel id="plan" name="Plan" autoComplete="true"/>
+                  </case>
+                </definitions>
+                """.formatted(docKey));
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/cmmn/" + docKey + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isUnprocessableEntity());
     }
 
     @Test

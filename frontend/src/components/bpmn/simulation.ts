@@ -3,7 +3,8 @@
 // theo condition đơn giản hoặc chờ user chọn, subprocess vào/ra qua
 // start/end bên trong. Boundary event không tự kích hoạt trong simulation.
 import {
-  BpmnEdge, BpmnGraph, BpmnNode, isBoundary, isContainer, isStartEvent,
+  BpmnEdge, BpmnGraph, BpmnNode, isBoundary, isContainer, isEndEvent,
+  isStartEvent,
 } from './model';
 
 export interface SimLogEntry {
@@ -72,6 +73,8 @@ export class BpmnSimulation {
     this.outgoing = new Map();
     this.incomingCount = new Map();
     for (const edge of graph.edges) {
+      // Association (data/annotation/group/conversation link) không mang token.
+      if (edge.kind === 'association') continue;
       this.outgoing.set(edge.source, [...(this.outgoing.get(edge.source) || []), edge]);
       if (edge.kind !== 'message') {
         this.incomingCount.set(edge.target,
@@ -157,7 +160,7 @@ export class BpmnSimulation {
   }
 
   private arrive(target: BpmnNode, via?: BpmnEdge): void {
-    if (target.type === 'parallelGateway'
+    if ((target.type === 'parallelGateway' || target.type === 'complexGateway')
       && (this.incomingCount.get(target.id) || 0) > 1
       && (this.outgoing.get(target.id) || []).length >= 1) {
       const arrivals = (this.joinArrivals.get(target.id) || 0) + 1;
@@ -188,16 +191,16 @@ export class BpmnSimulation {
       }
     }
     // End trong subprocess: thoát ra subprocess rồi đi tiếp flow của nó.
-    if (node.type === 'endEvent'
+    if (isEndEvent(node.type)
       && this.byId.get(node.props.parentId || '')?.type === 'subProcess') {
       const sub = this.byId.get(node.props.parentId as string) as BpmnNode;
       this.log(sub, `Ra khỏi subprocess ${sub.label}`);
       this.followEdges(sub);
       return;
     }
-    if (node.type === 'endEvent' || isContainer(node.type)
+    if (isEndEvent(node.type) || isContainer(node.type)
       || isBoundary(node.type)) {
-      if (node.type === 'endEvent') this.log(node, 'Kết thúc nhánh');
+      if (isEndEvent(node.type)) this.log(node, 'Kết thúc nhánh');
       return;
     }
     // Link throw nhảy tới link catch cùng tên (không có outgoing flow).

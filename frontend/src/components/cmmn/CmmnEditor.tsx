@@ -41,7 +41,10 @@ import { CmmnSimState, CmmnSimulation } from './simulation';
 const GLYPH: Record<CmmnNodeType, string> = {
   stage: '⬠', planFragment: '▱', humanTask: '▭', processTask: '⧉',
   caseTask: '▣', decisionTask: '▦', userEventListener: '◎',
-  timerEvent: '◷', milestone: '⚑',
+  timerEvent: '◷', milestone: '⚑', task: '▢', serviceTask: '⚙',
+  scriptTask: '≡', httpTask: '⇄', signalEventListener: '≋',
+  variableEventListener: '𝑥', genericEventListener: '⚡',
+  caseFileItem: '▤',
 };
 
 function canonical(graph: CmmnGraph): string {
@@ -386,6 +389,15 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
   }), [model.type, model.key, model.name]);
 
   const deploy = async () => {
+    // Case file item: engine OSS không chạy — chặn deploy rõ ràng thay vì
+    // để engine bỏ qua/im lặng (vẫn Save/modeling/XML round-trip được).
+    const caseFile = graphRef.current.nodes
+      .filter((n) => n.type === 'caseFileItem');
+    if (caseFile.length > 0) {
+      throw new Error(
+        `Không deploy được: case file item (${caseFile.map((n) => n.label).join(', ')}) `
+        + 'không được engine OSS hỗ trợ. Xóa case file item hoặc chỉ Save.');
+    }
     if (dirty || version == null || !hasXml) await save();
     const result = await modelingApi.deployCmmn(identity, key);
     setDeployedVersion(result.version);
@@ -800,6 +812,98 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
               {selectedNode.type === 'decisionTask' && field('Decision',
                 'DMN decision key.', selectedNode.props.decisionKey,
                 (v) => patchNode({ decisionKey: v }), 'loanDecision')}
+              {selectedNode.type === 'serviceTask' && <>
+                {field('Delegate', 'flowable:delegateExpression, vd ${myDelegate}. Trống + có Service thì dùng serviceRegistryTask.',
+                  selectedNode.props.delegateExpression,
+                  (v) => patchNode({ delegateExpression: v }), '${myDelegate}')}
+                {field('Class', 'flowable:class — FQCN PlanItemJavaDelegate.',
+                  selectedNode.props.className,
+                  (v) => patchNode({ className: v }))}
+                {field('Expression', 'flowable:expression.',
+                  selectedNode.props.expression,
+                  (v) => patchNode({ expression: v }))}
+              </>}
+              {selectedNode.type === 'scriptTask' && <>
+                {field('Script format', 'groovy/javascript/...',
+                  selectedNode.props.scriptFormat,
+                  (v) => patchNode({ scriptFormat: v }), 'groovy')}
+                <div className="field">
+                  <label>Script <Hint text="Nội dung script chạy khi task active." /></label>
+                  <textarea rows={4} aria-label="Script"
+                    value={selectedNode.props.script ?? ''}
+                    onChange={(e) => patchNode({ script: e.target.value })} />
+                </div>
+              </>}
+              {selectedNode.type === 'httpTask' && <>
+                <div className="field">
+                  <label>Method <Hint text="HTTP method của request." /></label>
+                  <select value={selectedNode.props.httpMethod ?? 'GET'}
+                    aria-label="HTTP method"
+                    onChange={(e) => patchNode({ httpMethod: e.target.value })}>
+                    {['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                </div>
+                {field('URL', 'URL request, có thể chứa ${biến}.',
+                  selectedNode.props.httpUrl,
+                  (v) => patchNode({ httpUrl: v }), 'https://…')}
+                {field('Headers', 'Mỗi dòng "Name: value".',
+                  selectedNode.props.httpHeaders,
+                  (v) => patchNode({ httpHeaders: v }))}
+                {field('Body', 'Request body, có thể chứa ${biến}.',
+                  selectedNode.props.httpBody,
+                  (v) => patchNode({ httpBody: v }))}
+              </>}
+              {selectedNode.type === 'signalEventListener'
+                && field('Signal', 'Tên signal chờ (flowable:signalRef).',
+                  selectedNode.props.signalRef,
+                  (v) => patchNode({ signalRef: v }))}
+              {selectedNode.type === 'variableEventListener' && <>
+                {field('Variable', 'Tên biến theo dõi thay đổi.',
+                  selectedNode.props.variableName,
+                  (v) => patchNode({ variableName: v }))}
+                <div className="field">
+                  <label>Change type <Hint text="Loại thay đổi kích hoạt listener." /></label>
+                  <select value={selectedNode.props.variableChangeType ?? ''}
+                    aria-label="Variable change type"
+                    onChange={(e) => patchNode({
+                      variableChangeType: e.target.value || undefined,
+                    })}>
+                    <option value="">Mọi thay đổi</option>
+                    <option value="create">Create only</option>
+                    <option value="update">Update only</option>
+                    <option value="createAndUpdate">Create and update</option>
+                  </select>
+                </div>
+              </>}
+              {selectedNode.type === 'genericEventListener' && <>
+                {field('Channel', 'Inbound channel key (Event Registry).',
+                  selectedNode.props.channelKey,
+                  (v) => patchNode({ channelKey: v }))}
+                {field('Correlation', 'name=${expr}; a=${b} — khớp payload event với biến case.',
+                  selectedNode.props.correlation,
+                  (v) => patchNode({ correlation: v }), 'loanId=${loanId}')}
+                {field('Mapping out', 'source=target; a=b — payload event vào biến case.',
+                  selectedNode.props.mappingOut,
+                  (v) => patchNode({ mappingOut: v }))}
+              </>}
+              {selectedNode.type === 'caseFileItem' && <>
+                {field('Definition type', 'definitionType của case file item definition.',
+                  selectedNode.props.definitionType,
+                  (v) => patchNode({ definitionType: v }))}
+                <div className="field">
+                  <label>Multiplicity <Hint text="Số lượng item (OMG). Engine OSS không chạy case file — deploy bị chặn." /></label>
+                  <select value={selectedNode.props.multiplicity ?? 'ExactlyOne'}
+                    aria-label="Multiplicity"
+                    onChange={(e) => patchNode({ multiplicity: e.target.value })}>
+                    {['ExactlyOne', 'ZeroOrOne', 'ZeroOrMore', 'OneOrMore',
+                      'Unspecified'].map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                </div>
+              </>}
               {['processTask', 'caseTask', 'decisionTask'].includes(selectedNode.type) && <>
                 {field('Mapping in', 'source=target; a=b.',
                   selectedNode.props.mappingIn, (v) => patchNode({ mappingIn: v }))}
@@ -812,9 +916,14 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
                 (v) => patchNode({ eventKey: v }))}
               {field('Data', 'Data Object key.', selectedNode.props.dataObjectKey,
                 (v) => patchNode({ dataObjectKey: v }))}
-              {selectedNode.type === 'timerEvent' && field('Timer',
-                'ISO-8601 duration, vd PT4H.', selectedNode.props.timerDuration,
-                (v) => patchNode({ timerDuration: v }), 'PT4H')}
+              {selectedNode.type === 'timerEvent' && <>
+                {field('Timer', 'ISO-8601 duration, vd PT4H.',
+                  selectedNode.props.timerDuration,
+                  (v) => patchNode({ timerDuration: v }), 'PT4H')}
+                {field('Timer cycle', 'Chu kỳ lặp ISO-8601, vd R3/PT1H (lưu sr:reference).',
+                  selectedNode.props.timerCycle,
+                  (v) => patchNode({ timerCycle: v }), 'R3/PT1H')}
+              </>}
               {(selectedNode.type === 'stage' || selectedNode.type === 'planFragment') && <>
                 {field('Completion', 'Điều kiện hoàn thành, vd ${approved}.',
                   selectedNode.props.completionCondition,
@@ -822,6 +931,12 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
                 {flag('Auto complete', 'Stage tự hoàn thành khi hết item bắt buộc.',
                   selectedNode.props.autoComplete, (v) => patchNode({ autoComplete: v }))}
               </>}
+              {['humanTask', 'task', 'serviceTask', 'scriptTask', 'httpTask',
+                'processTask', 'caseTask', 'decisionTask']
+                .includes(selectedNode.type)
+                && flag('Blocking', 'Blocking: stage chờ task xong. Bỏ chọn = non-blocking (∥).',
+                  selectedNode.props.blocking ?? true,
+                  (v) => patchNode({ blocking: v }))}
               {flag('Repeatable', 'Lặp lại được.', selectedNode.props.repeatable,
                 (v) => patchNode({ repeatable: v }))}
               {flag('Required', 'Bắt buộc hoàn thành.', selectedNode.props.required,

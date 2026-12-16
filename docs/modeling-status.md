@@ -384,3 +384,88 @@ Evidence `docs/evidence-design/71..72-bpmn-diff-*.png` (PNG local).
 - Chưa parity đầy đủ: app package deploy, security policy/sequence
   runtime, case view page tùy biến sâu, version explorer tác giả/thời
   gian, permission gate modeling, simulation runtime thật.
+
+## Bổ sung element BPMN 42→61 + CMMN 9→17: đối chiếu OMG/Flowable/Camunda (2026-12-16)
+
+Research/review theo OMG BPMN 2.0.2 / CMMN 1.1, docs Flowable (Process
+Editor liệt kê gateway exclusive/inclusive/parallel/event-based, artifact
+data object/group/annotation; Case Editor liệt kê human/case/process/
+untyped/service/script/decision/HTTP task + user/timer event listener) và
+Camunda model API (có class complexGateway/conversation/callConversation/
+subConversation trong model API, nhưng engine không execute
+choreography/conversation/complex như process thường):
+<https://documentation.flowable.com/latest/reactmodel/user/design/bpmn-editor>,
+<https://documentation.flowable.com/latest/reactmodel/user/design/cmmn-editor/index.html>,
+<https://docs.camunda.org/javadoc/camunda-bpm-platform/7.20/org/camunda/bpm/model/bpmn/instance/package-use.html>,
+<https://www.flowable.com/open-source/docs/cmmn/ch06-cmmn>.
+
+### BPMN
+
+| Nhóm element | OMG BPMN 2.0.2 | Flowable editor/engine OSS | Camunda modeler/engine | Hiện có ở ta (61 type) | Thiếu / partial |
+|---|---|---|---|---|---|
+| Event start/catch/throw/boundary/end: none, message, timer, signal, escalation, conditional, link, error, terminate, compensate, cancel | Có đủ | Engine chạy phần lớn; link không parse (ta compile cặp throw/catch khi deploy) | Modeler vẽ đủ; engine chạy phần lớn, link là off-page connector | Đủ, gồm boundary cancel + cancel end mới; validator cảnh báo cancel ngoài transaction subprocess | Event subprocess/transaction/compensation runtime chưa test sâu |
+| Multiple / parallel multiple event | Có (nhiều event definition) | Không nằm trong gateway/event list chính thức của editor; engine không execute tin cậy | Model API có, engine hạn chế | Mới: multipleStart/Catch, parallelMultipleCatch, multipleBoundary + `eventDefinitions` text, XML round-trip | **Modeling-only: deploy bị chặn** (`BPMN_MODELING_ONLY_NOT_DEPLOYABLE`) |
+| Task: user/service/script/send/receive/manual/generic/business rule/call activity (+ DMN task là extension Flowable) | Có đủ | Đủ; business rule cần Drools/KIE, DMN qua serviceTask `flowable:type="dmn"` | Đủ; business rule gắn DMN decision | Đủ, thêm generic `task` + `businessRuleTask`; DMN task riêng | Business rule **deploy bị chặn** (không Drools; dùng DMN task); generic task chưa có implementation picker |
+| Gateway exclusive/parallel/inclusive/event/complex | Có đủ 5 | Docs chỉ liệt kê 4 (không complex) | Model API có complexGateway + activationCondition; engine không chạy như gateway thường | Đủ 5, complex có `activationCondition` | Complex **deploy bị chặn** (`BPMN_ENGINE_NOT_SUPPORTED` warning + chặn deploy) |
+| Subprocess expanded/collapsed, event subprocess, transaction, ad-hoc, call activity | Có đủ | Có; ad-hoc là extension riêng | Có expanded/collapsed/event/transaction; ad-hoc hạn chế | Subprocess + event/transaction/compensation flags XML, call activity | Chưa ad-hoc subprocess, standard loop; event/transaction runtime sâu chưa chứng minh |
+| Pool/lane, collaboration, message flow | Có | Có | Có | Có, message flow xuyên pool | Pool phụ không executable; chưa participant multiplicity/interface/operation |
+| Artifact: data object/store/input/output, group, text annotation, association, data association | Có đủ | Editor nêu data object/group/annotation; data store/input/output ở mức XML/engine | Modeler có data object/store/input/output/group/annotation | Đủ, mới thêm dataStore/dataInput/dataOutput/group + data association; props dataName/isCollection/capacity/groupCategory | Data object reference/collection marker, ioSpecification từng task, itemDefinition chưa sâu; data association chưa validate biến |
+| Choreography task/sub/call | Diagram type riêng, participant band 2 phía | Không phải process editor/engine execute | Model API có; không execute như process | Mới 3 type, XML sinh root choreography riêng, import choreography-only đọc được | **Partial + modeling-only deploy chặn**: nằm chung canvas process, chưa participant band/message đầy đủ, chưa diagram choreography riêng |
+| Conversation/sub/call | Collaboration diagram riêng, conversation link/association | Không execute | Model API có conversation/sub/call; không execute | Mới 3 type, XML collaboration/conversations, participantName/calledElement | **Partial + modeling-only deploy chặn**: chưa conversation link/association edge, chưa global conversation |
+| Connector sequence/message/association; MI, compensation handler | Có | Có | Có | Có; MI parallel/sequential + collection/element/completion, compensation boundary/end | Chưa conversation link, compensation association handler riêng, loop cardinality/standard loop |
+
+### CMMN
+
+| Nhóm element | OMG CMMN 1.1 | Flowable Case Editor/engine OSS | Camunda (CMMN modeler cũ/engine) | Hiện có ở ta (17 type) | Thiếu / partial |
+|---|---|---|---|---|---|
+| Stage, plan fragment, milestone, sentry entry/exit (onPart/ifPart) | Có | Có; planFragment không có lifecycle runtime | Có | Đủ, sentry standardEvent/condition, completion exit sentry | Sentry source discretionary engine chỉ thấy ifPart |
+| Task human/process/case/decision/untyped | Có | Editor liệt kê đủ | Có | Đủ (untyped `task` mới) | Validate reference là warning, chưa chặn deploy khi thiếu đích |
+| Service/script/HTTP task | Không phải OMG gốc (task + implementation) | Extension Flowable `cmmn:Task` + `flowable:type`, editor liệt kê | Extension tương tự | Mới 3 type: delegate/class/expression, scriptFormat/script, http method/url/headers/body; deploy/start test thật (script/http sau sentry) | HTTP chưa test gọi thật; service chưa picker delegate/class |
+| Listener user/timer | Có | Editor liệt kê user/timer | Có | Đủ, timer duration/cycle | Timer cycle giữ sr:reference |
+| Listener signal/variable/generic event | Generic eventListener là OMG; signal/variable là extension | Extension Flowable `cmmn:eventListener` + attr/extension flowable | Hạn chế | Mới 3 type: signalRef, variableName/changeType, channelKey/correlation; deploy/start test thật | Generic chưa chứng minh nhận event từ channel runtime end-to-end |
+| Planning table + discretionary item (stage/human task) | Có, kèm applicability rule | Engine converter bỏ qua planningTable/discretionaryItem (ta compile khi deploy) | Có ở mức model | Có discretionary + discretionaryParentId, import planningTable lồng humanTask, plan qua API/Work | **Partial**: export flatten nhóm planning table lồng; chưa applicabilityRule; discretionary suy từ graph bản lưu mới nhất |
+| Case file item / case file model | Có: caseFileItem, definition, multiplicity, onPart transition | Engine OSS không chạy case file | Model có, runtime hạn chế | Mới `caseFileItem`: definitionType/multiplicity, XML caseFileModel, sentry transition create/update/delete/... | **Partial + deploy bị chặn** (`CMMN_CASE_FILE_ITEM_NOT_SUPPORTED`): chưa caseFileItem con/definition chi tiết, engine không execute |
+| Item control repetition/required/manual activation/completion-neutral | Có kèm rule condition | Có một phần | Có một phần | Repeatable/required/manualActivation flag + discretionary | Chưa condition cho từng rule, chưa completionNeutralRule, chưa lifecycle listener, caseRoles, text annotation/connector CMMN |
+
+### Modeling-only / deploy chặn (không im lặng bỏ qua)
+
+- BPMN modeling-only (vẽ/import/export XML được, validate báo lỗi
+  `BPMN_MODELING_ONLY_NOT_DEPLOYABLE`, deploy 422 nêu rõ): multipleStart,
+  multipleCatch, parallelMultipleCatch, multipleBoundary,
+  choreographyTask, subChoreography, callChoreography, conversation,
+  subConversation, callConversation.
+- BPMN engine-unsupported (validate warning `BPMN_ENGINE_NOT_SUPPORTED`,
+  deploy chặn): complexGateway, businessRuleTask.
+- CMMN caseFileItem: validate warning `CMMN_CASE_FILE_ITEM_NOT_SUPPORTED`,
+  deploy chặn; XML vẫn round-trip qua caseFileModel, không sinh planItem.
+- Partial đáng chú ý: choreography/conversation chưa participant
+  band/link diagram riêng; caseFileItem chưa cây con/definition;
+  planning table chưa applicabilityRule và export flatten nhóm lồng.
+
+### Kiểm chứng tích hợp đợt này
+
+- Sửa lỗi compile phát sinh khi tích hợp: trùng tên biến lambda `entry`
+  trong `BpmnValidator.validateExtended` → đổi thành `definition`.
+- mvn `-o` offline: 197 run / 194 pass / 3 skipped (broker gate), gồm
+  `validateAndDeployBlockModelingOnlyBpmnElements` và
+  `cmmnExtraElementsValidateDeployStartAndCaseFileBlocked`.
+- vitest 151/151 (14 file), tsc sạch, build pass (chunk lớn >500 kB là
+  warning cũ).
+- Browser Chromium thật + backend/Vite: 32 PASS / 0 FAIL, 0 pageerror —
+  palette BPMN đúng 61 type (19 type mới hiện diện), thêm 7 element mới
+  lên canvas (Complex/Data store/Group/Business rule/Multiple start/
+  Choreography task/Conversation, 14→21 element); palette CMMN đúng 17
+  type (8 type mới hiện diện), thêm 5 element mới lên canvas (Service/
+  HTTP/Signal/Variable/Case file item). Evidence
+  `docs/evidence-design/89-bpmn-palette-61.png`,
+  `90-bpmn-elements-moi-canvas.png`, `91-cmmn-palette-17.png`,
+  `92-cmmn-elements-moi-canvas.png` (PNG local, snapshot không push
+  binary). Không save các element test lên seed. Stack đã dừng, port sạch.
+
+Còn thiếu/chưa parity sau đợt này: ad-hoc subprocess + standard loop,
+conversation link/association, participant band choreography, data
+object reference/ioSpecification sâu, CMMN applicabilityRule/
+completionNeutralRule/rule condition/lifecycle listener/caseRoles,
+caseFileItem runtime, HTTP task gọi thật, generic event listener nhận
+channel runtime, app package deploy, permission gate modeling,
+security/sequence registry/runtime.
