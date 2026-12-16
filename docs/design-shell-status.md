@@ -200,3 +200,15 @@ của nhà cung cấp nào).
   editor, chưa đóng gói app package/Hub ops, EVT-06/07 chưa làm, Kafka/
   Rabbit + outbound webhook mạng thật chờ máy Olivia/CI. Branch
   `channel-event` giữ làm tham chiếu; không đụng main/form.
+
+## DMN + BPMN editor đợt đầu (2026-12-16)
+
+- Placeholder bpmn/dmn thay bằng editor thật: DMN decision table antd
+  (hit policy 7 loại, validate/deploy/evaluate), BPMN canvas diagram-js
+  MIT không watermark (palette nhóm, properties tooltip, reference
+  form/SLA/service/event/data, validate/deploy/start). Backend module
+  `modeling` versioned tenant; seed `loanDecision`/`loanApproval`.
+  Chi tiết + partial: `docs/modeling-status.md`.
+- Kiểm chứng: mvn 183 run/180 pass/3 skipped, vitest 95/95, build pass,
+  browser thật 8 PASS/0 FAIL, evidence `docs/evidence-design/42..45`.
+  CMMN vẫn placeholder.

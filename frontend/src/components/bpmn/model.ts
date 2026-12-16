@@ -1,0 +1,202 @@
+// BPMN graph model của editor (content lưu versioned) + moddle extension
+// schemas sr:/flowable:. Adapt từ spike diagram-js (MIT, không watermark);
+// mở rộng parallel gateway, boundary error và reference event/data.
+
+export type BpmnNodeType =
+  | 'startEvent' | 'userTask' | 'serviceTask'
+  | 'exclusiveGateway' | 'parallelGateway'
+  | 'boundaryTimer' | 'boundaryError' | 'endEvent';
+
+export interface BpmnNodeProps {
+  assignee?: string;
+  formKey?: string;
+  slaKey?: string;
+  serviceKey?: string;
+  operationKey?: string;
+  eventKey?: string;
+  dataObjectKey?: string;
+  /** ISO-8601 duration cho boundary timer, vd PT4H. */
+  timerDuration?: string;
+  /** Mã lỗi cho boundary error. */
+  errorCode?: string;
+  /** Node chủ của boundary event (task được gắn). */
+  hostId?: string;
+}
+
+export interface BpmnNode {
+  id: string;
+  type: BpmnNodeType;
+  label: string;
+  x: number;
+  y: number;
+  props: BpmnNodeProps;
+}
+
+export interface BpmnEdge {
+  id: string;
+  source: string;
+  target: string;
+  label?: string;
+  condition?: string;
+}
+
+export interface BpmnGraph {
+  nodes: BpmnNode[];
+  edges: BpmnEdge[];
+}
+
+export const BPMN_NODE_TYPES: Record<BpmnNodeType, {
+  label: string; w: number; h: number; group: 'Events' | 'Tasks' | 'Gateways';
+}> = {
+  startEvent: { label: 'Start', w: 36, h: 36, group: 'Events' },
+  boundaryTimer: { label: 'Boundary timer', w: 36, h: 36, group: 'Events' },
+  boundaryError: { label: 'Boundary error', w: 36, h: 36, group: 'Events' },
+  endEvent: { label: 'End', w: 36, h: 36, group: 'Events' },
+  userTask: { label: 'User task', w: 130, h: 80, group: 'Tasks' },
+  serviceTask: { label: 'Service task', w: 130, h: 80, group: 'Tasks' },
+  exclusiveGateway: { label: 'Exclusive', w: 50, h: 50, group: 'Gateways' },
+  parallelGateway: { label: 'Parallel', w: 50, h: 50, group: 'Gateways' },
+};
+
+export const BPMN_PALETTE_GROUPS: ('Events' | 'Tasks' | 'Gateways')[] = [
+  'Events', 'Tasks', 'Gateways',
+];
+
+export function isBoundary(type: BpmnNodeType): boolean {
+  return type === 'boundaryTimer' || type === 'boundaryError';
+}
+
+let uid = 0;
+export function nextBpmnId(type: string): string {
+  uid += 1;
+  return `${type}_${Date.now().toString(36)}${uid}`;
+}
+
+/** Quy trình vay mặc định khi model chưa có definition (404). */
+export function defaultBpmnGraph(): BpmnGraph {
+  return {
+    nodes: [
+      { id: 'start', type: 'startEvent', label: 'Start', x: 90, y: 160, props: {} },
+      {
+        id: 'loanDetails', type: 'userTask', label: 'Loan details', x: 210, y: 138,
+        props: {
+          assignee: 'olivia', formKey: 'loanApplication',
+          slaKey: 'loanApplicationSLA',
+        },
+      },
+      {
+        id: 'slaTimer', type: 'boundaryTimer', label: 'SLA timer', x: 257, y: 200,
+        props: { hostId: 'loanDetails', timerDuration: 'PT4H' },
+      },
+      {
+        id: 'approvedGateway', type: 'exclusiveGateway', label: 'Approved?',
+        x: 430, y: 153, props: {},
+      },
+      {
+        id: 'customerServiceTask', type: 'serviceTask', label: 'Customer service',
+        x: 560, y: 138, props: { serviceKey: 'customerService' },
+      },
+      { id: 'end', type: 'endEvent', label: 'End', x: 780, y: 160, props: {} },
+      { id: 'escalated', type: 'endEvent', label: 'Escalated', x: 430, y: 300, props: {} },
+    ],
+    edges: [
+      { id: 'flow_start', source: 'start', target: 'loanDetails' },
+      { id: 'flow_gateway', source: 'loanDetails', target: 'approvedGateway' },
+      {
+        id: 'flow_yes', source: 'approvedGateway', target: 'customerServiceTask',
+        label: 'yes', condition: '${approved}',
+      },
+      { id: 'flow_end', source: 'customerServiceTask', target: 'end' },
+      { id: 'flow_timer', source: 'slaTimer', target: 'escalated' },
+      {
+        id: 'flow_no', source: 'approvedGateway', target: 'escalated',
+        label: 'no', condition: '${!approved}',
+      },
+    ],
+  };
+}
+
+/** Chuẩn hoá content đọc từ backend; null nếu không phải graph. */
+export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  if (!Array.isArray(record.nodes) || !Array.isArray(record.edges)) return null;
+  const nodes: BpmnNode[] = [];
+  for (const item of record.nodes as Record<string, unknown>[]) {
+    // Seed backend dùng type boundaryEvent + props phẳng (assignee/formKey/
+    // attachedTo/timerDuration ở cấp node); chuẩn hoá về schema editor.
+    let type = String(item.type ?? '') as BpmnNodeType;
+    if ((type as string) === 'boundaryEvent') {
+      type = item.errorCode ? 'boundaryError' : 'boundaryTimer';
+    }
+    if (!(type in BPMN_NODE_TYPES) || !item.id) continue;
+    const flat: Record<string, unknown> = {};
+    for (const field of ['assignee', 'formKey', 'slaKey', 'serviceKey',
+      'operationKey', 'eventKey', 'dataObjectKey', 'timerDuration',
+      'errorCode'] as const) {
+      if (item[field]) flat[field] = item[field];
+    }
+    if (item.attachedTo) flat.hostId = item.attachedTo;
+    nodes.push({
+      id: String(item.id),
+      type,
+      label: String(item.label ?? BPMN_NODE_TYPES[type].label),
+      x: Number(item.x ?? 100),
+      y: Number(item.y ?? 100),
+      props: {
+        ...flat,
+        ...(item.props && typeof item.props === 'object' ? item.props : {}),
+      } as BpmnNodeProps,
+    });
+  }
+  if (nodes.length === 0) return null;
+  const ids = new Set(nodes.map((n) => n.id));
+  const edges: BpmnEdge[] = [];
+  for (const item of record.edges as Record<string, unknown>[]) {
+    if (!item.id || !ids.has(String(item.source)) || !ids.has(String(item.target))) {
+      continue;
+    }
+    edges.push({
+      id: String(item.id),
+      source: String(item.source),
+      target: String(item.target),
+      label: item.label ? String(item.label) : undefined,
+      condition: item.condition ? String(item.condition) : undefined,
+    });
+  }
+  return { nodes, edges };
+}
+
+// Extension sr:reference mang key của module gốc (service/form/sla/
+// event/data) vào BPMN XML để runtime tra cứu, không hard-code delegate.
+export const SR_MODDLE = {
+  name: 'SR', prefix: 'sr', uri: 'http://orchestrate.example/sr',
+  xml: { tagAlias: 'lowerCase' }, associations: [],
+  types: [{
+    name: 'Reference', superClass: ['Element'],
+    properties: [
+      { name: 'key', isAttr: true, type: 'String' },
+      { name: 'serviceKey', isAttr: true, type: 'String' },
+      { name: 'operationKey', isAttr: true, type: 'String' },
+      { name: 'formKey', isAttr: true, type: 'String' },
+      { name: 'slaKey', isAttr: true, type: 'String' },
+      { name: 'eventKey', isAttr: true, type: 'String' },
+      { name: 'dataObjectKey', isAttr: true, type: 'String' },
+    ],
+  }],
+};
+
+export const FLOWABLE_BPMN_MODDLE = {
+  name: 'Flowable', prefix: 'flowable', uri: 'http://flowable.org/bpmn',
+  xml: { tagAlias: 'lowerCase' }, associations: [],
+  types: [
+    {
+      name: 'UserTask', extends: ['bpmn:UserTask'],
+      properties: [{ name: 'assignee', isAttr: true, type: 'String' }],
+    },
+    {
+      name: 'ServiceTask', extends: ['bpmn:ServiceTask'],
+      properties: [{ name: 'delegateExpression', isAttr: true, type: 'String' }],
+    },
+  ],
+};

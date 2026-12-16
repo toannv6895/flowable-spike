@@ -40,11 +40,19 @@ const FormSpikePanel = lazy(() =>
   import('./FormSpikePanel').then((m) => ({ default: m.FormSpikePanel })),
 );
 
+// BPMN kéo theo diagram-js/bpmn-moddle nên lazy để không nặng bundle chính.
+const BpmnEditor = lazy(() =>
+  import('./bpmn/BpmnEditor').then((m) => ({ default: m.BpmnEditor })),
+);
+const DmnEditor = lazy(() =>
+  import('./dmn/DmnEditor').then((m) => ({ default: m.DmnEditor })),
+);
+
 // Design shell v1: workspace/app selector + unified model list (filter by
 // type, search) + unified properties panel; clicking a model opens its
 // existing editor embedded in the shell. event/channel open the
-// EventRegistryPanel focused on the model's definition; bpmn/cmmn/dmn
-// open a placeholder that shows the seed XML/JSON until visual editors land.
+// EventRegistryPanel focused on the model's definition; bpmn/dmn open
+// visual editors (diagram-js canvas / decision table); cmmn placeholder.
 // Logs & OpenAPI import stay reachable as utility views inside Design.
 
 type UtilityView = 'models' | 'logs' | 'import';
@@ -87,7 +95,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
       : [...tabs, model]);
     setSelected(model);
     setAppView('editing');
-    if (model.type === 'form' || model.type === 'page') setModelsCollapsed(true);
+    if (['form', 'page', 'bpmn', 'dmn'].includes(model.type)) setModelsCollapsed(true);
   }, []);
   const closeTab = (model: DesignModel) => {
     if (dirtyTabs[tabId(model)]
@@ -221,7 +229,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
       setQuery('');
       await reloadModels(workspaceKey, appKey);
       openModel(created);
-      if (newType === 'form' || newType === 'page') setModelsCollapsed(true);
+      if (['form', 'page', 'bpmn', 'dmn'].includes(newType)) setModelsCollapsed(true);
       setCreating(false);
       setNotice(warning
         ? `Đã tạo model ${key} (${newType}) v${created.version}. Lưu ý: ${warning}`
@@ -439,7 +447,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
                   <button type="button" className="btn secondary"
                     onClick={() => setCreating(false)}>Hủy</button>
                 </div>
-                <Hint text="Form/Page/Service/SLA/Event/Channel tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
+                <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/DMN tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
               </div>
             )}
           </section>
@@ -542,6 +550,18 @@ function ModelEditor({ identity, model, onDirtyChange }: {
         <EventRegistryPanel identity={identity} initialTab="channels"
           focusKey={model.refKey} onDirtyChange={onDirtyChange} />
       );
+    case 'bpmn':
+      return (
+        <Suspense fallback={<p className="muted">Loading BPMN editor…</p>}>
+          <BpmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
+        </Suspense>
+      );
+    case 'dmn':
+      return (
+        <Suspense fallback={<p className="muted">Loading DMN editor…</p>}>
+          <DmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
+        </Suspense>
+      );
     default:
       return <PlaceholderEditor identity={identity} model={model} />;
   }
@@ -626,7 +646,7 @@ function ServiceModelEditor({ identity, model }: { identity: Identity; model: De
   );
 }
 
-/** Placeholder for model types without a visual editor yet (bpmn/cmmn/dmn). */
+/** Placeholder for model types without a visual editor yet (cmmn). */
 function PlaceholderEditor({ identity, model }: { identity: Identity; model: DesignModel }) {
   const [content, setContent] = useState<string | null>(model.content ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -694,6 +714,27 @@ async function createUnderlyingDefinition(
       await eventApi.deployChannel(identity, {
         ...newChannel(), key, name,
       });
+    } else if (type === 'bpmn' || type === 'dmn') {
+      // Dynamic import: bpmn kéo bpmn-moddle, chỉ nạp khi tạo model loại này.
+      const [{ modelingApi }, dmn, bpmnModel, bpmnXml] = await Promise.all([
+        import('../api/modeling'),
+        import('./dmn/dmnLogic'),
+        import('./bpmn/model'),
+        import('./bpmn/xml'),
+      ]);
+      if (type === 'dmn') {
+        const content = dmn.defaultDmnContent();
+        await modelingApi.saveDefinition(identity, {
+          type, key, name, content,
+          xml: dmn.dmnContentToXml(content, key, name),
+        });
+      } else {
+        const content = bpmnModel.defaultBpmnGraph();
+        await modelingApi.saveDefinition(identity, {
+          type, key, name, content,
+          xml: await bpmnXml.bpmnGraphToXml(content, key, name),
+        });
+      }
     } else if (type === 'sla') {
       await slaApi.deployDefinition(identity, {
         key,
