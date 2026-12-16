@@ -12,6 +12,7 @@ import ContextPadModule from 'diagram-js/lib/features/context-pad/index.js';
 import ResizeModule from 'diagram-js/lib/features/resize/index.js';
 import LassoToolModule from 'diagram-js/lib/features/lasso-tool/index.js';
 import BendpointsModule from 'diagram-js/lib/features/bendpoints/index.js';
+import OverlaysModule from 'diagram-js/lib/features/overlays/index.js';
 import SnappingModule from 'diagram-js/lib/features/snapping/index.js';
 import GridSnappingModule from 'diagram-js/lib/features/grid-snapping/index.js';
 import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll/index.js';
@@ -25,6 +26,9 @@ import {
   CMMN_NODE_TYPES, CmmnEdge, CmmnGraph, CmmnNode, CmmnNodeProps,
   CmmnNodeType, defaultStandardEvent, isContainer, nextCmmnId,
 } from './model';
+import { layoutCmmnGraph } from './layout';
+import type { CmmnDiffItem } from './xml';
+import type { CmmnSimStatus } from './simulation';
 
 const STROKE = '#333', FILL = '#fff';
 
@@ -278,6 +282,12 @@ export interface CmmnCanvasEditor {
   selectElement: (id: string) => void;
   alignSelected: (mode: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
   distributeSelected: (axis: 'x' | 'y') => void;
+  autoLayout: () => void;
+  setDiffMarkers: (add: string[], change: string[],
+    ghosts?: NonNullable<CmmnDiffItem['ghost']>[]) => void;
+  focusDiffElement: (id: string) => void;
+  setSimulationMarkers: (status: Record<string, CmmnSimStatus>,
+    firedEdges: string[]) => void;
   startLasso: () => void;
   getViewport: () => CmmnViewport;
   setViewportCenter: (x: number, y: number) => void;
@@ -291,6 +301,8 @@ export function createCmmnEditor(
   callbacks: {
     onSelect: (selection: CmmnSelection | null) => void;
     onChange: () => void;
+    /** Click node (simulation trigger user event / plan item). */
+    onNodeClick?: (id: string) => void;
     onViewport?: (viewport: CmmnViewport) => void;
   },
 ): CmmnCanvasEditor {
@@ -384,7 +396,8 @@ export function createCmmnEditor(
     canvas: { container },
     modules: [
       ModelingModule, MoveModule, ConnectModule, ContextPadModule,
-      ResizeModule, LassoToolModule, BendpointsModule, SnappingModule,
+      ResizeModule, LassoToolModule, BendpointsModule, OverlaysModule,
+      SnappingModule,
       GridSnappingModule, ZoomScrollModule, MoveCanvasModule,
       {
         layouter: ['type', CmmnLayouter],
@@ -403,6 +416,7 @@ export function createCmmnEditor(
   const commandStack = diagram.get('commandStack') as any;
   const selection = diagram.get('selection') as any;
   const eventBus = diagram.get('eventBus') as any;
+  const overlays = diagram.get('overlays') as any;
 
   root = elementFactory.createRoot({ id: '__root', type: undefined });
   canvas.setRootElement(root);
@@ -457,10 +471,17 @@ export function createCmmnEditor(
 
   eventBus.on('selection.changed', ({ newSelection }: any) => {
     const element = newSelection[0];
-    callbacks.onSelect(element
+    callbacks.onSelect(element && !element.diffGhost
       ? { kind: element.waypoints ? 'edge' : 'node', id: element.id }
       : null);
   });
+  if (callbacks.onNodeClick) {
+    eventBus.on('element.click', ({ element }: any) => {
+      if (element?.type && !element.waypoints && !element.diffGhost) {
+        callbacks.onNodeClick?.(element.id);
+      }
+    });
+  }
   eventBus.on('commandStack.changed', () => callbacks.onChange());
   eventBus.on('commandStack.connection.updateWaypoints.executed', (event: any) => {
     if (event.context?.connection) event.context.connection.manualWaypoints = true;
@@ -571,7 +592,7 @@ export function createCmmnEditor(
       const nodes: CmmnNode[] = [];
       const edges: CmmnEdge[] = [];
       elementRegistry.forEach((el: any) => {
-        if (!el.type) return;
+        if (!el.type || el.diffGhost) return;
         if (el.waypoints) {
           edges.push({
             id: el.id, kind: el.kind === 'exit' ? 'exit' : 'entry',
@@ -600,7 +621,10 @@ export function createCmmnEditor(
           });
         }
       });
-      return { nodes, edges };
+      return {
+        nodes, edges,
+        caseProps: graph.caseProps, variables: graph.variables,
+      };
     },
     selectElement(id) {
       const element = elementRegistry.get(id);
@@ -639,6 +663,139 @@ export function createCmmnEditor(
         const current = axis === 'x' ? el.x + el.width / 2 : el.y + el.height / 2;
         const delta = target - current;
         if (delta) modeling.moveElements([el], axis === 'x' ? { x: delta, y: 0 } : { x: 0, y: delta });
+      });
+    },
+    autoLayout() {
+      const current = this.getGraph();
+      const boxes = layoutCmmnGraph(current);
+      const depthOf = (node: CmmnNode): number => {
+        let level = 0;
+        let cursor: CmmnNode | undefined = node;
+        const seen = new Set<string>();
+        while (cursor?.props.parentId && !seen.has(cursor.id)) {
+          seen.add(cursor.id);
+          level += 1;
+          cursor = current.nodes.find((n) => n.id === cursor?.props.parentId);
+        }
+        return level;
+      };
+      // Container ngoài trước (resize rồi move; con dời theo), con sau
+      // chỉnh tuyệt đối về box đích.
+      for (const node of [...current.nodes]
+        .sort((a, b) => depthOf(a) - depthOf(b))) {
+        const el = elementRegistry.get(node.id);
+        const box = boxes[node.id];
+        if (!el || !box) continue;
+        if (isContainer(node.type)
+          && (el.width !== box.w || el.height !== box.h)) {
+          modeling.resizeShape(el, {
+            x: el.x, y: el.y, width: box.w, height: box.h,
+          });
+        }
+        const dx = box.x - el.x;
+        const dy = box.y - el.y;
+        if (dx || dy) modeling.moveElements([el], { x: dx, y: dy });
+      }
+      // Sentry routing lại trực giao, bỏ bendpoint cũ đã lệch vị trí.
+      elementRegistry.forEach((el: any) => {
+        if (!el.waypoints || el.diffGhost) return;
+        el.manualWaypoints = false;
+        modeling.updateWaypoints(el, orthogonalWaypoints(el.source, el.target));
+      });
+      canvas.zoom('fit-viewport');
+    },
+    setDiffMarkers(add, change, ghosts = []) {
+      const stale: any[] = [];
+      elementRegistry.forEach((el: any) => { if (el.diffGhost) stale.push(el); });
+      stale.forEach((el) => canvas.removeShape(el));
+      overlays.remove({ type: 'diff-badge' });
+      const active = add.length + change.length + ghosts.length > 0;
+      elementRegistry.forEach((el: any) => {
+        if (!el.type || el.diffGhost) return;
+        canvas.removeMarker(el, 'diff-add');
+        canvas.removeMarker(el, 'diff-change');
+        canvas.removeMarker(el, 'diff-dim');
+        if (add.includes(el.id)) canvas.addMarker(el, 'diff-add');
+        else if (change.includes(el.id)) canvas.addMarker(el, 'diff-change');
+        else if (active && !isContainer(el.type)) canvas.addMarker(el, 'diff-dim');
+      });
+      const badge = (el: any, kind: string, symbol: string) => {
+        const node = document.createElement('div');
+        node.className = `bpmn-diff-badge ${kind}`;
+        node.textContent = symbol;
+        node.setAttribute('aria-hidden', 'true');
+        overlays.add(el, 'diff-badge', {
+          position: { top: -10, right: -10 }, html: node,
+        });
+      };
+      add.forEach((id) => {
+        const el = elementRegistry.get(id);
+        if (el && !el.waypoints) badge(el, 'add', '+');
+      });
+      change.forEach((id) => {
+        const el = elementRegistry.get(id);
+        if (el && !el.waypoints) badge(el, 'change', '~');
+      });
+      ghosts.forEach((ghost) => {
+        if (elementRegistry.get(ghost.id)) return;
+        const def = CMMN_NODE_TYPES[ghost.type];
+        const shape = elementFactory.createShape({
+          id: ghost.id, type: ghost.type, x: ghost.x, y: ghost.y,
+          width: ghost.w ?? def?.w ?? 140, height: ghost.h ?? def?.h ?? 80,
+          name: ghost.label, props: {}, diffGhost: true,
+        });
+        canvas.addShape(shape, root);
+        canvas.addMarker(shape, 'diff-remove');
+        badge(shape, 'remove', '−');
+      });
+    },
+    focusDiffElement(id) {
+      const element = elementRegistry.get(id);
+      if (!element) return;
+      selection.select(element);
+      if (!element.waypoints) canvas.scrollToElement(element);
+      canvas.removeMarker(element, 'diff-focus');
+      void container.offsetWidth;
+      canvas.addMarker(element, 'diff-focus');
+      window.setTimeout(() => canvas.removeMarker(element, 'diff-focus'), 1400);
+    },
+    setSimulationMarkers(status, firedEdges) {
+      overlays.remove({ type: 'sim-badge' });
+      const badge = (el: any, symbol: string, color: string, title: string) => {
+        const node = document.createElement('div');
+        node.textContent = symbol;
+        node.title = title;
+        node.setAttribute('aria-hidden', 'true');
+        node.style.cssText = 'width:20px;height:20px;border-radius:999px;'
+          + `background:${color};color:#fff;font-size:12px;font-weight:800;`
+          + 'display:flex;align-items:center;justify-content:center;'
+          + 'border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)';
+        overlays.add(el, 'sim-badge', {
+          position: { top: -10, left: -10 }, html: node,
+        });
+      };
+      elementRegistry.forEach((el: any) => {
+        if (!el.type || el.diffGhost) return;
+        canvas.removeMarker(el, 'sim-active');
+        canvas.removeMarker(el, 'sim-visited');
+        canvas.removeMarker(el, 'diff-dim');
+        if (el.waypoints) {
+          if (firedEdges.includes(el.id)) canvas.addMarker(el, 'sim-visited');
+          return;
+        }
+        const value = status[el.id];
+        if (value === 'active') {
+          canvas.addMarker(el, 'sim-active');
+          badge(el, '▶', '#1677ff', 'active');
+        } else if (value === 'available') {
+          badge(el, '○', '#d48806', 'available — click trigger/plan');
+        } else if (value === 'completed') {
+          canvas.addMarker(el, 'sim-visited');
+          badge(el, '✓', '#389e0d', 'completed');
+        } else if (value === 'terminated') {
+          canvas.addMarker(el, 'diff-dim');
+          badge(el, '✕', '#cf1322', 'terminated');
+        }
       });
     },
     startLasso: () => (diagram.get('lassoTool') as any).activateSelection(),

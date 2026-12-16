@@ -151,8 +151,8 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) ValidateRequest request) {
-        accessControl.identity(user, tenant, groups);
-        return validationService.validate(type, key,
+        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        return validationService.validate(tenantId, type, key,
                 request == null ? null : request.content(),
                 request == null ? null : request.xml());
     }
@@ -215,5 +215,41 @@ public class ModelingController {
         String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
         return cmmnRuntimeService.start(tenantId, key,
                 codec.variables(request == null ? null : request.variables()));
+    }
+
+    /** Case runtime snapshot; another tenant's case reads as 404. */
+    @GetMapping(ApiPaths.CASE_VIEW)
+    public CmmnRuntimeService.CaseView caseView(@PathVariable String caseInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        return cmmnRuntimeService.caseView(tenantId, caseInstanceId);
+    }
+
+    /** Triggers a user event listener; returns the refreshed case view. */
+    @PostMapping(ApiPaths.CASE_USER_EVENTS)
+    public CmmnRuntimeService.CaseView triggerUserEvent(
+            @PathVariable String caseInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) PlanItemDefinitionRequest request) {
+        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        return cmmnRuntimeService.triggerUserEvent(tenantId, caseInstanceId,
+                request == null ? null : request.planItemDefinitionId());
+    }
+
+    /** Plans a discretionary item; returns the refreshed case view. */
+    @PostMapping(ApiPaths.CASE_DISCRETIONARY)
+    public CmmnRuntimeService.CaseView planDiscretionary(
+            @PathVariable String caseInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) PlanItemDefinitionRequest request) {
+        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        return cmmnRuntimeService.planDiscretionary(tenantId, caseInstanceId,
+                request == null ? null : request.planItemDefinitionId());
     }
 }

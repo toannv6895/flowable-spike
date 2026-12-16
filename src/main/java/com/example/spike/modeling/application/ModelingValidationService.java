@@ -29,11 +29,12 @@ public class ModelingValidationService {
         this.cmmnValidator = cmmnValidator;
     }
 
-    public ValidationResult validate(String type, String key, JsonNode content, String xml) {
+    public ValidationResult validate(String tenantId, String type, String key,
+                                     JsonNode content, String xml) {
         definitionService.requireSupportedType(type);
         List<ValidationProblem> problems = switch (type) {
             case ModelingTypes.BPMN -> bpmnValidator.validate(key, content, xml);
-            case ModelingTypes.CMMN -> cmmnValidator.validate(key, content, xml);
+            case ModelingTypes.CMMN -> cmmnValidator.validate(tenantId, key, content, xml);
             default -> dmnValidator.validate(key, content, xml);
         };
         boolean valid = problems.stream().noneMatch(ValidationProblem::isError);

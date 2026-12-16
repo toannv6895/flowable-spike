@@ -44,6 +44,41 @@ export interface CmmnNodeProps {
   /** Stage autoComplete (cmmn attr chuẩn). */
   autoComplete?: boolean;
   documentation?: string;
+  /** Security policy key áp cho stage/task (sr:reference). */
+  securityPolicyKey?: string;
+  /** Sequence key (đánh số thứ tự case/task, sr:reference). */
+  sequenceKey?: string;
+  /** Business status khi item đạt trạng thái này (sr:reference). */
+  businessStatus?: string;
+  /** Page key hiển thị case view cho stage/task (sr:reference). */
+  caseViewPageKey?: string;
+  category?: string;
+  /**
+   * Chủ planning table chứa discretionary item: stage hoặc humanTask
+   * (planningTable lồng trong humanTask). Khác parentId (container
+   * hình học trên canvas).
+   */
+  discretionaryParentId?: string;
+}
+
+/** Thuộc tính cấp case (panel Case khi không chọn element). */
+export interface CmmnCaseProps {
+  securityPolicyKey?: string;
+  sequenceKey?: string;
+  businessStatus?: string;
+  caseViewPageKey?: string;
+  /** Biến lưu người khởi tạo case, vd initiator. */
+  initiator?: string;
+  /** Group được start case, phân tách dấu phẩy. */
+  candidateStarterGroups?: string;
+  category?: string;
+  documentation?: string;
+}
+
+export interface CmmnVariable {
+  name: string;
+  type?: string;
+  required?: boolean;
 }
 
 export interface CmmnNode {
@@ -76,6 +111,32 @@ export interface CmmnEdge {
 export interface CmmnGraph {
   nodes: CmmnNode[];
   edges: CmmnEdge[];
+  caseProps?: CmmnCaseProps;
+  /** Data contract cấp case: biến name:type (* = bắt buộc). */
+  variables?: CmmnVariable[];
+}
+
+export const CMMN_CASE_PROP_FIELDS = [
+  'securityPolicyKey', 'sequenceKey', 'businessStatus', 'caseViewPageKey',
+  'initiator', 'candidateStarterGroups', 'category', 'documentation',
+] as const;
+
+/** "name:type*" mỗi dòng <-> variables (data contract cấp case). */
+export function parseDataContract(text: string): CmmnVariable[] {
+  return text.split('\n').map((line) => line.trim()).filter(Boolean)
+    .map((line) => {
+      const required = line.endsWith('*');
+      const [name, type] = line.replace(/\*$/, '').split(':');
+      return {
+        name: name.trim(), type: type?.trim() || undefined,
+        required: required || undefined,
+      };
+    }).filter((v) => v.name);
+}
+
+export function formatDataContract(variables?: CmmnVariable[]): string {
+  return (variables || []).map((v) => `${v.name}${v.type ? `:${v.type}` : ''}`
+    + `${v.required ? '*' : ''}`).join('\n');
 }
 
 export const CMMN_NODE_TYPES: Record<CmmnNodeType, {
@@ -167,7 +228,8 @@ const PROP_FIELDS = [
   'assignee', 'candidates', 'formKey', 'slaKey', 'serviceKey', 'eventKey',
   'dataObjectKey', 'processKey', 'caseKey', 'decisionKey', 'mappingIn',
   'mappingOut', 'completionCondition', 'timerDuration', 'parentId',
-  'documentation',
+  'documentation', 'securityPolicyKey', 'sequenceKey', 'businessStatus',
+  'caseViewPageKey', 'category', 'discretionaryParentId',
 ] as const;
 const PROP_FLAGS = [
   'repeatable', 'required', 'manualActivation', 'discretionary', 'autoComplete',
@@ -251,7 +313,26 @@ export function normalizeCmmnGraph(raw: unknown): CmmnGraph | null {
       if (!edge.condition && item.condition) edge.condition = String(item.condition);
     }
   }
-  return { nodes, edges };
+  const caseProps: CmmnCaseProps = {};
+  const rawCase = (record.caseProps && typeof record.caseProps === 'object'
+    ? record.caseProps : {}) as Record<string, unknown>;
+  for (const field of CMMN_CASE_PROP_FIELDS) {
+    if (rawCase[field]) caseProps[field] = String(rawCase[field]);
+  }
+  const variables = Array.isArray(record.variables)
+    ? (record.variables as Record<string, unknown>[])
+      .filter((v) => v?.name)
+      .map((v) => ({
+        name: String(v.name),
+        type: v.type ? String(v.type) : undefined,
+        required: v.required ? true : undefined,
+      }))
+    : undefined;
+  return {
+    nodes, edges,
+    caseProps: Object.keys(caseProps).length ? caseProps : undefined,
+    variables: variables?.length ? variables : undefined,
+  };
 }
 
 // Extension sr:reference mang key của module gốc (service/form/sla/event/
@@ -277,6 +358,17 @@ export const SR_CMMN_MODDLE = {
       { name: 'mappingOut', isAttr: true, type: 'String' },
       { name: 'completionCondition', isAttr: true, type: 'String' },
       { name: 'parentId', isAttr: true, type: 'String' },
+      { name: 'securityPolicyKey', isAttr: true, type: 'String' },
+      { name: 'sequenceKey', isAttr: true, type: 'String' },
+      { name: 'businessStatus', isAttr: true, type: 'String' },
+      { name: 'caseViewPageKey', isAttr: true, type: 'String' },
+      { name: 'category', isAttr: true, type: 'String' },
+      { name: 'discretionaryParentId', isAttr: true, type: 'String' },
+      { name: 'initiator', isAttr: true, type: 'String' },
+      { name: 'candidateStarterGroups', isAttr: true, type: 'String' },
+      { name: 'dataContract', isAttr: true, type: 'String' },
+      { name: 'sentrySourceId', isAttr: true, type: 'String' },
+      { name: 'sentryStandardEvent', isAttr: true, type: 'String' },
     ],
   }],
 };

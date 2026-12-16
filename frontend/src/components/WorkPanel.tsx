@@ -27,18 +27,28 @@ import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
 import { UploadedFilesPanel } from './UploadedFilesPanel';
 import {
-  CloseOutlined, FormOutlined, MoreOutlined, PlayCircleOutlined,
-  ReloadOutlined, RocketOutlined, TeamOutlined, UserOutlined,
+  ApartmentOutlined, CloseOutlined, FormOutlined, MoreOutlined,
+  PlayCircleOutlined, ReloadOutlined, RocketOutlined, TeamOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 import { Dropdown, Tooltip } from 'antd';
+import {
+  readLatestStartedCase, rememberLatestStartedCase,
+  type LatestStartedCase,
+} from '../api/modeling';
+import { CaseViewPanel } from './CaseViewPanel';
+import { mergeLatestCase } from './caseViewLogic';
 import { Hint, IconBtn, LocaleSelect } from './ui';
 
 // Work UI: deploy + start process mẫu qua start form, danh sách task thật
 // (GET /api/work/tasks) kèm dueDate/SLA, mở form từ task; form scope theo
 // process/case instance (GET /api/work/process-instances|case-instances,
-// GET/POST /api/forms/process-instances/{id}|case-instances/{id}[/submit])
-// và start case mẫu POST /api/work/sample-case/start.
-// Mọi lỗi API hiển thị rõ, không crash.
+// GET/POST /api/forms/process-instances/{id}|case-instances/{id}[/submit]),
+// start case mẫu POST /api/work/sample-case/start và case view
+// model-driven (GET /api/modeling/cases/{id}/view) chọn từ danh sách case.
+// Case modeling start gần nhất (Design/Work) được chèn vào list nếu
+// /api/work/case-instances chưa liệt kê — chỉ nhớ id/key/tenant ở
+// trình duyệt này. Mọi lỗi API hiển thị rõ, không crash.
 
 function formatDate(value?: string | null): string {
   if (!value) return '—';
@@ -97,6 +107,14 @@ export function WorkPanel({ identity }: { identity: Identity }) {
   const [loadingInstances, setLoadingInstances] = useState(false);
   const [instanceError, setInstanceError] = useState<string | null>(null);
   const [startingCase, setStartingCase] = useState(false);
+  const [latestCase, setLatestCase] = useState<LatestStartedCase | null>(null);
+  const [selectedCaseView, setSelectedCaseView] = useState<WorkInstance | null>(null);
+
+  useEffect(() => {
+    setLatestCase(readLatestStartedCase(identity));
+  }, [identity]);
+
+  const displayedCaseInstances = mergeLatestCase(caseInstances, latestCase);
 
   const [scopeInstance, setScopeInstance] = useState<WorkInstance | null>(null);
   const [scopeSchema, setScopeSchema] = useState<FormSchema | null>(null);
@@ -172,6 +190,19 @@ export function WorkPanel({ identity }: { identity: Identity }) {
     try {
       const body = await workApi.startSampleCase(identity);
       const caseInstanceId = extractCaseInstanceId(body);
+      if (caseInstanceId) {
+        const definitionKey = isRecord(body)
+          && typeof body.caseDefinitionKey === 'string'
+          ? body.caseDefinitionKey : undefined;
+        setLatestCase(rememberLatestStartedCase(
+          identity, { caseInstanceId, caseDefinitionKey: definitionKey }));
+        setSelectedCaseView({
+          id: caseInstanceId,
+          scopeType: 'case',
+          definitionKey: definitionKey ?? '',
+          name: definitionKey ?? caseInstanceId,
+        });
+      }
       setNotice(caseInstanceId
         ? `✓ Case ${caseInstanceId}`
         : `✓ ${START_SAMPLE_CASE_URL} · không có caseInstanceId`);
@@ -530,16 +561,36 @@ export function WorkPanel({ identity }: { identity: Identity }) {
         onOpen={(instance) => void openScopeForm(instance)}
       />
       <InstanceSection
-        title={`Case (${caseInstances.length})`}
-        instances={caseInstances}
+        title={`Case (${displayedCaseInstances.length})`}
+        instances={displayedCaseInstances}
         loading={loadingInstances}
         emptyText="Chưa có case."
         scopeLoading={scopeLoading}
         selectedId={scopeInstance?.scopeType === 'case' ? scopeInstance.id : null}
         onOpen={(instance) => void openScopeForm(instance)}
+        onOpenCaseView={setSelectedCaseView}
+        selectedCaseViewId={selectedCaseView?.id ?? null}
+        recentId={latestCase?.caseInstanceId ?? null}
+        hint={'Case view: GET /api/modeling/cases/{id}/view. Case modeling '
+          + 'start gần nhất được chèn vào list nếu '
+          + 'GET /api/work/case-instances chưa liệt kê (chỉ nhớ id/key/tenant '
+          + 'trên trình duyệt này).'}
       />
       {instanceError && (
         <div className="alert error" style={{ marginBottom: 16 }}>{instanceError}</div>
+      )}
+
+      {selectedCaseView && (
+        <CaseViewPanel
+          key={`${identity.tenant}-${selectedCaseView.id}`}
+          identity={identity}
+          instance={selectedCaseView}
+          onClose={() => setSelectedCaseView(null)}
+          onChanged={() => {
+            void refreshInstances();
+            void refreshTasks(false);
+          }}
+        />
       )}
 
       {scopeInstance && (
@@ -652,7 +703,7 @@ function mergeFiles(current: FileRef[], incoming: FileRef[]): FileRef[] {
 }
 
 function InstanceSection({ title, instances, loading, emptyText, scopeLoading,
-  selectedId, onOpen }: {
+  selectedId, onOpen, onOpenCaseView, selectedCaseViewId, recentId, hint }: {
   title: string;
   instances: WorkInstance[];
   loading: boolean;
@@ -660,10 +711,14 @@ function InstanceSection({ title, instances, loading, emptyText, scopeLoading,
   scopeLoading: boolean;
   selectedId: string | null;
   onOpen: (instance: WorkInstance) => void;
+  onOpenCaseView?: (instance: WorkInstance) => void;
+  selectedCaseViewId?: string | null;
+  recentId?: string | null;
+  hint?: string;
 }) {
   return (
     <section className="card" style={{ marginBottom: 16 }}>
-      <h2>{title}</h2>
+      <h2>{title}{hint && <> <Hint text={hint} /></>}</h2>
       {instances.length === 0 && !loading && <p className="muted">{emptyText}</p>}
       {instances.length > 0 && (
         <div style={{ overflowX: 'auto' }}>
@@ -678,19 +733,36 @@ function InstanceSection({ title, instances, loading, emptyText, scopeLoading,
             </thead>
             <tbody>
               {instances.map((instance) => (
-                <tr key={instance.id}>
+                <tr key={instance.id} style={
+                  selectedCaseViewId === instance.id
+                    ? { background: 'var(--surface-2)' } : undefined}>
                   <td>
-                    <div>{instance.name}</div>
+                    <div>
+                      {instance.name}
+                      {recentId === instance.id && (
+                        <> <span className="badge" title="Case start gần nhất">
+                          gần nhất</span></>
+                      )}
+                    </div>
                     <code className="muted">{instance.id}</code>
                   </td>
                   <td><code>{instance.definitionKey || '—'}</code></td>
                   <td>{formatDate(instance.startTime)}</td>
                   <td>
-                    <IconBtn label="Mở form"
-                      disabled={scopeLoading && selectedId === instance.id}
-                      onClick={() => onOpen(instance)}>
-                      <FormOutlined />
-                    </IconBtn>
+                    <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
+                      {onOpenCaseView && (
+                        <IconBtn label="Case view"
+                          active={selectedCaseViewId === instance.id}
+                          onClick={() => onOpenCaseView(instance)}>
+                          <ApartmentOutlined />
+                        </IconBtn>
+                      )}
+                      <IconBtn label="Mở form"
+                        disabled={scopeLoading && selectedId === instance.id}
+                        onClick={() => onOpen(instance)}>
+                        <FormOutlined />
+                      </IconBtn>
+                    </div>
                   </td>
                 </tr>
               ))}

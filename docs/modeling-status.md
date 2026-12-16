@@ -300,3 +300,87 @@ Evidence `docs/evidence-design/71..72-bpmn-diff-*.png` (PNG local).
   từ Work/modeling API; chưa validate tồn tại thật process/case/
   decision reference; chưa diff/minimap/search như BPMN; planningTable
   lồng trong humanTask khi import bị bỏ qua.
+
+## CMMN backend parity: case runtime + reference validation (2026-12-16)
+
+- Case runtime API (tenant isolation, case tenant khác = 404
+  `MODELING_CASE_NOT_FOUND`): `GET /api/modeling/cases/{id}/view`
+  (case info, variables, planItems gồm id/elementId/definitionId/name/
+  type camelCase/state/stageInstanceId+stageDefinitionId+stageName/
+  discretionary, `userEvents` triggerable, `discretionaryItems`
+  available/enabled), `POST .../user-events {planItemDefinitionId}`
+  (completeUserEventListenerInstance, trả view mới; definition lạ 404
+  `MODELING_PLAN_ITEM_NOT_FOUND`, không phải user-event/đã occur 409,
+  thiếu id 400), `POST .../discretionary {planItemDefinitionId}`
+  (enable+start, trả view mới; lạ 404, không discretionary/đã plan/
+  stage cha chưa active 409).
+- Phát hiện engine: Flowable OSS converter bỏ qua
+  planningTable/discretionaryItem (không tạo instance), planFragment
+  không có lifecycle (con chạy ngay). Deploy compile bản sao XML
+  (`DiscretionaryItemCompiler`, XML lưu giữ nguyên như LinkEventCompiler):
+  discretionaryItem -> planItem manualActivationRule trong stage cha
+  (planningTable lồng humanTask hoist lên stage), discretionary
+  planFragment -> stage autoComplete. Deployment cũ không có instance
+  thì view tổng hợp entry available từ graph + plan fallback inject
+  plan item qua DynamicCmmnService (không có plan item trong model thì
+  409 yêu cầu redeploy). Case không có modeling definition: discretionary
+  suy từ plan item available không phải listener/milestone (partial:
+  manual-activation thường cũng lọt).
+- CmmnValidator nhận tenant (validate endpoint trước đây bỏ tenant):
+  reference process/case/decision (modeling definition), form, SLA,
+  caseViewPageKey (page) check tồn tại thật trong tenant qua
+  `CmmnReferenceChecker` (repo form/sla/page + modeling exists, không
+  circular) — thiếu = warning `CMMN_*_REFERENCE_NOT_FOUND`, không phá
+  seed/draft. securityPolicyKey/sequenceKey format-only (chưa có
+  registry), businessStatus format, caseProps
+  (initiator/candidateStarterGroups), data contract `variables`/
+  `dataContract` name/type/trùng, discretionaryParentId owner
+  stage/humanTask + cờ discretionary.
+- Completion condition: validator check format `${...}` đóng, chỉ
+  stage/planFragment mới có hiệu lực, XML thiếu exit sentry
+  `<nodeId>_completionSentry` thì warning
+  `CMMN_COMPLETION_SENTRY_MISSING`. Test deploy/start XML dạng frontend
+  sinh: stage A exit khi `reviewed=true`, stage B/task B active.
+- Kiểm chứng: `ModelingHttpTest` 18/18 (3 test mới: case view +
+  trigger approve -> reviewLoan active + plan additionalChecks ->
+  fragment/requestDocuments active + 404/409/400 + tenant isolation;
+  reference existence + caseProps/dataContract + tenant khác không thấy
+  seed; completion exit sentry deploy/start), Design/FormWorkPage/
+  HttpFlow 18/18. Chạy `mvn -o` offline (lần đầu phải online tải
+  surefire vào local repo sau restart).
+- Partial còn lại: security/sequence chưa registry nên chưa check tồn
+  tại; discretionary suy từ graph bản lưu mới nhất (lệch version đã
+  deploy có thể sai); chưa diff/minimap/search CMMN như BPMN (frontend);
+  sentry source discretionary engine chỉ thấy ifPart.
+
+## CMMN parity bổ sung editor + Work case view (2026-12-16)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Diff server/local + highlight/badge/ghost/dim | Done |
+| Minimap viewport pan, search, auto-layout | Done |
+| Case simulation step/play/reset/trigger/log | Done (không chạy service/process/decision thật, timer không tự occur) |
+| Trigger user-event + plan discretionary API/Work | Done |
+| completionCondition sinh exit sentry | Done |
+| Validate reference process/case/decision/form/SLA/page | Done (warning khi thiếu) |
+| Work case view stage/task/milestone/quick menu | Done |
+| Security/sequence/business status/case view/data contract properties | Partial: lưu/roundtrip/validate format, security/sequence chưa registry/runtime enforcement |
+| Revision diff, where-used | Done trong model |
+| Import planningTable lồng humanTask/table | Partial: import đủ, export flatten nhóm lồng |
+| Sentry source discretionary | Partial: giữ reference, engine chỉ thấy ifPart |
+
+- Editor: panel Case securityPolicyKey/sequenceKey/businessStatus/
+  caseViewPageKey/initiator/candidateStarterGroups/category/documentation/
+  data contract; node properties tương ứng; validate client format;
+  planning-table owner; completion exit sentry roundtrip.
+- Work: case view cây stage/task/milestone/user-event theo trạng thái,
+  quick menu Event/Plan, variables, refresh/toast; case modeling gần
+  nhất được nhớ localStorage để mở view nếu Work list chưa liệt kê.
+- Kiểm chứng tích hợp: mvn 195 run / 192 pass / 3 skipped broker gate;
+  vitest 140/140; tsc sạch; build pass; browser Chromium thật PASS
+  auto-layout/search/simulation/diff/deploy/start, Work case view hiện
+  Event(2)/Plan(2), API plan additionalChecks và trigger approveLoan
+  làm reviewLoan active, 0 pageerror. Evidence 82..88-cmmn/work-*.png.
+- Chưa parity đầy đủ: app package deploy, security policy/sequence
+  runtime, case view page tùy biến sâu, version explorer tác giả/thời
+  gian, permission gate modeling, simulation runtime thật.

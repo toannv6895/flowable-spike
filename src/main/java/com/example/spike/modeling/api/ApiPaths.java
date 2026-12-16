@@ -15,6 +15,9 @@ public final class ApiPaths {
     public static final String DMN_EVALUATE = "/definitions/dmn/{key}/evaluate";
     public static final String CMMN_DEPLOY = "/definitions/cmmn/{key}/deploy";
     public static final String CMMN_START = "/definitions/cmmn/{key}/start";
+    public static final String CASE_VIEW = "/cases/{caseInstanceId}/view";
+    public static final String CASE_USER_EVENTS = "/cases/{caseInstanceId}/user-events";
+    public static final String CASE_DISCRETIONARY = "/cases/{caseInstanceId}/discretionary";
 
     private ApiPaths() {
     }

@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
   CheckCircleOutlined, CloseOutlined, ColumnWidthOutlined, DeleteOutlined,
-  DownloadOutlined, ExpandOutlined, LayoutOutlined, LockOutlined,
-  PlayCircleOutlined, RedoOutlined, RocketOutlined, SaveOutlined,
-  SelectOutlined, UndoOutlined, UnlockOutlined, UploadOutlined,
+  DownloadOutlined, EditOutlined, ExpandOutlined, LayoutOutlined,
+  LockOutlined, MinusOutlined, PauseCircleOutlined, PlayCircleOutlined,
+  PlusOutlined, RedoOutlined, ReloadOutlined, RocketOutlined, SaveOutlined,
+  SearchOutlined, SelectOutlined, StepForwardOutlined, SwapOutlined,
+  UndoOutlined, UnlockOutlined, UploadOutlined,
   VerticalAlignMiddleOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from '@ant-design/icons';
 import 'diagram-js/assets/diagram-js.css';
@@ -23,14 +25,18 @@ import {
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
 import {
-  CMMN_NODE_TYPES, CMMN_PALETTE_GROUPS, CMMN_STANDARD_EVENTS, CmmnGraph,
-  CmmnNode, CmmnNodeProps, CmmnNodeType, defaultCmmnGraph,
-  normalizeCmmnGraph,
+  CMMN_NODE_TYPES, CMMN_PALETTE_GROUPS, CMMN_STANDARD_EVENTS, CmmnCaseProps,
+  CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType, defaultCmmnGraph,
+  formatDataContract, nodeSize, normalizeCmmnGraph, parseDataContract,
 } from './model';
 import {
-  cmmnGraphToXml, cmmnLocalProblemItems, cmmnWhereUsed, cmmnXmlToGraph,
+  CmmnDiffItem, cmmnDetailedDiff, cmmnGraphToXml, cmmnLocalProblemItems,
+  cmmnWhereUsed, cmmnXmlToGraph,
 } from './xml';
-import { CmmnCanvasEditor, CmmnSelection, createCmmnEditor } from './diagram';
+import {
+  CmmnCanvasEditor, CmmnSelection, CmmnViewport, createCmmnEditor,
+} from './diagram';
+import { CmmnSimState, CmmnSimulation } from './simulation';
 
 const GLYPH: Record<CmmnNodeType, string> = {
   stage: '⬠', planFragment: '▱', humanTask: '▭', processTask: '⧉',
@@ -49,7 +55,121 @@ function canonical(graph: CmmnGraph): string {
   return JSON.stringify(clean({
     nodes: [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id)),
     edges: [...graph.edges].sort((a, b) => a.id.localeCompare(b.id)),
+    caseProps: graph.caseProps, variables: graph.variables,
   }));
+}
+
+/** Minimap đúng viewport: bounds node thật + waypoint + viewport, kéo pan. */
+function CmmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
+  graph: CmmnGraph;
+  viewport: CmmnViewport | null;
+  selectionId?: string;
+  onSelect: (id: string) => void;
+  onPan: (centerX: number, centerY: number) => void;
+}) {
+  const dragRef = useRef<{ startX: number; startY: number; moved: boolean } | null>(null);
+  const points: { x: number; y: number }[] = [];
+  for (const node of graph.nodes) {
+    const size = nodeSize(node);
+    points.push({ x: node.x, y: node.y },
+      { x: node.x + size.w, y: node.y + size.h });
+  }
+  for (const edge of graph.edges) {
+    for (const point of edge.waypoints || []) points.push(point);
+  }
+  if (viewport) {
+    points.push({ x: viewport.x, y: viewport.y },
+      { x: viewport.x + viewport.width, y: viewport.y + viewport.height });
+  }
+  if (points.length === 0) return null;
+  const pad = 40;
+  const minX = Math.min(...points.map((pt) => pt.x)) - pad;
+  const minY = Math.min(...points.map((pt) => pt.y)) - pad;
+  const boundsW = Math.max(Math.max(...points.map((pt) => pt.x)) + pad - minX, 1);
+  const boundsH = Math.max(Math.max(...points.map((pt) => pt.y)) + pad - minY, 1);
+  const toCanvas = (event: React.PointerEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const scale = Math.min(rect.width / boundsW, rect.height / boundsH);
+    return {
+      x: minX + (event.clientX - rect.left
+        - (rect.width - boundsW * scale) / 2) / scale,
+      y: minY + (event.clientY - rect.top
+        - (rect.height - boundsH * scale) / 2) / scale,
+    };
+  };
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  const centerOf = (id: string) => {
+    const node = nodeById.get(id);
+    if (!node) return null;
+    const size = nodeSize(node);
+    return { x: node.x + size.w / 2, y: node.y + size.h / 2 };
+  };
+  const sorted = [...graph.nodes].sort((a, b) => (
+    nodeSize(b).w * nodeSize(b).h - nodeSize(a).w * nodeSize(a).h));
+  return (
+    <svg className="bpmn-minimap" aria-label="Minimap" role="img"
+      viewBox={`${minX} ${minY} ${boundsW} ${boundsH}`}
+      preserveAspectRatio="xMidYMid meet"
+      onPointerDown={(event) => {
+        dragRef.current = {
+          startX: event.clientX, startY: event.clientY, moved: false,
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        const drag = dragRef.current;
+        if (!drag) return;
+        if (Math.abs(event.clientX - drag.startX)
+          + Math.abs(event.clientY - drag.startY) > 3) drag.moved = true;
+        if (drag.moved) {
+          const point = toCanvas(event);
+          onPan(point.x, point.y);
+        }
+      }}
+      onPointerUp={(event) => {
+        const drag = dragRef.current;
+        dragRef.current = null;
+        if (drag && !drag.moved
+          && !(event.target instanceof SVGRectElement
+            && event.target.dataset.nodeId)) {
+          const point = toCanvas(event);
+          onPan(point.x, point.y);
+        }
+      }}>
+      {graph.edges.map((edge) => {
+        const a = centerOf(edge.source);
+        const b = centerOf(edge.target);
+        if (!a || !b) return null;
+        const pts = [a, ...(edge.waypoints || []), b];
+        return (
+          <polyline key={edge.id}
+            points={pts.map((pt) => `${pt.x},${pt.y}`).join(' ')}
+            fill="none" stroke="#b7c3cc"
+            strokeWidth={Math.max(boundsW / 160, 2)} />
+        );
+      })}
+      {sorted.map((node) => {
+        const size = nodeSize(node);
+        return (
+          <rect key={node.id} data-node-id={node.id}
+            x={node.x} y={node.y} width={size.w} height={size.h}
+            rx={Math.min(8, size.h / 4)}
+            fill={selectionId === node.id ? '#0e7490' : '#dbe7ec'}
+            stroke="#7a8791" strokeWidth={Math.max(boundsW / 220, 1.5)}
+            onClick={() => onSelect(node.id)}>
+            <title>{node.label}</title>
+          </rect>
+        );
+      })}
+      {viewport && (
+        <rect className="bpmn-minimap-viewport" aria-label="Viewport"
+          x={viewport.x} y={viewport.y}
+          width={viewport.width} height={viewport.height}
+          fill="rgba(14,116,144,0.08)" stroke="#0e7490"
+          strokeWidth={Math.max(boundsW / 120, 2.5)} pointerEvents="none" />
+      )}
+    </svg>
+  );
 }
 
 /** CMMN editor diagram-js: palette/stage/sentry/properties/XML/deploy/start. */
@@ -79,6 +199,19 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
   const [showStart, setShowStart] = useState(false);
   const [variablesText, setVariablesText] = useState('{\n  "approved": true\n}');
   const [startResult, setStartResult] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [viewport, setViewport] = useState<CmmnViewport | null>(null);
+  const [showMinimap, setShowMinimap] = useState(true);
+  const [showDiff, setShowDiff] = useState(false);
+  const [serverVersions, setServerVersions] = useState<number[]>([]);
+  const [diffA, setDiffA] = useState<number | null>(null);
+  const [diffB, setDiffB] = useState<number | null>(null);
+  const [serverDiff, setServerDiff] = useState<CmmnDiffItem[] | null>(null);
+  const [showSim, setShowSim] = useState(false);
+  const [simState, setSimState] = useState<CmmnSimState | null>(null);
+  const [simPlaying, setSimPlaying] = useState(false);
+  const simRef = useRef<CmmnSimulation | null>(null);
+  const showSimRef = useRef(false); showSimRef.current = showSim;
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<CmmnCanvasEditor | null>(null);
@@ -97,6 +230,23 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
   const localProblems = useMemo(() => cmmnLocalProblemItems(graph), [graph]);
   const whereUsed = useMemo(() => cmmnWhereUsed(graph), [graph]);
   const problemCount = localProblems.length + problems.length;
+  const savedGraph = useMemo<CmmnGraph | null>(() => {
+    try {
+      return savedSnapshot ? JSON.parse(savedSnapshot) as CmmnGraph : null;
+    } catch { return null; }
+  }, [savedSnapshot]);
+  const localDiff = useMemo(
+    () => (savedGraph ? cmmnDetailedDiff(savedGraph, graph) : []),
+    [savedGraph, graph],
+  );
+  const searchResults = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return [];
+    return graph.nodes.filter((n) => n.label.toLowerCase().includes(query)
+      || n.id.toLowerCase().includes(query) || n.type.includes(query)
+      || Object.values(n.props).some((v) => typeof v === 'string'
+        && v.toLowerCase().includes(query))).slice(0, 8);
+  }, [graph, search]);
   useToastNotice(notice, error);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
 
@@ -125,6 +275,15 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
         } else setError(describeError(e));
       })
       .finally(() => { if (!cancelled) setLoading(false); });
+    modelingApi.listVersions(identityRef.current, 'cmmn', key)
+      .then((versions) => {
+        if (cancelled) return;
+        const numbers = versions.map((v) => v.version).sort((a, b) => b - a);
+        setServerVersions(numbers);
+        setDiffB(numbers[0] ?? null);
+        setDiffA(numbers[1] ?? numbers[0] ?? null);
+      })
+      .catch(() => { if (!cancelled) setServerVersions([]); });
     modelingApi.acquireLock(identityRef.current, 'cmmn', key)
       .then((v) => { if (!cancelled) setLock(v); })
       .catch((e: unknown) => {
@@ -153,13 +312,26 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
     if (!canvasRef.current || loading) return undefined;
     const editor = createCmmnEditor(canvasRef.current, initialRef.current, {
       onSelect: setSelection,
+      onViewport: setViewport,
+      onNodeClick: (id) => {
+        if (showSimRef.current && simRef.current) {
+          applySim(simRef.current.trigger(id));
+        }
+      },
       onChange: () => {
-        setGraph(editor.getGraph());
+        // Case props/data contract sửa ở panel Case, canvas không giữ:
+        // merge từ graph state hiện tại để không bị ghi đè.
+        setGraph({
+          ...editor.getGraph(),
+          caseProps: graphRef.current.caseProps,
+          variables: graphRef.current.variables,
+        });
         setUndoRedo({ undo: editor.canUndo(), redo: editor.canRedo() });
       },
     });
     editorRef.current = editor;
     if (canvasRef.current.clientWidth > 0) editor.zoomFit();
+    setViewport(editor.getViewport());
     let hidden = canvasRef.current.clientWidth === 0;
     const observer = new ResizeObserver(() => {
       const nowHidden = !canvasRef.current || canvasRef.current.clientWidth === 0;
@@ -202,6 +374,8 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
     });
     setSavedSnapshot(canonical(current)); setVersion(saved.version);
     setHasXml(true);
+    setServerVersions((versions) => [...new Set([saved.version, ...versions])]
+      .sort((a, b) => b - a));
     return saved.version;
   };
   const saveRef = useRef(save); saveRef.current = save;
@@ -217,6 +391,59 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
     setDeployedVersion(result.version);
     setNotice(`Đã deploy ${result.key} v${result.version}.`);
   };
+  const applyDiffMarkers = (items: CmmnDiffItem[]) => {
+    editorRef.current?.setDiffMarkers(
+      items.filter((i) => i.kind === 'add' && i.nodeId)
+        .map((i) => i.nodeId as string),
+      items.filter((i) => i.kind === 'change' && i.nodeId)
+        .map((i) => i.nodeId as string),
+      items.flatMap((i) => (i.ghost ? [i.ghost] : [])),
+    );
+  };
+  const loadServerDiff = () => run(async () => {
+    if (diffA == null || diffB == null) { setServerDiff([]); return; }
+    const [a, b] = await Promise.all([
+      modelingApi.getVersion(identity, 'cmmn', key, diffA),
+      modelingApi.getVersion(identity, 'cmmn', key, diffB),
+    ]);
+    const graphA = normalizeCmmnGraph(parseContent(a.content))
+      ?? (a.xml ? await cmmnXmlToGraph(a.xml) : null);
+    const graphB = normalizeCmmnGraph(parseContent(b.content))
+      ?? (b.xml ? await cmmnXmlToGraph(b.xml) : null);
+    if (!graphA || !graphB) {
+      throw new Error('Version server không có graph content để diff.');
+    }
+    const items = cmmnDetailedDiff(graphA, graphB);
+    setServerDiff(items);
+    applyDiffMarkers(items);
+    setNotice(`Diff v${diffA} → v${diffB}: ${items.length} thay đổi.`);
+  });
+  const applySim = (state: CmmnSimState) => {
+    setSimState({ ...state, log: [...state.log], status: { ...state.status } });
+    editorRef.current?.setSimulationMarkers(state.status, state.firedEdges);
+  };
+  const simVariables = (): Record<string, unknown> => {
+    try { return parseVariables(variablesText); } catch { return {}; }
+  };
+  const resetSim = () => {
+    simRef.current = new CmmnSimulation(graphRef.current, simVariables());
+    setSimPlaying(false);
+    applySim(simRef.current.reset(simVariables()));
+  };
+  useEffect(() => {
+    if (!simPlaying || !simRef.current) return undefined;
+    const timer = window.setInterval(() => {
+      const sim = simRef.current;
+      if (!sim) return;
+      const before = sim.state.stepCount;
+      const state = sim.step();
+      applySim(state);
+      if (state.done || state.stepCount === before) setSimPlaying(false);
+    }, 900);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simPlaying]);
+
   const selectedNode: CmmnNode | null = selection?.kind === 'node'
     ? graph.nodes.find((n) => n.id === selection.id) ?? null : null;
   const selectedEdge = selection?.kind === 'edge'
@@ -225,6 +452,16 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
     if (selectedNode) editorRef.current?.updateNode(
       selectedNode.id, label ?? selectedNode.label,
       { ...selectedNode.props, ...patch });
+  };
+  const patchCase = (patch: Partial<CmmnCaseProps>) => {
+    const caseProps = { ...(graphRef.current.caseProps || {}), ...patch };
+    for (const k of Object.keys(caseProps) as (keyof CmmnCaseProps)[]) {
+      if (!caseProps[k]) delete caseProps[k];
+    }
+    setGraph({
+      ...graphRef.current,
+      caseProps: Object.keys(caseProps).length ? caseProps : undefined,
+    });
   };
   const field = (label: string, hint: string, value: string | undefined,
     onChange: (v: string) => void, placeholder = '') => (
@@ -272,6 +509,44 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
           <VerticalAlignMiddleOutlined /></IconBtn>
         <IconBtn label="Phân bố đều" onClick={() => editorRef.current?.distributeSelected('x')}>
           <ColumnWidthOutlined /></IconBtn>
+        <IconBtn label="Auto-layout" onClick={() => {
+          editorRef.current?.autoLayout();
+          setNotice('Đã auto-layout stage/container/sentry.');
+        }}><LayoutOutlined /></IconBtn>
+        <span className="bpmn-search">
+          <SearchOutlined aria-hidden />
+          <input value={search} aria-label="Tìm element" placeholder="Tìm…"
+            onChange={(e) => setSearch(e.target.value)} />
+          {searchResults.length > 0 && (
+            <span className="bpmn-search-results">
+              {searchResults.map((node) => (
+                <button key={node.id} type="button"
+                  onClick={() => {
+                    editorRef.current?.focusDiffElement(node.id);
+                    setSearch('');
+                  }}>
+                  {GLYPH[node.type]} {node.label} <code>{node.id}</code>
+                </button>
+              ))}
+            </span>
+          )}
+        </span>
+        <IconBtn label="Minimap" active={showMinimap}
+          onClick={() => setShowMinimap((v) => !v)}><ExpandOutlined /></IconBtn>
+        <IconBtn label={`Diff (${localDiff.length} local)`} active={showDiff}
+          onClick={() => {
+            setShowDiff((v) => !v);
+            if (showDiff) editorRef.current?.setDiffMarkers([], []);
+          }}><SwapOutlined /></IconBtn>
+        <IconBtn label="Case simulation" active={showSim}
+          onClick={() => {
+            setShowSim((v) => !v);
+            if (!showSim) resetSim();
+            else {
+              setSimPlaying(false);
+              editorRef.current?.setSimulationMarkers({}, []);
+            }
+          }}><StepForwardOutlined /></IconBtn>
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         {version != null && <span className="badge">v{version}</span>}
@@ -297,8 +572,10 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
             const result = await modelingApi.validate(identity, 'cmmn', key,
               { content: current, xml });
             setProblems(result.problems ?? []); setShowProblems(true);
-            if (result.valid) toastSuccess('Validate OK.');
-            else toastWarning(`Validate có ${result.problems?.length ?? 0} problem.`);
+            const localCount = cmmnLocalProblemItems(current).length;
+            if (result.valid && localCount === 0) toastSuccess('Validate OK.');
+            else toastWarning(
+              `Validate: ${localCount} client + ${result.problems?.length ?? 0} server problem.`);
           })}>
           <CheckCircleOutlined aria-hidden /> Validate
           {problemCount > 0 && <span className="problem-badge">{problemCount}</span>}
@@ -353,17 +630,6 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
           ))}
         </ul>
       )}
-      {whereUsed.length > 0 && (
-        <div className="bpmn-where-used" aria-label="Where used">
-          {whereUsed.map((item) => (
-            <button key={`${item.kind}-${item.key}`} type="button"
-              title={`${item.kind}: ${item.key}`}
-              onClick={() => editorRef.current?.selectElement(item.nodeIds[0])}>
-              {item.kind} · {item.key}
-            </button>
-          ))}
-        </div>
-      )}
       {mode === 'xml' && (
         <XmlCodeEditor value={xmlText} onChange={setXmlText} ariaLabel="CMMN XML" />
       )}
@@ -412,6 +678,99 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
           {loading ? <p className="muted">Đang tải…</p>
             : <div ref={canvasRef} className="bpmn-canvas" tabIndex={0}
               aria-label="Canvas CMMN" />}
+          {showDiff && (
+            <div className="bpmn-diff-panel" aria-label="Revision diff">
+              <div className="bpmn-diff-controls">
+                <SwapOutlined aria-hidden />
+                <select aria-label="Diff từ version" value={diffA ?? ''}
+                  onChange={(e) => setDiffA(Number(e.target.value))}>
+                  {serverVersions.map((v) => (
+                    <option key={v} value={v}>v{v}</option>
+                  ))}
+                </select>
+                <span aria-hidden>→</span>
+                <select aria-label="Diff tới version" value={diffB ?? ''}
+                  onChange={(e) => setDiffB(Number(e.target.value))}>
+                  {serverVersions.map((v) => (
+                    <option key={v} value={v}>v{v}</option>
+                  ))}
+                </select>
+                <IconBtn label="So sánh hai version"
+                  disabled={busy || serverVersions.length === 0}
+                  onClick={() => void loadServerDiff()}>
+                  <PlayCircleOutlined /></IconBtn>
+                <span className="bpmn-diff-counts" aria-label="Tóm tắt diff">
+                  <span className="add">+{serverDiff?.filter((i) => i.kind === 'add').length ?? 0}</span>
+                  <span className="change">~{serverDiff?.filter((i) => i.kind === 'change').length ?? 0}</span>
+                  <span className="remove">−{serverDiff?.filter((i) => i.kind === 'remove').length ?? 0}</span>
+                </span>
+                <IconBtn label="Đóng diff" onClick={() => {
+                  setShowDiff(false);
+                  editorRef.current?.setDiffMarkers([], []);
+                }}><CloseOutlined /></IconBtn>
+              </div>
+              <div className="bpmn-diff-legend" aria-label="Chú thích diff">
+                <span><i className="bpmn-diff-badge add">+</i> thêm</span>
+                <span><i className="bpmn-diff-badge change">~</i> đổi</span>
+                <span><i className="bpmn-diff-badge remove">−</i> xóa</span>
+              </div>
+              <div className="bpmn-diff-list" aria-label="Diff hai version server">
+                {serverVersions.length === 0
+                  ? <span className="muted">Chưa có version</span>
+                  : serverDiff === null
+                    ? <span className="muted">Chọn version → ▶</span>
+                    : serverDiff.length === 0
+                      ? <span className="muted">Giống nhau</span>
+                      : serverDiff.map((item, index) => (
+                        <button key={`${item.label}-${index}`} type="button"
+                          title={item.label}
+                          className={`bpmn-diff-item ${item.kind}`}
+                          disabled={!item.nodeId}
+                          onClick={() => item.nodeId
+                            && editorRef.current?.focusDiffElement(item.nodeId)}>
+                          <span aria-hidden className="bpmn-diff-icon">
+                            {item.kind === 'add' ? <PlusOutlined />
+                              : item.kind === 'remove' ? <MinusOutlined />
+                                : <EditOutlined />}
+                          </span>
+                          <span className="bpmn-diff-label">{item.label}</span>
+                        </button>
+                      ))}
+              </div>
+              {localDiff.length > 0 && (
+                <details className="bpmn-diff-local" open>
+                  <summary>Local ({localDiff.length})</summary>
+                  <div className="bpmn-diff-list" aria-label="Diff bản đã lưu">
+                    {localDiff.map((item, index) => (
+                      <button key={`${item.label}-${index}`} type="button"
+                        title={item.label}
+                        className={`bpmn-diff-item ${item.kind}`}
+                        disabled={!item.nodeId}
+                        onClick={() => {
+                          applyDiffMarkers(localDiff);
+                          if (item.nodeId) {
+                            editorRef.current?.focusDiffElement(item.nodeId);
+                          }
+                        }}>
+                        <span aria-hidden className="bpmn-diff-icon">
+                          {item.kind === 'add' ? <PlusOutlined />
+                            : item.kind === 'remove' ? <MinusOutlined />
+                              : <EditOutlined />}
+                        </span>
+                        <span className="bpmn-diff-label">{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </div>
+          )}
+          {showMinimap && graph.nodes.length > 0 && (
+            <CmmnMinimap graph={graph} viewport={viewport}
+              selectionId={selection?.id}
+              onSelect={(id) => editorRef.current?.selectElement(id)}
+              onPan={(x, y) => editorRef.current?.setViewportCenter(x, y)} />
+          )}
         </div>
         <aside className="bpmn-properties" aria-label="Properties CMMN">
           {selectedNode ? (
@@ -473,6 +832,40 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
               {flag('Discretionary', 'Item tùy chọn trong planning table.',
                 selectedNode.props.discretionary,
                 (v) => patchNode({ discretionary: v }))}
+              {field('Security policy', 'Security policy key áp cho item.',
+                selectedNode.props.securityPolicyKey,
+                (v) => patchNode({ securityPolicyKey: v }))}
+              {field('Sequence', 'Sequence key đánh số.',
+                selectedNode.props.sequenceKey,
+                (v) => patchNode({ sequenceKey: v }))}
+              {field('Business status', 'Trạng thái nghiệp vụ khi item chạy/xong.',
+                selectedNode.props.businessStatus,
+                (v) => patchNode({ businessStatus: v }))}
+              {field('Case view page', 'Page key hiển thị case view.',
+                selectedNode.props.caseViewPageKey,
+                (v) => patchNode({ caseViewPageKey: v }))}
+              {field('Category', 'Phân loại item.', selectedNode.props.category,
+                (v) => patchNode({ category: v }))}
+              {selectedNode.props.discretionary && (
+                <div className="field">
+                  <label>Planning table <Hint text="Stage hoặc human task chứa discretionary item này." /></label>
+                  <select value={selectedNode.props.discretionaryParentId ?? ''}
+                    aria-label="Planning table owner"
+                    onChange={(e) => patchNode({
+                      discretionaryParentId: e.target.value || undefined,
+                    })}>
+                    <option value="">Stage bao gần nhất</option>
+                    {graph.nodes
+                      .filter((n) => (n.type === 'stage' || n.type === 'humanTask')
+                        && n.id !== selectedNode.id)
+                      .map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.label} ({n.type})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
               {field('Documentation', 'Mô tả element.', selectedNode.props.documentation,
                 (v) => patchNode({ documentation: v }))}
             </>
@@ -512,12 +905,139 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
               </p>
             </>
           ) : (
-            <p className="muted">
-              <LayoutOutlined aria-hidden /> Chọn element/sentry
-            </p>
+            <>
+              <div className="bpmn-properties-title">
+                <span>Case</span><code>{key}</code>
+              </div>
+              {field('Security policy', 'Security policy key của case.',
+                graph.caseProps?.securityPolicyKey,
+                (v) => patchCase({ securityPolicyKey: v }))}
+              {field('Sequence', 'Sequence key đánh số case.',
+                graph.caseProps?.sequenceKey,
+                (v) => patchCase({ sequenceKey: v }))}
+              {field('Business status', 'Trạng thái nghiệp vụ mặc định.',
+                graph.caseProps?.businessStatus,
+                (v) => patchCase({ businessStatus: v }))}
+              {field('Case view page', 'Page key hiển thị case view.',
+                graph.caseProps?.caseViewPageKey,
+                (v) => patchCase({ caseViewPageKey: v }))}
+              {field('Initiator', 'Biến lưu người khởi tạo, vd initiator.',
+                graph.caseProps?.initiator,
+                (v) => patchCase({ initiator: v }), 'initiator')}
+              {field('Candidate starters', 'Group được start case, cách nhau dấu phẩy.',
+                graph.caseProps?.candidateStarterGroups,
+                (v) => patchCase({ candidateStarterGroups: v }))}
+              {field('Category', 'Phân loại case.', graph.caseProps?.category,
+                (v) => patchCase({ category: v }))}
+              {field('Documentation', 'Mô tả case.',
+                graph.caseProps?.documentation,
+                (v) => patchCase({ documentation: v }))}
+              <div className="field">
+                <label>Data contract <Hint text="Mỗi dòng name:type, * cuối = bắt buộc. Vd approved:boolean*" /></label>
+                <textarea rows={4} aria-label="Data contract"
+                  value={formatDataContract(graph.variables)}
+                  onChange={(e) => {
+                    const variables = parseDataContract(e.target.value);
+                    setGraph({
+                      ...graphRef.current,
+                      variables: variables.length ? variables : undefined,
+                    });
+                  }} />
+              </div>
+              <div className="bpmn-properties-title">Where-used</div>
+              {whereUsed.length === 0 && <p className="muted">—</p>}
+              <div className="bpmn-where-used" aria-label="Where used">
+                {whereUsed.map((item) => (
+                  <button key={`${item.kind}-${item.key}`} type="button"
+                    title={item.nodeIds.length
+                      ? `${item.kind}: ${item.key} (${item.nodeIds.length})`
+                      : `${item.kind}: ${item.key} (case)`}
+                    disabled={item.nodeIds.length === 0}
+                    onClick={() => item.nodeIds[0]
+                      && editorRef.current?.focusDiffElement(item.nodeIds[0])}>
+                    {item.kind}:{item.key}
+                    {item.nodeIds.length ? ` ·${item.nodeIds.length}` : ''}
+                  </button>
+                ))}
+              </div>
+              <p className="muted">
+                <LayoutOutlined aria-hidden /> Chọn element/sentry
+              </p>
+            </>
           )}
         </aside>
       </div>
+      {showSim && (
+        <div className="modeling-run-panel" aria-label="Case simulation">
+          <div className="bpmn-sim-controls">
+            <IconBtn label="Step simulation"
+              onClick={() => simRef.current && applySim(simRef.current.step())}>
+              <StepForwardOutlined /></IconBtn>
+            <IconBtn label={simPlaying ? 'Pause simulation' : 'Play simulation'}
+              active={simPlaying}
+              onClick={() => setSimPlaying((v) => !v)}>
+              {simPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+            </IconBtn>
+            <IconBtn label="Reset simulation" onClick={resetSim}>
+              <ReloadOutlined /></IconBtn>
+            <span className="badge">
+              step {simState?.stepCount ?? 0}
+              {simState?.done ? ' · done' : ''}
+            </span>
+            {(['available', 'active', 'completed', 'terminated'] as const)
+              .map((status) => (
+                <span key={status} className="badge">
+                  {status} {Object.values(simState?.status || {})
+                    .filter((v) => v === status).length}
+                </span>
+              ))}
+            <Hint text="Click user/timer event trên canvas để trigger; item available click để plan/start; sentry condition xét biến dưới." />
+          </div>
+          <div className="field">
+            <label>Variables <Hint text="JSON biến case cho sentry condition/completion." /></label>
+            <textarea value={variablesText} aria-label="Simulation variables JSON"
+              rows={3}
+              onChange={(e) => {
+                setVariablesText(e.target.value);
+                try {
+                  const variables = parseVariables(e.target.value);
+                  if (simRef.current) {
+                    applySim(simRef.current.setVariables(variables));
+                  }
+                } catch { /* JSON chưa hợp lệ: giữ biến cũ */ }
+              }} />
+          </div>
+          {simState && graph.nodes.some(
+            (n) => simState.status[n.id] === 'available') && (
+            <div className="bpmn-sim-choices" aria-label="Trigger available">
+              {graph.nodes
+                .filter((n) => simState.status[n.id] === 'available')
+                .map((node) => (
+                  <button key={node.id} type="button"
+                    className="btn secondary builder-mini"
+                    onClick={() => simRef.current
+                      && applySim(simRef.current.trigger(node.id))}>
+                    ○ {node.label}
+                  </button>
+                ))}
+            </div>
+          )}
+          {simState && simState.log.length > 0 && (
+            <ol className="bpmn-sim-log" aria-label="Simulation log">
+              {simState.log.map((entry, index) => (
+                <li key={index}>
+                  <button type="button" className="bpmn-problem-link"
+                    disabled={!entry.nodeId}
+                    onClick={() => entry.nodeId
+                      && editorRef.current?.focusDiffElement(entry.nodeId)}>
+                    {entry.label}: {entry.note}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
       {showStart && (
         <div className="modeling-run-panel">
           <div className="field">

@@ -7,7 +7,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
+import com.example.spike.modeling.domain.ModelingDefaults;
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
 import tools.jackson.databind.JsonNode;
@@ -32,7 +34,17 @@ import org.springframework.stereotype.Component;
  * known source plan item or an if-part condition. Missing
  * process/case/decision references and timer expressions are warnings (the
  * graph can still be saved as a draft), like the BPMN validator's
- * reference warnings.
+ * reference warnings. References that are present are checked for
+ * existence in the caller's tenant (process/case/decision modeling
+ * definitions, form, SLA, case-view page) and also only warn when missing,
+ * so a draft can point at a model that is not created yet. Case-level
+ * {@code caseProps} and node-level security/sequence/business-status/
+ * case-view keys are format-checked (no security/sequence registry exists
+ * yet), the data contract ({@code variables} or a {@code dataContract}
+ * string) is checked for name/type/duplicates, and a stage/plan-fragment
+ * {@code completionCondition} must be a closed expression whose generated
+ * exit sentry ({@code <nodeId>_completionSentry}) is present in the XML
+ * when XML is supplied.
  */
 @Component
 public class CmmnValidator {
@@ -58,25 +70,41 @@ public class CmmnValidator {
     private static final String KIND_ENTRY = "entry";
     private static final String KIND_EXIT = "exit";
 
-    private final XmlInspector xmlInspector;
+    /** Reference key format, mirroring the editor's CMMN_KEY_PATTERN. */
+    private static final Pattern KEY_PATTERN = Pattern.compile("[A-Za-z][\\w.-]*");
+    private static final Pattern IDENT_PATTERN = Pattern.compile("[A-Za-z_][\\w.]*");
+    private static final Pattern BUSINESS_STATUS_PATTERN =
+            Pattern.compile("[A-Za-z0-9][\\w .:/-]*");
+    private static final Set<String> CONTRACT_TYPES = Set.of(
+            "string", "number", "integer", "long", "double", "boolean",
+            "date", "datetime", "object", "array", "any");
 
-    public CmmnValidator(XmlInspector xmlInspector) {
+    private final XmlInspector xmlInspector;
+    private final CmmnReferenceChecker referenceChecker;
+
+    public CmmnValidator(XmlInspector xmlInspector,
+                         CmmnReferenceChecker referenceChecker) {
         this.xmlInspector = xmlInspector;
+        this.referenceChecker = referenceChecker;
     }
 
-    public List<ValidationProblem> validate(String key, JsonNode content, String xml) {
+    public List<ValidationProblem> validate(String tenantId, String key,
+                                            JsonNode content, String xml) {
+        String tenant = tenantId == null || tenantId.isBlank()
+                ? ModelingDefaults.DEFAULT_TENANT : tenantId;
         List<ValidationProblem> problems = new ArrayList<>();
         if (!JsonNodes.isObject(content)) {
             problems.add(ValidationProblem.error(ProblemIds.CONTENT_MISSING,
                     "CMMN content object is required"));
         } else {
-            validateGraph(content, problems);
+            validateGraph(tenant, content, xml, problems);
         }
         validateXml(key, xml, problems);
         return problems;
     }
 
-    private void validateGraph(JsonNode content, List<ValidationProblem> problems) {
+    private void validateGraph(String tenantId, JsonNode content,
+            String xml, List<ValidationProblem> problems) {
         JsonNode nodes = JsonNodes.array(content, "nodes");
         if (JsonNodes.size(nodes) == 0) {
             problems.add(ValidationProblem.error(ProblemIds.CMMN_NODES_EMPTY,
@@ -106,7 +134,9 @@ public class CmmnValidator {
             }
         }
         validateParents(nodesById, typesById, problems);
-        validateNodeReferences(nodesById, typesById, problems);
+        validateNodeReferences(tenantId, nodesById, typesById, xml, problems);
+        validateCaseProps(tenantId, content, problems);
+        validateDataContract(content, problems);
         validateEdges(content, nodesById, problems);
         validateSentries(content, nodesById, typesById, problems);
     }
@@ -164,37 +194,40 @@ public class CmmnValidator {
         }
     }
 
-    /** Reference/timer/assignee configuration warnings per node type. */
-    private void validateNodeReferences(Map<String, JsonNode> nodesById,
-            Map<String, String> typesById, List<ValidationProblem> problems) {
+    /**
+     * Reference/timer/assignee configuration warnings per node type, plus
+     * tenant-scoped existence of process/case/decision/form/SLA references,
+     * security/sequence/business-status/case-view key formats,
+     * completion-condition shape, and discretionary planning-table owner.
+     * All of these warn rather than error: the graph stays saveable as a
+     * draft pointing at models that do not exist yet.
+     */
+    private void validateNodeReferences(String tenantId,
+            Map<String, JsonNode> nodesById, Map<String, String> typesById,
+            String xml, List<ValidationProblem> problems) {
         for (Map.Entry<String, JsonNode> entry : nodesById.entrySet()) {
             String id = entry.getKey();
             JsonNode node = entry.getValue();
-            switch (typesById.getOrDefault(id, "")) {
-                case PROCESS_TASK -> {
-                    if (propsText(node, "processKey", "processDefinitionKey", "processRef",
-                            "calledElement", "refKey", "referenceKey") == null) {
-                        problems.add(ValidationProblem.warning(
-                                ProblemIds.CMMN_PROCESS_REFERENCE_MISSING,
-                                "Process task '" + id + "' has no process reference"));
-                    }
-                }
-                case CASE_TASK -> {
-                    if (propsText(node, "caseKey", "caseDefinitionKey", "caseRef",
-                            "calledElement", "refKey", "referenceKey") == null) {
-                        problems.add(ValidationProblem.warning(
-                                ProblemIds.CMMN_CASE_REFERENCE_MISSING,
-                                "Case task '" + id + "' has no case reference"));
-                    }
-                }
-                case DECISION_TASK -> {
-                    if (propsText(node, "decisionKey", "decisionTableKey", "decisionRef",
-                            "decisionTableReferenceKey", "refKey", "referenceKey") == null) {
-                        problems.add(ValidationProblem.warning(
-                                ProblemIds.CMMN_DECISION_REFERENCE_MISSING,
-                                "Decision task '" + id + "' has no decision reference"));
-                    }
-                }
+            String type = typesById.getOrDefault(id, "");
+            switch (type) {
+                case PROCESS_TASK -> checkReference(tenantId, id, node, "process",
+                        new String[]{"processKey", "processDefinitionKey", "processRef",
+                                "calledElement", "refKey", "referenceKey"},
+                        ProblemIds.CMMN_PROCESS_REFERENCE_MISSING,
+                        ProblemIds.CMMN_PROCESS_REFERENCE_NOT_FOUND,
+                        referenceChecker::processExists, problems);
+                case CASE_TASK -> checkReference(tenantId, id, node, "case",
+                        new String[]{"caseKey", "caseDefinitionKey", "caseRef",
+                                "calledElement", "refKey", "referenceKey"},
+                        ProblemIds.CMMN_CASE_REFERENCE_MISSING,
+                        ProblemIds.CMMN_CASE_REFERENCE_NOT_FOUND,
+                        referenceChecker::caseExists, problems);
+                case DECISION_TASK -> checkReference(tenantId, id, node, "decision",
+                        new String[]{"decisionKey", "decisionTableKey", "decisionRef",
+                                "decisionTableReferenceKey", "refKey", "referenceKey"},
+                        ProblemIds.CMMN_DECISION_REFERENCE_MISSING,
+                        ProblemIds.CMMN_DECISION_REFERENCE_NOT_FOUND,
+                        referenceChecker::decisionExists, problems);
                 case TIMER_EVENT -> {
                     if (propsText(node, "timerDuration", "duration", "timeDuration",
                             "timerExpression", "timerDate", "timeDate",
@@ -206,7 +239,7 @@ public class CmmnValidator {
                 }
                 case HUMAN_TASK -> {
                     if (propsText(node, "assignee", "candidateUsers", "candidateGroups",
-                            "owner") == null) {
+                            "candidates", "owner") == null) {
                         problems.add(ValidationProblem.warning(
                                 ProblemIds.CMMN_HUMAN_TASK_ASSIGNEE_MISSING,
                                 "Human task '" + id + "' has no assignee or candidates"));
@@ -217,6 +250,269 @@ public class CmmnValidator {
                     // no required reference configuration.
                 }
             }
+            checkOptionalReference(tenantId, id, node, "form",
+                    new String[]{"formKey", "formRef"},
+                    ProblemIds.CMMN_FORM_REFERENCE_NOT_FOUND,
+                    referenceChecker::formExists, problems);
+            checkOptionalReference(tenantId, id, node, "SLA",
+                    new String[]{"slaKey", "slaRef"},
+                    ProblemIds.CMMN_SLA_REFERENCE_NOT_FOUND,
+                    referenceChecker::slaExists, problems);
+            validateCaseFields(tenantId, "Node '" + id + "'", node, problems);
+            validateCompletionCondition(id, type, node, xml, problems);
+            validateDiscretionaryParent(id, node, nodesById, typesById, problems);
+        }
+    }
+
+    @FunctionalInterface
+    private interface ReferenceLookup {
+        boolean exists(String tenantId, String key);
+    }
+
+    /** Required reference: missing warns, present-but-unknown warns. */
+    private void checkReference(String tenantId, String id, JsonNode node, String label,
+            String[] fields, String missingId, String notFoundId,
+            ReferenceLookup lookup, List<ValidationProblem> problems) {
+        String reference = propsText(node, fields);
+        if (reference == null) {
+            problems.add(ValidationProblem.warning(missingId,
+                    "Node '" + id + "' has no " + label + " reference"));
+        } else {
+            checkExists(tenantId, id, label, reference, notFoundId, lookup, problems);
+        }
+    }
+
+    /** Optional reference: only checked when present. */
+    private void checkOptionalReference(String tenantId, String id, JsonNode node,
+            String label, String[] fields, String notFoundId,
+            ReferenceLookup lookup, List<ValidationProblem> problems) {
+        String reference = propsText(node, fields);
+        if (reference != null) {
+            checkExists(tenantId, id, label, reference, notFoundId, lookup, problems);
+        }
+    }
+
+    private void checkExists(String tenantId, String id, String label, String reference,
+            String notFoundId, ReferenceLookup lookup,
+            List<ValidationProblem> problems) {
+        if (!KEY_PATTERN.matcher(reference).matches()) {
+            problems.add(ValidationProblem.warning(ProblemIds.CMMN_REFERENCE_KEY_INVALID,
+                    "Node '" + id + "' " + label + " reference '" + reference
+                            + "' is not a valid key"));
+        } else if (!lookup.exists(tenantId, reference)) {
+            problems.add(ValidationProblem.warning(notFoundId,
+                    "Node '" + id + "' " + label + " reference '" + reference
+                            + "' does not exist in this tenant"));
+        }
+    }
+
+    /**
+     * Security-policy/sequence/case-view keys and business status, on a node
+     * or on the case itself. Security/sequence have no registry yet, so
+     * they are format-only; the case-view page is existence-checked.
+     */
+    private void validateCaseFields(String tenantId, String owner, JsonNode node,
+            List<ValidationProblem> problems) {
+        checkKeyFormat(owner, "security policy",
+                propsText(node, "securityPolicyKey"), problems);
+        checkKeyFormat(owner, "sequence", propsText(node, "sequenceKey"), problems);
+        String businessStatus = propsText(node, "businessStatus");
+        if (businessStatus != null
+                && !BUSINESS_STATUS_PATTERN.matcher(businessStatus).matches()) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_BUSINESS_STATUS_INVALID,
+                    owner + " business status '" + businessStatus
+                            + "' has an invalid format"));
+        }
+        String caseViewPageKey = propsText(node, "caseViewPageKey");
+        if (caseViewPageKey != null) {
+            if (!KEY_PATTERN.matcher(caseViewPageKey).matches()) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.CMMN_REFERENCE_KEY_INVALID,
+                        owner + " case view page reference '" + caseViewPageKey
+                                + "' is not a valid key"));
+            } else if (!referenceChecker.pageExists(tenantId, caseViewPageKey)) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.CMMN_CASE_VIEW_PAGE_NOT_FOUND,
+                        owner + " case view page '" + caseViewPageKey
+                                + "' does not exist in this tenant"));
+            }
+        }
+    }
+
+    private void checkKeyFormat(String owner, String label, String value,
+            List<ValidationProblem> problems) {
+        if (value != null && !KEY_PATTERN.matcher(value).matches()) {
+            problems.add(ValidationProblem.warning(ProblemIds.CMMN_REFERENCE_KEY_INVALID,
+                    owner + " " + label + " reference '" + value
+                            + "' is not a valid key"));
+        }
+    }
+
+    /**
+     * Completion condition: a closed ${...} expression (or bare variable)
+     * on a stage/plan fragment, which the editor compiles to an exit
+     * sentry {@code <nodeId>_completionSentry} with an if-part. On any
+     * other node type it is inert, and when XML is supplied without that
+     * sentry the engine would never see the condition.
+     */
+    private void validateCompletionCondition(String id, String type, JsonNode node,
+            String xml, List<ValidationProblem> problems) {
+        String condition = propsText(node, "completionCondition");
+        if (condition == null) {
+            return;
+        }
+        boolean closedExpression = condition.startsWith("${")
+                && condition.endsWith("}") && condition.length() > 3;
+        if (!closedExpression && !IDENT_PATTERN.matcher(condition).matches()) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_COMPLETION_CONDITION_INVALID,
+                    "Node '" + id + "' completion condition '" + condition
+                            + "' is not a closed ${...} expression"));
+        }
+        if (!isContainer(type)) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_COMPLETION_CONDITION_NOT_CONTAINER,
+                    "Node '" + id + "' completion condition only takes effect "
+                            + "on a stage or plan fragment"));
+        } else if (xml != null && !xml.isBlank()
+                && !xml.contains(id + "_completionSentry")) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_COMPLETION_SENTRY_MISSING,
+                    "Stage '" + id + "' completion condition has no exit sentry '"
+                            + id + "_completionSentry' in the XML"));
+        }
+    }
+
+    /** Discretionary planning-table owner must be a stage or human task. */
+    private void validateDiscretionaryParent(String id, JsonNode node,
+            Map<String, JsonNode> nodesById, Map<String, String> typesById,
+            List<ValidationProblem> problems) {
+        String ownerId = propsText(node, "discretionaryParentId");
+        if (ownerId == null) {
+            return;
+        }
+        if (!nodesById.containsKey(ownerId)) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_DISCRETIONARY_PARENT_UNKNOWN,
+                    "Node '" + id + "' discretionary parent '" + ownerId
+                            + "' is not a node"));
+            return;
+        }
+        String ownerType = typesById.get(ownerId);
+        boolean discretionary = flag(node, "discretionary");
+        if (!STAGE.equals(ownerType) && !HUMAN_TASK.equals(ownerType)) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_DISCRETIONARY_PARENT_INVALID,
+                    "Node '" + id + "' discretionary parent '" + ownerId
+                            + "' is not a stage or human task"));
+        } else if (!discretionary) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_DISCRETIONARY_PARENT_INVALID,
+                    "Node '" + id + "' has a discretionary parent but is not "
+                            + "marked discretionary"));
+        }
+    }
+
+    private boolean flag(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        if ((value == null || !value.isBoolean()) && node != null
+                && node.hasNonNull("props")) {
+            value = node.get("props").get(field);
+        }
+        return value != null && value.isBoolean() && value.asBoolean();
+    }
+
+    /** Case-level props: security/sequence/status/case-view/initiator/groups. */
+    private void validateCaseProps(String tenantId, JsonNode content,
+            List<ValidationProblem> problems) {
+        JsonNode caseProps = content.hasNonNull("caseProps")
+                ? content.get("caseProps") : null;
+        if (caseProps == null || !caseProps.isObject()) {
+            return;
+        }
+        validateCaseFields(tenantId, "Case", caseProps, problems);
+        String initiator = JsonNodes.text(caseProps, "initiator");
+        if (initiator != null && !IDENT_PATTERN.matcher(initiator).matches()) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_DATA_CONTRACT_NAME_INVALID,
+                    "Case initiator '" + initiator + "' is not a valid variable name"));
+        }
+        String groups = JsonNodes.text(caseProps, "candidateStarterGroups");
+        if (groups != null) {
+            for (String group : groups.split(",")) {
+                String trimmed = group.trim();
+                if (!trimmed.isEmpty() && !KEY_PATTERN.matcher(trimmed).matches()) {
+                    problems.add(ValidationProblem.warning(
+                            ProblemIds.CMMN_REFERENCE_KEY_INVALID,
+                            "Case candidate starter group '" + trimmed
+                                    + "' is not a valid key"));
+                }
+            }
+        }
+    }
+
+    /**
+     * Data contract: {@code variables:[{name,type,required}]} and/or a
+     * {@code dataContract} string of {@code name:type*} entries separated
+     * by ';' or newlines (the editor's sr:reference form).
+     */
+    private void validateDataContract(JsonNode content,
+            List<ValidationProblem> problems) {
+        Set<String> seen = new HashSet<>();
+        JsonNode variables = JsonNodes.array(content, "variables");
+        if (variables != null) {
+            for (JsonNode variable : variables) {
+                if (variable.isString()) {
+                    checkContractEntry(variable.asString(), seen, problems);
+                } else {
+                    checkContractVariable(JsonNodes.text(variable, "name"),
+                            JsonNodes.text(variable, "type"), seen, problems);
+                }
+            }
+        }
+        String contract = JsonNodes.text(content, "dataContract");
+        if (contract == null && content.hasNonNull("caseProps")) {
+            contract = JsonNodes.text(content.get("caseProps"), "dataContract");
+        }
+        if (contract != null) {
+            for (String entry : contract.split("[;\\n]")) {
+                if (!entry.isBlank()) {
+                    checkContractEntry(entry.trim(), seen, problems);
+                }
+            }
+        }
+    }
+
+    private void checkContractEntry(String entry, Set<String> seen,
+            List<ValidationProblem> problems) {
+        String trimmed = entry.trim();
+        boolean required = trimmed.endsWith("*");
+        String body = required ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+        String[] parts = body.split(":", 2);
+        checkContractVariable(parts[0].trim(),
+                parts.length > 1 ? parts[1].trim() : null, seen, problems);
+    }
+
+    private void checkContractVariable(String name, String type, Set<String> seen,
+            List<ValidationProblem> problems) {
+        if (name == null || !IDENT_PATTERN.matcher(name).matches()) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_DATA_CONTRACT_NAME_INVALID,
+                    "Data contract variable '" + name + "' is not a valid name"));
+            return;
+        }
+        if (!seen.add(name)) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_DATA_CONTRACT_DUPLICATE,
+                    "Data contract variable '" + name + "' is declared twice"));
+        }
+        if (type != null && !type.isBlank()
+                && !CONTRACT_TYPES.contains(type.toLowerCase(Locale.ROOT))) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_DATA_CONTRACT_TYPE_INVALID,
+                    "Data contract variable '" + name + "' has unknown type '"
+                            + type + "'"));
         }
     }
 

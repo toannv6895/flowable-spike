@@ -3,8 +3,8 @@ import {
   CmmnGraph, defaultCmmnGraph, normalizeCmmnGraph,
 } from './model';
 import {
-  cmmnGraphDiff, cmmnGraphToXml, cmmnLocalProblems, cmmnWhereUsed,
-  cmmnXmlToGraph, parseMappings,
+  cmmnDetailedDiff, cmmnGraphDiff, cmmnGraphToXml, cmmnLocalProblemItems,
+  cmmnLocalProblems, cmmnWhereUsed, cmmnXmlToGraph, parseMappings,
 } from './xml';
 
 /** Graph đủ 9 node type + nested stage/planFragment + entry/exit sentry. */
@@ -305,5 +305,173 @@ describe('normalizeCmmnGraph / cmmnLocalProblems / helpers', () => {
     const diff = cmmnGraphDiff(fullGraph(), after);
     expect(diff.some((d) => d.kind === 'remove' && d.label.includes('Reviewed')))
       .toBe(true);
+  });
+});
+
+describe('CMMN parity: completion/case props/planning table/validate/diff', () => {
+  it('completionCondition sinh exit sentry thật + import khôi phục, không edge ma', async () => {
+    const xml = await cmmnGraphToXml(fullGraph(), 'loanCase', 'Loan');
+    expect(xml).toContain('id="reviewStage_completionSentry"');
+    expect(xml).toContain('exitCriterion');
+    expect(xml).toContain('sentryRef="reviewStage_completionSentry"');
+    const parsed = await cmmnXmlToGraph(xml);
+    expect(parsed.nodes.find((n) => n.id === 'reviewStage')
+      ?.props.completionCondition).toBe('${reviewed}');
+    expect(parsed.edges.some((e) => e.id.includes('completionSentry')))
+      .toBe(false);
+    expect(parsed.edges).toHaveLength(fullGraph().edges.length);
+  });
+
+  it('case props + data contract + node props mới roundtrip XML', async () => {
+    const graph = fullGraph();
+    graph.caseProps = {
+      securityPolicyKey: 'loanPolicy', sequenceKey: 'caseSeq',
+      businessStatus: 'IN_REVIEW', caseViewPageKey: 'loanCaseView',
+      initiator: 'initiator', candidateStarterGroups: 'sales,ops',
+      category: 'lending', documentation: 'Case vay',
+    };
+    graph.variables = [
+      { name: 'approved', type: 'boolean', required: true },
+      { name: 'amount', type: 'number' },
+    ];
+    graph.nodes.find((n) => n.id === 'reviewLoan')!.props = {
+      ...graph.nodes.find((n) => n.id === 'reviewLoan')!.props,
+      securityPolicyKey: 'taskPolicy', sequenceKey: 'taskSeq',
+      businessStatus: 'REVIEWING', caseViewPageKey: 'reviewPage',
+      category: 'review',
+    };
+    const xml = await cmmnGraphToXml(graph, 'loanCase', 'Loan');
+    expect(xml).toContain('securityPolicyKey="loanPolicy"');
+    expect(xml).toContain('candidateStarterGroups="sales,ops"');
+    expect(xml).toContain('dataContract="approved:boolean*; amount:number"');
+    const parsed = await cmmnXmlToGraph(xml);
+    expect(parsed.caseProps).toMatchObject({
+      securityPolicyKey: 'loanPolicy', initiator: 'initiator',
+      category: 'lending', documentation: 'Case vay',
+    });
+    expect(parsed.variables).toEqual(graph.variables);
+    expect(parsed.nodes.find((n) => n.id === 'reviewLoan')?.props)
+      .toMatchObject({
+        securityPolicyKey: 'taskPolicy', businessStatus: 'REVIEWING',
+        caseViewPageKey: 'reviewPage', category: 'review',
+      });
+    const normalized = normalizeCmmnGraph(JSON.parse(JSON.stringify(graph)));
+    expect(normalized?.caseProps?.sequenceKey).toBe('caseSeq');
+    expect(normalized?.variables).toHaveLength(2);
+  });
+
+  it('planningTable lồng humanTask: export vào humanTask, import không bỏ qua', async () => {
+    const graph = fullGraph();
+    const sub = graph.nodes.find((n) => n.id === 'subCase')!;
+    sub.props.discretionaryParentId = 'reviewLoan';
+    const xml = await cmmnGraphToXml(graph, 'loanCase', 'Loan');
+    const humanTaskXml = xml.slice(xml.indexOf('id="reviewLoan"'));
+    expect(humanTaskXml.indexOf('planningTable'))
+      .toBeLessThan(humanTaskXml.indexOf('</cmmn:humanTask>'));
+    const parsed = await cmmnXmlToGraph(xml);
+    expect(parsed.nodes.find((n) => n.id === 'subCase')?.props)
+      .toMatchObject({
+        discretionary: true, discretionaryParentId: 'reviewLoan',
+        parentId: 'frag',
+      });
+
+    // XML ngoài: planningTable lồng humanTask + table lồng table.
+    const external = `<?xml version="1.0" encoding="UTF-8"?>
+<cmmn:definitions xmlns:cmmn="http://www.omg.org/spec/CMMN/20151109/MODEL"
+  id="Definitions_x" targetNamespace="http://orchestrate.example/cmmn">
+  <cmmn:case id="extCase" name="Ext">
+    <cmmn:casePlanModel id="planModel" name="Ext">
+      <cmmn:planItem id="pi_host" definitionRef="host" />
+      <cmmn:humanTask id="host" name="Host">
+        <cmmn:planningTable id="host_table">
+          <cmmn:discretionaryItem id="di_extra" definitionRef="extra" />
+          <cmmn:planningTable id="nested_table">
+            <cmmn:discretionaryItem id="di_deep" definitionRef="deep" />
+          </cmmn:planningTable>
+        </cmmn:planningTable>
+      </cmmn:humanTask>
+      <cmmn:humanTask id="extra" name="Extra" />
+      <cmmn:milestone id="deep" name="Deep" />
+    </cmmn:casePlanModel>
+  </cmmn:case>
+</cmmn:definitions>`;
+    const imported = await cmmnXmlToGraph(external);
+    expect(imported.nodes.map((n) => n.id).sort())
+      .toEqual(['deep', 'extra', 'host']);
+    expect(imported.nodes.find((n) => n.id === 'extra')?.props)
+      .toMatchObject({ discretionary: true, discretionaryParentId: 'host' });
+    expect(imported.nodes.find((n) => n.id === 'deep')?.props)
+      .toMatchObject({ discretionary: true, discretionaryParentId: 'host' });
+  });
+
+  it('sentry source discretionary giữ qua sr attr riêng + bản cũ vẫn đọc', async () => {
+    const graph = fullGraph();
+    graph.edges.push({
+      id: 'sentry_disc', kind: 'entry', source: 'subCase',
+      target: 'reviewed', standardEvent: 'complete',
+      condition: '${ok}',
+    });
+    const xml = await cmmnGraphToXml(graph, 'loanCase', 'Loan');
+    expect(xml).toContain('sentrySourceId="subCase"');
+    expect(xml).toContain('sentryStandardEvent="complete"');
+    const parsed = await cmmnXmlToGraph(xml);
+    expect(parsed.edges.find((e) => e.id === 'sentry_disc')).toMatchObject({
+      source: 'subCase', target: 'reviewed', condition: '${ok}',
+      standardEvent: 'complete',
+    });
+  });
+
+  it('validate client format reference/timer/condition/mapping/contract', () => {
+    const graph = fullGraph();
+    const task = graph.nodes.find((n) => n.id === 'reviewLoan')!;
+    task.props.formKey = 'bad key!';
+    task.props.assignee = 'bad user!';
+    task.props.mappingIn = 'not-a-mapping';
+    graph.nodes.find((n) => n.id === 'waitTimer')!.props.timerDuration = '4h';
+    graph.caseProps = { initiator: 'bad initiator', sequenceKey: 'bad seq' };
+    graph.variables = [
+      { name: 'amount', type: 'money' }, { name: 'amount' },
+    ];
+    graph.edges[0].condition = 'approved ==';
+    const items = cmmnLocalProblemItems(graph);
+    const messages = items.map((i) => i.message).join('\n');
+    expect(messages).toContain('sai format key');
+    expect(messages).toContain('assignee');
+    expect(messages).toContain('mapping in');
+    expect(messages).toContain('ISO-8601');
+    expect(messages).toContain('initiator');
+    expect(messages).toContain('type lạ');
+    expect(messages).toContain('bị trùng');
+    expect(messages).toContain('sai format điều kiện');
+    expect(items.some((i) => i.nodeId === 'reviewLoan')).toBe(true);
+    expect(items.some((i) => i.edgeId === 'sentry_start')).toBe(true);
+  });
+
+  it('where-used mở rộng + detailed diff ghost/field/case', () => {
+    const graph = fullGraph();
+    graph.caseProps = {
+      securityPolicyKey: 'loanPolicy', candidateStarterGroups: 'sales,ops',
+      initiator: 'initiator',
+    };
+    graph.variables = [{ name: 'approved', type: 'boolean' }];
+    const used = cmmnWhereUsed(graph);
+    expect(used).toContainEqual(
+      { kind: 'security', key: 'loanPolicy', nodeIds: [] });
+    expect(used).toContainEqual(
+      { kind: 'starterGroup', key: 'sales', nodeIds: [] });
+    expect(used.some((u) => u.kind === 'variable' && u.key === 'approved'))
+      .toBe(true);
+
+    const after = fullGraph();
+    after.nodes = after.nodes.filter((n) => n.id !== 'reviewed');
+    after.edges = after.edges.filter((e) => e.id !== 'sentry_reviewed');
+    after.nodes.find((n) => n.id === 'reviewLoan')!.props.formKey = 'newForm';
+    after.caseProps = { category: 'lending' };
+    const diff = cmmnDetailedDiff(graph, after);
+    const removed = diff.find((d) => d.kind === 'remove' && d.ghost);
+    expect(removed?.ghost).toMatchObject({ id: 'reviewed', type: 'milestone' });
+    expect(diff.some((d) => d.kind === 'change'
+      && d.label.includes('formKey'))).toBe(true);
+    expect(diff.some((d) => d.label.startsWith('Case:'))).toBe(true);
   });
 });
