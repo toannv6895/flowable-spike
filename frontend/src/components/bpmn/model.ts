@@ -116,8 +116,36 @@ export interface BpmnNodeProps {
    *  "message:loanApproved; timer:PT4H; signal:go; error:CODE;
    *   escalation:CODE; conditional:${amount > 0}". */
   eventDefinitions?: string;
-  /** Choreography/conversation: participant liên quan (tên). */
+  /** Choreography/conversation: participant liên quan (tên).
+   *  Legacy: với choreography = initiating participant nếu
+   *  initiatingParticipantName trống; conversation có thể là danh sách
+   *  tên cách nhau dấu phẩy (nhiều participantRef). */
   participantName?: string;
+  /** Choreography band trên: participant khởi xướng (initiatingParticipantRef). */
+  initiatingParticipantName?: string;
+  /** Choreography band dưới: participant còn lại (participantRef thứ hai). */
+  nonInitiatingParticipantName?: string;
+  /** Conversation/callConversation: global conversation
+   *  (bpmn:GlobalConversation) thay vì collaboration thường. */
+  globalConversation?: boolean;
+  /** Data reference: id/tên dataObject/dataStore được tham chiếu
+   *  (dataObjectRef/dataStoreRef); trống = tự sinh từ node. */
+  dataReference?: string;
+  /** Item definition: structureRef của bpmn:ItemDefinition
+   *  (vd xsd:string, com.acme.Loan) cho data/task io. */
+  itemSubjectRef?: string;
+  /** ioSpecification của activity: mỗi mục "name[:itemType][[]]"
+   *  cách nhau ';' ([] = isCollection), vd "amount:xsd:double; docs:Loan[]". */
+  ioDataInputs?: string;
+  ioDataOutputs?: string;
+  /** Pool participant multiplicity (bpmn:ParticipantMultiplicity). */
+  participantMultiplicityMin?: string;
+  participantMultiplicityMax?: string;
+  /** Pool interface (bpmn:Interface/@name) participant implement. */
+  interfaceName?: string;
+  /** Operations của interface: "op(inMessage->outMessage); op2" —
+   *  message tùy chọn, vd "approve(loanRequested->loanApproved)". */
+  interfaceOperations?: string;
 }
 
 export interface BpmnNode {
@@ -138,8 +166,10 @@ export interface BpmnEdge {
   target: string;
   label?: string;
   condition?: string;
-  /** sequence (mặc định) hoặc message flow giữa các pool. */
-  kind?: 'sequence' | 'message' | 'association';
+  /** sequence (mặc định), message flow giữa các pool, association
+   *  (data/annotation), hoặc conversationLink nối conversation với
+   *  participant (pool)/conversation khác. */
+  kind?: 'sequence' | 'message' | 'association' | 'conversationLink';
   messageName?: string;
   /** Điểm gãy giữa của edge (không gồm 2 đầu neo vào node). */
   waypoints?: { x: number; y: number }[];
@@ -425,7 +455,11 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       'loopMaximum', 'dataObjectName',
       'dataState', 'annotationText', 'activationCondition', 'dataName',
       'capacity', 'groupCategory', 'eventDefinitions',
-      'participantName'] as const) {
+      'participantName', 'initiatingParticipantName',
+      'nonInitiatingParticipantName', 'dataReference', 'itemSubjectRef',
+      'ioDataInputs', 'ioDataOutputs', 'participantMultiplicityMin',
+      'participantMultiplicityMax', 'interfaceName',
+      'interfaceOperations'] as const) {
       if (item[field]) flat[field] = item[field];
     }
     if (item.attachedTo) flat.hostId = item.attachedTo;
@@ -436,7 +470,7 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       flat.isCollection = item.isCollection;
     }
     for (const field of ['adHoc', 'adHocCancelRemainingInstances',
-      'loopTestBefore'] as const) {
+      'loopTestBefore', 'globalConversation'] as const) {
       if (typeof item[field] === 'boolean') flat[field] = item[field];
     }
     nodes.push({
@@ -472,7 +506,8 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       target: String(item.target),
       label: item.label ? String(item.label) : undefined,
       condition: item.condition ? String(item.condition) : undefined,
-      kind: item.kind === 'message' || item.kind === 'association' ? item.kind : undefined,
+      kind: item.kind === 'message' || item.kind === 'association'
+        || item.kind === 'conversationLink' ? item.kind : undefined,
       messageName: item.messageName ? String(item.messageName) : undefined,
       waypoints: Array.isArray(item.waypoints)
         ? (item.waypoints as Record<string, unknown>[])
@@ -495,6 +530,93 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       }))
     : undefined;
   return { nodes, edges, variables: variables?.length ? variables : undefined };
+}
+
+export interface BpmnIoEntry {
+  name: string;
+  itemSubjectRef?: string;
+  isCollection?: boolean;
+}
+
+/** "amount:xsd:double; docs:Loan[]" -> entries ioSpecification.
+ *  Tên trùng/rỗng bỏ; [] cuối = collection. */
+export function parseIoEntries(text?: string): BpmnIoEntry[] {
+  const entries: BpmnIoEntry[] = [];
+  const seen = new Set<string>();
+  for (const part of (text || '').split(';')) {
+    let entry = part.trim();
+    if (!entry) continue;
+    const isCollection = entry.endsWith('[]');
+    if (isCollection) entry = entry.slice(0, -2).trim();
+    const at = entry.indexOf(':');
+    const name = (at < 0 ? entry : entry.slice(0, at)).trim();
+    const itemSubjectRef = at < 0 ? undefined
+      : entry.slice(at + 1).trim() || undefined;
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    entries.push({
+      name, itemSubjectRef,
+      isCollection: isCollection || undefined,
+    });
+  }
+  return entries;
+}
+
+/** Ngược parseIoEntries; rỗng -> undefined. */
+export function formatIoEntries(entries: BpmnIoEntry[]): string | undefined {
+  const text = entries.map((entry) => entry.name
+    + (entry.itemSubjectRef ? `:${entry.itemSubjectRef}` : '')
+    + (entry.isCollection ? '[]' : '')).join('; ');
+  return text || undefined;
+}
+
+export interface BpmnInterfaceOperation {
+  name: string;
+  inMessage?: string;
+  outMessage?: string;
+}
+
+/** "approve(req->resp); ping" -> operations của bpmn:Interface. */
+export function parseInterfaceOperations(
+  text?: string,
+): BpmnInterfaceOperation[] {
+  const operations: BpmnInterfaceOperation[] = [];
+  const seen = new Set<string>();
+  for (const part of (text || '').split(';')) {
+    const entry = part.trim();
+    if (!entry) continue;
+    const match = entry.match(/^([^(]+)(?:\(([^)]*)\))?$/);
+    if (!match) continue;
+    const name = match[1].trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const [inMessage, outMessage] = (match[2] || '').split('->')
+      .map((value) => value.trim() || undefined);
+    operations.push({ name, inMessage, outMessage });
+  }
+  return operations;
+}
+
+/** Ngược parseInterfaceOperations; rỗng -> undefined. */
+export function formatInterfaceOperations(
+  operations: BpmnInterfaceOperation[],
+): string | undefined {
+  const text = operations.map((operation) => operation.name
+    + (operation.inMessage || operation.outMessage
+      ? `(${operation.inMessage || ''}->${operation.outMessage || ''})`
+      : '')).join('; ');
+  return text || undefined;
+}
+
+/** Hai participant của choreography activity (initiating trước). */
+export function choreographyParticipants(props: BpmnNodeProps): {
+  initiating: string; nonInitiating?: string;
+} {
+  return {
+    initiating: props.initiatingParticipantName || props.participantName
+      || 'Participant',
+    nonInitiating: props.nonInitiatingParticipantName || undefined,
+  };
 }
 
 // Extension sr:reference mang key của module gốc (service/form/sla/

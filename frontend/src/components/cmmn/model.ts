@@ -78,6 +78,18 @@ export interface CmmnNodeProps {
    * hình học trên canvas).
    */
   discretionaryParentId?: string;
+  /**
+   * Nhóm planning table lồng chứa discretionary item: id của
+   * cmmn:PlanningTable con (tableItems của table cha). Trống = item
+   * nằm trực tiếp trong planningTable của owner (stage/humanTask).
+   */
+  planningTableId?: string;
+  /**
+   * Parent chain của nhóm: planningTableId của nhóm cha, hoặc id
+   * owner (stage/humanTask) nếu nhóm ở cấp đầu trong owner. Trống =
+   * nhóm cấp đầu của discretionaryParentId/stage bao.
+   */
+  planningTableParentId?: string;
   /** Task blocking (cmmn isBlocking, mặc định true); false = non-blocking. */
   blocking?: boolean;
   /** serviceTask: flowable:delegateExpression, vd ${myDelegate}. */
@@ -345,6 +357,7 @@ const PROP_FIELDS = [
   'applicabilityRule', 'timerDuration', 'parentId',
   'documentation', 'securityPolicyKey', 'sequenceKey', 'businessStatus',
   'caseViewPageKey', 'category', 'discretionaryParentId',
+  'planningTableId', 'planningTableParentId',
   'delegateExpression', 'className', 'expression', 'scriptFormat', 'script',
   'httpMethod', 'httpUrl', 'httpHeaders', 'httpBody', 'signalRef',
   'variableName', 'variableChangeType', 'channelKey', 'correlation',
@@ -484,6 +497,8 @@ export const SR_CMMN_MODDLE = {
       { name: 'caseViewPageKey', isAttr: true, type: 'String' },
       { name: 'category', isAttr: true, type: 'String' },
       { name: 'discretionaryParentId', isAttr: true, type: 'String' },
+      { name: 'planningTableId', isAttr: true, type: 'String' },
+      { name: 'planningTableParentId', isAttr: true, type: 'String' },
       { name: 'initiator', isAttr: true, type: 'String' },
       { name: 'candidateStarterGroups', isAttr: true, type: 'String' },
       { name: 'caseRoles', isAttr: true, type: 'String' },

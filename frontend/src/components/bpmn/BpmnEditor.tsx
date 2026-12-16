@@ -27,7 +27,8 @@ import {
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
 import {
-  BPMN_ACTIVITY_TYPES, BPMN_NODE_TYPES, BPMN_PALETTE_GROUPS, BpmnGraph,
+  BPMN_ACTIVITY_TYPES, BPMN_CHOREOGRAPHY_TYPES, BPMN_CONVERSATION_TYPES,
+  BPMN_NODE_TYPES, BPMN_PALETTE_GROUPS, BpmnGraph,
   BpmnNode, BpmnNodeProps, BpmnNodeType, defaultBpmnGraph, isBoundary,
   nodeSize, normalizeBpmnGraph,
 } from './model';
@@ -387,6 +388,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const [search, setSearch] = useState('');
   const [showMinimap, setShowMinimap] = useState(true);
   const [showDiff, setShowDiff] = useState(false);
+  const [choreoOnly, setChoreoOnly] = useState(false);
   const savedGraph = useMemo<BpmnGraph | null>(() => {
     try { return savedSnapshot ? JSON.parse(savedSnapshot) as BpmnGraph : null; }
     catch { return null; }
@@ -522,6 +524,17 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       editorRef.current = null;
     };
   }, [canvasEpoch, loading]);
+
+  const hasChoreography = graph.nodes.some(
+    (n) => BPMN_CHOREOGRAPHY_TYPES.includes(n.type)
+      || BPMN_CONVERSATION_TYPES.includes(n.type),
+  );
+  useEffect(() => {
+    if (!hasChoreography && choreoOnly) setChoreoOnly(false);
+    editorRef.current?.setDiagramFilter(
+      choreoOnly && hasChoreography ? 'choreography' : 'all',
+    );
+  }, [choreoOnly, hasChoreography, canvasEpoch, loading]);
 
   /** Áp XML đang sửa vào graph; lỗi parse ném ra, giữ nguyên mode XML. */
   const applyXml = async (): Promise<BpmnGraph> => {
@@ -810,6 +823,11 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         </span>
         <IconBtn label="Minimap" active={showMinimap}
           onClick={() => setShowMinimap((v) => !v)}><ExpandOutlined /></IconBtn>
+        {hasChoreography && (
+          <IconBtn label="Diagram choreography riêng (lọc choreography/conversation)"
+            active={choreoOnly}
+            onClick={() => setChoreoOnly((v) => !v)}><SwapOutlined /></IconBtn>
+        )}
         <IconBtn label={`Diff bản đã lưu (${diff.length})`} active={showDiff}
           onClick={() => setShowDiff((v) => !v)}><ColumnWidthOutlined /></IconBtn>
         <span className="modeling-toolbar-spacer" />
@@ -1211,14 +1229,23 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     'Capacity', 'Sức chứa kho (số); rỗng = không giới hạn.',
                     selectedNode.props.capacity,
                     (capacity) => patchNode({ capacity }))}
-                  {selectedNode.type !== 'dataStore' && (
-                    <div className="field">
-                      <label>Collection</label>
-                      <input type="checkbox" aria-label="Collection"
-                        checked={!!selectedNode.props.isCollection}
-                        onChange={(e) => patchNode({ isCollection: e.target.checked })} />
-                    </div>
-                  )}
+                  {selectedNode.type === 'dataStore' && propField(
+                    'Reference',
+                    'DataStore được tham chiếu (dataStoreRef); nhiều reference dùng chung một store. Rỗng = tự sinh.',
+                    selectedNode.props.dataReference,
+                    (dataReference) => patchNode({ dataReference }),
+                    'vd: loanStore')}
+                  {propField('Item type',
+                    'structureRef của bpmn:ItemDefinition (itemSubjectRef), vd xsd:string, com.acme.Loan.',
+                    selectedNode.props.itemSubjectRef,
+                    (itemSubjectRef) => patchNode({ itemSubjectRef }),
+                    'vd: com.acme.Loan')}
+                  <div className="field">
+                    <label>Collection <Hint text="isCollection — marker ba vạch ở đáy element." /></label>
+                    <input type="checkbox" aria-label="Collection"
+                      checked={!!selectedNode.props.isCollection}
+                      onChange={(e) => patchNode({ isCollection: e.target.checked })} />
+                  </div>
                 </>
               )}
               {selectedNode.type === 'group' && propField(
@@ -1236,25 +1263,63 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     onChange={(e) => patchNode({ eventDefinitions: e.target.value })} />
                 </div>
               )}
-              {['choreographyTask', 'subChoreography', 'callChoreography',
-                'conversation', 'subConversation', 'callConversation']
+              {['choreographyTask', 'subChoreography', 'callChoreography']
                 .includes(selectedNode.type) && (
                 <>
-                  {propField('Participant', 'Participant liên quan (tên pool/participant). Modeling-only: deploy bị chặn.',
-                    selectedNode.props.participantName,
-                    (participantName) => patchNode({ participantName }), 'vd: Bank')}
+                  {propField('Initiating',
+                    'Participant band trên (initiatingParticipantRef). Modeling-only: deploy bị chặn.',
+                    selectedNode.props.initiatingParticipantName
+                      ?? selectedNode.props.participantName,
+                    (initiatingParticipantName) => patchNode({
+                      initiatingParticipantName,
+                      participantName: initiatingParticipantName,
+                    }), 'vd: Customer')}
+                  {propField('Non-initiating',
+                    'Participant band dưới (participantRef thứ hai).',
+                    selectedNode.props.nonInitiatingParticipantName,
+                    (nonInitiatingParticipantName) => patchNode({
+                      nonInitiatingParticipantName,
+                    }), 'vd: Bank')}
                   {selectedNode.type === 'choreographyTask' && propField(
-                    'Message', 'Tên message trao đổi.',
+                    'Message',
+                    'Tên message trao đổi (messageFlowRef initiating → non-initiating).',
                     selectedNode.props.messageName,
                     (messageName) => patchNode({ messageName }))}
-                  {(selectedNode.type === 'callChoreography'
-                    || selectedNode.type === 'callConversation') && propField(
-                    'Called', selectedNode.type === 'callChoreography'
-                      ? 'Choreography đích được gọi.' : 'Collaboration đích được gọi.',
+                  {selectedNode.type === 'callChoreography' && propField(
+                    'Called', 'Choreography đích được gọi (calledChoreographyRef).',
                     selectedNode.props.calledElement,
                     (calledElement) => patchNode({ calledElement }))}
-                  {(selectedNode.type === 'subChoreography'
-                    || selectedNode.type === 'subConversation') && (
+                  {selectedNode.type === 'subChoreography' && (
+                    <div className="field">
+                      <label>Expanded</label>
+                      <input type="checkbox" aria-label="Expanded"
+                        checked={selectedNode.props.expanded !== false}
+                        onChange={(e) => patchNode({ expanded: e.target.checked })} />
+                    </div>
+                  )}
+                </>
+              )}
+              {['conversation', 'subConversation', 'callConversation']
+                .includes(selectedNode.type) && (
+                <>
+                  {propField('Participants',
+                    'Participant (tên pool) cách nhau dấu phẩy; nối conversationLink tới pool. Modeling-only: deploy bị chặn.',
+                    selectedNode.props.participantName,
+                    (participantName) => patchNode({ participantName }),
+                    'vd: Bank, Customer')}
+                  <div className="field">
+                    <label>Global conversation <Hint text="bpmn:GlobalConversation thay vì collaboration thường." /></label>
+                    <input type="checkbox" aria-label="Global conversation"
+                      checked={!!selectedNode.props.globalConversation}
+                      onChange={(e) => patchNode({
+                        globalConversation: e.target.checked,
+                      })} />
+                  </div>
+                  {selectedNode.type === 'callConversation' && propField(
+                    'Called', 'Collaboration/global conversation đích (calledCollaborationRef).',
+                    selectedNode.props.calledElement,
+                    (calledElement) => patchNode({ calledElement }))}
+                  {selectedNode.type === 'subConversation' && (
                     <div className="field">
                       <label>Expanded</label>
                       <input type="checkbox" aria-label="Expanded"
@@ -1326,6 +1391,22 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   {propField('Data key', 'Data Object definition key liên quan.',
                     selectedNode.props.dataObjectKey,
                     (dataObjectKey) => patchNode({ dataObjectKey }))}
+                  {propField('Reference',
+                    'DataObject được tham chiếu (dataObjectRef); nhiều reference dùng chung. Rỗng = tự sinh.',
+                    selectedNode.props.dataReference,
+                    (dataReference) => patchNode({ dataReference }),
+                    'vd: loanData')}
+                  {propField('Item type',
+                    'structureRef của bpmn:ItemDefinition (itemSubjectRef).',
+                    selectedNode.props.itemSubjectRef,
+                    (itemSubjectRef) => patchNode({ itemSubjectRef }),
+                    'vd: com.acme.Loan')}
+                  <div className="field">
+                    <label>Collection <Hint text="isCollection — marker ba vạch ở đáy element." /></label>
+                    <input type="checkbox" aria-label="Collection"
+                      checked={!!selectedNode.props.isCollection}
+                      onChange={(e) => patchNode({ isCollection: e.target.checked })} />
+                  </div>
                 </>
               )}
               {selectedNode.type === 'textAnnotation' && (
@@ -1439,6 +1520,46 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   </div>
                 </>
               )}
+              {BPMN_ACTIVITY_TYPES.includes(selectedNode.type) && (
+                <>
+                  {propField('IO inputs',
+                    'ioSpecification dataInput: mỗi mục name[:itemType][[]] cách nhau ";", vd amount:xsd:double; docs:Loan[].',
+                    selectedNode.props.ioDataInputs,
+                    (ioDataInputs) => patchNode({ ioDataInputs }),
+                    'vd: amount:xsd:double')}
+                  {propField('IO outputs',
+                    'ioSpecification dataOutput: mỗi mục name[:itemType][[]] cách nhau ";".',
+                    selectedNode.props.ioDataOutputs,
+                    (ioDataOutputs) => patchNode({ ioDataOutputs }),
+                    'vd: approved:xsd:boolean')}
+                </>
+              )}
+              {selectedNode.type === 'pool' && (
+                <>
+                  {propField('Multiplicity min',
+                    'participantMultiplicity minimum (số participant tối thiểu).',
+                    selectedNode.props.participantMultiplicityMin,
+                    (participantMultiplicityMin) => patchNode({
+                      participantMultiplicityMin,
+                    }), '1')}
+                  {propField('Multiplicity max',
+                    'participantMultiplicity maximum.',
+                    selectedNode.props.participantMultiplicityMax,
+                    (participantMultiplicityMax) => patchNode({
+                      participantMultiplicityMax,
+                    }), '5')}
+                  {propField('Interface',
+                    'bpmn:Interface participant implement (interfaceRef).',
+                    selectedNode.props.interfaceName,
+                    (interfaceName) => patchNode({ interfaceName }),
+                    'vd: LoanService')}
+                  {propField('Operations',
+                    'Operation của interface: op(inMessage->outMessage); op2.',
+                    selectedNode.props.interfaceOperations,
+                    (interfaceOperations) => patchNode({ interfaceOperations }),
+                    'vd: approve(loanRequested->loanApproved)')}
+                </>
+              )}
               {(selectedNode.type === 'pool' || selectedNode.type === 'lane'
                 || selectedNode.props.parentId) && (
                 <p className="muted">
@@ -1482,7 +1603,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           {selectedEdge && (
             <>
               <div className="bpmn-properties-title">
-                {selectedEdge.kind === 'message' ? 'Message' : selectedEdge.kind === 'association' ? 'Association' : 'Sequence'}
+                {selectedEdge.kind === 'message' ? 'Message' : selectedEdge.kind === 'association' ? 'Association' : selectedEdge.kind === 'conversationLink' ? 'Conversation link' : 'Sequence'}
                 <code>{selectedEdge.id}</code>
               </div>
               <p className="muted">

@@ -401,7 +401,10 @@ describe('CMMN parity: completion/case props/planning table/validate/diff', () =
     expect(imported.nodes.find((n) => n.id === 'extra')?.props)
       .toMatchObject({ discretionary: true, discretionaryParentId: 'host' });
     expect(imported.nodes.find((n) => n.id === 'deep')?.props)
-      .toMatchObject({ discretionary: true, discretionaryParentId: 'host' });
+      .toMatchObject({
+        discretionary: true, discretionaryParentId: 'host',
+        planningTableId: 'nested_table', planningTableParentId: 'host',
+      });
   });
 
   it('sentry source discretionary giữ qua sr attr riêng + bản cũ vẫn đọc', async () => {
@@ -784,5 +787,111 @@ describe('applicability + completion-neutral + case roles', () => {
     expect(used).toContainEqual(
       { kind: 'caseRoleGroup', key: 'loan-reviewers', nodeIds: [] },
     );
+  });
+});
+
+describe('planning table lồng nhóm 2 cấp', () => {
+  const graph: CmmnGraph = {
+    nodes: [
+      {
+        id: 'review', type: 'stage', label: 'Review', x: 60, y: 60,
+        w: 700, h: 420, props: { autoComplete: true },
+      },
+      {
+        id: 'host', type: 'humanTask', label: 'Host', x: 120, y: 140,
+        props: { parentId: 'review' },
+      },
+      {
+        id: 'flatItem', type: 'milestone', label: 'Flat', x: 340, y: 140,
+        props: { parentId: 'review', discretionary: true },
+      },
+      {
+        id: 'docsItem', type: 'humanTask', label: 'Docs', x: 120, y: 300,
+        props: {
+          parentId: 'review', discretionary: true,
+          planningTableId: 'docsGroup', planningTableParentId: 'review',
+        },
+      },
+      {
+        id: 'deepItem', type: 'milestone', label: 'Deep', x: 340, y: 300,
+        props: {
+          parentId: 'review', discretionary: true,
+          planningTableId: 'deepGroup', planningTableParentId: 'docsGroup',
+          applicabilityRule: '${docsReady}',
+        },
+      },
+      {
+        id: 'hostItem', type: 'caseTask', label: 'Host extra', x: 560, y: 300,
+        props: {
+          parentId: 'review', discretionary: true,
+          discretionaryParentId: 'host',
+          planningTableId: 'hostGroup', planningTableParentId: 'host',
+          caseKey: 'subCase',
+        },
+      },
+    ],
+    edges: [],
+  };
+
+  it('export lồng planningTable trong planningTable/humanTask, không flatten', async () => {
+    const xml = await cmmnGraphToXml(graph, 'nestedCase', 'Nested');
+    const stageTable = xml.indexOf('id="review_planningTable"');
+    const docsGroup = xml.indexOf('id="docsGroup"');
+    const deepGroup = xml.indexOf('id="deepGroup"');
+    const deepItem = xml.indexOf('id="di_deepItem"');
+    expect(stageTable).toBeGreaterThan(-1);
+    expect(docsGroup).toBeGreaterThan(stageTable);
+    expect(deepGroup).toBeGreaterThan(docsGroup);
+    expect(deepItem).toBeGreaterThan(deepGroup);
+    // Nhóm của host nằm trong planningTable của humanTask host.
+    const hostDef = xml.indexOf('id="host"');
+    const hostGroup = xml.indexOf('id="hostGroup"');
+    expect(hostGroup).toBeGreaterThan(hostDef);
+    expect(xml.indexOf('</cmmn:humanTask>', hostDef))
+      .toBeGreaterThan(hostGroup);
+    // Applicability rule nằm trên nhóm chứa item.
+    expect(xml.indexOf('applicabilityRule'))
+      .toBeGreaterThan(deepGroup);
+  });
+
+  it('roundtrip lồng 2 cấp giữ planningTableId/parent chain + flat giữ nguyên', async () => {
+    const parsed = await cmmnXmlToGraph(
+      await cmmnGraphToXml(graph, 'nestedCase', 'Nested'),
+    );
+    const byId = Object.fromEntries(parsed.nodes.map((n) => [n.id, n]));
+    expect(byId.docsItem.props).toMatchObject({
+      discretionary: true,
+      planningTableId: 'docsGroup', planningTableParentId: 'review',
+    });
+    expect(byId.deepItem.props).toMatchObject({
+      discretionary: true,
+      planningTableId: 'deepGroup', planningTableParentId: 'docsGroup',
+      applicabilityRule: '${docsReady}',
+    });
+    expect(byId.hostItem.props).toMatchObject({
+      discretionary: true, discretionaryParentId: 'host',
+      planningTableId: 'hostGroup', planningTableParentId: 'host',
+    });
+    expect(byId.flatItem.props.discretionary).toBe(true);
+    expect(byId.flatItem.props.planningTableId).toBeUndefined();
+    // Export lại từ graph đã import vẫn lồng (không flatten dần).
+    const xml2 = await cmmnGraphToXml(parsed, 'nestedCase', 'Nested');
+    expect(xml2.indexOf('id="deepGroup"'))
+      .toBeGreaterThan(xml2.indexOf('id="docsGroup"'));
+    expect(xml2.indexOf('id="di_deepItem"'))
+      .toBeGreaterThan(xml2.indexOf('id="deepGroup"'));
+  });
+
+  it('normalize + validate group chain', () => {
+    const normalized = normalizeCmmnGraph(JSON.parse(JSON.stringify(graph)));
+    expect(normalized?.nodes.find((n) => n.id === 'deepItem')?.props)
+      .toMatchObject({
+        planningTableId: 'deepGroup', planningTableParentId: 'docsGroup',
+      });
+    const bad = structuredClone(graph);
+    bad.nodes.find((n) => n.id === 'deepItem')!
+      .props.planningTableParentId = 'noSuchGroup';
+    expect(cmmnLocalProblems(bad).join('\n'))
+      .toContain('không phải group/owner');
   });
 });

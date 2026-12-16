@@ -70,6 +70,8 @@ function referenceAttrs(node: CmmnNode): Record<string, string> {
   put('caseViewPageKey', p.caseViewPageKey);
   put('category', p.category);
   put('discretionaryParentId', p.discretionaryParentId);
+  put('planningTableId', p.planningTableId);
+  put('planningTableParentId', p.planningTableParentId);
   put('delegateExpression', p.delegateExpression);
   put('className', p.className);
   put('expression', p.expression);
@@ -286,6 +288,60 @@ export async function cmmnGraphToXml(
     });
   };
 
+  // Planning table lồng nhóm: planningTableId = nhóm con,
+  // planningTableParentId = nhóm cha hoặc owner (stage/humanTask).
+  // Export lồng cmmn:PlanningTable trong planningTable cha thay vì
+  // flatten mọi discretionary item vào table của owner.
+  const ownerElFor = (node: CmmnNode): El => {
+    const tableOwner = node.props.discretionaryParentId
+      ? nodeById.get(node.props.discretionaryParentId) : undefined;
+    if (tableOwner && (tableOwner.type === 'humanTask'
+      || tableOwner.type === 'stage')) return defOf.get(tableOwner.id);
+    const parent = parentOf(node);
+    return parent ? stageElOf(parent) : planModel;
+  };
+  const ownerTableFor = (host: El): El => {
+    if (!host.planningTable) {
+      host.planningTable = create('cmmn:PlanningTable', {
+        id: `${host.id}_planningTable`, tableItems: [],
+      });
+    }
+    return host.planningTable;
+  };
+  const groupTables = new Map<string, El>();
+  const groupTableFor = (
+    groupId: string, ownerEl: El, parentId: string | undefined,
+    seen: Set<string> = new Set(),
+  ): El => {
+    const existing = groupTables.get(groupId);
+    if (existing) return existing;
+    const table = create('cmmn:PlanningTable', {
+      id: groupId, tableItems: [],
+    });
+    groupTables.set(groupId, table);
+    // Parent là nhóm khác (có item nào đó khai báo) -> lồng vào nhóm
+    // cha; parent là owner/trống/cycle -> lồng vào table của owner.
+    const parentGroup = parentId && parentId !== groupId
+      && !seen.has(parentId)
+      && graph.nodes.some((n) => n.props.discretionary
+        && (n.props.planningTableId === parentId
+          || n.props.planningTableParentId === parentId))
+      && !nodeById.has(parentId)
+      ? parentId : undefined;
+    if (parentGroup) {
+      const parentNode = graph.nodes.find(
+        (n) => n.props.planningTableId === parentGroup,
+      );
+      groupTableFor(
+        parentGroup, ownerEl, parentNode?.props.planningTableParentId,
+        new Set([...seen, groupId]),
+      ).tableItems.push(table);
+    } else {
+      ownerTableFor(ownerEl).tableItems.push(table);
+    }
+    return table;
+  };
+
   const caseFileItems: El[] = [];
   const caseFileItemDefinitions: El[] = [];
   for (const node of graph.nodes) {
@@ -310,38 +366,35 @@ export async function cmmnGraphToXml(
     if (node.props.discretionary) {
       // Planning table lồng trong humanTask nếu discretionaryParentId trỏ
       // humanTask; còn lại hoist lên stage bao gần nhất (planFragment
-      // không có planningTable trong schema CMMN).
-      const tableOwner = node.props.discretionaryParentId
-        ? nodeById.get(node.props.discretionaryParentId) : undefined;
-      const host = tableOwner && (tableOwner.type === 'humanTask'
-        || tableOwner.type === 'stage')
-        ? defOf.get(tableOwner.id)
-        : parent ? stageElOf(parent) : planModel;
-      if (!host.planningTable) {
-        host.planningTable = create('cmmn:PlanningTable', {
-          id: `${host.id}_planningTable`, tableItems: [],
-        });
-      }
+      // không có planningTable trong schema CMMN). planningTableId ->
+      // nhóm lồng trong table owner/nhóm cha (giữ cấu trúc, không flatten).
+      const host = ownerElFor(node);
+      const table = node.props.planningTableId
+        ? groupTableFor(
+          node.props.planningTableId, host,
+          node.props.planningTableParentId,
+        )
+        : ownerTableFor(host);
       const item = create('cmmn:DiscretionaryItem', {
         id: `di_${node.id}`, name: node.label,
         definitionRef: defOf.get(node.id), itemControl: itemControl(node),
         entryCriteria: [], exitCriteria: [],
       });
       if (node.props.applicabilityRule) {
-        // Planning table applicability: rule nằm trên planningTable,
-        // discretionary item tham chiếu qua applicabilityRuleRefs.
+        // Planning table applicability: rule nằm trên planningTable
+        // chứa item (nhóm lồng nếu có), item tham chiếu qua refs.
         const rule = create('cmmn:ApplicabilityRule', {
           id: `${node.id}_applicability`,
           condition: create('cmmn:Expression', {
             body: node.props.applicabilityRule,
           }),
         });
-        host.planningTable.applicabilityRules = [
-          ...(host.planningTable.applicabilityRules || []), rule,
+        table.applicabilityRules = [
+          ...(table.applicabilityRules || []), rule,
         ];
         item.applicabilityRuleRefs = [rule];
       }
-      host.planningTable.tableItems.push(item);
+      table.tableItems.push(item);
       itemOf.set(node.id, item);
     } else {
       const item = create('cmmn:PlanItem', {
@@ -588,6 +641,8 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
     props.caseViewPageKey = reference.caseViewPageKey || undefined;
     props.category = reference.category || undefined;
     props.discretionaryParentId = reference.discretionaryParentId || undefined;
+    props.planningTableId = reference.planningTableId || undefined;
+    props.planningTableParentId = reference.planningTableParentId || undefined;
     props.delegateExpression = reference.delegateExpression || undefined;
     props.className = reference.className || undefined;
     props.expression = reference.expression || undefined;
@@ -773,15 +828,31 @@ export async function cmmnXmlToGraph(xml: string): Promise<CmmnGraph> {
   // stage/humanTask chứa table; parentId hình học chỉ đặt khi owner là
   // container, còn discretionaryParentId luôn giữ owner thật.
   const collectTable = (table: El | undefined, parentId: string | undefined,
-    ownerId: string | undefined) => {
+    ownerId: string | undefined, groupId?: string,
+    groupParentId?: string) => {
     for (const item of table?.tableItems || []) {
       if (item.$type === 'cmmn:PlanningTable') {
-        collectTable(item, parentId, ownerId);
+        // Nhóm lồng: giữ planningTableId + parent chain (nhóm cha
+        // hoặc owner) thay vì flatten vào owner.
+        collectTable(
+          item, parentId, ownerId, item.id,
+          groupId ?? (ownerId && ownerId !== 'planModel'
+            ? ownerId : undefined),
+        );
         continue;
       }
       const node = ensureNode(item.definitionRef);
       if (!node) continue;
       node.props.discretionary = true;
+      if (groupId) {
+        node.props.planningTableId = groupId;
+        node.props.planningTableParentId = groupParentId;
+      } else {
+        // Item trực tiếp trong table owner: cấu trúc XML là thật,
+        // bỏ group props cũ (sr:reference) nếu không khớp.
+        delete node.props.planningTableId;
+        delete node.props.planningTableParentId;
+      }
       if (ownerId && ownerId !== 'planModel') {
         node.props.discretionaryParentId = ownerId;
       }
@@ -1137,6 +1208,41 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
         add(`"${node.label}" có planning table owner nhưng chưa bật `
           + 'Discretionary.', node.id);
       }
+    }
+    if (p.planningTableId && !p.discretionary) {
+      add(`"${node.label}" có planning table group nhưng chưa bật `
+        + 'Discretionary.', node.id);
+    }
+    if (p.planningTableId && p.planningTableParentId === p.planningTableId) {
+      add(`"${node.label}" planning table group tự làm parent của chính nó.`,
+        node.id);
+    }
+    if (p.planningTableId && byId.has(p.planningTableId)) {
+      add(`"${node.label}" planning table group id `
+        + `"${p.planningTableId}" trùng id node.`, node.id);
+    }
+    if (p.planningTableParentId) {
+      // Parent chain của nhóm không được vòng tròn.
+      const seenGroups = new Set<string>();
+      let cursor: string | undefined = p.planningTableParentId;
+      while (cursor && !byId.has(cursor)) {
+        if (seenGroups.has(cursor)) {
+          add(`"${node.label}" planning table group parent chain vòng tròn `
+            + `tại "${cursor}".`, node.id);
+          break;
+        }
+        seenGroups.add(cursor);
+        cursor = graph.nodes.find(
+          (n) => n.props.planningTableId === cursor,
+        )?.props.planningTableParentId;
+      }
+    }
+    if (p.planningTableParentId && !byId.has(p.planningTableParentId)
+      && !graph.nodes.some(
+        (n) => n.props.planningTableId === p.planningTableParentId,
+      )) {
+      add(`"${node.label}" planning table parent `
+        + `"${p.planningTableParentId}" không phải group/owner nào.`, node.id);
     }
     if (isContainer(node.type)
       && !graph.nodes.some((n) => n.props.parentId === node.id)) {

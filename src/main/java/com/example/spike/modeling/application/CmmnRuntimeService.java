@@ -96,6 +96,7 @@ public class CmmnRuntimeService {
     private final org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService;
     private final DynamicCmmnService dynamicCmmnService;
     private final DiscretionaryItemCompiler discretionaryItemCompiler;
+    private final CaseFileCompiler caseFileCompiler;
     private final SecurityPolicyService securityPolicyService;
     private final CmmnConditionEvaluator conditionEvaluator;
     private final CaseRoleEnforcer caseRoleEnforcer;
@@ -107,6 +108,7 @@ public class CmmnRuntimeService {
                               org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService,
                               DynamicCmmnService dynamicCmmnService,
                               DiscretionaryItemCompiler discretionaryItemCompiler,
+                              CaseFileCompiler caseFileCompiler,
                               SecurityPolicyService securityPolicyService,
                               CmmnConditionEvaluator conditionEvaluator,
                               CaseRoleEnforcer caseRoleEnforcer,
@@ -117,6 +119,7 @@ public class CmmnRuntimeService {
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.dynamicCmmnService = dynamicCmmnService;
         this.discretionaryItemCompiler = discretionaryItemCompiler;
+        this.caseFileCompiler = caseFileCompiler;
         this.securityPolicyService = securityPolicyService;
         this.conditionEvaluator = conditionEvaluator;
         this.caseRoleEnforcer = caseRoleEnforcer;
@@ -128,19 +131,16 @@ public class CmmnRuntimeService {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
         String xml = requireXml(definition);
-        // OMG case file is not run by the OSS CMMN engine: block deploy
-        // with a clear error instead of silently dropping the items.
-        if (xml.contains("<caseFileItem") || xml.contains(":caseFileItem")) {
-            throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
-                    "CMMN deploy blocked for '" + key + "': case file items "
-                            + "are not supported by the OSS engine "
-                            + "(modeling/XML only); remove them to deploy");
-        }
+        // OMG case file is not run by the OSS CMMN engine: compile
+        // items to case variables + variable-listener sentries +
+        // multiplicity enforcer (or block clearly for delete
+        // transitions with no listener equivalent).
         try {
             var builder = cmmnRepositoryService.createDeployment()
                     .name(key)
                     .addString(key + ".cmmn", httpTaskCompiler.compile(
-                            discretionaryItemCompiler.compile(xml)));
+                            discretionaryItemCompiler.compile(
+                                    caseFileCompiler.compile(xml))));
             // Explicit engine tenant (incl. "default"): event-registry
             // subscriptions are tenant-scoped and channels publish
             // under the named tenant, so a blank-tenant case would

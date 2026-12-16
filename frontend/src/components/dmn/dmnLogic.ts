@@ -212,11 +212,11 @@ function textOf(block: string): string {
 }
 
 /**
- * Đọc DMN XML (import file / definition chỉ có xml) về content.
- * Parser regex đủ cho decision table một decision như editor sinh ra
- * và file export từ Flowable; không phải XML parser tổng quát.
+ * Đọc một decisionTable trong block XML (một decision) về content bảng.
+ * Parser regex đủ cho XML editor sinh ra và file export từ Flowable;
+ * không phải XML parser tổng quát.
  */
-export function dmnXmlToContent(xml: string): DmnContent | null {
+function parseDecisionTableBlock(xml: string): DmnContent | null {
   const tableTag = /<decisionTable\b[^>]*>/.exec(xml)?.[0];
   if (!tableTag) return null;
   const hitPolicyRaw = attr(tableTag, 'hitPolicy') || 'FIRST';
@@ -237,7 +237,7 @@ export function dmnXmlToContent(xml: string): DmnContent | null {
     });
   }
   const outputs: DmnOutput[] = [];
-  for (const match of xml.matchAll(/<output\b([^>]*?)\/>/g)) {
+  for (const match of xml.matchAll(/<output\b([^>]*?)(?:\/>|>[\s\S]*?<\/output>)/g)) {
     outputs.push({
       id: attr(match[1], 'id') || nextDmnId('output'),
       label: attr(match[1], 'label'),
@@ -263,6 +263,12 @@ export function dmnXmlToContent(xml: string): DmnContent | null {
   return { hitPolicy, aggregation, inputs, outputs, rules };
 }
 
+/** Đọc bảng của decision đầu tiên trong XML (tương thích ngược 1 bảng). */
+export function dmnXmlToContent(xml: string): DmnContent | null {
+  const first = /<decision\b[^>]*>[\s\S]*?<\/decision>/.exec(xml)?.[0];
+  return parseDecisionTableBlock(first ?? xml);
+}
+
 /** Kiểm tra nhanh phía client trước khi gọi validate backend. */
 export function dmnLocalProblems(content: DmnContent): string[] {
   const problems: string[] = [];
@@ -279,5 +285,1000 @@ export function dmnLocalProblems(content: DmnContent): string[] {
       problems.push(`Output ${i + 1} (${output.label || output.id}) thiếu tên biến.`);
     }
   });
+  return problems;
+}
+
+// ---------------------------------------------------------------------------
+// Nhiều decision trong một model + DRD + decision service (phần C).
+//
+// Content lưu backend: { ...bảng decision chính (tương thích ngược content
+// cũ 1 bảng), decisions[], drd{nodes,requirements}, decisionService }.
+// Decision chính có id = key của model để backend deploy/evaluate theo key
+// vẫn chạy; XML export chứa đủ mọi decision + inputData/knowledgeSource/
+// decisionService + DMNDI. PARTIAL backend: /evaluate chỉ nhận key của
+// model nên chỉ chạy decision chính trên engine; decision service được
+// orchestrate ở frontend (evaluateDecisionService, thứ tự dependency,
+// input mapping, gộp output) bằng evaluator unary-test cục bộ bên dưới.
+// ---------------------------------------------------------------------------
+
+/** Một decision = một decision table có id/name riêng. */
+export interface DmnDecision extends DmnContent {
+  id: string;
+  name: string;
+}
+
+export const DRD_NODE_KINDS = ['decision', 'inputData', 'knowledgeSource'] as const;
+export type DrdNodeKind = (typeof DRD_NODE_KINDS)[number];
+
+export const REQUIREMENT_KINDS = ['information', 'knowledge', 'authority'] as const;
+export type RequirementKind = (typeof REQUIREMENT_KINDS)[number];
+
+export interface DrdNode {
+  id: string;
+  kind: DrdNodeKind;
+  name: string;
+  x: number;
+  y: number;
+  /** kind=decision: id của DmnDecision tương ứng (thường = id node). */
+  decisionId?: string;
+  /** kind=inputData: kiểu dữ liệu. */
+  typeRef?: string;
+}
+
+export interface DrdRequirement {
+  id: string;
+  kind: RequirementKind;
+  sourceId: string;
+  targetId: string;
+}
+
+/** Gán biến nguồn (pool) vào biến đích trước khi evaluate một decision. */
+export interface DmnInputMapping {
+  id: string;
+  targetDecisionId: string;
+  targetVariable: string;
+  sourceVariable: string;
+}
+
+export interface DmnDecisionService {
+  id: string;
+  name: string;
+  /** Decision xuất output của service; rỗng = mọi decision. */
+  outputDecisionIds: string[];
+  inputMappings: DmnInputMapping[];
+}
+
+export interface DmnModelContent {
+  decisions: DmnDecision[];
+  drd: { nodes: DrdNode[]; requirements: DrdRequirement[] };
+  decisionService: DmnDecisionService;
+}
+
+export const DRD_NODE_SIZE: Record<DrdNodeKind, { width: number; height: number }> = {
+  decision: { width: 170, height: 64 },
+  inputData: { width: 150, height: 52 },
+  knowledgeSource: { width: 160, height: 56 },
+};
+
+export function slugDmnId(name: string, taken: Set<string>): string {
+  const base = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'decision';
+  let id = /^[A-Za-z_]/.test(base) ? base : `d_${base}`;
+  let n = 2;
+  while (taken.has(id)) { id = `${base}_${n}`; n += 1; }
+  return id;
+}
+
+function decisionNode(decision: DmnDecision, index: number): DrdNode {
+  return {
+    id: decision.id, kind: 'decision', name: decision.name,
+    decisionId: decision.id, x: 360, y: 60 + index * 120,
+  };
+}
+
+/** Đồng bộ node decision với decisions[]; bỏ edge trỏ tới node không còn. */
+export function ensureDrd(model: DmnModelContent): DmnModelContent {
+  const nodes = model.drd.nodes.filter(
+    (node) => node.kind !== 'decision'
+      || model.decisions.some((d) => d.id === (node.decisionId ?? node.id)),
+  );
+  model.decisions.forEach((decision, i) => {
+    const node = nodes.find(
+      (n) => n.kind === 'decision' && (n.decisionId ?? n.id) === decision.id,
+    );
+    if (node) { node.name = decision.name; node.decisionId = decision.id; }
+    else nodes.push(decisionNode(decision, i));
+  });
+  const ids = new Set(nodes.map((n) => n.id));
+  const requirements = model.drd.requirements.filter(
+    (r) => ids.has(r.sourceId) && ids.has(r.targetId) && r.sourceId !== r.targetId,
+  );
+  return { ...model, drd: { nodes, requirements } };
+}
+
+/** Model mặc định: decision chính (id=key) + input data từ cột input. */
+export function defaultDmnModel(key: string, name: string): DmnModelContent {
+  const table = defaultDmnContent();
+  const decision: DmnDecision = {
+    id: key || 'decision', name: name || key || 'Decision', ...table,
+  };
+  const nodes: DrdNode[] = table.inputs.map((input, i) => ({
+    id: `inputData_${input.expression || input.id}`,
+    kind: 'inputData' as const,
+    name: input.label || input.expression,
+    typeRef: input.typeRef, x: 60, y: 60 + i * 110,
+  }));
+  nodes.push(decisionNode(decision, 0));
+  nodes[nodes.length - 1].y = 110;
+  return ensureDrd({
+    decisions: [decision],
+    drd: {
+      nodes,
+      requirements: nodes.slice(0, -1).map((node) => ({
+        id: nextDmnId('req'), kind: 'information' as const,
+        sourceId: node.id, targetId: decision.id,
+      })),
+    },
+    decisionService: {
+      id: `${decision.id}_service`, name: `${decision.name} service`,
+      outputDecisionIds: [decision.id], inputMappings: [],
+    },
+  });
+}
+
+/**
+ * Đọc content lưu trữ: decisions[] (mới) hoặc bảng đơn ở top-level (cũ).
+ * Trả null nếu không có bảng nào đọc được.
+ */
+export function normalizeDmnModel(
+  raw: unknown, key: string, name: string,
+): DmnModelContent | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  let decisions: DmnDecision[] = [];
+  if (Array.isArray(record.decisions)) {
+    decisions = (record.decisions as Record<string, unknown>[])
+      .map((entry, i) => {
+        const table = normalizeDmnContent(entry);
+        if (!table) return null;
+        return {
+          ...table,
+          id: String(entry.id ?? `decision_${i + 1}`),
+          name: String(entry.name ?? entry.id ?? `Decision ${i + 1}`),
+        };
+      })
+      .filter((d): d is DmnDecision => d !== null);
+  }
+  if (decisions.length === 0) {
+    const table = normalizeDmnContent(record);
+    if (!table) return null;
+    decisions = [{ ...table, id: key || 'decision', name: name || key || 'Decision' }];
+  }
+  // Id trùng (import hỏng) -> đổi id sau, giữ decision chính = key nếu có.
+  const seen = new Set<string>();
+  decisions = decisions.map((d) => {
+    if (!seen.has(d.id)) { seen.add(d.id); return d; }
+    const id = slugDmnId(d.id, seen); seen.add(id);
+    return { ...d, id };
+  });
+
+  const drdRaw = (record.drd ?? {}) as Record<string, unknown>;
+  const nodes: DrdNode[] = Array.isArray(drdRaw.nodes)
+    ? (drdRaw.nodes as Record<string, unknown>[])
+      .filter((n) => DRD_NODE_KINDS.includes(n.kind as DrdNodeKind))
+      .map((n, i) => ({
+        id: String(n.id ?? `node_${i + 1}`),
+        kind: n.kind as DrdNodeKind,
+        name: String(n.name ?? n.id ?? ''),
+        x: Number(n.x) || 60, y: Number(n.y) || 60,
+        decisionId: n.decisionId ? String(n.decisionId) : undefined,
+        typeRef: n.typeRef ? String(n.typeRef) : undefined,
+      }))
+    : [];
+  const requirements: DrdRequirement[] = Array.isArray(drdRaw.requirements)
+    ? (drdRaw.requirements as Record<string, unknown>[])
+      .filter((r) => REQUIREMENT_KINDS.includes(r.kind as RequirementKind)
+        && r.sourceId && r.targetId)
+      .map((r, i) => ({
+        id: String(r.id ?? `req_${i + 1}`),
+        kind: r.kind as RequirementKind,
+        sourceId: String(r.sourceId), targetId: String(r.targetId),
+      }))
+    : [];
+  const serviceRaw = (record.decisionService ?? {}) as Record<string, unknown>;
+  const decisionIds = new Set(decisions.map((d) => d.id));
+  const decisionService: DmnDecisionService = {
+    id: String(serviceRaw.id ?? `${key || decisions[0].id}_service`),
+    name: String(serviceRaw.name ?? `${name || decisions[0].name} service`),
+    outputDecisionIds: Array.isArray(serviceRaw.outputDecisionIds)
+      ? (serviceRaw.outputDecisionIds as unknown[]).map(String)
+        .filter((id) => decisionIds.has(id))
+      : [decisions[0].id],
+    inputMappings: Array.isArray(serviceRaw.inputMappings)
+      ? (serviceRaw.inputMappings as Record<string, unknown>[])
+        .filter((m) => decisionIds.has(String(m.targetDecisionId))
+          && m.targetVariable && m.sourceVariable)
+        .map((m, i) => ({
+          id: String(m.id ?? `map_${i + 1}`),
+          targetDecisionId: String(m.targetDecisionId),
+          targetVariable: String(m.targetVariable),
+          sourceVariable: String(m.sourceVariable),
+        }))
+      : [],
+  };
+  return ensureDrd({ decisions, drd: { nodes, requirements }, decisionService });
+}
+
+/** Decision chính: id = key của model, không có thì decision đầu tiên. */
+export function primaryDecision(
+  model: DmnModelContent, key: string,
+): DmnDecision {
+  return model.decisions.find((d) => d.id === key) ?? model.decisions[0];
+}
+
+/** Content gửi backend: mirror bảng chính ở top-level + decisions/drd/service. */
+export function dmnModelToStoredContent(
+  model: DmnModelContent, key: string,
+): Record<string, unknown> {
+  const primary = primaryDecision(model, key);
+  const { id: _id, name: _name, ...table } = primary;
+  return {
+    ...table,
+    decisions: model.decisions,
+    drd: model.drd,
+    decisionService: model.decisionService,
+  };
+}
+
+// --- thao tác DRD/model thuần (editor + test dùng chung) -------------------
+
+export function addDecision(
+  model: DmnModelContent, name = 'Decision',
+): { model: DmnModelContent; decisionId: string } {
+  const taken = new Set([
+    ...model.decisions.map((d) => d.id),
+    ...model.drd.nodes.map((n) => n.id),
+  ]);
+  const id = slugDmnId(name, taken);
+  const decision: DmnDecision = {
+    id, name,
+    hitPolicy: 'FIRST',
+    inputs: [{ id: nextDmnId('input'), label: 'Input', expression: '', typeRef: 'string' }],
+    outputs: [{ id: nextDmnId('output'), label: 'Output', name: '', typeRef: 'string' }],
+    rules: [{
+      id: nextDmnId('rule'), inputEntries: [''], outputEntries: [''],
+    }],
+  };
+  const next = ensureDrd({
+    ...model, decisions: [...model.decisions, decision],
+  });
+  return { model: next, decisionId: id };
+}
+
+export function removeDecision(
+  model: DmnModelContent, decisionId: string,
+): DmnModelContent {
+  if (model.decisions.length <= 1) return model;
+  return ensureDrd({
+    decisions: model.decisions.filter((d) => d.id !== decisionId),
+    drd: {
+      nodes: model.drd.nodes.filter(
+        (n) => !(n.kind === 'decision' && (n.decisionId ?? n.id) === decisionId),
+      ),
+      requirements: model.drd.requirements,
+    },
+    decisionService: {
+      ...model.decisionService,
+      outputDecisionIds: model.decisionService.outputDecisionIds
+        .filter((id) => id !== decisionId),
+      inputMappings: model.decisionService.inputMappings
+        .filter((m) => m.targetDecisionId !== decisionId),
+    },
+  });
+}
+
+export function addDrdNode(
+  model: DmnModelContent, kind: Exclude<DrdNodeKind, 'decision'>,
+): { model: DmnModelContent; nodeId: string } {
+  const taken = new Set(model.drd.nodes.map((n) => n.id));
+  const label = kind === 'inputData' ? 'Input data' : 'Knowledge source';
+  const id = slugDmnId(`${kind}_${model.drd.nodes.length + 1}`, taken);
+  const node: DrdNode = {
+    id, kind, name: label,
+    x: 60 + (model.drd.nodes.length % 3) * 40,
+    y: 320 + (model.drd.nodes.length % 4) * 30,
+    typeRef: kind === 'inputData' ? 'string' : undefined,
+  };
+  return {
+    model: { ...model, drd: { ...model.drd, nodes: [...model.drd.nodes, node] } },
+    nodeId: id,
+  };
+}
+
+export function removeDrdNode(
+  model: DmnModelContent, nodeId: string,
+): DmnModelContent {
+  const node = model.drd.nodes.find((n) => n.id === nodeId);
+  if (!node) return model;
+  if (node.kind === 'decision') {
+    return removeDecision(model, node.decisionId ?? node.id);
+  }
+  return {
+    ...model,
+    drd: {
+      nodes: model.drd.nodes.filter((n) => n.id !== nodeId),
+      requirements: model.drd.requirements.filter(
+        (r) => r.sourceId !== nodeId && r.targetId !== nodeId,
+      ),
+    },
+  };
+}
+
+/** Requirement hợp lệ theo DMN: information/knowledge vào decision. */
+export function requirementAllowed(
+  kind: RequirementKind, source: DrdNode, target: DrdNode,
+): boolean {
+  if (source.id === target.id) return false;
+  if (kind === 'information') {
+    return target.kind === 'decision'
+      && (source.kind === 'inputData' || source.kind === 'decision');
+  }
+  if (kind === 'knowledge') {
+    return target.kind === 'decision' && source.kind === 'knowledgeSource';
+  }
+  return true; // authority: nguồn bất kỳ -> decision/inputData/knowledgeSource
+}
+
+export function addRequirement(
+  model: DmnModelContent, kind: RequirementKind,
+  sourceId: string, targetId: string,
+): DmnModelContent {
+  const source = model.drd.nodes.find((n) => n.id === sourceId);
+  const target = model.drd.nodes.find((n) => n.id === targetId);
+  if (!source || !target || !requirementAllowed(kind, source, target)) {
+    return model;
+  }
+  const duplicate = model.drd.requirements.some(
+    (r) => r.kind === kind && r.sourceId === sourceId && r.targetId === targetId,
+  );
+  if (duplicate) return model;
+  return {
+    ...model,
+    drd: {
+      ...model.drd,
+      requirements: [...model.drd.requirements, {
+        id: nextDmnId('req'), kind, sourceId, targetId,
+      }],
+    },
+  };
+}
+
+// --- XML nhiều decision + DRD DI -------------------------------------------
+
+function decisionTableXml(decision: DmnDecision, indent: string): string[] {
+  const aggregation = decision.hitPolicy === 'COLLECT' && decision.aggregation
+    ? ` aggregation="${decision.aggregation}"` : '';
+  const lines = [
+    `${indent}<decisionTable id="decisionTable_${escapeXml(decision.id)}"`
+      + ` hitPolicy="${decision.hitPolicy}"${aggregation}>`,
+  ];
+  for (const input of decision.inputs) {
+    lines.push(
+      `${indent}  <input id="${escapeXml(input.id)}" label="${escapeXml(input.label)}">`,
+      `${indent}    <inputExpression id="${escapeXml(input.id)}_expression"`
+        + ` typeRef="${escapeXml(input.typeRef || 'string')}">`,
+      `${indent}      <text>${escapeXmlText(input.expression)}</text>`,
+      `${indent}    </inputExpression>`,
+      `${indent}  </input>`,
+    );
+  }
+  for (const output of decision.outputs) {
+    lines.push(
+      `${indent}  <output id="${escapeXml(output.id)}"`
+        + ` label="${escapeXml(output.label)}" name="${escapeXml(output.name)}"`
+        + ` typeRef="${escapeXml(output.typeRef || 'string')}"/>`,
+    );
+  }
+  for (const rule of decision.rules) {
+    lines.push(`${indent}  <rule id="${escapeXml(rule.id)}">`);
+    rule.inputEntries.forEach((entry, i) => {
+      lines.push(
+        `${indent}    <inputEntry id="${escapeXml(rule.id)}_input_${i + 1}">`,
+        `${indent}      <text>${escapeXmlText(entry)}</text>`,
+        `${indent}    </inputEntry>`,
+      );
+    });
+    rule.outputEntries.forEach((entry, i) => {
+      lines.push(
+        `${indent}    <outputEntry id="${escapeXml(rule.id)}_output_${i + 1}">`,
+        `${indent}      <text>${escapeXmlText(entry)}</text>`,
+        `${indent}    </outputEntry>`,
+      );
+    });
+    lines.push(`${indent}  </rule>`);
+  }
+  lines.push(`${indent}</decisionTable>`);
+  return lines;
+}
+
+function requirementXml(
+  model: DmnModelContent, targetId: string, indent: string,
+): string[] {
+  const nodeById = new Map(model.drd.nodes.map((n) => [n.id, n]));
+  const lines: string[] = [];
+  for (const req of model.drd.requirements.filter((r) => r.targetId === targetId)) {
+    const source = nodeById.get(req.sourceId);
+    if (!source) continue;
+    const href = `#${escapeXml(req.sourceId)}`;
+    if (req.kind === 'information') {
+      const child = source.kind === 'decision' ? 'requiredDecision' : 'requiredInput';
+      lines.push(
+        `${indent}<informationRequirement id="${escapeXml(req.id)}">`,
+        `${indent}  <${child} href="${href}"/>`,
+        `${indent}</informationRequirement>`,
+      );
+    } else if (req.kind === 'knowledge') {
+      lines.push(
+        `${indent}<knowledgeRequirement id="${escapeXml(req.id)}">`,
+        `${indent}  <requiredKnowledge href="${href}"/>`,
+        `${indent}</knowledgeRequirement>`,
+      );
+    } else {
+      const child = source.kind === 'decision'
+        ? 'requiredDecision'
+        : source.kind === 'inputData' ? 'requiredInput' : 'requiredAuthority';
+      lines.push(
+        `${indent}<authorityRequirement id="${escapeXml(req.id)}">`,
+        `${indent}  <${child} href="${href}"/>`,
+        `${indent}</authorityRequirement>`,
+      );
+    }
+  }
+  return lines;
+}
+
+/**
+ * XML đầy đủ: mọi decision + inputData + knowledgeSource + decisionService
+ * + DMNDI (vị trí node/edge). Backend deploy nguyên XML này; evaluate theo
+ * key chỉ chạy decision chính (partial, xem đầu mục).
+ */
+export function dmnModelToXml(
+  model: DmnModelContent, key: string, name: string,
+): string {
+  const lines: string[] = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"'
+      + ' xmlns:flowable="http://flowable.org/dmn"'
+      + ' xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/"'
+      + ' xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/"'
+      + ' xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/"'
+      + ` id="definitions_${escapeXml(key)}" name="${escapeXml(name || key)}"`
+      + ' namespace="http://flowable.org/dmn">',
+  ];
+  for (const node of model.drd.nodes.filter((n) => n.kind === 'inputData')) {
+    lines.push(
+      `  <inputData id="${escapeXml(node.id)}" name="${escapeXml(node.name)}">`,
+      `    <variable id="${escapeXml(node.id)}_var" name="${escapeXml(node.name)}"`
+        + ` typeRef="${escapeXml(node.typeRef || 'string')}"/>`,
+      ...requirementXml(model, node.id, '    '),
+      '  </inputData>',
+    );
+  }
+  for (const node of model.drd.nodes.filter((n) => n.kind === 'knowledgeSource')) {
+    lines.push(
+      `  <knowledgeSource id="${escapeXml(node.id)}" name="${escapeXml(node.name)}">`,
+      ...requirementXml(model, node.id, '    '),
+      '  </knowledgeSource>',
+    );
+  }
+  const service = model.decisionService;
+  const outputIds = service.outputDecisionIds.length > 0
+    ? service.outputDecisionIds : model.decisions.map((d) => d.id);
+  const encapsulated = model.decisions
+    .filter((d) => !outputIds.includes(d.id)).map((d) => d.id);
+  lines.push(
+    `  <decisionService id="${escapeXml(service.id)}"`
+      + ` name="${escapeXml(service.name)}">`,
+    ...outputIds.map((id) => `    <outputDecision href="#${escapeXml(id)}"/>`),
+    ...encapsulated.map(
+      (id) => `    <encapsulatedDecision href="#${escapeXml(id)}"/>`,
+    ),
+    ...model.drd.nodes.filter((n) => n.kind === 'inputData')
+      .map((n) => `    <inputData href="#${escapeXml(n.id)}"/>`),
+    '  </decisionService>',
+  );
+  for (const decision of model.decisions) {
+    lines.push(
+      `  <decision id="${escapeXml(decision.id)}"`
+        + ` name="${escapeXml(decision.name)}">`,
+      ...requirementXml(model, decision.id, '    '),
+      ...decisionTableXml(decision, '    '),
+      '  </decision>',
+    );
+  }
+  // DMNDI: shape cho từng node, edge waypoint tâm-tâm.
+  const nodeById = new Map(model.drd.nodes.map((n) => [n.id, n]));
+  lines.push(
+    '  <dmndi:DMNDI>',
+    `    <dmndi:DMNDiagram id="drd_${escapeXml(key)}" name="DRD">`,
+  );
+  for (const node of model.drd.nodes) {
+    const size = DRD_NODE_SIZE[node.kind];
+    lines.push(
+      `      <dmndi:DMNShape id="shape_${escapeXml(node.id)}"`
+        + ` dmnElementRef="${escapeXml(node.id)}">`,
+      `        <dc:Bounds x="${Math.round(node.x)}" y="${Math.round(node.y)}"`
+        + ` width="${size.width}" height="${size.height}"/>`,
+      '      </dmndi:DMNShape>',
+    );
+  }
+  for (const req of model.drd.requirements) {
+    const source = nodeById.get(req.sourceId);
+    const target = nodeById.get(req.targetId);
+    if (!source || !target) continue;
+    const s = DRD_NODE_SIZE[source.kind];
+    const t = DRD_NODE_SIZE[target.kind];
+    lines.push(
+      `      <dmndi:DMNEdge id="edge_${escapeXml(req.id)}"`
+        + ` dmnElementRef="${escapeXml(req.id)}">`,
+      `        <di:waypoint x="${Math.round(source.x + s.width / 2)}"`
+        + ` y="${Math.round(source.y + s.height / 2)}"/>`,
+      `        <di:waypoint x="${Math.round(target.x + t.width / 2)}"`
+        + ` y="${Math.round(target.y + t.height / 2)}"/>`,
+      '      </dmndi:DMNEdge>',
+    );
+  }
+  lines.push('    </dmndi:DMNDiagram>', '  </dmndi:DMNDI>', '</definitions>', '');
+  return lines.join('\n');
+}
+
+function hrefId(tag: string): string {
+  return attr(tag, 'href').replace(/^#/, '');
+}
+
+/** Đọc XML nhiều decision + DRD/DI về model; null nếu không có decision. */
+export function dmnXmlToModel(
+  xml: string, key: string, name: string,
+): DmnModelContent | null {
+  const decisions: DmnDecision[] = [];
+  const requirements: DrdRequirement[] = [];
+  const readRequirements = (block: string, targetId: string) => {
+    const kinds: [RequirementKind, string][] = [
+      ['information', 'informationRequirement'],
+      ['knowledge', 'knowledgeRequirement'],
+      ['authority', 'authorityRequirement'],
+    ];
+    for (const [kind, tag] of kinds) {
+      for (const match of block.matchAll(
+        new RegExp(`<${tag}\\b([^>]*)>([\\s\\S]*?)</${tag}>`, 'g'),
+      )) {
+        const child = /<(?:requiredDecision|requiredInput|requiredKnowledge|requiredAuthority)\b[^>]*>/
+          .exec(match[2])?.[0];
+        if (!child) continue;
+        requirements.push({
+          id: attr(match[1], 'id') || nextDmnId('req'), kind,
+          sourceId: hrefId(child), targetId,
+        });
+      }
+    }
+  };
+  for (const match of xml.matchAll(/<decision\b([^>]*)>([\s\S]*?)<\/decision>/g)) {
+    const table = parseDecisionTableBlock(match[2]);
+    const id = attr(match[1], 'id') || nextDmnId('decision');
+    decisions.push({
+      ...(table ?? {
+        hitPolicy: 'FIRST' as HitPolicy, inputs: [], outputs: [], rules: [],
+      }),
+      id, name: attr(match[1], 'name') || id,
+    });
+    readRequirements(match[2], id);
+  }
+  if (decisions.length === 0) {
+    const table = parseDecisionTableBlock(xml);
+    if (!table) return null;
+    decisions.push({ ...table, id: key || 'decision', name: name || key });
+  }
+  // Vị trí từ DMNDI nếu có.
+  const bounds = new Map<string, { x: number; y: number }>();
+  for (const match of xml.matchAll(
+    /<dmndi:DMNShape\b([^>]*)>([\s\S]*?)<\/dmndi:DMNShape>/g,
+  )) {
+    const ref = attr(match[1], 'dmnElementRef');
+    const boundsTag = /<dc:Bounds\b[^>]*>/.exec(match[2])?.[0] ?? '';
+    if (ref) {
+      bounds.set(ref, {
+        x: Number(attr(boundsTag, 'x')) || 60,
+        y: Number(attr(boundsTag, 'y')) || 60,
+      });
+    }
+  }
+  const nodes: DrdNode[] = [];
+  let inputIndex = 0;
+  for (const match of xml.matchAll(/<inputData\b([^>]*?)(?:\/>|>([\s\S]*?)<\/inputData>)/g)) {
+    // Bỏ <inputData href=.../> trong decisionService (không có id).
+    const id = attr(match[1], 'id');
+    if (!id) continue;
+    const variableTag = /<variable\b[^>]*>/.exec(match[2] ?? '')?.[0] ?? '';
+    nodes.push({
+      id, kind: 'inputData', name: attr(match[1], 'name') || id,
+      typeRef: attr(variableTag, 'typeRef') || 'string',
+      ...(bounds.get(id) ?? { x: 60, y: 60 + inputIndex * 110 }),
+    });
+    inputIndex += 1;
+    if (match[2]) readRequirements(match[2], id);
+  }
+  let knowledgeIndex = 0;
+  for (const match of xml.matchAll(
+    /<knowledgeSource\b([^>]*?)(?:\/>|>([\s\S]*?)<\/knowledgeSource>)/g,
+  )) {
+    const id = attr(match[1], 'id');
+    if (!id) continue;
+    nodes.push({
+      id, kind: 'knowledgeSource', name: attr(match[1], 'name') || id,
+      ...(bounds.get(id) ?? { x: 60, y: 340 + knowledgeIndex * 100 }),
+    });
+    knowledgeIndex += 1;
+    if (match[2]) readRequirements(match[2], id);
+  }
+  decisions.forEach((decision, i) => {
+    nodes.push({
+      id: decision.id, kind: 'decision', name: decision.name,
+      decisionId: decision.id,
+      ...(bounds.get(decision.id) ?? { x: 360, y: 60 + i * 120 }),
+    });
+  });
+  // decisionService: outputDecision -> outputDecisionIds.
+  let decisionService: DmnDecisionService = {
+    id: `${key || decisions[0].id}_service`,
+    name: `${name || decisions[0].name} service`,
+    outputDecisionIds: [primaryDecision({ decisions } as DmnModelContent, key).id],
+    inputMappings: [],
+  };
+  const serviceMatch = /<decisionService\b([^>]*)>([\s\S]*?)<\/decisionService>/
+    .exec(xml);
+  if (serviceMatch) {
+    const outputs = [...serviceMatch[2].matchAll(/<outputDecision\b[^>]*>/g)]
+      .map((m) => hrefId(m[0]))
+      .filter((id) => decisions.some((d) => d.id === id));
+    decisionService = {
+      ...decisionService,
+      id: attr(serviceMatch[1], 'id') || decisionService.id,
+      name: attr(serviceMatch[1], 'name') || decisionService.name,
+      outputDecisionIds: outputs.length > 0 ? outputs : decisionService.outputDecisionIds,
+    };
+  }
+  return ensureDrd({
+    decisions, drd: { nodes, requirements }, decisionService,
+  });
+}
+
+// --- dependency + evaluate decision service (frontend) ----------------------
+
+/**
+ * Dependency decision->decision: information requirement, input mapping
+ * (biến nguồn là output của decision khác) và ngầm (expression input trùng
+ * tên output của decision khác).
+ */
+export function decisionDependencies(
+  model: DmnModelContent,
+): Map<string, Set<string>> {
+  const deps = new Map(model.decisions.map((d) => [d.id, new Set<string>()]));
+  const nodeDecision = new Map(
+    model.drd.nodes.filter((n) => n.kind === 'decision')
+      .map((n) => [n.id, n.decisionId ?? n.id]),
+  );
+  for (const req of model.drd.requirements) {
+    if (req.kind !== 'information') continue;
+    const source = nodeDecision.get(req.sourceId);
+    const target = nodeDecision.get(req.targetId);
+    if (source && target && source !== target) deps.get(target)?.add(source);
+  }
+  const outputOwner = new Map<string, string>();
+  for (const decision of model.decisions) {
+    for (const output of decision.outputs) {
+      if (output.name) outputOwner.set(output.name, decision.id);
+    }
+  }
+  for (const mapping of model.decisionService.inputMappings) {
+    const owner = outputOwner.get(mapping.sourceVariable);
+    if (owner && owner !== mapping.targetDecisionId) {
+      deps.get(mapping.targetDecisionId)?.add(owner);
+    }
+  }
+  for (const decision of model.decisions) {
+    for (const input of decision.inputs) {
+      const owner = outputOwner.get(input.expression.trim().replace(/^\$\{|\}$/g, ''));
+      if (owner && owner !== decision.id) deps.get(decision.id)?.add(owner);
+    }
+  }
+  return deps;
+}
+
+/** Thứ tự evaluate (dependency trước); ném lỗi nếu vòng dependency. */
+export function decisionEvaluationOrder(
+  model: DmnModelContent,
+): string[] {
+  const deps = decisionDependencies(model);
+  const outputs = model.decisionService.outputDecisionIds;
+  const wanted = new Set<string>();
+  const collect = (id: string) => {
+    if (wanted.has(id)) return;
+    wanted.add(id);
+    deps.get(id)?.forEach(collect);
+  };
+  (outputs.length > 0 ? outputs : model.decisions.map((d) => d.id))
+    .forEach(collect);
+  const order: string[] = [];
+  const state = new Map<string, 'visiting' | 'done'>();
+  const visit = (id: string, path: string[]) => {
+    if (state.get(id) === 'done') return;
+    if (state.get(id) === 'visiting') {
+      throw new Error(
+        `Vòng dependency decision: ${[...path, id].join(' → ')}`,
+      );
+    }
+    state.set(id, 'visiting');
+    deps.get(id)?.forEach((dep) => {
+      if (wanted.has(dep)) visit(dep, [...path, id]);
+    });
+    state.set(id, 'done');
+    order.push(id);
+  };
+  model.decisions.forEach((d) => {
+    if (wanted.has(d.id)) visit(d.id, []);
+  });
+  return order;
+}
+
+function lookupVariable(
+  variables: Record<string, unknown>, expression: string,
+): unknown {
+  const path = expression.trim().replace(/^\$\{([\s\S]*)\}$/, '$1').trim();
+  if (!/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(path)) return undefined;
+  return path.split('.').reduce<unknown>(
+    (value, part) => (value && typeof value === 'object'
+      ? (value as Record<string, unknown>)[part] : undefined),
+    variables,
+  );
+}
+
+function parseLiteral(raw: string, variables: Record<string, unknown>): unknown {
+  const text = raw.trim();
+  if (text === '' || text === 'null') return null;
+  if (/^".*"$/.test(text) || /^'.*'$/.test(text)) {
+    return text.slice(1, -1).replace(/\\"/g, '"').replace(/\\'/g, "'");
+  }
+  if (text === 'true') return true;
+  if (text === 'false') return false;
+  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
+  const fromVariable = lookupVariable(variables, text);
+  return fromVariable !== undefined ? fromVariable : text;
+}
+
+function compareValues(actual: unknown, op: string, expected: unknown): boolean {
+  if (typeof actual === 'number' && typeof expected === 'number') {
+    switch (op) {
+      case '>': return actual > expected;
+      case '>=': return actual >= expected;
+      case '<': return actual < expected;
+      case '<=': return actual <= expected;
+      case '!=': return actual !== expected;
+      default: return actual === expected;
+    }
+  }
+  const a = String(actual ?? '');
+  const b = String(expected ?? '');
+  switch (op) {
+    case '>': return a > b;
+    case '>=': return a >= b;
+    case '<': return a < b;
+    case '<=': return a <= b;
+    case '!=': return actual !== expected;
+    default: return actual === expected || a === b;
+  }
+}
+
+function splitTopLevel(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let current = '';
+  for (const char of text) {
+    if (quote) {
+      current += char;
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") {
+      quote = char; current += char;
+    } else if ('[('.includes(char)) { depth += 1; current += char; } else if ('])'.includes(char)) { depth -= 1; current += char; } else if (char === ',' && depth === 0) {
+      parts.push(current); current = '';
+    } else current += char;
+  }
+  if (current.trim()) parts.push(current);
+  return parts;
+}
+
+/**
+ * Unary test DMN rút gọn: rỗng/'-' khớp mọi, so sánh, khoảng [a..b],
+ * danh sách a,b,c, not(...), literal. Đủ cho evaluate service ở frontend;
+ * biểu thức JUEL phức tạp vẫn cần engine (decision chính qua backend).
+ */
+export function matchUnaryTest(
+  entry: string, actual: unknown, variables: Record<string, unknown>,
+): boolean {
+  const text = entry.trim();
+  if (text === '' || text === '-') return true;
+  if (/^not\s*\(/i.test(text) && text.endsWith(')')) {
+    return !matchUnaryTest(
+      text.slice(text.indexOf('(') + 1, -1), actual, variables,
+    );
+  }
+  const parts = splitTopLevel(text);
+  if (parts.length > 1) {
+    return parts.some((part) => matchUnaryTest(part, actual, variables));
+  }
+  const range = /^([[(])\s*(.+?)\s*\.\.\s*(.+?)\s*([\])])$/.exec(text);
+  if (range) {
+    const low = parseLiteral(range[2], variables);
+    const high = parseLiteral(range[3], variables);
+    const aboveLow = compareValues(actual, range[1] === '[' ? '>=' : '>', low);
+    const belowHigh = compareValues(actual, range[4] === ']' ? '<=' : '<', high);
+    return aboveLow && belowHigh;
+  }
+  const comparison = /^(>=|<=|!=|>|<|=)\s*(.+)$/.exec(text);
+  if (comparison) {
+    return compareValues(
+      actual, comparison[1], parseLiteral(comparison[2], variables),
+    );
+  }
+  if (text.includes('?')) {
+    return matchUnaryTest(
+      text.replace(/\?/g, JSON.stringify(actual ?? null)), true, variables,
+    ) || compareValues(actual, '=', parseLiteral(text.replace('?', ''), variables));
+  }
+  return compareValues(actual, '=', parseLiteral(text, variables));
+}
+
+export interface DecisionEvaluation {
+  decisionId: string;
+  name: string;
+  inputsUsed: Record<string, unknown>;
+  matchedRuleIds: string[];
+  /** Output của decision (object, hoặc list với COLLECT/RULE ORDER...). */
+  outputs: Record<string, unknown> | Record<string, unknown>[];
+}
+
+export function evaluateDecisionTable(
+  decision: DmnDecision, variables: Record<string, unknown>,
+): DecisionEvaluation {
+  const inputsUsed: Record<string, unknown> = {};
+  const actuals = decision.inputs.map((input) => {
+    const value = lookupVariable(variables, input.expression);
+    inputsUsed[input.expression || input.id] = value ?? null;
+    return value;
+  });
+  const matched = decision.rules.filter((rule) => rule.inputEntries.every(
+    (entry, i) => matchUnaryTest(entry, actuals[i], variables),
+  ));
+  const toOutput = (rule: DmnRule): Record<string, unknown> => {
+    const output: Record<string, unknown> = {};
+    decision.outputs.forEach((column, i) => {
+      if (column.name) {
+        output[column.name] = parseLiteral(rule.outputEntries[i] ?? '', variables);
+      }
+    });
+    return output;
+  };
+  let outputs: DecisionEvaluation['outputs'];
+  if (decision.hitPolicy === 'COLLECT' && decision.aggregation
+    && decision.outputs.length > 0) {
+    const name = decision.outputs[0].name;
+    const values = matched.map((rule) => toOutput(rule)[name]);
+    const numbers = values.filter((v): v is number => typeof v === 'number');
+    const aggregated = decision.aggregation === 'COUNT' ? matched.length
+      : numbers.length === 0 ? null
+        : decision.aggregation === 'SUM' ? numbers.reduce((a, b) => a + b, 0)
+          : decision.aggregation === 'MIN' ? Math.min(...numbers)
+            : Math.max(...numbers);
+    outputs = { [name]: aggregated };
+  } else if (['COLLECT', 'RULE ORDER', 'OUTPUT ORDER'].includes(decision.hitPolicy)) {
+    outputs = matched.map(toOutput);
+  } else {
+    outputs = matched.length > 0 ? toOutput(matched[0]) : {};
+  }
+  // FIRST/PRIORITY chỉ rule đầu có hiệu lực; policy còn lại giữ mọi rule khớp.
+  const effective = ['FIRST', 'PRIORITY'].includes(decision.hitPolicy)
+    ? matched.slice(0, 1) : matched;
+  return {
+    decisionId: decision.id, name: decision.name, inputsUsed,
+    matchedRuleIds: effective.map((r) => r.id), outputs,
+  };
+}
+
+export interface DecisionServiceEvaluation {
+  order: string[];
+  steps: DecisionEvaluation[];
+  /** Output gộp của các output decision (list thì giữ list theo tên biến). */
+  outputs: Record<string, unknown>;
+  variables: Record<string, unknown>;
+}
+
+/**
+ * Evaluate decision service ở frontend: dependency trước, input mapping
+ * gán vào pool biến, output từng decision gộp vào pool cho decision sau.
+ */
+export function evaluateDecisionService(
+  model: DmnModelContent, variables: Record<string, unknown>,
+): DecisionServiceEvaluation {
+  const order = decisionEvaluationOrder(model);
+  const pool: Record<string, unknown> = { ...variables };
+  const steps: DecisionEvaluation[] = [];
+  const byId = new Map(model.decisions.map((d) => [d.id, d]));
+  for (const decisionId of order) {
+    const decision = byId.get(decisionId);
+    if (!decision) continue;
+    for (const mapping of model.decisionService.inputMappings
+      .filter((m) => m.targetDecisionId === decisionId)) {
+      if (mapping.sourceVariable in pool) {
+        pool[mapping.targetVariable] = pool[mapping.sourceVariable];
+      }
+    }
+    const step = evaluateDecisionTable(decision, pool);
+    steps.push(step);
+    const rows = Array.isArray(step.outputs) ? step.outputs : [step.outputs];
+    for (const row of rows) {
+      for (const [name, value] of Object.entries(row)) {
+        if (Array.isArray(step.outputs) && rows.length > 1) {
+          const existing = Array.isArray(pool[name]) ? pool[name] as unknown[] : [];
+          pool[name] = [...existing, value];
+        } else {
+          pool[name] = value;
+        }
+      }
+    }
+  }
+  const outputIds = model.decisionService.outputDecisionIds.length > 0
+    ? model.decisionService.outputDecisionIds : order;
+  const outputs: Record<string, unknown> = {};
+  for (const step of steps.filter((s) => outputIds.includes(s.decisionId))) {
+    if (Array.isArray(step.outputs)) {
+      for (const row of step.outputs) {
+        for (const [name, value] of Object.entries(row)) {
+          const existing = Array.isArray(outputs[name])
+            ? outputs[name] as unknown[] : [];
+          outputs[name] = [...existing, value];
+        }
+      }
+    } else {
+      Object.assign(outputs, step.outputs);
+    }
+  }
+  return { order, steps, outputs, variables: pool };
+}
+
+/** Problem cục bộ cho cả model (mọi bảng + DRD + service). */
+export function dmnModelLocalProblems(model: DmnModelContent): string[] {
+  const problems: string[] = [];
+  for (const decision of model.decisions) {
+    for (const problem of dmnLocalProblems(decision)) {
+      problems.push(`${decision.name}: ${problem}`);
+    }
+  }
+  const nodeById = new Map(model.drd.nodes.map((n) => [n.id, n]));
+  for (const req of model.drd.requirements) {
+    const source = nodeById.get(req.sourceId);
+    const target = nodeById.get(req.targetId);
+    if (!source || !target) {
+      problems.push(`Requirement ${req.id} trỏ tới node không tồn tại.`);
+    } else if (!requirementAllowed(req.kind, source, target)) {
+      problems.push(
+        `Requirement ${req.kind} ${source.name} → ${target.name} không hợp lệ.`,
+      );
+    }
+  }
+  try {
+    decisionEvaluationOrder(model);
+  } catch (e) {
+    problems.push(e instanceof Error ? e.message : String(e));
+  }
   return problems;
 }

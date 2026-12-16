@@ -23,14 +23,16 @@ final class BpmnSimulation {
 
     private static final Set<String> WAITING = Set.of(
             "userTask", "manualTask", "receiveTask", "intermediateMessage",
-            "intermediateTimer", "signalCatch", "conditionalCatch");
+            "intermediateTimer", "signalCatch", "conditionalCatch",
+            "multipleCatch", "parallelMultipleCatch");
     private static final Set<String> BOUNDARY = Set.of(
             "boundaryTimer", "boundaryError", "boundaryMessage",
             "boundaryCompensation", "boundarySignal", "boundaryEscalation",
-            "boundaryConditional", "boundaryCancel", "boundaryEvent");
+            "boundaryConditional", "boundaryCancel", "boundaryEvent",
+            "multipleBoundary");
     private static final Set<String> START = Set.of(
             "startEvent", "messageStart", "timerStart", "signalStart",
-            "escalationStart", "conditionalStart");
+            "escalationStart", "conditionalStart", "multipleStart");
     private static final Set<String> END = Set.of(
             "endEvent", "errorEnd", "terminateEnd", "compensateEnd",
             "cancelEnd");
@@ -194,7 +196,14 @@ final class BpmnSimulation {
             }
             return;
         }
-        String errorCode = service.executeNode(caller, node, state);
+        String errorCode = service.executeNode(caller, node, state, forced);
+        if (errorCode == null
+                && state.waitingExecutions.remove(node.id())) {
+            // Child process/case still running: token waits here and
+            // the next step polls / complete completes child tasks.
+            addToken(node);
+            return;
+        }
         if (errorCode != null) {
             if (!fireErrorBoundary(node, errorCode)) {
                 // Keep the token so the step can be retried after
@@ -239,7 +248,9 @@ final class BpmnSimulation {
             state.log(node, "gateway", "Awaiting path choice");
             return;
         }
-        if ("inclusiveGateway".equals(node.type()) && sequence.size() > 1) {
+        if (("inclusiveGateway".equals(node.type())
+                || "complexGateway".equals(node.type()))
+                && sequence.size() > 1) {
             List<Edge> matched = sequence.stream()
                     .filter(edge -> Boolean.TRUE.equals(condition(edge)))
                     .toList();

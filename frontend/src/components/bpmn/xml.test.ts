@@ -557,7 +557,7 @@ describe('multiple event + choreography/conversation (modeling-only)', () => {
       type: 'callConversation', props: { calledElement: 'supportCollaboration' },
     });
     expect(parsed.edges.find((e) => e.id === 'v1')).toMatchObject({
-      source: 'conv1', target: 'callConv', kind: 'association',
+      source: 'conv1', target: 'callConv', kind: 'conversationLink',
     });
     expect(parsed.edges.filter((e) => e.id.startsWith('c'))).toHaveLength(2);
   });
@@ -742,5 +742,188 @@ describe('ad-hoc subprocess + standard loop', () => {
     expect(bpmnLocalProblems(graph)
       .filter((p) => p.includes('Ad-hoc') || p.includes('Standard loop')))
       .toEqual([]);
+  });
+});
+
+describe('choreography band 2 phía + conversationLink/global + data/io/pool', () => {
+  const graph: BpmnGraph = {
+    nodes: [
+      {
+        id: 'bankPool', type: 'pool', label: 'Bank', x: 40, y: 40,
+        w: 760, h: 260,
+        props: {
+          participantMultiplicityMin: '1', participantMultiplicityMax: '5',
+          interfaceName: 'LoanService',
+          interfaceOperations: 'approve(loanRequested->loanApproved); ping',
+        },
+      },
+      {
+        id: 'customerPool', type: 'pool', label: 'Customer', x: 40, y: 340,
+        w: 760, h: 180, props: {},
+      },
+      { id: 'start', type: 'startEvent', label: 'Start', x: 90, y: 140, props: {} },
+      {
+        id: 'review', type: 'userTask', label: 'Review', x: 220, y: 118,
+        props: {
+          ioDataInputs: 'amount:xsd:double; docs:com.acme.Doc[]',
+          ioDataOutputs: 'approved:xsd:boolean',
+        },
+      },
+      { id: 'end', type: 'endEvent', label: 'End', x: 460, y: 140, props: {} },
+      {
+        id: 'loanRef', type: 'dataObject', label: 'Loan', x: 240, y: 300,
+        props: {
+          dataObjectName: 'loan', dataReference: 'loanData',
+          isCollection: true, itemSubjectRef: 'com.acme.Loan',
+        },
+      },
+      {
+        id: 'loanRef2', type: 'dataObject', label: 'Loan copy', x: 360, y: 300,
+        props: {
+          dataObjectName: 'loan', dataReference: 'loanData',
+          isCollection: true, itemSubjectRef: 'com.acme.Loan',
+        },
+      },
+      {
+        id: 'storeRef', type: 'dataStore', label: 'Loan store', x: 480, y: 300,
+        props: {
+          dataName: 'loanStore', dataReference: 'loanStoreData',
+          isCollection: true, itemSubjectRef: 'com.acme.Loan',
+        },
+      },
+      {
+        id: 'choreo', type: 'choreographyTask', label: 'Request loan',
+        x: 90, y: 560,
+        props: {
+          initiatingParticipantName: 'Customer',
+          nonInitiatingParticipantName: 'Bank',
+          messageName: 'loanRequested',
+        },
+      },
+      {
+        id: 'conv', type: 'conversation', label: 'Loan conversation',
+        x: 360, y: 560,
+        props: { participantName: 'Bank, Customer', globalConversation: true },
+      },
+      {
+        id: 'callConv', type: 'callConversation', label: 'Call support',
+        x: 560, y: 560,
+        props: { calledElement: 'supportCollaboration', globalConversation: true },
+      },
+    ],
+    edges: [
+      { id: 'f1', source: 'start', target: 'review' },
+      { id: 'f2', source: 'review', target: 'end' },
+      { id: 'a1', source: 'loanRef', target: 'review', kind: 'association' },
+      { id: 'a2', source: 'review', target: 'storeRef', kind: 'association' },
+      { id: 'v1', source: 'conv', target: 'bankPool', kind: 'conversationLink' },
+      { id: 'v2', source: 'conv', target: 'callConv', kind: 'conversationLink' },
+    ],
+  };
+
+  it('XML: participantRef 2 phía + messageFlowRef + global + link tới pool', async () => {
+    const xml = await bpmnGraphToXml(graph, 'shouldA', 'Should A');
+    for (const needle of [
+      'initiatingParticipantRef="ChoreoParticipant_Customer"',
+      '<bpmn:participantRef>ChoreoParticipant_Customer</bpmn:participantRef>',
+      '<bpmn:participantRef>ChoreoParticipant_Bank</bpmn:participantRef>',
+      '<bpmn:messageFlowRef>choreo_messageFlow</bpmn:messageFlowRef>',
+      'id="choreo_messageFlow"',
+      'sourceRef="ChoreoParticipant_Customer"',
+      'targetRef="ChoreoParticipant_Bank"',
+      '<bpmn:globalConversation id="Collaboration_1"',
+      '<bpmn:globalConversation id="supportCollaboration"',
+      'conversationLink id="v1"',
+      'sourceRef="conv" targetRef="bankPool"',
+      'participantMultiplicity',
+      'minimum="1" maximum="5"',
+      '<bpmn:interface id="Interface_LoanService" name="LoanService">',
+      '<bpmn:interfaceRef>Interface_LoanService</bpmn:interfaceRef>',
+      '<bpmn:operation id="Operation_LoanService_approve" name="approve"',
+      '<bpmn:inMessageRef>Message_loanRequested</bpmn:inMessageRef>',
+      '<bpmn:outMessageRef>Message_loanApproved</bpmn:outMessageRef>',
+      '<bpmn:itemDefinition',
+      'structureRef="com.acme.Loan"',
+      'itemSubjectRef="Item_com_acme_Loan_collection"',
+      'dataObjectRef="loanData"',
+      'dataStoreRef="loanStoreData"',
+      'ioSpecification id="review_ioSpecification"',
+      'dataInput id="review_in_amount"',
+      'dataInput id="review_in_docs"', 'name="docs" isCollection="true"',
+      'dataOutput id="review_out_approved"',
+      '<bpmn:dataInputRefs>review_in_amount</bpmn:dataInputRefs>',
+      '<bpmn:dataInputRefs>review_in_docs</bpmn:dataInputRefs>',
+      '<bpmn:dataOutputRefs>review_out_approved</bpmn:dataOutputRefs>',
+    ]) expect(xml).toContain(needle);
+    // Hai reference dùng chung một DataObject loanData.
+    expect(xml.match(/<bpmn:dataObject id="loanData"/g)).toHaveLength(1);
+    expect(xml.match(/dataObjectReference/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('roundtrip giữ band/message/global/link/data/io/pool props', async () => {
+    const parsed = await bpmnXmlToGraph(
+      await bpmnGraphToXml(graph, 'shouldA', 'Should A'),
+    );
+    const byId = Object.fromEntries(parsed.nodes.map((n) => [n.id, n]));
+    expect(byId.choreo.props).toMatchObject({
+      initiatingParticipantName: 'Customer',
+      nonInitiatingParticipantName: 'Bank',
+      messageName: 'loanRequested',
+    });
+    expect(byId.conv.props).toMatchObject({
+      participantName: 'Bank, Customer', globalConversation: true,
+    });
+    expect(byId.callConv.props).toMatchObject({
+      calledElement: 'supportCollaboration', globalConversation: true,
+    });
+    expect(parsed.edges.find((e) => e.id === 'v1')).toMatchObject({
+      source: 'conv', target: 'bankPool', kind: 'conversationLink',
+    });
+    expect(byId.bankPool.props).toMatchObject({
+      participantMultiplicityMin: '1', participantMultiplicityMax: '5',
+      interfaceName: 'LoanService',
+      interfaceOperations: 'approve(loanRequested->loanApproved); ping',
+    });
+    expect(byId.loanRef.props).toMatchObject({
+      dataReference: 'loanData', isCollection: true,
+      itemSubjectRef: 'com.acme.Loan',
+    });
+    expect(byId.storeRef.props).toMatchObject({
+      dataReference: 'loanStoreData', isCollection: true,
+      itemSubjectRef: 'com.acme.Loan',
+    });
+    expect(byId.review.props).toMatchObject({
+      ioDataInputs: 'amount:xsd:double; docs:com.acme.Doc[]',
+      ioDataOutputs: 'approved:xsd:boolean',
+    });
+    // Message flow tự sinh giữa participant không thành edge ma.
+    expect(parsed.edges.some((e) => e.id === 'choreo_messageFlow')).toBe(false);
+  });
+
+  it('normalize graph JSON giữ props mới + kind conversationLink', () => {
+    const normalized = normalizeBpmnGraph(JSON.parse(JSON.stringify(graph)));
+    const choreo = normalized?.nodes.find((n) => n.id === 'choreo');
+    expect(choreo?.props.initiatingParticipantName).toBe('Customer');
+    expect(choreo?.props.nonInitiatingParticipantName).toBe('Bank');
+    expect(normalized?.edges.find((e) => e.id === 'v1')?.kind)
+      .toBe('conversationLink');
+    expect(normalized?.nodes.find((n) => n.id === 'conv')
+      ?.props.globalConversation).toBe(true);
+  });
+
+  it('problems: choreography thiếu band dưới + multiplicity sai + link sai', () => {
+    const bad = structuredClone(graph);
+    delete bad.nodes.find((n) => n.id === 'choreo')!
+      .props.nonInitiatingParticipantName;
+    bad.nodes.find((n) => n.id === 'bankPool')!
+      .props.participantMultiplicityMin = '9';
+    bad.edges.push({
+      id: 'vBad', source: 'bankPool', target: 'customerPool',
+      kind: 'conversationLink',
+    });
+    const problems = bpmnLocalProblems(bad).join('\n');
+    expect(problems).toContain('non-initiating participant');
+    expect(problems).toContain('minimum > maximum');
+    expect(problems).toContain('Conversation link');
   });
 });

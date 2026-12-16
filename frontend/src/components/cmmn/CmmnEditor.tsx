@@ -974,6 +974,16 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
                       ))}
                   </select>
                 </div>
+                {field('Planning group',
+                  'Nhóm planning table lồng (planningTableId); trống = nằm trực tiếp trong table của owner.',
+                  selectedNode.props.planningTableId,
+                  (v) => patchNode({ planningTableId: v || undefined }),
+                  'vd: docsGroup')}
+                {field('Group parent',
+                  'Parent của nhóm: planning group cha hoặc id stage/human task owner; trống = cấp đầu.',
+                  selectedNode.props.planningTableParentId,
+                  (v) => patchNode({ planningTableParentId: v || undefined }),
+                  'vd: reviewStage')}
               </>)}
               {field('Documentation', 'Mô tả element.', selectedNode.props.documentation,
                 (v) => patchNode({ documentation: v }))}

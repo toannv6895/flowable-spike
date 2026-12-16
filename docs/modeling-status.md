@@ -534,3 +534,25 @@ Kiểm chứng tích hợp: mvn 226 run / 223 pass / 3 skipped broker gate;
 vitest 177/177; build pass; browser Chromium thật Design + BPMN
 loanApproval 0 pageerror, evidence 96..97-must-*.png; API smoke
 sequence next + simulation step PASS. Stack đã dừng, port sạch.
+
+## Should + giới hạn engine compile + simulation sâu (2026-12-16)
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Choreography participant band/diagram riêng | Done frontend: band initiating/non-initiating, message, filter diagram; >2 participant chỉ giữ 2 đầu khi import |
+| Conversation link/global | Done frontend XML; execute modeling-only chặn rõ |
+| Data reference/collection/ioSpecification/itemDefinition | Done props/XML/render marker |
+| Participant multiplicity/interface/operation | Done props/XML |
+| Planning table lồng | Done export/import giữ nhóm lồng 2 cấp |
+| DMN DRD/decision service | Done frontend nhiều decision/requirement/evaluate service; engine chỉ decision chính |
+| Multiple/parallel multiple event | Compile deploy: OR gateway/boundary riêng, parallel join; shape không an toàn 422 |
+| Complex gateway | Compile activation đếm token/inclusive; grammar ngoài phạm vi 422 |
+| Choreography execute | Compile send/receive pair, sub/call; thiếu participant/message 422 |
+| Conversation execute | Modeling-only, deploy chặn 422 (không semantics executable an toàn) |
+| Case file runtime | Compile variable/enforcer/sentry transition; delete on-part 422 |
+| Simulation process/call/case thật | Done start con thật/poll/complete/merge variables; async timer trong con partial |
+
+Kiểm chứng tích hợp: mvn 239 run / 236 pass / 3 skipped broker gate;
+vitest 193/193; tsc sạch; build pass; browser Chromium thật Design +
+DMN Bảng/DRD toggle 0 pageerror, evidence 98..100-*.png. Stack đã dừng,
+port sạch.

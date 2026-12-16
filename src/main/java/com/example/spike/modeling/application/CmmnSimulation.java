@@ -105,6 +105,12 @@ final class CmmnSimulation {
         String status = state.status.get(node.id());
         if (EVENTS.contains(node.type())
                 && ("available".equals(status) || "active".equals(status))) {
+            if ("caseFileItem".equals(node.type())) {
+                // Deploy compiles the item to a case variable; the
+                // simulated transition creates/updates that variable.
+                state.variables.putIfAbsent(node.id(),
+                        java.util.Map.of("_caseFileItem", node.id()));
+            }
             setStatus(node, "completed", "Event occurred");
             return true;
         }
@@ -115,7 +121,7 @@ final class CmmnSimulation {
         }
         if ("active".equals(status) && !CONTAINERS.contains(node.type())) {
             if (AUTO.contains(node.type())) {
-                return runAutoTask(node);
+                return runAutoTask(node, true);
             }
             setStatus(node, "completed", "Completed");
             return true;
@@ -131,14 +137,20 @@ final class CmmnSimulation {
                 .filter(node -> AUTO.contains(node.type()))
                 .toList();
         for (Node node : active) {
-            runAutoTask(node);
+            runAutoTask(node, false);
         }
     }
 
-    private boolean runAutoTask(Node node) {
-        String errorCode = service.executeNode(caller, node, state);
+    private boolean runAutoTask(Node node, boolean completeChild) {
+        String errorCode = service.executeNode(caller, node, state,
+                completeChild);
         if (errorCode != null) {
             return false;
+        }
+        if (state.waitingExecutions.remove(node.id())) {
+            // Child process/case still running: plan item stays active
+            // and the next step polls / trigger completes child tasks.
+            return true;
         }
         setStatus(node, "completed", "Completed");
         return true;

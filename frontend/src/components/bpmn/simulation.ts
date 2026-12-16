@@ -92,7 +92,7 @@ export class BpmnSimulation {
     this.incomingCount = new Map();
     for (const edge of graph.edges) {
       // Association (data/annotation/group/conversation link) không mang token.
-      if (edge.kind === 'association') continue;
+      if (edge.kind === 'association' || edge.kind === 'conversationLink') continue;
       this.outgoing.set(edge.source, [...(this.outgoing.get(edge.source) || []), edge]);
       if (edge.kind !== 'message') {
         this.incomingCount.set(edge.target,

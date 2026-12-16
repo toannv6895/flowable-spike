@@ -156,7 +156,7 @@ class ModelingHttpTest {
     }
 
     @Test
-    void validateAndDeployBlockModelingOnlyBpmnElements() throws Exception {
+    void validateCompilableBpmnElementsAndDeployBlocksGraphXmlMismatch() throws Exception {
         String key = "modelingOnly" + System.nanoTime();
         String content = """
                 {"nodes":[
@@ -177,16 +177,20 @@ class ModelingHttpTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(validateBody))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.valid").value(false))
+                // Multiple start / complex gateway / choreography
+                // compile at deploy now: warnings only, no
+                // modeling-only error.
+                .andExpect(jsonPath("$.valid").value(true))
                 .andReturn();
         JsonNode problems = objectMapper
                 .readTree(result.getResponse().getContentAsString())
                 .path("problems");
         assertThat(problemIds(problems)).contains(
-                "BPMN_MODELING_ONLY_NOT_DEPLOYABLE",
-                "BPMN_ENGINE_NOT_SUPPORTED",
+                "BPMN_CHOREOGRAPHY_MESSAGE_MISSING",
                 "BPMN_CANCEL_NOT_IN_TRANSACTION",
-                "BPMN_DATA_NAME_MISSING");
+                "BPMN_DATA_NAME_MISSING")
+                .doesNotContain("BPMN_MODELING_ONLY_NOT_DEPLOYABLE",
+                        "BPMN_ENGINE_NOT_SUPPORTED");
 
         String saveBody = "{\"type\":\"bpmn\",\"key\":\"" + key
                 + "\",\"name\":\"Modeling Only\",\"content\":" + content
@@ -196,11 +200,15 @@ class ModelingHttpTest {
                         .header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON).content(saveBody))
                 .andExpect(status().isOk());
+        // The saved XML does not contain the compilable graph
+        // elements, so deploy blocks instead of silently dropping
+        // them (real compiles are covered by
+        // ModelingEngineLimitsTest).
         mockMvc.perform(post(BASE + "/bpmn/" + key + "/deploy")
                         .header(USER, "olivia").header(TENANT, "default"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.message").value(
-                        containsString("modeling-only")));
+                        containsString("not present in the saved XML")));
     }
 
     @Test
@@ -719,9 +727,10 @@ class ModelingHttpTest {
     }
 
     @Test
-    void cmmnExtraElementsValidateDeployStartAndCaseFileBlocked() throws Exception {
-        // New node types are whitelisted; missing config warns per type and
-        // caseFileItem warns that the OSS engine does not run it.
+    void cmmnExtraElementsValidateDeployStartAndCaseFileCompiles() throws Exception {
+        // New node types are whitelisted; missing config warns per type.
+        // caseFileItem compiles at deploy to a case variable, so it no
+        // longer warns as not supported.
         String validateBody = """
                 {"content":{"nodes":[
                     {"id":"plain","type":"task","label":"Manual","props":{}},
@@ -747,9 +756,9 @@ class ModelingHttpTest {
                 "CMMN_HTTP_TASK_URL_MISSING",
                 "CMMN_SIGNAL_REFERENCE_MISSING",
                 "CMMN_VARIABLE_LISTENER_NAME_MISSING",
-                "CMMN_EVENT_LISTENER_EVENT_MISSING",
-                "CMMN_CASE_FILE_ITEM_NOT_SUPPORTED")
-                .doesNotContain("CMMN_NODE_TYPE_UNKNOWN");
+                "CMMN_EVENT_LISTENER_EVENT_MISSING")
+                .doesNotContain("CMMN_NODE_TYPE_UNKNOWN",
+                        "CMMN_CASE_FILE_ITEM_NOT_SUPPORTED");
 
         // Engine-accepted XML for the new types deploys and starts; script
         // and http tasks sit behind a user-event sentry so they do not run.
@@ -856,7 +865,9 @@ class ModelingHttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.caseInstanceId").isNotEmpty());
 
-        // Case file items save as modeling/XML but deploy is blocked clearly.
+        // Case file items compile to a case variable + enforcer:
+        // deploy and start succeed (deep coverage in
+        // ModelingEngineLimitsTest).
         String docKey = "caseFileCase" + System.nanoTime();
         body.put("key", docKey);
         body.put("content", objectMapper.readTree(
@@ -881,7 +892,13 @@ class ModelingHttpTest {
                 .andExpect(status().isOk());
         mockMvc.perform(post(BASE + "/cmmn/" + docKey + "/deploy")
                         .header(USER, "olivia").header(TENANT, "default"))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/cmmn/" + docKey + "/start")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"variables\":{}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.caseInstanceId").isNotEmpty());
     }
 
     @Test

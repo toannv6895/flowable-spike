@@ -302,10 +302,24 @@ public class CmmnValidator {
                                         + "' has no event reference"));
                     }
                 }
-                case "casefileitem" -> problems.add(ValidationProblem.warning(
-                        ProblemIds.CMMN_CASE_FILE_ITEM_NOT_SUPPORTED,
-                        "Case file item '" + id + "' is not run by the OSS "
-                                + "engine; modeling/XML only, deploy is blocked"));
+                case "casefileitem" -> {
+                    // Compiles at deploy to a case variable + variable
+                    // listener sentries + multiplicity enforcer
+                    // (CaseFileCompiler); only an invalid multiplicity
+                    // blocks deploy.
+                    String multiplicity = propsText(node, "multiplicity");
+                    if (multiplicity != null
+                            && !CaseFileCompiler.MULTIPLICITIES
+                                    .contains(multiplicity)) {
+                        problems.add(ValidationProblem.error(
+                                ProblemIds.CMMN_CASE_FILE_MULTIPLICITY_INVALID,
+                                "Case file item '" + id
+                                        + "' multiplicity '" + multiplicity
+                                        + "' must be one of "
+                                        + CaseFileCompiler.MULTIPLICITIES
+                                        + "; deploy is blocked"));
+                    }
+                }
                 default -> {
                     // stage / planFragment / milestone / userEventListener:
                     // no required reference configuration.
@@ -780,6 +794,18 @@ public class CmmnValidator {
                             ProblemIds.CMMN_SENTRY_EVENT_INVALID,
                             "Sentry '" + label + "' standard event '"
                                     + source.standardEvent() + "' is not a CMMN event"));
+                }
+                if ("casefileitem".equals(typesById.get(source.sourceId()))
+                        && source.standardEvent() != null
+                        && "delete".equals(normalizedType(
+                                source.standardEvent()))) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_CASE_FILE_TRANSITION_NOT_SUPPORTED,
+                            "Sentry '" + label + "' waits for case file "
+                                    + "item '" + source.sourceId()
+                                    + "' delete: the OSS variable event "
+                                    + "listener has no delete change type, "
+                                    + "so deploy is blocked"));
                 }
             }
             String condition = sentry.condition();
