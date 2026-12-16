@@ -1,0 +1,23 @@
+{
+  "before": {
+    "nodes": 7,
+    "edges": 6
+  },
+  "afterPaletteAdd": {
+    "nodes": 8,
+    "edges": 6
+  },
+  "afterUndo": {
+    "nodes": 7,
+    "edges": 6
+  },
+  "afterValidConnect": {
+    "nodes": 7,
+    "edges": 7
+  },
+  "afterInvalidConnect": {
+    "nodes": 7,
+    "edges": 7
+  },
+  "errors": []
+}

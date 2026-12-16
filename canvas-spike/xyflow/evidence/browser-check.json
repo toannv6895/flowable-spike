@@ -1,0 +1,28 @@
+{
+  "bpmn": {
+    "errors": [],
+    "roundTrip": {
+      "mode": "bpmn",
+      "ok": true,
+      "warnings": 0
+    },
+    "attribution": "none",
+    "counts": {
+      "nodes": 7,
+      "edges": 6
+    }
+  },
+  "cmmn": {
+    "errors": [],
+    "roundTrip": {
+      "mode": "cmmn",
+      "ok": true,
+      "warnings": 0
+    },
+    "attribution": "none",
+    "counts": {
+      "nodes": 3,
+      "edges": 1
+    }
+  }
+}

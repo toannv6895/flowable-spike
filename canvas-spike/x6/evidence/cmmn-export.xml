@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cmmn:definitions xmlns:cmmn="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:cmmndi="http://www.omg.org/spec/CMMN/20151109/CMMNDI" xmlns:dc="http://www.omg.org/spec/CMMN/20151109/DC" id="Defs_1" targetNamespace="http://orchestrate.example/cmmn">
+  <cmmn:case id="loanCase" name="Loan case">
+    <cmmn:casePlanModel id="plan" name="Loan case plan">
+      <cmmn:planItem id="pi_stage" definitionRef="stage" />
+      <cmmn:stage id="stage" name="Review stage">
+        <cmmn:planItem id="pi_humanTask" definitionRef="humanTask">
+          <cmmn:entryCriterion id="entry_1" sentryRef="entrySentry" />
+        </cmmn:planItem>
+        <cmmn:planItem id="pi_eventListener" definitionRef="eventListener" />
+        <cmmn:sentry id="entrySentry">
+          <cmmn:planItemOnPart id="onPart_1" sourceRef="pi_eventListener">
+            <cmmn:standardEvent>occur</cmmn:standardEvent>
+          </cmmn:planItemOnPart>
+        </cmmn:sentry>
+        <cmmn:humanTask id="humanTask" name="Review loan" />
+        <cmmn:userEventListener id="eventListener" name="Start review" />
+      </cmmn:stage>
+    </cmmn:casePlanModel>
+  </cmmn:case>
+  <cmmndi:CMMNDI>
+    <cmmndi:CMMNDiagram id="Diagram_1" cmmnElementRef="plan">
+      <cmmndi:CMMNShape id="shape_stage" cmmnElementRef="stage">
+        <dc:Bounds x="80" y="70" width="560" height="320" />
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="shape_eventListener" cmmnElementRef="eventListener">
+        <dc:Bounds x="140" y="210" width="130" height="64" />
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="shape_entrySentry" cmmnElementRef="entrySentry">
+        <dc:Bounds x="330" y="225" width="34" height="34" />
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="shape_humanTask" cmmnElementRef="humanTask">
+        <dc:Bounds x="430" y="206" width="150" height="72" />
+      </cmmndi:CMMNShape>
+    </cmmndi:CMMNDiagram>
+  </cmmndi:CMMNDI>
+</cmmn:definitions>

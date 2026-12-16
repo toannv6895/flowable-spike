@@ -1,0 +1,23 @@
+{
+  "dependencies": {
+    "@xyflow/react": "^12.8.0",
+    "antd": "^6.0.0",
+    "bpmn-moddle": "^9.0.0",
+    "cmmn-moddle": "^5.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.4.0",
+    "puppeteer-core": "^23.0.0",
+    "vite": "^6.3.0"
+  },
+  "name": "canvas-spike-xyflow",
+  "private": true,
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite --port 5211 --host 127.0.0.1",
+    "test": "esbuild test/roundtrip.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/rt.mjs && node node_modules/.cache/rt.mjs"
+  },
+  "type": "module"
+}

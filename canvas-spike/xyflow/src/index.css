@@ -1,0 +1,39 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.layout { display: flex; flex-direction: column; height: 100vh; }
+.topbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #e5e7eb; }
+.topbar .title { font-weight: 600; margin-right: 8px; }
+.topbar .spacer { flex: 1; }
+.main { display: flex; flex: 1; min-height: 0; }
+.palette { width: 168px; border-right: 1px solid #e5e7eb; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.palette .hint { font-size: 11px; color: #6b7280; margin-top: 6px; line-height: 1.5; }
+.canvas { flex: 1; min-width: 0; }
+.props { width: 264px; border-left: 1px solid #e5e7eb; padding: 12px; overflow-y: auto; }
+.props h4 { margin: 0 0 10px; }
+.props .field { margin-bottom: 10px; }
+.props .field label { display: block; font-size: 12px; color: #6b7280; margin-bottom: 4px; }
+
+/* ---- node shapes (tự vẽ, xyflow chỉ cho khung node/edge) ---- */
+.shape { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+  text-align: center; font-size: 12px; color: #111827; background: #fff; position: relative; }
+.react-flow__node.selected .shape { outline: 2px solid #1677ff; outline-offset: 2px; }
+.shape .tag { position: absolute; top: 3px; left: 6px; font-size: 9px; color: #9ca3af; text-transform: uppercase; }
+.shape.start, .shape.end, .shape.boundary { border-radius: 50%; }
+.shape.start { border: 2px solid #16a34a; }
+.shape.end { border: 4px solid #dc2626; }
+.shape.boundary { border: 2px double #d97706; background: #fffbeb; font-size: 15px; }
+.shape .ev-label { position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%);
+  white-space: nowrap; font-size: 11px; }
+.shape.gateway { background: transparent; }
+.shape.gateway .diamond { position: absolute; inset: 4px; background: #fff7ed;
+  border: 2px solid #ea580c; transform: rotate(45deg); border-radius: 6px; }
+.shape.gateway .x { position: relative; font-size: 20px; color: #ea580c; font-weight: 700; }
+.shape.userTask, .shape.serviceTask, .shape.humanTask { border: 2px solid #2563eb; border-radius: 10px; padding: 14px 8px 6px; }
+.shape.serviceTask { border-color: #7c3aed; }
+.shape.humanTask { border-color: #0891b2; clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%); }
+.shape.userEvent { border: 2px solid #db2777; background: #fdf2f8; padding: 6px;
+  clip-path: polygon(18% 0, 82% 0, 100% 50%, 82% 100%, 18% 100%, 0 50%); }
+.shape.stage { border: 2px dashed #0891b2; border-radius: 12px; background: rgba(8,145,178,.05);
+  align-items: flex-start; justify-content: flex-start; }
+.shape.stage .stage-label { padding: 6px 10px; font-weight: 600; color: #155e75; }
+.shape .meta { display: block; font-size: 10px; color: #6b7280; margin-top: 2px; }

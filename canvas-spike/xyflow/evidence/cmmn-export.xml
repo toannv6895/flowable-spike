@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cmmn:definitions xmlns:cmmn="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:sr="http://orchestrate.example/schema/sr" xmlns:cmmndi="http://www.omg.org/spec/CMMN/20151109/CMMNDI" xmlns:dc="http://www.omg.org/spec/CMMN/20151109/DC" xmlns:di="http://www.omg.org/spec/CMMN/20151109/DI" id="Definitions_1" targetNamespace="http://orchestrate.example/cmmn">
+  <cmmn:case id="loanCase" name="Loan case">
+    <cmmn:casePlanModel id="casePlanModel" name="Case plan">
+      <cmmn:planItem id="loanStage" name="Loan handling" definitionRef="loanStageDef" />
+      <cmmn:stage id="loanStageDef" name="Loan handling">
+        <cmmn:planItem id="approveTask" name="Approve loan" definitionRef="approveTaskDef">
+          <cmmn:entryCriterion id="sentry1_entry" sentryRef="sentry1" />
+        </cmmn:planItem>
+        <cmmn:planItem id="docsReceived" name="Documents received" definitionRef="docsReceivedDef" />
+        <cmmn:sentry id="sentry1" name="docsSentry">
+          <cmmn:planItemOnPart id="sentry1_onPart" sourceRef="docsReceived">
+            <cmmn:standardEvent>occur</cmmn:standardEvent>
+          </cmmn:planItemOnPart>
+        </cmmn:sentry>
+        <cmmn:humanTask id="approveTaskDef" name="Approve loan">
+          <cmmn:extensionElements>
+            <sr:reference formKey="loanApproveForm" slaKey="loanApplicationSLA" />
+          </cmmn:extensionElements>
+        </cmmn:humanTask>
+        <cmmn:userEventListener id="docsReceivedDef" name="Documents received" />
+      </cmmn:stage>
+    </cmmn:casePlanModel>
+  </cmmn:case>
+  <cmmndi:CMMNDI>
+    <cmmndi:CMMNDiagram id="CMMNDiagram_1" cmmnElementRef="loanCase">
+      <cmmndi:CMMNShape id="loanStage_di" cmmnElementRef="loanStage">
+        <dc:Bounds x="60" y="60" width="620" height="340" />
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="approveTask_di" cmmnElementRef="approveTask">
+        <dc:Bounds x="400" y="170" width="170" height="80" />
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="docsReceived_di" cmmnElementRef="docsReceived">
+        <dc:Bounds x="130" y="170" width="130" height="80" />
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNEdge id="sentry1_di" cmmnElementRef="sentry1" sourceCMMNElementRef="docsReceived" targetCMMNElementRef="approveTask">
+        <di:waypoint x="130" y="208" />
+        <di:waypoint x="560" y="208" />
+      </cmmndi:CMMNEdge>
+    </cmmndi:CMMNDiagram>
+  </cmmndi:CMMNDI>
+</cmmn:definitions>

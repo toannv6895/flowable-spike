@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cmmn:definitions xmlns:cmmn="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:flowable="http://flowable.org/cmmn" xmlns:cmmndi="http://www.omg.org/spec/CMMN/20151109/CMMNDI" xmlns:dc="http://www.omg.org/spec/CMMN/20151109/DC" id="Definitions_1" targetNamespace="http://orchestrate.example/cmmn">
+  <cmmn:case id="loanCase">
+    <cmmn:casePlanModel id="plan" name="Loan case">
+      <cmmn:planItem id="pi_stage" definitionRef="stage" />
+      <cmmn:stage id="stage" name="Review stage">
+        <cmmn:planItem id="pi_humanTask" definitionRef="humanTask">
+          <cmmn:entryCriterion id="entrySentry_entry" sentryRef="entrySentry" />
+        </cmmn:planItem>
+        <cmmn:planItem id="pi_eventListener" definitionRef="eventListener" />
+        <cmmn:sentry id="entrySentry">
+          <cmmn:planItemOnPart id="entrySentry_onPart" sourceRef="pi_eventListener">
+            <cmmn:standardEvent>occur</cmmn:standardEvent>
+          </cmmn:planItemOnPart>
+        </cmmn:sentry>
+        <cmmn:humanTask id="humanTask" name="Review loan" flowable:assignee="olivia" />
+        <cmmn:userEventListener id="eventListener" name="Start review" />
+      </cmmn:stage>
+    </cmmn:casePlanModel>
+  </cmmn:case>
+  <cmmndi:CMMNDI>
+    <cmmndi:CMMNDiagram id="Diagram_1" cmmnElementRef="plan">
+      <cmmndi:CMMNShape id="stage_di" cmmnElementRef="stage">
+        <dc:Bounds x="120" y="90" width="440" height="270" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="120" y="90" width="440" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="humanTask_di" cmmnElementRef="humanTask">
+        <dc:Bounds x="190" y="190" width="130" height="80" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="190" y="190" width="130" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="eventListener_di" cmmnElementRef="eventListener">
+        <dc:Bounds x="400" y="190" width="120" height="80" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="400" y="190" width="120" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="entrySentry_di" cmmnElementRef="entrySentry">
+        <dc:Bounds x="356" y="216" width="28" height="28" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="356" y="216" width="28" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+    </cmmndi:CMMNDiagram>
+  </cmmndi:CMMNDI>
+</cmmn:definitions>

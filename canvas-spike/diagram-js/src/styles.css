@@ -1,0 +1,16 @@
+.djs-palette { background: #fff; border: 1px solid #ccc; }
+.pal-icon { width: 40px; height: 40px; position: relative; cursor: grab; }
+.pal-icon::before {
+  content: ''; position: absolute; inset: 8px; border: 1.5px solid #333; background: #fff;
+}
+.pal-startEvent::before, .pal-endEvent::before, .pal-boundaryEvent::before { border-radius: 50%; }
+.pal-endEvent::before { border-width: 3.5px; }
+.pal-boundaryEvent::before { border-style: dashed; }
+.pal-userTask::before, .pal-serviceTask::before, .pal-humanTask::before { border-radius: 6px; }
+.pal-exclusiveGateway::before, .pal-sentry::before { transform: rotate(45deg); inset: 11px; }
+.pal-stage::before { border-radius: 8px; background: #fafafa; }
+.pal-userEventListener::before { border-radius: 12px; }
+.pal-connect::before { content: '→'; border: none; inset: 0; text-align: center; font-size: 22px; line-height: 40px; background: none; }
+.pal-delete::before { content: '✕'; border: none; inset: 0; text-align: center; font-size: 18px; line-height: 40px; background: none; }
+.djs-context-pad .entry { background: #fff; border: 1px solid #ccc; }
+.djs-element.selected .djs-outline { stroke: #1677ff; }

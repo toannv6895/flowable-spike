@@ -1,0 +1,33 @@
+{
+  "bpmn": {
+    "nodesSeed": 6,
+    "edgesSeed": 6,
+    "nodesAfterPaletteClick": 7,
+    "nodesAfterUndo": 6,
+    "nodesAfterPaletteDrag": 7,
+    "nodesAfterDragUndo": 6,
+    "formKeyInputFound": true,
+    "edgesBeforeConnect": 6,
+    "edgesAfterConnect": 7,
+    "edgesAfterConnectUndo": 6,
+    "xmlHasEditedFormKey": true,
+    "status": "round-trip warnings=0 extension-kept=true",
+    "nodesAfterRoundTrip": 6,
+    "watermarkLinks": 0,
+    "pageErrors": []
+  },
+  "cmmn": {
+    "nodesSeed": 4,
+    "edgesSeed": 2,
+    "nodesAfterPaletteClick": 5,
+    "nodesAfterUndo": 4,
+    "nodesAfterPaletteDrag": 5,
+    "nodesAfterDragUndo": 4,
+    "humanTaskPropsShown": true,
+    "xmlHasEditedFormKey": null,
+    "status": "round-trip warnings=0 extension-kept=true",
+    "nodesAfterRoundTrip": 4,
+    "watermarkLinks": 0,
+    "pageErrors": []
+  }
+}

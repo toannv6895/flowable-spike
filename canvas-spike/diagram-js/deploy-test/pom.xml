@@ -1,0 +1,12 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>spike</groupId><artifactId>deploy-test</artifactId><version>1</version>
+  <properties><maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
+  <dependencies>
+    <dependency><groupId>org.flowable</groupId><artifactId>flowable-engine</artifactId><version>8.0.0</version></dependency>
+    <dependency><groupId>org.flowable</groupId><artifactId>flowable-cmmn-engine</artifactId><version>8.0.0</version></dependency>
+    <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><version>2.3.232</version></dependency>
+    <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-simple</artifactId><version>2.0.16</version></dependency>
+  </dependencies>
+</project>
