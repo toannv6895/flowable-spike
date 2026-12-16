@@ -10,7 +10,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Service;
 
 /**
- * Seeds the default tenant with the sample DMN/BPMN definitions the editors
+ * Seeds the default tenant with the sample DMN/BPMN/CMMN definitions the editors
  * open on. Idempotent per definition (an existing latest version is left
  * untouched, so user edits survive restarts) and never fails startup.
  * Engine deployment stays on demand via the deploy/start/evaluate endpoints.
@@ -38,6 +38,9 @@ public class ModelingSeedService implements ApplicationRunner {
             seed(ModelingTypes.BPMN, ModelingSeedDefinitions.BPMN_KEY,
                     ModelingSeedDefinitions.BPMN_NAME, ModelingSeedDefinitions.BPMN_CONTENT,
                     ModelingSeedDefinitions.BPMN_XML);
+            seed(ModelingTypes.CMMN, ModelingSeedDefinitions.CMMN_KEY,
+                    ModelingSeedDefinitions.CMMN_NAME, ModelingSeedDefinitions.CMMN_CONTENT,
+                    ModelingSeedDefinitions.CMMN_XML);
         } catch (RuntimeException e) {
             log.warn("Modeling seed failed: {}", e.getMessage(), e);
         }

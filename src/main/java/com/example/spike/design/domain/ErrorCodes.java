@@ -4,6 +4,9 @@ package com.example.spike.design.domain;
 public final class ErrorCodes {
     public static final String NOT_FOUND = "DESIGN_NOT_FOUND";
     public static final String INVALID = "DESIGN_INVALID";
+    public static final String PACKAGE_EMPTY = "DESIGN_PACKAGE_EMPTY";
+    public static final String PACKAGE_NOT_DEPLOYED = "DESIGN_PACKAGE_NOT_DEPLOYED";
+    public static final String PACKAGE_NO_PREVIOUS = "DESIGN_PACKAGE_NO_PREVIOUS";
 
     private ErrorCodes() {
     }

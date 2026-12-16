@@ -370,3 +370,377 @@ describe('signal/escalation/conditional/link + bendpoint', () => {
     expect(bpmnLocalProblems(graph)).toEqual([]);
   });
 });
+
+
+describe('complex/data/group/task/businessRule/cancel', () => {
+  const graph: BpmnGraph = {
+    nodes: [
+      { id: 'start', type: 'startEvent', label: 'Start', x: 60, y: 160, props: {} },
+      { id: 'generic', type: 'task', label: 'Generic', x: 160, y: 140, props: {} },
+      { id: 'complex', type: 'complexGateway', label: 'Complex join', x: 340, y: 155, props: { activationCondition: '${done >= 2}' } },
+      { id: 'rules', type: 'businessRuleTask', label: 'Rules', x: 460, y: 140, props: { decisionKey: 'loanRules', resultVariable: 'ruleResult' } },
+      { id: 'tx', type: 'subProcess', label: 'Payment tx', x: 640, y: 90, w: 320, h: 200, props: { expanded: true, transaction: true } },
+      { id: 'txStart', type: 'startEvent', label: 'Tx start', x: 680, y: 160, props: { parentId: 'tx' } },
+      { id: 'txTask', type: 'userTask', label: 'Charge', x: 760, y: 140, props: { parentId: 'tx' } },
+      { id: 'txCancel', type: 'cancelEnd', label: 'Cancel tx', x: 900, y: 160, props: { parentId: 'tx' } },
+      { id: 'bCancel', type: 'boundaryCancel', label: 'Cancelled', x: 780, y: 275, props: { hostId: 'tx' } },
+      { id: 'store', type: 'dataStore', label: 'Loan store', x: 160, y: 300, props: { dataName: 'loanStore', dataState: 'archived', capacity: '1000' } },
+      { id: 'input', type: 'dataInput', label: 'Application', x: 320, y: 300, props: { dataName: 'application', isCollection: true } },
+      { id: 'output', type: 'dataOutput', label: 'Decision', x: 460, y: 300, props: { dataName: 'decision' } },
+      { id: 'grp', type: 'group', label: 'Review group', x: 140, y: 110, w: 300, h: 160, props: { groupCategory: 'Review' } },
+      { id: 'end', type: 'endEvent', label: 'End', x: 1020, y: 160, props: {} },
+      { id: 'cancelledEnd', type: 'endEvent', label: 'Cancelled end', x: 900, y: 320, props: {} },
+    ],
+    edges: [
+      { id: 'f1', source: 'start', target: 'generic' },
+      { id: 'f2', source: 'generic', target: 'complex' },
+      { id: 'f3', source: 'complex', target: 'rules' },
+      { id: 'f4', source: 'rules', target: 'tx' },
+      { id: 'f5', source: 'tx', target: 'end' },
+      { id: 'f6', source: 'txStart', target: 'txTask' },
+      { id: 'f7', source: 'txTask', target: 'txCancel' },
+      { id: 'f8', source: 'bCancel', target: 'cancelledEnd' },
+      { id: 'a1', source: 'input', target: 'generic', kind: 'association' },
+      { id: 'a2', source: 'generic', target: 'output', kind: 'association' },
+      { id: 'a3', source: 'store', target: 'rules', kind: 'association' },
+      { id: 'a4', source: 'grp', target: 'generic', kind: 'association' },
+    ],
+  };
+
+  it('XML có complex/task/businessRule/dataStore/io/group/cancel/data association', async () => {
+    const xml = await bpmnGraphToXml(graph, 'extended2', 'Extended 2');
+    for (const needle of ['complexGateway', 'activationCondition', '${done &gt;= 2}',
+      '<bpmn:task id="generic"', 'businessRuleTask', 'implementation="loanRules"',
+      'dataStoreReference', '<bpmn:dataStore id="store_store"',
+      'capacity="1000"', 'ioSpecification', 'dataInput id="input"',
+      'isCollection="true"', 'dataOutput id="output"', 'inputSet', 'outputSet',
+      '<bpmn:group id="grp"', 'categoryValue', 'value="Review"',
+      'transaction id="tx"', 'dataInputAssociation', 'dataOutputAssociation']) {
+      expect(xml).toContain(needle);
+    }
+    expect(xml.match(/cancelEventDefinition/g)).toHaveLength(2);
+  });
+
+  it('roundtrip giữ type/props/parent/data association', async () => {
+    const parsed = await bpmnXmlToGraph(
+      await bpmnGraphToXml(graph, 'extended2', 'Extended 2'),
+    );
+    const byId = Object.fromEntries(parsed.nodes.map((n) => [n.id, n]));
+    expect(byId.generic.type).toBe('task');
+    expect(byId.complex).toMatchObject({
+      type: 'complexGateway', props: { activationCondition: '${done >= 2}' },
+    });
+    expect(byId.rules).toMatchObject({
+      type: 'businessRuleTask', props: { decisionKey: 'loanRules' },
+    });
+    expect(byId.store).toMatchObject({
+      type: 'dataStore',
+      props: { dataName: 'loanStore', dataState: 'archived', capacity: '1000' },
+    });
+    expect(byId.input).toMatchObject({
+      type: 'dataInput', props: { dataName: 'application', isCollection: true },
+    });
+    expect(byId.output).toMatchObject({
+      type: 'dataOutput', props: { dataName: 'decision' },
+    });
+    expect(byId.grp).toMatchObject({
+      type: 'group', props: { groupCategory: 'Review' }, w: 300, h: 160,
+    });
+    expect(byId.tx.props.transaction).toBe(true);
+    expect(byId.txCancel).toMatchObject({
+      type: 'cancelEnd', props: { parentId: 'tx' },
+    });
+    expect(byId.bCancel).toMatchObject({
+      type: 'boundaryCancel', props: { hostId: 'tx' },
+    });
+    const associations = parsed.edges.filter((e) => e.kind === 'association');
+    expect(associations.map((e) => `${e.source}->${e.target}`).sort()).toEqual([
+      'grp->generic', 'input->generic', 'generic->output', 'store->rules',
+    ].sort());
+  });
+
+  it('problems: chỉ cảnh báo engine không execute complex/businessRule', () => {
+    const problems = bpmnLocalProblems(graph);
+    expect(problems).toHaveLength(2);
+    expect(problems.every((p) => p.includes('engine không'))).toBe(true);
+    const bad = structuredClone(graph);
+    bad.nodes.find((n) => n.id === 'tx')!.props.transaction = false;
+    bad.nodes.find((n) => n.id === 'store')!.props.dataName = undefined;
+    const badProblems = bpmnLocalProblems(bad);
+    expect(badProblems.some((p) => p.includes('transaction subprocess'))).toBe(true);
+    expect(badProblems.some((p) => p.includes('chưa có tên dữ liệu'))).toBe(true);
+  });
+});
+
+describe('multiple event + choreography/conversation (modeling-only)', () => {
+  const graph: BpmnGraph = {
+    nodes: [
+      { id: 'mStart', type: 'multipleStart', label: 'Multi start', x: 60, y: 60, props: { eventDefinitions: 'message:loanRequested; timer:PT1H' } },
+      { id: 'work', type: 'userTask', label: 'Work', x: 160, y: 40, props: {} },
+      { id: 'bMulti', type: 'multipleBoundary', label: 'Multi boundary', x: 210, y: 105, props: { hostId: 'work', eventDefinitions: 'signal:cancel; error:FAILED', cancelActivity: false } },
+      { id: 'mCatch', type: 'multipleCatch', label: 'Multi catch', x: 360, y: 60, props: { eventDefinitions: 'message:docs; signal:ready' } },
+      { id: 'pmCatch', type: 'parallelMultipleCatch', label: 'Parallel multi', x: 460, y: 60, props: { eventDefinitions: 'message:a; message:b; timer:P1D' } },
+      { id: 'end', type: 'endEvent', label: 'End', x: 560, y: 60, props: {} },
+      { id: 'choreo1', type: 'choreographyTask', label: 'Request loan', x: 60, y: 220, props: { participantName: 'Customer', messageName: 'loanRequested' } },
+      { id: 'subChoreo', type: 'subChoreography', label: 'Review choreo', x: 260, y: 190, w: 340, h: 200, props: { participantName: 'Bank', expanded: true } },
+      { id: 'choreo2', type: 'choreographyTask', label: 'Approve', x: 320, y: 250, props: { parentId: 'subChoreo', participantName: 'Bank' } },
+      { id: 'callChoreo', type: 'callChoreography', label: 'Call payment', x: 660, y: 220, props: { participantName: 'Bank', calledElement: 'paymentChoreography' } },
+      { id: 'conv1', type: 'conversation', label: 'Loan conversation', x: 60, y: 460, props: { participantName: 'Bank' } },
+      { id: 'subConv', type: 'subConversation', label: 'Docs conversation', x: 240, y: 430, w: 300, h: 180, props: { expanded: true } },
+      { id: 'conv2', type: 'conversation', label: 'Upload docs', x: 320, y: 490, props: { parentId: 'subConv' } },
+      { id: 'callConv', type: 'callConversation', label: 'Call support', x: 620, y: 460, props: { calledElement: 'supportCollaboration' } },
+    ],
+    edges: [
+      { id: 'f1', source: 'mStart', target: 'work' },
+      { id: 'f2', source: 'work', target: 'mCatch' },
+      { id: 'f3', source: 'mCatch', target: 'pmCatch' },
+      { id: 'f4', source: 'pmCatch', target: 'end' },
+      { id: 'f5', source: 'bMulti', target: 'end' },
+      { id: 'c1', source: 'choreo1', target: 'subChoreo' },
+      { id: 'c2', source: 'subChoreo', target: 'callChoreo' },
+      { id: 'v1', source: 'conv1', target: 'callConv', kind: 'association' },
+    ],
+  };
+
+  it('XML có choreography/conversation root riêng + multiple definitions', async () => {
+    const xml = await bpmnGraphToXml(graph, 'modelingOnly', 'Modeling only');
+    for (const needle of ['<bpmn:choreography id="modelingOnly_choreography"',
+      'choreographyTask', 'subChoreography', 'callChoreography',
+      'calledChoreographyRef="paymentChoreography"',
+      '<bpmn:participantRef>', 'initiatingParticipantRef=',
+      '<bpmn:conversation id="conv1"', 'subConversation', 'callConversation',
+      'calledCollaborationRef="supportCollaboration"', 'conversationLink',
+      'parallelMultiple="true"', 'cancelActivity="false"']) {
+      expect(xml).toContain(needle);
+    }
+    // mStart 2 + bMulti 2 + mCatch 2 + pmCatch 3 = 9 event definition.
+    expect(xml.match(/EventDefinition/g)?.length).toBeGreaterThanOrEqual(9);
+  });
+
+  it('roundtrip giữ type/parent/props/link', async () => {
+    const parsed = await bpmnXmlToGraph(
+      await bpmnGraphToXml(graph, 'modelingOnly', 'Modeling only'),
+    );
+    const byId = Object.fromEntries(parsed.nodes.map((n) => [n.id, n]));
+    expect(byId.mStart).toMatchObject({
+      type: 'multipleStart',
+      props: { eventDefinitions: 'message:loanRequested; timer:PT1H' },
+    });
+    expect(byId.mCatch.type).toBe('multipleCatch');
+    expect(byId.pmCatch).toMatchObject({
+      type: 'parallelMultipleCatch',
+      props: { eventDefinitions: 'message:a; message:b; timer:P1D' },
+    });
+    expect(byId.bMulti).toMatchObject({
+      type: 'multipleBoundary',
+      props: {
+        hostId: 'work', cancelActivity: false,
+        eventDefinitions: 'signal:cancel; error:FAILED',
+      },
+    });
+    expect(byId.choreo1).toMatchObject({
+      type: 'choreographyTask', props: { participantName: 'Customer' },
+    });
+    expect(byId.subChoreo.type).toBe('subChoreography');
+    expect(byId.choreo2).toMatchObject({
+      type: 'choreographyTask', props: { parentId: 'subChoreo' },
+    });
+    expect(byId.callChoreo).toMatchObject({
+      type: 'callChoreography', props: { calledElement: 'paymentChoreography' },
+    });
+    expect(byId.conv1.type).toBe('conversation');
+    expect(byId.subConv.type).toBe('subConversation');
+    expect(byId.conv2).toMatchObject({
+      type: 'conversation', props: { parentId: 'subConv' },
+    });
+    expect(byId.callConv).toMatchObject({
+      type: 'callConversation', props: { calledElement: 'supportCollaboration' },
+    });
+    expect(parsed.edges.find((e) => e.id === 'v1')).toMatchObject({
+      source: 'conv1', target: 'callConv', kind: 'association',
+    });
+    expect(parsed.edges.filter((e) => e.id.startsWith('c'))).toHaveLength(2);
+  });
+
+  it('problems: modeling-only + multiple thiếu definition', () => {
+    const problems = bpmnLocalProblems(graph);
+    expect(problems.filter((p) => p.includes('modeling-only'))).toHaveLength(12);
+    const bad = structuredClone(graph);
+    bad.nodes.find((n) => n.id === 'mCatch')!.props.eventDefinitions = 'message:only';
+    expect(bpmnLocalProblems(bad)
+      .some((p) => p.includes('ít nhất 2 event definition'))).toBe(true);
+  });
+});
+
+describe('import choreography-only XML', () => {
+  it('không có process vẫn đọc được choreography task', async () => {
+    const parsed = await bpmnXmlToGraph(`<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  id="Defs" targetNamespace="http://example">
+  <bpmn:choreography id="Choreo_1">
+    <bpmn:participant id="P1" name="Bank" />
+    <bpmn:choreographyTask id="ct1" name="Approve"
+      initiatingParticipantRef="P1">
+      <bpmn:participantRef>P1</bpmn:participantRef>
+    </bpmn:choreographyTask>
+  </bpmn:choreography>
+</bpmn:definitions>`);
+    expect(parsed.nodes).toHaveLength(1);
+    expect(parsed.nodes[0]).toMatchObject({
+      type: 'choreographyTask', props: { participantName: 'Bank' },
+    });
+  });
+});
+
+describe('ad-hoc subprocess + standard loop', () => {
+  const graph: BpmnGraph = {
+    nodes: [
+      { id: 'start', type: 'startEvent', label: 'Start', x: 60, y: 180, props: {} },
+      {
+        id: 'adhoc', type: 'adHocSubProcess', label: 'Ad hoc', x: 160, y: 90,
+        w: 420, h: 260,
+        props: {
+          adHoc: true, adHocOrdering: 'sequential',
+          adHocCompletionCondition: '${done}',
+          adHocCancelRemainingInstances: false, expanded: true,
+        },
+      },
+      {
+        id: 'review', type: 'userTask', label: 'Review', x: 200, y: 140,
+        props: { parentId: 'adhoc', assignee: 'olivia' },
+      },
+      {
+        id: 'approve', type: 'userTask', label: 'Approve', x: 380, y: 140,
+        props: { parentId: 'adhoc' },
+      },
+      {
+        id: 'retry', type: 'serviceTask', label: 'Retry call', x: 660, y: 160,
+        props: {
+          serviceKey: 'customerService', loopType: 'standard',
+          loopCondition: '${retry < 3}', loopMaximum: '3',
+          loopTestBefore: true,
+        },
+      },
+      { id: 'end', type: 'endEvent', label: 'End', x: 860, y: 180, props: {} },
+    ],
+    edges: [
+      { id: 'f1', source: 'start', target: 'adhoc' },
+      { id: 'f2', source: 'adhoc', target: 'retry' },
+      { id: 'f3', source: 'retry', target: 'end' },
+    ],
+  };
+
+  it('export bpmn:adHocSubProcess + standardLoopCharacteristics', async () => {
+    const xml = await bpmnGraphToXml(graph, 'adhocProcess', 'Ad hoc');
+    expect(xml).toContain('<bpmn:adHocSubProcess id="adhoc"');
+    expect(xml).toContain('ordering="Sequential"');
+    expect(xml).toContain('cancelRemainingInstances="false"');
+    expect(xml).toContain('<bpmn:completionCondition');
+    expect(xml).toContain('${done}');
+    expect(xml).toContain('<bpmn:standardLoopCharacteristics');
+    expect(xml).toContain('testBefore="true"');
+    expect(xml).toContain('loopMaximum="3"');
+    expect(xml).toContain('<bpmn:loopCondition');
+    expect(xml).toContain('${retry &lt; 3}');
+    expect(xml).not.toContain('multiInstanceLoopCharacteristics');
+  });
+
+  it('roundtrip xml -> graph giữ ad-hoc props, con và loop props', async () => {
+    const parsed = await bpmnXmlToGraph(
+      await bpmnGraphToXml(graph, 'adhocProcess', 'Ad hoc'),
+    );
+    const adhoc = parsed.nodes.find((n) => n.id === 'adhoc');
+    expect(adhoc?.type).toBe('adHocSubProcess');
+    expect(adhoc?.props).toMatchObject({
+      adHoc: true, adHocOrdering: 'sequential',
+      adHocCompletionCondition: '${done}',
+      adHocCancelRemainingInstances: false,
+    });
+    expect(parsed.nodes.find((n) => n.id === 'review')?.props.parentId)
+      .toBe('adhoc');
+    const retry = parsed.nodes.find((n) => n.id === 'retry');
+    expect(retry?.props).toMatchObject({
+      loopType: 'standard', loopCondition: '${retry < 3}',
+      loopMaximum: '3', loopTestBefore: true,
+    });
+    expect(retry?.props.multiInstance).toBeUndefined();
+  });
+
+  it('import XML ngoài: adHocSubProcess mặc định parallel + loop testBefore=false', async () => {
+    const parsed = await bpmnXmlToGraph(`<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  id="Defs" targetNamespace="http://example">
+  <bpmn:process id="p" isExecutable="true">
+    <bpmn:adHocSubProcess id="ah" name="AH">
+      <bpmn:userTask id="t1" name="T1" />
+    </bpmn:adHocSubProcess>
+    <bpmn:userTask id="loopTask" name="Loop">
+      <bpmn:standardLoopCharacteristics testBefore="false" loopMaximum="5">
+        <bpmn:loopCondition xsi:type="bpmn:tFormalExpression"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\${again}</bpmn:loopCondition>
+      </bpmn:standardLoopCharacteristics>
+    </bpmn:userTask>
+  </bpmn:process>
+</bpmn:definitions>`);
+    expect(parsed.nodes.find((n) => n.id === 'ah')?.props).toMatchObject({
+      adHoc: true, adHocOrdering: 'parallel',
+    });
+    expect(parsed.nodes.find((n) => n.id === 't1')?.props.parentId).toBe('ah');
+    expect(parsed.nodes.find((n) => n.id === 'loopTask')?.props)
+      .toMatchObject({
+        loopType: 'standard', loopMaximum: '5', loopTestBefore: false,
+        loopCondition: '${again}',
+      });
+  });
+
+  it('normalize: subProcess + adHoc=true thành type adHocSubProcess', () => {
+    const normalized = normalizeBpmnGraph({
+      nodes: [{
+        id: 'ah', type: 'subProcess', label: 'AH', x: 0, y: 0,
+        props: { adHoc: true, adHocOrdering: 'sequential' },
+      }],
+      edges: [],
+    });
+    expect(normalized?.nodes[0].type).toBe('adHocSubProcess');
+    expect(normalized?.nodes[0].props.adHocOrdering).toBe('sequential');
+  });
+
+  it('validate: ad-hoc rỗng, loop+MI, loopMaximum sai, loop thiếu điều kiện', () => {
+    const bad: BpmnGraph = {
+      nodes: [
+        { id: 's', type: 'startEvent', label: 'S', x: 0, y: 0, props: {} },
+        {
+          id: 'ah', type: 'adHocSubProcess', label: 'Empty ad hoc',
+          x: 100, y: 0, props: { adHoc: true },
+        },
+        {
+          id: 't', type: 'userTask', label: 'Both loops', x: 600, y: 0,
+          props: {
+            loopType: 'standard', loopMaximum: '0',
+            multiInstance: 'parallel', miCollection: '${items}',
+          },
+        },
+        {
+          id: 't2', type: 'userTask', label: 'No condition', x: 800, y: 0,
+          props: { loopType: 'standard' },
+        },
+        { id: 'e', type: 'endEvent', label: 'E', x: 1000, y: 0, props: {} },
+      ],
+      edges: [
+        { id: 'f1', source: 's', target: 'ah' },
+        { id: 'f2', source: 'ah', target: 't' },
+        { id: 'f3', source: 't', target: 't2' },
+        { id: 'f4', source: 't2', target: 'e' },
+      ],
+    };
+    const problems = bpmnLocalProblems(bad).join('\n');
+    expect(problems).toContain('chưa có activity bên trong');
+    expect(problems).toContain('cả standard loop và multi-instance');
+    expect(problems).toContain('loopMaximum "0"');
+    expect(problems).toContain('chưa có loop condition/maximum');
+    // Graph hợp lệ: ad-hoc không cần start/end bên trong.
+    expect(bpmnLocalProblems(graph)
+      .filter((p) => p.includes('Ad-hoc') || p.includes('Standard loop')))
+      .toEqual([]);
+  });
+});

@@ -23,9 +23,17 @@ import {
   append as svgAppend, attr as svgAttr, create as svgCreate,
 } from 'tiny-svg';
 import {
-  BPMN_END_TYPES, BPMN_NODE_TYPES, BPMN_START_TYPES, BpmnEdge, BpmnGraph,
-  BpmnNode, BpmnNodeProps, BpmnNodeType, isBoundary, isContainer, nextBpmnId,
+  BPMN_CONVERSATION_TYPES, BPMN_DATA_TYPES, BPMN_END_TYPES, BPMN_NODE_TYPES,
+  BPMN_START_TYPES, BpmnEdge, BpmnGraph, BpmnNode, BpmnNodeProps,
+  BpmnNodeType, isBoundary, isContainer, isFlowContainer, nextBpmnId,
 } from './model';
+
+/** Activity gắn được boundary event. */
+const BOUNDARY_HOST_TYPES: BpmnNodeType[] = [
+  'userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
+  'sendTask', 'receiveTask', 'manualTask', 'task', 'businessRuleTask',
+  'subProcess', 'adHocSubProcess',
+];
 
 const STROKE = '#333', FILL = '#fff';
 
@@ -90,7 +98,13 @@ class Renderer extends BaseRenderer {
       case 'conditionalCatch':
       case 'boundaryConditional':
       case 'linkCatch':
-      case 'linkThrow': {
+      case 'linkThrow':
+      case 'boundaryCancel':
+      case 'cancelEnd':
+      case 'multipleStart':
+      case 'multipleCatch':
+      case 'parallelMultipleCatch':
+      case 'multipleBoundary': {
         const nonInterrupting = isBoundary(el.type)
           && (props.cancelActivity === false
             || el.type === 'boundaryCompensation');
@@ -102,7 +116,8 @@ class Renderer extends BaseRenderer {
         // Catch/boundary: vòng tròn đôi; throw/start: vòng đơn.
         if (isBoundary(el.type)
           || ['intermediateMessage', 'intermediateTimer', 'signalCatch',
-            'conditionalCatch', 'linkCatch'].includes(el.type)) {
+            'conditionalCatch', 'linkCatch', 'multipleCatch',
+            'parallelMultipleCatch'].includes(el.type)) {
           shapeEl(g, 'circle', {
             cx: w / 2, cy: h / 2, r: w / 2 - 5, fill: 'none',
             'stroke-dasharray': nonInterrupting ? '4 2' : 'none',
@@ -177,6 +192,29 @@ class Renderer extends BaseRenderer {
         if (el.type === 'terminateEnd') {
           shapeEl(g, 'circle', { cx: w / 2, cy: h / 2, r: 8, fill: STROKE });
         }
+        if (el.type === 'boundaryCancel' || el.type === 'cancelEnd') {
+          shapeEl(g, 'path', {
+            d: `M ${w / 2 - 7} ${h / 2 - 7} L ${w / 2 + 7} ${h / 2 + 7}`
+              + ` M ${w / 2 + 7} ${h / 2 - 7} L ${w / 2 - 7} ${h / 2 + 7}`,
+            fill: 'none', 'stroke-width': 2.5,
+          });
+        }
+        if (['multipleStart', 'multipleCatch', 'parallelMultipleCatch',
+          'multipleBoundary'].includes(el.type)) {
+          // Ngũ giác multiple; parallel multiple thêm dấu + ở giữa.
+          const points = Array.from({ length: 5 }, (_, i) => {
+            const angle = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
+            return `${w / 2 + 9 * Math.cos(angle)},${h / 2 + 9 * Math.sin(angle)}`;
+          }).join(' ');
+          shapeEl(g, 'polygon', { points, fill: 'none' });
+          if (el.type === 'parallelMultipleCatch') {
+            shapeEl(g, 'path', {
+              d: `M ${w / 2} ${h / 2 - 4} L ${w / 2} ${h / 2 + 4}`
+                + ` M ${w / 2 - 4} ${h / 2} L ${w / 2 + 4} ${h / 2}`,
+              fill: 'none', 'stroke-width': 2,
+            });
+          }
+        }
         if (el.type === 'compensateEnd' || el.type === 'boundaryCompensation') {
           shapeEl(g, 'path', {
             d: `M ${w/2-2} ${h/2-8} L ${w/2-12} ${h/2} L ${w/2-2} ${h/2+8} Z M ${w/2+10} ${h/2-8} L ${w/2} ${h/2} L ${w/2+10} ${h/2+8} Z`,
@@ -203,10 +241,101 @@ class Renderer extends BaseRenderer {
         lines.forEach((line: string, i: number) => text(g, line, 20, 20 + i * 15, 11, 'start'));
         break;
       }
+      case 'dataStore': {
+        // Hình trụ kho dữ liệu.
+        shapeEl(g, 'path', {
+          d: `M 2 10 L 2 ${h - 10} A ${w / 2 - 2} 9 0 0 0 ${w - 2} ${h - 10}`
+            + ` L ${w - 2} 10`,
+          fill: FILL,
+        });
+        shapeEl(g, 'ellipse', { cx: w / 2, cy: 10, rx: w / 2 - 2, ry: 9 });
+        shapeEl(g, 'path', {
+          d: `M 2 22 A ${w / 2 - 2} 9 0 0 0 ${w - 2} 22`, fill: 'none',
+        });
+        text(g, label, w / 2, h + 14, 11);
+        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 16, 10);
+        break;
+      }
+      case 'dataInput':
+      case 'dataOutput': {
+        shapeEl(g, 'path', {
+          d: `M 2 2 L ${w - 14} 2 L ${w - 2} 14 L ${w - 2} ${h - 2} L 2 ${h - 2} Z`,
+        });
+        shapeEl(g, 'path', { d: `M ${w - 14} 2 L ${w - 14} 14 L ${w - 2} 14`, fill: 'none' });
+        // Mũi tên rỗng: input hướng vào (phải), output hướng ra (trái)... 
+        // theo BPMN: data input mũi tên trắng chỉ vào, output đen chỉ ra.
+        const arrow = el.type === 'dataInput'
+          ? `M 10 ${h / 2 - 7} L 24 ${h / 2 - 7} L 24 ${h / 2 - 13}`
+            + ` L 38 ${h / 2} L 24 ${h / 2 + 13} L 24 ${h / 2 + 7}`
+            + ` L 10 ${h / 2 + 7} Z`
+          : `M ${w - 10} ${h / 2 - 7} L ${w - 24} ${h / 2 - 7}`
+            + ` L ${w - 24} ${h / 2 - 13} L ${w - 38} ${h / 2}`
+            + ` L ${w - 24} ${h / 2 + 13} L ${w - 24} ${h / 2 + 7}`
+            + ` L ${w - 10} ${h / 2 + 7} Z`;
+        shapeEl(g, 'path', {
+          d: arrow, fill: el.type === 'dataOutput' ? STROKE : FILL,
+        });
+        text(g, label, w / 2, h + 14, 11);
+        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 8, 10);
+        break;
+      }
+      case 'group': {
+        shapeEl(g, 'rect', {
+          x: 0, y: 0, width: w, height: h, rx: 14, fill: 'none',
+          'stroke-dasharray': '8 5 2 5',
+        });
+        text(g, label, w / 2, h + 14, 11);
+        break;
+      }
+      case 'choreographyTask':
+      case 'callChoreography':
+      case 'subChoreography': {
+        shapeEl(g, 'rect', {
+          x: 0, y: 0, width: w, height: h, rx: 10,
+          fill: el.type === 'subChoreography' ? '#fdf6ec' : FILL,
+          'stroke-width': el.type === 'callChoreography' ? 3.5 : 1.5,
+        });
+        // Band participant ở trên (initiating = trắng, còn lại xám).
+        shapeEl(g, 'path', {
+          d: `M 0 22 L ${w} 22`, fill: 'none',
+        });
+        shapeEl(g, 'rect', {
+          x: 1, y: 1, width: w - 2, height: 21, fill: '#e8e8e8',
+          stroke: 'none',
+        });
+        text(g, props.participantName || 'Participant', w / 2, 16, 10);
+        text(g, label, w / 2, h / 2 + 16, 12);
+        if (el.type === 'subChoreography' && props.expanded === false) {
+          shapeEl(g, 'rect', {
+            x: w / 2 - 9, y: h - 24, width: 18, height: 18, fill: '#fff',
+          });
+          text(g, '+', w / 2, h - 10, 14);
+        }
+        break;
+      }
+      case 'conversation':
+      case 'callConversation':
+      case 'subConversation': {
+        // Lục giác conversation; sub = lục giác lớn chứa node con.
+        const inset = Math.min(24, w / 4);
+        shapeEl(g, 'path', {
+          d: `M ${inset} 1 L ${w - inset} 1 L ${w - 1} ${h / 2}`
+            + ` L ${w - inset} ${h - 1} L ${inset} ${h - 1} L 1 ${h / 2} Z`,
+          fill: el.type === 'subConversation' ? '#f3f8f3' : FILL,
+          'stroke-width': el.type === 'callConversation' ? 3.5 : 1.5,
+        });
+        if (el.type === 'subConversation') {
+          text(g, label, w / 2, 18, 12);
+        } else {
+          text(g, label, w / 2, h / 2 + 4, 11);
+        }
+        break;
+      }
       case 'exclusiveGateway':
       case 'parallelGateway':
       case 'inclusiveGateway':
-      case 'eventGateway': {
+      case 'eventGateway':
+      case 'complexGateway': {
         shapeEl(g, 'path', {
           d: `M ${w / 2} 1 L ${w - 1} ${h / 2} L ${w / 2} ${h - 1} L 1 ${h / 2} Z`,
         });
@@ -217,8 +346,13 @@ class Renderer extends BaseRenderer {
             ? ''
             : el.type === 'eventGateway'
               ? ''
-              : `M ${w / 2} ${h / 2 - 10} L ${w / 2} ${h / 2 + 10}`
-                + ` M ${w / 2 - 10} ${h / 2} L ${w / 2 + 10} ${h / 2}`;
+              : el.type === 'complexGateway'
+                // Dấu hoa thị complex gateway.
+                ? `M ${w / 2} ${h / 2 - 11} L ${w / 2} ${h / 2 + 11}`
+                  + ` M ${w / 2 - 10} ${h / 2 - 6} L ${w / 2 + 10} ${h / 2 + 6}`
+                  + ` M ${w / 2 + 10} ${h / 2 - 6} L ${w / 2 - 10} ${h / 2 + 6}`
+                : `M ${w / 2} ${h / 2 - 10} L ${w / 2} ${h / 2 + 10}`
+                  + ` M ${w / 2 - 10} ${h / 2} L ${w / 2 + 10} ${h / 2}`;
         if (el.type === 'inclusiveGateway') {
           shapeEl(g, 'circle', { cx: w/2, cy: h/2, r: 9, fill: 'none', 'stroke-width': 2.5 });
         }
@@ -231,12 +365,13 @@ class Renderer extends BaseRenderer {
         break;
       }
       case 'subProcess':
+      case 'adHocSubProcess':
       case 'pool':
       case 'lane': {
+        const isSub = el.type === 'subProcess' || el.type === 'adHocSubProcess';
         shapeEl(g, 'rect', {
-          x: 0, y: 0, width: w, height: h, rx: el.type === 'subProcess' ? 12 : 2,
+          x: 0, y: 0, width: w, height: h, rx: isSub ? 12 : 2,
           fill: el.type === 'pool' ? '#f7f9fc' : el.type === 'lane' ? '#eef3fa' : '#fffdf5',
-          'stroke-dasharray': el.type === 'subProcess' ? 'none' : 'none',
           'stroke-width': el.type === 'pool' ? 2 : 1.5,
         });
         if (el.type === 'pool') {
@@ -248,12 +383,20 @@ class Renderer extends BaseRenderer {
         } else {
           text(g, label, 10, 18, 12, 'start');
         }
-        if (el.type === 'subProcess' && props.expanded === false) {
+        if (isSub && props.expanded === false) {
           shapeEl(g, 'rect', {
             x: w / 2 - 9, y: h - 24, width: 18, height: 18, fill: '#fff',
           });
           text(g, '+', w / 2, h - 10, 14);
         }
+        // Marker đáy: ~ ad-hoc, ↻ standard loop, ≡/‖ multi-instance.
+        const markers = [
+          el.type === 'adHocSubProcess' || props.adHoc ? '~' : '',
+          props.loopType === 'standard' ? '↻' : '',
+          props.multiInstance && props.multiInstance !== 'none'
+            ? (props.multiInstance === 'sequential' ? '≡' : '‖') : '',
+        ].filter(Boolean).join(' ');
+        if (markers && isSub) text(g, markers, w / 2, h - 8, 15);
         break;
       }
       default: { // tasks
@@ -267,17 +410,21 @@ class Renderer extends BaseRenderer {
         } else {
           const glyph = el.type === 'scriptTask' ? '≡'
             : el.type === 'dmnTask' ? '▦'
-              : el.type === 'callActivity' ? '⧉'
-                : el.type === 'sendTask' ? '✉'
-                  : el.type === 'receiveTask' ? '✉'
-                    : el.type === 'manualTask' ? '✋' : '⚙';
+              : el.type === 'businessRuleTask' ? '▤'
+                : el.type === 'task' ? '▭'
+                  : el.type === 'callActivity' ? '⧉'
+                    : el.type === 'sendTask' ? '✉'
+                      : el.type === 'receiveTask' ? '✉'
+                        : el.type === 'manualTask' ? '✋' : '⚙';
           text(g, glyph, 16, 22, 15);
         }
         text(g, label, w / 2, h / 2 + 4, 12);
         const sub = props.formKey || props.serviceKey || props.decisionKey
           || props.calledElement || props.assignee;
         if (sub) text(g, sub, w / 2, h - 8, 10);
-        if (props.multiInstance && props.multiInstance !== 'none') {
+        if (props.loopType === 'standard') {
+          text(g, '↻', w / 2, h - 8, 14);
+        } else if (props.multiInstance && props.multiInstance !== 'none') {
           text(g, props.multiInstance === 'sequential' ? '≡' : '‖', w / 2, h - 8, 14);
         }
         if (props.compensation) text(g, '↩', 16, h - 8, 13);
@@ -411,7 +558,11 @@ class Rules extends RuleProvider {
       // (ghép cặp qua linkName, không qua flow) — kể cả message flow.
       if (source.type === 'linkThrow' || target.type === 'linkCatch') return false;
       if (source.type === 'textAnnotation' || target.type === 'textAnnotation'
-        || source.type === 'dataObject' || target.type === 'dataObject') {
+        || source.type === 'group' || target.type === 'group'
+        || BPMN_DATA_TYPES.includes(source.type)
+        || BPMN_DATA_TYPES.includes(target.type)
+        || (BPMN_CONVERSATION_TYPES.includes(source.type)
+          && BPMN_CONVERSATION_TYPES.includes(target.type))) {
         return { type: 'association', kind: 'association' };
       }
       const sourcePool = poolOfElement(source);
@@ -427,15 +578,14 @@ class Rules extends RuleProvider {
       return { type: 'sequenceFlow', kind: 'sequence' };
     });
     this.addRule('shape.attach', ({ shape, target }: any) => (
-      isBoundary(shape.type)
-        && ['userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
-          'subProcess'].includes(target.type)
+      isBoundary(shape.type) && BOUNDARY_HOST_TYPES.includes(target.type)
         ? 'attach' : false
     ));
     this.addRule('shape.create', ({ target }: any) => !!target);
     this.addRule('elements.create', () => true);
     this.addRule('elements.move', () => true);
-    this.addRule('shape.resize', ({ shape }: any) => isContainer(shape.type));
+    this.addRule('shape.resize', ({ shape }: any) => isContainer(shape.type)
+      || shape.type === 'group' || shape.type === 'textAnnotation');
     this.addRule('connection.reconnect', () => true);
     this.addRule('connection.updateWaypoints', () => true);
   }
@@ -559,7 +709,8 @@ export function createBpmnEditor(
           action: { click: () => modeling.removeElements([element]) },
         },
       };
-      if ([...BPMN_END_TYPES, 'linkThrow', 'textAnnotation', 'dataObject'].includes(element.type)) {
+      if ([...BPMN_END_TYPES, 'linkThrow', 'textAnnotation', 'group',
+        ...BPMN_DATA_TYPES, ...BPMN_CONVERSATION_TYPES].includes(element.type)) {
         delete entries.appendTask; delete entries.appendGateway; delete entries.appendEnd;
       }
       return entries;
@@ -596,7 +747,7 @@ export function createBpmnEditor(
   canvas.setRootElement(root);
 
   const shapesById: Record<string, any> = {};
-  const order = { pool: 0, lane: 1, subProcess: 2 } as Record<string, number>;
+  const order = { pool: 0, lane: 1, subProcess: 2, adHocSubProcess: 2 } as Record<string, number>;
   const sorted = [...graph.nodes].sort(
     (a, b) => (order[a.type] ?? 3) - (order[b.type] ?? 3),
   );
@@ -690,8 +841,7 @@ export function createBpmnEditor(
   const taskAt = (point: { x: number; y: number }) => {
     let found: any = null;
     elementRegistry.forEach((el: any) => {
-      if (['userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
-        'subProcess'].includes(el.type)
+      if (BOUNDARY_HOST_TYPES.includes(el.type)
         && point.x >= el.x && point.x <= el.x + el.width
         && point.y >= el.y && point.y <= el.y + el.height) {
         found = el;
@@ -719,7 +869,7 @@ export function createBpmnEditor(
     elementRegistry.forEach((el: any) => {
       if (!el.type || el.waypoints) return;
       const parent = el.parent;
-      const hidden = parent?.type === 'subProcess'
+      const hidden = parent && isFlowContainer(parent.type)
         && parent.props?.expanded === false;
       const gfx = canvas.getGraphics(el);
       if (gfx) gfx.style.display = hidden ? 'none' : '';
@@ -735,14 +885,19 @@ export function createBpmnEditor(
         id: nextBpmnId(type), type, width: def.w, height: def.h,
         name: def.label,
         props: type === 'boundaryTimer' ? { timerDuration: 'PT4H' }
-          : type === 'subProcess' ? { expanded: true }
+          : type === 'adHocSubProcess'
+            ? { expanded: true, adHoc: true, adHocOrdering: 'parallel' as const }
+            : type === 'subProcess' || type === 'subChoreography'
+              || type === 'subConversation' ? { expanded: true }
             : type === 'scriptTask' ? { scriptFormat: 'groovy', script: '' }
-              : {},
+              : ['multipleStart', 'multipleCatch', 'parallelMultipleCatch',
+                'multipleBoundary'].includes(type)
+                ? { eventDefinitions: 'message:message; timer:PT4H' }
+                : {},
       });
       const host = isBoundary(type)
         ? (center ? taskAt(center) : null)
-          || (selected && ['userTask', 'serviceTask', 'scriptTask', 'dmnTask',
-            'callActivity', 'subProcess'].includes(selected.type)
+          || (selected && BOUNDARY_HOST_TYPES.includes(selected.type)
             ? selected : null)
         : null;
       if (host && !center) {
@@ -830,15 +985,20 @@ export function createBpmnEditor(
           } else if (el.type !== 'pool') {
             const container = containerAt(center, el.id);
             parentId = container ? container.id : undefined;
-            if (isBoundary(el.type) && el.host?.parent?.type === 'subProcess') {
+            if (isBoundary(el.type) && el.host?.parent
+              && isFlowContainer(el.host.parent.type)) {
               parentId = el.host.parent.id;
             }
           }
           nodes.push({
             id: el.id, type: el.type, label: el.name || '',
             x: Math.round(el.x), y: Math.round(el.y),
-            w: isContainer(el.type) ? Math.round(el.width) : undefined,
-            h: isContainer(el.type) ? Math.round(el.height) : undefined,
+            w: isContainer(el.type) || el.type === 'group'
+              || el.type === 'textAnnotation'
+              ? Math.round(el.width) : undefined,
+            h: isContainer(el.type) || el.type === 'group'
+              || el.type === 'textAnnotation'
+              ? Math.round(el.height) : undefined,
             props: {
               ...(el.props || {}),
               parentId,
@@ -975,8 +1135,11 @@ export function createBpmnEditor(
     autoLayout() {
       const graphNow = this.getGraph();
       const movable = graphNow.nodes.filter((n) => !isContainer(n.type)
-        && !isBoundary(n.type) && n.type !== 'dataObject' && n.type !== 'textAnnotation'
-        && !graphNow.nodes.find((p) => p.id === n.props.parentId && p.type === 'subProcess'));
+        && !isBoundary(n.type) && !BPMN_DATA_TYPES.includes(n.type)
+        && !BPMN_CONVERSATION_TYPES.includes(n.type)
+        && n.type !== 'group' && n.type !== 'textAnnotation'
+        && !graphNow.nodes.find((p) => p.id === n.props.parentId
+          && (p.type === 'subProcess' || p.type === 'adHocSubProcess')));
       const ids = new Set(movable.map((n) => n.id));
       const rank = new Map<string, number>();
       movable.forEach((n) => rank.set(n.id, 0));

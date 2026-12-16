@@ -1,0 +1,257 @@
+package com.example.spike.modeling.application;
+
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.OutputKeys;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+
+import org.springframework.stereotype.Component;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
+
+/**
+ * Compiles CMMN planning tables away before deploy: the editor keeps
+ * standard {@code planningTable}/{@code discretionaryItem} in the stored
+ * XML, but the Flowable OSS converter ignores them, so a discretionary
+ * item would never get a plan item instance and could not be planned at
+ * runtime. Each discretionary item becomes a regular plan item (same id,
+ * so sentry on-parts keep resolving) with a manual-activation rule in the
+ * nearest enclosing stage/case plan model — a planning table nested in a
+ * human task is hoisted to that stage. The instance then waits in the
+ * enabled state until the case runtime starts it, which is exactly the
+ * discretionary "plan on demand" behaviour. A discretionary plan
+ * fragment additionally becomes a stage in the compiled copy: fragments
+ * have no lifecycle in the engine (their children would start
+ * immediately), while an auto-complete stage waits for manual
+ * activation and completes with its children. Stored XML is unchanged;
+ * only the deployed copy is compiled, mirroring {@link LinkEventCompiler}.
+ *
+ * <p>The same deployed-copy pass fixes two converter-XSD mismatches of
+ * the editor XML: {@code caseRoles} is moved after {@code casePlanModel}
+ * (the XSD sequence is caseFileModel, casePlanModel, caseRoles, while
+ * the editor emits roles first — deploy would otherwise fail XSD
+ * validation; the engine then ignores the roles, partial), and
+ * {@code completionNeutralRule} is stripped from {@code itemControl}
+ * (the converter XSD does not allow it there at all, so keeping it
+ * would fail deploy; the rule stays in the stored model and validation
+ * warns it is not runtime-effective, partial). Applicability rules
+ * disappear with their planning table; the modeling runtime enforces
+ * them from the stored graph when listing/planning discretionary items.
+ */
+@Component
+public class DiscretionaryItemCompiler {
+
+    private static final String CMMN_NS = "http://www.omg.org/spec/CMMN/20151109/MODEL";
+
+    public String compile(String xml) {
+        if (xml == null || (!xml.contains("discretionaryItem")
+                && !xml.contains("caseRoles")
+                && !xml.contains("completionNeutralRule"))) {
+            return xml;
+        }
+        try {
+            Document document = parse(xml);
+            boolean changed = reorderCaseRoles(document)
+                    | stripCompletionNeutralRules(document);
+            List<Element> tables = elements(document, "planningTable");
+            for (Element table : tables) {
+                Element host = hostStage(table);
+                if (host == null) {
+                    continue;
+                }
+                for (Element item : childElements(table, "discretionaryItem")) {
+                    stageIfFragment(document, item.getAttribute("definitionRef"));
+                    insertPlanItem(host, planItem(document, item));
+                    changed = true;
+                }
+                table.getParentNode().removeChild(table);
+            }
+            return changed ? serialize(document) : xml;
+        } catch (Exception e) {
+            // Deploy will surface the real parse error from the engine.
+            return xml;
+        }
+    }
+
+
+    /** Moves caseRoles after casePlanModel (converter XSD sequence). */
+    private boolean reorderCaseRoles(Document document) {
+        boolean changed = false;
+        for (Element caseElement : elements(document, "case")) {
+            List<Element> roles = childElements(caseElement, "caseRoles");
+            List<Element> planModels = childElements(caseElement, "casePlanModel");
+            if (roles.isEmpty() || planModels.isEmpty()) {
+                continue;
+            }
+            Element role = roles.get(0);
+            Element planModel = planModels.get(0);
+            // Already after the plan model: nothing to do.
+            boolean roleAfterPlan = false;
+            for (Element child : childElements(caseElement, null)) {
+                if (child == planModel) {
+                    roleAfterPlan = true;
+                } else if (child == role && roleAfterPlan) {
+                    role = null;
+                    break;
+                }
+            }
+            if (role != null) {
+                caseElement.removeChild(role);
+                caseElement.insertBefore(role, planModel.getNextSibling());
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** Removes completionNeutralRule (converter XSD rejects it). */
+    private boolean stripCompletionNeutralRules(Document document) {
+        boolean changed = false;
+        for (Element rule : elements(document, "completionNeutralRule")) {
+            Node parent = rule.getParentNode();
+            if (parent != null) {
+                parent.removeChild(rule);
+                changed = true;
+                // Drop an itemControl left empty by the strip.
+                if (parent instanceof Element control
+                        && "itemControl".equals(control.getLocalName())
+                        && childElements(control, null).isEmpty()
+                        && control.getParentNode() != null) {
+                    control.getParentNode().removeChild(control);
+                }
+            }
+        }
+        return changed;
+    }
+
+    /** Renames a discretionary plan-fragment definition to a stage. */
+    private void stageIfFragment(Document document, String definitionRef) {
+        for (Element fragment : elements(document, "planFragment")) {
+            if (definitionRef.equals(fragment.getAttribute("id"))) {
+                Element stage = (Element) document.renameNode(
+                        fragment, CMMN_NS, "stage");
+                if (!stage.hasAttribute("autoComplete")) {
+                    stage.setAttribute("autoComplete", "true");
+                }
+            }
+        }
+    }
+
+    /** Plan item replacing one discretionary item, manual-activation gated. */
+    private Element planItem(Document document, Element discretionaryItem) {
+        Element planItem = document.createElementNS(CMMN_NS, "planItem");
+        planItem.setAttribute("id", discretionaryItem.getAttribute("id"));
+        planItem.setAttribute("definitionRef",
+                discretionaryItem.getAttribute("definitionRef"));
+        if (discretionaryItem.hasAttribute("name")) {
+            planItem.setAttribute("name", discretionaryItem.getAttribute("name"));
+        }
+        // Keep entry/exit criteria and any existing item control; add the
+        // manual-activation rule that keeps the item unstarted until planned.
+        Element itemControl = null;
+        for (Element child : childElements(discretionaryItem, null)) {
+            Element copy = (Element) document.importNode(child, true);
+            planItem.appendChild(copy);
+            if ("itemControl".equals(child.getLocalName())) {
+                itemControl = copy;
+            }
+        }
+        if (itemControl == null) {
+            itemControl = document.createElementNS(CMMN_NS, "itemControl");
+            planItem.appendChild(itemControl);
+        }
+        if (childElements(itemControl, "manualActivationRule").isEmpty()) {
+            Element rule = document.createElementNS(CMMN_NS, "manualActivationRule");
+            Element condition = document.createElementNS(CMMN_NS, "condition");
+            condition.setTextContent("${true}");
+            rule.appendChild(condition);
+            itemControl.appendChild(rule);
+        }
+        return planItem;
+    }
+
+    /**
+     * Inserts keeping the CMMN sequence: plan items come before sentries
+     * and plan item definitions inside a stage/plan model.
+     */
+    private void insertPlanItem(Element host, Element planItem) {
+        Element afterLastPlanItem = null;
+        for (Element child : childElements(host, null)) {
+            if ("planItem".equals(child.getLocalName())) {
+                afterLastPlanItem = child;
+            }
+        }
+        if (afterLastPlanItem != null) {
+            host.insertBefore(planItem, afterLastPlanItem.getNextSibling());
+        } else if (host.getFirstChild() != null) {
+            host.insertBefore(planItem, host.getFirstChild());
+        } else {
+            host.appendChild(planItem);
+        }
+    }
+
+    /** Nearest ancestor stage / case plan model that can hold plan items. */
+    private Element hostStage(Element table) {
+        Node node = table.getParentNode();
+        while (node instanceof Element element) {
+            String local = element.getLocalName();
+            if ("stage".equals(local) || "casePlanModel".equals(local)
+                    || "planFragment".equals(local)) {
+                return element;
+            }
+            node = node.getParentNode();
+        }
+        return null;
+    }
+
+    private List<Element> elements(Document document, String localName) {
+        NodeList nodes = document.getElementsByTagNameNS(CMMN_NS, localName);
+        List<Element> result = new ArrayList<>();
+        for (int i = 0; i < nodes.getLength(); i++) {
+            result.add((Element) nodes.item(i));
+        }
+        return result;
+    }
+
+    private List<Element> childElements(Element parent, String localName) {
+        List<Element> result = new ArrayList<>();
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child instanceof Element element
+                    && (localName == null || localName.equals(element.getLocalName()))) {
+                result.add(element);
+            }
+        }
+        return result;
+    }
+
+    private Document parse(String xml) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        return factory.newDocumentBuilder()
+                .parse(new InputSource(new StringReader(xml)));
+    }
+
+    private String serialize(Document document) throws Exception {
+        TransformerFactory factory = TransformerFactory.newInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        StringWriter writer = new StringWriter();
+        var transformer = factory.newTransformer();
+        transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
+        transformer.transform(new DOMSource(document), new StreamResult(writer));
+        return writer.toString();
+    }
+}

@@ -22,12 +22,13 @@ import {
 } from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
-  CanvasXmlToggle, ModelingEditMode, XmlCodeEditor,
+  CanvasXmlToggle, ModelingEditMode, ModelingPalette, XmlCodeEditor,
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
 import {
-  BPMN_NODE_TYPES, BPMN_PALETTE_GROUPS, BpmnGraph, BpmnNode, BpmnNodeProps,
-  BpmnNodeType, defaultBpmnGraph, isBoundary, nodeSize, normalizeBpmnGraph,
+  BPMN_ACTIVITY_TYPES, BPMN_NODE_TYPES, BPMN_PALETTE_GROUPS, BpmnGraph,
+  BpmnNode, BpmnNodeProps, BpmnNodeType, defaultBpmnGraph, isBoundary,
+  nodeSize, normalizeBpmnGraph,
 } from './model';
 import {
   bpmnGraphDiff, bpmnGraphToXml, bpmnLocalProblemItems, bpmnWhereUsed,
@@ -52,6 +53,7 @@ const PALETTE_GLYPH: Record<BpmnNodeType, string> = {
   exclusiveGateway: '◇',
   parallelGateway: '✚',
   subProcess: '▣',
+  adHocSubProcess: '~',
   pool: '▤',
   lane: '☰',
   timerStart: '◷',
@@ -79,6 +81,25 @@ const PALETTE_GLYPH: Record<BpmnNodeType, string> = {
   boundaryConditional: '≣',
   linkCatch: '⇥',
   linkThrow: '⇤',
+  complexGateway: '✳',
+  dataStore: '◍',
+  dataInput: '⤵',
+  dataOutput: '⤴',
+  group: '▢',
+  task: '□',
+  businessRuleTask: '▤',
+  boundaryCancel: '⊗',
+  cancelEnd: '⊗',
+  multipleStart: '⬠',
+  multipleCatch: '⬠',
+  parallelMultipleCatch: '⬟',
+  multipleBoundary: '⬠',
+  choreographyTask: '⇄',
+  subChoreography: '▩',
+  callChoreography: '⇆',
+  conversation: '⬡',
+  subConversation: '⬢',
+  callConversation: '⬡',
 };
 
 
@@ -870,32 +891,19 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       )}
       <div className="bpmn-layout"
         style={editMode === 'xml' ? { display: 'none' } : undefined}>
-        <div className="bpmn-palette" aria-label="Palette BPMN">
-          {BPMN_PALETTE_GROUPS.map((group) => (
-            <div key={group} className="bpmn-palette-group">
-              <div className="bpmn-palette-title">{group}</div>
-              {(Object.keys(BPMN_NODE_TYPES) as BpmnNodeType[])
-                .filter((type) => BPMN_NODE_TYPES[type].group === group)
-                .map((type) => (
-                  <button key={type} type="button" draggable
-                    className="bpmn-palette-item"
-                    title={`${BPMN_NODE_TYPES[type].label} — kéo vào canvas hoặc click`}
-                    aria-label={`Thêm ${BPMN_NODE_TYPES[type].label}`}
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('application/x-bpmn-node', type);
-                      e.dataTransfer.effectAllowed = 'copy';
-                    }}
-                    onClick={() => editorRef.current?.addShape(type)}>
-                    <span aria-hidden className="bpmn-palette-glyph">
-                      {PALETTE_GLYPH[type]}
-                    </span>
-                    <span>{BPMN_NODE_TYPES[type].label}</span>
-                  </button>
-                ))}
-            </div>
-          ))}
-          <Hint text="Nối flow: chọn node rồi kéo icon nối trên context pad. Boundary kéo thả lên task để gắn." />
-        </div>
+        <ModelingPalette ariaLabel="Palette BPMN"
+          dragMime="application/x-bpmn-node"
+          hint="Nối flow: chọn node rồi kéo icon nối trên context pad. Boundary kéo thả lên task để gắn."
+          groups={BPMN_PALETTE_GROUPS.map((group) => ({
+            name: group,
+            items: (Object.keys(BPMN_NODE_TYPES) as BpmnNodeType[])
+              .filter((type) => BPMN_NODE_TYPES[type].group === group)
+              .map((type) => ({
+                type, label: BPMN_NODE_TYPES[type].label,
+                glyph: PALETTE_GLYPH[type],
+              })),
+          }))}
+          onAdd={(type) => editorRef.current?.addShape(type as BpmnNodeType)} />
 
         <div className="bpmn-canvas-wrap"
           onDragOver={(e) => e.preventDefault()}
@@ -1129,7 +1137,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 selectedNode.props.linkName,
                 (linkName) => patchNode({ linkName }), 'vd: toReview',
               )}
-              {isBoundary(selectedNode.type) && (
+              {isBoundary(selectedNode.type)
+                && selectedNode.type !== 'boundaryCancel' && (
                 <div className="field">
                   <label>Cancel host <Hint text="Bỏ chọn = non-interrupting boundary (cancelActivity=false)." /></label>
                   <input type="checkbox" aria-label="Cancel host"
@@ -1177,13 +1186,126 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 selectedNode.props.calledElement,
                 (calledElement) => patchNode({ calledElement }), 'vd: loanApproval',
               )}
-              {selectedNode.type === 'subProcess' && (
+              {selectedNode.type === 'complexGateway' && propField(
+                'Activation',
+                'Điều kiện kích hoạt join (activationCondition). Engine không execute complex gateway — deploy bị chặn.',
+                selectedNode.props.activationCondition,
+                (activationCondition) => patchNode({ activationCondition }),
+                '${nrOfCompletedInstances >= 2}',
+              )}
+              {selectedNode.type === 'businessRuleTask' && (
+                <>
+                  {propField('Rule key',
+                    'Business rule/decision key (implementation). Cần Drools/KIE — engine hiện tại không execute, deploy bị chặn; DMN dùng DMN task.',
+                    selectedNode.props.decisionKey,
+                    (decisionKey) => patchNode({ decisionKey }), 'vd: loanRules')}
+                  {propField('Result var', 'Biến chứa kết quả rule.',
+                    selectedNode.props.resultVariable,
+                    (resultVariable) => patchNode({ resultVariable }))}
+                </>
+              )}
+              {['dataStore', 'dataInput', 'dataOutput'].includes(selectedNode.type) && (
+                <>
+                  {propField('Data name', 'Tên biến/kho dữ liệu.',
+                    selectedNode.props.dataName,
+                    (dataName) => patchNode({ dataName }), 'vd: loanRecord')}
+                  {propField('State', 'Trạng thái dữ liệu, vd approved.',
+                    selectedNode.props.dataState,
+                    (dataState) => patchNode({ dataState }))}
+                  {selectedNode.type === 'dataStore' && propField(
+                    'Capacity', 'Sức chứa kho (số); rỗng = không giới hạn.',
+                    selectedNode.props.capacity,
+                    (capacity) => patchNode({ capacity }))}
+                  {selectedNode.type !== 'dataStore' && (
+                    <div className="field">
+                      <label>Collection</label>
+                      <input type="checkbox" aria-label="Collection"
+                        checked={!!selectedNode.props.isCollection}
+                        onChange={(e) => patchNode({ isCollection: e.target.checked })} />
+                    </div>
+                  )}
+                </>
+              )}
+              {selectedNode.type === 'group' && propField(
+                'Category', 'Tên category của group (bpmn:CategoryValue).',
+                selectedNode.props.groupCategory,
+                (groupCategory) => patchNode({ groupCategory }), 'vd: Review',
+              )}
+              {['multipleStart', 'multipleCatch', 'parallelMultipleCatch',
+                'multipleBoundary'].includes(selectedNode.type) && (
+                <div className="field">
+                  <label>Event definitions <Hint text="Mỗi mục kind:value cách nhau ';' — message/timer/signal/error/escalation/conditional. Modeling-only: deploy bị chặn." /></label>
+                  <textarea rows={2} aria-label="Event definitions"
+                    placeholder="message:loanApproved; timer:PT4H"
+                    value={selectedNode.props.eventDefinitions ?? ''}
+                    onChange={(e) => patchNode({ eventDefinitions: e.target.value })} />
+                </div>
+              )}
+              {['choreographyTask', 'subChoreography', 'callChoreography',
+                'conversation', 'subConversation', 'callConversation']
+                .includes(selectedNode.type) && (
+                <>
+                  {propField('Participant', 'Participant liên quan (tên pool/participant). Modeling-only: deploy bị chặn.',
+                    selectedNode.props.participantName,
+                    (participantName) => patchNode({ participantName }), 'vd: Bank')}
+                  {selectedNode.type === 'choreographyTask' && propField(
+                    'Message', 'Tên message trao đổi.',
+                    selectedNode.props.messageName,
+                    (messageName) => patchNode({ messageName }))}
+                  {(selectedNode.type === 'callChoreography'
+                    || selectedNode.type === 'callConversation') && propField(
+                    'Called', selectedNode.type === 'callChoreography'
+                      ? 'Choreography đích được gọi.' : 'Collaboration đích được gọi.',
+                    selectedNode.props.calledElement,
+                    (calledElement) => patchNode({ calledElement }))}
+                  {(selectedNode.type === 'subChoreography'
+                    || selectedNode.type === 'subConversation') && (
+                    <div className="field">
+                      <label>Expanded</label>
+                      <input type="checkbox" aria-label="Expanded"
+                        checked={selectedNode.props.expanded !== false}
+                        onChange={(e) => patchNode({ expanded: e.target.checked })} />
+                    </div>
+                  )}
+                </>
+              )}
+              {(selectedNode.type === 'subProcess'
+                || selectedNode.type === 'adHocSubProcess') && (
                 <div className="field">
                   <label>Expanded <Hint text="Collapsed ẩn node con trên canvas, XML vẫn giữ." /></label>
                   <input type="checkbox" aria-label="Expanded"
                     checked={selectedNode.props.expanded !== false}
                     onChange={(e) => patchNode({ expanded: e.target.checked })} />
                 </div>
+              )}
+              {selectedNode.type === 'adHocSubProcess' && (
+                <>
+                  <div className="field">
+                    <label>Ordering <Hint text="Thứ tự chạy activity ad-hoc (ordering)." /></label>
+                    <select aria-label="Ad-hoc ordering"
+                      value={selectedNode.props.adHocOrdering || 'parallel'}
+                      onChange={(e) => patchNode({
+                        adHocOrdering: e.target.value as 'parallel' | 'sequential',
+                      })}>
+                      <option value="parallel">Parallel</option>
+                      <option value="sequential">Sequential</option>
+                    </select>
+                  </div>
+                  {propField('Complete when',
+                    'Điều kiện kết thúc ad-hoc (completionCondition), vd ${done}.',
+                    selectedNode.props.adHocCompletionCondition,
+                    (adHocCompletionCondition) => patchNode({
+                      adHocCompletionCondition,
+                    }), '${done}')}
+                  <div className="field">
+                    <label>Cancel remaining <Hint text="Hủy activity còn lại khi completion condition đúng (cancelRemainingInstances)." /></label>
+                    <input type="checkbox" aria-label="Cancel remaining instances"
+                      checked={selectedNode.props.adHocCancelRemainingInstances !== false}
+                      onChange={(e) => patchNode({
+                        adHocCancelRemainingInstances: e.target.checked,
+                      })} />
+                  </div>
+                </>
               )}
               {(selectedNode.type === 'sendTask' || selectedNode.type === 'receiveTask')
                 && propField('Message', 'Tên message gửi/nhận.',
@@ -1237,20 +1359,62 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                       onChange={(e) => patchNode({ compensation: e.target.checked })} /></div>
                 </>
               )}
-              {!['pool', 'lane', 'dataObject', 'textAnnotation'].includes(selectedNode.type) && (
+              {!['pool', 'lane', 'dataObject', 'textAnnotation', 'dataStore',
+                'dataInput', 'dataOutput', 'group', 'conversation',
+                'subConversation', 'callConversation'].includes(selectedNode.type) && (
                 <>
                   <div className="field">
-                    <label>Multi-instance <Hint text="Lặp task/subprocess theo collection." /></label>
+                    <label>Multi-instance <Hint text="Lặp task/subprocess theo collection. Loại trừ standard loop." /></label>
                     <select aria-label="Multi-instance"
                       value={selectedNode.props.multiInstance || 'none'}
                       onChange={(e) => patchNode({
                         multiInstance: e.target.value as BpmnNodeProps['multiInstance'],
+                        ...(e.target.value !== 'none'
+                          ? { loopType: 'none' as const } : {}),
                       })}>
                       <option value="none">—</option>
                       <option value="parallel">Parallel</option>
                       <option value="sequential">Sequential</option>
                     </select>
                   </div>
+                  {BPMN_ACTIVITY_TYPES.includes(selectedNode.type) && (
+                    <>
+                      <div className="field">
+                        <label>Loop <Hint text="Standard loop ↻: lặp activity theo điều kiện/số lần. Loại trừ multi-instance." /></label>
+                        <select aria-label="Standard loop"
+                          value={selectedNode.props.loopType || 'none'}
+                          onChange={(e) => patchNode({
+                            loopType: e.target.value as BpmnNodeProps['loopType'],
+                            ...(e.target.value === 'standard'
+                              ? { multiInstance: 'none' as const } : {}),
+                          })}>
+                          <option value="none">—</option>
+                          <option value="standard">Standard ↻</option>
+                        </select>
+                      </div>
+                      {selectedNode.props.loopType === 'standard' && (
+                        <>
+                          {propField('Loop condition',
+                            'Điều kiện lặp tiếp (loopCondition), vd ${retry < 3}.',
+                            selectedNode.props.loopCondition,
+                            (loopCondition) => patchNode({ loopCondition }),
+                            '${retry < 3}')}
+                          {propField('Loop maximum',
+                            'Số lần lặp tối đa (loopMaximum, số nguyên dương).',
+                            selectedNode.props.loopMaximum,
+                            (loopMaximum) => patchNode({ loopMaximum }), '3')}
+                          <div className="field">
+                            <label>Test before <Hint text="Kiểm tra điều kiện trước lần chạy đầu (testBefore); tắt = chạy ít nhất một lần." /></label>
+                            <input type="checkbox" aria-label="Loop test before"
+                              checked={!!selectedNode.props.loopTestBefore}
+                              onChange={(e) => patchNode({
+                                loopTestBefore: e.target.checked,
+                              })} />
+                          </div>
+                        </>
+                      )}
+                    </>
+                  )}
                   {selectedNode.props.multiInstance
                     && selectedNode.props.multiInstance !== 'none' && (
                     <>
@@ -1311,7 +1475,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     }}>
                     <option value="">—</option>
                     {graph.nodes
-                      .filter((n) => ['userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity', 'subProcess'].includes(n.type))
+                      .filter((n) => ['userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity', 'sendTask', 'receiveTask', 'manualTask', 'task', 'businessRuleTask', 'subProcess', 'adHocSubProcess'].includes(n.type))
                       .map((n) => (
                         <option key={n.id} value={n.id}>{n.label} ({n.id})</option>
                       ))}

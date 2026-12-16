@@ -13,3 +13,29 @@ describe('highlightXml', () => {
     expect(highlightXml('<!-- hi -->')).toContain('xml-comment');
   });
 });
+
+describe('filterPaletteGroups', () => {
+  const groups = [
+    {
+      name: 'Events',
+      items: [
+        { type: 'startEvent', label: 'Start', glyph: '○' },
+        { type: 'timerStart', label: 'Timer start', glyph: '◷' },
+      ],
+    },
+    {
+      name: 'Tasks',
+      items: [{ type: 'userTask', label: 'User task', glyph: '▭' }],
+    },
+  ];
+  it('query rỗng giữ nguyên, lọc theo label/type và bỏ nhóm rỗng', async () => {
+    const { filterPaletteGroups } = await import('./modelingShared');
+    expect(filterPaletteGroups(groups, '  ')).toEqual(groups);
+    expect(filterPaletteGroups(groups, 'timer')).toEqual([{
+      name: 'Events',
+      items: [{ type: 'timerStart', label: 'Timer start', glyph: '◷' }],
+    }]);
+    expect(filterPaletteGroups(groups, 'usertask')[0].name).toBe('Tasks');
+    expect(filterPaletteGroups(groups, 'không có')).toEqual([]);
+  });
+});

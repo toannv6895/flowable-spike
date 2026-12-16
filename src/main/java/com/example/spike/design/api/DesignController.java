@@ -3,7 +3,10 @@ package com.example.spike.design.api;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.design.application.AppPackageService;
 import com.example.spike.design.application.DesignRegistryService;
+import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,60 +19,85 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Design shell registry API: workspaces, apps and models (list/create/get).
- * POST with an existing key creates a new version. Identity headers stand
- * in for OIDC; everything is scoped to the caller's tenant and other
- * tenants see empty lists / 404. Existing module APIs are untouched.
+ * Design shell registry API: workspaces, apps and models (list/create/get),
+ * app package deploy/status/versions/rollback, and the security-policy
+ * registry. POST with an existing key creates a new version. Identity
+ * headers stand in for OIDC; reads require access-design or
+ * access-modeling, writes/deploys access-modeling-write (admin passes
+ * both; no X-Groups is the dev/system caller — see
+ * ModelingAccessControl). Everything is scoped to the caller's tenant
+ * and other tenants see empty lists / 404.
  */
 @RestController
 @RequestMapping(ApiPaths.BASE)
 public class DesignController {
 
     private final DesignRegistryService registry;
+    private final AppPackageService packages;
+    private final SecurityPolicyService securityPolicies;
+    private final ModelingAccessControl accessControl;
 
-    public DesignController(DesignRegistryService registry) {
+    public DesignController(DesignRegistryService registry,
+                            AppPackageService packages,
+                            SecurityPolicyService securityPolicies,
+                            ModelingAccessControl accessControl) {
         this.registry = registry;
+        this.packages = packages;
+        this.securityPolicies = securityPolicies;
+        this.accessControl = accessControl;
     }
 
     @GetMapping(ApiPaths.WORKSPACES)
     public List<Map<String, Object>> listWorkspaces(
-            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return registry.listWorkspaces(tenant);
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return registry.listWorkspaces(read(user, tenant, groups).effectiveTenant());
     }
 
     @PostMapping(ApiPaths.WORKSPACES)
     public Map<String, Object> saveWorkspace(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
-        return registry.saveWorkspace(tenant, body);
+        return registry.saveWorkspace(write(user, tenant, groups).effectiveTenant(), body);
     }
 
     @GetMapping(ApiPaths.WORKSPACE)
     public Map<String, Object> getWorkspace(
             @PathVariable String key,
-            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return registry.getWorkspace(tenant, key);
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return registry.getWorkspace(read(user, tenant, groups).effectiveTenant(), key);
     }
 
     @GetMapping(ApiPaths.APPS)
     public List<Map<String, Object>> listApps(
             @RequestParam(required = false) String workspaceKey,
-            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return registry.listApps(tenant, workspaceKey);
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return registry.listApps(read(user, tenant, groups).effectiveTenant(), workspaceKey);
     }
 
     @PostMapping(ApiPaths.APPS)
     public Map<String, Object> saveApp(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
-        return registry.saveApp(tenant, body);
+        return registry.saveApp(write(user, tenant, groups).effectiveTenant(), body);
     }
 
     @GetMapping(ApiPaths.APP)
     public Map<String, Object> getApp(
             @PathVariable String key,
-            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return registry.getApp(tenant, key);
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return registry.getApp(read(user, tenant, groups).effectiveTenant(), key);
     }
 
     @GetMapping(ApiPaths.MODELS)
@@ -78,22 +106,138 @@ public class DesignController {
             @RequestParam(required = false) String appKey,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String q,
-            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return registry.listModels(tenant, workspaceKey, appKey, type, q);
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return registry.listModels(read(user, tenant, groups).effectiveTenant(),
+                workspaceKey, appKey, type, q);
     }
 
     @PostMapping(ApiPaths.MODELS)
     public Map<String, Object> saveModel(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
-        return registry.saveModel(tenant, body);
+        return registry.saveModel(write(user, tenant, groups).effectiveTenant(), body);
     }
 
     @GetMapping(ApiPaths.MODEL)
     public Map<String, Object> getModel(
             @PathVariable String key,
             @RequestParam(required = false) String type,
-            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return registry.getModel(tenant, key, type);
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return registry.getModel(read(user, tenant, groups).effectiveTenant(), key, type);
+    }
+
+    // --- app package ---
+
+    /** Packages and deploys every model of the app as one package version. */
+    @PostMapping(ApiPaths.APP_PACKAGE_DEPLOY)
+    public Map<String, Object> deployPackage(
+            @PathVariable String appKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        ModelingAccessControl.Identity identity = write(user, tenant, groups);
+        return packages.deploy(identity.effectiveTenant(), appKey,
+                text(body, "workspaceKey"), identity.effectiveUser());
+    }
+
+    /** Latest deployed package status/manifest for the app. */
+    @GetMapping(ApiPaths.APP_PACKAGE_STATUS)
+    public Map<String, Object> packageStatus(
+            @PathVariable String appKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return packages.status(read(user, tenant, groups).effectiveTenant(),
+                appKey, workspaceKey);
+    }
+
+    /** All package versions of the app, newest first. */
+    @GetMapping(ApiPaths.APP_PACKAGE_VERSIONS)
+    public List<Map<String, Object>> packageVersions(
+            @PathVariable String appKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return packages.versions(read(user, tenant, groups).effectiveTenant(),
+                appKey, workspaceKey);
+    }
+
+    /** Rolls back to the previous (or given) package version's snapshots. */
+    @PostMapping(ApiPaths.APP_PACKAGE_ROLLBACK)
+    public Map<String, Object> rollbackPackage(
+            @PathVariable String appKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        ModelingAccessControl.Identity identity = write(user, tenant, groups);
+        Integer targetVersion = body != null && body.hasNonNull("version")
+                ? body.get("version").asInt() : null;
+        return packages.rollback(identity.effectiveTenant(), appKey,
+                text(body, "workspaceKey"), targetVersion,
+                identity.effectiveUser());
+    }
+
+    // --- security policies ---
+
+    @GetMapping(ApiPaths.SECURITY_POLICIES)
+    public List<SecurityPolicyService.Policy> listSecurityPolicies(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return securityPolicies.list(read(user, tenant, groups).effectiveTenant());
+    }
+
+    @PostMapping(ApiPaths.SECURITY_POLICIES)
+    public SecurityPolicyService.Policy saveSecurityPolicy(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return securityPolicies.save(write(user, tenant, groups).effectiveTenant(), body);
+    }
+
+    @GetMapping(ApiPaths.SECURITY_POLICY)
+    public SecurityPolicyService.Policy getSecurityPolicy(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return securityPolicies.getRequired(
+                read(user, tenant, groups).effectiveTenant(), key);
+    }
+
+    private ModelingAccessControl.Identity read(String user, String tenant,
+                                                String groups) {
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireRead(identity);
+        return identity;
+    }
+
+    private ModelingAccessControl.Identity write(String user, String tenant,
+                                                 String groups) {
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        return identity;
+    }
+
+    private String text(JsonNode body, String field) {
+        if (body == null || !body.hasNonNull(field)
+                || !body.get(field).isString()) {
+            return null;
+        }
+        String value = body.get(field).asText().trim();
+        return value.isEmpty() ? null : value;
     }
 }

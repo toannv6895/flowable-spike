@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, slaApi } from '../api/client';
 import {
-  designApi, DesignApp, DesignModel, DesignWorkspace, MODEL_TYPES, ModelType,
+  AppPackageInfo, designApi, DesignApp, DesignModel, DesignWorkspace,
+  MODEL_TYPES, ModelType,
 } from '../api/design';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
-import { describeError, workApi } from '../formspike/api';
+import { describeError, FormApiError, workApi } from '../formspike/api';
 import { DataDictionaryPanel } from './DataDictionaryPanel';
 import { DataObjectsPanel } from './DataObjectsPanel';
 import { DefinitionDetail } from './DefinitionDetail';
@@ -21,10 +22,13 @@ import {
   ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
   DatabaseOutlined, FormOutlined, ImportOutlined, LayoutOutlined,
   ArrowLeftOutlined, CloseOutlined, HomeOutlined, NodeIndexOutlined, PlusOutlined, SaveOutlined,
-  ProfileOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined,
+  ProfileOutlined, ReloadOutlined, RocketOutlined, RollbackOutlined,
+  SafetyCertificateOutlined, SearchOutlined,
   ThunderboltOutlined, UnorderedListOutlined,
 } from '@ant-design/icons';
-import { BuilderPanelRail, Hint, IconBtn } from './ui';
+import {
+  BuilderPanelRail, Hint, IconBtn, toastError, toastSuccess,
+} from './ui';
 import { saveAllDirty, saveAllDirtyIds, subscribeSaveAll } from './saveAll';
 import { PALETTE } from '../formspike/builder';
 import { resolveLabel } from '../formspike/schema';
@@ -49,12 +53,15 @@ const BpmnEditor = lazy(() =>
 const DmnEditor = lazy(() =>
   import('./dmn/DmnEditor').then((m) => ({ default: m.DmnEditor })),
 );
+const CmmnEditor = lazy(() =>
+  import('./cmmn/CmmnEditor').then((m) => ({ default: m.CmmnEditor })),
+);
 
 // Design shell v1: workspace/app selector + unified model list (filter by
 // type, search) + unified properties panel; clicking a model opens its
 // existing editor embedded in the shell. event/channel open the
 // EventRegistryPanel focused on the model's definition; bpmn/dmn open
-// visual editors (diagram-js canvas / decision table); cmmn placeholder.
+// visual editors (diagram-js canvas / decision table).
 // Logs & OpenAPI import stay reachable as utility views inside Design.
 
 type UtilityView = 'models' | 'logs' | 'import';
@@ -71,6 +78,49 @@ export function DesignShell({ identity }: { identity: Identity }) {
   const [models, setModels] = useState<DesignModel[]>([]);
   const [workspaceKey, setWorkspaceKey] = useState('');
   const [appKey, setAppKey] = useState('');
+  // App package của app đang chọn (deploy/rollback toàn app).
+  const [packageInfo, setPackageInfo] = useState<AppPackageInfo | null>(null);
+  const [packageBusy, setPackageBusy] = useState(false);
+  useEffect(() => {
+    if (!appKey) { setPackageInfo(null); return; }
+    let cancelled = false;
+    designApi.getAppPackage(identity, appKey, workspaceKey || undefined)
+      .then((info) => { if (!cancelled) setPackageInfo(info); })
+      .catch(() => { if (!cancelled) setPackageInfo(null); });
+    return () => { cancelled = true; };
+  }, [identity, appKey, workspaceKey]);
+  const runPackageAction = async (action: 'deploy' | 'rollback') => {
+    if (!appKey || packageBusy) return;
+    setPackageBusy(true);
+    try {
+      const result = action === 'deploy'
+        ? await designApi.deployAppPackage(identity, appKey, workspaceKey)
+        : await designApi.rollbackAppPackage(identity, appKey, workspaceKey);
+      const count = result.deployed?.length;
+      toastSuccess(action === 'deploy'
+        ? `Đã deploy app package v${result.packageVersion}`
+          + (count != null ? ` (${count} model)` : '')
+        : `Đã rollback app package về v${result.packageVersion}`);
+      setPackageInfo((current) => ({
+        currentVersion: result.packageVersion,
+        versions: current?.versions ?? [],
+      }));
+      const info = await designApi.getAppPackage(
+        identity, appKey, workspaceKey || undefined,
+      ).catch(() => null);
+      if (info) setPackageInfo(info);
+    } catch (e) {
+      // 403 = thiếu quyền deploy/rollback: toast riêng, không nuốt lỗi.
+      if (e instanceof FormApiError && e.status === 403) {
+        toastError(`Không có quyền ${action === 'deploy' ? 'deploy' : 'rollback'}`
+          + ` app package (403): ${e.message}`);
+      } else {
+        toastError(describe(e));
+      }
+    } finally {
+      setPackageBusy(false);
+    }
+  };
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<DesignModel | null>(null);
@@ -126,7 +176,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
       : [...tabs, model]);
     setSelected(model);
     setAppView('editing');
-    if (['form', 'page', 'bpmn', 'dmn'].includes(model.type)) setModelsCollapsed(true);
+    if (['form', 'page', 'bpmn', 'cmmn', 'dmn'].includes(model.type)) setModelsCollapsed(true);
   }, []);
   const closeTab = (model: DesignModel) => {
     if (dirtyTabs[tabId(model)]
@@ -260,7 +310,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
       setQuery('');
       await reloadModels(workspaceKey, appKey);
       openModel(created);
-      if (['form', 'page', 'bpmn', 'dmn'].includes(newType)) setModelsCollapsed(true);
+      if (['form', 'page', 'bpmn', 'cmmn', 'dmn'].includes(newType)) setModelsCollapsed(true);
       setCreating(false);
       setNotice(warning
         ? `✓ ${key} (${newType}) v${created.version} · ${warning}`
@@ -404,6 +454,23 @@ export function DesignShell({ identity }: { identity: Identity }) {
                 ))}
               </select>
             </div>
+            <div className="field design-package-actions">
+              <IconBtn label="Deploy app package"
+                disabled={!appKey || packageBusy}
+                onClick={() => void runPackageAction('deploy')}>
+                <RocketOutlined /></IconBtn>
+              <IconBtn label="Rollback app package"
+                disabled={!appKey || packageBusy
+                  || (packageInfo !== null
+                    && packageInfo.currentVersion == null)}
+                onClick={() => void runPackageAction('rollback')}>
+                <RollbackOutlined /></IconBtn>
+              <span className="muted" aria-label="App package version">
+                {packageInfo?.currentVersion != null
+                  ? `package v${packageInfo.currentVersion}` : 'package —'}
+              </span>
+              <Hint text="Deploy toàn bộ model của app thành một package version; rollback về version trước. Thiếu quyền sẽ báo 403." />
+            </div>
             <div className="field">
               <input id="design-search" aria-label="Tìm model" value={query}
                 placeholder="Tìm model…"
@@ -485,7 +552,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
                     <CloseOutlined />
                   </IconBtn>
                 </div>
-                <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/DMN tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
+                <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/CMMN/DMN tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
               </div>
             )}
           </section>
@@ -620,6 +687,12 @@ function ModelEditor({ identity, model, onDirtyChange }: {
           <DmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
         </Suspense>
       );
+    case 'cmmn':
+      return (
+        <Suspense fallback={<p className="muted">Loading…</p>}>
+          <CmmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
+        </Suspense>
+      );
     default:
       return <PlaceholderEditor identity={identity} model={model} />;
   }
@@ -704,7 +777,7 @@ function ServiceModelEditor({ identity, model }: { identity: Identity; model: De
   );
 }
 
-/** Placeholder for model types without a visual editor yet (cmmn). */
+/** Placeholder for model types without a visual editor yet. */
 function PlaceholderEditor({ identity, model }: { identity: Identity; model: DesignModel }) {
   const [content, setContent] = useState<string | null>(model.content ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -772,19 +845,27 @@ async function createUnderlyingDefinition(
       await eventApi.deployChannel(identity, {
         ...newChannel(), key, name,
       });
-    } else if (type === 'bpmn' || type === 'dmn') {
+    } else if (type === 'bpmn' || type === 'dmn' || type === 'cmmn') {
       // Dynamic import: bpmn kéo bpmn-moddle, chỉ nạp khi tạo model loại này.
-      const [{ modelingApi }, dmn, bpmnModel, bpmnXml] = await Promise.all([
+      const [{ modelingApi }, dmn, bpmnModel, bpmnXml, cmmnModel, cmmnXml] = await Promise.all([
         import('../api/modeling'),
         import('./dmn/dmnLogic'),
         import('./bpmn/model'),
         import('./bpmn/xml'),
+        import('./cmmn/model'),
+        import('./cmmn/xml'),
       ]);
       if (type === 'dmn') {
         const content = dmn.defaultDmnContent();
         await modelingApi.saveDefinition(identity, {
           type, key, name, content,
           xml: dmn.dmnContentToXml(content, key, name),
+        });
+      } else if (type === 'cmmn') {
+        const content = cmmnModel.defaultCmmnGraph();
+        await modelingApi.saveDefinition(identity, {
+          type, key, name, content,
+          xml: await cmmnXml.cmmnGraphToXml(content, key, name),
         });
       } else {
         const content = bpmnModel.defaultBpmnGraph();

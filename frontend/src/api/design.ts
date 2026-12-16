@@ -1,5 +1,5 @@
 import { Identity } from './types';
-import { requestJson } from '../formspike/api';
+import { FormApiError, requestJson } from '../formspike/api';
 
 // Design shell registry client (/api/design): workspace/app/model metadata.
 // The real definitions stay in their owning modules (form/page/service/...).
@@ -47,6 +47,26 @@ export interface DesignModel extends DesignWorkspace {
 
 const BASE = '/api/design';
 
+/** Một model đã deploy trong app package. */
+export interface AppPackageDeployed {
+  type: string;
+  key: string;
+  version: number;
+}
+
+/** Kết quả deploy/rollback app package (contract backend). */
+export interface AppPackageResult {
+  packageVersion: number;
+  deployed?: AppPackageDeployed[];
+  status?: string;
+}
+
+/** Trạng thái app package: version hiện tại + lịch sử version. */
+export interface AppPackageInfo {
+  currentVersion: number | null;
+  versions: unknown[];
+}
+
 export const designApi = {
   listWorkspaces: (identity: Identity) =>
     requestJson<DesignWorkspace[]>(identity, `${BASE}/workspaces`),
@@ -74,4 +94,36 @@ export const designApi = {
       method: 'POST',
       body: JSON.stringify(model),
     }),
+  // App package: deploy toàn bộ model của app thành một package version,
+  // rollback về package version trước. Thiếu quyền -> HTTP 403.
+  deployAppPackage: (identity: Identity, appKey: string, workspaceKey: string) =>
+    requestJson<AppPackageResult>(identity,
+      `${BASE}/apps/${encodeURIComponent(appKey)}/package/deploy`, {
+        method: 'POST',
+        body: JSON.stringify({ workspaceKey }),
+      }),
+  rollbackAppPackage: (identity: Identity, appKey: string, workspaceKey: string) =>
+    requestJson<AppPackageResult>(identity,
+      `${BASE}/apps/${encodeURIComponent(appKey)}/package/rollback`, {
+        method: 'POST',
+        body: JSON.stringify({ workspaceKey }),
+      }),
+  // Backend: GET .../package/status trả manifest mới nhất
+  // (packageVersion), 404 khi app chưa deploy package lần nào.
+  getAppPackage: async (identity: Identity, appKey: string,
+    workspaceKey?: string): Promise<AppPackageInfo> => {
+    try {
+      const status = await requestJson<{ packageVersion?: number }>(
+        identity,
+        `${BASE}/apps/${encodeURIComponent(appKey)}/package/status`
+        + (workspaceKey
+          ? `?workspaceKey=${encodeURIComponent(workspaceKey)}` : ''));
+      return { currentVersion: status.packageVersion ?? null, versions: [] };
+    } catch (e) {
+      if (e instanceof FormApiError && e.status === 404) {
+        return { currentVersion: null, versions: [] };
+      }
+      throw e;
+    }
+  },
 };

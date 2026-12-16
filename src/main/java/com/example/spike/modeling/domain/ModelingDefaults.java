@@ -8,6 +8,12 @@ public final class ModelingDefaults {
     /** User used when no X-User header is sent (internal/system caller). */
     public static final String SYSTEM_USER = "system";
 
+    /** Permission groups (X-Groups stand-in for OIDC claims). */
+    public static final String PERMISSION_ACCESS_DESIGN = "access-design";
+    public static final String PERMISSION_ACCESS_MODELING = "access-modeling";
+    public static final String PERMISSION_ACCESS_MODELING_WRITE = "access-modeling-write";
+    public static final String PERMISSION_ADMIN = "admin";
+
     private ModelingDefaults() {
     }
 }

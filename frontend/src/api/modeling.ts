@@ -1,11 +1,11 @@
 import { Identity } from './types';
 import { FormApiError, requestJson } from '../formspike/api';
 
-// Modeling client (/api/modeling): BPMN/DMN definition versioned theo
+// Modeling client (/api/modeling): BPMN/DMN/CMMN definition versioned theo
 // tenant, content = graph/bảng quyết định của editor, xml = bản deploy
 // xuống engine. Backend đang làm song song theo contract này.
 
-export type ModelingType = 'bpmn' | 'dmn';
+export type ModelingType = 'bpmn' | 'dmn' | 'cmmn';
 
 export interface ModelingDefinition {
   type: ModelingType;
@@ -41,6 +41,11 @@ export interface BpmnStartResult {
   processDefinitionKey: string;
 }
 
+export interface CmmnStartResult {
+  caseInstanceId: string;
+  caseDefinitionKey: string;
+}
+
 export interface ModelingLock {
   type: ModelingType;
   key: string;
@@ -53,6 +58,380 @@ export interface ModelingLock {
 export interface DmnEvaluateResult {
   results: unknown[];
   result: unknown;
+}
+
+// --- Case view model-driven (Work) ---------------------------------------
+// GET /api/modeling/cases/{caseInstanceId}/view
+// POST /api/modeling/cases/{caseInstanceId}/user-events {planItemDefinitionId}
+// POST /api/modeling/cases/{caseInstanceId}/discretionary {planItemDefinitionId}
+// Backend làm song song nên normalize chấp nhận nhiều alias phổ biến:
+// planItems/stages/tasks/milestones lồng nhau, userEvents/
+// availableUserEvents, discretionaryItems/planningTableItems,
+// variables dạng object hoặc [{name,value}], state/status, type/kind.
+
+export type CasePlanItemKind = 'stage' | 'task' | 'milestone' | 'userEvent' | 'other';
+
+export interface CaseViewPlanItem {
+  /** Plan item instance id (nếu backend trả); discretionary chưa thêm có thể thiếu. */
+  id?: string;
+  planItemDefinitionId: string;
+  name: string;
+  kind: CasePlanItemKind;
+  /** Type gốc của backend, vd humanTask/processTask/userEventListener. */
+  rawType?: string;
+  /** State gốc của backend, vd available/enabled/active/completed/terminated. */
+  state?: string;
+  /** Instance id hoặc definition id của stage cha (UI tự khớp cả hai). */
+  parentRef?: string;
+  assignee?: string;
+  dueDate?: string;
+  startTime?: string;
+  endTime?: string;
+  discretionary?: boolean;
+  /** Backend nói rõ còn trigger/thêm được hay không (nếu có). */
+  available?: boolean;
+  enabled?: boolean;
+}
+
+export interface CaseView {
+  caseInstanceId: string;
+  caseDefinitionKey?: string;
+  name?: string;
+  businessStatus?: string;
+  businessKey?: string;
+  state?: string;
+  startTime?: string;
+  endTime?: string;
+  variables: Record<string, unknown>;
+  planItems: CaseViewPlanItem[];
+  userEvents: CaseViewPlanItem[];
+  discretionaryItems: CaseViewPlanItem[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function asText(value: unknown): string | undefined {
+  if (typeof value === 'string' && value.trim() !== '') return value.trim();
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return undefined;
+}
+
+function firstText(
+  record: Record<string, unknown>, keys: string[],
+): string | undefined {
+  for (const key of keys) {
+    const text = asText(record[key]);
+    if (text) return text;
+  }
+  return undefined;
+}
+
+function firstTextFrom(
+  records: Record<string, unknown>[], keys: string[],
+): string | undefined {
+  for (const record of records) {
+    const text = firstText(record, keys);
+    if (text) return text;
+  }
+  return undefined;
+}
+
+function asBool(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+function localizedText(value: unknown): string | undefined {
+  if (isRecord(value)) return asText(value.vi) ?? asText(value.en);
+  return undefined;
+}
+
+function normalizeCaseVariables(value: unknown): Record<string, unknown> {
+  if (isRecord(value)) {
+    // Dạng Flowable {amount:{value:100,type:'long'}} -> bóc value;
+    // object biến thật có thêm field khác thì giữ nguyên.
+    return Object.fromEntries(Object.entries(value).map(([name, entry]) => [
+      name,
+      isRecord(entry) && 'value' in entry
+        && Object.keys(entry).every((key) =>
+          ['value', 'type', 'scope', 'valueUrl'].includes(key))
+        ? entry.value
+        : entry,
+    ]));
+  }
+  if (!Array.isArray(value)) return {};
+  const variables: Record<string, unknown> = {};
+  for (const entry of value) {
+    if (!isRecord(entry)) continue;
+    const name = firstText(entry, ['name', 'key', 'variableName']);
+    if (name) variables[name] = entry.value ?? entry.variableValue ?? null;
+  }
+  return variables;
+}
+
+function casePlanItemKind(
+  rawType: string | undefined,
+  record: Record<string, unknown>,
+  forced?: CasePlanItemKind,
+): CasePlanItemKind {
+  if (forced) return forced;
+  const type = (rawType ?? '').toLowerCase().replace(/[\s_-]/g, '');
+  if (type.includes('stage')) return 'stage';
+  if (type.includes('milestone')) return 'milestone';
+  if (type.includes('userevent') || type === 'eventlistener') return 'userEvent';
+  if (type.includes('task')) return 'task';
+  if (record.isStage === true || record.stage === true) return 'stage';
+  if (record.isMilestone === true || record.milestone === true) return 'milestone';
+  if (record.isUserEvent === true || record.userEvent === true) return 'userEvent';
+  return 'other';
+}
+
+function toCasePlanItem(
+  record: Record<string, unknown>,
+  forcedKind?: CasePlanItemKind,
+  parentRef?: string,
+): CaseViewPlanItem | null {
+  const rawType = firstText(record, [
+    'type', 'kind', 'planItemType', 'elementType', 'definitionType', 'category',
+  ]);
+  const id = firstText(record, ['planItemInstanceId', 'instanceId', 'id']);
+  const planItemDefinitionId = firstText(record, [
+    'planItemDefinitionId', 'definitionId', 'elementId', 'planItemId', 'key',
+  ]) ?? id;
+  if (!planItemDefinitionId) return null;
+  const disabled = asBool(record.disabled) ?? asBool(record.isDisabled);
+  return {
+    id,
+    planItemDefinitionId,
+    name: firstText(record, ['name', 'label', 'title', 'definitionName'])
+      ?? localizedText(record.name) ?? localizedText(record.label)
+      ?? planItemDefinitionId,
+    kind: casePlanItemKind(rawType, record, forcedKind),
+    rawType,
+    state: firstText(record, ['state', 'status', 'planItemState', 'lifecycleState'])
+      ?? (record.completed === true ? 'completed'
+        : record.active === true ? 'active'
+          : record.available === true ? 'available' : undefined),
+    parentRef: firstText(record, [
+      'parentPlanItemInstanceId', 'parentPlanItemId', 'parentId',
+      'stagePlanItemInstanceId', 'stagePlanItemId', 'stageId',
+      'parentPlanItemDefinitionId', 'parentDefinitionId', 'stageDefinitionId',
+    ]) ?? parentRef,
+    assignee: firstText(record, ['assignee', 'assignedTo', 'owner']),
+    dueDate: firstText(record, ['dueDate', 'dueTime']),
+    startTime: firstText(record, ['startTime', 'createTime', 'createdAt', 'enteredTime']),
+    endTime: firstText(record, ['endTime', 'completedTime', 'completedAt', 'exitTime']),
+    discretionary: asBool(record.discretionary) ?? asBool(record.isDiscretionary)
+      ?? (rawType?.toLowerCase().includes('discretionary') ? true : undefined),
+    available: asBool(record.canTrigger) ?? asBool(record.canAdd)
+      ?? asBool(record.triggerable) ?? asBool(record.addable)
+      ?? asBool(record.isAvailable) ?? asBool(record.available),
+    enabled: disabled === undefined
+      ? asBool(record.enabled) ?? asBool(record.isEnabled)
+      : !disabled,
+  };
+}
+
+/** Gom mảng (hoặc map id->item) và flatten children/stages/tasks lồng nhau. */
+function collectCasePlanItems(
+  value: unknown,
+  out: CaseViewPlanItem[],
+  forcedKind?: CasePlanItemKind,
+  parentRef?: string,
+): void {
+  const entries: Record<string, unknown>[] = Array.isArray(value)
+    ? value.flatMap((entry) => isRecord(entry)
+      ? [entry]
+      : typeof entry === 'string' && entry.trim() !== ''
+        ? [{ planItemDefinitionId: entry.trim(), name: entry.trim() }]
+        : [])
+    : isRecord(value)
+      ? Object.entries(value).flatMap(([key, entry]) =>
+        isRecord(entry) ? [{ id: key, ...entry }] : [])
+      : [];
+  for (const entry of entries) {
+    const item = toCasePlanItem(entry, forcedKind, parentRef);
+    if (item) out.push(item);
+    const childParent = item?.id ?? item?.planItemDefinitionId ?? parentRef;
+    const nested: [string, CasePlanItemKind | undefined][] = [
+      ['children', undefined], ['planItems', undefined], ['items', undefined],
+      ['subPlanItems', undefined], ['stages', 'stage'], ['tasks', 'task'],
+      ['milestones', 'milestone'], ['userEvents', 'userEvent'],
+    ];
+    for (const [key, kind] of nested) {
+      if (entry[key] !== undefined) {
+        collectCasePlanItems(entry[key], out, kind, childParent);
+      }
+    }
+  }
+}
+
+function dedupeCasePlanItems(items: CaseViewPlanItem[]): CaseViewPlanItem[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    // Cùng instance xuất hiện ở cả planItems lẫn stages/tasks -> một dòng.
+    // Repetition thật có instance id khác nhau nên không bị gộp.
+    const key = item.id
+      ? `id:${item.id}`
+      : `def:${item.planItemDefinitionId}|${item.kind}|${item.state ?? ''}|${item.parentRef ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function dedupeCaseActions(items: CaseViewPlanItem[]): CaseViewPlanItem[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = `${item.planItemDefinitionId}|${item.parentRef ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function normalizeCaseView(
+  payload: unknown,
+  fallbackCaseInstanceId = '',
+): CaseView {
+  const root = isRecord(payload) ? payload : {};
+  const sources = [root, root.view, root.caseView, root.case, root.caseInstance]
+    .filter(isRecord);
+  const planItems: CaseViewPlanItem[] = [];
+  const userEvents: CaseViewPlanItem[] = [];
+  const discretionaryItems: CaseViewPlanItem[] = [];
+
+  if (Array.isArray(payload)) collectCasePlanItems(payload, planItems);
+  for (const source of sources) {
+    for (const key of ['planItems', 'planItemInstances', 'plan', 'items']) {
+      collectCasePlanItems(source[key], planItems);
+    }
+    collectCasePlanItems(source.stages, planItems, 'stage');
+    collectCasePlanItems(source.tasks, planItems, 'task');
+    collectCasePlanItems(source.humanTasks, planItems, 'task');
+    collectCasePlanItems(source.milestones, planItems, 'milestone');
+    for (const key of [
+      'userEvents', 'availableUserEvents', 'triggerableUserEvents',
+      'userEventListeners',
+    ]) {
+      collectCasePlanItems(source[key], userEvents, 'userEvent');
+    }
+    for (const key of [
+      'discretionaryItems', 'discretionaryPlanItems',
+      'availableDiscretionaryItems', 'planningTableItems', 'discretionary',
+    ]) {
+      collectCasePlanItems(source[key], discretionaryItems);
+    }
+    if (isRecord(source.actions)) {
+      collectCasePlanItems(source.actions.userEvents, userEvents, 'userEvent');
+      collectCasePlanItems(source.actions.discretionary, discretionaryItems);
+      collectCasePlanItems(source.actions.discretionaryItems, discretionaryItems);
+    }
+    if (Array.isArray(source.availableActions)) {
+      for (const entry of source.availableActions.filter(isRecord)) {
+        const type = firstText(entry, ['type', 'kind', 'actionType'])?.toLowerCase() ?? '';
+        if (type.includes('discretionary') || type.includes('planning')) {
+          collectCasePlanItems([entry], discretionaryItems);
+        } else if (type.includes('user') || type.includes('event')) {
+          collectCasePlanItems([entry], userEvents, 'userEvent');
+        }
+      }
+    }
+  }
+
+  const dedupedPlanItems = dedupeCasePlanItems(planItems);
+  // Backend chỉ trả planItems thì suy quick menu từ chính các item đó:
+  // user event chưa kết thúc trigger được; discretionary còn available/
+  // enabled (chưa instantiate) thêm được.
+  const derivedUserEvents = dedupedPlanItems.filter((item) =>
+    item.kind === 'userEvent'
+    && !['completed', 'terminated', 'disabled'].includes(
+      (item.state ?? '').toLowerCase()));
+  const derivedDiscretionary = dedupedPlanItems.filter((item) =>
+    item.discretionary === true
+    && ['available', 'enabled', ''].includes((item.state ?? '').toLowerCase()));
+
+  let variables: Record<string, unknown> = {};
+  for (const source of sources) {
+    for (const key of ['variables', 'caseVariables', 'variableInstances']) {
+      const parsed = normalizeCaseVariables(source[key]);
+      if (Object.keys(parsed).length > 0) variables = { ...parsed, ...variables };
+    }
+  }
+
+  return {
+    caseInstanceId: firstTextFrom(sources, ['caseInstanceId', 'caseId', 'id'])
+      ?? fallbackCaseInstanceId,
+    caseDefinitionKey: firstTextFrom(sources, [
+      'caseDefinitionKey', 'definitionKey', 'caseDefinitionId', 'definitionId',
+    ]),
+    name: firstTextFrom(sources, ['name', 'caseName', 'title'])
+      ?? sources.map((source) => localizedText(source.name)).find(Boolean),
+    businessStatus: firstTextFrom(sources, ['businessStatus', 'businessState'])
+      ?? asText(variables.businessStatus),
+    businessKey: firstTextFrom(sources, ['businessKey']),
+    state: firstTextFrom(sources, ['state', 'status', 'caseState']),
+    startTime: firstTextFrom(sources, ['startTime', 'createTime', 'createdAt']),
+    endTime: firstTextFrom(sources, ['endTime', 'completedTime', 'completedAt']),
+    variables,
+    planItems: dedupedPlanItems,
+    userEvents: dedupeCaseActions(
+      userEvents.length > 0 ? userEvents : derivedUserEvents),
+    discretionaryItems: dedupeCaseActions(
+      discretionaryItems.length > 0 ? discretionaryItems : derivedDiscretionary)
+      .map((item) => ({ ...item, discretionary: true })),
+  };
+}
+
+// Case start gần nhất (từ CMMN editor ở Design hoặc case mẫu ở Work):
+// Work dùng làm lối vào case view khi GET /api/work/case-instances chưa
+// liệt kê case modeling. Chỉ lưu id/key/tenant/thời gian, không biến case.
+export interface LatestStartedCase {
+  caseInstanceId: string;
+  caseDefinitionKey?: string;
+  tenantId: string;
+  startedAt: string;
+}
+
+const LATEST_CASE_STORAGE_KEY = 'orchestrate-latest-started-case';
+
+export function rememberLatestStartedCase(
+  identity: Identity,
+  result: { caseInstanceId: string; caseDefinitionKey?: string },
+): LatestStartedCase | null {
+  if (!result.caseInstanceId) return null;
+  const latest: LatestStartedCase = {
+    caseInstanceId: result.caseInstanceId,
+    caseDefinitionKey: result.caseDefinitionKey,
+    tenantId: identity.tenant || 'default',
+    startedAt: new Date().toISOString(),
+  };
+  try {
+    localStorage.setItem(LATEST_CASE_STORAGE_KEY, JSON.stringify(latest));
+  } catch {
+    // Storage không khả dụng (private mode/test): bỏ qua, không chặn start.
+  }
+  return latest;
+}
+
+export function readLatestStartedCase(identity?: Identity): LatestStartedCase | null {
+  try {
+    const raw = localStorage.getItem(LATEST_CASE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LatestStartedCase>;
+    if (!parsed.caseInstanceId || !parsed.startedAt) return null;
+    if (identity && parsed.tenantId
+      && parsed.tenantId !== (identity.tenant || 'default')) return null;
+    return {
+      caseInstanceId: parsed.caseInstanceId,
+      caseDefinitionKey: parsed.caseDefinitionKey,
+      tenantId: parsed.tenantId ?? identity?.tenant ?? 'default',
+      startedAt: parsed.startedAt,
+    };
+  } catch {
+    return null;
+  }
 }
 
 const BASE = '/api/modeling/definitions';
@@ -146,5 +525,45 @@ export const modelingApi = {
     requestJson<DmnEvaluateResult>(identity, `${BASE}/dmn/${enc(key)}/evaluate`, {
       method: 'POST',
       body: JSON.stringify({ variables }),
+    }),
+
+  deployCmmn: (identity: Identity, key: string) =>
+    requestJson<ModelingDeployResult>(identity, `${BASE}/cmmn/${enc(key)}/deploy`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  startCmmn: async (
+    identity: Identity, key: string, variables: Record<string, unknown>,
+  ): Promise<CmmnStartResult> => {
+    const result = await requestJson<CmmnStartResult>(
+      identity, `${BASE}/cmmn/${enc(key)}/start`, {
+        method: 'POST',
+        body: JSON.stringify({ variables }),
+      });
+    rememberLatestStartedCase(identity, result);
+    return result;
+  },
+
+  getCaseView: async (identity: Identity, caseInstanceId: string) =>
+    normalizeCaseView(
+      await requestJson<unknown>(
+        identity, `/api/modeling/cases/${enc(caseInstanceId)}/view`),
+      caseInstanceId),
+
+  triggerCaseUserEvent: (
+    identity: Identity, caseInstanceId: string, planItemDefinitionId: string,
+  ) => requestJson<unknown>(
+    identity, `/api/modeling/cases/${enc(caseInstanceId)}/user-events`, {
+      method: 'POST',
+      body: JSON.stringify({ planItemDefinitionId }),
+    }),
+
+  addCaseDiscretionaryPlanItem: (
+    identity: Identity, caseInstanceId: string, planItemDefinitionId: string,
+  ) => requestJson<unknown>(
+    identity, `/api/modeling/cases/${enc(caseInstanceId)}/discretionary`, {
+      method: 'POST',
+      body: JSON.stringify({ planItemDefinitionId }),
     }),
 };

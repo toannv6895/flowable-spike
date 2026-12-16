@@ -1,6 +1,9 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Tooltip } from 'antd';
-import { AppstoreOutlined, CodeOutlined } from '@ant-design/icons';
+import {
+  AppstoreOutlined, CodeOutlined, DownOutlined, RightOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 
 import { ModelingProblem } from '../api/modeling';
 import { describeError } from '../formspike/api';
@@ -56,6 +59,103 @@ export function parseVariables(text: string): Record<string, unknown> {
     throw new Error('Variables phải là JSON object, vd {"salary": 6000}.');
   }
   return parsed as Record<string, unknown>;
+}
+
+export interface PaletteItem {
+  type: string;
+  label: string;
+  glyph: string;
+}
+
+export interface PaletteGroup {
+  name: string;
+  items: PaletteItem[];
+}
+
+/** Lọc palette theo từ khoá (label + type); nhóm rỗng bị loại. */
+export function filterPaletteGroups(
+  groups: PaletteGroup[], query: string,
+): PaletteGroup[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return groups;
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.label.toLowerCase()
+        .includes(needle) || item.type.toLowerCase().includes(needle)),
+    }))
+    .filter((group) => group.items.length > 0);
+}
+
+/**
+ * Palette trái dùng chung BPMN/CMMN: cao khớp canvas, scroll độc lập
+ * (CSS .bpmn-palette), nhóm collapsible (mặc định mở nhóm đầu + Tasks),
+ * search lọc item; khi đang search mọi nhóm có kết quả đều mở.
+ * Tile label ellipsis một dòng, title giữ tên đầy đủ.
+ */
+export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd }: {
+  ariaLabel: string;
+  groups: PaletteGroup[];
+  dragMime: string;
+  hint?: string;
+  onAdd: (type: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState<Set<string>>(() => new Set(
+    groups.filter((group, index) => index === 0 || group.name === 'Tasks')
+      .map((group) => group.name),
+  ));
+  const visible = useMemo(
+    () => filterPaletteGroups(groups, query), [groups, query],
+  );
+  const searching = query.trim().length > 0;
+  const toggle = (name: string) => setOpen((current) => {
+    const next = new Set(current);
+    if (next.has(name)) next.delete(name); else next.add(name);
+    return next;
+  });
+  return (
+    <div className="bpmn-palette" aria-label={ariaLabel}>
+      <div className="bpmn-palette-search">
+        <SearchOutlined aria-hidden />
+        <input type="search" aria-label="Tìm trong palette"
+          placeholder="Tìm…" value={query}
+          onChange={(e) => setQuery(e.target.value)} />
+      </div>
+      {visible.map((group) => {
+        const expanded = searching || open.has(group.name);
+        return (
+          <div key={group.name} className="bpmn-palette-group">
+            <button type="button" className="bpmn-palette-title"
+              aria-expanded={expanded} onClick={() => toggle(group.name)}>
+              {expanded
+                ? <DownOutlined aria-hidden /> : <RightOutlined aria-hidden />}
+              <span className="bpmn-palette-group-name">{group.name}</span>
+              <span className="bpmn-palette-count">{group.items.length}</span>
+            </button>
+            {expanded && group.items.map((item) => (
+              <button key={item.type} type="button" draggable
+                className="bpmn-palette-item"
+                title={`${item.label} — kéo vào canvas hoặc click`}
+                aria-label={`Thêm ${item.label}`}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(dragMime, item.type);
+                  e.dataTransfer.effectAllowed = 'copy';
+                }}
+                onClick={() => onAdd(item.type)}>
+                <span aria-hidden className="bpmn-palette-glyph">
+                  {item.glyph}
+                </span>
+                <span className="bpmn-palette-label">{item.label}</span>
+              </button>
+            ))}
+          </div>
+        );
+      })}
+      {visible.length === 0 && <p className="muted">Không có mục khớp.</p>}
+      {hint && <p className="bpmn-palette-hint">{hint}</p>}
+    </div>
+  );
 }
 
 export type ModelingEditMode = 'canvas' | 'xml';

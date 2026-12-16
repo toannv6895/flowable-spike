@@ -1,0 +1,1376 @@
+// Graph <-> CMMN XML qua vendored cmmn-moddle schemas (MIT, không
+// watermark; xem vendor/cmmnModdle.ts), kèm DI và extension sr:reference.
+// PlanItem/definition tách nhau như CMMN thật: definition nằm ở stage
+// bao gần nhất (planFragment không có planItemDefinitions), planItem +
+// sentry nằm ở fragment cha trực tiếp. Discretionary -> planningTable
+// của stage bao gần nhất. Sentry là edge entry|exit của graph.
+import CmmnModdle, { ModdleElement } from './vendor/cmmnModdle';
+import {
+  CMMN_CASE_PROP_FIELDS, CMMN_NODE_TYPES, CMMN_STANDARD_EVENTS, CmmnEdge,
+  CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType, FLOWABLE_CMMN_MODDLE,
+  SR_CMMN_MODDLE, defaultStandardEvent, formatCaseRoles, formatDataContract,
+  isContainer, nodeSize, parseCaseRoles, parseDataContract,
+} from './model';
+
+type El = ModdleElement; // any (moddle element)
+
+const cmmnModdle = () => new CmmnModdle({
+  sr: SR_CMMN_MODDLE, flowable: FLOWABLE_CMMN_MODDLE,
+});
+
+const DEF_TYPE: Record<CmmnNodeType, string> = {
+  stage: 'cmmn:Stage',
+  planFragment: 'cmmn:PlanFragment',
+  humanTask: 'cmmn:HumanTask',
+  processTask: 'cmmn:ProcessTask',
+  caseTask: 'cmmn:CaseTask',
+  decisionTask: 'cmmn:DecisionTask',
+  userEventListener: 'cmmn:UserEventListener',
+  milestone: 'cmmn:Milestone',
+  timerEvent: 'cmmn:TimerEventListener',
+  // Flowable: service/script/http đều là cmmn:Task + flowable:type;
+  // signal/variable/generic đều là cmmn:eventListener + flowable: attr/
+  // extension. caseFileItem không phải planItemDefinition (caseFileModel).
+  task: 'cmmn:Task',
+  serviceTask: 'cmmn:Task',
+  scriptTask: 'cmmn:Task',
+  httpTask: 'cmmn:Task',
+  signalEventListener: 'cmmn:EventListener',
+  variableEventListener: 'cmmn:EventListener',
+  genericEventListener: 'cmmn:EventListener',
+  caseFileItem: 'cmmn:CaseFileItem',
+};
+
+/** flowable:type của cmmn:Task theo node type (task thường: không type). */
+const TASK_FLOWABLE_TYPE: Partial<Record<CmmnNodeType, string>> = {
+  serviceTask: 'java', scriptTask: 'script', httpTask: 'http',
+};
+
+function referenceAttrs(node: CmmnNode): Record<string, string> {
+  const p = node.props;
+  const attrs: Record<string, string> = {};
+  const put = (name: string, value?: string) => {
+    if (value) attrs[name] = value;
+  };
+  put('serviceKey', p.serviceKey);
+  if (p.serviceKey) attrs.key = p.serviceKey;
+  put('formKey', p.formKey);
+  put('slaKey', p.slaKey);
+  put('eventKey', p.eventKey);
+  put('dataObjectKey', p.dataObjectKey);
+  put('processKey', p.processKey);
+  put('caseKey', p.caseKey);
+  put('decisionKey', p.decisionKey);
+  put('mappingIn', p.mappingIn);
+  put('mappingOut', p.mappingOut);
+  put('completionCondition', p.completionCondition);
+  put('securityPolicyKey', p.securityPolicyKey);
+  put('sequenceKey', p.sequenceKey);
+  put('businessStatus', p.businessStatus);
+  put('caseViewPageKey', p.caseViewPageKey);
+  put('category', p.category);
+  put('discretionaryParentId', p.discretionaryParentId);
+  put('delegateExpression', p.delegateExpression);
+  put('className', p.className);
+  put('expression', p.expression);
+  put('scriptFormat', p.scriptFormat);
+  put('script', p.script);
+  put('httpMethod', p.httpMethod);
+  put('httpUrl', p.httpUrl);
+  put('httpHeaders', p.httpHeaders);
+  put('httpBody', p.httpBody);
+  put('signalRef', p.signalRef);
+  put('variableName', p.variableName);
+  put('variableChangeType', p.variableChangeType);
+  put('channelKey', p.channelKey);
+  put('correlation', p.correlation);
+  put('definitionType', p.definitionType);
+  put('multiplicity', p.multiplicity);
+  put('timerCycle', p.timerCycle);
+  // Discretionary trong planFragment bị hoist planningTable của stage;
+  // giữ parent gốc để import khôi phục đúng container.
+  if (p.discretionary) put('parentId', p.parentId);
+  return attrs;
+}
+
+/** "a=b; c=d" -> [{source,target}]; dòng không có "=" bỏ qua. */
+export function parseMappings(
+  text?: string,
+): { source: string; target: string }[] {
+  return (text || '').split(';').map((part) => part.trim()).filter(Boolean)
+    .map((part) => {
+      const [source, ...rest] = part.split('=');
+      return { source: source.trim(), target: rest.join('=').trim() };
+    })
+    .filter((mapping) => mapping.source && mapping.target);
+}
+
+export function formatMappings(
+  mappings: { source: string; target: string }[],
+): string | undefined {
+  return mappings.length
+    ? mappings.map((mapping) => `${mapping.source}=${mapping.target}`).join('; ')
+    : undefined;
+}
+
+/** Sinh CMMN 1.1 XML deploy được; case id = key của model. */
+export async function cmmnGraphToXml(
+  graph: CmmnGraph, key: string, name: string,
+): Promise<string> {
+  const m = cmmnModdle();
+  const create = (type: string, attrs?: Record<string, unknown>): El =>
+    m.create(type, attrs) as El;
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  const parentOf = (node: CmmnNode): CmmnNode | undefined => {
+    const parent = node.props.parentId
+      ? nodeById.get(node.props.parentId) : undefined;
+    return parent && isContainer(parent.type) && parent.id !== node.id
+      ? parent : undefined;
+  };
+  // Stage bao gần nhất (kể cả chính node nếu là stage) chứa definitions +
+  // planningTable; planModel là stage gốc.
+  const planModel = create('cmmn:Stage', {
+    id: 'planModel', name: name || key, autoComplete: true,
+    planItems: [], planItemDefinitions: [], sentries: [],
+  });
+  const defOf = new Map<string, El>();
+  const itemOf = new Map<string, El>(); // PlanItem hoặc DiscretionaryItem
+
+  const createDefinition = (node: CmmnNode): El => {
+    const p = node.props;
+    const attrs: Record<string, unknown> = { id: node.id, name: node.label };
+    if (node.type === 'stage') {
+      attrs.autoComplete = p.autoComplete ?? undefined;
+      attrs.planItems = [];
+      attrs.planItemDefinitions = [];
+      attrs.sentries = [];
+    }
+    if (node.type === 'planFragment') {
+      attrs.planItems = [];
+      attrs.sentries = [];
+    }
+    if (node.type === 'humanTask') {
+      attrs.assignee = p.assignee || undefined;
+      attrs.candidateUsers = p.candidates || undefined;
+      attrs.formKey = p.formKey || undefined;
+    }
+    if (node.type === 'processTask') attrs.processRef = p.processKey || undefined;
+    if (node.type === 'caseTask') attrs.caseRef = p.caseKey || undefined;
+    if (node.type === 'decisionTask') {
+      attrs.decisionRef = p.decisionKey || undefined;
+      attrs.decisionTableReferenceKey = p.decisionKey || undefined;
+    }
+    if (node.type === 'timerEvent') {
+      attrs.timerExpression = create('cmmn:Expression', {
+        body: p.timerDuration || 'PT4H',
+      });
+    }
+    // isBlocking của cmmn:Task (human/process/case/decision kế thừa Task).
+    if (p.blocking !== undefined
+      && ['humanTask', 'processTask', 'caseTask', 'decisionTask', 'task',
+        'serviceTask', 'scriptTask', 'httpTask'].includes(node.type)) {
+      attrs.isBlocking = p.blocking;
+    }
+    const flowableType = TASK_FLOWABLE_TYPE[node.type];
+    if (flowableType) attrs.type = flowableType;
+    if (node.type === 'serviceTask') {
+      attrs.delegateExpression = p.delegateExpression
+        || (!p.className && !p.expression && p.serviceKey
+          ? '${serviceRegistryTask}' : undefined);
+      attrs.class = p.className || undefined;
+      attrs.expression = p.expression || undefined;
+    }
+    if (node.type === 'scriptTask') {
+      attrs.scriptFormat = p.scriptFormat || 'groovy';
+    }
+    if (node.type === 'signalEventListener') {
+      attrs.signalRef = p.signalRef || undefined;
+    }
+    if (node.type === 'variableEventListener') {
+      attrs.variableName = p.variableName || undefined;
+      attrs.variableChangeType = p.variableChangeType || undefined;
+    }
+    if (node.type === 'caseFileItem') {
+      attrs.multiplicity = p.multiplicity || undefined;
+    }
+    const el = create(DEF_TYPE[node.type], attrs);
+    const extensionValues: El[] = [];
+    if (node.type === 'scriptTask' && p.script) {
+      extensionValues.push(create('flowable:Script', { body: p.script }));
+    }
+    if (node.type === 'httpTask') {
+      const field = (name: string, value?: string) => {
+        if (value) {
+          extensionValues.push(create('flowable:Field', {
+            name,
+            ...(value.includes('${')
+              ? { expression: value } : { stringValue: value }),
+          }));
+        }
+      };
+      field('requestMethod', p.httpMethod || 'GET');
+      field('requestUrl', p.httpUrl);
+      field('requestHeaders', p.httpHeaders);
+      field('requestBody', p.httpBody);
+    }
+    if (node.type === 'genericEventListener') {
+      // Event Registry: eventType = eventKey, channelKey inbound,
+      // correlation "name=${expr}", mappingOut -> eventOutParameter.
+      if (p.eventKey) {
+        extensionValues.push(create('flowable:EventType', { body: p.eventKey }));
+      }
+      if (p.channelKey) {
+        extensionValues.push(create('flowable:ChannelKey', { body: p.channelKey }));
+      }
+      for (const mapping of parseMappings(p.correlation)) {
+        extensionValues.push(create('flowable:EventCorrelationParameter', {
+          name: mapping.source, type: 'string', value: mapping.target,
+        }));
+      }
+      for (const mapping of parseMappings(p.mappingOut)) {
+        extensionValues.push(create('flowable:EventOutParameter', {
+          source: mapping.source, sourceType: 'string', target: mapping.target,
+        }));
+      }
+    }
+    const ref = referenceAttrs(node);
+    if (Object.keys(ref).length > 0) {
+      extensionValues.push(create('sr:Reference', ref));
+    }
+    // flowable:in/out là mapping engine đọc; sr:reference giữ text gốc.
+    for (const mapping of parseMappings(p.mappingIn)) {
+      extensionValues.push(create('flowable:In', mapping));
+    }
+    for (const mapping of parseMappings(p.mappingOut)) {
+      extensionValues.push(create('flowable:Out', mapping));
+    }
+    if (extensionValues.length > 0) {
+      el.extensionElements = create('cmmn:ExtensionElements', {
+        values: extensionValues,
+      });
+    }
+    if (p.documentation) {
+      el.documentation = [create('cmmn:Documentation', { text: p.documentation })];
+    }
+    defOf.set(node.id, el);
+    return el;
+  };
+  graph.nodes.forEach(createDefinition);
+
+  const fragmentEl = (node?: CmmnNode): El => (node ? defOf.get(node.id) : planModel);
+  const stageElOf = (node: CmmnNode): El => {
+    let current: CmmnNode | undefined = node;
+    const seen = new Set<string>();
+    while (current && !seen.has(current.id)) {
+      if (current.type === 'stage') return defOf.get(current.id);
+      seen.add(current.id);
+      current = parentOf(current);
+    }
+    return planModel;
+  };
+  const itemControl = (node: CmmnNode): El | undefined => {
+    const p = node.props;
+    if (!p.repeatable && !p.required && !p.manualActivation
+      && !p.completionNeutralRule) return undefined;
+    const rule = (type: string, body = '${true}') => create(type, {
+      condition: create('cmmn:Expression', { body }),
+    });
+    return create('cmmn:PlanItemControl', {
+      repetitionRule: p.repeatable ? rule('cmmn:RepetitionRule') : undefined,
+      requiredRule: p.required ? rule('cmmn:RequiredRule') : undefined,
+      manualActivationRule: p.manualActivation
+        ? rule('cmmn:ManualActivationRule') : undefined,
+      completionNeutralRule: p.completionNeutralRule
+        ? rule('cmmn:CompletionNeutralRule', p.completionNeutralRule)
+        : undefined,
+    });
+  };
+
+  const caseFileItems: El[] = [];
+  const caseFileItemDefinitions: El[] = [];
+  for (const node of graph.nodes) {
+    if (node.type === 'caseFileItem') {
+      // OMG case file: definition ở definitions, item ở caseFileModel;
+      // không có planItem (engine OSS không chạy case file — deploy chặn).
+      const definition = create('cmmn:CaseFileItemDefinition', {
+        id: `${node.id}_definition`, name: node.label,
+        definitionType: node.props.definitionType || undefined,
+        structureRef: node.props.dataObjectKey || undefined,
+      });
+      caseFileItemDefinitions.push(definition);
+      defOf.get(node.id).definitionRef = definition;
+      caseFileItems.push(defOf.get(node.id));
+      continue;
+    }
+    const parent = parentOf(node);
+    // Definition hoist lên stage bao (planFragment không chứa definitions);
+    // stage con cũng là definition của stage cha.
+    const definitionHost = parent ? stageElOf(parent) : planModel;
+    definitionHost.planItemDefinitions.push(defOf.get(node.id));
+    if (node.props.discretionary) {
+      // Planning table lồng trong humanTask nếu discretionaryParentId trỏ
+      // humanTask; còn lại hoist lên stage bao gần nhất (planFragment
+      // không có planningTable trong schema CMMN).
+      const tableOwner = node.props.discretionaryParentId
+        ? nodeById.get(node.props.discretionaryParentId) : undefined;
+      const host = tableOwner && (tableOwner.type === 'humanTask'
+        || tableOwner.type === 'stage')
+        ? defOf.get(tableOwner.id)
+        : parent ? stageElOf(parent) : planModel;
+      if (!host.planningTable) {
+        host.planningTable = create('cmmn:PlanningTable', {
+          id: `${host.id}_planningTable`, tableItems: [],
+        });
+      }
+      const item = create('cmmn:DiscretionaryItem', {
+        id: `di_${node.id}`, name: node.label,
+        definitionRef: defOf.get(node.id), itemControl: itemControl(node),
+        entryCriteria: [], exitCriteria: [],
+      });
+      if (node.props.applicabilityRule) {
+        // Planning table applicability: rule nằm trên planningTable,
+        // discretionary item tham chiếu qua applicabilityRuleRefs.
+        const rule = create('cmmn:ApplicabilityRule', {
+          id: `${node.id}_applicability`,
+          condition: create('cmmn:Expression', {
+            body: node.props.applicabilityRule,
+          }),
+        });
+        host.planningTable.applicabilityRules = [
+          ...(host.planningTable.applicabilityRules || []), rule,
+        ];
+        item.applicabilityRuleRefs = [rule];
+      }
+      host.planningTable.tableItems.push(item);
+      itemOf.set(node.id, item);
+    } else {
+      const item = create('cmmn:PlanItem', {
+        id: `pi_${node.id}`, name: node.label,
+        definitionRef: defOf.get(node.id), itemControl: itemControl(node),
+        entryCriteria: [], exitCriteria: [],
+      });
+      fragmentEl(parent).planItems.push(item);
+      itemOf.set(node.id, item);
+    }
+  }
+
+  // Sentry edge: sentry nằm ở fragment cha của target, criterion gắn vào
+  // item của target, onPart trỏ planItem của source.
+  const sentryOf = new Map<string, El>();
+  for (const edge of graph.edges) {
+    const source = nodeById.get(edge.source);
+    const target = nodeById.get(edge.target);
+    if (!source || !target) continue;
+    const sentry = create('cmmn:Sentry', {
+      id: edge.id, name: edge.label || undefined, onParts: [],
+    });
+    const sourceItem = itemOf.get(source.id);
+    if (source.type === 'caseFileItem') {
+      // OMG CaseFileItemOnPart: sourceRef trỏ caseFileItem, standardEvent
+      // là transition (create/update/delete/...).
+      sentry.onParts.push(create('cmmn:CaseFileItemOnPart', {
+        id: `${edge.id}_onPart`, sourceRef: defOf.get(source.id),
+        standardEvent: edge.standardEvent || defaultStandardEvent(source.type),
+      }));
+    } else if (sourceItem && sourceItem.$type === 'cmmn:PlanItem') {
+      sentry.onParts.push(create('cmmn:PlanItemOnPart', {
+        id: `${edge.id}_onPart`, sourceRef: sourceItem,
+        standardEvent: edge.standardEvent || defaultStandardEvent(source.type),
+      }));
+    } else {
+      // Discretionary source không có PlanItem cho onPart (sourceRef chỉ
+      // nhận PlanItem, trỏ DiscretionaryItem engine có thể reject); giữ
+      // source + standardEvent trong sr:reference attr riêng (không mượn
+      // key/eventKey) để import khôi phục edge nguyên vẹn. Engine chỉ
+      // thấy ifPart — partial đã biết.
+      sentry.extensionElements = create('cmmn:ExtensionElements', {
+        values: [create('sr:Reference', {
+          sentrySourceId: source.id,
+          sentryStandardEvent: edge.standardEvent
+            || defaultStandardEvent(source.type),
+        })],
+      });
+    }
+    if (edge.condition) {
+      sentry.ifPart = create('cmmn:IfPart', {
+        condition: create('cmmn:Expression', { body: edge.condition }),
+      });
+    }
+    fragmentEl(parentOf(target)).sentries.push(sentry);
+    sentryOf.set(edge.id, sentry);
+    if (target.type === 'caseFileItem') {
+      // Case file item không có planItem để gắn criterion; giữ target
+      // trong sr:reference để import khôi phục edge (validator cảnh báo).
+      const values = sentry.extensionElements?.values || [];
+      values.push(create('sr:Reference', { sentryTargetId: target.id }));
+      sentry.extensionElements = create('cmmn:ExtensionElements', { values });
+      continue;
+    }
+    const criterion = create(
+      edge.kind === 'exit' ? 'cmmn:ExitCriterion' : 'cmmn:EntryCriterion',
+      { id: `${edge.id}_criterion`, sentryRef: sentry },
+    );
+    const targetItem = itemOf.get(target.id);
+    if (edge.kind === 'exit') targetItem.exitCriteria.push(criterion);
+    else targetItem.entryCriteria.push(criterion);
+  }
+
+  // completionCondition -> exit sentry thật (ifPart) + exitCriterion trên
+  // item của stage/fragment, engine thấy được; sr:reference vẫn giữ text
+  // để import phân biệt với exit sentry thường.
+  for (const node of graph.nodes) {
+    const condition = node.props.completionCondition;
+    if (!condition || !isContainer(node.type)) continue;
+    const sentryId = `${node.id}_completionSentry`;
+    if (sentryOf.has(sentryId)) continue;
+    const sentry = create('cmmn:Sentry', {
+      id: sentryId, name: 'completion', onParts: [],
+      ifPart: create('cmmn:IfPart', {
+        condition: create('cmmn:Expression', { body: condition }),
+      }),
+    });
+    fragmentEl(parentOf(node)).sentries.push(sentry);
+    sentryOf.set(sentryId, sentry);
+    itemOf.get(node.id)?.exitCriteria.push(create('cmmn:ExitCriterion', {
+      id: `${sentryId}_criterion`, sentryRef: sentry,
+    }));
+  }
+
+  const diShapes = graph.nodes.map((node) => {
+    const size = nodeSize(node);
+    return create('cmmndi:CMMNShape', {
+      id: `${node.id}_di`, cmmnElementRef: defOf.get(node.id),
+      bounds: create('dc:Bounds', {
+        x: node.x, y: node.y, width: size.w, height: size.h,
+      }),
+      // Flowable CMMN XSD yêu cầu CMMNLabel trong mọi CMMNShape.
+      label: create('cmmndi:CMMNLabel', {
+        bounds: create('dc:Bounds', {
+          x: node.x, y: node.y, width: size.w, height: 14,
+        }),
+      }),
+    });
+  });
+  const diEdges: El[] = [];
+  for (const edge of graph.edges) {
+    const source = nodeById.get(edge.source);
+    const target = nodeById.get(edge.target);
+    if (!source || !target || !sentryOf.has(edge.id)) continue;
+    const aSize = nodeSize(source);
+    const bSize = nodeSize(target);
+    diEdges.push(create('cmmndi:CMMNEdge', {
+      id: `${edge.id}_di`, cmmnElementRef: sentryOf.get(edge.id),
+      sourceCMMNElementRef: defOf.get(source.id),
+      targetCMMNElementRef: defOf.get(target.id),
+      isStandardEventVisible: true,
+      waypoint: [
+        create('dc:Point', {
+          x: source.x + aSize.w, y: source.y + aSize.h / 2,
+        }),
+        ...(edge.waypoints || []).map((point) => create('dc:Point', {
+          x: Math.round(point.x), y: Math.round(point.y),
+        })),
+        create('dc:Point', { x: target.x, y: target.y + bSize.h / 2 }),
+      ],
+      label: create('cmmndi:CMMNLabel', {
+        bounds: create('dc:Bounds', {
+          x: Math.round((source.x + target.x) / 2),
+          y: Math.round((source.y + target.y) / 2), width: 80, height: 14,
+        }),
+      }),
+    }));
+  }
+
+  const definitions = create('cmmn:Definitions', {
+    id: `Definitions_${key}`,
+    targetNamespace: 'http://orchestrate.example/cmmn',
+    caseFileItemDefinitions: caseFileItemDefinitions.length
+      ? caseFileItemDefinitions : undefined,
+    cases: [create('cmmn:Case', {
+      id: key, name: name || key, casePlanModel: planModel,
+      // cmmn:caseRoles/cmmn:role/@name; group mapping ở sr:reference
+      // attr caseRoles (extensionElements dưới) để roundtrip đủ.
+      caseRoles: (() => {
+        const roles = parseCaseRoles(graph.caseProps?.caseRoles);
+        return roles.length ? create('cmmn:CaseRoles', {
+          role: roles.map((role) => create('cmmn:Role', {
+            id: `role_${role.name.replace(/[^A-Za-z0-9_]/g, '_')}`,
+            name: role.name,
+          })),
+        }) : undefined;
+      })(),
+      caseFileModel: caseFileItems.length
+        ? create('cmmn:CaseFile', {
+          id: 'caseFileModel', caseFileItems,
+        }) : undefined,
+      documentation: graph.caseProps?.documentation
+        ? [create('cmmn:Documentation', {
+          text: graph.caseProps.documentation,
+        })] : undefined,
+      extensionElements: (() => {
+        const attrs: Record<string, string> = {};
+        for (const field of CMMN_CASE_PROP_FIELDS) {
+          if (field === 'documentation') continue;
+          const value = graph.caseProps?.[field];
+          if (value) attrs[field] = value;
+        }
+        const contract = formatDataContract(graph.variables)
+          .split('\n').join('; ');
+        if (contract) attrs.dataContract = contract;
+        return Object.keys(attrs).length
+          ? create('cmmn:ExtensionElements', {
+            values: [create('sr:Reference', attrs)],
+          }) : undefined;
+      })(),
+    })],
+    CMMNDI: create('cmmndi:CMMNDI', {
+      diagrams: [create('cmmndi:CMMNDiagram', {
+        id: 'Diagram_1', cmmnElementRef: planModel,
+        diagramElements: [...diShapes, ...diEdges],
+      })],
+    }),
+  });
+  const { xml } = await m.toXML(definitions, { format: true });
+  return xml;
+}
+
+const XML_TYPE_MAP: Record<string, CmmnNodeType> = {
+  'cmmn:Stage': 'stage',
+  'cmmn:PlanFragment': 'planFragment',
+  'cmmn:HumanTask': 'humanTask',
+  'cmmn:ProcessTask': 'processTask',
+  'cmmn:CaseTask': 'caseTask',
+  'cmmn:DecisionTask': 'decisionTask',
+  'cmmn:UserEventListener': 'userEventListener',
+  'cmmn:Milestone': 'milestone',
+  'cmmn:TimerEventListener': 'timerEvent',
+  'cmmn:Task': 'task',
+  'cmmn:EventListener': 'genericEventListener',
+  'cmmn:CaseFileItem': 'caseFileItem',
+};
+
+/** cmmn:Task/eventListener -> node type theo flowable:type/attr. */
+function refineXmlType(def: El, base: CmmnNodeType): CmmnNodeType {
+  if (def.$type === 'cmmn:Task') {
+    if (def.type === 'java') return 'serviceTask';
+    if (def.type === 'script') return 'scriptTask';
+    if (def.type === 'http') return 'httpTask';
+    return 'task';
+  }
+  if (def.$type === 'cmmn:EventListener') {
+    if (def.signalRef) return 'signalEventListener';
+    if (def.variableName) return 'variableEventListener';
+    return 'genericEventListener';
+  }
+  return base;
+}
+
+function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
+  const props: CmmnNodeProps = {};
+  const values: El[] = def.extensionElements?.values || [];
+  const reference = values.find((value) => value.$type === 'sr:Reference');
+  if (reference) {
+    props.serviceKey = reference.serviceKey || reference.key || undefined;
+    props.formKey = reference.formKey || undefined;
+    props.slaKey = reference.slaKey || undefined;
+    props.eventKey = reference.eventKey || undefined;
+    props.dataObjectKey = reference.dataObjectKey || undefined;
+    props.processKey = reference.processKey || undefined;
+    props.caseKey = reference.caseKey || undefined;
+    props.decisionKey = reference.decisionKey || undefined;
+    props.mappingIn = reference.mappingIn || undefined;
+    props.mappingOut = reference.mappingOut || undefined;
+    props.completionCondition = reference.completionCondition || undefined;
+    props.parentId = reference.parentId || undefined;
+    props.securityPolicyKey = reference.securityPolicyKey || undefined;
+    props.sequenceKey = reference.sequenceKey || undefined;
+    props.businessStatus = reference.businessStatus || undefined;
+    props.caseViewPageKey = reference.caseViewPageKey || undefined;
+    props.category = reference.category || undefined;
+    props.discretionaryParentId = reference.discretionaryParentId || undefined;
+    props.delegateExpression = reference.delegateExpression || undefined;
+    props.className = reference.className || undefined;
+    props.expression = reference.expression || undefined;
+    props.scriptFormat = reference.scriptFormat || undefined;
+    props.script = reference.script || undefined;
+    props.httpMethod = reference.httpMethod || undefined;
+    props.httpUrl = reference.httpUrl || undefined;
+    props.httpHeaders = reference.httpHeaders || undefined;
+    props.httpBody = reference.httpBody || undefined;
+    props.signalRef = reference.signalRef || undefined;
+    props.variableName = reference.variableName || undefined;
+    props.variableChangeType = reference.variableChangeType || undefined;
+    props.channelKey = reference.channelKey || undefined;
+    props.correlation = reference.correlation || undefined;
+    props.definitionType = reference.definitionType || undefined;
+    props.multiplicity = reference.multiplicity || undefined;
+    props.timerCycle = reference.timerCycle || undefined;
+  }
+  if (!props.mappingIn) {
+    props.mappingIn = formatMappings(values
+      .filter((value) => value.$type === 'flowable:In')
+      .map((value) => ({ source: value.source, target: value.target })));
+  }
+  if (!props.mappingOut) {
+    props.mappingOut = formatMappings(values
+      .filter((value) => value.$type === 'flowable:Out')
+      .map((value) => ({ source: value.source, target: value.target })));
+  }
+  if (type === 'humanTask') {
+    props.assignee = def.assignee || undefined;
+    props.candidates = def.candidateUsers || def.candidateGroups || undefined;
+    props.formKey = props.formKey || def.formKey || undefined;
+  }
+  if (type === 'processTask') props.processKey = props.processKey || def.processRef || undefined;
+  if (type === 'caseTask') props.caseKey = props.caseKey || def.caseRef || undefined;
+  if (type === 'decisionTask') {
+    props.decisionKey = props.decisionKey || def.decisionRef
+      || def.decisionTableReferenceKey || undefined;
+  }
+  if (type === 'timerEvent') {
+    props.timerDuration = def.timerExpression?.body || undefined;
+  }
+  // isBlocking mặc định true trong schema; chỉ giữ khi non-blocking.
+  if (def.isBlocking === false) props.blocking = false;
+  if (type === 'serviceTask') {
+    props.delegateExpression = props.delegateExpression
+      || def.delegateExpression || undefined;
+    props.className = props.className || def.class || undefined;
+    props.expression = props.expression || def.expression || undefined;
+  }
+  if (type === 'scriptTask') {
+    props.scriptFormat = props.scriptFormat || def.scriptFormat || undefined;
+    props.script = props.script || values
+      .find((value) => value.$type === 'flowable:Script')?.body || undefined;
+  }
+  if (type === 'httpTask') {
+    const fieldValue = (name: string) => {
+      const field = values.find((value) => value.$type === 'flowable:Field'
+        && value.name === name);
+      return field?.stringValue || field?.expression || undefined;
+    };
+    props.httpMethod = props.httpMethod || fieldValue('requestMethod');
+    props.httpUrl = props.httpUrl || fieldValue('requestUrl');
+    props.httpHeaders = props.httpHeaders || fieldValue('requestHeaders');
+    props.httpBody = props.httpBody || fieldValue('requestBody');
+  }
+  if (type === 'signalEventListener') {
+    props.signalRef = props.signalRef || def.signalRef || undefined;
+  }
+  if (type === 'variableEventListener') {
+    props.variableName = props.variableName || def.variableName || undefined;
+    props.variableChangeType = props.variableChangeType
+      || def.variableChangeType || undefined;
+  }
+  if (type === 'genericEventListener') {
+    props.eventKey = props.eventKey || values
+      .find((value) => value.$type === 'flowable:EventType')?.body || undefined;
+    props.channelKey = props.channelKey || values
+      .find((value) => value.$type === 'flowable:ChannelKey')?.body || undefined;
+    if (!props.correlation) {
+      props.correlation = formatMappings(values
+        .filter((value) => value.$type === 'flowable:EventCorrelationParameter')
+        .map((value) => ({ source: value.name, target: value.value })));
+    }
+    if (!props.mappingOut) {
+      props.mappingOut = formatMappings(values
+        .filter((value) => value.$type === 'flowable:EventOutParameter')
+        .map((value) => ({ source: value.source, target: value.target })));
+    }
+  }
+  if (type === 'caseFileItem') {
+    props.multiplicity = props.multiplicity
+      || (def.multiplicity && def.multiplicity !== 'Unspecified'
+        ? def.multiplicity : undefined);
+    const definitionType = def.definitionRef?.definitionType;
+    props.definitionType = props.definitionType
+      || (definitionType
+        && !definitionType.endsWith('/Unspecified')
+        ? definitionType : undefined);
+    props.dataObjectKey = props.dataObjectKey
+      || def.definitionRef?.structureRef || undefined;
+  }
+  if (type === 'stage' && def.autoComplete !== undefined) {
+    props.autoComplete = def.autoComplete;
+  }
+  props.documentation = def.documentation?.[0]?.text || undefined;
+  return props;
+}
+
+function applyItemControl(props: CmmnNodeProps, item: El): void {
+  const control = item.itemControl;
+  if (control) {
+    if (control.repetitionRule) props.repeatable = true;
+    if (control.requiredRule) props.required = true;
+    if (control.manualActivationRule) props.manualActivation = true;
+    const neutral = control.completionNeutralRule?.condition?.body;
+    if (neutral) props.completionNeutralRule = neutral;
+  }
+  // Applicability rule của discretionary item (planning table).
+  const applicability = item.applicabilityRuleRefs?.[0]?.condition?.body;
+  if (applicability) props.applicabilityRule = applicability;
+}
+
+/** Đọc CMMN XML (import / definition chỉ có xml) về graph editor. */
+export async function cmmnXmlToGraph(xml: string): Promise<CmmnGraph> {
+  const m = cmmnModdle();
+  const { rootElement: definitions } = await m.fromXML(xml);
+  const caseEl = (definitions.cases || [])[0];
+  const planModel = caseEl?.casePlanModel;
+  if (!planModel) throw new Error('XML không có cmmn:Case/casePlanModel.');
+
+  const diBounds = new Map<string, El>();
+  const diWaypoints = new Map<string, { x: number; y: number }[]>();
+  const diagram = definitions.CMMNDI?.diagrams?.[0];
+  for (const element of diagram?.diagramElements || []) {
+    const refId = element.cmmnElementRef?.id;
+    if (!refId) continue;
+    if (element.bounds) diBounds.set(refId, element.bounds);
+    if (element.waypoint?.length > 2) {
+      diWaypoints.set(refId, element.waypoint.slice(1, -1)
+        .map((point: El) => ({
+          x: Math.round(point.x), y: Math.round(point.y),
+        })));
+    }
+  }
+
+  const graph: CmmnGraph = { nodes: [], edges: [] };
+  const nodeById = new Map<string, CmmnNode>();
+  const definitionById = new Map<string, El>();
+  let fallbackX = 90;
+  const ensureNode = (def: El): CmmnNode | undefined => {
+    if (!def?.id) return undefined;
+    const existing = nodeById.get(def.id);
+    if (existing) { definitionById.set(def.id, def); return existing; }
+    const baseType = XML_TYPE_MAP[def.$type];
+    if (!baseType) return undefined;
+    const type = refineXmlType(def, baseType);
+    const bounds = diBounds.get(def.id);
+    const node: CmmnNode = {
+      id: def.id, type, label: def.name || CMMN_NODE_TYPES[type].label,
+      x: Math.round(bounds?.x ?? fallbackX),
+      y: Math.round(bounds?.y ?? 160),
+      w: isContainer(type) && bounds?.width
+        ? Math.round(bounds.width) : undefined,
+      h: isContainer(type) && bounds?.height
+        ? Math.round(bounds.height) : undefined,
+      props: propsFromDefinition(def, type),
+    };
+    if (node.props.parentId) declaredParents.set(node.id, node.props.parentId);
+    if (!bounds) fallbackX += 190;
+    nodeById.set(node.id, node);
+    definitionById.set(node.id, def);
+    graph.nodes.push(node);
+    return node;
+  };
+
+  // Đi theo planItems/planningTable để biết parent + discretionary +
+  // itemControl + criteria; definitions không có item vẫn thành node.
+  const criteria: { kind: 'entry' | 'exit'; targetId: string; sentry: El }[] = [];
+  const declaredParents = new Map<string, string>();
+  // Planning table đệ quy: table lồng trong table và lồng trong
+  // humanTask đều đọc discretionary item (trước đây bỏ qua). Owner là
+  // stage/humanTask chứa table; parentId hình học chỉ đặt khi owner là
+  // container, còn discretionaryParentId luôn giữ owner thật.
+  const collectTable = (table: El | undefined, parentId: string | undefined,
+    ownerId: string | undefined) => {
+    for (const item of table?.tableItems || []) {
+      if (item.$type === 'cmmn:PlanningTable') {
+        collectTable(item, parentId, ownerId);
+        continue;
+      }
+      const node = ensureNode(item.definitionRef);
+      if (!node) continue;
+      node.props.discretionary = true;
+      if (ownerId && ownerId !== 'planModel') {
+        node.props.discretionaryParentId = ownerId;
+      }
+      const owner = ownerId ? nodeById.get(ownerId) : undefined;
+      if (owner && isContainer(owner.type)) node.props.parentId = owner.id;
+      else if (parentId && !node.props.parentId) node.props.parentId = parentId;
+      applyItemControl(node.props, item);
+      for (const criterion of item.entryCriteria || []) {
+        if (criterion.sentryRef) {
+          criteria.push({ kind: 'entry', targetId: node.id, sentry: criterion.sentryRef });
+        }
+      }
+      for (const criterion of item.exitCriteria || []) {
+        if (criterion.sentryRef) {
+          criteria.push({ kind: 'exit', targetId: node.id, sentry: criterion.sentryRef });
+        }
+      }
+    }
+  };
+  const walkFragment = (fragment: El, parentId?: string) => {
+    for (const def of fragment.planItemDefinitions || []) ensureNode(def);
+    for (const item of fragment.planItems || []) {
+      const node = ensureNode(item.definitionRef);
+      if (!node) continue;
+      if (parentId) node.props.parentId = parentId;
+      // Con của planFragment discretionary: planItem thường trong fragment,
+      // cờ discretionary suy từ fragment cha.
+      applyItemControl(node.props, item);
+      for (const criterion of item.entryCriteria || []) {
+        if (criterion.sentryRef) {
+          criteria.push({ kind: 'entry', targetId: node.id, sentry: criterion.sentryRef });
+        }
+      }
+      for (const criterion of item.exitCriteria || []) {
+        if (criterion.sentryRef) {
+          criteria.push({ kind: 'exit', targetId: node.id, sentry: criterion.sentryRef });
+        }
+      }
+    }
+    collectTable(fragment.planningTable, parentId, fragment.id);
+    // Fragment con: definition stage/planFragment thuộc fragment này.
+    for (const def of fragment.planItemDefinitions || []) {
+      if (def.$type === 'cmmn:Stage' || def.$type === 'cmmn:PlanFragment') {
+        walkFragment(def, def.id);
+      }
+    }
+  };
+  walkFragment(planModel);
+  // Planning table lồng trong humanTask definition (không nằm trong
+  // fragment nào): quét mọi humanTask đã biết + definition của chúng.
+  const scannedTables = new Set<string>();
+  const scanHumanTables = () => {
+    let added = false;
+    for (const node of [...graph.nodes]) {
+      if (node.type !== 'humanTask') continue;
+      const def = definitionById.get(node.id);
+      if (!def?.planningTable || scannedTables.has(node.id)) continue;
+      scannedTables.add(node.id);
+      const before = graph.nodes.length;
+      collectTable(def.planningTable, node.props.parentId, node.id);
+      if (graph.nodes.length > before) added = true;
+    }
+    if (added) scanHumanTables();
+  };
+  scanHumanTables();
+  // Case file model (OMG): item không nằm trong fragment nào.
+  const collectCaseFileItems = (items: El[] | undefined) => {
+    for (const item of items || []) {
+      ensureNode(item);
+      collectCaseFileItems(item.children?.caseFileItems);
+    }
+  };
+  collectCaseFileItems(caseEl.caseFileModel?.caseFileItems);
+  for (const [nodeId, parentId] of declaredParents) {
+    const node = nodeById.get(nodeId);
+    const parent = nodeById.get(parentId);
+    if (node && parent && isContainer(parent.type)) node.props.parentId = parentId;
+  }
+
+  for (const { kind, targetId, sentry } of criteria) {
+    const condition = sentry.ifPart?.condition?.body || undefined;
+    const onParts: El[] = (sentry.onParts || [])
+      .filter((onPart: El) => (onPart.$type === 'cmmn:PlanItemOnPart'
+        && onPart.sourceRef?.definitionRef?.id)
+        || (onPart.$type === 'cmmn:CaseFileItemOnPart'
+          && onPart.sourceRef?.id));
+    if (onParts.length === 0) {
+      // Exit sentry ifPart-only trên stage/fragment = completionCondition
+      // (của mình sinh ra hoặc XML ngoài): khôi phục vào props, không
+      // dựng edge ma.
+      const target = nodeById.get(targetId);
+      if (kind === 'exit' && condition && target && isContainer(target.type)) {
+        target.props.completionCondition = condition;
+        continue;
+      }
+      // Discretionary source: khôi phục từ sr:reference (attr riêng mới,
+      // hoặc key/eventKey của bản cũ).
+      const reference = (sentry.extensionElements?.values || [])
+        .find((value: El) => value.$type === 'sr:Reference'
+          && (value.sentrySourceId
+            || (typeof value.key === 'string'
+              && value.key.startsWith('sentrySource:'))));
+      const sourceId = reference?.sentrySourceId
+        || reference?.key?.slice('sentrySource:'.length);
+      if (sourceId && nodeById.has(sourceId)) {
+        graph.edges.push({
+          id: sentry.id, kind, source: sourceId, target: targetId,
+          condition,
+          standardEvent: reference.sentryStandardEvent
+            || reference.eventKey || undefined,
+          label: sentry.name || undefined,
+          waypoints: diWaypoints.get(sentry.id),
+        });
+      }
+      continue;
+    }
+    onParts.forEach((onPart, index) => {
+      graph.edges.push({
+        id: onParts.length > 1 ? `${sentry.id}_${index + 1}` : sentry.id,
+        kind,
+        source: onPart.$type === 'cmmn:CaseFileItemOnPart'
+          ? onPart.sourceRef.id
+          : onPart.sourceRef.definitionRef?.id || onPart.sourceRef.id,
+        target: targetId,
+        condition,
+        standardEvent: onPart.standardEvent || undefined,
+        label: sentry.name || undefined,
+        waypoints: diWaypoints.get(sentry.id),
+      });
+    });
+  }
+  // Sentry target caseFileItem: không criterion, target ở sr:reference.
+  const knownSentryIds = new Set(graph.edges.map((e) => e.id));
+  const scanSentries = (fragment: El) => {
+    for (const sentry of fragment.sentries || []) {
+      const reference = (sentry.extensionElements?.values || [])
+        .find((value: El) => value.$type === 'sr:Reference'
+          && value.sentryTargetId);
+      if (!reference || knownSentryIds.has(sentry.id)) continue;
+      const onPart = (sentry.onParts || [])[0];
+      const sourceId = onPart?.$type === 'cmmn:CaseFileItemOnPart'
+        ? onPart.sourceRef?.id
+        : onPart?.sourceRef?.definitionRef?.id
+          || onPart?.sourceRef?.id || reference.sentrySourceId;
+      if (sourceId && nodeById.has(sourceId)
+        && nodeById.has(reference.sentryTargetId)) {
+        graph.edges.push({
+          id: sentry.id, kind: 'entry', source: sourceId,
+          target: reference.sentryTargetId,
+          condition: sentry.ifPart?.condition?.body || undefined,
+          standardEvent: onPart?.standardEvent
+            || reference.sentryStandardEvent || undefined,
+          label: sentry.name || undefined,
+          waypoints: diWaypoints.get(sentry.id),
+        });
+      }
+    }
+    for (const def of fragment.planItemDefinitions || []) {
+      if (def.$type === 'cmmn:Stage' || def.$type === 'cmmn:PlanFragment') {
+        scanSentries(def);
+      }
+    }
+  };
+  scanSentries(planModel);
+  const ids = new Set(graph.nodes.map((n) => n.id));
+  graph.edges = graph.edges.filter(
+    (edge) => ids.has(edge.source) && ids.has(edge.target),
+  );
+  const caseReference = (caseEl.extensionElements?.values || [])
+    .find((value: El) => value.$type === 'sr:Reference');
+  const xmlCaseRoles = formatCaseRoles(
+    (caseEl.caseRoles?.role || [])
+      .filter((role: El) => role.name)
+      .map((role: El) => ({ name: String(role.name), groups: [] })),
+  );
+  if (caseReference || caseEl.documentation?.[0]?.text || xmlCaseRoles) {
+    const caseProps: Record<string, string> = {};
+    for (const field of CMMN_CASE_PROP_FIELDS) {
+      if (field !== 'documentation' && caseReference?.[field]) {
+        caseProps[field] = caseReference[field];
+      }
+    }
+    // sr:reference giữ cả group mapping; XML ngoài chỉ có tên role.
+    if (!caseProps.caseRoles && xmlCaseRoles) {
+      caseProps.caseRoles = xmlCaseRoles;
+    }
+    if (caseEl.documentation?.[0]?.text) {
+      caseProps.documentation = caseEl.documentation[0].text;
+    }
+    if (Object.keys(caseProps).length) {
+      graph.caseProps = caseProps as CmmnGraph['caseProps'];
+    }
+    if (caseReference?.dataContract) {
+      const variables = parseDataContract(
+        String(caseReference.dataContract).split(';').join('\n'),
+      );
+      if (variables.length) graph.variables = variables;
+    }
+  }
+  return graph;
+}
+
+/** Key reference hợp lệ: chữ đầu, sau là chữ/số/_/./- (không khoảng trắng). */
+export const CMMN_KEY_PATTERN = /^[A-Za-z][\w.-]*$/;
+const IDENT_PATTERN = /^[A-Za-z_][\w.]*$/;
+const DURATION_PATTERN = /^P(?:\d+(?:[.,]\d+)?[YMWD])*(?:T(?:\d+(?:[.,]\d+)?[HMS])*)?$/;
+const CONTRACT_TYPES = new Set([
+  'string', 'number', 'integer', 'long', 'double', 'boolean', 'date',
+  'datetime', 'object', 'array', 'any',
+]);
+
+export interface CmmnProblemItem {
+  message: string;
+  nodeId?: string;
+  edgeId?: string;
+}
+
+/**
+ * Validate client: cấu trúc + format reference (key/assignee/candidates/
+ * timer/condition/mapping/data contract/case props) trước khi gọi backend.
+ */
+export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
+  const problems: CmmnProblemItem[] = [];
+  const add = (message: string, nodeId?: string, edgeId?: string) => {
+    problems.push({ message, nodeId, edgeId });
+  };
+  if (graph.nodes.length === 0) add('Case chưa có plan item nào.');
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const seenIds = new Set<string>();
+  const checkKey = (label: string, value: string | undefined, node: CmmnNode) => {
+    if (value && !CMMN_KEY_PATTERN.test(value.trim())) {
+      add(`"${node.label}" ${label} "${value}" sai format key `
+        + '(chữ đầu, không khoảng trắng).', node.id);
+    }
+  };
+  const checkCondition = (label: string, value: string | undefined,
+    nodeId?: string, edgeId?: string) => {
+    if (!value) return;
+    const trimmed = value.trim();
+    if (!(/^\$\{[\s\S]+\}$/.test(trimmed) || IDENT_PATTERN.test(trimmed))) {
+      add(`${label} "${value}" sai format điều kiện (vd \${approved}).`,
+        nodeId, edgeId);
+    }
+  };
+  const checkPeople = (label: string, value: string | undefined,
+    nodeId?: string) => {
+    if (!value) return;
+    for (const part of value.split(',').map((v) => v.trim()).filter(Boolean)) {
+      if (!IDENT_PATTERN.test(part) && !/^\$\{[\w.]+\}$/.test(part)) {
+        add(`${label} "${part}" sai format (user/group hoặc \${biến}).`, nodeId);
+      }
+    }
+  };
+
+  for (const node of graph.nodes) {
+    if (seenIds.has(node.id)) add(`Node id "${node.id}" bị trùng.`, node.id);
+    seenIds.add(node.id);
+    if (!CMMN_KEY_PATTERN.test(node.id)) {
+      add(`Node id "${node.id}" sai format key.`, node.id);
+    }
+    const p = node.props;
+    if (node.type === 'processTask' && !p.processKey) {
+      add(`Process task "${node.label}" chưa chọn process đích.`, node.id);
+    }
+    if (node.type === 'caseTask' && !p.caseKey) {
+      add(`Case task "${node.label}" chưa chọn case đích.`, node.id);
+    }
+    if (node.type === 'decisionTask' && !p.decisionKey) {
+      add(`Decision task "${node.label}" chưa chọn decision.`, node.id);
+    }
+    if (node.type === 'serviceTask' && !p.serviceKey && !p.delegateExpression
+      && !p.className && !p.expression) {
+      add(`Service task "${node.label}" chưa có service/delegate/class/expression.`,
+        node.id);
+    }
+    if (node.type === 'scriptTask' && !p.script) {
+      add(`Script task "${node.label}" chưa có script.`, node.id);
+    }
+    if (node.type === 'httpTask' && !p.httpUrl) {
+      add(`HTTP task "${node.label}" chưa có URL.`, node.id);
+    }
+    if (node.type === 'signalEventListener' && !p.signalRef) {
+      add(`Signal event "${node.label}" chưa có signal reference.`, node.id);
+    }
+    if (node.type === 'variableEventListener' && !p.variableName) {
+      add(`Variable event "${node.label}" chưa có tên biến.`, node.id);
+    }
+    if (node.type === 'genericEventListener' && !p.eventKey) {
+      add(`Event listener "${node.label}" chưa chọn event (Event Registry).`,
+        node.id);
+    }
+    if (node.type === 'caseFileItem') {
+      add(`Case file item "${node.label}": engine OSS không chạy case file `
+        + '— chỉ modeling/XML, deploy sẽ bị chặn.', node.id);
+    }
+    if (node.type === 'timerEvent') {
+      if (!p.timerDuration) {
+        add(`Timer event "${node.label}" chưa có thời lượng.`, node.id);
+      } else if (!DURATION_PATTERN.test(p.timerDuration.trim())
+        || p.timerDuration.trim() === 'P' || p.timerDuration.trim() === 'PT') {
+        add(`Timer event "${node.label}" duration "${p.timerDuration}" `
+          + 'không phải ISO-8601 (vd PT4H, P1D).', node.id);
+      }
+      if (p.timerCycle && !/^R\d*\//.test(p.timerCycle.trim())) {
+        add(`Timer event "${node.label}" cycle "${p.timerCycle}" `
+          + 'không phải ISO-8601 repeating interval (vd R3/PT1H).', node.id);
+      }
+    }
+    for (const [label, value] of [
+      ['form', p.formKey], ['SLA', p.slaKey], ['service', p.serviceKey],
+      ['event', p.eventKey], ['data', p.dataObjectKey],
+      ['process', p.processKey], ['case', p.caseKey],
+      ['decision', p.decisionKey], ['channel', p.channelKey],
+      ['security policy', p.securityPolicyKey],
+      ['sequence', p.sequenceKey], ['case view page', p.caseViewPageKey],
+    ] as [string, string | undefined][]) checkKey(label, value, node);
+    checkPeople(`"${node.label}" assignee`, p.assignee, node.id);
+    checkPeople(`"${node.label}" candidates`, p.candidates, node.id);
+    checkCondition(`"${node.label}" completion`, p.completionCondition, node.id);
+    checkCondition(`"${node.label}" completion-neutral`,
+      p.completionNeutralRule, node.id);
+    checkCondition(`"${node.label}" applicability`, p.applicabilityRule,
+      node.id);
+    if (p.applicabilityRule && !p.discretionary) {
+      add(`"${node.label}" có applicability rule nhưng chưa bật `
+        + 'Discretionary (planning table).', node.id);
+    }
+    for (const [label, mapping] of [['mapping in', p.mappingIn],
+      ['mapping out', p.mappingOut]] as [string, string | undefined][]) {
+      if (!mapping) continue;
+      for (const part of mapping.split(';').map((v) => v.trim()).filter(Boolean)) {
+        const [source, ...rest] = part.split('=');
+        if (!IDENT_PATTERN.test(source.trim())
+          || !IDENT_PATTERN.test(rest.join('=').trim())) {
+          add(`"${node.label}" ${label} "${part}" sai format source=target.`,
+            node.id);
+        }
+      }
+    }
+    if (p.parentId) {
+      const parent = byId.get(p.parentId);
+      if (!parent || !isContainer(parent.type)) {
+        add(`"${node.label}" nằm trong container không tồn tại.`, node.id);
+      }
+    }
+    if (p.discretionaryParentId) {
+      const owner = byId.get(p.discretionaryParentId);
+      if (!owner || (owner.type !== 'stage' && owner.type !== 'humanTask')) {
+        add(`"${node.label}" planning table owner không phải stage/human task.`,
+          node.id);
+      }
+      if (!p.discretionary) {
+        add(`"${node.label}" có planning table owner nhưng chưa bật `
+          + 'Discretionary.', node.id);
+      }
+    }
+    if (isContainer(node.type)
+      && !graph.nodes.some((n) => n.props.parentId === node.id)) {
+      add(`Stage "${node.label}" chưa có plan item bên trong.`, node.id);
+    }
+  }
+
+  // Case props + data contract.
+  const cp = graph.caseProps || {};
+  for (const [label, value] of [
+    ['security policy', cp.securityPolicyKey], ['sequence', cp.sequenceKey],
+    ['case view page', cp.caseViewPageKey],
+  ] as [string, string | undefined][]) {
+    if (value && !CMMN_KEY_PATTERN.test(value.trim())) {
+      add(`Case ${label} "${value}" sai format key.`);
+    }
+  }
+  if (cp.initiator && !IDENT_PATTERN.test(cp.initiator.trim())) {
+    add(`Case initiator "${cp.initiator}" sai format tên biến.`);
+  }
+  checkPeople('Case candidate starter groups', cp.candidateStarterGroups);
+  for (const role of parseCaseRoles(cp.caseRoles)) {
+    for (const group of role.groups) {
+      // Group id cho phép gạch ngang/chấm (vd loan-reviewers).
+      if (!/^[A-Za-z_][\w.-]*$/.test(group)) {
+        add(`Case role "${role.name}" group "${group}" sai format `
+          + '(role:group1,group2; role2).');
+      }
+    }
+  }
+  const seenVars = new Set<string>();
+  for (const variable of graph.variables || []) {
+    if (!IDENT_PATTERN.test(variable.name)) {
+      add(`Data contract biến "${variable.name}" sai format tên.`);
+    }
+    if (seenVars.has(variable.name)) {
+      add(`Data contract biến "${variable.name}" bị trùng.`);
+    }
+    seenVars.add(variable.name);
+    if (variable.type && !CONTRACT_TYPES.has(variable.type.toLowerCase())) {
+      add(`Data contract "${variable.name}:${variable.type}" type lạ `
+        + `(${[...CONTRACT_TYPES].join('/')}).`);
+    }
+  }
+
+  const seenEdges = new Set<string>();
+  for (const edge of graph.edges) {
+    const source = byId.get(edge.source);
+    const target = byId.get(edge.target);
+    if (!source || !target) {
+      add(`Sentry "${edge.id}" trỏ tới node không tồn tại.`, undefined, edge.id);
+      continue;
+    }
+    if (edge.source === edge.target) {
+      add(`Sentry "${source.label}" tự nối chính nó.`, source.id, edge.id);
+    }
+    const key = `${edge.kind}:${edge.source}->${edge.target}`;
+    if (seenEdges.has(key)) {
+      add(`Sentry ${edge.kind} "${source.label}" → "${target.label}" bị trùng.`,
+        target.id, edge.id);
+    }
+    seenEdges.add(key);
+    if (edge.standardEvent
+      && !(CMMN_STANDARD_EVENTS as readonly string[]).includes(edge.standardEvent)) {
+      add(`Sentry "${source.label}" → "${target.label}" standardEvent `
+        + `"${edge.standardEvent}" không hợp lệ.`, target.id, edge.id);
+    }
+    checkCondition(`Sentry "${source.label}" → "${target.label}" condition`,
+      edge.condition, target.id, edge.id);
+  }
+  return problems;
+}
+
+/** Kiểm tra nhanh phía client (chỉ message). */
+export function cmmnLocalProblems(graph: CmmnGraph): string[] {
+  return cmmnLocalProblemItems(graph).map((item) => item.message);
+}
+
+/**
+ * Where-used mở rộng: reference node + case props + biến trong sentry
+ * condition/completion/data contract. nodeIds rỗng = cấp case.
+ */
+export function cmmnWhereUsed(
+  graph: CmmnGraph,
+): { kind: string; key: string; nodeIds: string[] }[] {
+  const fields: [string, keyof CmmnNodeProps][] = [
+    ['form', 'formKey'], ['sla', 'slaKey'], ['service', 'serviceKey'],
+    ['event', 'eventKey'], ['data', 'dataObjectKey'],
+    ['process', 'processKey'], ['case', 'caseKey'], ['decision', 'decisionKey'],
+    ['channel', 'channelKey'], ['signal', 'signalRef'],
+    ['variable', 'variableName'],
+    ['security', 'securityPolicyKey'], ['sequence', 'sequenceKey'],
+    ['status', 'businessStatus'], ['caseView', 'caseViewPageKey'],
+    ['category', 'category'],
+  ];
+  const map = new Map<string, { kind: string; key: string; nodeIds: string[] }>();
+  const put = (kind: string, key: string | undefined, nodeId?: string) => {
+    if (!key) return;
+    const id = `${kind}:${key}`;
+    const entry = map.get(id) || { kind, key, nodeIds: [] };
+    if (nodeId && !entry.nodeIds.includes(nodeId)) entry.nodeIds.push(nodeId);
+    map.set(id, entry);
+  };
+  for (const node of graph.nodes) {
+    for (const [kind, field] of fields) {
+      const key = node.props[field];
+      if (typeof key === 'string') put(kind, key, node.id);
+    }
+    const completionVar = node.props.completionCondition
+      ?.match(/\$\{\s*!?([A-Za-z_][\w.]*)/)?.[1];
+    put('variable', completionVar, node.id);
+  }
+  const cp = graph.caseProps || {};
+  put('security', cp.securityPolicyKey);
+  put('sequence', cp.sequenceKey);
+  put('status', cp.businessStatus);
+  put('caseView', cp.caseViewPageKey);
+  put('category', cp.category);
+  put('initiator', cp.initiator);
+  for (const group of (cp.candidateStarterGroups || '').split(',')) {
+    put('starterGroup', group.trim() || undefined);
+  }
+  for (const role of parseCaseRoles(cp.caseRoles)) {
+    put('caseRole', role.name);
+    for (const group of role.groups) put('caseRoleGroup', group);
+  }
+  for (const variable of graph.variables || []) {
+    put('variable', variable.name);
+  }
+  for (const edge of graph.edges) {
+    const variable = edge.condition?.match(/\$\{\s*!?([A-Za-z_][\w.]*)/)?.[1];
+    put('variable', variable, edge.target);
+  }
+  return [...map.values()].sort((a, b) => a.kind.localeCompare(b.kind)
+    || a.key.localeCompare(b.key));
+}
+
+export interface CmmnDiffItem {
+  kind: 'add' | 'remove' | 'change';
+  label: string;
+  nodeId?: string;
+  ghost?: {
+    id: string; label: string; type: CmmnNodeType;
+    x: number; y: number; w?: number; h?: number;
+  };
+}
+
+/** Diff chi tiết hai graph (server/local): node/sentry/case đổi field nào. */
+export function cmmnDetailedDiff(
+  before: CmmnGraph, after: CmmnGraph,
+): CmmnDiffItem[] {
+  const items: CmmnDiffItem[] = [];
+  const changedFields = (a: object, b: object): string[] => {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return [...keys].filter((k) => JSON.stringify(
+      (a as Record<string, unknown>)[k],
+    ) !== JSON.stringify((b as Record<string, unknown>)[k]));
+  };
+  const friendly = (fields: string[]) => [...new Set(fields.map((f) => (
+    f === 'x' || f === 'y' || f === 'w' || f === 'h' ? 'vị trí'
+      : f === 'label' ? 'tên' : f.replace(/^props\./, '')
+  )))].join(', ');
+  const beforeNodes = new Map(before.nodes.map((n) => [n.id, n]));
+  const afterNodes = new Map(after.nodes.map((n) => [n.id, n]));
+  for (const node of after.nodes) {
+    const old = beforeNodes.get(node.id);
+    if (!old) {
+      items.push({
+        kind: 'add', label: `${node.label || node.id} (${node.type})`,
+        nodeId: node.id,
+      });
+    } else if (JSON.stringify(old) !== JSON.stringify(node)) {
+      const fields = [
+        ...changedFields(
+          { label: old.label, type: old.type, x: old.x, y: old.y, w: old.w, h: old.h },
+          { label: node.label, type: node.type, x: node.x, y: node.y, w: node.w, h: node.h },
+        ),
+        ...changedFields(old.props, node.props).map((f) => `props.${f}`),
+      ];
+      items.push({
+        kind: 'change',
+        label: `${node.label || node.id}: ${friendly(fields) || 'thuộc tính'}`,
+        nodeId: node.id,
+      });
+    }
+  }
+  for (const node of before.nodes) {
+    if (!afterNodes.has(node.id)) {
+      items.push({
+        kind: 'remove', label: `${node.label || node.id} (${node.type})`,
+        nodeId: node.id,
+        ghost: {
+          id: node.id, label: node.label, type: node.type,
+          x: node.x, y: node.y, w: node.w, h: node.h,
+        },
+      });
+    }
+  }
+  const beforeEdges = new Map(before.edges.map((e) => [e.id, e]));
+  const afterEdges = new Map(after.edges.map((e) => [e.id, e]));
+  const edgeLabel = (e: CmmnEdge) => `sentry ${e.kind} ${e.source} → ${e.target}`;
+  for (const edge of after.edges) {
+    const old = beforeEdges.get(edge.id);
+    if (!old) {
+      items.push({ kind: 'add', label: edgeLabel(edge), nodeId: edge.id });
+    } else if (JSON.stringify(old) !== JSON.stringify(edge)) {
+      items.push({
+        kind: 'change',
+        label: `${edgeLabel(edge)}: ${friendly(changedFields(old, edge))}`,
+        nodeId: edge.id,
+      });
+    }
+  }
+  for (const edge of before.edges) {
+    if (!afterEdges.has(edge.id)) {
+      items.push({ kind: 'remove', label: edgeLabel(edge) });
+    }
+  }
+  const caseFields = changedFields(before.caseProps || {}, after.caseProps || {});
+  if (caseFields.length) {
+    items.push({ kind: 'change', label: `Case: ${friendly(caseFields)}` });
+  }
+  if (JSON.stringify(before.variables || []) !== JSON.stringify(after.variables || [])) {
+    items.push({ kind: 'change', label: 'Case: data contract' });
+  }
+  return items;
+}
+
+/** Diff graph hiện tại với bản đã lưu (revision diff gọn, tương thích cũ). */
+export function cmmnGraphDiff(
+  before: CmmnGraph, after: CmmnGraph,
+): { kind: 'add' | 'remove' | 'change'; label: string; nodeId?: string }[] {
+  return cmmnDetailedDiff(before, after).map(({ kind, label, nodeId }) => ({
+    kind, label: `${kind === 'add' ? '+' : kind === 'remove' ? '-' : '~'} ${label}`,
+    nodeId,
+  }));
+}
