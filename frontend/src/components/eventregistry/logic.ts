@@ -79,15 +79,23 @@ export function validateChannel(definition: ChannelDefinition): ValidationProble
   if (definition.type === 'internal' && !definition.eventKey?.trim()) {
     problems.push(problem('eventKeyRequired', 'eventKey', 'Internal channel needs an event key'));
   }
+  // Kafka inbound may subscribe by topicPattern instead of a destination;
+  // groupId defaults to channelKey-tenant server-side when omitted.
+  const kafkaPattern = definition.type === 'kafka'
+    && definition.direction === 'inbound'
+    && !!definition.options?.topicPattern?.trim();
   if (['kafka', 'rabbitmq', 'jms'].includes(definition.type)
-    && !definition.destination?.trim()) {
+    && !definition.destination?.trim() && !kafkaPattern) {
     problems.push(problem('destinationRequired', 'destination',
       'Broker channel needs a destination (topic/queue)'));
   }
-  if (definition.type === 'kafka' && definition.direction === 'inbound'
-    && !definition.options?.groupId?.trim()) {
-    problems.push(problem('brokerOptionRequired', 'options.groupId',
-      'Kafka inbound needs a consumer groupId'));
+  for (const name of ['concurrency', 'retryAttempts', 'retryNumPartitions',
+    'retryReplicationFactor']) {
+    const value = definition.options?.[name];
+    if (value && (!/^\d+$/.test(value.trim()))) {
+      problems.push(problem('concurrencyInvalid', `options.${name}`,
+        `Option ${name} must be a non-negative integer`));
+    }
   }
   if (definition.type === 'rest' && definition.direction === 'outbound'
     && !definition.options?.url?.trim()) {
@@ -101,7 +109,9 @@ export function validateChannel(definition: ChannelDefinition): ValidationProble
       'Credential must be a secret:// reference'));
   }
   for (const [name, value] of Object.entries(definition.options ?? {})) {
-    if (['password', 'secret', 'apiKey', 'token', 'saslPassword', 'credential'].includes(name)
+    if ((['password', 'secret', 'apiKey', 'token', 'saslPassword', 'credential'].includes(name)
+      || name.toLowerCase().includes('password')
+      || (name.startsWith('custom.') && value?.toLowerCase().includes('password=')))
       && value && !value.startsWith('secret://')) {
       problems.push(problem('plainSecretNotAllowed', `options.${name}`,
         `Option ${name} must be a secret:// reference`));

@@ -157,7 +157,7 @@ class EventRegistryHttpTest {
                         .content("""
                                 {"key":"bad","name":"Bad","direction":"inbound","type":"kafka",
                                  "eventKey":"orderPlaced","format":"json",
-                                 "options":{"password":"plain-text-secret"}}
+                                 "options":{"password":"plain-text-secret","concurrency":"0"}}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(false))
@@ -165,7 +165,8 @@ class EventRegistryHttpTest {
                         .exists())
                 .andExpect(jsonPath("$.validations[?(@.problemId=='destinationRequired')]")
                         .exists())
-                .andExpect(jsonPath("$.validations[?(@.problemId=='brokerOptionRequired')]")
+                // groupId is no longer required: it defaults to channelKey-tenant.
+                .andExpect(jsonPath("$.validations[?(@.problemId=='concurrencyInvalid')]")
                         .exists());
     }
 

@@ -136,3 +136,32 @@ Sandbox Muse hiện tại không có Docker và RAM chặt, nên thứ tự ưu 
 Không khuyến nghị broker online cho CI thường xuyên: credential phải
 quản lý như secret, độ trễ/flaky, giới hạn free tier, dữ liệu test đi
 ra ngoài. Online chỉ hợp smoke test tay khi chưa có Docker.
+
+## Cập nhật EVT-03 broker thật (15/12/2026 tối, sau review trên)
+
+Bảng đối chiếu ở trên là trạng thái tại `767b43e`; các gap sau đã đóng
+hoặc thu hẹp, phần còn lại giữ nguyên:
+
+- **Kafka**: đã có listener/producer thật qua adapter OSS
+  (`flowable-event-registry-spring`), topic pattern, groupId mặc định
+  `channelKey-tenant`, clientIdPrefix/concurrency, partition/offset/topic
+  output field, custom properties (chặn plain password), non-blocking
+  retry + DLT suffix + backoff + auto-create topics, outbound record
+  key/partition provider. **Chưa chứng minh end-to-end**: EmbeddedKafka
+  KRaft không start được trong sandbox (`Failed to start test Kafka
+  cluster after 3 attempts`); test đã viết + gate property, chờ máy
+  Olivia/CI. Audit SENT chưa chờ broker ack đồng bộ (confirm async/log).
+- **RabbitMQ**: listener/producer thật, declare queue/exchange/binding,
+  publisher confirm/return async log. **Chưa chạy thật**: Testcontainers
+  skip vì sandbox không Docker; chờ máy có Docker.
+- **JMS**: runtime thật (Artemis) và **đã chứng minh trong sandbox**
+  bằng embedded in-VM: outbound→queue→inbound→correlation/audit/process,
+  latest-version không duplicate. Còn partial: queue/topic trộn lẫn
+  (pubSubDomain toàn cục), durable subscription theo cấu hình server.
+- **Test connection**: thật cho cả ba broker khi bật (AdminClient /
+  connection), `BLOCKED` kèm property khi tắt.
+- Gap còn nguyên: SQS/SNS/Email/Camel/Custom UI, Design workspace/app
+  package, BPMN/CMMN editor + receive/send-and-receive/case start,
+  pipeline custom, pause/resume/health/metrics/replay, audit
+  dashboard/retention, async executor/cluster, secret store production,
+  audit FAILED cho lỗi pipeline inbound trước consumer.

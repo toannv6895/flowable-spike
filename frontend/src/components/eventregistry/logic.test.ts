@@ -43,11 +43,21 @@ describe('validateChannel', () => {
   it('rejects plain secrets and missing kafka config', () => {
     const problems = validateChannel({
       key: 'bad', name: 'Bad', direction: 'inbound', type: 'kafka',
-      eventKey: 'orderPlaced', options: { password: 'plain' },
+      eventKey: 'orderPlaced',
+      options: { password: 'plain', concurrency: 'many' },
     });
     expect(problems.map((p) => p.problemId)).toContain('plainSecretNotAllowed');
     expect(problems.map((p) => p.problemId)).toContain('destinationRequired');
-    expect(problems.map((p) => p.problemId)).toContain('brokerOptionRequired');
+    expect(problems.map((p) => p.problemId)).toContain('concurrencyInvalid');
+    // groupId is optional now: defaults to channelKey-tenant server-side.
+    expect(problems.map((p) => p.problemId)).not.toContain('brokerOptionRequired');
+  });
+
+  it('accepts kafka inbound with topicPattern and no destination/groupId', () => {
+    expect(validateChannel({
+      key: 'k', name: 'K', direction: 'inbound', type: 'kafka',
+      eventKey: 'orderPlaced', options: { topicPattern: 'orders-.*' },
+    })).toEqual([]);
   });
 
   it('accepts internal channel with event key', () => {

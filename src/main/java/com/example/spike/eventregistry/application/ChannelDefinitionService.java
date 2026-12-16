@@ -20,10 +20,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Versioned channel definition management (EVT-02/EVT-03 config).
- * Internal channels deploy to the OSS engine when accepted; broker/REST
- * channels are stored with generated .channel JSON (CONFIG_ONLY) until a
- * live adapter/broker is available.
+ * Versioned channel definition management (EVT-02/EVT-03). Internal and
+ * enabled broker channels deploy to the OSS engine (live listener/producer
+ * for brokers); disabled broker channels are stored with generated
+ * .channel JSON (CONFIG_ONLY). Deploying a new version undeploys the
+ * previous engine deployment so only the latest listener stays registered.
  */
 @Service
 public class ChannelDefinitionService {
@@ -68,11 +69,16 @@ public class ChannelDefinitionService {
         }
         String tenant = tenantId == null || tenantId.isBlank()
                 ? definition.effectiveTenant() : tenantId;
-        int nextVersion = repository
-                .findFirstByTenantIdAndChannelKeyOrderByVersionDesc(tenant, definition.key())
-                .map(e -> e.getVersion() + 1)
-                .orElse(1);
+        var previous = repository
+                .findFirstByTenantIdAndChannelKeyOrderByVersionDesc(tenant, definition.key());
+        int nextVersion = previous.map(e -> e.getVersion() + 1).orElse(1);
         ChannelDefinition versioned = definition.withVersionAndEngine(tenant, nextVersion, null, null);
+        // Latest-version semantics: listener endpoints are keyed by channel
+        // key, so the previous deployment must be undeployed BEFORE the new
+        // one registers, otherwise undeploying it would stop the new
+        // listener. If the new deploy then fails, the channel is stored
+        // FAILED/CONFIG_ONLY and can simply be redeployed.
+        previous.ifPresent(old -> engineDeployer.undeploy(old.getEngineDeploymentId()));
         EngineDeployer.DeployResult result = engineDeployer.deployChannel(versioned);
         ChannelDefinition deployed = versioned.withVersionAndEngine(tenant, nextVersion,
                 result.engineStatus(), result.engineDeploymentId());
@@ -158,14 +164,14 @@ public class ChannelDefinitionService {
                 List.of(), ChannelTypes.AUTH_HMAC, "secret://loan-webhook-signing", "X-Signature",
                 Map.of("url", "http://localhost:18099/loan-events", "method", "POST"), null, null));
         deploy(EventDefaults.DEFAULT_TENANT, new ChannelDefinition(
-                "orderKafkaInbound", "Order Kafka inbound", "Kafka config example (no live broker here)",
+                "orderKafkaInbound", "Order Kafka inbound", "Kafka orders channel (live when kafka broker enabled)",
                 EventDefaults.DEFAULT_TENANT, null, ChannelTypes.INBOUND, ChannelTypes.KAFKA,
                 "orderPlaced", "orders", ChannelTypes.FORMAT_JSON,
                 ChannelTypes.DETECT_FIXED, "orderPlaced",
                 ChannelTypes.DETECT_FIXED, EventDefaults.DEFAULT_TENANT,
                 List.of(), ChannelTypes.AUTH_NONE, null, null,
-                Map.of("groupId", "spike-orders", "concurrency", "2",
-                        "bootstrapServers", "localhost:9092",
-                        "saslPassword", "secret://kafka-sasl-password"), null, null));
+                // Bootstrap/credentials are server-side configuration
+                // (spike.eventregistry.kafka.*), not channel model options.
+                Map.of("groupId", "spike-orders", "concurrency", "2"), null, null));
     }
 }

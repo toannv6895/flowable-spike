@@ -100,8 +100,10 @@ versioned theo tenant/key + validate problemId + permission
 `access-events`/`access-channels`, adapter sinh `.event`/`.channel` JSON
 deploy vào OSS Event Registry engine thật (internal/rest đăng ký thành
 channel type của engine), REST webhook inbound auth API key/HMAC qua
-`secret://`, outbound REST webhook, Kafka/RabbitMQ/JMS ở mức config
-(`CONFIG_ONLY`, test-connection `BLOCKED` trung thực — chưa có broker thật),
+`secret://`, outbound REST webhook, Kafka/RabbitMQ/JMS runtime thật qua
+adapter OSS (bật từng broker bằng `spike.eventregistry.*.enabled`, mặc định
+tắt thì `CONFIG_ONLY` + test-connection `BLOCKED` trung thực; JMS embedded
+đã chứng minh trong sandbox, Kafka/Rabbit chờ máy có socket/Docker),
 mapping BPMN/CMMN độc lập + seed process/case chạy correlation thật, audit
 event instance + dedup/idempotency, tab Event & Channel (antd, VI/EN),
 actionButton form publish event nội bộ. Backlog thêm epic EVT-01..07

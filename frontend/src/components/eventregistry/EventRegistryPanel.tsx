@@ -405,6 +405,77 @@ function ChannelEditor(props: SharedProps & {
     </Col>
   );
 
+  // Structured broker option fields, kept in sync with the options JSON
+  // textarea below (custom.* properties etc. stay editable as JSON).
+  const parsedOptions = (): Record<string, string> => {
+    try {
+      return JSON.parse(optionsText || '{}') as Record<string, string>;
+    } catch {
+      return {};
+    }
+  };
+  const optionField = (label: string, name: string) => textField(label,
+    parsedOptions()[name] ?? '', (value) => {
+      const next = { ...parsedOptions() };
+      if (value.trim()) {
+        next[name] = value;
+      } else {
+        delete next[name];
+      }
+      setOptionsText(JSON.stringify(next, null, 2));
+    }, `Option ${name}`);
+
+  const brokerFields = () => {
+    if (draft.type === 'kafka' && draft.direction === 'inbound') {
+      return (<>
+        {optionField(t(locale, 'Group ID (trống = key-tenant)', 'Group ID (blank = key-tenant)'), 'groupId')}
+        {optionField('Topic pattern', 'topicPattern')}
+        {optionField('Client ID prefix', 'clientIdPrefix')}
+        {optionField('Concurrency', 'concurrency')}
+        {optionField('Partition output field', 'partitionOutputName')}
+        {optionField('Offset output field', 'offsetOutputName')}
+        {optionField(t(locale, 'Retry attempts (non-blocking)', 'Retry attempts (non-blocking)'), 'retryAttempts')}
+        {optionField('Retry topic suffix', 'retryTopicSuffix')}
+        {optionField('Dead-letter topic suffix', 'deadLetterTopicSuffix')}
+        {optionField('Retry backoff delay (ms)', 'retryBackoffDelay')}
+        {optionField('Auto-create retry topics (true/false)', 'autoCreateTopics')}
+      </>);
+    }
+    if (draft.type === 'kafka') {
+      return (<>
+        {optionField(t(locale, 'Record key field', 'Record key field'), 'recordKeyField')}
+        {optionField('Record key fixed', 'recordKeyFixed')}
+        {optionField('Partition field', 'partitionField')}
+        {optionField('Partition round-robin (true/false)', 'partitionRoundRobin')}
+      </>);
+    }
+    if (draft.type === 'rabbitmq' && draft.direction === 'inbound') {
+      return (<>
+        {optionField('Concurrency', 'concurrency')}
+        {optionField('Exclusive (true/false)', 'exclusive')}
+        {optionField('Priority', 'priority')}
+        {optionField('Ack mode (AUTO/MANUAL/NONE)', 'ackMode')}
+        {optionField('Durable queue (true/false)', 'durable')}
+      </>);
+    }
+    if (draft.type === 'rabbitmq') {
+      return (<>
+        {optionField('Exchange', 'exchange')}
+        {optionField('Exchange type (direct/topic/fanout)', 'exchangeType')}
+        {optionField('Routing key', 'routingKey')}
+        {optionField(t(locale, 'Declare + bind queue', 'Declare + bind queue'), 'declareQueue')}
+      </>);
+    }
+    if (draft.type === 'jms' && draft.direction === 'inbound') {
+      return (<>
+        {optionField('Concurrency', 'concurrency')}
+        {optionField('Message selector', 'selector')}
+        {optionField(t(locale, 'Durable subscription name', 'Durable subscription name'), 'subscription')}
+      </>);
+    }
+    return null;
+  };
+
   return (
     <Row gutter={16}>
       <Col span={8}>
@@ -490,9 +561,12 @@ function ChannelEditor(props: SharedProps & {
             {textField('Auth header', draft.authHeader,
               (v) => setDraft({ ...draft, authHeader: v }))}
           </Row>
+          {brokerFields() && (
+            <Row gutter={8} style={{ marginTop: 8 }}>{brokerFields()}</Row>
+          )}
           <Row gutter={8} style={{ marginTop: 8 }}>
             <Col span={12}>
-              <label>Options (JSON: url, groupId, concurrency, exchange…)</label>
+              <label>Options (JSON: url, custom.*…)</label>
               <Input.TextArea rows={4} value={optionsText} aria-label="Channel options"
                 onChange={(e) => setOptionsText(e.target.value)} />
             </Col>
@@ -523,7 +597,9 @@ function ChannelEditor(props: SharedProps & {
             <Button onClick={async () => {
               try {
                 const result = await eventApi.testConnection(identity, draft.key);
-                setDetail(JSON.stringify(result, null, 2));
+                setDetail(`${t(locale, 'Test connection', 'Test connection')}: `
+                  + `${String(result.status ?? '')} — ${String(result.detail ?? '')}\n`
+                  + JSON.stringify(result, null, 2));
               } catch (e) {
                 props.setError(describeError(e));
               }

@@ -15,7 +15,7 @@ thiếu hai group này, thêm tay vào ô GROUPS). Vào tab **Event & Channel**.
 
 Seed sẵn: events `loanApproved`, `loanDisbursed`, `orderPlaced`; channels
 `loanInternalInbound`, `loanInternalOutbound`, `orderWebhookInbound`,
-`loanWebhookOutbound`, `orderKafkaInbound` (config-only); mappings
+`loanWebhookOutbound`, `orderKafkaInbound` (CONFIG_ONLY khi Kafka chưa bật); mappings
 `loanStartMapping`, `loanBoundaryMapping`, `loanSendMapping`,
 `loanCaseListenerMapping`; process `loanEventProcess`, `loanNotifier`;
 case `loanEventCase`.
@@ -25,9 +25,10 @@ case `loanEventCase`.
 1. **Events**: chọn `loanApproved` xem fields (loanId correlation), bấm
    *Xem .event JSON*. Tạo mới một event, thêm field, *Validate*, *Deploy
    version mới* — danh sách hiện version + `DEPLOYED`.
-2. **Channels**: chọn `orderKafkaInbound`, bấm *Test connection* — kết quả
-   `BLOCKED` (chưa có broker thật) là đúng kỳ vọng hiện tại. *Xem .channel
-   JSON* để thấy format Kafka của OSS.
+2. **Channels**: chọn `orderKafkaInbound` — editor hiện field advanced
+   Kafka (groupId, topic pattern, retry/DLT…). Bấm *Test connection* —
+   khi broker chưa bật, kết quả `BLOCKED` kèm property cần bật là đúng kỳ
+   vọng. *Xem .channel JSON* để thấy format Kafka của OSS.
 3. **Mapping BPMN/CMMN**: chọn `loanBoundaryMapping`, *Xem XML snippet*.
 4. **Test publish & Audit**: giữ channel `loanInternalInbound`, event
    `loanApproved`, payload mẫu, bấm *Publish event* — kết quả `RECEIVED`,
@@ -80,11 +81,73 @@ curl -s -X POST http://localhost:8080/api/event-registry/webhooks/orderWebhookIn
    `{eventKey, channelKey, tenantId, payload}` + header `X-Signature`
    (HMAC-SHA256 hex của body).
 
-## Broker thật (chưa hỗ trợ runtime)
+## Broker thật Kafka/RabbitMQ/JMS (EVT-03)
 
-Kafka/RabbitMQ/JMS hiện mới config + sinh `.channel` JSON
-(`CONFIG_ONLY`). Test connection trả `BLOCKED` là trung thực, không phải
-lỗi cấu hình. Phần adapter/listener thật là việc còn lại của EVT-03.
+Broker mặc định **tắt**; channel broker giữ `CONFIG_ONLY`, test-connection
+trả `BLOCKED`. Bật từng broker bằng property server-side (credential chỉ
+qua `secret://` resolve từ `spike.eventregistry.secrets.<name>` hoặc env
+`EVENT_SECRET_<NAME>`, không ghi plain vào model):
+
+```bash
+# Kafka (broker local: docker compose -f docs/docker-compose.brokers.yml up -d kafka)
+mvn spring-boot:run -Dspring-boot.run.arguments="\
+  --spike.eventregistry.kafka.enabled=true \
+  --spike.eventregistry.kafka.bootstrap-servers=localhost:9092"
+# SASL nếu cần: --spike.eventregistry.kafka.security-protocol=SASL_SSL
+#   --spike.eventregistry.kafka.sasl-mechanism=PLAIN
+#   --spike.eventregistry.kafka.username=<user>
+#   --spike.eventregistry.kafka.password-secret=secret://kafka-password
+#   + env EVENT_SECRET_KAFKA_PASSWORD=<giá trị>
+
+# RabbitMQ (docker compose ... up -d rabbitmq)
+#   --spike.eventregistry.rabbit.enabled=true
+#   --spike.eventregistry.rabbit.host=localhost --spike.eventregistry.rabbit.port=5672
+#   --spike.eventregistry.rabbit.username=guest
+#   --spike.eventregistry.rabbit.password-secret=secret://rabbit-password
+#   + env EVENT_SECRET_RABBIT_PASSWORD=<giá trị>
+
+# JMS Artemis (docker compose ... up -d artemis)
+#   --spike.eventregistry.jms.enabled=true
+#   --spike.eventregistry.jms.broker-url=tcp://localhost:61616
+#   --spike.eventregistry.jms.username=artemis
+#   --spike.eventregistry.jms.password-secret=secret://jms-password
+#   Topic thay vì queue: --spike.eventregistry.jms.pub-sub-domain=true
+```
+
+Sau khi bật + restart: deploy lại channel broker (UI *Deploy version
+mới*) để trạng thái thành `DEPLOYED` và listener chạy; *Test connection*
+trả `OK`/`FAILED` thật. Gửi thử: tab *Test publish & Audit* → Mode
+*Send (outbound)* chọn channel outbound broker; audit có `SENT`, channel
+inbound cùng destination nhận lại sẽ có audit `RECEIVED` source `broker`
+và process/case correlation chạy như internal.
+
+Kafka advanced trong editor/options: `topicPattern`, `groupId` (trống =
+`channelKey-tenant`), `clientIdPrefix`, `concurrency`,
+`partitionOutputName`/`offsetOutputName`, `custom.<kafka-property>`,
+`retryAttempts` + `retryTopicSuffix` + `deadLetterTopicSuffix` +
+`retryBackoffDelay` + `autoCreateTopics=true`; outbound
+`recordKeyField`/`recordKeyFixed`, `partitionField`/`partitionRoundRobin`.
+RabbitMQ: `exchange`/`exchangeType`/`routingKey`/`declareQueue` (outbound),
+`concurrency`/`exclusive`/`priority`/`ackMode` (inbound). JMS: `selector`,
+`subscription` (durable, cần pub-sub-domain), `concurrency`.
+
+### Test tự động broker
+
+```bash
+# JMS embedded in-VM (không Docker/socket) — chạy ngay, kể cả sandbox:
+mvn test -Dtest=BrokerJmsEmbeddedTest
+
+# Kafka embedded KRaft (không Docker, cần socket localhost + RAM):
+mvn test -Dtest=BrokerKafkaEmbeddedTest -Dspike.broker.kafka.test=true
+
+# RabbitMQ Testcontainers (cần Docker, tự skip khi không có):
+mvn test -Dtest=BrokerRabbitTestcontainersTest
+```
+
+CloudAMQP (Little Lemur free) chỉ hợp smoke test tay RabbitMQ khi chưa có
+Docker: lấy host/port/user/password từ console, đặt password qua env
+`EVENT_SECRET_RABBIT_PASSWORD`, virtual-host theo tài khoản. Không dùng
+broker online cho CI thường xuyên.
 
 ## Postman
 

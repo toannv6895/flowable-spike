@@ -3,8 +3,7 @@
 Ngày: 15/12/2026. Branch `channel-event` tách từ `main` tại `e398586`.
 Schema của mình là nguồn sự thật (như Form/SLA); adapter sinh `.event`/
 `.channel` JSON deploy vào **OSS Event Registry engine thật** (đã có sẵn
-trong dependency tree của `flowable-spring-boot-starter` 8.0.0, không thêm
-dependency). Nghiên cứu demo + plan: `channel-event-plan.md` trong thư mục
+trong dependency tree của `flowable-spring-boot-starter` 8.0.0). Nghiên cứu demo + plan: `channel-event-plan.md` trong thư mục
 parity (editor có trong bundle demo, không có model mẫu, runtime API 404
 trên tenant demo, schema content chưa quan sát trực tiếp — clean-room theo
 hành vi + docs công khai).
@@ -15,7 +14,7 @@ hành vi + docs công khai).
 |---|---|---|---|
 | EVT-01 Event editor + definition API/versioning | **Done (slice)** | Module `eventregistry`: CRUD + versioned tenant/key, payload fields name/type (string/boolean/integer/long/double/float/json/dataDictionary)/header/correlation/meta, validate problemId, permission `access-events`, tenant isolation 404, deploy/latest-version, sinh + deploy `.event` JSON vào engine, editor antd trong tab Event & Channel, seed `loanApproved`/`loanDisbursed`/`orderPlaced` | Chưa gắn vào Design workspace/app model; dataDictionary field chưa resolve giá trị theo dictionary lúc runtime (chỉ lưu key + map sang `json` cho engine) |
 | EVT-02 Channel editor internal/REST + pipeline | **Done (slice), outbound mạng thật BLOCKED trong sandbox** | CRUD/versioned, direction inbound/outbound, pipeline serializer/deserializer JSON/XML, event key detection fixed/jsonField/jsonPointer/expression/xpath, tenant detection, payload extraction mapping, destination; internal channel đăng ký thành channel type thật của engine (converter + processor) nên listener lifecycle theo deployment; REST webhook inbound auth API key (hash hoặc secret) + HMAC-SHA256 qua `secret://`; outbound REST webhook gửi thật bằng `JdkWebhookTransport` + ký HMAC | Sandbox chặn TCP loopback từ Java (evidence: `request timed out` khi gọi local HttpServer 15/12) nên outbound chỉ verify ở transport seam; cần test trên máy Olivia (hướng dẫn kèm). XML mới ở mức parse field phẳng cho webhook |
-| EVT-03 Kafka/RabbitMQ/JMS config + secret + test connection | **Partial (config-only)** | Schema + validate + UI cho Kafka (destination topic, groupId, concurrency, clientIdPrefix, secret:// cho SASL), RabbitMQ (queue/exchange/routingKey/concurrency), JMS (destination/selector/concurrency); sinh `.channel` JSON đúng format OSS (rabbit/kafka/jms); test-connection trả `BLOCKED` trung thực, send qua broker channel trả `FAILED` + audit, không fake success | Chưa deploy listener broker thật (không có spring-kafka/JMS adapter + broker trong sandbox); cần máy Olivia/container local để verify nhận/gửi thật và lifecycle consumer |
+| EVT-03 Kafka/RabbitMQ/JMS config + secret + test connection | **Partial (runtime thật, JMS đã chứng minh; Kafka/Rabbit chờ máy có socket/Docker)** | Dùng adapter OSS thật trong `flowable-event-registry-spring` 8.0.0 (Kafka/Rabbit/JMS processor + outbound adapter), không tự viết consumer/producer song song. Dependency mới (Boot quản version): spring-kafka 4.0.9, spring-rabbit 4.0.7, spring-jms 7.0.11, artemis-jakarta-client 2.43.0; test scope spring-kafka-test, artemis-jms-server, Testcontainers RabbitMQ 2.0.5. Bật/tắt từng broker server-side (`spike.eventregistry.kafka|rabbit|jms.enabled=false` mặc định): tắt thì channel `CONFIG_ONLY` + test-connection `BLOCKED` kèm property cần bật, app khởi động không cần broker; bật thì deploy `.channel` vào engine, listener lifecycle theo deploy/undeploy/latest-version (undeploy version cũ trước khi đăng ký version mới vì endpoint keyed theo channel key), outbound qua `sendEventOutbound`, audit SENT/FAILED + RECEIVED (source `broker`, qua EventRegistryEventConsumer có suppression chống double-audit cho internal/webhook). Kafka advanced: topics nhiều topic + topicPattern, groupId mặc định `channelKey-tenant`, clientIdPrefix, concurrency, partition/offset/topic output field, custom properties `custom.*` (chặn plain password), non-blocking retry attempts/retry+DLT suffix/backoff/auto-create topics, outbound record key fixed/field/expression + partition field/round-robin/expression. RabbitMQ: queues nhiều queue, concurrency/exclusive/priority/ackMode/durable, declare queue (admin bean) + exchange direct/topic/fanout + binding khi deploy, publisher confirm CORRELATED + returns (log async). JMS (Artemis): destination, selector, subscription, concurrency; pubSubDomain/durable theo cấu hình server. Test-connection thật: Kafka AdminClient describeCluster, Rabbit mở connection, JMS tạo connection+start, timeout ~5s, OK/FAILED/BLOCKED trung thực. UI: field advanced cấu trúc cho từng broker đồng bộ options JSON, trạng thái DEPLOYED/CONFIG_ONLY/FAILED, test-connection hiện status+detail | Kafka embedded KRaft không start được trong sandbox (evidence dưới) nên retry/DLT + listener Kafka chưa chứng minh end-to-end; RabbitMQ Testcontainers skip vì sandbox không Docker — cả hai cần chạy trên máy Olivia/CI (lệnh trong hướng dẫn). Audit SENT = đã bàn giao adapter; confirm Kafka/Rabbit là async (log), chưa chờ broker ack đồng bộ. Lỗi pipeline inbound trước consumer chưa có audit FAILED riêng (Kafka retry/DLT, Rabbit/JMS redelivery + log). JMS queue/topic trộn lẫn cần tách container factory theo destination type (hiện pubSubDomain toàn cục). Chưa kiểm chứng restart với DB thật/cluster, pause/resume/health/metrics, secret store production |
 | EVT-04 BPMN/CMMN mapping UI + runtime binding | **Partial** | Mapping definition versioned (scope bpmnStart/bpmnCatch/bpmnBoundary/bpmnSend/cmmnListener/cmmnStart), mapping hai chiều payload↔variable + correlation expression, panel mapping độc lập + sinh XML snippet; seed BPMN `loanEventProcess` (event registry start + boundary correlation), `loanNotifier` (send task delegate `internalEventTask`), CMMN `loanEventCase` (event listener correlation); test chứng minh publish → process khởi tạo đúng biến, boundary chỉ fire khi correlation khớp, CMMN human task chỉ mở khi khớp, process phát event ra internal channel | Chưa gắn mapping vào BPMN/CMMN editor (editor đầy đủ chưa có — không tuyên bố editor parity); send dùng delegate riêng thay vì native `send-event` task của engine |
 | EVT-05 Deploy đóng gói + listener lifecycle + audit/ops | **Partial** | Deploy/undeploy theo definition (xóa definition gỡ engine deployment), latest-version semantics, list definitions đã deploy trong engine (`/runtime/deployed`), test publish nội bộ, audit event instance (RECEIVED/SENT/DUPLICATE/FAILED/REJECTED + correlation + lỗi pipeline), duplicate/idempotency theo dedup key | Chưa đóng gói cùng app package (chưa có app model/deploy), chưa có ops UI trong Hub/Inspect, audit chưa có dashboard/retention |
 | EVT-06 AWS SQS/SNS + Email | **Not done** | — | Phase sau theo nhu cầu thật |
@@ -51,6 +50,36 @@ cho kind này, backend validator kiểm tra channelKey. Cần quyền
   đồng bộ bằng ManagementService. Khi bật async executor (PLAT), publish
   sẽ bất đồng bộ như Enterprise.
 
+## Kiểm chứng broker EVT-03 (15/12/2026 tối)
+
+- **JMS chạy thật trong sandbox**: `BrokerJmsEmbeddedTest` 1/1 pass —
+  Artemis embedded in-VM (`vm://0`, không socket/Docker): outbound channel
+  gửi qua adapter OSS vào queue thật → inbound listener nhận → audit
+  `RECEIVED` source `broker` + process `loanEventProcess` khởi tạo đúng
+  `loanId` correlation; deploy version mới không duplicate delivery;
+  test-connection `OK`.
+- **Kafka BLOCKED trong sandbox**: `BrokerKafkaEmbeddedTest` (2 test:
+  outbound→topic→inbound correlation/audit; retry topic + DLT khi pipeline
+  lỗi) gate bằng `-Dspike.broker.kafka.test=true` để `mvn test` mặc định
+  skip. Đã thử bật thật trong sandbox: EmbeddedKafka KRaft
+  `Failed to start test Kafka cluster after 3 attempts` (3m13s, RAM/socket
+  sandbox) — không fake pass. Dependency kafka-server 4.1.2 đầy đủ qua
+  spring-kafka-test; chạy trên máy Olivia/CI bằng lệnh trong hướng dẫn.
+- **RabbitMQ skip sạch**: `BrokerRabbitTestcontainersTest` tự skip khi
+  không có Docker (`disabledWithoutDocker`), chạy thật trên máy có Docker.
+- `BrokerChannelJsonTest` 4/4: mapping advanced options → `.channel` JSON
+  Kafka/Rabbit/JMS + validator (groupId optional, topicPattern, chặn plain
+  password trong `custom.*`).
+- Toàn bộ backend `mvn test`: **164 run, 161 pass, 3 skipped**
+  (2 Kafka gate + 1 Rabbit Docker), 0 fail. Frontend vitest **73/73**,
+  `tsc --noEmit` sạch, build pass (EventRegistryPanel chunk 28,93 kB).
+- Browser thật local (Chromium headless CDP, backend 18082, frontend
+  15173, broker tắt mặc định): **5 PASS / 0 FAIL** — app loads, tab Event &
+  Channel seed events, Kafka channel `CONFIG_ONLY`, field advanced Kafka
+  hiện (groupId/topicPattern/retry/DLT…), test-connection `BLOCKED` trung
+  thực. Screenshot `06-kafka-advanced-blocked.png` (PNG local).
+- Stack test đã dừng, port 18082/15173 sạch.
+
 ## Kiểm chứng (15/12/2026)
 
 - Backend: `mvn test` **156/156 pass** (14 test mới: runtime 8 — start
@@ -72,8 +101,9 @@ cho kind này, backend validator kiểm tra channelKey. Cần quyền
 
 ## Bước tiếp theo đề xuất
 
-1. Olivia test tay trên máy thật: outbound webhook tới endpoint local,
-   Kafka/RabbitMQ bằng container (hướng dẫn `huong-dan-test-channel-event.md`).
+1. Olivia chạy trên máy thật: Kafka embedded test (gate property),
+   RabbitMQ Testcontainers (Docker), outbound webhook tới endpoint local
+   (hướng dẫn `huong-dan-test-channel-event.md`).
 2. Gắn mapping panel vào BPMN/CMMN editor khi Design shell (branch `dev`)
    sẵn sàng; panel hiện tự chứa trong `frontend/src/components/eventregistry/`.
 3. Đóng gói event/channel vào app package khi có app model (EVT-05 còn lại).

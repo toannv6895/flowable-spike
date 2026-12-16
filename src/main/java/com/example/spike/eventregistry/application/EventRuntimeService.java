@@ -17,6 +17,9 @@ import com.example.spike.eventregistry.domain.PayloadTypes;
 import com.example.spike.eventregistry.domain.ProblemIds;
 import com.example.spike.eventregistry.domain.ValidationProblem;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditEntity;
+import com.example.spike.eventregistry.engine.BrokerConnectionTester;
+import com.example.spike.eventregistry.engine.BrokerInboundAuditConsumer;
+import com.example.spike.eventregistry.engine.BrokerProperties;
 import com.example.spike.eventregistry.engine.InternalChannelRegistrar;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditRepository;
 import tools.jackson.databind.JsonNode;
@@ -26,8 +29,12 @@ import org.flowable.eventregistry.api.EventRegistry;
 import org.flowable.eventregistry.api.EventRepositoryService;
 import org.flowable.eventregistry.model.ChannelEventKeyDetection;
 import org.flowable.eventregistry.model.ChannelEventTenantIdDetection;
+import org.flowable.eventregistry.impl.runtime.EventInstanceImpl;
+import org.flowable.eventregistry.impl.runtime.EventPayloadInstanceImpl;
 import org.flowable.eventregistry.model.ChannelModel;
+import org.flowable.eventregistry.model.EventModel;
 import org.flowable.eventregistry.model.InboundChannelModel;
+import org.flowable.eventregistry.model.OutboundChannelModel;
 import org.springframework.stereotype.Service;
 import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
@@ -63,6 +70,8 @@ public class EventRuntimeService {
     private final EventRegistry eventRegistry;
     private final EventRepositoryService eventRepositoryService;
     private final InternalChannelRegistrar channelRegistrar;
+    private final BrokerProperties brokerProperties;
+    private final BrokerConnectionTester brokerConnectionTester;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public EventRuntimeService(EventDefinitionService eventService,
@@ -72,7 +81,9 @@ public class EventRuntimeService {
                                WebhookTransport webhookTransport,
                                EventRegistry eventRegistry,
                                EventRepositoryService eventRepositoryService,
-                               InternalChannelRegistrar channelRegistrar) {
+                               InternalChannelRegistrar channelRegistrar,
+                               BrokerProperties brokerProperties,
+                               BrokerConnectionTester brokerConnectionTester) {
         this.eventService = eventService;
         this.channelService = channelService;
         this.auditRepository = auditRepository;
@@ -81,6 +92,8 @@ public class EventRuntimeService {
         this.eventRegistry = eventRegistry;
         this.eventRepositoryService = eventRepositoryService;
         this.channelRegistrar = channelRegistrar;
+        this.brokerProperties = brokerProperties;
+        this.brokerConnectionTester = brokerConnectionTester;
     }
 
     /** Test/internal publish into an inbound channel (management API, permission-checked). */
@@ -158,11 +171,82 @@ public class EventRuntimeService {
             return sendWebhook(tenant, channel, eventKey, effectivePayload, correlation,
                     dedupKey, source);
         }
-        EventAuditEntity row = audit(tenant, eventKey, channelKey, ChannelTypes.OUTBOUND,
-                EventAuditEntity.STATUS_FAILED, correlation, toJson(effectivePayload),
-                dedupKey, source,
-                "No live " + channel.type() + " adapter in this deployment (CONFIG_ONLY)");
-        return result(row, false, correlation, row.getErrorMessage());
+        return sendBroker(tenant, channel, event, eventKey, effectivePayload, correlation,
+                dedupKey, source);
+    }
+
+    /**
+     * Sends through a deployed broker outbound channel via the OSS engine
+     * outbound pipeline (serializer -> adapter). Audit SENT means the event
+     * was handed to the broker adapter; Kafka/Rabbit publisher confirms are
+     * asynchronous and logged by the template callbacks.
+     */
+    private PublishResult sendBroker(String tenant, ChannelDefinition channel,
+                                     EventDefinition event, String eventKey,
+                                     Map<String, Object> payload,
+                                     Map<String, Object> correlation,
+                                     String dedupKey, String source) {
+        if (!brokerProperties.isEnabled(channel.type())) {
+            EventAuditEntity row = audit(tenant, eventKey, channel.key(),
+                    ChannelTypes.OUTBOUND, EventAuditEntity.STATUS_FAILED, correlation,
+                    toJson(payload), dedupKey, source,
+                    "Broker " + channel.type() + " is disabled server-side (CONFIG_ONLY); set "
+                            + brokerProperties.enableProperty(channel.type())
+                            + "=true and restart");
+            return result(row, false, correlation, row.getErrorMessage());
+        }
+        try {
+            ChannelModel deployed = eventRepositoryService
+                    .getChannelModelByKey(channel.key(), tenant);
+            if (!(deployed instanceof OutboundChannelModel outbound)
+                    || outbound.getOutboundEventChannelAdapter() == null) {
+                throw new IllegalStateException("Channel " + channel.key()
+                        + " is not deployed as a live outbound channel (engineStatus="
+                        + channel.engineStatus() + "); redeploy it with the broker enabled");
+            }
+            EventModel eventModel = eventRepositoryService.getEventModelByKey(eventKey, tenant);
+            var payloadInstances = new java.util.ArrayList<org.flowable.eventregistry.api.runtime.EventPayloadInstance>();
+            var headerInstances = new java.util.ArrayList<org.flowable.eventregistry.api.runtime.EventPayloadInstance>();
+            var correlationInstances = new java.util.ArrayList<org.flowable.eventregistry.api.runtime.EventPayloadInstance>();
+            for (PayloadField field : event.safeFields()) {
+                Object value = payload.get(field.name());
+                if (value == null) {
+                    continue;
+                }
+                var definition = eventModel == null ? null : eventModel.getPayload(field.name());
+                if (definition == null) {
+                    continue;
+                }
+                var instance = new EventPayloadInstanceImpl(definition, value);
+                // Correlation/header fields also belong in the payload list:
+                // the OSS serializer writes payloadInstances as the message
+                // body, and the inbound pipeline extracts correlation from
+                // that body. The separate lists mirror engine semantics.
+                payloadInstances.add(instance);
+                if (field.isCorrelation()) {
+                    correlationInstances.add(instance);
+                } else if (field.isHeader()) {
+                    headerInstances.add(instance);
+                }
+            }
+            EventInstanceImpl eventInstance =
+                    new EventInstanceImpl(eventKey, payloadInstances, tenant);
+            eventInstance.setHeaderInstances(new java.util.ArrayList<>(headerInstances));
+            eventInstance.setCorrelationParameterInstances(
+                    new java.util.ArrayList<>(correlationInstances));
+            BrokerInboundAuditConsumer.runSuppressed(() ->
+                    eventRegistry.sendEventOutbound(eventInstance, List.of(outbound)));
+            EventAuditEntity row = audit(tenant, eventKey, channel.key(),
+                    ChannelTypes.OUTBOUND, EventAuditEntity.STATUS_SENT, correlation,
+                    toJson(payload), dedupKey, source, null);
+            return result(row, false, correlation, null);
+        } catch (RuntimeException e) {
+            EventAuditEntity row = audit(tenant, eventKey, channel.key(),
+                    ChannelTypes.OUTBOUND, EventAuditEntity.STATUS_FAILED, correlation,
+                    toJson(payload), dedupKey, source,
+                    "Broker send failed: " + e.getMessage());
+            return result(row, false, correlation, row.getErrorMessage());
+        }
     }
 
     public List<AuditView> auditList(String tenant, String eventKey) {
@@ -177,8 +261,9 @@ public class EventRuntimeService {
     }
 
     /**
-     * Honest connection test: internal is available, broker channels report
-     * BLOCKED (no adapter/broker here), outbound REST probes the real URL.
+     * Honest connection test: internal is available, broker channels run a
+     * real connection test when enabled (BLOCKED with the enable property
+     * when disabled), outbound REST probes the real URL.
      */
     public Map<String, Object> testConnection(String tenant, String channelKey) {
         ChannelDefinition channel = channelService.getRequired(tenant, channelKey, null);
@@ -201,10 +286,7 @@ public class EventRuntimeService {
                 }
             }
             default -> {
-                result.put("status", "BLOCKED");
-                result.put("detail", "No live " + channel.type()
-                        + " broker adapter in this deployment; config and generated "
-                        + ".channel JSON are stored, broker verification needs a real broker");
+                return brokerConnectionTester.test(channel);
             }
         }
         return result;
@@ -294,8 +376,9 @@ public class EventRuntimeService {
     private void deliverToEngine(String tenant, ChannelDefinition channel, String eventKey,
                                  Map<String, Object> payload) {
         InboundChannelModel model = engineChannelModel(tenant, channel, eventKey);
-        eventRegistry.eventReceived(withEventKeyDetection(model, tenant, eventKey),
-                toJson(payload));
+        BrokerInboundAuditConsumer.runSuppressed(() ->
+                eventRegistry.eventReceived(withEventKeyDetection(model, tenant, eventKey),
+                        toJson(payload)));
     }
 
     /**

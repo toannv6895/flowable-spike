@@ -13,3 +13,10 @@ connector không đẩy được PNG nên chỉ `MANIFEST.json` + README này l�
 
 BLOCKED (không giả PASS): outbound webhook mạng thật và broker thật
 Kafka/RabbitMQ/JMS trong sandbox; xem `docs/channel-event-status.md`.
+
+Cập nhật EVT-03 (15/12/2026 tối): browser thật 5 PASS / 0 FAIL (app loads,
+tab seed events, Kafka channel CONFIG_ONLY, field advanced Kafka hiện,
+test-connection BLOCKED khi broker tắt) — `06-kafka-advanced-blocked.png`.
+JMS embedded chạy thật trong sandbox (test tự động); Kafka embedded BLOCKED
+trong sandbox, RabbitMQ Testcontainers skip không Docker — chi tiết
+`docs/channel-event-status.md`.

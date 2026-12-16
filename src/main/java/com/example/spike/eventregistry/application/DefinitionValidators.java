@@ -100,16 +100,22 @@ public class DefinitionValidators {
             }
             case ChannelTypes.REST -> validateRest(definition, problems);
             case ChannelTypes.KAFKA -> {
-                requireDestination(definition, problems);
-                if (definition.isInbound() && definition.option("groupId") == null) {
-                    problems.add(problem(ProblemIds.BROKER_OPTION_REQUIRED, "options.groupId",
-                            "Kafka inbound channel needs a consumer groupId"));
+                // groupId defaults to channelKey-tenant at deploy time;
+                // destination may be replaced by a topicPattern (inbound).
+                if (!(definition.isInbound() && definition.option("topicPattern") != null)) {
+                    requireDestination(definition, problems);
                 }
                 validateConcurrency(definition, problems);
+                validateIntegerOption(definition, "retryAttempts", problems);
+                validateIntegerOption(definition, "retryNumPartitions", problems);
+                validateIntegerOption(definition, "retryReplicationFactor", problems);
+                validateBooleanOption(definition, "autoCreateTopics", problems);
             }
             case ChannelTypes.RABBITMQ, ChannelTypes.JMS -> {
                 requireDestination(definition, problems);
                 validateConcurrency(definition, problems);
+                validateBooleanOption(definition, "exclusive", problems);
+                validateBooleanOption(definition, "durable", problems);
             }
             default -> {
                 // unknown type already reported above
@@ -124,10 +130,21 @@ public class DefinitionValidators {
             validateSecretReference(definition.authSecretRef(), "authSecretRef", problems);
         }
         definition.safeOptions().forEach((name, value) -> {
-            if (SECRET_OPTION_NAMES.contains(name) && value != null && !value.isBlank()
-                    && !value.startsWith(EventDefaults.SECRET_REFERENCE_PREFIX)) {
+            if (value == null || value.isBlank()) {
+                return;
+            }
+            boolean secretName = SECRET_OPTION_NAMES.contains(name)
+                    || name.toLowerCase().contains("password")
+                    || name.toLowerCase().contains("secret");
+            if (secretName && !value.startsWith(EventDefaults.SECRET_REFERENCE_PREFIX)) {
                 problems.add(problem(ProblemIds.PLAIN_SECRET_NOT_ALLOWED, "options." + name,
                         "Option " + name + " must be a secret:// reference, not a plain value"));
+            }
+            if (name.startsWith("custom.")
+                    && value.toLowerCase().contains("password=")) {
+                problems.add(problem(ProblemIds.PLAIN_SECRET_NOT_ALLOWED, "options." + name,
+                        "Custom property " + name + " must not embed a plain password; "
+                                + "configure broker credentials server-side"));
             }
         });
         definition.safePayloadMappings().forEach(mapping -> {
@@ -217,6 +234,32 @@ public class DefinitionValidators {
         } catch (NumberFormatException e) {
             problems.add(problem(ProblemIds.CONCURRENCY_INVALID, "options.concurrency",
                     "Concurrency must be a positive integer"));
+        }
+    }
+
+    private void validateIntegerOption(ChannelDefinition definition, String name,
+                                       List<ValidationProblem> problems) {
+        String value = definition.option(name);
+        if (value == null) {
+            return;
+        }
+        try {
+            if (Integer.parseInt(value) < 0) {
+                throw new NumberFormatException("negative");
+            }
+        } catch (NumberFormatException e) {
+            problems.add(problem(ProblemIds.CONCURRENCY_INVALID, "options." + name,
+                    "Option " + name + " must be a non-negative integer"));
+        }
+    }
+
+    private void validateBooleanOption(ChannelDefinition definition, String name,
+                                       List<ValidationProblem> problems) {
+        String value = definition.option(name);
+        if (value != null && !"true".equalsIgnoreCase(value)
+                && !"false".equalsIgnoreCase(value)) {
+            problems.add(problem(ProblemIds.CONCURRENCY_INVALID, "options." + name,
+                    "Option " + name + " must be true or false"));
         }
     }
 
