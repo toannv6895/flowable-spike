@@ -142,7 +142,20 @@ export interface CmmnNodeProps {
   lifecycleReturnStageId?: string;
   /** Alternate stage: điều kiện kết thúc/quay lại. */
   lifecycleReturnCondition?: string;
+  /** Preset Lifecycle chỉ để hiển thị; node/sentry chuẩn là nguồn sự thật. */
+  lifecyclePreset?: LifecyclePreset;
+  approvalApproveStageId?: string;
+  approvalRejectStageId?: string;
+  /** Stage transition: auto khi step xong, user chờ user event, resolve kết thúc case. */
+  lifecycleTransition?: 'auto' | 'user' | 'resolve';
+  emailTo?: string;
+  emailSubject?: string;
+  emailBody?: string;
 }
+
+export type LifecyclePreset =
+  | 'humanForm' | 'approval' | 'service' | 'decision' | 'email'
+  | 'process' | 'case' | 'wait';
 
 /** Thuộc tính cấp case (panel Case khi không chọn element). */
 export interface CmmnCaseProps {
@@ -381,7 +394,9 @@ const PROP_FIELDS = [
   'variableName', 'variableChangeType', 'channelKey', 'correlation',
   'definitionType', 'multiplicity', 'timerCycle', 'lifecycleKind',
   'lifecycleProcess', 'lifecycleCondition', 'lifecycleEntryCondition',
-  'lifecycleReturnStageId', 'lifecycleReturnCondition',
+  'lifecycleReturnStageId', 'lifecycleReturnCondition', 'lifecyclePreset',
+  'approvalApproveStageId', 'approvalRejectStageId', 'lifecycleTransition',
+  'emailTo', 'emailSubject', 'emailBody',
 ] as const;
 const PROP_FLAGS = [
   'repeatable', 'required', 'manualActivation', 'discretionary', 'autoComplete',
@@ -555,6 +570,13 @@ export const SR_CMMN_MODDLE = {
       { name: 'lifecycleEntryCondition', isAttr: true, type: 'String' },
       { name: 'lifecycleReturnStageId', isAttr: true, type: 'String' },
       { name: 'lifecycleReturnCondition', isAttr: true, type: 'String' },
+      { name: 'lifecyclePreset', isAttr: true, type: 'String' },
+      { name: 'approvalApproveStageId', isAttr: true, type: 'String' },
+      { name: 'approvalRejectStageId', isAttr: true, type: 'String' },
+      { name: 'lifecycleTransition', isAttr: true, type: 'String' },
+      { name: 'emailTo', isAttr: true, type: 'String' },
+      { name: 'emailSubject', isAttr: true, type: 'String' },
+      { name: 'emailBody', isAttr: true, type: 'String' },
       { name: 'sentryGenerated', isAttr: true, type: 'String' },
     ],
   }, {

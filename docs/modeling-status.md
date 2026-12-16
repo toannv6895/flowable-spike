@@ -698,3 +698,27 @@ trong properties, dữ liệu/XML giữ nguyên. Cột stage đang chọn/đang 
 highlight nhẹ. Evidence `120..122-lifecycle-*.png`: 8 stage, stage đầu
 12 step, tọa độ trái chevron = cột step trước/sau scroll, panel không
 dịch chuyển, 0 pageerror.
+
+### Lifecycle P1 preset/approval/transition/form (2026-12-16)
+
+Dropdown `+ Step` chia Người (Human task · Form, Approval) / Tự động
+(Service task, Decision task, Send email · chưa SMTP, Process task,
+Case task, Wait · Timer) + Plan fragment. Preset sinh node CMMN chuẩn
+ngay; `lifecyclePreset` chỉ metadata hiển thị. Email là script task ghi
+`emailQueued=true` kèm To/Subject/Body, chưa gửi SMTP thật.
+
+Approval có On approve/On reject chọn stage đích; regenerate sinh entry
+criterion generated `${outcome == 'approve'|'reject'}` từ approval task.
+Sentry tay cùng source/target/kind không bị sinh trùng/ghi đè.
+
+Stage transition Auto/User event/Resolve case: Auto sinh entry sentry
+stage trước complete (approval routing thì condition outcome), User sinh
+user event listener thật `Chuyển <stage>` trong stage trước + entry sentry
+occur (Work trigger qua Event menu, chevron hiện transition), Resolve
+sinh exit sentry tới primary stage còn lại khi stage complete.
+
+Configure form trong panel human task: tải form definition thật, thêm/xóa
+field name/label/type/required/read-only rồi deploy version mới qua
+`/api/forms`; nút Form builder mở tab form model tương ứng trong Design.
+Metadata preset/approval/transition/email round-trip XML `sr:reference`
+và hiện ở Diagram properties cùng tên.

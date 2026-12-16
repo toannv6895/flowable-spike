@@ -12,6 +12,7 @@ import {
   Metrics,
   ServiceDefinition,
   HolidayCalendar,
+  SlaDashboard,
   SlaDefinition,
   SlaInstance,
   SlaValidationResult,
@@ -191,6 +192,8 @@ export const slaApi = {
       { method: 'POST', body: JSON.stringify({ format, content }) }, SLA_BASE),
   listInstances: (identity: Identity) =>
     request<SlaInstance[]>(identity, '/instances', {}, SLA_BASE),
+  dashboard: (identity: Identity, atRiskWithinHours = 4) =>
+    request<SlaDashboard>(identity, `/dashboard?atRiskWithinHours=${atRiskWithinHours}`, {}, SLA_BASE),
   startProgress: (identity: Identity, id: number) =>
     request<SlaInstance>(identity, `/instances/${id}/start-progress`, { method: 'POST' }, SLA_BASE),
   suspend: (identity: Identity, id: number) =>

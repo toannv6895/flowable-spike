@@ -93,6 +93,8 @@ export interface CaseViewPlanItem {
   startTime?: string;
   endTime?: string;
   discretionary?: boolean;
+  lifecycleTransition?: string;
+  lifecyclePreset?: string;
   /** Backend nói rõ còn trigger/thêm được hay không (nếu có). */
   available?: boolean;
   enabled?: boolean;
@@ -229,6 +231,8 @@ function toCasePlanItem(
     endTime: firstText(record, ['endTime', 'completedTime', 'completedAt', 'exitTime']),
     discretionary: asBool(record.discretionary) ?? asBool(record.isDiscretionary)
       ?? (rawType?.toLowerCase().includes('discretionary') ? true : undefined),
+    lifecycleTransition: firstText(record, ['lifecycleTransition']),
+    lifecyclePreset: firstText(record, ['lifecyclePreset']),
     available: asBool(record.canTrigger) ?? asBool(record.canAdd)
       ?? asBool(record.triggerable) ?? asBool(record.addable)
       ?? asBool(record.isAvailable) ?? asBool(record.available),

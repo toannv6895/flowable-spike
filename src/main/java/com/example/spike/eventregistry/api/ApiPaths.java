@@ -23,6 +23,7 @@ public final class ApiPaths {
     public static final String RUNTIME_SEND = "/runtime/send";
     public static final String RUNTIME_AUDIT = "/runtime/audit";
     public static final String RUNTIME_DEPLOYED = "/runtime/deployed";
+    public static final String RUNTIME_POLL = "/runtime/poll";
     public static final String WEBHOOK = "/webhooks/{channelKey}";
 
     private ApiPaths() {

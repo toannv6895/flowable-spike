@@ -8,4 +8,7 @@ public interface SlaAuditRepository extends JpaRepository<SlaAuditEntity, Long> 
     List<SlaAuditEntity> findBySlaInstanceIdOrderByIdAsc(Long slaInstanceId);
 
     List<SlaAuditEntity> findByTenantIdOrderByIdDesc(String tenantId);
+
+    List<SlaAuditEntity> findByTenantIdAndEventTypeInOrderByIdDesc(String tenantId,
+                                                                    List<String> eventTypes);
 }

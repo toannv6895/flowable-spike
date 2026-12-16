@@ -572,7 +572,8 @@ export function DesignShell({ identity }: { identity: Identity }) {
                 <PropertiesPanel identity={identity} model={model} models={models}
                   appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
                   onOpen={openModel} />
-                <ModelEditor identity={identity} model={model}
+                <ModelEditor identity={identity} model={model} models={models}
+                  onOpenModel={openModel}
                   onDirtyChange={(dirty) => setDirtyTabs((current) => (
                     current[tabId(model)] === dirty ? current
                       : { ...current, [tabId(model)]: dirty }))} />
@@ -724,9 +725,11 @@ function PropertiesPanel({ identity, model, models, appName, onOpen }: {
   );
 }
 
-function ModelEditor({ identity, model, onDirtyChange }: {
+function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel }: {
   identity: Identity; model: DesignModel;
   onDirtyChange?: (dirty: boolean) => void;
+  models?: DesignModel[];
+  onOpenModel?: (model: DesignModel) => void;
 }) {
   switch (model.type) {
     case 'form':
@@ -778,7 +781,12 @@ function ModelEditor({ identity, model, onDirtyChange }: {
     case 'cmmn':
       return (
         <Suspense fallback={<p className="muted">Loading…</p>}>
-          <CmmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
+          <CmmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange}
+            onOpenForm={(formKey) => {
+              const formModel = models?.find((m) => m.type === 'form'
+                && (m.refKey === formKey || m.key === formKey));
+              if (formModel) onOpenModel?.(formModel);
+            }} />
         </Suspense>
       );
     default:

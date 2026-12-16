@@ -6,6 +6,7 @@ import java.util.Map;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import com.example.spike.sla.application.HolidayCalendarService;
 import com.example.spike.sla.application.SlaAccessControl;
+import com.example.spike.sla.application.SlaDashboardService;
 import com.example.spike.sla.application.SlaDefinitionService;
 import com.example.spike.sla.application.SlaRuntimeService;
 import com.example.spike.sla.domain.HolidayCalendar;
@@ -38,17 +39,30 @@ public class SlaController {
     private final SlaRuntimeService runtimeService;
     private final SlaAccessControl accessControl;
     private final SlaAuditRepository auditRepository;
+    private final SlaDashboardService dashboardService;
 
     public SlaController(SlaDefinitionService definitionService,
                          HolidayCalendarService holidayCalendarService,
                          SlaRuntimeService runtimeService,
                          SlaAccessControl accessControl,
-                         SlaAuditRepository auditRepository) {
+                         SlaAuditRepository auditRepository,
+                         SlaDashboardService dashboardService) {
         this.definitionService = definitionService;
         this.holidayCalendarService = holidayCalendarService;
         this.runtimeService = runtimeService;
         this.accessControl = accessControl;
         this.auditRepository = auditRepository;
+        this.dashboardService = dashboardService;
+    }
+
+    @GetMapping(ApiPaths.DASHBOARD)
+    public SlaDashboardView dashboard(@RequestParam(required = false) Integer atRiskWithinHours,
+                                      @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                      @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                      @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireAccessSlas(identity);
+        return dashboardService.dashboard(identity.effectiveTenant(), atRiskWithinHours);
     }
 
     @GetMapping(ApiPaths.DEFINITIONS)

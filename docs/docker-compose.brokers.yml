@@ -32,3 +32,23 @@ services:
     environment:
       ARTEMIS_USER: artemis
       ARTEMIS_PASSWORD: artemis-local-only
+  # EVT-06 SQS/SNS local: LocalStack (endpoint override http://localhost:4566,
+  # credentials test/test qua secret://aws-localstack trong gate test).
+  #   docker compose -f docs/docker-compose.brokers.yml up -d localstack
+  #   mvn test -Dtest=AwsLocalStackGateTest -Dspike.aws.localstack.test=true
+  localstack:
+    image: localstack/localstack:4
+    ports:
+      - "4566:4566"
+    environment:
+      SERVICES: sqs,sns
+  # EVT-06 Email local: GreenMail IMAP 3143 / SMTP 3025 (user bất kỳ,
+  # password = username theo mặc định GreenMail standalone).
+  #   docker compose -f docs/docker-compose.brokers.yml up -d greenmail
+  greenmail:
+    image: greenmail/standalone:2.1.0
+    ports:
+      - "3025:3025"
+      - "3143:3143"
+    environment:
+      GREENMAIL_OPTS: -Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled -Dgreenmail.verbose

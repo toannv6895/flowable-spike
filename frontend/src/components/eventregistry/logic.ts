@@ -13,7 +13,10 @@ export const PAYLOAD_TYPES = [
   'string', 'boolean', 'integer', 'long', 'double', 'float', 'json', 'dataDictionary',
 ];
 export const CORRELATION_TYPES = ['string', 'boolean', 'integer', 'long', 'double', 'float'];
-export const CHANNEL_TYPES = ['internal', 'rest', 'kafka', 'rabbitmq', 'jms'];
+export const CHANNEL_TYPES = [
+  'internal', 'rest', 'kafka', 'rabbitmq', 'jms', 'sqs', 'sns', 'email', 'camel',
+];
+export const CAMEL_COMPONENTS = ['file', 'sql', 'ftp', 'sftp', 'azureServiceBus'];
 export const DETECTION_MODES = ['fixed', 'jsonField', 'jsonPointer', 'expression', 'xpath'];
 export const MAPPING_SCOPES = [
   'bpmnStart', 'bpmnCatch', 'bpmnBoundary', 'bpmnSend', 'cmmnListener', 'cmmnStart',
@@ -89,6 +92,48 @@ export function validateChannel(definition: ChannelDefinition): ValidationProble
     problems.push(problem('destinationRequired', 'destination',
       'Broker channel needs a destination (topic/queue)'));
   }
+  if (['sqs', 'sns', 'email', 'camel'].includes(definition.type)
+    && !definition.destination?.trim()) {
+    problems.push(problem('destinationRequired', 'destination',
+      'Channel needs a destination (queue/topic/folder/dir)'));
+  }
+  if (definition.type === 'sns' && definition.direction === 'inbound') {
+    problems.push(problem('directionNotSupported', 'direction',
+      'SNS channel is outbound only'));
+  }
+  if (definition.type === 'email' && !definition.options?.host?.trim()) {
+    problems.push(problem('channelOptionRequired', 'options.host',
+      'Email channel needs options.host (IMAP/SMTP)'));
+  }
+  if (definition.type === 'camel') {
+    const component = definition.options?.component;
+    if (!component?.trim()) {
+      problems.push(problem('channelOptionRequired', 'options.component',
+        'Camel channel needs options.component'));
+    } else if (!CAMEL_COMPONENTS.includes(component)) {
+      problems.push(problem('channelOptionInvalid', 'options.component',
+        `Unknown Camel component ${component}`));
+    } else if (component === 'sql') {
+      if (!definition.options?.jdbcUrl?.trim()) {
+        problems.push(problem('channelOptionRequired', 'options.jdbcUrl',
+          'Camel SQL needs options.jdbcUrl'));
+      }
+      const sqlOption = definition.direction === 'inbound' ? 'sqlQuery' : 'sqlStatement';
+      if (!definition.options?.[sqlOption]?.trim()) {
+        problems.push(problem('channelOptionRequired', `options.${sqlOption}`,
+          `Camel SQL needs options.${sqlOption}`));
+      }
+    } else if ((component === 'ftp' || component === 'sftp')
+      && !definition.options?.host?.trim()) {
+      problems.push(problem('channelOptionRequired', 'options.host',
+        'Camel FTP needs options.host (config-only)'));
+    } else if (component === 'azureServiceBus'
+      && !definition.options?.connectionStringSecretRef?.trim()) {
+      problems.push(problem('channelOptionRequired',
+        'options.connectionStringSecretRef',
+        'Azure Service Bus needs connectionStringSecretRef=secret://… (config-only)'));
+    }
+  }
   for (const name of ['concurrency', 'retryAttempts', 'retryNumPartitions',
     'retryReplicationFactor']) {
     const value = definition.options?.[name];
@@ -109,12 +154,24 @@ export function validateChannel(definition: ChannelDefinition): ValidationProble
       'Credential must be a secret:// reference'));
   }
   for (const [name, value] of Object.entries(definition.options ?? {})) {
-    if ((['password', 'secret', 'apiKey', 'token', 'saslPassword', 'credential'].includes(name)
+    if ((['password', 'secret', 'apiKey', 'token', 'saslPassword', 'credential',
+        'accessKey', 'secretAccessKey', 'connectionString', 'privateKey',
+        'credentials'].includes(name)
       || name.toLowerCase().includes('password')
+      || name.toLowerCase().includes('secret')
       || (name.startsWith('custom.') && value?.toLowerCase().includes('password=')))
       && value && !value.startsWith('secret://')) {
       problems.push(problem('plainSecretNotAllowed', `options.${name}`,
         `Option ${name} must be a secret:// reference`));
+    }
+    if (name.endsWith('SecretRef') && value && !value.startsWith('secret://')) {
+      problems.push(problem('secretReferenceInvalid', `options.${name}`,
+        `Option ${name} must be a secret:// reference`));
+    }
+    if (value && /AKIA[0-9A-Z]{16}/.test(value)
+      && !value.startsWith('secret://')) {
+      problems.push(problem('plainSecretNotAllowed', `options.${name}`,
+        `Option ${name} looks like a plain AWS access key`));
     }
   }
   return problems;

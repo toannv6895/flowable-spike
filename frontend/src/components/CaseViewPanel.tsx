@@ -256,12 +256,12 @@ export function CaseViewPanel({ identity, instance, onClose, onChanged }: {
                   <span key={`${item.planItemDefinitionId}-${index}`}
                     role="listitem"
                     className={`lifecycle-chevron runtime ${caseStateTone(item.state)}`}
-                    title={`${item.name}: ${caseStateLabel(item.state)}`}>
+                    title={`${item.name}: ${caseStateLabel(item.state)}${item.lifecycleTransition ? ` · ${item.lifecycleTransition}` : ''}`}>
                     <span className="lifecycle-chevron-num">
                       {caseStateTone(item.state) === 'completed'
                         ? <CheckCircleOutlined aria-hidden /> : index + 1}
                     </span>
-                    {item.name}
+                    {item.name}{item.lifecycleTransition && item.lifecycleTransition !== 'auto' ? ` · ${item.lifecycleTransition}` : ''}
                   </span>
                 ))}
             </div>
@@ -344,6 +344,12 @@ function PlanNode({ node, depth, busy, triggerable, onTrigger }: {
           {item.name}
         </span>
         <code className="muted">{item.planItemDefinitionId}</code>
+        {item.lifecyclePreset === 'email' && (
+          <span className="badge" title="Chưa gửi SMTP thật">Email · chưa SMTP</span>
+        )}
+        {item.lifecyclePreset === 'approval' && (
+          <span className="badge">Approval</span>
+        )}
         {item.discretionary && (
           <span className="badge" title="Discretionary">
             <PlusOutlined aria-hidden />

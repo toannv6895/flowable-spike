@@ -18,6 +18,7 @@ public final class AuditEventTypes {
     public static final String ACTION_FAILED = "ACTION_FAILED";
     public static final String EMAIL_SENT = "EMAIL_SENT";
     public static final String EMAIL_QUEUED = "EMAIL_QUEUED";
+    public static final String EMAIL_FAILED = "EMAIL_FAILED";
     public static final String SKIPPED_NOT_IMPLEMENTED = "SKIPPED_NOT_IMPLEMENTED";
     public static final String DEFINITION_DEPLOYED = "DEFINITION_DEPLOYED";
     public static final String HOLIDAY_CALENDAR_CHANGED = "HOLIDAY_CALENDAR_CHANGED";

@@ -99,6 +99,13 @@ function referenceAttrs(node: CmmnNode): Record<string, string> {
   put('lifecycleEntryCondition', p.lifecycleEntryCondition);
   put('lifecycleReturnStageId', p.lifecycleReturnStageId);
   put('lifecycleReturnCondition', p.lifecycleReturnCondition);
+  put('lifecyclePreset', p.lifecyclePreset);
+  put('approvalApproveStageId', p.approvalApproveStageId);
+  put('approvalRejectStageId', p.approvalRejectStageId);
+  put('lifecycleTransition', p.lifecycleTransition);
+  put('emailTo', p.emailTo);
+  put('emailSubject', p.emailSubject);
+  put('emailBody', p.emailBody);
   // Discretionary trong planFragment bị hoist planningTable của stage;
   // giữ parent gốc để import khôi phục đúng container.
   if (p.discretionary) put('parentId', p.parentId);
@@ -738,6 +745,14 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
     props.lifecycleEntryCondition = reference.lifecycleEntryCondition || undefined;
     props.lifecycleReturnStageId = reference.lifecycleReturnStageId || undefined;
     props.lifecycleReturnCondition = reference.lifecycleReturnCondition || undefined;
+    props.lifecyclePreset = reference.lifecyclePreset || undefined;
+    props.approvalApproveStageId = reference.approvalApproveStageId || undefined;
+    props.approvalRejectStageId = reference.approvalRejectStageId || undefined;
+    props.lifecycleTransition = ['auto', 'user', 'resolve'].includes(reference.lifecycleTransition)
+      ? reference.lifecycleTransition : undefined;
+    props.emailTo = reference.emailTo || undefined;
+    props.emailSubject = reference.emailSubject || undefined;
+    props.emailBody = reference.emailBody || undefined;
   }
   const formRef = values.find((value) => value.$type === 'form:Reference');
   if (formRef?.key) props.formKey = formRef.key;

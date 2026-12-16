@@ -60,6 +60,34 @@ describe('validateChannel', () => {
     })).toEqual([]);
   });
 
+  it('validates sqs/sns/email/camel and blocks plain secrets', () => {
+    expect(validateChannel({
+      key: 'q', name: 'Q', direction: 'inbound', type: 'sqs',
+      eventKey: 'loanApproved', destination: 'loan-queue',
+      options: { credentialsSecretRef: 'secret://aws', endpoint: 'http://localhost:4566' },
+    })).toEqual([]);
+    expect(validateChannel({
+      key: 'q', name: 'Q', direction: 'outbound', type: 'sqs',
+      destination: 'loan-queue', options: { accessKey: 'AKIAIOSFODNN7EXAMPLE' },
+    }).map((p) => p.problemId)).toContain('plainSecretNotAllowed');
+    expect(validateChannel({
+      key: 't', name: 'T', direction: 'inbound', type: 'sns',
+      destination: 'arn:aws:sns:eu-west-1:1:loans',
+    }).map((p) => p.problemId)).toContain('directionNotSupported');
+    expect(validateChannel({
+      key: 'm', name: 'M', direction: 'inbound', type: 'email',
+      destination: 'INBOX', options: { passwordSecretRef: 'plain' },
+    }).map((p) => p.problemId)).toContain('channelOptionRequired');
+    expect(validateChannel({
+      key: 'c', name: 'C', direction: 'inbound', type: 'camel',
+      destination: '/tmp/inbox', options: { component: 'file' },
+    })).toEqual([]);
+    expect(validateChannel({
+      key: 'c', name: 'C', direction: 'outbound', type: 'camel',
+      destination: 'loans', options: { component: 'azureServiceBus' },
+    }).map((p) => p.problemId)).toContain('channelOptionRequired');
+  });
+
   it('accepts internal channel with event key', () => {
     expect(validateChannel({
       key: 'in', name: 'In', direction: 'inbound', type: 'internal',

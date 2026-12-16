@@ -327,7 +327,8 @@ public class SlaRuntimeService {
         switch (kind) {
             case TimerKinds.AUTO_RESUME -> resumeInternal(instance, null, true);
             case TimerKinds.REACTION_BREACH -> {
-                if (instance.getReactionActual() == null
+                // Idempotent: a duplicate/retry fire must not re-audit the breach.
+                if (instance.getReactionActual() == null && !instance.isReactionBreached()
                         && !InstanceStates.SUSPENDED.equals(instance.getState())) {
                     instance.setReactionBreached(true);
                     instanceRepository.save(instance);
@@ -335,7 +336,8 @@ public class SlaRuntimeService {
                 }
             }
             case TimerKinds.COMPLETION_BREACH -> {
-                if (!InstanceStates.SUSPENDED.equals(instance.getState())) {
+                if (!instance.isCompletionBreached()
+                        && !InstanceStates.SUSPENDED.equals(instance.getState())) {
                     instance.setCompletionBreached(true);
                     instanceRepository.save(instance);
                     audit(instance, AuditEventTypes.COMPLETION_BREACHED, null, caseSuspendDetail(instance));

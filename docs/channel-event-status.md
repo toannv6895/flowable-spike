@@ -19,8 +19,8 @@ hành vi + docs công khai).
 | EVT-03 Kafka/RabbitMQ/JMS config + secret + test connection | **Partial (runtime thật, JMS đã chứng minh; Kafka/Rabbit chờ máy có socket/Docker)** | Dùng adapter OSS thật trong `flowable-event-registry-spring` 8.0.0 (Kafka/Rabbit/JMS processor + outbound adapter), không tự viết consumer/producer song song. Dependency mới (Boot quản version): spring-kafka 4.0.9, spring-rabbit 4.0.7, spring-jms 7.0.11, artemis-jakarta-client 2.43.0; test scope spring-kafka-test, artemis-jms-server, Testcontainers RabbitMQ 2.0.5. Bật/tắt từng broker server-side (`spike.eventregistry.kafka|rabbit|jms.enabled=false` mặc định): tắt thì channel `CONFIG_ONLY` + test-connection `BLOCKED` kèm property cần bật, app khởi động không cần broker; bật thì deploy `.channel` vào engine, listener lifecycle theo deploy/undeploy/latest-version (undeploy version cũ trước khi đăng ký version mới vì endpoint keyed theo channel key), outbound qua `sendEventOutbound`, audit SENT/FAILED + RECEIVED (source `broker`, qua EventRegistryEventConsumer có suppression chống double-audit cho internal/webhook). Kafka advanced: topics nhiều topic + topicPattern, groupId mặc định `channelKey-tenant`, clientIdPrefix, concurrency, partition/offset/topic output field, custom properties `custom.*` (chặn plain password), non-blocking retry attempts/retry+DLT suffix/backoff/auto-create topics, outbound record key fixed/field/expression + partition field/round-robin/expression. RabbitMQ: queues nhiều queue, concurrency/exclusive/priority/ackMode/durable, declare queue (admin bean) + exchange direct/topic/fanout + binding khi deploy, publisher confirm CORRELATED + returns (log async). JMS (Artemis): destination, selector, subscription, concurrency; pubSubDomain/durable theo cấu hình server. Test-connection thật: Kafka AdminClient describeCluster, Rabbit mở connection, JMS tạo connection+start, timeout ~5s, OK/FAILED/BLOCKED trung thực. UI: field advanced cấu trúc cho từng broker đồng bộ options JSON, trạng thái DEPLOYED/CONFIG_ONLY/FAILED, test-connection hiện status+detail | Kafka embedded KRaft không start được trong sandbox (evidence dưới) nên retry/DLT + listener Kafka chưa chứng minh end-to-end; RabbitMQ Testcontainers skip vì sandbox không Docker — cả hai cần chạy trên máy Olivia/CI (lệnh trong hướng dẫn). Audit SENT = đã bàn giao adapter; confirm Kafka/Rabbit là async (log), chưa chờ broker ack đồng bộ. Lỗi pipeline inbound trước consumer chưa có audit FAILED riêng (Kafka retry/DLT, Rabbit/JMS redelivery + log). JMS queue/topic trộn lẫn cần tách container factory theo destination type (hiện pubSubDomain toàn cục). Chưa kiểm chứng restart với DB thật/cluster, pause/resume/health/metrics, secret store production |
 | EVT-04 BPMN/CMMN mapping UI + runtime binding | **Partial** | Mapping definition versioned (scope bpmnStart/bpmnCatch/bpmnBoundary/bpmnSend/cmmnListener/cmmnStart), mapping hai chiều payload↔variable + correlation expression, panel mapping độc lập + sinh XML snippet; seed BPMN `loanEventProcess` (event registry start + boundary correlation), `loanNotifier` (send task delegate `internalEventTask`), CMMN `loanEventCase` (event listener correlation); test chứng minh publish → process khởi tạo đúng biến, boundary chỉ fire khi correlation khớp, CMMN human task chỉ mở khi khớp, process phát event ra internal channel | Chưa gắn mapping vào BPMN/CMMN editor (editor đầy đủ chưa có — không tuyên bố editor parity); send dùng delegate riêng thay vì native `send-event` task của engine |
 | EVT-05 Deploy đóng gói + listener lifecycle + audit/ops | **Partial** | Deploy/undeploy theo definition (xóa definition gỡ engine deployment), latest-version semantics, list definitions đã deploy trong engine (`/runtime/deployed`), test publish nội bộ, audit event instance (RECEIVED/SENT/DUPLICATE/FAILED/REJECTED + correlation + lỗi pipeline), duplicate/idempotency theo dedup key | Chưa đóng gói cùng app package (chưa có app model/deploy), chưa có ops UI trong Hub/Inspect, audit chưa có dashboard/retention |
-| EVT-06 AWS SQS/SNS + Email | **Not done** | — | Phase sau theo nhu cầu thật |
-| EVT-07 Camel | **Not done** | — | Phase sau |
+| EVT-06 AWS SQS/SNS + Email | **Partial (subset chạy thật, dây AWS/mail thật chờ LocalStack/máy thật)** | Type `sqs` inbound poll/outbound, `sns` outbound, `email` IMAP poll/SMTP qua adapter runtime riêng (`EXTERNAL_RUNTIME`, bật bằng `spike.eventregistry.aws|email.enabled`, tắt = `CONFIG_ONLY`/`BLOCKED` trung thực); AWS SDK v2 + endpoint override LocalStack + `credentialsSecretRef=secret://` (hoặc IAM/default chain), FIFO group/dedup, deletionPolicy, audit SENT/RECEIVED/FAILED/DUPLICATE, poll tự động + `POST /runtime/poll`; Email Jakarta Mail, `passwordSecretRef`, body JSON hoặc {subject,body,from}; editor field cấu trúc; validator chặn plain secret/AWS key | Dây thật SQS/SNS chưa chứng minh trong sandbox (không Docker): gate `AwsLocalStackGateTest`; Email dây thật chưa chạy (fake seam + GreenMail compose); chưa pause/resume/health, chưa SNS inbound (Enterprise cũng outbound), Email chưa attachment/IDLE |
+| EVT-07 Camel | **Partial (File/SQL chạy thật; FTP/SFTP/Azure config-only)** | Type `camel` + `options.component`; Apache Camel 4.8 File inbound poll/outbound write + SQL inbound poll (onConsume/dedupColumn)/outbound insert chạy thật local (temp dir/H2 test), route lifecycle theo deploy/delete/latest-version, audit, editor component select + fields; FTP/SFTP/Azure Service Bus validate + editor + `CONFIG_ONLY`/`BLOCKED` ghi rõ, không fake runtime | FTP/SFTP/Azure chưa runtime (cần dependency camel-ftp/azure + endpoint thật); Camel chưa error-handler/DLQ riêng, chưa component khác của Enterprise |
 
 Form: actionButton có thêm action kind `event` (channelKey/eventKey) —
 bấm nút publish payload form hiện tại vào channel nội bộ; builder có editor
@@ -137,3 +137,45 @@ cho kind này, backend validator kiểm tra channelKey. Cần quyền
 - Partial không đổi: EVT-04 mapping chưa gắn BPMN/CMMN editor, EVT-05 chưa
   app package/Hub ops, EVT-06/07 chưa làm. Không đụng main/form/
   channel-event khi push dev.
+
+
+## Channel partial EVT-03/06/07 (16/12/2026, bản copy `flowable-spike-channel-work`, base dev `36bf132`, local-only, chưa push)
+
+- **Kafka BLOCKED (thử lại)**: `BrokerKafkaEmbeddedTest` gate
+  `-Dspike.broker.kafka.test=true` chạy lại trong sandbox 16/12 (heap
+  1536m): vẫn `Failed to start test Kafka cluster after 3 attempts`
+  (controller caught-up fatal error), 3m53 — không fake pass. Lệnh
+  CI/máy Olivia giữ nguyên trong hướng dẫn; docker-compose có Kafka.
+- **RabbitMQ**: RabbitMQ thật vẫn chờ Docker (`BrokerRabbitTestcontainersTest`
+  skip sạch). Bổ sung chứng minh AMQP 0-9-1 embedded bằng Qpid Broker-J
+  9.2.0 (`BrokerRabbitQpidEmbeddedTest`, gate
+  `-Dspike.broker.rabbit.qpid.test=true`): **1/1 PASS trong sandbox** —
+  outbound exchange/routing -> inbound queue -> audit RECEIVED source
+  `broker` + process correlation. Đây **không phải RabbitMQ**; chỉ chứng
+  minh adapter Spring AMQP/OSS nói AMQP 0-9-1 end-to-end. JMS embedded
+  giữ nguyên PASS.
+- **SQS/SNS/Email (EVT-06)**: như bảng trên. Test fake seam
+  (`AwsEmailChannelTest` 3/3: SQS out->in poll+delete+duplicate, SNS out,
+  Email out + inbound JSON/plain), validator 5/5, disabled-state 1/1
+  (`CONFIG_ONLY`/`BLOCKED`/FAILED kèm property). LocalStack gate test
+  viết sẵn, skip mặc định; compose thêm `localstack` + `greenmail`.
+- **Camel (EVT-07)**: `CamelChannelTest` 3/3 thật local — File outbound
+  ghi file + inbound poll file, SQL outbound insert + inbound poll H2
+  (onConsume), FTP config-only BLOCKED/FAILED trung thực.
+- Runtime inbound external đi qua pipeline engine + audit/dedup như
+  webhook/broker; sửa fallback pipeline cho event không có internal
+  channel (SQS/Email/Camel inbound vẫn correlation được).
+- Dependency mới (curl vào m2 local, mvn offline): AWS SDK v2 2.29.52
+  (sqs/sns/url-connection-client, exclude apache/netty client), Jakarta
+  Mail API 2.1.5 + Angus 2.0.5, Camel 4.8.0 (core-engine/core-languages/
+  file/sql), Qpid 9.2.0 test-scope.
+- Kiểm chứng: backend full `mvn test` **257 run / 252 pass / 5 skipped**
+  (Kafka gate 2, Rabbit Docker 1, Qpid gate 1, LocalStack gate 1),
+  0 fail; Qpid gate riêng 1/1 PASS; Kafka gate riêng BLOCKED như trên.
+  Frontend vitest **206/206**, `tsc --noEmit` sạch, `vite build` pass.
+  Chưa browser-test batch UI này (editor field mới chỉ verify bằng
+  vitest/tsc/build). Stack không chạy, port sạch.
+- Partial còn lại: Kafka/RabbitMQ thật (máy Olivia/CI), SQS/SNS dây thật
+  (LocalStack/AWS), Email dây thật (GreenMail/máy thật), Camel
+  FTP/SFTP/Azure runtime, pause/resume/health/metrics, app package/Hub
+  ops (EVT-05), mapping gắn BPMN/CMMN editor (EVT-04).
