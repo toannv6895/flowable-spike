@@ -65,3 +65,8 @@
 - Use `muse.connector_search` to find other connectors and `muse.skill_search` to find related skills.
 
 - If nothing here fits, look on the web for a maintained API or MCP server and set it up with [Custom Connectors and MCPs](/opt/muse/skills/custom-connector-setup/SKILL.md), or build a custom connector.
+
+## Rule UI
+
+- Không ghi giải thích implement vào design/UI (vd "Config đầy đủ (như Diagram)"); chỉ nhãn ngắn/icon/tooltip nghiệp vụ ngắn.
+- Kiểm chứng parity dữ liệu giữa các mode: cùng tên trường, cùng giá trị, sửa ở mode này chuyển mode kia thấy ngay, XML round-trip không mất metadata.
