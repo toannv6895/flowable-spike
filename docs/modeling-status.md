@@ -469,3 +469,49 @@ completionNeutralRule/rule condition/lifecycle listener/caseRoles,
 caseFileItem runtime, HTTP task gọi thật, generic event listener nhận
 channel runtime, app package deploy, permission gate modeling,
 security/sequence registry/runtime.
+
+## Partial tiếp: palette fix + ad-hoc/loop + CMMN rules + package/permission/security (2026-12-16)
+
+- **Left panel palette hết break:** component `ModelingPalette` dùng chung
+  BPMN/CMMN, nhóm collapsible + search lọc, panel cao khớp canvas
+  (564px), `overflow-y:auto` cuộn độc lập, sticky, tile ellipsis không
+  vỡ; canvas không bị 62/17 item đẩy dài. Browser thật: palette BPMN
+  clientHeight 564 / scrollHeight 1910, scrollTop 0→600; CMMN 564/626;
+  0 pageerror. Evidence `93..95-*-palette-scroll*.png`.
+- **Ad-hoc subprocess:** type riêng `adHocSubProcess` (container, glyph
+  `~`), props ordering/completionCondition/cancelRemainingInstances,
+  XML roundtrip; engine Flowable OSS chạy thật (execute/complete qua
+  API `/api/modeling/processes/{id}/adhoc*`, tenant 404, chưa enabled
+  409). Graph cũ `subProcess+adHoc` normalize.
+- **Standard loop:** props loopType/loopCondition/loopMaximum/
+  loopTestBefore, XML `standardLoopCharacteristics`, marker `↻`, loại
+  trừ MI. Engine OSS bỏ qua standard loop (probe chạy 1 lần) nên deploy
+  compile thành gateway loop-back + counter listener; shape không
+  compile được chặn 422 `BPMN_LOOP_NOT_COMPILABLE`, không fake.
+- **CMMN applicability/completion-neutral/caseRoles:** props + panel +
+  XML roundtrip (bổ sung CompletionNeutralRule vào vendor schema);
+  applicability enforce ở modeling runtime (lọc discretionary + chặn
+  plan 409, grammar điều kiện nhỏ, ngoài grammar fail-open + warning).
+  Partial trung thực: completion-neutral chỉ stored/modeling (XSD engine
+  reject, strip khi deploy + warning), caseRoles deploy được nhưng
+  engine ignore group mapping, chưa authorizedRoleRefs/performerRef.
+- **App package deploy:** `POST /api/design/apps/{appKey}/package/deploy`
+  snapshot + deploy 12 type theo thứ tự dependency, manifest/version,
+  status/versions, rollback redeploy snapshot cũ; lỗi từng model ghi
+  FAILED, package DEPLOYED/PARTIAL/FAILED (không atomic xuyên engine).
+  UI nút Rocket/Rollback + `package vN` cạnh app selector, 403 toast riêng.
+- **Permission gate + security runtime:** read cần
+  access-design/access-modeling/admin, write cần
+  access-modeling-write/admin, thiếu 403 `MODELING_FORBIDDEN`; dev
+  allowance rõ ràng cho groups rỗng + bundle seed cũ (xoá khi frontend
+  seed thêm access-modeling-write). Security policy registry
+  `/api/design/security-policies` allowedGroups, enforcement start
+  process/case + trigger + plan theo securityPolicyKey; chưa định nghĩa
+  policy thì warning không chặn (partial). Vẫn header stand-in OIDC.
+- Kiểm chứng: mvn 204 run / 0 fail / 3 skipped broker gate
+  (ModelingBatchHttpTest 7/7); vitest 164/164; tsc/build pass; browser
+  Chromium thật palette scroll BPMN/CMMN 0 pageerror.
+- Còn partial: completion-neutral/caseRoles runtime, applicability
+  grammar mở rộng, package atomic, OIDC thật thay header stand-in,
+  authorizedRoleRefs, conversation link/participant band, data
+  ioSpecification sâu, HTTP task gọi thật, generic listener channel e2e.

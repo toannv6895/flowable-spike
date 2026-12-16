@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, slaApi } from '../api/client';
 import {
-  designApi, DesignApp, DesignModel, DesignWorkspace, MODEL_TYPES, ModelType,
+  AppPackageInfo, designApi, DesignApp, DesignModel, DesignWorkspace,
+  MODEL_TYPES, ModelType,
 } from '../api/design';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
-import { describeError, workApi } from '../formspike/api';
+import { describeError, FormApiError, workApi } from '../formspike/api';
 import { DataDictionaryPanel } from './DataDictionaryPanel';
 import { DataObjectsPanel } from './DataObjectsPanel';
 import { DefinitionDetail } from './DefinitionDetail';
@@ -21,10 +22,13 @@ import {
   ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
   DatabaseOutlined, FormOutlined, ImportOutlined, LayoutOutlined,
   ArrowLeftOutlined, CloseOutlined, HomeOutlined, NodeIndexOutlined, PlusOutlined, SaveOutlined,
-  ProfileOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined,
+  ProfileOutlined, ReloadOutlined, RocketOutlined, RollbackOutlined,
+  SafetyCertificateOutlined, SearchOutlined,
   ThunderboltOutlined, UnorderedListOutlined,
 } from '@ant-design/icons';
-import { BuilderPanelRail, Hint, IconBtn } from './ui';
+import {
+  BuilderPanelRail, Hint, IconBtn, toastError, toastSuccess,
+} from './ui';
 import { saveAllDirty, saveAllDirtyIds, subscribeSaveAll } from './saveAll';
 import { PALETTE } from '../formspike/builder';
 import { resolveLabel } from '../formspike/schema';
@@ -74,6 +78,49 @@ export function DesignShell({ identity }: { identity: Identity }) {
   const [models, setModels] = useState<DesignModel[]>([]);
   const [workspaceKey, setWorkspaceKey] = useState('');
   const [appKey, setAppKey] = useState('');
+  // App package của app đang chọn (deploy/rollback toàn app).
+  const [packageInfo, setPackageInfo] = useState<AppPackageInfo | null>(null);
+  const [packageBusy, setPackageBusy] = useState(false);
+  useEffect(() => {
+    if (!appKey) { setPackageInfo(null); return; }
+    let cancelled = false;
+    designApi.getAppPackage(identity, appKey, workspaceKey || undefined)
+      .then((info) => { if (!cancelled) setPackageInfo(info); })
+      .catch(() => { if (!cancelled) setPackageInfo(null); });
+    return () => { cancelled = true; };
+  }, [identity, appKey, workspaceKey]);
+  const runPackageAction = async (action: 'deploy' | 'rollback') => {
+    if (!appKey || packageBusy) return;
+    setPackageBusy(true);
+    try {
+      const result = action === 'deploy'
+        ? await designApi.deployAppPackage(identity, appKey, workspaceKey)
+        : await designApi.rollbackAppPackage(identity, appKey, workspaceKey);
+      const count = result.deployed?.length;
+      toastSuccess(action === 'deploy'
+        ? `Đã deploy app package v${result.packageVersion}`
+          + (count != null ? ` (${count} model)` : '')
+        : `Đã rollback app package về v${result.packageVersion}`);
+      setPackageInfo((current) => ({
+        currentVersion: result.packageVersion,
+        versions: current?.versions ?? [],
+      }));
+      const info = await designApi.getAppPackage(
+        identity, appKey, workspaceKey || undefined,
+      ).catch(() => null);
+      if (info) setPackageInfo(info);
+    } catch (e) {
+      // 403 = thiếu quyền deploy/rollback: toast riêng, không nuốt lỗi.
+      if (e instanceof FormApiError && e.status === 403) {
+        toastError(`Không có quyền ${action === 'deploy' ? 'deploy' : 'rollback'}`
+          + ` app package (403): ${e.message}`);
+      } else {
+        toastError(describe(e));
+      }
+    } finally {
+      setPackageBusy(false);
+    }
+  };
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<DesignModel | null>(null);
@@ -406,6 +453,23 @@ export function DesignShell({ identity }: { identity: Identity }) {
                   <option key={a.key} value={a.key}>{a.name} ({a.key})</option>
                 ))}
               </select>
+            </div>
+            <div className="field design-package-actions">
+              <IconBtn label="Deploy app package"
+                disabled={!appKey || packageBusy}
+                onClick={() => void runPackageAction('deploy')}>
+                <RocketOutlined /></IconBtn>
+              <IconBtn label="Rollback app package"
+                disabled={!appKey || packageBusy
+                  || (packageInfo !== null
+                    && packageInfo.currentVersion == null)}
+                onClick={() => void runPackageAction('rollback')}>
+                <RollbackOutlined /></IconBtn>
+              <span className="muted" aria-label="App package version">
+                {packageInfo?.currentVersion != null
+                  ? `package v${packageInfo.currentVersion}` : 'package —'}
+              </span>
+              <Hint text="Deploy toàn bộ model của app thành một package version; rollback về version trước. Thiếu quyền sẽ báo 403." />
             </div>
             <div className="field">
               <input id="design-search" aria-label="Tìm model" value={query}

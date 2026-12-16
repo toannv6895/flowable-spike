@@ -9,6 +9,12 @@ public final class ApiPaths {
     public static final String APP = "/apps/{key}";
     public static final String MODELS = "/models";
     public static final String MODEL = "/models/{key}";
+    public static final String APP_PACKAGE_DEPLOY = "/apps/{appKey}/package/deploy";
+    public static final String APP_PACKAGE_ROLLBACK = "/apps/{appKey}/package/rollback";
+    public static final String APP_PACKAGE_STATUS = "/apps/{appKey}/package/status";
+    public static final String APP_PACKAGE_VERSIONS = "/apps/{appKey}/package/versions";
+    public static final String SECURITY_POLICIES = "/security-policies";
+    public static final String SECURITY_POLICY = "/security-policies/{key}";
 
     private ApiPaths() {
     }

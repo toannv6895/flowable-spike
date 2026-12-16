@@ -41,3 +41,46 @@ describe('designApi', () => {
     ]);
   });
 });
+
+describe('designApi app package', () => {
+  it('deploy/rollback/get đúng contract URL + body workspaceKey', async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify(String(url).includes('/package/status')
+        ? { packageVersion: 2, status: 'DEPLOYED' }
+        : {
+          packageVersion: 2, status: 'DEPLOYED',
+          deployed: [{ type: 'bpmn', key: 'loan', version: 3 }],
+        }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const deployed = await designApi.deployAppPackage(
+      identity, 'loanApp', 'default',
+    );
+    expect(deployed.packageVersion).toBe(2);
+    expect(deployed.deployed?.[0]).toEqual(
+      { type: 'bpmn', key: 'loan', version: 3 },
+    );
+    expect(String(fetchMock.mock.calls[0][0]))
+      .toBe('/api/design/apps/loanApp/package/deploy');
+    expect(JSON.parse(String(
+      (fetchMock.mock.calls[0][1] as RequestInit).body,
+    ))).toEqual({ workspaceKey: 'default' });
+
+    await designApi.rollbackAppPackage(identity, 'loanApp', 'default');
+    expect(String(fetchMock.mock.calls[1][0]))
+      .toBe('/api/design/apps/loanApp/package/rollback');
+
+    const info = await designApi.getAppPackage(identity, 'loanApp', 'default');
+    expect(info.currentVersion).toBe(2);
+    expect(String(fetchMock.mock.calls[2][0]))
+      .toBe('/api/design/apps/loanApp/package/status?workspaceKey=default');
+  });
+
+  it('403 permission ném FormApiError status 403 cho UI toast', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ errorCode: 'FORBIDDEN', message: 'no deploy permission' }),
+      { status: 403 },
+    )));
+    await expect(designApi.deployAppPackage(identity, 'loanApp', 'default'))
+      .rejects.toMatchObject({ status: 403, errorCode: 'FORBIDDEN' });
+  });
+});

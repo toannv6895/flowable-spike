@@ -32,7 +32,7 @@ import {
 const BOUNDARY_HOST_TYPES: BpmnNodeType[] = [
   'userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
   'sendTask', 'receiveTask', 'manualTask', 'task', 'businessRuleTask',
-  'subProcess',
+  'subProcess', 'adHocSubProcess',
 ];
 
 const STROKE = '#333', FILL = '#fff';
@@ -365,12 +365,13 @@ class Renderer extends BaseRenderer {
         break;
       }
       case 'subProcess':
+      case 'adHocSubProcess':
       case 'pool':
       case 'lane': {
+        const isSub = el.type === 'subProcess' || el.type === 'adHocSubProcess';
         shapeEl(g, 'rect', {
-          x: 0, y: 0, width: w, height: h, rx: el.type === 'subProcess' ? 12 : 2,
+          x: 0, y: 0, width: w, height: h, rx: isSub ? 12 : 2,
           fill: el.type === 'pool' ? '#f7f9fc' : el.type === 'lane' ? '#eef3fa' : '#fffdf5',
-          'stroke-dasharray': el.type === 'subProcess' ? 'none' : 'none',
           'stroke-width': el.type === 'pool' ? 2 : 1.5,
         });
         if (el.type === 'pool') {
@@ -382,12 +383,20 @@ class Renderer extends BaseRenderer {
         } else {
           text(g, label, 10, 18, 12, 'start');
         }
-        if (el.type === 'subProcess' && props.expanded === false) {
+        if (isSub && props.expanded === false) {
           shapeEl(g, 'rect', {
             x: w / 2 - 9, y: h - 24, width: 18, height: 18, fill: '#fff',
           });
           text(g, '+', w / 2, h - 10, 14);
         }
+        // Marker đáy: ~ ad-hoc, ↻ standard loop, ≡/‖ multi-instance.
+        const markers = [
+          el.type === 'adHocSubProcess' || props.adHoc ? '~' : '',
+          props.loopType === 'standard' ? '↻' : '',
+          props.multiInstance && props.multiInstance !== 'none'
+            ? (props.multiInstance === 'sequential' ? '≡' : '‖') : '',
+        ].filter(Boolean).join(' ');
+        if (markers && isSub) text(g, markers, w / 2, h - 8, 15);
         break;
       }
       default: { // tasks
@@ -413,7 +422,9 @@ class Renderer extends BaseRenderer {
         const sub = props.formKey || props.serviceKey || props.decisionKey
           || props.calledElement || props.assignee;
         if (sub) text(g, sub, w / 2, h - 8, 10);
-        if (props.multiInstance && props.multiInstance !== 'none') {
+        if (props.loopType === 'standard') {
+          text(g, '↻', w / 2, h - 8, 14);
+        } else if (props.multiInstance && props.multiInstance !== 'none') {
           text(g, props.multiInstance === 'sequential' ? '≡' : '‖', w / 2, h - 8, 14);
         }
         if (props.compensation) text(g, '↩', 16, h - 8, 13);
@@ -736,7 +747,7 @@ export function createBpmnEditor(
   canvas.setRootElement(root);
 
   const shapesById: Record<string, any> = {};
-  const order = { pool: 0, lane: 1, subProcess: 2 } as Record<string, number>;
+  const order = { pool: 0, lane: 1, subProcess: 2, adHocSubProcess: 2 } as Record<string, number>;
   const sorted = [...graph.nodes].sort(
     (a, b) => (order[a.type] ?? 3) - (order[b.type] ?? 3),
   );
@@ -874,8 +885,10 @@ export function createBpmnEditor(
         id: nextBpmnId(type), type, width: def.w, height: def.h,
         name: def.label,
         props: type === 'boundaryTimer' ? { timerDuration: 'PT4H' }
-          : type === 'subProcess' || type === 'subChoreography'
-            || type === 'subConversation' ? { expanded: true }
+          : type === 'adHocSubProcess'
+            ? { expanded: true, adHoc: true, adHocOrdering: 'parallel' as const }
+            : type === 'subProcess' || type === 'subChoreography'
+              || type === 'subConversation' ? { expanded: true }
             : type === 'scriptTask' ? { scriptFormat: 'groovy', script: '' }
               : ['multipleStart', 'multipleCatch', 'parallelMultipleCatch',
                 'multipleBoundary'].includes(type)
@@ -1125,7 +1138,8 @@ export function createBpmnEditor(
         && !isBoundary(n.type) && !BPMN_DATA_TYPES.includes(n.type)
         && !BPMN_CONVERSATION_TYPES.includes(n.type)
         && n.type !== 'group' && n.type !== 'textAnnotation'
-        && !graphNow.nodes.find((p) => p.id === n.props.parentId && p.type === 'subProcess'));
+        && !graphNow.nodes.find((p) => p.id === n.props.parentId
+          && (p.type === 'subProcess' || p.type === 'adHocSubProcess')));
       const ids = new Set(movable.map((n) => n.id));
       const rank = new Map<string, number>();
       movable.forEach((n) => rank.set(n.id, 0));

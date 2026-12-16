@@ -8,8 +8,8 @@ import CmmnModdle, { ModdleElement } from './vendor/cmmnModdle';
 import {
   CMMN_CASE_PROP_FIELDS, CMMN_NODE_TYPES, CMMN_STANDARD_EVENTS, CmmnEdge,
   CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType, FLOWABLE_CMMN_MODDLE,
-  SR_CMMN_MODDLE, defaultStandardEvent, formatDataContract, isContainer,
-  nodeSize, parseDataContract,
+  SR_CMMN_MODDLE, defaultStandardEvent, formatCaseRoles, formatDataContract,
+  isContainer, nodeSize, parseCaseRoles, parseDataContract,
 } from './model';
 
 type El = ModdleElement; // any (moddle element)
@@ -270,15 +270,19 @@ export async function cmmnGraphToXml(
   };
   const itemControl = (node: CmmnNode): El | undefined => {
     const p = node.props;
-    if (!p.repeatable && !p.required && !p.manualActivation) return undefined;
-    const rule = (type: string) => create(type, {
-      condition: create('cmmn:Expression', { body: '${true}' }),
+    if (!p.repeatable && !p.required && !p.manualActivation
+      && !p.completionNeutralRule) return undefined;
+    const rule = (type: string, body = '${true}') => create(type, {
+      condition: create('cmmn:Expression', { body }),
     });
     return create('cmmn:PlanItemControl', {
       repetitionRule: p.repeatable ? rule('cmmn:RepetitionRule') : undefined,
       requiredRule: p.required ? rule('cmmn:RequiredRule') : undefined,
       manualActivationRule: p.manualActivation
         ? rule('cmmn:ManualActivationRule') : undefined,
+      completionNeutralRule: p.completionNeutralRule
+        ? rule('cmmn:CompletionNeutralRule', p.completionNeutralRule)
+        : undefined,
     });
   };
 
@@ -323,6 +327,20 @@ export async function cmmnGraphToXml(
         definitionRef: defOf.get(node.id), itemControl: itemControl(node),
         entryCriteria: [], exitCriteria: [],
       });
+      if (node.props.applicabilityRule) {
+        // Planning table applicability: rule nằm trên planningTable,
+        // discretionary item tham chiếu qua applicabilityRuleRefs.
+        const rule = create('cmmn:ApplicabilityRule', {
+          id: `${node.id}_applicability`,
+          condition: create('cmmn:Expression', {
+            body: node.props.applicabilityRule,
+          }),
+        });
+        host.planningTable.applicabilityRules = [
+          ...(host.planningTable.applicabilityRules || []), rule,
+        ];
+        item.applicabilityRuleRefs = [rule];
+      }
       host.planningTable.tableItems.push(item);
       itemOf.set(node.id, item);
     } else {
@@ -470,6 +488,17 @@ export async function cmmnGraphToXml(
       ? caseFileItemDefinitions : undefined,
     cases: [create('cmmn:Case', {
       id: key, name: name || key, casePlanModel: planModel,
+      // cmmn:caseRoles/cmmn:role/@name; group mapping ở sr:reference
+      // attr caseRoles (extensionElements dưới) để roundtrip đủ.
+      caseRoles: (() => {
+        const roles = parseCaseRoles(graph.caseProps?.caseRoles);
+        return roles.length ? create('cmmn:CaseRoles', {
+          role: roles.map((role) => create('cmmn:Role', {
+            id: `role_${role.name.replace(/[^A-Za-z0-9_]/g, '_')}`,
+            name: role.name,
+          })),
+        }) : undefined;
+      })(),
       caseFileModel: caseFileItems.length
         ? create('cmmn:CaseFile', {
           id: 'caseFileModel', caseFileItems,
@@ -670,10 +699,16 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
 
 function applyItemControl(props: CmmnNodeProps, item: El): void {
   const control = item.itemControl;
-  if (!control) return;
-  if (control.repetitionRule) props.repeatable = true;
-  if (control.requiredRule) props.required = true;
-  if (control.manualActivationRule) props.manualActivation = true;
+  if (control) {
+    if (control.repetitionRule) props.repeatable = true;
+    if (control.requiredRule) props.required = true;
+    if (control.manualActivationRule) props.manualActivation = true;
+    const neutral = control.completionNeutralRule?.condition?.body;
+    if (neutral) props.completionNeutralRule = neutral;
+  }
+  // Applicability rule của discretionary item (planning table).
+  const applicability = item.applicabilityRuleRefs?.[0]?.condition?.body;
+  if (applicability) props.applicabilityRule = applicability;
 }
 
 /** Đọc CMMN XML (import / definition chỉ có xml) về graph editor. */
@@ -917,12 +952,21 @@ export async function cmmnXmlToGraph(xml: string): Promise<CmmnGraph> {
   );
   const caseReference = (caseEl.extensionElements?.values || [])
     .find((value: El) => value.$type === 'sr:Reference');
-  if (caseReference || caseEl.documentation?.[0]?.text) {
+  const xmlCaseRoles = formatCaseRoles(
+    (caseEl.caseRoles?.role || [])
+      .filter((role: El) => role.name)
+      .map((role: El) => ({ name: String(role.name), groups: [] })),
+  );
+  if (caseReference || caseEl.documentation?.[0]?.text || xmlCaseRoles) {
     const caseProps: Record<string, string> = {};
     for (const field of CMMN_CASE_PROP_FIELDS) {
       if (field !== 'documentation' && caseReference?.[field]) {
         caseProps[field] = caseReference[field];
       }
+    }
+    // sr:reference giữ cả group mapping; XML ngoài chỉ có tên role.
+    if (!caseProps.caseRoles && xmlCaseRoles) {
+      caseProps.caseRoles = xmlCaseRoles;
     }
     if (caseEl.documentation?.[0]?.text) {
       caseProps.documentation = caseEl.documentation[0].text;
@@ -1057,6 +1101,14 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     checkPeople(`"${node.label}" assignee`, p.assignee, node.id);
     checkPeople(`"${node.label}" candidates`, p.candidates, node.id);
     checkCondition(`"${node.label}" completion`, p.completionCondition, node.id);
+    checkCondition(`"${node.label}" completion-neutral`,
+      p.completionNeutralRule, node.id);
+    checkCondition(`"${node.label}" applicability`, p.applicabilityRule,
+      node.id);
+    if (p.applicabilityRule && !p.discretionary) {
+      add(`"${node.label}" có applicability rule nhưng chưa bật `
+        + 'Discretionary (planning table).', node.id);
+    }
     for (const [label, mapping] of [['mapping in', p.mappingIn],
       ['mapping out', p.mappingOut]] as [string, string | undefined][]) {
       if (!mapping) continue;
@@ -1106,6 +1158,15 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     add(`Case initiator "${cp.initiator}" sai format tên biến.`);
   }
   checkPeople('Case candidate starter groups', cp.candidateStarterGroups);
+  for (const role of parseCaseRoles(cp.caseRoles)) {
+    for (const group of role.groups) {
+      // Group id cho phép gạch ngang/chấm (vd loan-reviewers).
+      if (!/^[A-Za-z_][\w.-]*$/.test(group)) {
+        add(`Case role "${role.name}" group "${group}" sai format `
+          + '(role:group1,group2; role2).');
+      }
+    }
+  }
   const seenVars = new Set<string>();
   for (const variable of graph.variables || []) {
     if (!IDENT_PATTERN.test(variable.name)) {
@@ -1197,6 +1258,10 @@ export function cmmnWhereUsed(
   put('initiator', cp.initiator);
   for (const group of (cp.candidateStarterGroups || '').split(',')) {
     put('starterGroup', group.trim() || undefined);
+  }
+  for (const role of parseCaseRoles(cp.caseRoles)) {
+    put('caseRole', role.name);
+    for (const group of role.groups) put('caseRoleGroup', group);
   }
   for (const variable of graph.variables || []) {
     put('variable', variable.name);

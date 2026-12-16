@@ -86,8 +86,10 @@ public class BpmnValidator {
             nodesById.put(id, node);
             typesById.put(id, type);
             String parentId = propsText(node, "parentId");
-            boolean inSubProcess = parentId != null
-                    && "subprocess".equals(typesById.get(parentId));
+            String parentType = parentId == null ? null : typesById.get(parentId);
+            boolean inSubProcess = "subprocess".equals(parentType)
+                    || "adhocsubprocess".equals(parentType)
+                    || "transaction".equals(parentType);
             if (type.contains("start") && !inSubProcess) {
                 hasStart = true;
             }
@@ -280,6 +282,8 @@ public class BpmnValidator {
                         "Element '" + id + "' (" + type
                                 + ") has no calledElement"));
             }
+            validateAdHoc(id, type, node, nodesById, problems);
+            validateStandardLoop(id, type, node, problems);
             if ("subprocess".equals(type) || "transaction".equals(type)) {
                 boolean childStart = false;
                 boolean childEnd = false;
@@ -307,6 +311,160 @@ public class BpmnValidator {
                 }
             }
         }
+    }
+
+
+    private static final Set<String> ACTIVITY_TYPES = Set.of(
+            "task", "usertask", "servicetask", "scripttask", "sendtask",
+            "receivetask", "manualtask", "businessruletask", "dmntask",
+            "callactivity", "subprocess", "adhocsubprocess", "transaction");
+
+    /**
+     * Ad-hoc subprocess (type {@code adHocSubProcess} or legacy
+     * {@code subProcess} + {@code props.adHoc=true}): ordering must be
+     * parallel/sequential, the completion condition a closed
+     * {@code ${...}} expression, cancelRemainingInstances a boolean, and
+     * at least one inner activity (ad-hoc children need no start/end
+     * event and no sequence flows between them). The OSS engine executes
+     * ad-hoc subprocesses for real (enabled activities are started via
+     * the modeling runtime), so a valid ad-hoc node is deployable.
+     */
+    private void validateAdHoc(String id, String type, JsonNode node,
+            Map<String, JsonNode> nodesById, List<ValidationProblem> problems) {
+        boolean adHocFlag = propsFlag(node, "adHoc");
+        boolean adHocType = "adhocsubprocess".equals(type);
+        if (!adHocFlag && !adHocType
+                && propsText(node, "adHocOrdering") == null
+                && propsText(node, "adHocCompletionCondition") == null
+                && propsRaw(node, "adHocCancelRemainingInstances") == null) {
+            return;
+        }
+        if (!adHocType && !"subprocess".equals(type)) {
+            problems.add(ValidationProblem.error(ProblemIds.BPMN_ADHOC_NOT_SUBPROCESS,
+                    "Node '" + id + "' (" + type + ") carries ad-hoc props "
+                            + "but is not a subprocess"));
+            return;
+        }
+        String ordering = propsText(node, "adHocOrdering");
+        if (ordering != null && !"parallel".equalsIgnoreCase(ordering)
+                && !"sequential".equalsIgnoreCase(ordering)) {
+            problems.add(ValidationProblem.error(ProblemIds.BPMN_ADHOC_ORDERING_INVALID,
+                    "Ad-hoc subprocess '" + id + "' ordering '" + ordering
+                            + "' must be parallel or sequential"));
+        }
+        String completion = propsText(node, "adHocCompletionCondition");
+        if (completion != null && !isClosedExpression(completion)) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.BPMN_ADHOC_COMPLETION_CONDITION_INVALID,
+                    "Ad-hoc subprocess '" + id + "' completion condition '"
+                            + completion + "' is not a closed ${...} expression"));
+        }
+        JsonNode cancel = propsRaw(node, "adHocCancelRemainingInstances");
+        if (cancel != null && !cancel.isBoolean()
+                && !"true".equals(cancel.asText()) && !"false".equals(cancel.asText())) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.BPMN_ADHOC_CANCEL_REMAINING_INVALID,
+                    "Ad-hoc subprocess '" + id
+                            + "' adHocCancelRemainingInstances must be a boolean"));
+        }
+        long children = nodesById.values().stream()
+                .filter(child -> id.equals(propsText(child, "parentId"))).count();
+        if (children == 0) {
+            problems.add(ValidationProblem.error(ProblemIds.BPMN_ADHOC_EMPTY,
+                    "Ad-hoc subprocess '" + id + "' has no inner activities"));
+        }
+    }
+
+    /**
+     * Standard loop ({@code loopType=standard}): only on activities,
+     * mutually exclusive with multi-instance (one loopCharacteristics
+     * per activity), needs a loop condition and/or a positive
+     * loopMaximum, testBefore a boolean. The OSS converter ignores
+     * standardLoopCharacteristics (verified: the activity runs once),
+     * so deploy compiles it to a gateway loop-back; see
+     * StandardLoopCompiler for the shapes that block deploy instead.
+     */
+    private void validateStandardLoop(String id, String type, JsonNode node,
+            List<ValidationProblem> problems) {
+        String loopType = propsText(node, "loopType");
+        String condition = propsText(node, "loopCondition");
+        String maximum = propsText(node, "loopMaximum");
+        JsonNode testBefore = propsRaw(node, "loopTestBefore");
+        if (loopType == null || "none".equalsIgnoreCase(loopType)) {
+            if (condition != null || maximum != null || testBefore != null) {
+                problems.add(ValidationProblem.warning(ProblemIds.BPMN_LOOP_PROPS_INERT,
+                        "Node '" + id + "' has loop props but loopType is not "
+                                + "standard; they have no effect"));
+            }
+            return;
+        }
+        if (!"standard".equalsIgnoreCase(loopType)) {
+            problems.add(ValidationProblem.error(ProblemIds.BPMN_LOOP_TYPE_INVALID,
+                    "Node '" + id + "' loopType '" + loopType
+                            + "' must be none or standard"));
+            return;
+        }
+        if (!ACTIVITY_TYPES.contains(type)) {
+            problems.add(ValidationProblem.error(ProblemIds.BPMN_LOOP_NOT_ACTIVITY,
+                    "Node '" + id + "' (" + type + ") cannot carry a standard "
+                            + "loop; only activities can"));
+        }
+        String multiInstance = propsText(node, "multiInstance");
+        if (multiInstance != null && !"none".equals(multiInstance)) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.BPMN_LOOP_CONFLICTS_MULTI_INSTANCE,
+                    "Node '" + id + "' has both a standard loop and "
+                            + "multi-instance; an activity has one "
+                            + "loopCharacteristics"));
+        }
+        if (condition == null && maximum == null) {
+            problems.add(ValidationProblem.error(ProblemIds.BPMN_LOOP_CONDITION_MISSING,
+                    "Node '" + id + "' standard loop needs a loopCondition "
+                            + "and/or loopMaximum, otherwise it never repeats "
+                            + "or never ends"));
+        }
+        if (condition != null && !isClosedExpression(condition)) {
+            problems.add(ValidationProblem.error(ProblemIds.BPMN_LOOP_CONDITION_INVALID,
+                    "Node '" + id + "' loop condition '" + condition
+                            + "' is not a closed ${...} expression"));
+        }
+        if (maximum != null && !isClosedExpression(maximum)) {
+            try {
+                if (Integer.parseInt(maximum) <= 0) {
+                    throw new NumberFormatException(maximum);
+                }
+            } catch (NumberFormatException e) {
+                problems.add(ValidationProblem.error(ProblemIds.BPMN_LOOP_MAXIMUM_INVALID,
+                        "Node '" + id + "' loopMaximum '" + maximum
+                                + "' must be a positive integer"));
+            }
+        }
+        if (testBefore != null && !testBefore.isBoolean()
+                && !"true".equals(testBefore.asText())
+                && !"false".equals(testBefore.asText())) {
+            problems.add(ValidationProblem.error(ProblemIds.BPMN_LOOP_TEST_BEFORE_INVALID,
+                    "Node '" + id + "' loopTestBefore must be a boolean"));
+        }
+    }
+
+    private boolean isClosedExpression(String value) {
+        return value != null && value.startsWith("${") && value.endsWith("}")
+                && value.length() > 3;
+    }
+
+    private boolean propsFlag(JsonNode node, String field) {
+        JsonNode value = propsRaw(node, field);
+        return value != null && (value.asBoolean(false)
+                || "true".equals(value.asText()));
+    }
+
+    private JsonNode propsRaw(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        if ((value == null || value.isNull()) && node != null
+                && node.hasNonNull("props")) {
+            value = node.get("props").get(field);
+        }
+        return value == null || value.isNull() ? null : value;
     }
 
     private String poolOf(String nodeId, Map<String, JsonNode> nodesById,
@@ -350,6 +508,47 @@ public class BpmnValidator {
         xmlInspector.wellFormednessProblem(xml).ifPresent(message -> problems.add(
                 ValidationProblem.error(ProblemIds.XML_NOT_WELL_FORMED,
                         "XML is not well-formed: " + message)));
+        for (var attrs : xmlInspector.elementAttributes(xml, "adHocSubProcess")) {
+            String ordering = attrs.get("ordering");
+            if (ordering != null && !"Parallel".equals(ordering)
+                    && !"Sequential".equals(ordering)) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.BPMN_ADHOC_ORDERING_INVALID,
+                        "XML adHocSubProcess '" + attrs.get("id") + "' ordering '"
+                                + ordering + "' must be Parallel or Sequential"));
+            }
+            String cancel = attrs.get("cancelRemainingInstances");
+            if (cancel != null && !"true".equals(cancel) && !"false".equals(cancel)) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.BPMN_ADHOC_CANCEL_REMAINING_INVALID,
+                        "XML adHocSubProcess '" + attrs.get("id")
+                                + "' cancelRemainingInstances must be a boolean"));
+            }
+        }
+        for (var attrs : xmlInspector.elementAttributes(
+                xml, "standardLoopCharacteristics")) {
+            String maximum = attrs.get("loopMaximum");
+            if (maximum != null) {
+                try {
+                    if (Integer.parseInt(maximum) <= 0) {
+                        throw new NumberFormatException(maximum);
+                    }
+                } catch (NumberFormatException e) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.BPMN_LOOP_MAXIMUM_INVALID,
+                            "XML standardLoopCharacteristics loopMaximum '"
+                                    + maximum + "' must be a positive integer"));
+                }
+            }
+            String testBefore = attrs.get("testBefore");
+            if (testBefore != null && !"true".equals(testBefore)
+                    && !"false".equals(testBefore)) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.BPMN_LOOP_TEST_BEFORE_INVALID,
+                        "XML standardLoopCharacteristics testBefore must be "
+                                + "a boolean"));
+            }
+        }
         if (key != null) {
             var processId = xmlInspector.firstElementId(xml, "process");
             if (processId.isEmpty() || !processId.get().equals(key)) {

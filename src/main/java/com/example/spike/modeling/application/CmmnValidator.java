@@ -320,6 +320,7 @@ public class CmmnValidator {
                     ProblemIds.CMMN_SLA_REFERENCE_NOT_FOUND,
                     referenceChecker::slaExists, problems);
             validateCaseFields(tenantId, "Node '" + id + "'", node, problems);
+            validateRules(id, node, problems);
             validateCompletionCondition(id, type, node, xml, problems);
             validateDiscretionaryParent(id, node, nodesById, typesById, problems);
         }
@@ -493,6 +494,7 @@ public class CmmnValidator {
             return;
         }
         validateCaseFields(tenantId, "Case", caseProps, problems);
+        validateCaseRoles(caseProps, problems);
         String initiator = JsonNodes.text(caseProps, "initiator");
         if (initiator != null && !IDENT_PATTERN.matcher(initiator).matches()) {
             problems.add(ValidationProblem.warning(
@@ -510,6 +512,123 @@ public class CmmnValidator {
                                     + "' is not a valid key"));
                 }
             }
+        }
+    }
+
+
+    /**
+     * Applicability and completion-neutral rules. Both must be closed
+     * {@code ${...}} expressions (or a bare variable name). Runtime
+     * honesty: the OSS engine ignores applicability rules (planning
+     * tables are compiled away on deploy), so the modeling runtime
+     * enforces applicability when listing/planning discretionary items;
+     * the converter XSD rejects {@code completionNeutralRule} inside
+     * {@code itemControl}, so deploy strips it and stage completion is
+     * NOT neutral at runtime. Both facts warn here instead of faking
+     * engine support.
+     */
+    private void validateRules(String id, JsonNode node,
+            List<ValidationProblem> problems) {
+        String applicability = propsText(node, "applicabilityRule");
+        if (applicability != null) {
+            if (!isCondition(applicability)) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.CMMN_APPLICABILITY_RULE_INVALID,
+                        "Node '" + id + "' applicability rule '" + applicability
+                                + "' is not a closed ${...} expression"));
+            }
+            if (!flag(node, "discretionary")) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.CMMN_APPLICABILITY_NOT_DISCRETIONARY,
+                        "Node '" + id + "' applicability rule only takes "
+                                + "effect on a discretionary item"));
+            } else {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.CMMN_APPLICABILITY_ENGINE_IGNORED,
+                        "Node '" + id + "' applicability rule is ignored by "
+                                + "the OSS engine; the modeling runtime "
+                                + "enforces it when listing/planning "
+                                + "discretionary items (partial)"));
+            }
+        }
+        String completionNeutral = propsText(node, "completionNeutralRule");
+        if (completionNeutral != null) {
+            if (!isCondition(completionNeutral)) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.CMMN_COMPLETION_NEUTRAL_RULE_INVALID,
+                        "Node '" + id + "' completion-neutral rule '"
+                                + completionNeutral
+                                + "' is not a closed ${...} expression"));
+            }
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_COMPLETION_NEUTRAL_NOT_RUNTIME,
+                    "Node '" + id + "' completion-neutral rule is stored/"
+                            + "modeling only: the OSS converter XSD rejects "
+                            + "completionNeutralRule, deploy strips it and "
+                            + "stage completion is not neutral at runtime "
+                            + "(partial)"));
+        }
+    }
+
+    private boolean isCondition(String value) {
+        return (value.startsWith("${") && value.endsWith("}")
+                && value.length() > 3)
+                || IDENT_PATTERN.matcher(value).matches();
+    }
+
+    /**
+     * Case roles ({@code caseProps.caseRoles}):
+     * {@code "roleName:group1,group2; role2"} — role names and groups
+     * must be valid keys, roles must not repeat. Roles deploy as
+     * {@code cmmn:caseRoles} (reordered after the plan model for the
+     * converter XSD) but the OSS engine has no case-role model, so the
+     * group mapping is modeling only (partial, warned).
+     */
+    private void validateCaseRoles(JsonNode caseProps,
+            List<ValidationProblem> problems) {
+        String caseRoles = JsonNodes.text(caseProps, "caseRoles");
+        if (caseRoles == null) {
+            return;
+        }
+        Set<String> seen = new HashSet<>();
+        for (String part : caseRoles.split(";")) {
+            String trimmed = part.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            String[] nameAndGroups = trimmed.split(":", 2);
+            String role = nameAndGroups[0].trim();
+            if (!KEY_PATTERN.matcher(role).matches()) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.CMMN_CASE_ROLES_INVALID,
+                        "Case role '" + role + "' is not a valid key "
+                                + "(format role:group1,group2; role2)"));
+                continue;
+            }
+            if (!seen.add(role)) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.CMMN_CASE_ROLE_DUPLICATE,
+                        "Case role '" + role + "' is declared twice"));
+            }
+            if (nameAndGroups.length > 1) {
+                for (String group : nameAndGroups[1].split(",")) {
+                    String trimmedGroup = group.trim();
+                    if (!trimmedGroup.isEmpty()
+                            && !KEY_PATTERN.matcher(trimmedGroup).matches()) {
+                        problems.add(ValidationProblem.warning(
+                                ProblemIds.CMMN_CASE_ROLES_INVALID,
+                                "Case role '" + role + "' group '"
+                                        + trimmedGroup + "' is not a valid key"));
+                    }
+                }
+            }
+        }
+        if (!seen.isEmpty()) {
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_CASE_ROLES_NOT_RUNTIME,
+                    "Case roles " + seen + " are modeling only: the OSS "
+                            + "engine has no case-role model and ignores "
+                            + "the group mapping at runtime (partial)"));
         }
     }
 

@@ -40,6 +40,18 @@ export interface CmmnNodeProps {
   required?: boolean;
   /** PlanItemControl manualActivationRule. */
   manualActivation?: boolean;
+  /**
+   * PlanItemControl completionNeutralRule: điều kiện ${...} mà khi đúng
+   * item không chặn stage/case hoàn thành (completion-neutral).
+   */
+  completionNeutralRule?: string;
+  /**
+   * Applicability rule của discretionary item trong planning table:
+   * điều kiện ${...} quyết định item có hiện/áp dụng được không
+   * (cmmn:applicabilityRule + applicabilityRuleRefs trên table item).
+   * Chỉ có nghĩa khi discretionary=true.
+   */
+  applicabilityRule?: string;
   /** Discretionary item trong planning table của stage cha. */
   discretionary?: boolean;
   /** Điều kiện hoàn thành stage (lưu sr:reference; xem xml.ts). */
@@ -114,6 +126,13 @@ export interface CmmnCaseProps {
   initiator?: string;
   /** Group được start case, phân tách dấu phẩy. */
   candidateStarterGroups?: string;
+  /**
+   * Case roles, format "roleName:group1,group2; role2:group3" — role
+   * không group thì chỉ "roleName". XML chuẩn chỉ có
+   * cmmn:caseRoles/cmmn:role/@name; mapping group giữ ở sr:reference
+   * attr caseRoles (text gốc) để roundtrip không mất.
+   */
+  caseRoles?: string;
   category?: string;
   documentation?: string;
 }
@@ -161,8 +180,40 @@ export interface CmmnGraph {
 
 export const CMMN_CASE_PROP_FIELDS = [
   'securityPolicyKey', 'sequenceKey', 'businessStatus', 'caseViewPageKey',
-  'initiator', 'candidateStarterGroups', 'category', 'documentation',
+  'initiator', 'candidateStarterGroups', 'caseRoles', 'category',
+  'documentation',
 ] as const;
+
+export interface CmmnCaseRole {
+  name: string;
+  groups: string[];
+}
+
+/** "role:group1,group2; role2" -> [{name, groups}]; mục rỗng/trùng bỏ. */
+export function parseCaseRoles(text?: string): CmmnCaseRole[] {
+  const roles: CmmnCaseRole[] = [];
+  const seen = new Set<string>();
+  for (const part of (text || '').split(';')) {
+    const [rawName, ...rest] = part.split(':');
+    const name = rawName.trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    roles.push({
+      name,
+      groups: rest.join(':').split(',').map((g) => g.trim()).filter(Boolean),
+    });
+  }
+  return roles;
+}
+
+/** Ngược parseCaseRoles; rỗng -> undefined. */
+export function formatCaseRoles(roles: CmmnCaseRole[]): string | undefined {
+  const text = roles
+    .map((role) => (role.groups.length
+      ? `${role.name}:${role.groups.join(',')}` : role.name))
+    .join('; ');
+  return text || undefined;
+}
 
 /** "name:type*" mỗi dòng <-> variables (data contract cấp case). */
 export function parseDataContract(text: string): CmmnVariable[] {
@@ -290,7 +341,8 @@ export function defaultCmmnGraph(): CmmnGraph {
 const PROP_FIELDS = [
   'assignee', 'candidates', 'formKey', 'slaKey', 'serviceKey', 'eventKey',
   'dataObjectKey', 'processKey', 'caseKey', 'decisionKey', 'mappingIn',
-  'mappingOut', 'completionCondition', 'timerDuration', 'parentId',
+  'mappingOut', 'completionCondition', 'completionNeutralRule',
+  'applicabilityRule', 'timerDuration', 'parentId',
   'documentation', 'securityPolicyKey', 'sequenceKey', 'businessStatus',
   'caseViewPageKey', 'category', 'discretionaryParentId',
   'delegateExpression', 'className', 'expression', 'scriptFormat', 'script',
@@ -434,6 +486,7 @@ export const SR_CMMN_MODDLE = {
       { name: 'discretionaryParentId', isAttr: true, type: 'String' },
       { name: 'initiator', isAttr: true, type: 'String' },
       { name: 'candidateStarterGroups', isAttr: true, type: 'String' },
+      { name: 'caseRoles', isAttr: true, type: 'String' },
       { name: 'dataContract', isAttr: true, type: 'String' },
       { name: 'delegateExpression', isAttr: true, type: 'String' },
       { name: 'className', isAttr: true, type: 'String' },

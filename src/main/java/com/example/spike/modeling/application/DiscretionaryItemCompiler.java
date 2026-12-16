@@ -35,6 +35,18 @@ import org.xml.sax.InputSource;
  * immediately), while an auto-complete stage waits for manual
  * activation and completes with its children. Stored XML is unchanged;
  * only the deployed copy is compiled, mirroring {@link LinkEventCompiler}.
+ *
+ * <p>The same deployed-copy pass fixes two converter-XSD mismatches of
+ * the editor XML: {@code caseRoles} is moved after {@code casePlanModel}
+ * (the XSD sequence is caseFileModel, casePlanModel, caseRoles, while
+ * the editor emits roles first — deploy would otherwise fail XSD
+ * validation; the engine then ignores the roles, partial), and
+ * {@code completionNeutralRule} is stripped from {@code itemControl}
+ * (the converter XSD does not allow it there at all, so keeping it
+ * would fail deploy; the rule stays in the stored model and validation
+ * warns it is not runtime-effective, partial). Applicability rules
+ * disappear with their planning table; the modeling runtime enforces
+ * them from the stored graph when listing/planning discretionary items.
  */
 @Component
 public class DiscretionaryItemCompiler {
@@ -42,13 +54,16 @@ public class DiscretionaryItemCompiler {
     private static final String CMMN_NS = "http://www.omg.org/spec/CMMN/20151109/MODEL";
 
     public String compile(String xml) {
-        if (xml == null || !xml.contains("discretionaryItem")) {
+        if (xml == null || (!xml.contains("discretionaryItem")
+                && !xml.contains("caseRoles")
+                && !xml.contains("completionNeutralRule"))) {
             return xml;
         }
         try {
             Document document = parse(xml);
+            boolean changed = reorderCaseRoles(document)
+                    | stripCompletionNeutralRules(document);
             List<Element> tables = elements(document, "planningTable");
-            boolean changed = false;
             for (Element table : tables) {
                 Element host = hostStage(table);
                 if (host == null) {
@@ -66,6 +81,57 @@ public class DiscretionaryItemCompiler {
             // Deploy will surface the real parse error from the engine.
             return xml;
         }
+    }
+
+
+    /** Moves caseRoles after casePlanModel (converter XSD sequence). */
+    private boolean reorderCaseRoles(Document document) {
+        boolean changed = false;
+        for (Element caseElement : elements(document, "case")) {
+            List<Element> roles = childElements(caseElement, "caseRoles");
+            List<Element> planModels = childElements(caseElement, "casePlanModel");
+            if (roles.isEmpty() || planModels.isEmpty()) {
+                continue;
+            }
+            Element role = roles.get(0);
+            Element planModel = planModels.get(0);
+            // Already after the plan model: nothing to do.
+            boolean roleAfterPlan = false;
+            for (Element child : childElements(caseElement, null)) {
+                if (child == planModel) {
+                    roleAfterPlan = true;
+                } else if (child == role && roleAfterPlan) {
+                    role = null;
+                    break;
+                }
+            }
+            if (role != null) {
+                caseElement.removeChild(role);
+                caseElement.insertBefore(role, planModel.getNextSibling());
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** Removes completionNeutralRule (converter XSD rejects it). */
+    private boolean stripCompletionNeutralRules(Document document) {
+        boolean changed = false;
+        for (Element rule : elements(document, "completionNeutralRule")) {
+            Node parent = rule.getParentNode();
+            if (parent != null) {
+                parent.removeChild(rule);
+                changed = true;
+                // Drop an itemControl left empty by the strip.
+                if (parent instanceof Element control
+                        && "itemControl".equals(control.getLocalName())
+                        && childElements(control, null).isEmpty()
+                        && control.getParentNode() != null) {
+                    control.getParentNode().removeChild(control);
+                }
+            }
+        }
+        return changed;
     }
 
     /** Renames a discretionary plan-fragment definition to a stage. */

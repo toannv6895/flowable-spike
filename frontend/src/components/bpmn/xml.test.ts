@@ -591,3 +591,156 @@ describe('import choreography-only XML', () => {
     });
   });
 });
+
+describe('ad-hoc subprocess + standard loop', () => {
+  const graph: BpmnGraph = {
+    nodes: [
+      { id: 'start', type: 'startEvent', label: 'Start', x: 60, y: 180, props: {} },
+      {
+        id: 'adhoc', type: 'adHocSubProcess', label: 'Ad hoc', x: 160, y: 90,
+        w: 420, h: 260,
+        props: {
+          adHoc: true, adHocOrdering: 'sequential',
+          adHocCompletionCondition: '${done}',
+          adHocCancelRemainingInstances: false, expanded: true,
+        },
+      },
+      {
+        id: 'review', type: 'userTask', label: 'Review', x: 200, y: 140,
+        props: { parentId: 'adhoc', assignee: 'olivia' },
+      },
+      {
+        id: 'approve', type: 'userTask', label: 'Approve', x: 380, y: 140,
+        props: { parentId: 'adhoc' },
+      },
+      {
+        id: 'retry', type: 'serviceTask', label: 'Retry call', x: 660, y: 160,
+        props: {
+          serviceKey: 'customerService', loopType: 'standard',
+          loopCondition: '${retry < 3}', loopMaximum: '3',
+          loopTestBefore: true,
+        },
+      },
+      { id: 'end', type: 'endEvent', label: 'End', x: 860, y: 180, props: {} },
+    ],
+    edges: [
+      { id: 'f1', source: 'start', target: 'adhoc' },
+      { id: 'f2', source: 'adhoc', target: 'retry' },
+      { id: 'f3', source: 'retry', target: 'end' },
+    ],
+  };
+
+  it('export bpmn:adHocSubProcess + standardLoopCharacteristics', async () => {
+    const xml = await bpmnGraphToXml(graph, 'adhocProcess', 'Ad hoc');
+    expect(xml).toContain('<bpmn:adHocSubProcess id="adhoc"');
+    expect(xml).toContain('ordering="Sequential"');
+    expect(xml).toContain('cancelRemainingInstances="false"');
+    expect(xml).toContain('<bpmn:completionCondition');
+    expect(xml).toContain('${done}');
+    expect(xml).toContain('<bpmn:standardLoopCharacteristics');
+    expect(xml).toContain('testBefore="true"');
+    expect(xml).toContain('loopMaximum="3"');
+    expect(xml).toContain('<bpmn:loopCondition');
+    expect(xml).toContain('${retry &lt; 3}');
+    expect(xml).not.toContain('multiInstanceLoopCharacteristics');
+  });
+
+  it('roundtrip xml -> graph giữ ad-hoc props, con và loop props', async () => {
+    const parsed = await bpmnXmlToGraph(
+      await bpmnGraphToXml(graph, 'adhocProcess', 'Ad hoc'),
+    );
+    const adhoc = parsed.nodes.find((n) => n.id === 'adhoc');
+    expect(adhoc?.type).toBe('adHocSubProcess');
+    expect(adhoc?.props).toMatchObject({
+      adHoc: true, adHocOrdering: 'sequential',
+      adHocCompletionCondition: '${done}',
+      adHocCancelRemainingInstances: false,
+    });
+    expect(parsed.nodes.find((n) => n.id === 'review')?.props.parentId)
+      .toBe('adhoc');
+    const retry = parsed.nodes.find((n) => n.id === 'retry');
+    expect(retry?.props).toMatchObject({
+      loopType: 'standard', loopCondition: '${retry < 3}',
+      loopMaximum: '3', loopTestBefore: true,
+    });
+    expect(retry?.props.multiInstance).toBeUndefined();
+  });
+
+  it('import XML ngoài: adHocSubProcess mặc định parallel + loop testBefore=false', async () => {
+    const parsed = await bpmnXmlToGraph(`<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  id="Defs" targetNamespace="http://example">
+  <bpmn:process id="p" isExecutable="true">
+    <bpmn:adHocSubProcess id="ah" name="AH">
+      <bpmn:userTask id="t1" name="T1" />
+    </bpmn:adHocSubProcess>
+    <bpmn:userTask id="loopTask" name="Loop">
+      <bpmn:standardLoopCharacteristics testBefore="false" loopMaximum="5">
+        <bpmn:loopCondition xsi:type="bpmn:tFormalExpression"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\${again}</bpmn:loopCondition>
+      </bpmn:standardLoopCharacteristics>
+    </bpmn:userTask>
+  </bpmn:process>
+</bpmn:definitions>`);
+    expect(parsed.nodes.find((n) => n.id === 'ah')?.props).toMatchObject({
+      adHoc: true, adHocOrdering: 'parallel',
+    });
+    expect(parsed.nodes.find((n) => n.id === 't1')?.props.parentId).toBe('ah');
+    expect(parsed.nodes.find((n) => n.id === 'loopTask')?.props)
+      .toMatchObject({
+        loopType: 'standard', loopMaximum: '5', loopTestBefore: false,
+        loopCondition: '${again}',
+      });
+  });
+
+  it('normalize: subProcess + adHoc=true thành type adHocSubProcess', () => {
+    const normalized = normalizeBpmnGraph({
+      nodes: [{
+        id: 'ah', type: 'subProcess', label: 'AH', x: 0, y: 0,
+        props: { adHoc: true, adHocOrdering: 'sequential' },
+      }],
+      edges: [],
+    });
+    expect(normalized?.nodes[0].type).toBe('adHocSubProcess');
+    expect(normalized?.nodes[0].props.adHocOrdering).toBe('sequential');
+  });
+
+  it('validate: ad-hoc rỗng, loop+MI, loopMaximum sai, loop thiếu điều kiện', () => {
+    const bad: BpmnGraph = {
+      nodes: [
+        { id: 's', type: 'startEvent', label: 'S', x: 0, y: 0, props: {} },
+        {
+          id: 'ah', type: 'adHocSubProcess', label: 'Empty ad hoc',
+          x: 100, y: 0, props: { adHoc: true },
+        },
+        {
+          id: 't', type: 'userTask', label: 'Both loops', x: 600, y: 0,
+          props: {
+            loopType: 'standard', loopMaximum: '0',
+            multiInstance: 'parallel', miCollection: '${items}',
+          },
+        },
+        {
+          id: 't2', type: 'userTask', label: 'No condition', x: 800, y: 0,
+          props: { loopType: 'standard' },
+        },
+        { id: 'e', type: 'endEvent', label: 'E', x: 1000, y: 0, props: {} },
+      ],
+      edges: [
+        { id: 'f1', source: 's', target: 'ah' },
+        { id: 'f2', source: 'ah', target: 't' },
+        { id: 'f3', source: 't', target: 't2' },
+        { id: 'f4', source: 't2', target: 'e' },
+      ],
+    };
+    const problems = bpmnLocalProblems(bad).join('\n');
+    expect(problems).toContain('chưa có activity bên trong');
+    expect(problems).toContain('cả standard loop và multi-instance');
+    expect(problems).toContain('loopMaximum "0"');
+    expect(problems).toContain('chưa có loop condition/maximum');
+    // Graph hợp lệ: ad-hoc không cần start/end bên trong.
+    expect(bpmnLocalProblems(graph)
+      .filter((p) => p.includes('Ad-hoc') || p.includes('Standard loop')))
+      .toEqual([]);
+  });
+});

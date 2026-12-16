@@ -4,7 +4,7 @@
 // start/end bên trong. Boundary event không tự kích hoạt trong simulation.
 import {
   BpmnEdge, BpmnGraph, BpmnNode, isBoundary, isContainer, isEndEvent,
-  isStartEvent,
+  isStartEvent, isSubProcess,
 } from './model';
 
 export interface SimLogEntry {
@@ -90,10 +90,11 @@ export class BpmnSimulation {
 
   reset(): SimState {
     this.joinArrivals = new Map();
-    const starts = this.graph.nodes.filter((n) => (
-      isStartEvent(n.type)
-      && this.byId.get(n.props.parentId || '')?.type !== 'subProcess'
-    ));
+    const starts = this.graph.nodes.filter((n) => {
+      const parentType = this.byId.get(n.props.parentId || '')?.type;
+      return isStartEvent(n.type)
+        && (parentType === undefined || !isSubProcess(parentType));
+    });
     this.state = {
       tokens: starts.map((n) => n.id),
       visitedNodes: starts.map((n) => n.id),
@@ -179,8 +180,9 @@ export class BpmnSimulation {
   private advance(nodeId: string): void {
     const node = this.byId.get(nodeId);
     if (!node) return;
-    // Vào subprocess: token chuyển tới start bên trong.
-    if (node.type === 'subProcess') {
+    // Vào subprocess/ad-hoc: token chuyển tới start bên trong; ad-hoc
+    // không có start thì đi tiếp flow ra (activity chạy tự do).
+    if (isSubProcess(node.type)) {
       const innerStart = this.graph.nodes.find((n) => (
         n.props.parentId === node.id && isStartEvent(n.type)
       ));
@@ -189,10 +191,16 @@ export class BpmnSimulation {
         this.state.tokens.push(innerStart.id);
         return;
       }
+      if (node.type === 'adHocSubProcess') {
+        this.log(node, 'Ad-hoc: activity bên trong chạy tự do');
+        this.followEdges(node);
+        return;
+      }
     }
     // End trong subprocess: thoát ra subprocess rồi đi tiếp flow của nó.
-    if (isEndEvent(node.type)
-      && this.byId.get(node.props.parentId || '')?.type === 'subProcess') {
+    const endParentType = this.byId.get(node.props.parentId || '')?.type;
+    if (isEndEvent(node.type) && endParentType !== undefined
+      && isSubProcess(endParentType)) {
       const sub = this.byId.get(node.props.parentId as string) as BpmnNode;
       this.log(sub, `Ra khỏi subprocess ${sub.label}`);
       this.followEdges(sub);

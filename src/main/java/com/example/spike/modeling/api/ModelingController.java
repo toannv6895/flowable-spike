@@ -27,9 +27,12 @@ import org.springframework.web.bind.annotation.RestController;
  * Modeling API for the DMN/BPMN/CMMN editors: versioned definition store
  * (version history, edit locks, optimistic save conflicts), content
  * validation, and deploy/start/evaluate against the Flowable engines.
- * Identity headers stand in for OIDC; every operation is scoped to the
- * caller's tenant (another tenant's definition reads as 404), and a
- * missing X-User acts as 'system' for lock ownership.
+ * Identity headers stand in for OIDC; reads require access-design or
+ * access-modeling, writes/deploys access-modeling-write (admin passes
+ * both; no X-Groups is the dev/system caller — see
+ * ModelingAccessControl). Every operation is scoped to the caller's
+ * tenant (another tenant's definition reads as 404), and a missing
+ * X-User acts as 'system' for lock ownership.
  */
 @RestController
 @RequestMapping(ApiPaths.BASE)
@@ -69,6 +72,7 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody SaveDefinitionRequest request) {
         ModelingAccessControl.Identity identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
         return definitionService.save(identity.effectiveTenant(), identity.effectiveUser(),
                 request.type(), request.key(), request.name(),
                 request.content(), request.xml(), request.expectedVersion());
@@ -80,7 +84,10 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireRead(identity);
+        String tenantId = identity.effectiveTenant();
         return definitionService.list(tenantId, type);
     }
 
@@ -89,7 +96,10 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireRead(identity);
+        String tenantId = identity.effectiveTenant();
         return definitionService.getRequired(tenantId, type, key);
     }
 
@@ -99,7 +109,10 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireRead(identity);
+        String tenantId = identity.effectiveTenant();
         return definitionService.listVersions(tenantId, type, key);
     }
 
@@ -109,7 +122,10 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireRead(identity);
+        String tenantId = identity.effectiveTenant();
         return definitionService.getVersion(tenantId, type, key, version);
     }
 
@@ -120,6 +136,7 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         ModelingAccessControl.Identity identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
         return lockService.acquire(identity.effectiveTenant(), identity.effectiveUser(),
                 type, key);
     }
@@ -131,6 +148,7 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         ModelingAccessControl.Identity identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
         return lockService.release(identity.effectiveTenant(), identity.effectiveUser(),
                 type, key);
     }
@@ -140,7 +158,10 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireRead(identity);
+        String tenantId = identity.effectiveTenant();
         return lockService.status(tenantId, type, key);
     }
 
@@ -151,7 +172,11 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) ValidateRequest request) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        // Validation is read-only: access-design/modeling is enough.
+        accessControl.requireRead(identity);
+        String tenantId = identity.effectiveTenant();
         return validationService.validate(tenantId, type, key,
                 request == null ? null : request.content(),
                 request == null ? null : request.xml());
@@ -162,7 +187,10 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        String tenantId = identity.effectiveTenant();
         return bpmnRuntimeService.deploy(tenantId, key);
     }
 
@@ -172,9 +200,13 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) VariablesRequest request) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        String tenantId = identity.effectiveTenant();
         return bpmnRuntimeService.start(tenantId, key,
-                codec.variables(request == null ? null : request.variables()));
+                codec.variables(request == null ? null : request.variables()),
+                identity.groups());
     }
 
     @PostMapping(ApiPaths.DMN_DEPLOY)
@@ -182,7 +214,10 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        String tenantId = identity.effectiveTenant();
         return dmnRuntimeService.deploy(tenantId, key);
     }
 
@@ -192,7 +227,10 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) VariablesRequest request) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        String tenantId = identity.effectiveTenant();
         return dmnRuntimeService.evaluate(tenantId, key,
                 codec.variables(request == null ? null : request.variables()));
     }
@@ -202,7 +240,10 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        String tenantId = identity.effectiveTenant();
         return cmmnRuntimeService.deploy(tenantId, key);
     }
 
@@ -212,9 +253,13 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) VariablesRequest request) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        String tenantId = identity.effectiveTenant();
         return cmmnRuntimeService.start(tenantId, key,
-                codec.variables(request == null ? null : request.variables()));
+                codec.variables(request == null ? null : request.variables()),
+                identity.groups());
     }
 
     /** Case runtime snapshot; another tenant's case reads as 404. */
@@ -223,7 +268,10 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireRead(identity);
+        String tenantId = identity.effectiveTenant();
         return cmmnRuntimeService.caseView(tenantId, caseInstanceId);
     }
 
@@ -235,9 +283,13 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) PlanItemDefinitionRequest request) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        String tenantId = identity.effectiveTenant();
         return cmmnRuntimeService.triggerUserEvent(tenantId, caseInstanceId,
-                request == null ? null : request.planItemDefinitionId());
+                request == null ? null : request.planItemDefinitionId(),
+                identity.groups());
     }
 
     /** Plans a discretionary item; returns the refreshed case view. */
@@ -248,8 +300,59 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) PlanItemDefinitionRequest request) {
-        String tenantId = accessControl.identity(user, tenant, groups).effectiveTenant();
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        String tenantId = identity.effectiveTenant();
         return cmmnRuntimeService.planDiscretionary(tenantId, caseInstanceId,
-                request == null ? null : request.planItemDefinitionId());
+                request == null ? null : request.planItemDefinitionId(),
+                identity.groups());
+    }
+
+    /** Ad-hoc subprocess runtime snapshot of one process instance. */
+    @GetMapping(ApiPaths.PROCESS_ADHOC)
+    public BpmnRuntimeService.AdhocView adhocView(
+            @PathVariable String processInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireRead(identity);
+        return bpmnRuntimeService.adhocView(
+                identity.effectiveTenant(), processInstanceId);
+    }
+
+    /** Executes one enabled activity inside a running ad-hoc subprocess. */
+    @PostMapping(ApiPaths.PROCESS_ADHOC_EXECUTE)
+    public BpmnRuntimeService.AdhocView executeAdhoc(
+            @PathVariable String processInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) AdhocRequest request) {
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        return bpmnRuntimeService.executeAdhocActivity(
+                identity.effectiveTenant(), processInstanceId,
+                request == null ? null : request.executionId(),
+                request == null ? null : request.activityId());
+    }
+
+    /** Completes a running ad-hoc subprocess. */
+    @PostMapping(ApiPaths.PROCESS_ADHOC_COMPLETE)
+    public BpmnRuntimeService.AdhocView completeAdhoc(
+            @PathVariable String processInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) AdhocRequest request) {
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        return bpmnRuntimeService.completeAdhoc(
+                identity.effectiveTenant(), processInstanceId,
+                request == null ? null : request.executionId());
     }
 }

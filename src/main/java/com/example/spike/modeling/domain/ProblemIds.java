@@ -47,6 +47,26 @@ public final class ProblemIds {
     public static final String BPMN_CANCEL_NOT_IN_TRANSACTION =
             "BPMN_CANCEL_NOT_IN_TRANSACTION";
     public static final String BPMN_DATA_NAME_MISSING = "BPMN_DATA_NAME_MISSING";
+    public static final String BPMN_ADHOC_NOT_SUBPROCESS = "BPMN_ADHOC_NOT_SUBPROCESS";
+    public static final String BPMN_ADHOC_ORDERING_INVALID = "BPMN_ADHOC_ORDERING_INVALID";
+    public static final String BPMN_ADHOC_COMPLETION_CONDITION_INVALID =
+            "BPMN_ADHOC_COMPLETION_CONDITION_INVALID";
+    public static final String BPMN_ADHOC_CANCEL_REMAINING_INVALID =
+            "BPMN_ADHOC_CANCEL_REMAINING_INVALID";
+    public static final String BPMN_ADHOC_EMPTY = "BPMN_ADHOC_EMPTY";
+    public static final String BPMN_LOOP_TYPE_INVALID = "BPMN_LOOP_TYPE_INVALID";
+    public static final String BPMN_LOOP_NOT_ACTIVITY = "BPMN_LOOP_NOT_ACTIVITY";
+    public static final String BPMN_LOOP_CONFLICTS_MULTI_INSTANCE =
+            "BPMN_LOOP_CONFLICTS_MULTI_INSTANCE";
+    public static final String BPMN_LOOP_CONDITION_MISSING = "BPMN_LOOP_CONDITION_MISSING";
+    public static final String BPMN_LOOP_CONDITION_INVALID = "BPMN_LOOP_CONDITION_INVALID";
+    public static final String BPMN_LOOP_MAXIMUM_INVALID = "BPMN_LOOP_MAXIMUM_INVALID";
+    public static final String BPMN_LOOP_TEST_BEFORE_INVALID = "BPMN_LOOP_TEST_BEFORE_INVALID";
+    public static final String BPMN_LOOP_PROPS_INERT = "BPMN_LOOP_PROPS_INERT";
+    /** Standard loop is compiled to a gateway loop-back on deploy (the OSS
+     *  converter ignores standardLoopCharacteristics); shapes the compiler
+     *  cannot rewrite block deploy instead of running once silently. */
+    public static final String BPMN_LOOP_NOT_COMPILABLE = "BPMN_LOOP_NOT_COMPILABLE";
 
     public static final String CMMN_NODES_EMPTY = "CMMN_NODES_EMPTY";
     public static final String CMMN_NODE_ID_MISSING = "CMMN_NODE_ID_MISSING";
@@ -105,6 +125,27 @@ public final class ProblemIds {
             "CMMN_EVENT_LISTENER_EVENT_MISSING";
     public static final String CMMN_CASE_FILE_ITEM_NOT_SUPPORTED =
             "CMMN_CASE_FILE_ITEM_NOT_SUPPORTED";
+    public static final String CMMN_APPLICABILITY_RULE_INVALID =
+            "CMMN_APPLICABILITY_RULE_INVALID";
+    public static final String CMMN_APPLICABILITY_NOT_DISCRETIONARY =
+            "CMMN_APPLICABILITY_NOT_DISCRETIONARY";
+    /** Engine ignores applicability rules; the modeling runtime enforces
+     *  them when listing/planning discretionary items (partial). */
+    public static final String CMMN_APPLICABILITY_ENGINE_IGNORED =
+            "CMMN_APPLICABILITY_ENGINE_IGNORED";
+    public static final String CMMN_COMPLETION_NEUTRAL_RULE_INVALID =
+            "CMMN_COMPLETION_NEUTRAL_RULE_INVALID";
+    /** The OSS converter XSD rejects completionNeutralRule in itemControl,
+     *  so deploy strips it: stored/modeling only, stage completion is not
+     *  neutral at runtime (partial, never faked). */
+    public static final String CMMN_COMPLETION_NEUTRAL_NOT_RUNTIME =
+            "CMMN_COMPLETION_NEUTRAL_NOT_RUNTIME";
+    public static final String CMMN_CASE_ROLES_INVALID = "CMMN_CASE_ROLES_INVALID";
+    public static final String CMMN_CASE_ROLE_DUPLICATE = "CMMN_CASE_ROLE_DUPLICATE";
+    /** Case roles deploy (reordered for the converter XSD) but the OSS
+     *  engine has no case-role model; group mapping is modeling only. */
+    public static final String CMMN_CASE_ROLES_NOT_RUNTIME =
+            "CMMN_CASE_ROLES_NOT_RUNTIME";
 
     private ProblemIds() {
     }

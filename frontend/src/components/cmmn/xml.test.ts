@@ -686,3 +686,103 @@ describe('CMMN elements bổ sung: task variants/listeners/caseFileItem', () => 
     expect(normalized?.nodes).toHaveLength(8);
   });
 });
+
+describe('applicability + completion-neutral + case roles', () => {
+  const graph: CmmnGraph = {
+    nodes: [
+      {
+        id: 'stage1', type: 'stage', label: 'Review', x: 60, y: 60,
+        w: 640, h: 360, props: { autoComplete: true },
+      },
+      {
+        id: 'main', type: 'humanTask', label: 'Main review', x: 120, y: 140,
+        props: {
+          parentId: 'stage1', assignee: 'olivia',
+          completionNeutralRule: '${optional}',
+        },
+      },
+      {
+        id: 'extra', type: 'humanTask', label: 'Extra check', x: 340, y: 140,
+        props: {
+          parentId: 'stage1', discretionary: true,
+          applicabilityRule: '${amount > 1000}',
+        },
+      },
+    ],
+    edges: [],
+    caseProps: {
+      caseRoles: 'reviewer:loan-reviewers,ops; approver',
+    },
+  };
+
+  it('export applicabilityRule/completionNeutralRule/caseRoles', async () => {
+    const xml = await cmmnGraphToXml(graph, 'loanCase', 'Loan');
+    expect(xml).toContain('<cmmn:applicabilityRule id="extra_applicability">');
+    expect(xml).toContain('${amount &gt; 1000}');
+    expect(xml).toContain('applicabilityRuleRefs="extra_applicability"');
+    expect(xml).toContain('<cmmn:completionNeutralRule>');
+    expect(xml).toContain('${optional}');
+    expect(xml).toContain('<cmmn:caseRoles>');
+    expect(xml).toContain('<cmmn:role id="role_reviewer" name="reviewer" />');
+    expect(xml).toContain('<cmmn:role id="role_approver" name="approver" />');
+    // Group mapping giữ ở sr:reference để roundtrip đủ.
+    expect(xml).toContain('caseRoles="reviewer:loan-reviewers,ops; approver"');
+  });
+
+  it('roundtrip giữ applicability, completion-neutral, caseRoles + groups', async () => {
+    const parsed = await cmmnXmlToGraph(
+      await cmmnGraphToXml(graph, 'loanCase', 'Loan'),
+    );
+    expect(parsed.nodes.find((n) => n.id === 'extra')?.props)
+      .toMatchObject({
+        discretionary: true, applicabilityRule: '${amount > 1000}',
+      });
+    expect(parsed.nodes.find((n) => n.id === 'main')?.props
+      .completionNeutralRule).toBe('${optional}');
+    expect(parsed.caseProps?.caseRoles)
+      .toBe('reviewer:loan-reviewers,ops; approver');
+  });
+
+  it('import XML ngoài chỉ có cmmn:caseRoles/role (không sr) vẫn đọc role', async () => {
+    const xml = await cmmnGraphToXml(
+      { ...graph, caseProps: undefined }, 'loanCase', 'Loan',
+    );
+    const withRoles = xml.replace(
+      '<cmmn:casePlanModel',
+      '<cmmn:caseRoles><cmmn:role id="r1" name="reviewer" />'
+      + '<cmmn:role id="r2" name="approver" /></cmmn:caseRoles>'
+      + '<cmmn:casePlanModel',
+    );
+    const parsed = await cmmnXmlToGraph(withRoles);
+    expect(parsed.caseProps?.caseRoles).toBe('reviewer; approver');
+  });
+
+  it('validate: applicability chưa discretionary + case role group sai', () => {
+    const bad: CmmnGraph = {
+      nodes: [{
+        id: 't', type: 'humanTask', label: 'T', x: 0, y: 0,
+        props: { applicabilityRule: 'amount > 1' },
+      }],
+      edges: [],
+      caseProps: { caseRoles: 'reviewer:bad group' },
+    };
+    const problems = cmmnLocalProblems(bad).join('\n');
+    expect(problems).toContain('chưa bật Discretionary');
+    expect(problems).toContain('sai format điều kiện');
+    expect(problems).toContain('Case role "reviewer" group "bad group"');
+    expect(cmmnLocalProblems(graph)
+      .filter((p) => p.includes('applicability')
+        || p.includes('completion-neutral') || p.includes('Case role')))
+      .toEqual([]);
+  });
+
+  it('where-used có caseRole/caseRoleGroup cấp case', () => {
+    const used = cmmnWhereUsed(graph);
+    expect(used).toContainEqual(
+      { kind: 'caseRole', key: 'reviewer', nodeIds: [] },
+    );
+    expect(used).toContainEqual(
+      { kind: 'caseRoleGroup', key: 'loan-reviewers', nodeIds: [] },
+    );
+  });
+});

@@ -15,6 +15,12 @@ public final class ErrorCodes {
     public static final String PLAN_ITEM_NOT_FOUND = "MODELING_PLAN_ITEM_NOT_FOUND";
     public static final String PLAN_ITEM_NOT_TRIGGERABLE = "MODELING_PLAN_ITEM_NOT_TRIGGERABLE";
     public static final String PLAN_ITEM_NOT_AVAILABLE = "MODELING_PLAN_ITEM_NOT_AVAILABLE";
+    public static final String FORBIDDEN = "MODELING_FORBIDDEN";
+    public static final String PROCESS_NOT_FOUND = "MODELING_PROCESS_NOT_FOUND";
+    public static final String ADHOC_NOT_FOUND = "MODELING_ADHOC_NOT_FOUND";
+    public static final String ADHOC_ACTIVITY_INVALID = "MODELING_ADHOC_ACTIVITY_INVALID";
+    public static final String SECURITY_POLICY_FORBIDDEN =
+            "MODELING_SECURITY_POLICY_FORBIDDEN";
     public static final String PLAN_ITEM_DEFINITION_REQUIRED =
             "MODELING_PLAN_ITEM_DEFINITION_REQUIRED";
 

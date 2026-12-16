@@ -5,6 +5,7 @@ import java.util.Map;
 
 import com.example.spike.design.domain.DesignException;
 import com.example.spike.design.domain.ErrorCodes;
+import com.example.spike.modeling.domain.ModelingException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -17,6 +18,16 @@ public class DesignExceptionHandler {
 
     @ExceptionHandler(DesignException.class)
     public ResponseEntity<Map<String, Object>> handle(DesignException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("errorCode", e.getErrorCode());
+        body.put("message", e.getMessage());
+        int status = e.getStatus() > 0 ? e.getStatus() : 500;
+        return ResponseEntity.status(HttpStatus.valueOf(status)).body(body);
+    }
+
+    /** Permission gate shared with the Modeling API (403). */
+    @ExceptionHandler(ModelingException.class)
+    public ResponseEntity<Map<String, Object>> handleModeling(ModelingException e) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("errorCode", e.getErrorCode());
         body.put("message", e.getMessage());

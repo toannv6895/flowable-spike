@@ -8,8 +8,10 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
+import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
@@ -63,7 +65,8 @@ public class CmmnRuntimeService {
     public record DeployResult(String deploymentId, String key, int version) {
     }
 
-    public record StartResult(String caseInstanceId, String caseDefinitionKey) {
+    public record StartResult(String caseInstanceId, String caseDefinitionKey,
+                              List<String> warnings) {
     }
 
     /** One plan item instance; stage fields name its parent stage when known. */
@@ -82,7 +85,8 @@ public class CmmnRuntimeService {
                            Map<String, Object> variables,
                            List<PlanItemView> planItems,
                            List<PlanItemView> userEvents,
-                           List<PlanItemView> discretionaryItems) {
+                           List<PlanItemView> discretionaryItems,
+                           List<String> warnings) {
     }
 
     private final ModelingDefinitionService definitionService;
@@ -91,17 +95,23 @@ public class CmmnRuntimeService {
     private final org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService;
     private final DynamicCmmnService dynamicCmmnService;
     private final DiscretionaryItemCompiler discretionaryItemCompiler;
+    private final SecurityPolicyService securityPolicyService;
+    private final CmmnConditionEvaluator conditionEvaluator;
 
     public CmmnRuntimeService(ModelingDefinitionService definitionService,
                               CmmnRepositoryService cmmnRepositoryService,
                               org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService,
                               DynamicCmmnService dynamicCmmnService,
-                              DiscretionaryItemCompiler discretionaryItemCompiler) {
+                              DiscretionaryItemCompiler discretionaryItemCompiler,
+                              SecurityPolicyService securityPolicyService,
+                              CmmnConditionEvaluator conditionEvaluator) {
         this.definitionService = definitionService;
         this.cmmnRepositoryService = cmmnRepositoryService;
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.dynamicCmmnService = dynamicCmmnService;
         this.discretionaryItemCompiler = discretionaryItemCompiler;
+        this.securityPolicyService = securityPolicyService;
+        this.conditionEvaluator = conditionEvaluator;
     }
 
     public DeployResult deploy(String tenantId, String key) {
@@ -140,8 +150,22 @@ public class CmmnRuntimeService {
     }
 
     public StartResult start(String tenantId, String key, Map<String, Object> variables) {
+        return start(tenantId, key, variables, Set.of());
+    }
+
+    /**
+     * Starts a case, enforcing any {@code securityPolicyKey} referenced
+     * by the case model against the caller's declared groups (403 when
+     * a defined policy does not allow them; a missing policy definition
+     * warns in the result and does not block, partial).
+     */
+    public StartResult start(String tenantId, String key, Map<String, Object> variables,
+                             Set<String> callerGroups) {
         // 404 for another tenant's (or a missing) definition before touching the engine.
-        definitionService.getRequired(tenantId, ModelingTypes.CMMN, key);
+        ModelingDefinition definition = definitionService.getRequired(
+                tenantId, ModelingTypes.CMMN, key);
+        List<String> warnings = securityPolicyService.enforce(tenantId,
+                callerGroups, SecurityPolicyKeys.all(definition), "case start");
         if (latestDeployed(tenantId, key) == null) {
             deploy(tenantId, key);
         }
@@ -154,7 +178,8 @@ public class CmmnRuntimeService {
                 builder.tenantId(engineTenant);
             }
             CaseInstance instance = builder.start();
-            return new StartResult(instance.getId(), instance.getCaseDefinitionKey());
+            return new StartResult(instance.getId(),
+                    instance.getCaseDefinitionKey(), warnings);
         } catch (RuntimeException e) {
             throw new ModelingException(ErrorCodes.START_FAILED, 422,
                     "Case start failed for '" + key + "': " + e.getMessage());
@@ -163,6 +188,11 @@ public class CmmnRuntimeService {
 
     /** Runtime snapshot of one case in the caller's tenant; 404 otherwise. */
     public CaseView caseView(String tenantId, String caseInstanceId) {
+        return caseView(tenantId, caseInstanceId, List.of());
+    }
+
+    private CaseView caseView(String tenantId, String caseInstanceId,
+                              List<String> actionWarnings) {
         CaseInstance instance = requireCase(tenantId, caseInstanceId);
         List<PlanItemInstance> items = planItems(caseInstanceId);
         Map<String, GraphNode> discretionaryNodes =
@@ -182,6 +212,9 @@ public class CmmnRuntimeService {
             discretionaryItems.addAll(
                     availableDiscretionary(instance, items, discretionaryNodes));
         }
+        List<String> warnings = new ArrayList<>(actionWarnings);
+        discretionaryItems = applicableOnly(caseInstanceId, discretionaryItems,
+                discretionaryNodes, warnings);
         return new CaseView(instance.getId(), instance.getCaseDefinitionId(),
                 instance.getCaseDefinitionKey(), instance.getCaseDefinitionName(),
                 instance.getCaseDefinitionVersion(), instance.getName(),
@@ -191,7 +224,7 @@ public class CmmnRuntimeService {
                         ? tenantId : instance.getTenantId(),
                 iso(instance.getStartTime()), instance.isCompletable(),
                 jsonVariables(cmmnRuntimeService.getVariables(caseInstanceId)),
-                planItems, userEvents, discretionaryItems);
+                planItems, userEvents, discretionaryItems, warnings);
     }
 
     /**
@@ -202,7 +235,16 @@ public class CmmnRuntimeService {
      */
     public CaseView triggerUserEvent(String tenantId, String caseInstanceId,
                                      String planItemDefinitionId) {
+        return triggerUserEvent(tenantId, caseInstanceId,
+                planItemDefinitionId, Set.of());
+    }
+
+    public CaseView triggerUserEvent(String tenantId, String caseInstanceId,
+                                     String planItemDefinitionId,
+                                     Set<String> callerGroups) {
         CaseInstance instance = requireCase(tenantId, caseInstanceId);
+        List<String> warnings = enforcePolicy(tenantId, instance,
+                planItemDefinitionId, callerGroups, "user event trigger");
         String definitionId = requireDefinitionId(planItemDefinitionId);
         List<PlanItemInstance> matches = matches(caseInstanceId, definitionId);
         if (matches.isEmpty() && !definitionKnown(instance, definitionId)) {
@@ -227,7 +269,7 @@ public class CmmnRuntimeService {
                     "User event '" + definitionId + "' in case '" + caseInstanceId
                             + "' could not be triggered: " + e.getMessage());
         }
-        return caseView(tenantId, caseInstanceId);
+        return caseView(tenantId, caseInstanceId, warnings);
     }
 
     /**
@@ -239,7 +281,16 @@ public class CmmnRuntimeService {
      */
     public CaseView planDiscretionary(String tenantId, String caseInstanceId,
                                       String planItemDefinitionId) {
+        return planDiscretionary(tenantId, caseInstanceId,
+                planItemDefinitionId, Set.of());
+    }
+
+    public CaseView planDiscretionary(String tenantId, String caseInstanceId,
+                                      String planItemDefinitionId,
+                                      Set<String> callerGroups) {
         CaseInstance instance = requireCase(tenantId, caseInstanceId);
+        List<String> warnings = enforcePolicy(tenantId, instance,
+                planItemDefinitionId, callerGroups, "discretionary planning");
         String definitionId = requireDefinitionId(planItemDefinitionId);
         List<PlanItemInstance> matches = matches(caseInstanceId, definitionId);
         if (matches.isEmpty() && !definitionKnown(instance, definitionId)) {
@@ -254,6 +305,33 @@ public class CmmnRuntimeService {
             throw new ModelingException(ErrorCodes.PLAN_ITEM_NOT_AVAILABLE, 409,
                     "Plan item '" + definitionId + "' in case '" + caseInstanceId
                             + "' is not a discretionary item");
+        }
+        // Applicability rule: ignored by the engine, enforced here from
+        // the stored graph against the case variables (partial).
+        if (discretionaryNodes != null) {
+            GraphNode node = discretionaryNodes.get(definitionId);
+            if (node != null && node.applicabilityRule() != null) {
+                Boolean applicable = conditionEvaluator.evaluate(
+                        node.applicabilityRule(),
+                        cmmnRuntimeService.getVariables(caseInstanceId));
+                if (Boolean.FALSE.equals(applicable)) {
+                    throw new ModelingException(
+                            ErrorCodes.PLAN_ITEM_NOT_AVAILABLE, 409,
+                            "Discretionary item '" + definitionId + "' in case '"
+                                    + caseInstanceId + "' is not applicable: "
+                                    + "applicability rule '"
+                                    + node.applicabilityRule()
+                                    + "' is false for the case variables");
+                }
+                if (applicable == null) {
+                    warnings = new ArrayList<>(warnings);
+                    warnings.add("Applicability rule '"
+                            + node.applicabilityRule() + "' of discretionary "
+                            + "item '" + definitionId + "' is outside the "
+                            + "supported condition grammar; planning was "
+                            + "allowed (partial)");
+                }
+            }
         }
         PlanItemInstance live = matches.stream()
                 .filter(item -> !PlanItemInstanceState.TERMINAL_STATES
@@ -318,7 +396,64 @@ public class CmmnRuntimeService {
                             + caseInstanceId + "' could not be planned: "
                             + e.getMessage());
         }
-        return caseView(tenantId, caseInstanceId);
+        return caseView(tenantId, caseInstanceId, warnings);
+    }
+
+
+    /**
+     * Security-policy enforcement for a case action: case-level keys
+     * plus the target node's key, from the stored model in this tenant.
+     * Cases without a modeling definition have no policy reference.
+     */
+    private List<String> enforcePolicy(String tenantId, CaseInstance instance,
+                                       String planItemDefinitionId,
+                                       Set<String> callerGroups, String action) {
+        String key = instance.getCaseDefinitionKey();
+        if (key == null || !definitionService.exists(
+                tenantId, ModelingTypes.CMMN, key)) {
+            return List.of();
+        }
+        ModelingDefinition definition = definitionService.getRequired(
+                tenantId, ModelingTypes.CMMN, key);
+        return securityPolicyService.enforce(tenantId, callerGroups,
+                SecurityPolicyKeys.forNode(definition, planItemDefinitionId),
+                action);
+    }
+
+    /**
+     * Applicability filter for the discretionary list: items whose
+     * applicability rule evaluates false against the case variables are
+     * hidden; unsupported conditions stay visible with a warning.
+     */
+    private List<PlanItemView> applicableOnly(String caseInstanceId,
+            List<PlanItemView> discretionaryItems,
+            Map<String, GraphNode> discretionaryNodes, List<String> warnings) {
+        if (discretionaryNodes == null) {
+            return discretionaryItems;
+        }
+        Map<String, Object> variables =
+                cmmnRuntimeService.getVariables(caseInstanceId);
+        List<PlanItemView> result = new ArrayList<>();
+        for (PlanItemView item : discretionaryItems) {
+            GraphNode node = discretionaryNodes.get(item.definitionId());
+            String rule = node == null ? null : node.applicabilityRule();
+            if (rule == null) {
+                result.add(item);
+                continue;
+            }
+            Boolean applicable = conditionEvaluator.evaluate(rule, variables);
+            if (Boolean.FALSE.equals(applicable)) {
+                continue;
+            }
+            if (applicable == null) {
+                warnings.add("Applicability rule '" + rule
+                        + "' of discretionary item '" + item.definitionId()
+                        + "' is outside the supported condition grammar; "
+                        + "item stays visible (partial)");
+            }
+            result.add(item);
+        }
+        return result;
     }
 
     private CaseInstance requireCase(String tenantId, String caseInstanceId) {
@@ -363,7 +498,8 @@ public class CmmnRuntimeService {
     }
 
     /** One discretionary node of the saved editor graph. */
-    private record GraphNode(String id, String type, String label, String parentId) {
+    private record GraphNode(String id, String type, String label, String parentId,
+                             String applicabilityRule) {
     }
 
     /**
@@ -392,7 +528,8 @@ public class CmmnRuntimeService {
                             propsText(node, "discretionaryParentId"),
                             propsText(node, "parentId"));
                     nodes.put(id, new GraphNode(id, JsonNodes.text(node, "type"),
-                            JsonNodes.text(node, "label"), parentId));
+                            JsonNodes.text(node, "label"), parentId,
+                            propsText(node, "applicabilityRule")));
                 }
             }
         }

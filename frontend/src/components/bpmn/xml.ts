@@ -4,11 +4,12 @@
 // activity. Graph JSON là schema của mình; XML là bản deploy cho engine.
 import { BpmnModdle, ModdleElement } from 'bpmn-moddle';
 import {
-  BPMN_CHOREOGRAPHY_TYPES, BPMN_CONVERSATION_TYPES, BPMN_DATA_TYPES,
+  BPMN_ACTIVITY_TYPES, BPMN_CHOREOGRAPHY_TYPES, BPMN_CONVERSATION_TYPES,
+  BPMN_DATA_TYPES,
   BPMN_END_TYPES, BPMN_ENGINE_UNSUPPORTED_TYPES, BPMN_MODELING_ONLY_TYPES,
   BPMN_MULTIPLE_TYPES, BPMN_NODE_TYPES, BPMN_START_TYPES, BpmnGraph,
   BpmnNode, BpmnNodeProps, BpmnNodeType, FLOWABLE_BPMN_MODDLE, SR_MODDLE,
-  isBoundary, isContainer, isFlowContainer, nodeSize, poolOf,
+  isBoundary, isContainer, isFlowContainer, isSubProcess, nodeSize, poolOf,
 } from './model';
 
 type El = ModdleElement & Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -308,16 +309,33 @@ export async function bpmnGraphToXml(
           calledElement: p.calledElement || undefined,
         });
         break;
-      case 'subProcess': {
+      case 'subProcess':
+      case 'adHocSubProcess': {
         const children = graph.nodes
-          .filter((n) => n.props.parentId === node.id && !isContainer(n.type)
-            || (n.props.parentId === node.id && n.type === 'subProcess'))
+          .filter((n) => n.props.parentId === node.id
+            && (!isContainer(n.type) || isSubProcess(n.type)))
           .map((child) => createNode(child));
-        el = m.create(p.transaction ? 'bpmn:Transaction' : 'bpmn:SubProcess', {
-          id: node.id, name: node.label, flowElements: children,
-          triggeredByEvent: p.eventSubProcess || undefined,
-          isForCompensation: p.compensation || undefined,
-        });
+        if (node.type === 'adHocSubProcess' || p.adHoc) {
+          // bpmn:adHocSubProcess: ordering Parallel|Sequential (mặc định
+          // Parallel), completionCondition, cancelRemainingInstances.
+          el = m.create('bpmn:AdHocSubProcess', {
+            id: node.id, name: node.label, flowElements: children,
+            ordering: p.adHocOrdering === 'sequential'
+              ? 'Sequential' : 'Parallel',
+            cancelRemainingInstances: p.adHocCancelRemainingInstances,
+            completionCondition: p.adHocCompletionCondition
+              ? m.create('bpmn:FormalExpression', {
+                body: p.adHocCompletionCondition,
+              }) : undefined,
+            isForCompensation: p.compensation || undefined,
+          });
+        } else {
+          el = m.create(p.transaction ? 'bpmn:Transaction' : 'bpmn:SubProcess', {
+            id: node.id, name: node.label, flowElements: children,
+            triggeredByEvent: p.eventSubProcess || undefined,
+            isForCompensation: p.compensation || undefined,
+          });
+        }
         break;
       }
       case 'boundaryTimer':
@@ -691,6 +709,18 @@ export async function bpmnGraphToXml(
           ? m.create('bpmn:FormalExpression', { body: p.miCompletionCondition })
           : undefined,
       });
+    } else if (p.loopType === 'standard'
+      && BPMN_ACTIVITY_TYPES.includes(node.type)) {
+      // Standard loop loại trừ MI: chỉ một loopCharacteristics/activity.
+      const maximum = Number(p.loopMaximum);
+      el.loopCharacteristics = m.create('bpmn:StandardLoopCharacteristics', {
+        testBefore: p.loopTestBefore,
+        loopMaximum: p.loopMaximum && Number.isInteger(maximum) && maximum > 0
+          ? maximum : undefined,
+        loopCondition: p.loopCondition
+          ? m.create('bpmn:FormalExpression', { body: p.loopCondition })
+          : undefined,
+      });
     }
     if (extensionValues.length > 0) {
       el.extensionElements = m.create('bpmn:ExtensionElements', {
@@ -818,8 +848,9 @@ export async function bpmnGraphToXml(
     target.incoming.push(flow);
     const parentId = nodeById[edge.source]?.props.parentId;
     const parentNodeType = parentId ? nodeById[parentId]?.type : undefined;
-    if (parentId && (parentNodeType === 'subProcess'
-      || parentNodeType === 'subChoreography')) {
+    if (parentId && (parentNodeType !== undefined
+      && (isSubProcess(parentNodeType)
+        || parentNodeType === 'subChoreography'))) {
       containerFlows.set(parentId, [...(containerFlows.get(parentId) || []), flow]);
     } else if (BPMN_CHOREOGRAPHY_TYPES.includes(nodeById[edge.source].type)) {
       choreoFlows.push(flow);
@@ -837,7 +868,7 @@ export async function bpmnGraphToXml(
   const ACTIVITY_TYPES: BpmnNodeType[] = [
     'userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
     'sendTask', 'receiveTask', 'manualTask', 'task', 'businessRuleTask',
-    'subProcess',
+    'subProcess', 'adHocSubProcess',
   ];
   for (const edge of graph.edges.filter((e) => e.kind === 'association')) {
     if (isConversationEdge(edge)) continue;
@@ -1054,6 +1085,7 @@ const XML_TYPE_MAP: Record<string, BpmnNodeType> = {
   'bpmn:CallConversation': 'callConversation',
   'bpmn:CallActivity': 'callActivity',
   'bpmn:SubProcess': 'subProcess',
+  'bpmn:AdHocSubProcess': 'adHocSubProcess',
   'bpmn:ExclusiveGateway': 'exclusiveGateway',
   'bpmn:ParallelGateway': 'parallelGateway',
   'bpmn:InclusiveGateway': 'inclusiveGateway',
@@ -1240,7 +1272,17 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         .filter((v: El) => v.$type?.includes('Listener'))
         .map((v: El) => `${v.event || 'create'}:${v.class || v.expression || v.delegateExpression || ''}`);
       if (listeners.length) props.listeners = listeners.join('\n');
-      if (el.loopCharacteristics) {
+      if (el.loopCharacteristics?.$type
+        === 'bpmn:StandardLoopCharacteristics') {
+        props.loopType = 'standard';
+        props.loopCondition = el.loopCharacteristics.loopCondition?.body
+          || undefined;
+        props.loopMaximum = el.loopCharacteristics.loopMaximum != null
+          ? String(el.loopCharacteristics.loopMaximum) : undefined;
+        if (typeof el.loopCharacteristics.testBefore === 'boolean') {
+          props.loopTestBefore = el.loopCharacteristics.testBefore;
+        }
+      } else if (el.loopCharacteristics) {
         props.multiInstance = el.loopCharacteristics.isSequential
           ? 'sequential' : 'parallel';
         props.miCollection = el.loopCharacteristics.collection || undefined;
@@ -1386,11 +1428,23 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         props.cancelActivity = false;
       }
       if (isBoundary(type) && el.attachedToRef) props.hostId = el.attachedToRef.id;
-      if (type === 'subProcess') {
+      if (isSubProcess(type)) {
         props.expanded = diExpanded[el.id as string] !== false;
+        props.compensation = el.isForCompensation || undefined;
+      }
+      if (type === 'subProcess') {
         props.eventSubProcess = el.triggeredByEvent || undefined;
         props.transaction = el.$type === 'bpmn:Transaction' || undefined;
-        props.compensation = el.isForCompensation || undefined;
+      }
+      if (type === 'adHocSubProcess') {
+        props.adHoc = true;
+        props.adHocOrdering = el.ordering === 'Sequential'
+          ? 'sequential' : 'parallel';
+        props.adHocCompletionCondition = el.completionCondition?.body
+          || undefined;
+        if (typeof el.cancelRemainingInstances === 'boolean') {
+          props.adHocCancelRemainingInstances = el.cancelRemainingInstances;
+        }
       }
       graph.nodes.push({
         id: el.id as string, type,
@@ -1402,7 +1456,7 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
           ? Math.round(bounds.height) : undefined,
         props,
       });
-      if (type === 'subProcess' || type === 'subChoreography') {
+      if (isSubProcess(type) || type === 'subChoreography') {
         readElements(el.flowElements || [], el.id as string);
       }
       if (type === 'subConversation') {
@@ -1493,10 +1547,11 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
 /** Kiểm tra nhanh phía client trước khi gọi validate backend. */
 export function bpmnLocalProblems(graph: BpmnGraph): string[] {
   const problems: string[] = [];
-  const topLevel = graph.nodes.filter(
-    (n) => graph.nodes.find((p) => p.id === n.props.parentId)?.type
-      !== 'subProcess',
-  );
+  const topLevel = graph.nodes.filter((n) => {
+    const parentType = graph.nodes
+      .find((p) => p.id === n.props.parentId)?.type;
+    return parentType === undefined || !isSubProcess(parentType);
+  });
   const starts = topLevel.filter((n) => BPMN_START_TYPES.includes(n.type));
   const ends = topLevel.filter((n) => BPMN_END_TYPES.includes(n.type));
   if (starts.length === 0) problems.push('Chưa có start event.');
@@ -1519,13 +1574,65 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
     if (node.type === 'callActivity' && !node.props.calledElement) {
       problems.push(`Call activity "${node.label}" chưa chọn process đích.`);
     }
-    if (node.type === 'subProcess') {
+    if (node.type === 'subProcess' && !node.props.adHoc) {
       const children = graph.nodes.filter((n) => n.props.parentId === node.id);
       if (!children.some((n) => BPMN_START_TYPES.includes(n.type))) {
         problems.push(`Subprocess "${node.label}" chưa có start event bên trong.`);
       }
       if (!children.some((n) => BPMN_END_TYPES.includes(n.type))) {
         problems.push(`Subprocess "${node.label}" chưa có end event bên trong.`);
+      }
+    }
+    if (node.type === 'adHocSubProcess' || node.props.adHoc) {
+      const children = graph.nodes.filter((n) => n.props.parentId === node.id
+        && !isBoundary(n.type));
+      if (children.length === 0) {
+        problems.push(
+          `Ad-hoc subprocess "${node.label}" chưa có activity bên trong.`,
+        );
+      }
+      if (node.props.adHocOrdering
+        && !['parallel', 'sequential'].includes(node.props.adHocOrdering)) {
+        problems.push(
+          `Ad-hoc "${node.label}" ordering phải là parallel/sequential.`,
+        );
+      }
+      const completion = node.props.adHocCompletionCondition?.trim();
+      if (completion && !/^\$\{[\s\S]+\}$/.test(completion)) {
+        problems.push(
+          `Ad-hoc "${node.label}" completion condition nên dạng \${...}.`,
+        );
+      }
+    }
+    if (node.props.loopType === 'standard') {
+      if (!BPMN_ACTIVITY_TYPES.includes(node.type)) {
+        problems.push(
+          `Standard loop "${node.label}" chỉ áp cho activity (task/subprocess).`,
+        );
+      }
+      if (node.props.multiInstance
+        && node.props.multiInstance !== 'none') {
+        problems.push(
+          `"${node.label}" có cả standard loop và multi-instance — chỉ chọn một.`,
+        );
+      }
+      if (!node.props.loopCondition && !node.props.loopMaximum) {
+        problems.push(
+          `Standard loop "${node.label}" chưa có loop condition/maximum.`,
+        );
+      }
+      const maximum = node.props.loopMaximum?.trim();
+      if (maximum && (!/^\d+$/.test(maximum) || Number(maximum) <= 0)) {
+        problems.push(
+          `Standard loop "${node.label}" loopMaximum "${maximum}" `
+          + 'phải là số nguyên dương.',
+        );
+      }
+      const condition = node.props.loopCondition?.trim();
+      if (condition && !/^\$\{[\s\S]+\}$/.test(condition)) {
+        problems.push(
+          `Standard loop "${node.label}" loop condition nên dạng \${...}.`,
+        );
       }
     }
     if (['signalStart', 'signalCatch', 'signalThrow', 'boundarySignal']

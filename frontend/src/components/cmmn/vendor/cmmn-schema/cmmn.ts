@@ -1,4 +1,6 @@
 // Vendored from cmmn-moddle@5.0.0 resources (MIT) - its ESM entry is broken in Node/bundlers without extension resolution.
+// Local addition: CompletionNeutralRule + PlanItemControl.completionNeutralRule
+// (CMMN 1.1 tPlanItemControl) missing from cmmn-moddle@5.0.0.
 const schema: Record<string, unknown> = {
   "name": "CMMN",
   "uri": "http://www.omg.org/spec/CMMN/20151109/MODEL",
@@ -705,6 +707,36 @@ const schema: Record<string, unknown> = {
         {
           "name": "manualActivationRule",
           "type": "ManualActivationRule"
+        },
+        {
+          "name": "completionNeutralRule",
+          "type": "CompletionNeutralRule"
+        }
+      ]
+    },
+    {
+      "name": "CompletionNeutralRule",
+      "superClass": [
+        "CMMNElement"
+      ],
+      "properties": [
+        {
+          "name": "condition",
+          "type": "Expression",
+          "xml": {
+            "serialize": "property"
+          }
+        },
+        {
+          "name": "name",
+          "isAttr": true,
+          "type": "String"
+        },
+        {
+          "name": "contextRef",
+          "type": "CaseFileItem",
+          "isAttr": true,
+          "isReference": true
         }
       ]
     },

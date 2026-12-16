@@ -21,7 +21,7 @@ import {
 } from '../ui';
 import { registerSaveHandler } from '../saveAll';
 import {
-  CanvasXmlToggle, ModelingEditMode, XmlCodeEditor,
+  CanvasXmlToggle, ModelingEditMode, ModelingPalette, XmlCodeEditor,
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
 import {
@@ -646,30 +646,18 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
         <XmlCodeEditor value={xmlText} onChange={setXmlText} ariaLabel="CMMN XML" />
       )}
       <div className="bpmn-layout" style={mode === 'xml' ? { display: 'none' } : undefined}>
-        <div className="bpmn-palette" aria-label="Palette CMMN">
-          {CMMN_PALETTE_GROUPS.map((group) => (
-            <div key={group} className="bpmn-palette-group">
-              <div className="bpmn-palette-title">{group}</div>
-              {(Object.keys(CMMN_NODE_TYPES) as CmmnNodeType[])
-                .filter((type) => CMMN_NODE_TYPES[type].group === group)
-                .map((type) => (
-                  <button key={type} type="button" draggable
-                    className="bpmn-palette-item"
-                    title={`${CMMN_NODE_TYPES[type].label} — kéo hoặc click`}
-                    aria-label={`Thêm ${CMMN_NODE_TYPES[type].label}`}
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('application/x-cmmn-node', type);
-                      e.dataTransfer.effectAllowed = 'copy';
-                    }}
-                    onClick={() => editorRef.current?.addShape(type)}>
-                    <span aria-hidden className="bpmn-palette-glyph">{GLYPH[type]}</span>
-                    <span>{CMMN_NODE_TYPES[type].label}</span>
-                  </button>
-                ))}
-            </div>
-          ))}
-          <Hint text="Nối sentry: chọn node, kéo icon nối. Kéo node vào stage để đổi cha." />
-        </div>
+        <ModelingPalette ariaLabel="Palette CMMN"
+          dragMime="application/x-cmmn-node"
+          hint="Nối sentry: chọn node, kéo icon nối. Kéo node vào stage để đổi cha."
+          groups={CMMN_PALETTE_GROUPS.map((group) => ({
+            name: group,
+            items: (Object.keys(CMMN_NODE_TYPES) as CmmnNodeType[])
+              .filter((type) => CMMN_NODE_TYPES[type].group === group)
+              .map((type) => ({
+                type, label: CMMN_NODE_TYPES[type].label, glyph: GLYPH[type],
+              })),
+          }))}
+          onAdd={(type) => editorRef.current?.addShape(type as CmmnNodeType)} />
         <div className="bpmn-canvas-wrap"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
@@ -944,6 +932,10 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
               {flag('Manual activation', 'Kích hoạt thủ công.',
                 selectedNode.props.manualActivation,
                 (v) => patchNode({ manualActivation: v }))}
+              {field('Completion-neutral',
+                'Điều kiện ${...}: đúng thì item không chặn stage/case hoàn thành (completionNeutralRule).',
+                selectedNode.props.completionNeutralRule,
+                (v) => patchNode({ completionNeutralRule: v }), '${optional}')}
               {flag('Discretionary', 'Item tùy chọn trong planning table.',
                 selectedNode.props.discretionary,
                 (v) => patchNode({ discretionary: v }))}
@@ -961,7 +953,11 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
                 (v) => patchNode({ caseViewPageKey: v }))}
               {field('Category', 'Phân loại item.', selectedNode.props.category,
                 (v) => patchNode({ category: v }))}
-              {selectedNode.props.discretionary && (
+              {selectedNode.props.discretionary && (<>
+                {field('Applicability',
+                  'Điều kiện ${...} để item hiện/áp dụng được trong planning table (applicabilityRule).',
+                  selectedNode.props.applicabilityRule,
+                  (v) => patchNode({ applicabilityRule: v }), '${amount > 1000}')}
                 <div className="field">
                   <label>Planning table <Hint text="Stage hoặc human task chứa discretionary item này." /></label>
                   <select value={selectedNode.props.discretionaryParentId ?? ''}
@@ -980,7 +976,7 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
                       ))}
                   </select>
                 </div>
-              )}
+              </>)}
               {field('Documentation', 'Mô tả element.', selectedNode.props.documentation,
                 (v) => patchNode({ documentation: v }))}
             </>
@@ -1042,6 +1038,11 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
               {field('Candidate starters', 'Group được start case, cách nhau dấu phẩy.',
                 graph.caseProps?.candidateStarterGroups,
                 (v) => patchCase({ candidateStarterGroups: v }))}
+              {field('Case roles',
+                'role:group1,group2; role2 — XML cmmn:caseRoles/role, group giữ ở sr:reference.',
+                graph.caseProps?.caseRoles,
+                (v) => patchCase({ caseRoles: v }),
+                'reviewer:loan-reviewers; approver')}
               {field('Category', 'Phân loại case.', graph.caseProps?.category,
                 (v) => patchCase({ category: v }))}
               {field('Documentation', 'Mô tả case.',

@@ -9,7 +9,7 @@ export type BpmnNodeType =
   | 'exclusiveGateway' | 'parallelGateway' | 'inclusiveGateway' | 'eventGateway'
   | 'boundaryTimer' | 'boundaryError' | 'boundaryMessage'
   | 'boundaryCompensation' | 'endEvent' | 'errorEnd' | 'terminateEnd'
-  | 'compensateEnd' | 'subProcess' | 'pool' | 'lane'
+  | 'compensateEnd' | 'subProcess' | 'adHocSubProcess' | 'pool' | 'lane'
   | 'dataObject' | 'textAnnotation'
   | 'signalStart' | 'signalCatch' | 'signalThrow' | 'boundarySignal'
   | 'escalationStart' | 'boundaryEscalation' | 'escalationThrow'
@@ -75,6 +75,26 @@ export interface BpmnNodeProps {
   miCollection?: string;
   miElementVariable?: string;
   miCompletionCondition?: string;
+  /**
+   * Ad-hoc subprocess: type riêng 'adHocSubProcess' (container như
+   * subProcess, XML bpmn:adHocSubProcess) là cách biểu diễn chính;
+   * adHoc=true giữ kèm để graph JSON cũ (subProcess + adHoc) đọc được
+   * (normalize đổi type). Ordering/completion/cancelRemainingInstances
+   * là attr/element chuẩn của bpmn:AdHocSubProcess.
+   */
+  adHoc?: boolean;
+  adHocOrdering?: 'parallel' | 'sequential';
+  adHocCompletionCondition?: string;
+  adHocCancelRemainingInstances?: boolean;
+  /**
+   * Standard loop (bpmn:standardLoopCharacteristics) cho activity;
+   * loại trừ multiInstance (một activity chỉ một loopCharacteristics).
+   */
+  loopType?: 'none' | 'standard';
+  loopCondition?: string;
+  /** Số nguyên dương dạng text (XML loopMaximum là integer). */
+  loopMaximum?: string;
+  loopTestBefore?: boolean;
   dataObjectName?: string;
   dataState?: string;
   annotationText?: string;
@@ -160,6 +180,7 @@ export const BPMN_NODE_TYPES: Record<BpmnNodeType, {
   exclusiveGateway: { label: 'Exclusive', w: 50, h: 50, group: 'Gateways' },
   parallelGateway: { label: 'Parallel', w: 50, h: 50, group: 'Gateways' },
   subProcess: { label: 'Subprocess', w: 360, h: 230, group: 'Containers' },
+  adHocSubProcess: { label: 'Ad-hoc subprocess', w: 360, h: 230, group: 'Containers' },
   pool: { label: 'Pool', w: 760, h: 300, group: 'Containers' },
   lane: { label: 'Lane', w: 720, h: 140, group: 'Containers' },
   timerStart: { label: 'Timer start', w: 36, h: 36, group: 'Events' },
@@ -281,15 +302,28 @@ export function isEndEvent(type: BpmnNodeType): boolean {
 }
 
 export function isContainer(type: BpmnNodeType): boolean {
-  return type === 'subProcess' || type === 'pool' || type === 'lane'
+  return type === 'subProcess' || type === 'adHocSubProcess'
+    || type === 'pool' || type === 'lane'
     || type === 'subChoreography' || type === 'subConversation';
+}
+
+/** Subprocess thường hoặc ad-hoc (cùng vai container/activity). */
+export function isSubProcess(type: BpmnNodeType): boolean {
+  return type === 'subProcess' || type === 'adHocSubProcess';
 }
 
 /** Container chứa flow/conversation node con (không phải pool/lane). */
 export function isFlowContainer(type: BpmnNodeType): boolean {
-  return type === 'subProcess' || type === 'subChoreography'
+  return isSubProcess(type) || type === 'subChoreography'
     || type === 'subConversation';
 }
+
+/** Activity gắn được loopCharacteristics (standard loop / multi-instance). */
+export const BPMN_ACTIVITY_TYPES: BpmnNodeType[] = [
+  'userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
+  'sendTask', 'receiveTask', 'manualTask', 'task', 'businessRuleTask',
+  'subProcess', 'adHocSubProcess',
+];
 
 export function nodeSize(node: BpmnNode): { w: number; h: number } {
   const def = BPMN_NODE_TYPES[node.type];
@@ -386,7 +420,9 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       'candidateUsers', 'candidateGroups', 'dueDate', 'priority', 'category',
       'documentation', 'listeners', 'multiInstance', 'miCollection',
       'signalName', 'escalationCode', 'conditionExpression', 'linkName',
-      'miElementVariable', 'miCompletionCondition', 'dataObjectName',
+      'miElementVariable', 'miCompletionCondition', 'adHocOrdering',
+      'adHocCompletionCondition', 'loopType', 'loopCondition',
+      'loopMaximum', 'dataObjectName',
       'dataState', 'annotationText', 'activationCondition', 'dataName',
       'capacity', 'groupCategory', 'eventDefinitions',
       'participantName'] as const) {
@@ -398,6 +434,10 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
     }
     if (typeof item.isCollection === 'boolean') {
       flat.isCollection = item.isCollection;
+    }
+    for (const field of ['adHoc', 'adHocCancelRemainingInstances',
+      'loopTestBefore'] as const) {
+      if (typeof item[field] === 'boolean') flat[field] = item[field];
     }
     nodes.push({
       id: String(item.id),
@@ -412,6 +452,12 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
         ...(item.props && typeof item.props === 'object' ? item.props : {}),
       } as BpmnNodeProps,
     });
+    // Graph cũ: subProcess + adHoc=true -> type riêng adHocSubProcess.
+    const pushed = nodes[nodes.length - 1];
+    if (pushed.type === 'subProcess' && pushed.props.adHoc) {
+      pushed.type = 'adHocSubProcess';
+    }
+    if (pushed.type === 'adHocSubProcess') pushed.props.adHoc = true;
   }
   if (nodes.length === 0) return null;
   const ids = new Set(nodes.map((n) => n.id));

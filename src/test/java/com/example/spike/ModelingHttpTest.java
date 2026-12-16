@@ -58,7 +58,7 @@ class ModelingHttpTest {
                 """.formatted(key);
 
         mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
-                        .header(GROUPS, "managers")
+                        .header(GROUPS, "managers,access-modeling-write")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type").value("dmn"))
