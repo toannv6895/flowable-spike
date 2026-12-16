@@ -820,10 +820,10 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
               {field('Label', 'Tên hiển thị.', selectedNode.label,
                 (v) => patchNode({}, v))}
               {selectedNode.type === 'stage' && <>
-                {flag('Alternate stage', 'Stage rẽ nhánh.', selectedNode.props.lifecycleKind === 'alternate',
+                {flag('Alternate stage', 'Stage + entry criterion (sentry) rẽ nhánh.', selectedNode.props.lifecycleKind === 'alternate',
                   (v) => patchLifecycle({ lifecycleKind: v ? 'alternate' : 'primary' }))}
                 {selectedNode.props.lifecycleKind === 'alternate' && <>
-                  {field('Entry condition', 'Điều kiện rẽ vào alternate stage.',
+                  {field('Entry criterion (sentry)', 'Entry criterion rẽ vào alternate stage.',
                     selectedNode.props.lifecycleEntryCondition,
                     (v) => patchLifecycle({ lifecycleEntryCondition: v || undefined }), '${missingDocuments}')}
                   <div className="field">
@@ -841,19 +841,19 @@ export function CmmnEditor({ identity, model, onDirtyChange }: {
                 </>}
               </>}
               {selectedNode.type !== 'stage' && <>
-                {selectedNode.type !== 'humanTask' && field('Persona', 'Người xử lý.',
+                {selectedNode.type !== 'humanTask' && field('Assignee', 'Người xử lý plan item.',
                   selectedNode.props.assignee, (v) => patchLifecycle({ assignee: v || undefined }))}
-                {field('Điều kiện vào', 'Entry sentry ifPart: điều kiện ${...} để step bắt đầu.',
+                {field('Entry criterion (sentry)', 'Sentry ifPart ${...} để plan item bắt đầu.',
                   selectedNode.props.lifecycleCondition,
                   (v) => patchLifecycle({ lifecycleCondition: v || undefined }), '${approved}')}
-                {field('Nhóm process', 'CMMN planFragment grouping; process task là step gọi BPMN process.',
+                {field('Plan fragment', 'CMMN planFragment/stage grouping.',
                   selectedNode.props.lifecycleProcess,
                   (v) => patchLifecycle({ lifecycleProcess: v || undefined }), 'Steps')}
               </>}
               {selectedNode.type === 'humanTask' && <>
-                {field('Persona', 'CMMN assignee; vd olivia hoặc ${initiator}.',
+                {field('Assignee', 'CMMN assignee; vd olivia hoặc ${initiator}.',
                   selectedNode.props.assignee, (v) => patchNode({ assignee: v }))}
-                {field('Candidates', 'User/group cách nhau dấu phẩy.',
+                {field('Candidate groups', 'flowable:candidateGroups, cách nhau dấu phẩy.',
                   selectedNode.props.candidates, (v) => patchNode({ candidates: v }))}
                 {field('Form', 'Form key gắn task.', selectedNode.props.formKey,
                   (v) => patchNode({ formKey: v }), 'loanApplication')}

@@ -119,7 +119,7 @@ describe('Lifecycle projection', () => {
       ?.props.lifecycleReturnStageId).toBe('intake');
   });
 
-  it('parity 3 mode: Persona/điều kiện/nhóm process/alternate qua XML', async () => {
+  it('parity 3 mode: assignee/entry criterion/plan fragment/alternate qua XML', async () => {
     let g = patchLifecycleNode(graph(), 'approve', {
       assignee: 'manager', lifecycleCondition: '${approved}',
       lifecycleProcess: 'Approval', discretionary: false, repeatable: true,
@@ -151,6 +151,59 @@ describe('Lifecycle projection', () => {
     });
     expect(projectLifecycle(back).primary.flatMap((stage) => stage.steps)
       .map((step) => step.node.id)).toContain('weird');
+  });
+
+
+  it('case mẫu 8 stage gồm alternate, nhiều step/plan fragment, parity XML', async () => {
+    const stageNames = ['Tiếp nhận', 'Kiểm tra', 'Thẩm định', 'Phê duyệt',
+      'Ký hợp đồng', 'Giải ngân', 'Theo dõi', 'Đóng hồ sơ'];
+    const nodes: CmmnGraph['nodes'] = stageNames.map((label, i) => ({
+      id: `stage${i}`, type: 'stage' as const, label,
+      x: i * 520, y: 0, w: 460, h: 340, props: { lifecycleOrder: i },
+    }));
+    nodes.push({ id: 'altDocs', type: 'stage', label: 'Bổ sung hồ sơ',
+      x: 0, y: 420, w: 460, h: 340,
+      props: { lifecycleKind: 'alternate', lifecycleOrder: 8,
+        lifecycleEntryCondition: '${missingDocuments}',
+        lifecycleReturnStageId: 'stage1',
+        lifecycleReturnCondition: '${documentsComplete}' } });
+    stageNames.forEach((_, i) => {
+      nodes.push({ id: `frag${i}`, type: 'planFragment', label: `Nhóm ${i + 1}`,
+        x: i * 520 + 20, y: 60, w: 420, h: 240,
+        props: { parentId: `stage${i}`, lifecycleOrder: 0 } });
+      nodes.push({ id: `task${i}a`, type: 'humanTask', label: `Việc ${i + 1}.1`,
+        x: i * 520 + 40, y: 110,
+        props: { parentId: `frag${i}`, lifecycleOrder: 0,
+          assignee: 'olivia', candidates: 'loan-reviewers',
+          lifecycleCondition: i ? '${approved}' : undefined,
+          discretionary: i === 2 } });
+      nodes.push({ id: `task${i}b`, type: 'humanTask', label: `Việc ${i + 1}.2`,
+        x: i * 520 + 40, y: 210,
+        props: { parentId: `stage${i}`, lifecycleOrder: 1, repeatable: i === 6 } });
+    });
+    nodes.push({ id: 'altTask', type: 'humanTask', label: 'Thu thập giấy tờ',
+      x: 40, y: 500, props: { parentId: 'altDocs', assignee: 'olivia' } });
+    const g = regenerateLifecycleSentries({ nodes, edges: [],
+      caseProps: { caseRoles: 'reviewer:loan-reviewers; approver' } });
+    const p = projectLifecycle(g);
+    expect(p.primary.map((s) => s.node.label)).toEqual(stageNames);
+    expect(p.alternate.map((s) => s.node.label)).toEqual(['Bổ sung hồ sơ']);
+    expect(p.primary.flatMap((s) => s.steps)).toHaveLength(16);
+    expect(p.primary.every((s) => s.processes.some((x) => x.fragment))).toBe(true);
+    const xml = await cmmnGraphToXml(g, 'loanCase8Stage', 'Loan Case 8 Stage');
+    expect(xml).toContain('candidateGroups="loan-reviewers"');
+    expect(xml).toContain('<cmmn:caseRoles>');
+    const back = await cmmnXmlToGraph(xml);
+    const p2 = projectLifecycle(back);
+    expect(p2.primary.map((s) => s.node.label)).toEqual(stageNames);
+    expect(p2.alternate[0].node.props).toMatchObject({
+      lifecycleKind: 'alternate',
+      lifecycleEntryCondition: '${missingDocuments}',
+      lifecycleReturnStageId: 'stage1' });
+    expect(back.nodes.find((n) => n.id === 'task2a')?.props)
+      .toMatchObject({ assignee: 'olivia', candidates: 'loan-reviewers',
+        lifecycleCondition: '${approved}', discretionary: true });
+    expect(back.caseProps?.caseRoles).toContain('reviewer');
   });
 
   it('default graph chiếu được một stage', () => {

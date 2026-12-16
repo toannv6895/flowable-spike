@@ -163,7 +163,7 @@ export async function cmmnGraphToXml(
     }
     if (node.type === 'humanTask') {
       attrs.assignee = p.assignee || undefined;
-      attrs.candidateUsers = p.candidates || undefined;
+      attrs.candidateGroups = p.candidates || undefined;
       attrs.formKey = p.formKey || undefined;
     }
     if (node.type === 'processTask') {

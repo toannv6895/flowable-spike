@@ -80,7 +80,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
             {step.node.props.slaKey}</span>
         )}
         {step.node.props.discretionary && (
-          <span className="lifecycle-chip">Optional</span>
+          <span className="lifecycle-chip" title="Discretionary plan item">Discretionary</span>
         )}
         {step.node.props.repeatable && (
           <span className="lifecycle-chip">Repeatable</span>
@@ -116,19 +116,19 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
         onDragStart={(e) => process.fragment && e.dataTransfer.setData(
           'application/x-lifecycle-process', process.id)}>
         <button type="button" className="lifecycle-process-name"
-          aria-label={`Process ${process.label}`}
+          aria-label={`Plan fragment ${process.label}`}
           onClick={() => process.fragment && setSelectedId(process.id)}>
           {process.label}
         </button>
         <span className="lifecycle-col-actions">
-          <IconBtn label={`Thêm step vào process ${process.label}`}
+          <IconBtn label={`Thêm step vào plan fragment ${process.label}`}
             onClick={() => {
               const added = addLifecycleStep(
                 graph, process.fragment ? process.id : stage.node.id);
               onChange(added.graph); setSelectedId(added.id);
             }}><PlusOutlined /></IconBtn>
           {process.fragment && (
-            <IconBtn label={`Xóa process ${process.label}`} danger
+            <IconBtn label={`Xóa plan fragment ${process.label}`} danger
               onClick={() => onChange(deleteLifecycleProcess(graph, process.id))}>
               <DeleteOutlined /></IconBtn>
           )}
@@ -153,12 +153,12 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
           <PlusOutlined aria-hidden /> Step
         </button>
         <button type="button" className="lifecycle-add"
-          aria-label={`Thêm process ${stage.node.label}`}
+          aria-label={`Thêm plan fragment ${stage.node.label}`}
           onClick={() => {
             const added = addLifecycleProcess(graph, stage.node.id);
             onChange(added.graph); setSelectedId(added.id);
           }}>
-          <PlusOutlined aria-hidden /> Process
+          <PlusOutlined aria-hidden /> Plan fragment
         </button>
         <IconBtn label={`Xóa stage ${stage.node.label}`} danger
           onClick={() => onChange(deleteLifecycleNode(graph, stage.node.id))}>
@@ -279,12 +279,12 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
                     <PlusOutlined aria-hidden /> Step
                   </button>
                   <button type="button" className="lifecycle-add"
-                    aria-label={`Thêm process ${stage.node.label}`}
+                    aria-label={`Thêm plan fragment ${stage.node.label}`}
                     onClick={() => {
                       const added = addLifecycleProcess(graph, stage.node.id);
                       onChange(added.graph); setSelectedId(added.id);
                     }}>
-                    <PlusOutlined aria-hidden /> Process
+                    <PlusOutlined aria-hidden /> Plan fragment
                   </button>
                 </div>
               </div>
@@ -297,7 +297,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
         {!selected && (
           <>
             <div className="bpmn-properties-title">Lifecycle</div>
-            <p className="muted">Chọn stage/step để sửa persona, form, SLA, điều kiện.</p>
+            <p className="muted">Chọn stage/step để sửa assignee, form, SLA, entry criterion.</p>
           </>
         )}
         {selected && (
@@ -323,8 +323,8 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
             {selected.type === 'stage'
               && selected.props.lifecycleKind === 'alternate' && (
               <>
-                {textField('Entry condition',
-                  'Điều kiện rẽ nhánh vào alternate; ghi sentry generated từ return stage.',
+                {textField('Entry criterion (sentry)',
+                  'Stage + entry criterion (sentry) rẽ nhánh.',
                   selected.props.lifecycleEntryCondition,
                   (v) => patch({ lifecycleEntryCondition: v || undefined }),
                   '${missingDocuments}')}
@@ -352,32 +352,39 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
             )}
             {selected.type !== 'stage' && (
               <>
-                {textField('Persona', 'CMMN assignee; candidate user/group ở Candidates, case role ở Case.',
+                {textField('Assignee', 'CMMN humanTask assignee.',
                   selected.props.assignee,
                   (v) => patch({ assignee: v || undefined }), 'vd olivia')}
-                {textField('Candidates', 'CMMN candidateUsers/candidateGroups.',
+                {textField('Candidate groups', 'flowable:candidateGroups, cách nhau dấu phẩy.',
                   selected.props.candidates,
                   (v) => patch({ candidates: v || undefined }))}
+                {textField('Case roles',
+                  'cmmn:caseRoles/role; role:group1,group2; role2.',
+                  graph.caseProps?.caseRoles,
+                  (v) => onChange({
+                    ...graph,
+                    caseProps: { ...graph.caseProps, caseRoles: v || undefined },
+                  }), 'reviewer:loan-reviewers; approver')}
                 {textField('Form', 'Form key gắn với step.',
                   selected.props.formKey,
                   (v) => patch({ formKey: v || undefined }), 'loanApplication')}
                 {textField('SLA', 'SLA key gắn với step.',
                   selected.props.slaKey,
                   (v) => patch({ slaKey: v || undefined }), 'loanApplicationSLA')}
-                {textField('Điều kiện vào',
-                  'Entry sentry ifPart: điều kiện ${...} để step bắt đầu.',
+                {textField('Entry criterion (sentry)',
+                  'Sentry ifPart ${...} để plan item bắt đầu.',
                   selected.props.lifecycleCondition,
                   (v) => patch({ lifecycleCondition: v || undefined }),
                   '${approved}')}
-                {textField('Nhóm process', 'CMMN planFragment grouping; process task là step gọi BPMN process.',
+                {textField('Plan fragment', 'CMMN planFragment/stage grouping.',
                   selected.props.lifecycleProcess,
                   (v) => patch({ lifecycleProcess: v || undefined }), 'Steps')}
                 <div className="field lifecycle-check">
                   <label>
-                    <input type="checkbox" aria-label="Optional"
+                    <input type="checkbox" aria-label="Discretionary"
                       checked={Boolean(selected.props.discretionary)}
                       onChange={(e) => patch({ discretionary: e.target.checked })} />
-                    {' '}Optional <Hint text="Discretionary trong planning table của stage." />
+                    {' '}Discretionary <Hint text="Discretionary item trong planning table của stage." />
                   </label>
                 </div>
                 <div className="field lifecycle-check">

@@ -124,3 +124,5 @@ hành động phụ gom dropdown, aria-label đầy đủ.
   kỹ thuật nằm trong docs/báo cáo, không nằm trên màn hình.
 - Các mode sửa cùng dữ liệu phải dùng cùng tên trường và cùng giá trị;
   chuyển mode không được mất/đổi dữ liệu.
+- Chỉ dùng tên chuẩn standard (CMMN/BPMN/DMN) làm nhãn UI/tooltip;
+  không dùng thuật ngữ sản phẩm khác (vd Pega: Persona, Optional).

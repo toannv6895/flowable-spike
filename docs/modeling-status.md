@@ -668,16 +668,20 @@ dưới stage không phải planFragment, drag HTML5 chưa test bằng chuột t
 
 ### Mapping thuật ngữ Lifecycle ↔ CMMN/BPMN (một khái niệm, một field)
 
+Nhãn UI/tooltip chỉ dùng tên chuẩn CMMN/BPMN, không dùng thuật ngữ
+Pega (Persona/Optional/điều kiện vào/process nhóm).
+
 | Lifecycle/Pega | Chuẩn CMMN/BPMN | Field dùng chung |
 |---|---|---|
-| Persona | Human task assignee; candidateUsers/candidateGroups; caseRoles | `assignee` + `candidates` + case `caseRoles` |
-| Điều kiện vào | Entry sentry `ifPart` condition; applicabilityRule cho discretionary | Sentry generated condition, đồng bộ `lifecycleCondition` metadata |
-| Process (nhóm step) | CMMN planFragment / stage grouping | planFragment thật; `lifecycleProcess` chỉ là nhãn nhóm step trực tiếp dưới stage |
+| Persona | Assignee; Candidate groups; Case roles | `assignee` + `candidates` (XML `candidateGroups`) + case `caseRoles` |
+| Điều kiện vào | Entry criterion (sentry) `ifPart`; applicabilityRule cho discretionary | Sentry generated condition, đồng bộ `lifecycleCondition` metadata |
+| Process (nhóm step) | Plan fragment / Stage | planFragment thật; `lifecycleProcess` chỉ là nhãn nhóm step trực tiếp dưới stage |
 | Process task (step) | CMMN processTask gọi BPMN process | `processKey` |
 | Optional | Discretionary item trong planning table | `discretionary` |
 | Alternate stage | Stage + entry sentry điều kiện rẽ nhánh | `lifecycleKind=alternate` + entry sentry generated |
 
-Ba mode Lifecycle/Diagram/XML sửa cùng graph: Persona/Điều kiện vào/
-Nhóm process/alternate hiện ở cả Lifecycle và Diagram properties với
+Ba mode Lifecycle/Diagram/XML sửa cùng graph: Assignee/Candidate
+groups/Case roles/Entry criterion (sentry)/Plan fragment/alternate
+hiện ở cả Lifecycle và Diagram properties với
 cùng tên/cùng giá trị, XML giữ qua `sr:reference` + assignee chuẩn.
 Step chưa thuộc stage nào hiện nhóm "Step ngoài stage".
