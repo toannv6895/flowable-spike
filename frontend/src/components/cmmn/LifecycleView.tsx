@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Dropdown } from 'antd';
 import {
   ApartmentOutlined, CheckCircleOutlined, ClockCircleOutlined,
   DeleteOutlined, FlagOutlined, FormOutlined, PlusOutlined,
@@ -7,10 +8,10 @@ import {
 import { Hint, IconBtn } from '../ui';
 import { CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType } from './model';
 import {
-  LifecycleProcess, LifecycleStage, LifecycleStep, addLifecycleProcess,
+  LifecycleStage, LifecycleStep, addLifecycleProcess,
   addLifecycleSentry, addLifecycleStage, addLifecycleStep,
-  deleteLifecycleNode, deleteLifecycleProcess, deleteLifecycleSentry,
-  moveLifecycleProcess, moveLifecycleStage, moveLifecycleStep,
+  deleteLifecycleNode, deleteLifecycleSentry,
+  moveLifecycleStage, moveLifecycleStep,
   moveLifecycleStepToProcess, patchLifecycleNode, patchLifecycleSentry,
   projectLifecycle, renameLifecycleNode,
 } from './lifecycle';
@@ -43,10 +44,8 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
     event.preventDefault();
     const stepId = event.dataTransfer.getData('application/x-lifecycle-step');
     const stageDragId = event.dataTransfer.getData('application/x-lifecycle-stage');
-    const processDragId = event.dataTransfer.getData('application/x-lifecycle-process');
     if (stepId) onChange(moveLifecycleStep(graph, stepId, stageId, beforeId));
     else if (stageDragId) onChange(moveLifecycleStage(graph, stageDragId, stageId));
-    else if (processDragId) onChange(moveLifecycleProcess(graph, processDragId));
   };
 
   const stepCard = (stage: LifecycleStage, step: LifecycleStep) => (
@@ -96,70 +95,46 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
     </div>
   );
 
-  const processBlock = (stage: LifecycleStage, process: LifecycleProcess) => (
-    <div key={process.id} className="lifecycle-process-block"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => {
-        e.preventDefault(); e.stopPropagation();
-        const stepId = e.dataTransfer.getData('application/x-lifecycle-step');
-        const processDragId = e.dataTransfer.getData('application/x-lifecycle-process');
-        if (stepId && process.fragment) {
-          onChange(moveLifecycleStepToProcess(graph, stepId, process.id));
-        } else if (stepId) {
-          onChange(moveLifecycleStep(graph, stepId, stage.node.id));
-        } else if (processDragId && process.fragment) {
-          onChange(moveLifecycleProcess(graph, processDragId, process.id));
-        }
-      }}>
-      <div className="lifecycle-process"
-        draggable={Boolean(process.fragment)}
-        onDragStart={(e) => process.fragment && e.dataTransfer.setData(
-          'application/x-lifecycle-process', process.id)}>
-        <button type="button" className="lifecycle-process-name"
-          aria-label={`Plan fragment ${process.label}`}
-          onClick={() => process.fragment && setSelectedId(process.id)}>
-          {process.label}
-        </button>
-        <span className="lifecycle-col-actions">
-          <IconBtn label={`Thêm step vào plan fragment ${process.label}`}
-            onClick={() => {
-              const added = addLifecycleStep(
-                graph, process.fragment ? process.id : stage.node.id);
-              onChange(added.graph); setSelectedId(added.id);
-            }}><PlusOutlined /></IconBtn>
-          {process.fragment && (
-            <IconBtn label={`Xóa plan fragment ${process.label}`} danger
-              onClick={() => onChange(deleteLifecycleProcess(graph, process.id))}>
-              <DeleteOutlined /></IconBtn>
-          )}
-        </span>
-      </div>
-      {process.steps.map((step) => stepCard(stage, step))}
-    </div>
+  const addMenu = (stage: LifecycleStage) => (
+    <Dropdown trigger={['click']} menu={{ items: [
+      { key: 'step', label: 'Step' },
+      { key: 'planFragment', label: 'Plan fragment' },
+      { key: 'processTask', label: 'Process task' },
+    ], onClick: ({ key }) => {
+      const added = key === 'planFragment'
+        ? addLifecycleProcess(graph, stage.node.id)
+        : addLifecycleStep(graph, stage.node.id,
+          key === 'processTask' ? 'processTask' : 'humanTask');
+      onChange(added.graph); setSelectedId(added.id);
+    } }}>
+      <button type="button" className="lifecycle-add"
+        aria-label={`Thêm vào ${stage.node.label}`}>
+        <PlusOutlined aria-hidden /> Step
+      </button>
+    </Dropdown>
   );
 
   const stageColumn = (stage: LifecycleStage) => (
-    <div key={stage.node.id} className="lifecycle-col"
+    <div key={stage.node.id}
+      className={`lifecycle-col${selectedId === stage.node.id
+        || stageStatus?.[stage.node.id] === 'active' ? ' current' : ''}`}
       onDragOver={(e) => e.preventDefault()}
       onDrop={dropStep(stage.node.id)}>
-      {stage.processes.map((process) => processBlock(stage, process))}
+      {stage.processes.map((process) => (
+        <div key={process.id} className="lifecycle-group">
+          <button type="button" className="lifecycle-group-label"
+            aria-label={`Plan fragment ${process.label}`}
+            onClick={() => process.fragment && setSelectedId(process.id)}>
+            {process.label}
+          </button>
+          {[...process.steps]
+            .sort((a, b) => (a.node.props.lifecycleOrder ?? 0)
+              - (b.node.props.lifecycleOrder ?? 0))
+            .map((step) => stepCard(stage, step))}
+        </div>
+      ))}
       <div className="lifecycle-stage-actions">
-        <button type="button" className="lifecycle-add"
-          aria-label={`Thêm step ${stage.node.label}`}
-          onClick={() => {
-            const added = addLifecycleStep(graph, stage.node.id);
-            onChange(added.graph); setSelectedId(added.id);
-          }}>
-          <PlusOutlined aria-hidden /> Step
-        </button>
-        <button type="button" className="lifecycle-add"
-          aria-label={`Thêm plan fragment ${stage.node.label}`}
-          onClick={() => {
-            const added = addLifecycleProcess(graph, stage.node.id);
-            onChange(added.graph); setSelectedId(added.id);
-          }}>
-          <PlusOutlined aria-hidden /> Plan fragment
-        </button>
+        {addMenu(stage)}
         <IconBtn label={`Xóa stage ${stage.node.label}`} danger
           onClick={() => onChange(deleteLifecycleNode(graph, stage.node.id))}>
           <DeleteOutlined /></IconBtn>
@@ -184,7 +159,9 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
   return (
     <div className="lifecycle-layout">
       <div className="lifecycle-board" aria-label="Lifecycle">
-        <div className="lifecycle-chevrons" role="list" aria-label="Stage">
+       <div className="lifecycle-board-inner">
+        <div className="lifecycle-chevrons" role="list" aria-label="Stage"
+          style={{ gridTemplateColumns: `repeat(${Math.max(projection.primary.length, 1)}, 220px) 120px` }}>
           {projection.primary.map((stage, index) => (
             <button key={stage.node.id} type="button" draggable
               role="listitem"
@@ -217,7 +194,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
           </button>
         </div>
         <div className="lifecycle-cols"
-          style={{ gridTemplateColumns: `repeat(${Math.max(projection.primary.length, 1)}, minmax(190px, 1fr))` }}>
+          style={{ gridTemplateColumns: `repeat(${Math.max(projection.primary.length, 1)}, 220px) 120px` }}>
           {projection.primary.map(stageColumn)}
         </div>
         {projection.orphans.length > 0 && (
@@ -268,29 +245,22 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
                       || 'return stage?'}
                   </span>
                 </div>
-                {stage.processes.map((process) => processBlock(stage, process))}
-                <div className="lifecycle-stage-actions">
-                  <button type="button" className="lifecycle-add"
-                    aria-label={`Thêm step ${stage.node.label}`}
-                    onClick={() => {
-                      const added = addLifecycleStep(graph, stage.node.id);
-                      onChange(added.graph); setSelectedId(added.id);
-                    }}>
-                    <PlusOutlined aria-hidden /> Step
-                  </button>
-                  <button type="button" className="lifecycle-add"
-                    aria-label={`Thêm plan fragment ${stage.node.label}`}
-                    onClick={() => {
-                      const added = addLifecycleProcess(graph, stage.node.id);
-                      onChange(added.graph); setSelectedId(added.id);
-                    }}>
-                    <PlusOutlined aria-hidden /> Plan fragment
-                  </button>
-                </div>
+                {stage.processes.map((process) => (
+                  <div key={process.id} className="lifecycle-group">
+                    <button type="button" className="lifecycle-group-label"
+                      aria-label={`Plan fragment ${process.label}`}
+                      onClick={() => process.fragment && setSelectedId(process.id)}>
+                      {process.label}
+                    </button>
+                    {process.steps.map((step) => stepCard(stage, step))}
+                  </div>
+                ))}
+                <div className="lifecycle-stage-actions">{addMenu(stage)}</div>
               </div>
             ))}
           </div>
         </div>
+       </div>
       </div>
 
       <aside className="bpmn-properties lifecycle-panel" aria-label="Lifecycle properties">
@@ -303,7 +273,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
         {selected && (
           <>
             <div className="bpmn-properties-title">
-              <span>{selected.type === 'stage' ? 'Stage' : 'Step'}</span>
+              <span>{selected.type === 'stage' ? 'Stage' : selected.type === 'planFragment' ? 'Plan fragment' : 'Step'}</span>
               <code>{selected.id}</code>
             </div>
             {textField('Tên', 'Tên hiển thị trên chevron/card và Diagram.',
@@ -376,9 +346,39 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus }: {
                   selected.props.lifecycleCondition,
                   (v) => patch({ lifecycleCondition: v || undefined }),
                   '${approved}')}
-                {textField('Plan fragment', 'CMMN planFragment/stage grouping.',
-                  selected.props.lifecycleProcess,
-                  (v) => patch({ lifecycleProcess: v || undefined }), 'Steps')}
+                <div className="field">
+                  <label>Plan fragment <Hint text="CMMN planFragment/stage grouping." /></label>
+                  <select aria-label="Plan fragment"
+                    value={graph.nodes.find((n) => n.id === selected.props.parentId
+                      && n.type === 'planFragment')?.id ?? ''}
+                    onChange={(e) => {
+                      const fragmentId = e.target.value;
+                      if (fragmentId) {
+                        onChange(moveLifecycleStepToProcess(
+                          graph, selected.id, fragmentId));
+                      } else {
+                        const stage = [...projection.primary, ...projection.alternate]
+                          .find((item) => item.steps.some(
+                            (step) => step.node.id === selected.id));
+                        if (stage) {
+                          onChange(moveLifecycleStep(
+                            graph, selected.id, stage.node.id));
+                        }
+                      }
+                    }}>
+                    <option value="">Stage</option>
+                    {graph.nodes.filter((n) => n.type === 'planFragment'
+                      && [...projection.primary, ...projection.alternate].some(
+                        (stage) => stage.node.id === n.props.parentId
+                          && stage.steps.some(
+                            (step) => step.node.id === selected.id)))
+                      .map((fragment) => (
+                        <option key={fragment.id} value={fragment.id}>
+                          {fragment.label}
+                        </option>
+                      ))}
+                  </select>
+                </div>
                 <div className="field lifecycle-check">
                   <label>
                     <input type="checkbox" aria-label="Discretionary"

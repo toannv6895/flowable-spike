@@ -102,7 +102,8 @@ export function projectLifecycle(graph: CmmnGraph): LifecycleProjection {
       node: stage,
       alternate: stage.props.lifecycleKind === 'alternate',
       processes,
-      steps: processes.flatMap((process) => process.steps),
+      steps: processes.flatMap((process) => process.steps)
+        .sort((a, b) => byOrder(a.node, b.node)),
     };
     (item.alternate ? alternate : primary).push(item);
   }
@@ -202,7 +203,7 @@ export function addLifecycleStep(
   const siblings = next.nodes.filter((n) => n.props.parentId === stageId);
   const id = nextCmmnId(type);
   next.nodes.push({
-    id, type, label: type === 'humanTask' ? 'Step mới' : 'Automation step',
+    id, type, label: type === 'humanTask' ? 'Step mới' : type === 'processTask' ? 'Process task' : 'Automation step',
     x: stage.x + 40, y: stage.y + 70 + siblings.length * 95,
     props: { parentId: stageId, lifecycleOrder: siblings.length },
   });

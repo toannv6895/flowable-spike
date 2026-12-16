@@ -685,3 +685,16 @@ groups/Case roles/Entry criterion (sentry)/Plan fragment/alternate
 hiện ở cả Lifecycle và Diagram properties với
 cùng tên/cùng giá trị, XML giữ qua `sr:reference` + assignee chuẩn.
 Step chưa thuộc stage nào hiện nhóm "Step ngoài stage".
+
+### Lifecycle board layout (8 stage)
+
+Chevron và cột step dùng cùng lưới cột 220px (+ cột thêm stage 120px)
+trong một board scroll ngang + dọc; chevron sticky trên cùng, panel phải
+cố định ngoài board. Mỗi stage một nút `+ Step` dashed cuối cột mở
+dropdown Step / Plan fragment / Process task. Plan fragment chỉ là nhãn
+nhóm nhỏ trên các step của nó (không card/header riêng, không nút
+thêm/xóa trên board); gán step vào fragment qua field Plan fragment
+trong properties, dữ liệu/XML giữ nguyên. Cột stage đang chọn/đang chạy
+highlight nhẹ. Evidence `120..122-lifecycle-*.png`: 8 stage, stage đầu
+12 step, tọa độ trái chevron = cột step trước/sau scroll, panel không
+dịch chuyển, 0 pageerror.
