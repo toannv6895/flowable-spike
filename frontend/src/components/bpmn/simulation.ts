@@ -1,0 +1,225 @@
+// Token simulation thuần logic (test được không cần canvas): token chạy
+// theo sequence/message flow, parallel fork/join, exclusive chọn path
+// theo condition đơn giản hoặc chờ user chọn, subprocess vào/ra qua
+// start/end bên trong. Boundary event không tự kích hoạt trong simulation.
+import { BpmnEdge, BpmnGraph, BpmnNode, isBoundary, isContainer } from './model';
+
+export interface SimLogEntry {
+  nodeId: string;
+  label: string;
+  note: string;
+}
+
+export interface SimState {
+  /** Node đang giữ token (chờ step tiếp). */
+  tokens: string[];
+  visitedNodes: string[];
+  visitedEdges: string[];
+  log: SimLogEntry[];
+  /** Gateway đang chờ user chọn path (edge ids). */
+  awaitingChoice: { nodeId: string; edgeIds: string[] } | null;
+  done: boolean;
+  stepCount: number;
+}
+
+export function evalCondition(
+  condition: string | undefined, variables: Record<string, unknown>,
+): boolean | null {
+  if (!condition) return null;
+  const body = condition.replace(/^\$\{|\}$/g, '').trim();
+  const compare = body.match(/^!?([A-Za-z_][\w.]*)\s*(==|!=|>=|<=|>|<)?\s*(.*)$/);
+  if (!compare) return null;
+  const [, name, operator, rawValue] = compare;
+  const value = name.split('.').reduce<unknown>(
+    (acc, part) => (acc && typeof acc === 'object'
+      ? (acc as Record<string, unknown>)[part] : undefined),
+    variables,
+  );
+  if (!operator) {
+    const truthy = Boolean(value);
+    return body.startsWith('!') ? !truthy : truthy;
+  }
+  const expectedText = rawValue.trim().replace(/^['"]|['"]$/g, '');
+  const expected: unknown = expectedText === 'true' ? true
+    : expectedText === 'false' ? false
+      : Number.isNaN(Number(expectedText)) || expectedText === ''
+        ? expectedText : Number(expectedText);
+  switch (operator) {
+    case '==': return value === expected;
+    case '!=': return value !== expected;
+    case '>': return Number(value) > Number(expected);
+    case '<': return Number(value) < Number(expected);
+    case '>=': return Number(value) >= Number(expected);
+    case '<=': return Number(value) <= Number(expected);
+    default: return null;
+  }
+}
+
+export class BpmnSimulation {
+  private readonly byId: Map<string, BpmnNode>;
+  private readonly outgoing: Map<string, BpmnEdge[]>;
+  private readonly incomingCount: Map<string, number>;
+  private joinArrivals = new Map<string, number>();
+  state: SimState;
+
+  constructor(
+    private readonly graph: BpmnGraph,
+    private readonly variables: Record<string, unknown> = {},
+  ) {
+    this.byId = new Map(graph.nodes.map((n) => [n.id, n]));
+    this.outgoing = new Map();
+    this.incomingCount = new Map();
+    for (const edge of graph.edges) {
+      this.outgoing.set(edge.source, [...(this.outgoing.get(edge.source) || []), edge]);
+      if (edge.kind !== 'message') {
+        this.incomingCount.set(edge.target,
+          (this.incomingCount.get(edge.target) || 0) + 1);
+      }
+    }
+    this.state = {
+      tokens: [], visitedNodes: [], visitedEdges: [], log: [],
+      awaitingChoice: null, done: false, stepCount: 0,
+    };
+    this.reset();
+  }
+
+  reset(): SimState {
+    this.joinArrivals = new Map();
+    const starts = this.graph.nodes.filter((n) => (
+      (n.type === 'startEvent' || n.type === 'messageStart')
+      && this.byId.get(n.props.parentId || '')?.type !== 'subProcess'
+    ));
+    this.state = {
+      tokens: starts.map((n) => n.id),
+      visitedNodes: starts.map((n) => n.id),
+      visitedEdges: [],
+      log: starts.map((n) => ({
+        nodeId: n.id, label: n.label,
+        note: n.type === 'messageStart'
+          ? `Message start (${n.props.messageName || n.label})` : 'Start',
+      })),
+      awaitingChoice: null,
+      done: starts.length === 0,
+      stepCount: 0,
+    };
+    return this.state;
+  }
+
+  /** Chọn path tại gateway đang chờ, rồi chạy tiếp một bước. */
+  choose(edgeId: string): SimState {
+    const awaiting = this.state.awaitingChoice;
+    if (!awaiting || !awaiting.edgeIds.includes(edgeId)) return this.state;
+    const edge = this.graph.edges.find((e) => e.id === edgeId);
+    this.state.awaitingChoice = null;
+    this.state.tokens = this.state.tokens.filter((id) => id !== awaiting.nodeId);
+    if (edge) this.moveAlong(edge);
+    this.finishStep();
+    return this.state;
+  }
+
+  step(): SimState {
+    if (this.state.done || this.state.awaitingChoice) return this.state;
+    const current = [...this.state.tokens];
+    this.state.tokens = [];
+    for (const nodeId of current) this.advance(nodeId);
+    this.finishStep();
+    return this.state;
+  }
+
+  private finishStep(): void {
+    this.state.stepCount += 1;
+    if (this.state.tokens.length === 0 && !this.state.awaitingChoice) {
+      this.state.done = true;
+    }
+  }
+
+  private log(node: BpmnNode, note: string): void {
+    this.state.log.push({ nodeId: node.id, label: node.label, note });
+    if (!this.state.visitedNodes.includes(node.id)) {
+      this.state.visitedNodes.push(node.id);
+    }
+  }
+
+  private moveAlong(edge: BpmnEdge): void {
+    if (!this.state.visitedEdges.includes(edge.id)) {
+      this.state.visitedEdges.push(edge.id);
+    }
+    const target = this.byId.get(edge.target);
+    if (!target) return;
+    this.arrive(target, edge);
+  }
+
+  private arrive(target: BpmnNode, via?: BpmnEdge): void {
+    if (target.type === 'parallelGateway'
+      && (this.incomingCount.get(target.id) || 0) > 1
+      && (this.outgoing.get(target.id) || []).length >= 1) {
+      const arrivals = (this.joinArrivals.get(target.id) || 0) + 1;
+      this.joinArrivals.set(target.id, arrivals);
+      const needed = this.incomingCount.get(target.id) || 1;
+      this.log(target, `Join ${arrivals}/${needed}`);
+      if (arrivals < needed) return;
+      this.joinArrivals.set(target.id, 0);
+    } else {
+      this.log(target, via?.kind === 'message'
+        ? `Message (${via.messageName || via.label || ''})` : target.type);
+    }
+    if (!this.state.tokens.includes(target.id)) this.state.tokens.push(target.id);
+  }
+
+  private advance(nodeId: string): void {
+    const node = this.byId.get(nodeId);
+    if (!node) return;
+    // Vào subprocess: token chuyển tới start bên trong.
+    if (node.type === 'subProcess') {
+      const innerStart = this.graph.nodes.find((n) => (
+        n.props.parentId === node.id
+        && (n.type === 'startEvent' || n.type === 'messageStart')
+      ));
+      if (innerStart) {
+        this.log(innerStart, `Vào subprocess ${node.label}`);
+        this.state.tokens.push(innerStart.id);
+        return;
+      }
+    }
+    // End trong subprocess: thoát ra subprocess rồi đi tiếp flow của nó.
+    if (node.type === 'endEvent'
+      && this.byId.get(node.props.parentId || '')?.type === 'subProcess') {
+      const sub = this.byId.get(node.props.parentId as string) as BpmnNode;
+      this.log(sub, `Ra khỏi subprocess ${sub.label}`);
+      this.followEdges(sub);
+      return;
+    }
+    if (node.type === 'endEvent' || isContainer(node.type)
+      || isBoundary(node.type)) {
+      if (node.type === 'endEvent') this.log(node, 'Kết thúc nhánh');
+      return;
+    }
+    this.followEdges(node);
+  }
+
+  private followEdges(node: BpmnNode): void {
+    const edges = (this.outgoing.get(node.id) || [])
+      .filter((e) => !isBoundary(this.byId.get(e.target)?.type || 'endEvent'));
+    const sequence = edges.filter((e) => e.kind !== 'message');
+    const message = edges.filter((e) => e.kind === 'message');
+    // Message flow gửi song song, không chặn token chính.
+    for (const edge of message) this.moveAlong(edge);
+    if (sequence.length === 0) return;
+    if (node.type === 'exclusiveGateway' && sequence.length > 1) {
+      const matched = sequence.find(
+        (e) => evalCondition(e.condition, this.variables) === true,
+      );
+      const fallback = sequence.find((e) => !e.condition);
+      if (matched) { this.moveAlong(matched); return; }
+      if (sequence.every((e) => evalCondition(e.condition, this.variables) !== null)
+        && fallback) { this.moveAlong(fallback); return; }
+      this.state.tokens.push(node.id);
+      this.state.awaitingChoice = {
+        nodeId: node.id, edgeIds: sequence.map((e) => e.id),
+      };
+      this.log(node, 'Chờ chọn path');
+      return;
+    }
+    for (const edge of sequence) this.moveAlong(edge);
+  }
+}

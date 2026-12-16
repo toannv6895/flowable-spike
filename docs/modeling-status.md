@@ -47,3 +47,33 @@ bpmn-js/dmn-js/cmmn-js) + bpmn-moddle cho XML, theo spike
 - CMMN vẫn placeholder. Chưa app package deploy Design→Work, chưa lock/
   revision diff/save-all, chưa permission gate riêng cho modeling (chỉ
   tenant isolation), identity vẫn stand-in chờ OIDC.
+
+## BPMN mở rộng subprocess/pool/message/DMN/simulation (2026-12-16)
+
+- Palette thêm Containers (subProcess/pool/lane) và message start/catch/
+  boundary, script task, DMN task, call activity. Kéo node vào/ra
+  container đổi `parentId` theo hình học; container resize được;
+  subprocess expanded/collapsed (collapsed ẩn node con, XML giữ nguyên).
+- Pool/lane: XML sinh collaboration + participant + laneSet/flowNodeRef;
+  nối xuyên pool thành message flow nét đứt, trong pool là sequence flow.
+- DMN task là `serviceTask flowable:type="dmn"` + field extension
+  `decisionTableReferenceKey` (businessRuleTask là Drools/kie, không dùng);
+  properties decision key/mapping/result variable. Script task
+  scriptFormat + script, call activity calledElement, message name.
+- Token simulation trong editor: step/play-pause/reset, highlight
+  node/edge, execution log, exclusive gateway theo condition biến hoặc
+  chờ user chọn path, parallel fork/join, vào/ra subprocess, message
+  flow gửi song song. Boundary không tự kích hoạt trong simulation.
+- Validator backend mở rộng: parent unknown, subprocess thiếu start/end
+  trong, DMN/call/script/message thiếu cấu hình, message flow cùng pool.
+- Kiểm chứng: mvn 185 run / 182 pass / 3 skipped (broker gate), gồm
+  deploy/start thật graph subprocess+lane+script+DMN+call+message catch;
+  vitest 100/100, tsc sạch, build pass; browser Chromium thật PASS
+  subprocess/pool/lane canvas, simulation 9 step tới Done, deploy +
+  start instance, 0 pageerror. Evidence `docs/evidence-design/46..48`
+  (PNG local). Stack đã dừng, port sạch.
+- Partial: DI waypoint thẳng (message flow chéo dài), pool phụ là
+  process không executable, chưa event subprocess/transaction/multi-
+  instance, chưa association/annotation/data object trên canvas, DMN
+  mapping mới lưu sr:reference chưa áp runtime, simulation chưa chạy
+  script/DMN thật và boundary không tự kích hoạt.

@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.HashMap;
 
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
@@ -49,6 +51,8 @@ public class BpmnValidator {
             return;
         }
         Set<String> nodeIds = new HashSet<>();
+        Map<String, JsonNode> nodesById = new HashMap<>();
+        Map<String, String> typesById = new HashMap<>();
         boolean hasStart = false;
         boolean hasEnd = false;
         List<JsonNode> boundaryNodes = new ArrayList<>();
@@ -64,10 +68,15 @@ public class BpmnValidator {
                         "Duplicate node id '" + id + "'"));
             }
             String type = normalizedType(JsonNodes.text(node, "type"));
-            if (type.contains("start")) {
+            nodesById.put(id, node);
+            typesById.put(id, type);
+            String parentId = propsText(node, "parentId");
+            boolean inSubProcess = parentId != null
+                    && "subprocess".equals(typesById.get(parentId));
+            if (type.contains("start") && !inSubProcess) {
                 hasStart = true;
             }
-            if (type.contains("end")) {
+            if (type.contains("end") && !inSubProcess) {
                 hasEnd = true;
             }
             if (type.contains("boundary")) {
@@ -103,6 +112,7 @@ public class BpmnValidator {
                                 + attachedTo + "'"));
             }
         }
+        validateExtended(nodesById, typesById, problems);
         if (edges != null) {
             for (JsonNode edge : edges) {
                 String edgeId = JsonNodes.text(edge, "id");
@@ -116,8 +126,104 @@ public class BpmnValidator {
                     problems.add(ValidationProblem.error(ProblemIds.BPMN_EDGE_TARGET_UNKNOWN,
                             "Edge '" + edgeId + "' target '" + target + "' is not a node"));
                 }
+                if ("message".equals(JsonNodes.text(edge, "kind"))
+                        && source != null && target != null) {
+                    String sourcePool = poolOf(source, nodesById, typesById);
+                    String targetPool = poolOf(target, nodesById, typesById);
+                    if (sourcePool != null && sourcePool.equals(targetPool)) {
+                        problems.add(ValidationProblem.warning(
+                                ProblemIds.BPMN_MESSAGE_FLOW_SAME_POOL,
+                                "Message flow '" + edgeId + "' is inside one pool"));
+                    }
+                }
             }
         }
+    }
+
+    private void validateExtended(Map<String, JsonNode> nodesById,
+            Map<String, String> typesById, List<ValidationProblem> problems) {
+        for (Map.Entry<String, JsonNode> entry : nodesById.entrySet()) {
+            String id = entry.getKey();
+            JsonNode node = entry.getValue();
+            String type = typesById.get(id);
+            String parentId = propsText(node, "parentId");
+            if (parentId != null && !nodesById.containsKey(parentId)) {
+                problems.add(ValidationProblem.error(ProblemIds.BPMN_PARENT_UNKNOWN,
+                        "Node '" + id + "' parent '" + parentId + "' is not a node"));
+            }
+            if ("dmntask".equals(type) || "businessruletask".equals(type)) {
+                if (propsText(node, "decisionKey") == null) {
+                    problems.add(ValidationProblem.warning(
+                            ProblemIds.BPMN_DMN_DECISION_MISSING,
+                            "DMN task '" + id + "' has no decisionKey"));
+                }
+            }
+            if ("callactivity".equals(type)
+                    && propsText(node, "calledElement") == null) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_CALL_ELEMENT_MISSING,
+                        "Call activity '" + id + "' has no calledElement"));
+            }
+            if ("scripttask".equals(type) && propsText(node, "script") == null) {
+                problems.add(ValidationProblem.warning(ProblemIds.BPMN_SCRIPT_EMPTY,
+                        "Script task '" + id + "' has no script"));
+            }
+            if ((type.contains("message") && !type.contains("boundary")
+                    || "boundarymessage".equals(type))
+                    && propsText(node, "messageName") == null) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_MESSAGE_NAME_MISSING,
+                        "Message event '" + id + "' has no messageName"));
+            }
+            if ("subprocess".equals(type)) {
+                boolean childStart = false;
+                boolean childEnd = false;
+                for (Map.Entry<String, JsonNode> child : nodesById.entrySet()) {
+                    if (!id.equals(propsText(child.getValue(), "parentId"))) {
+                        continue;
+                    }
+                    String childType = typesById.get(child.getKey());
+                    if (childType.contains("start")) {
+                        childStart = true;
+                    }
+                    if (childType.contains("end")) {
+                        childEnd = true;
+                    }
+                }
+                if (!childStart) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.BPMN_SUBPROCESS_START_MISSING,
+                            "Subprocess '" + id + "' has no inner start event"));
+                }
+                if (!childEnd) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.BPMN_SUBPROCESS_END_MISSING,
+                            "Subprocess '" + id + "' has no inner end event"));
+                }
+            }
+        }
+    }
+
+    private String poolOf(String nodeId, Map<String, JsonNode> nodesById,
+            Map<String, String> typesById) {
+        String current = nodeId;
+        Set<String> seen = new HashSet<>();
+        while (current != null && seen.add(current)) {
+            if ("pool".equals(typesById.get(current))) {
+                return current;
+            }
+            JsonNode node = nodesById.get(current);
+            current = node == null ? null : propsText(node, "parentId");
+        }
+        return null;
+    }
+
+    private String propsText(JsonNode node, String field) {
+        String value = JsonNodes.text(node, field);
+        if (value == null && node.hasNonNull("props")) {
+            value = JsonNodes.text(node.get("props"), field);
+        }
+        return value == null || value.isBlank() ? null : value;
     }
 
     private void validateXml(String key, String xml, List<ValidationProblem> problems) {

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircleOutlined, DeleteOutlined, DownloadOutlined, ExpandOutlined,
-  PlayCircleOutlined, RedoOutlined, RocketOutlined, SaveOutlined,
-  UndoOutlined, UploadOutlined, ZoomInOutlined, ZoomOutOutlined,
+  PauseCircleOutlined, PlayCircleOutlined, RedoOutlined, RocketOutlined,
+  SaveOutlined, StepForwardOutlined, UndoOutlined, UploadOutlined,
+  ZoomInOutlined, ZoomOutOutlined,
 } from '@ant-design/icons';
 import 'diagram-js/assets/diagram-js.css';
 import { Identity } from '../../api/types';
@@ -20,16 +21,26 @@ import {
 } from './model';
 import { bpmnGraphToXml, bpmnLocalProblems, bpmnXmlToGraph } from './xml';
 import { BpmnCanvasEditor, BpmnSelection, createBpmnEditor } from './diagram';
+import { BpmnSimulation, SimState } from './simulation';
 
 const PALETTE_GLYPH: Record<BpmnNodeType, string> = {
   startEvent: '○',
+  messageStart: '✉',
+  intermediateMessage: '✉',
   boundaryTimer: '◷',
   boundaryError: '⚡',
+  boundaryMessage: '✉',
   endEvent: '◉',
   userTask: '▭',
   serviceTask: '⚙',
+  scriptTask: '≡',
+  dmnTask: '▦',
+  callActivity: '⧉',
   exclusiveGateway: '◇',
   parallelGateway: '✚',
+  subProcess: '▣',
+  pool: '▤',
+  lane: '☰',
 };
 
 /**
@@ -49,6 +60,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const [version, setVersion] = useState<number | null>(null);
   const [deployedVersion, setDeployedVersion] = useState<number | null>(null);
+  const [definitionHasXml, setDefinitionHasXml] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +72,10 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const [showStart, setShowStart] = useState(false);
   const [variablesText, setVariablesText] = useState('{\n  "approved": true\n}');
   const [startResult, setStartResult] = useState<string | null>(null);
+  const [showSim, setShowSim] = useState(false);
+  const [simState, setSimState] = useState<SimState | null>(null);
+  const [simPlaying, setSimPlaying] = useState(false);
+  const simRef = useRef<BpmnSimulation | null>(null);
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<BpmnCanvasEditor | null>(null);
@@ -91,6 +107,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         setSavedSnapshot(JSON.stringify(loaded));
         setVersion(definition.version);
         setDeployedVersion(null);
+        setDefinitionHasXml(Boolean(definition.xml));
         setCanvasEpoch((epoch) => epoch + 1);
       })
       .catch((e: unknown) => {
@@ -147,6 +164,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       type: 'bpmn', key, name: model.name, content: graph, xml,
     });
     setSavedSnapshot(snapshot);
+    setDefinitionHasXml(true);
     setVersion(saved.version);
     return saved.version;
   };
@@ -164,7 +182,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   };
 
   const deploy = async (): Promise<void> => {
-    if (dirty || version == null) await save();
+    if (dirty || version == null || !definitionHasXml) await save();
     const result = await modelingApi.deployBpmn(identity, key);
     setDeployedVersion(result.version);
     setNotice(`Đã deploy ${result.key} v${result.version} (${result.deploymentId}).`);
@@ -205,6 +223,32 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       setError(`Import lỗi: ${describeError(e)}`);
     }
   };
+
+  const applySim = (state: SimState) => {
+    setSimState({ ...state, log: [...state.log] });
+    editorRef.current?.setSimulationMarkers(
+      state.tokens, state.visitedNodes, state.visitedEdges,
+    );
+  };
+  const resetSim = () => {
+    let variables: Record<string, unknown> = {};
+    try { variables = parseVariables(variablesText); } catch { variables = {}; }
+    simRef.current = new BpmnSimulation(graph, variables);
+    setSimPlaying(false);
+    applySim(simRef.current.state);
+  };
+  useEffect(() => {
+    if (!simPlaying || !simRef.current) return undefined;
+    const timer = window.setInterval(() => {
+      const sim = simRef.current;
+      if (!sim) return;
+      const state = sim.step();
+      applySim(state);
+      if (state.done || state.awaitingChoice) setSimPlaying(false);
+    }, 900);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simPlaying]);
 
   const selectedNode: BpmnNode | null = selection?.kind === 'node'
     ? graph.nodes.find((n) => n.id === selection.id) ?? null : null;
@@ -260,6 +304,11 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           onClick={() => void run(deploy)}><RocketOutlined /></IconBtn>
         <IconBtn label="Start process thử" active={showStart}
           onClick={() => setShowStart((v) => !v)}><PlayCircleOutlined /></IconBtn>
+        <IconBtn label="Token simulation" active={showSim}
+          onClick={() => {
+            setShowSim((v) => !v);
+            if (!showSim && !simRef.current) resetSim();
+          }}><StepForwardOutlined /></IconBtn>
         <IconBtn label="Export BPMN XML" disabled={busy}
           onClick={() => void onExport()}><DownloadOutlined /></IconBtn>
         <IconBtn label="Import BPMN XML"
@@ -380,6 +429,61 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     (dataObjectKey) => patchNode({ dataObjectKey }))}
                 </>
               )}
+              {(selectedNode.type === 'messageStart'
+                || selectedNode.type === 'intermediateMessage'
+                || selectedNode.type === 'boundaryMessage') && propField(
+                'Message name', 'Tên message (bpmn:Message) để correlate.',
+                selectedNode.props.messageName,
+                (messageName) => patchNode({ messageName }), 'vd: loanApproved',
+              )}
+              {selectedNode.type === 'scriptTask' && (
+                <>
+                  {propField('Script format', 'Ngôn ngữ script, vd groovy/javascript.',
+                    selectedNode.props.scriptFormat,
+                    (scriptFormat) => patchNode({ scriptFormat }), 'groovy')}
+                  <div className="field">
+                    <label>Script <Hint text="Mã chạy tại script task." /></label>
+                    <textarea rows={4} aria-label="Script"
+                      value={selectedNode.props.script ?? ''}
+                      onChange={(e) => patchNode({ script: e.target.value })} />
+                  </div>
+                </>
+              )}
+              {selectedNode.type === 'dmnTask' && (
+                <>
+                  {propField('Decision key',
+                    'Decision table key (flowable:decisionTableReferenceKey), vd loanDecision.',
+                    selectedNode.props.decisionKey,
+                    (decisionKey) => patchNode({ decisionKey }), 'loanDecision')}
+                  {propField('Mapping',
+                    'Mapping biến vào/ra dạng salary=salary; approved=approved (sr:reference).',
+                    selectedNode.props.decisionMapping,
+                    (decisionMapping) => patchNode({ decisionMapping }))}
+                  {propField('Result variable', 'Biến chứa kết quả DMN.',
+                    selectedNode.props.resultVariable,
+                    (resultVariable) => patchNode({ resultVariable }))}
+                </>
+              )}
+              {selectedNode.type === 'callActivity' && propField(
+                'Called process', 'Process definition key được gọi (calledElement).',
+                selectedNode.props.calledElement,
+                (calledElement) => patchNode({ calledElement }), 'vd: loanApproval',
+              )}
+              {selectedNode.type === 'subProcess' && (
+                <div className="field">
+                  <label>Expanded <Hint text="Collapsed ẩn node con trên canvas, XML vẫn giữ." /></label>
+                  <input type="checkbox" aria-label="Expanded"
+                    checked={selectedNode.props.expanded !== false}
+                    onChange={(e) => patchNode({ expanded: e.target.checked })} />
+                </div>
+              )}
+              {(selectedNode.type === 'pool' || selectedNode.type === 'lane'
+                || selectedNode.props.parentId) && (
+                <p className="muted">
+                  {selectedNode.props.parentId
+                    ? `Trong: ${selectedNode.props.parentId}` : 'Container cấp ngoài'}
+                </p>
+              )}
               {selectedNode.type === 'boundaryTimer' && propField(
                 'Timer duration', 'ISO-8601 duration, vd PT4H = 4 giờ, P1D = 1 ngày.',
                 selectedNode.props.timerDuration,
@@ -404,7 +508,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     }}>
                     <option value="">(chưa gắn)</option>
                     {graph.nodes
-                      .filter((n) => n.type === 'userTask' || n.type === 'serviceTask')
+                      .filter((n) => ['userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity', 'subProcess'].includes(n.type))
                       .map((n) => (
                         <option key={n.id} value={n.id}>{n.label} ({n.id})</option>
                       ))}
@@ -416,7 +520,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           {selectedEdge && (
             <>
               <div className="bpmn-properties-title">
-                Sequence flow <code>{selectedEdge.id}</code>
+                {selectedEdge.kind === 'message' ? 'Message flow' : 'Sequence flow'}
+                <code>{selectedEdge.id}</code>
               </div>
               <p className="muted">
                 {selectedEdge.source} → {selectedEdge.target}
@@ -436,6 +541,53 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           )}
         </aside>
       </div>
+
+      {showSim && (
+        <div className="modeling-run-panel bpmn-simulation">
+          <div className="bpmn-sim-controls">
+            <IconBtn label="Reset simulation" onClick={resetSim}>
+              <UndoOutlined /></IconBtn>
+            <IconBtn label="Step simulation"
+              disabled={!simState || simState.done || !!simState.awaitingChoice}
+              onClick={() => simRef.current && applySim(simRef.current.step())}>
+              <StepForwardOutlined /></IconBtn>
+            <IconBtn label={simPlaying ? 'Pause simulation' : 'Play simulation'}
+              active={simPlaying}
+              disabled={!simState || simState.done}
+              onClick={() => setSimPlaying((v) => !v)}>
+              {simPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+            </IconBtn>
+            <span className="muted">
+              {simState
+                ? `Step ${simState.stepCount} · token: ${simState.tokens.join(', ') || '—'}${simState.done ? ' · xong' : ''}`
+                : 'Chưa chạy'}
+            </span>
+          </div>
+          {simState?.awaitingChoice && (
+            <div className="bpmn-sim-choices">
+              <span>Chọn path:</span>
+              {simState.awaitingChoice.edgeIds.map((edgeId) => {
+                const edge = graph.edges.find((e) => e.id === edgeId);
+                return (
+                  <button key={edgeId} type="button" className="btn"
+                    onClick={() => simRef.current
+                      && applySim(simRef.current.choose(edgeId))}>
+                    {edge?.label || edge?.condition || edgeId}
+                    {edge ? ` → ${edge.target}` : ''}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <ol className="bpmn-sim-log" aria-label="Simulation log">
+            {(simState?.log || []).map((entry, index) => (
+              <li key={`${entry.nodeId}-${index}`}>
+                <strong>{entry.label}</strong> — {entry.note}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
 
       {showStart && (
         <div className="modeling-run-panel">

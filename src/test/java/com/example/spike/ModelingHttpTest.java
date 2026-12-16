@@ -236,6 +236,149 @@ class ModelingHttpTest {
                 .andExpect(jsonPath("$.result.decision").value("MANUAL_REVIEW"));
     }
 
+    @Test
+    void deployAndStartExtendedBpmnSubprocessPoolMessageScriptDmnCall() throws Exception {
+        // DMN + called process phải deploy trước để businessRule/call chạy được.
+        mockMvc.perform(post(BASE + "/dmn/loanDecision/deploy")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/bpmn/loanApproval/deploy")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk());
+
+        String key = "loanExtended" + System.nanoTime();
+        String content = """
+                {"nodes":[
+                  {"id":"poolBank","type":"pool","label":"Bank","x":40,"y":40,"w":900,"h":360,"props":{}},
+                  {"id":"laneOps","type":"lane","label":"Ops","x":68,"y":60,"w":850,"h":300,"props":{"parentId":"poolBank"}},
+                  {"id":"start","type":"startEvent","label":"Start","x":110,"y":110,"props":{"parentId":"laneOps"}},
+                  {"id":"sub","type":"subProcess","label":"Review","x":200,"y":80,"w":360,"h":220,"props":{"parentId":"laneOps","expanded":true}},
+                  {"id":"subStart","type":"startEvent","label":"Sub start","x":230,"y":160,"props":{"parentId":"sub"}},
+                  {"id":"review","type":"userTask","label":"Review","x":320,"y":140,"props":{"parentId":"sub","assignee":"olivia"}},
+                  {"id":"subEnd","type":"endEvent","label":"Sub end","x":500,"y":160,"props":{"parentId":"sub"}},
+                  {"id":"script","type":"scriptTask","label":"Calc","x":620,"y":100,"props":{"parentId":"laneOps","scriptFormat":"groovy","script":"execution.setVariable('calculated', true)"}},
+                  {"id":"dmn","type":"dmnTask","label":"Decide","x":620,"y":220,"props":{"decisionKey":"loanDecision","resultVariable":"decision"}},
+                  {"id":"call","type":"callActivity","label":"Call","x":780,"y":220,"props":{"calledElement":"loanApproval"}},
+                  {"id":"catchMsg","type":"intermediateMessage","label":"Wait docs","x":800,"y":100,"props":{"messageName":"docsReceived"}},
+                  {"id":"end","type":"endEvent","label":"Done","x":880,"y":110,"props":{"parentId":"laneOps"}}],
+                 "edges":[
+                  {"id":"f1","source":"start","target":"sub"},
+                  {"id":"f2","source":"subStart","target":"review"},
+                  {"id":"f3","source":"review","target":"subEnd"},
+                  {"id":"f4","source":"sub","target":"script"},
+                  {"id":"f5","source":"script","target":"dmn"},
+                  {"id":"f6","source":"dmn","target":"call"},
+                  {"id":"f7","source":"call","target":"catchMsg"},
+                  {"id":"f8","source":"catchMsg","target":"end"}]}
+                """;
+        String xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    xmlns:flowable="http://flowable.org/bpmn"
+                    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                    id="Definitions_%s" targetNamespace="http://orchestrate.example/bpmn">
+                  <collaboration id="Collaboration_1">
+                    <participant id="poolBank" name="Bank" processRef="%s"/>
+                  </collaboration>
+                  <message id="Message_docsReceived" name="docsReceived"/>
+                  <process id="%s" name="Loan Extended" isExecutable="true">
+                    <laneSet id="LaneSet_1">
+                      <lane id="laneOps" name="Ops">
+                        <flowNodeRef>start</flowNodeRef><flowNodeRef>sub</flowNodeRef>
+                        <flowNodeRef>script</flowNodeRef><flowNodeRef>end</flowNodeRef>
+                      </lane>
+                    </laneSet>
+                    <startEvent id="start" name="Start"/>
+                    <subProcess id="sub" name="Review">
+                      <startEvent id="subStart" name="Sub start"/>
+                      <userTask id="review" name="Review" flowable:assignee="olivia"/>
+                      <endEvent id="subEnd" name="Sub end"/>
+                      <sequenceFlow id="f2" sourceRef="subStart" targetRef="review"/>
+                      <sequenceFlow id="f3" sourceRef="review" targetRef="subEnd"/>
+                    </subProcess>
+                    <scriptTask id="script" name="Calc" scriptFormat="groovy">
+                      <script>execution.setVariable('calculated', true)</script>
+                    </scriptTask>
+                    <serviceTask id="dmn" name="Decide" flowable:type="dmn">
+                      <extensionElements>
+                        <flowable:field name="decisionTableReferenceKey">
+                          <flowable:string>loanDecision</flowable:string>
+                        </flowable:field>
+                        <flowable:field name="decisionTableSameDeployment">
+                          <flowable:string>false</flowable:string>
+                        </flowable:field>
+                      </extensionElements>
+                    </serviceTask>
+                    <callActivity id="call" name="Call" calledElement="loanApproval"/>
+                    <intermediateCatchEvent id="catchMsg" name="Wait docs">
+                      <messageEventDefinition id="catchMsg_messageDef" messageRef="Message_docsReceived"/>
+                    </intermediateCatchEvent>
+                    <endEvent id="end" name="Done"/>
+                    <sequenceFlow id="f1" sourceRef="start" targetRef="sub"/>
+                    <sequenceFlow id="f4" sourceRef="sub" targetRef="script"/>
+                    <sequenceFlow id="f5" sourceRef="script" targetRef="dmn"/>
+                    <sequenceFlow id="f6" sourceRef="dmn" targetRef="call"/>
+                    <sequenceFlow id="f7" sourceRef="call" targetRef="catchMsg"/>
+                    <sequenceFlow id="f8" sourceRef="catchMsg" targetRef="end"/>
+                  </process>
+                </definitions>
+                """.formatted(key, key, key);
+        String body = objectMapper.writeValueAsString(java.util.Map.of(
+                "type", "bpmn", "key", key, "name", "Loan Extended",
+                "content", objectMapper.readTree(content), "xml", xml));
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+
+        String validateBody = objectMapper.writeValueAsString(java.util.Map.of(
+                "content", objectMapper.readTree(content), "xml", xml));
+        mockMvc.perform(post(BASE + "/bpmn/" + key + "/validate")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON).content(validateBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.problems.length()").value(0));
+
+        mockMvc.perform(post(BASE + "/bpmn/" + key + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value(key));
+        mockMvc.perform(post(BASE + "/bpmn/" + key + "/start")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"variables\":{\"salary\":6000,\"riskTier\":\"LOW\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.processInstanceId").isNotEmpty())
+                .andExpect(jsonPath("$.processDefinitionKey").value(key));
+    }
+
+    @Test
+    void validateExtendedBpmnReportsSubprocessAndReferenceProblems() throws Exception {
+        String body = """
+                {"content":{"nodes":[
+                    {"id":"start","type":"startEvent","label":"Start","props":{}},
+                    {"id":"sub","type":"subProcess","label":"Empty sub","props":{}},
+                    {"id":"dmn","type":"dmnTask","label":"Decide","props":{}},
+                    {"id":"call","type":"callActivity","label":"Call","props":{}},
+                    {"id":"end","type":"endEvent","label":"End","props":{}}],
+                   "edges":[{"id":"e1","source":"start","target":"sub"}]},
+                 "xml":""}
+                """;
+        MvcResult result = mockMvc.perform(post(BASE + "/bpmn/extendedCheck/validate")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode problems = objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("problems");
+        assertThat(problemIds(problems)).contains(
+                "BPMN_SUBPROCESS_START_MISSING",
+                "BPMN_SUBPROCESS_END_MISSING",
+                "BPMN_DMN_DECISION_MISSING",
+                "BPMN_CALL_ELEMENT_MISSING");
+    }
+
     private java.util.List<String> problemIds(JsonNode problems) {
         java.util.List<String> ids = new java.util.ArrayList<>();
         problems.forEach(p -> ids.add(p.path("id").asString()));

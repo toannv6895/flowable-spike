@@ -3,9 +3,11 @@
 // mở rộng parallel gateway, boundary error và reference event/data.
 
 export type BpmnNodeType =
-  | 'startEvent' | 'userTask' | 'serviceTask'
+  | 'startEvent' | 'messageStart' | 'intermediateMessage'
+  | 'userTask' | 'serviceTask' | 'scriptTask' | 'dmnTask' | 'callActivity'
   | 'exclusiveGateway' | 'parallelGateway'
-  | 'boundaryTimer' | 'boundaryError' | 'endEvent';
+  | 'boundaryTimer' | 'boundaryError' | 'boundaryMessage' | 'endEvent'
+  | 'subProcess' | 'pool' | 'lane';
 
 export interface BpmnNodeProps {
   assignee?: string;
@@ -21,6 +23,18 @@ export interface BpmnNodeProps {
   errorCode?: string;
   /** Node chủ của boundary event (task được gắn). */
   hostId?: string;
+  /** Container chứa node: subProcess hoặc lane; lane chứa trong pool. */
+  parentId?: string;
+  /** Subprocess expanded (true) hay collapsed (false, ẩn node con). */
+  expanded?: boolean;
+  messageName?: string;
+  script?: string;
+  scriptFormat?: string;
+  decisionKey?: string;
+  /** Mapping biến vào/ra DMN dạng text, vd salary=salary; approved=approved. */
+  decisionMapping?: string;
+  resultVariable?: string;
+  calledElement?: string;
 }
 
 export interface BpmnNode {
@@ -29,6 +43,9 @@ export interface BpmnNode {
   label: string;
   x: number;
   y: number;
+  /** Kích thước container (subProcess/pool/lane); node thường theo type. */
+  w?: number;
+  h?: number;
   props: BpmnNodeProps;
 }
 
@@ -38,6 +55,9 @@ export interface BpmnEdge {
   target: string;
   label?: string;
   condition?: string;
+  /** sequence (mặc định) hoặc message flow giữa các pool. */
+  kind?: 'sequence' | 'message';
+  messageName?: string;
 }
 
 export interface BpmnGraph {
@@ -46,24 +66,57 @@ export interface BpmnGraph {
 }
 
 export const BPMN_NODE_TYPES: Record<BpmnNodeType, {
-  label: string; w: number; h: number; group: 'Events' | 'Tasks' | 'Gateways';
+  label: string; w: number; h: number;
+  group: 'Events' | 'Tasks' | 'Gateways' | 'Containers';
 }> = {
   startEvent: { label: 'Start', w: 36, h: 36, group: 'Events' },
+  messageStart: { label: 'Message start', w: 36, h: 36, group: 'Events' },
+  intermediateMessage: { label: 'Message catch', w: 36, h: 36, group: 'Events' },
   boundaryTimer: { label: 'Boundary timer', w: 36, h: 36, group: 'Events' },
   boundaryError: { label: 'Boundary error', w: 36, h: 36, group: 'Events' },
+  boundaryMessage: { label: 'Boundary message', w: 36, h: 36, group: 'Events' },
   endEvent: { label: 'End', w: 36, h: 36, group: 'Events' },
   userTask: { label: 'User task', w: 130, h: 80, group: 'Tasks' },
   serviceTask: { label: 'Service task', w: 130, h: 80, group: 'Tasks' },
+  scriptTask: { label: 'Script task', w: 130, h: 80, group: 'Tasks' },
+  dmnTask: { label: 'DMN task', w: 130, h: 80, group: 'Tasks' },
+  callActivity: { label: 'Call activity', w: 130, h: 80, group: 'Tasks' },
   exclusiveGateway: { label: 'Exclusive', w: 50, h: 50, group: 'Gateways' },
   parallelGateway: { label: 'Parallel', w: 50, h: 50, group: 'Gateways' },
+  subProcess: { label: 'Subprocess', w: 360, h: 230, group: 'Containers' },
+  pool: { label: 'Pool', w: 760, h: 300, group: 'Containers' },
+  lane: { label: 'Lane', w: 720, h: 140, group: 'Containers' },
 };
 
-export const BPMN_PALETTE_GROUPS: ('Events' | 'Tasks' | 'Gateways')[] = [
-  'Events', 'Tasks', 'Gateways',
+export const BPMN_PALETTE_GROUPS: ('Events' | 'Tasks' | 'Gateways' | 'Containers')[] = [
+  'Events', 'Tasks', 'Gateways', 'Containers',
 ];
 
 export function isBoundary(type: BpmnNodeType): boolean {
-  return type === 'boundaryTimer' || type === 'boundaryError';
+  return type === 'boundaryTimer' || type === 'boundaryError'
+    || type === 'boundaryMessage';
+}
+
+export function isContainer(type: BpmnNodeType): boolean {
+  return type === 'subProcess' || type === 'pool' || type === 'lane';
+}
+
+export function nodeSize(node: BpmnNode): { w: number; h: number } {
+  const def = BPMN_NODE_TYPES[node.type];
+  return { w: node.w ?? def.w, h: node.h ?? def.h };
+}
+
+/** Pool chứa node (qua lane/subprocess lồng nhau), null nếu ngoài pool. */
+export function poolOf(graph: BpmnGraph, nodeId: string): string | null {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  let current = byId.get(nodeId);
+  const seen = new Set<string>();
+  while (current && !seen.has(current.id)) {
+    if (current.type === 'pool') return current.id;
+    seen.add(current.id);
+    current = current.props.parentId ? byId.get(current.props.parentId) : undefined;
+  }
+  return null;
 }
 
 let uid = 0;
@@ -127,13 +180,16 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
     // attachedTo/timerDuration ở cấp node); chuẩn hoá về schema editor.
     let type = String(item.type ?? '') as BpmnNodeType;
     if ((type as string) === 'boundaryEvent') {
-      type = item.errorCode ? 'boundaryError' : 'boundaryTimer';
+      type = item.errorCode ? 'boundaryError'
+        : item.messageName ? 'boundaryMessage' : 'boundaryTimer';
     }
     if (!(type in BPMN_NODE_TYPES) || !item.id) continue;
     const flat: Record<string, unknown> = {};
     for (const field of ['assignee', 'formKey', 'slaKey', 'serviceKey',
       'operationKey', 'eventKey', 'dataObjectKey', 'timerDuration',
-      'errorCode'] as const) {
+      'errorCode', 'parentId', 'messageName', 'script', 'scriptFormat',
+      'decisionKey', 'decisionMapping', 'resultVariable',
+      'calledElement'] as const) {
       if (item[field]) flat[field] = item[field];
     }
     if (item.attachedTo) flat.hostId = item.attachedTo;
@@ -143,6 +199,8 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       label: String(item.label ?? BPMN_NODE_TYPES[type].label),
       x: Number(item.x ?? 100),
       y: Number(item.y ?? 100),
+      w: item.w ? Number(item.w) : undefined,
+      h: item.h ? Number(item.h) : undefined,
       props: {
         ...flat,
         ...(item.props && typeof item.props === 'object' ? item.props : {}),
@@ -162,6 +220,8 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       target: String(item.target),
       label: item.label ? String(item.label) : undefined,
       condition: item.condition ? String(item.condition) : undefined,
+      kind: item.kind === 'message' ? 'message' : undefined,
+      messageName: item.messageName ? String(item.messageName) : undefined,
     });
   }
   return { nodes, edges };
@@ -182,6 +242,8 @@ export const SR_MODDLE = {
       { name: 'slaKey', isAttr: true, type: 'String' },
       { name: 'eventKey', isAttr: true, type: 'String' },
       { name: 'dataObjectKey', isAttr: true, type: 'String' },
+      { name: 'decisionKey', isAttr: true, type: 'String' },
+      { name: 'decisionMapping', isAttr: true, type: 'String' },
     ],
   }],
 };
@@ -197,6 +259,25 @@ export const FLOWABLE_BPMN_MODDLE = {
     {
       name: 'ServiceTask', extends: ['bpmn:ServiceTask'],
       properties: [{ name: 'delegateExpression', isAttr: true, type: 'String' }],
+    },
+    {
+      // Flowable DMN task = serviceTask flowable:type="dmn" (businessRuleTask
+      // là Drools, cần kie/drools không có trong stack).
+      name: 'DmnServiceTask', extends: ['bpmn:ServiceTask'],
+      properties: [
+        { name: 'type', isAttr: true, type: 'String' },
+        { name: 'decisionTableReferenceKey', isAttr: true, type: 'String' },
+        { name: 'decisionTableSameDeployment', isAttr: true, type: 'Boolean' },
+        { name: 'decisionTableThrowErrorOnNoHits', isAttr: true, type: 'Boolean' },
+        { name: 'resultVariable', isAttr: true, type: 'String' },
+      ],
+    },
+    {
+      name: 'Field', superClass: ['Element'],
+      properties: [
+        { name: 'name', isAttr: true, type: 'String' },
+        { name: 'string', type: 'String' },
+      ],
     },
   ],
 };
