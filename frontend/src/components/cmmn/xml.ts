@@ -106,6 +106,17 @@ function referenceAttrs(node: CmmnNode): Record<string, string> {
   put('emailTo', p.emailTo);
   put('emailSubject', p.emailSubject);
   put('emailBody', p.emailBody);
+  put('assigneeType', p.assigneeType);
+  put('assigneeExpression', p.assigneeExpression);
+  put('routingDecisionKey', p.routingDecisionKey);
+  put('automationKind', p.automationKind);
+  put('documentTemplate', p.documentTemplate);
+  put('duplicateKeyFields', p.duplicateKeyFields);
+  put('updateVariables', p.updateVariables);
+  if (p.approvalLinkEnabled !== undefined) {
+    attrs.approvalLinkEnabled = String(p.approvalLinkEnabled);
+  }
+  if (p.waitForChild !== undefined) attrs.waitForChild = String(p.waitForChild);
   // Discretionary trong planFragment bị hoist planningTable của stage;
   // giữ parent gốc để import khôi phục đúng container.
   if (p.discretionary) put('parentId', p.parentId);
@@ -197,6 +208,8 @@ export async function cmmnGraphToXml(
     if (flowableType) attrs.type = flowableType;
     if (node.type === 'serviceTask') {
       attrs.delegateExpression = p.delegateExpression
+        || (!p.className && !p.expression && p.automationKind
+          ? '${lifecycleAutomationTask}' : undefined)
         || (!p.className && !p.expression && p.serviceKey
           ? '${serviceRegistryTask}' : undefined);
       attrs.class = p.className || undefined;
@@ -753,6 +766,22 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
     props.emailTo = reference.emailTo || undefined;
     props.emailSubject = reference.emailSubject || undefined;
     props.emailBody = reference.emailBody || undefined;
+    props.assigneeType = ['user', 'group', 'expression', 'decision', 'initiator']
+      .includes(reference.assigneeType) ? reference.assigneeType : undefined;
+    props.assigneeExpression = reference.assigneeExpression || undefined;
+    props.routingDecisionKey = reference.routingDecisionKey || undefined;
+    props.automationKind = ['email', 'generateDocument', 'searchDuplicate',
+      'updateVariables'].includes(reference.automationKind)
+      ? reference.automationKind : undefined;
+    props.documentTemplate = reference.documentTemplate || undefined;
+    props.duplicateKeyFields = reference.duplicateKeyFields || undefined;
+    props.updateVariables = reference.updateVariables || undefined;
+    if (reference.approvalLinkEnabled != null) {
+      props.approvalLinkEnabled = reference.approvalLinkEnabled === 'true';
+    }
+    if (reference.waitForChild != null) {
+      props.waitForChild = reference.waitForChild === 'true';
+    }
   }
   const formRef = values.find((value) => value.$type === 'form:Reference');
   if (formRef?.key) props.formKey = formRef.key;
@@ -1209,7 +1238,7 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     nodeId?: string) => {
     if (!value) return;
     for (const part of value.split(',').map((v) => v.trim()).filter(Boolean)) {
-      if (!IDENT_PATTERN.test(part) && !/^\$\{[\w.]+\}$/.test(part)) {
+      if (!IDENT_PATTERN.test(part) && !/^\$\{[\s\S]+\}$/.test(part)) {
         add(`${label} "${part}" sai format (user/group hoặc \${biến}).`, nodeId);
       }
     }
@@ -1232,7 +1261,7 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
       add(`Decision task "${node.label}" chưa chọn decision.`, node.id);
     }
     if (node.type === 'serviceTask' && !p.serviceKey && !p.delegateExpression
-      && !p.className && !p.expression) {
+      && !p.automationKind && !p.className && !p.expression) {
       add(`Service task "${node.label}" chưa có service/delegate/class/expression.`,
         node.id);
     }
@@ -1273,10 +1302,19 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
       ['form', p.formKey], ['SLA', p.slaKey], ['service', p.serviceKey],
       ['event', p.eventKey], ['data', p.dataObjectKey],
       ['process', p.processKey], ['case', p.caseKey],
-      ['decision', p.decisionKey], ['channel', p.channelKey],
+      ['decision', p.decisionKey], ['routing decision', p.routingDecisionKey],
+      ['channel', p.channelKey],
       ['security policy', p.securityPolicyKey],
       ['sequence', p.sequenceKey], ['case view page', p.caseViewPageKey],
     ] as [string, string | undefined][]) checkKey(label, value, node);
+    if (p.assigneeType === 'decision' && !p.routingDecisionKey) {
+      add(`"${node.label}" routing theo decision nhưng chưa chọn `
+        + 'routing decision key.', node.id);
+    }
+    if (p.assigneeType === 'expression' && !p.assigneeExpression) {
+      add(`"${node.label}" routing theo expression nhưng chưa nhập `
+        + 'assignee expression.', node.id);
+    }
     checkPeople(`"${node.label}" assignee`, p.assignee, node.id);
     checkPeople(`"${node.label}" candidates`, p.candidates, node.id);
     checkCondition(`"${node.label}" completion`, p.completionCondition, node.id);
@@ -1444,7 +1482,8 @@ export function cmmnWhereUsed(
     ['variable', 'variableName'],
     ['security', 'securityPolicyKey'], ['sequence', 'sequenceKey'],
     ['status', 'businessStatus'], ['caseView', 'caseViewPageKey'],
-    ['category', 'category'],
+    ['category', 'category'], ['routingDecision', 'routingDecisionKey'],
+    ['documentTemplate', 'documentTemplate'],
   ];
   const map = new Map<string, { kind: string; key: string; nodeIds: string[] }>();
   const put = (kind: string, key: string | undefined, nodeId?: string) => {

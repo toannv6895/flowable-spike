@@ -345,7 +345,7 @@ function PlanNode({ node, depth, busy, triggerable, onTrigger }: {
         </span>
         <code className="muted">{item.planItemDefinitionId}</code>
         {item.lifecyclePreset === 'email' && (
-          <span className="badge" title="Chưa gửi SMTP thật">Email · chưa SMTP</span>
+          <span className="badge">Email</span>
         )}
         {item.lifecyclePreset === 'approval' && (
           <span className="badge">Approval</span>

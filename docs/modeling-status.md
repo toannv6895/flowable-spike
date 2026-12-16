@@ -736,3 +736,33 @@ model có approval để sentry outcome evaluate được trước khi task xong
 Partial: email chưa SMTP; Form builder chỉ mở khi có form model cùng
 key trong app; thứ tự chevron Work theo plan item engine, có thể khác
 thứ tự cột Lifecycle khi thêm stage mới.
+
+### Lifecycle P2+P3 automation/routing/approval-link (2026-12-16)
+
+P2: Send email là serviceTask `automationKind=email` delegate
+`${lifecycleAutomationTask}` vào module `notification` mới: queue
+QUEUED/SENT/FAILED, render template `${var}`, gửi SMTP thật khi
+`spike.notification.smtp-enabled=true` + `spring.mail.*`, chưa cấu hình
+thì QUEUED rõ trạng thái (API `GET/POST /api/notifications/emails`).
+Insert variable trong panel email từ data contract + caseInstanceId/
+initiator/outcome. Approval routing Assignee type
+User/Group/Expression/Decision/Initiator (expression/decision/initiator
+ghi assignee expression chuẩn; case start seed biến `initiator`).
+Automation preset Generate document / Search duplicate / Update
+variables chạy qua cùng delegate, set generatedDocument/
+duplicateCount/duplicateFound/biến đích.
+
+P3: Approval link token hash SHA-256, hết hạn, dùng một lần
+(`POST /api/notifications/approval-links`, action public approve/reject
+complete task outcome, dùng lại/hết hạn 410). Case task Wait for child
+case (blocking) + Data in/out mapping; test cha chờ con complete và
+mappingOut truyền dữ liệu về.
+
+Verify: vitest 211/211, tsc + build PASS; mvn 250 run / 0 fail /
+3 skipped broker gate (LifecycleAutomationTest 7/7). Browser Chromium
+thật evidence `128-lifecycle-p2-presets.png`,
+`129-lifecycle-p2-email.png`, `130-lifecycle-p23-xml.png`,
+`131-lifecycle-p23-deploy.png`, 0 pageerror; API email test QUEUED +
+template render đúng. Partial: SMTP chưa cấu hình thật trong sandbox
+(queue), decision routing cần Decision task trước gán `routingAssignee`,
+approval link chưa gắn attachment.

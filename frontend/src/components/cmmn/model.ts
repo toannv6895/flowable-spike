@@ -151,10 +151,29 @@ export interface CmmnNodeProps {
   emailTo?: string;
   emailSubject?: string;
   emailBody?: string;
+  /** Approval routing: cách xác định assignee (sr:reference). */
+  assigneeType?: 'user' | 'group' | 'expression' | 'decision' | 'initiator';
+  /** Biểu thức gốc khi assigneeType=expression; assignee = ${...} của nó. */
+  assigneeExpression?: string;
+  /** DMN decision key khi assigneeType=decision; assignee=${routingAssignee}. */
+  routingDecisionKey?: string;
+  /** Automation preset chạy qua delegate ${lifecycleAutomationTask}. */
+  automationKind?: 'email' | 'generateDocument' | 'searchDuplicate' | 'updateVariables';
+  /** automationKind=generateDocument: document template key. */
+  documentTemplate?: string;
+  /** automationKind=searchDuplicate: field khóa, cách nhau dấu phẩy. */
+  duplicateKeyFields?: string;
+  /** automationKind=updateVariables: "name=value; a=b" (value có thể ${...}). */
+  updateVariables?: string;
+  /** Approval: cho duyệt qua link email/mobile (sr:reference). */
+  approvalLinkEnabled?: boolean;
+  /** Case task: chờ case con hoàn thành (= blocking). */
+  waitForChild?: boolean;
 }
 
 export type LifecyclePreset =
   | 'humanForm' | 'approval' | 'service' | 'decision' | 'email'
+  | 'generateDocument' | 'searchDuplicate' | 'updateVariables'
   | 'process' | 'case' | 'wait';
 
 /** Thuộc tính cấp case (panel Case khi không chọn element). */
@@ -396,11 +415,13 @@ const PROP_FIELDS = [
   'lifecycleProcess', 'lifecycleCondition', 'lifecycleEntryCondition',
   'lifecycleReturnStageId', 'lifecycleReturnCondition', 'lifecyclePreset',
   'approvalApproveStageId', 'approvalRejectStageId', 'lifecycleTransition',
-  'emailTo', 'emailSubject', 'emailBody',
+  'emailTo', 'emailSubject', 'emailBody', 'assigneeType',
+  'assigneeExpression', 'routingDecisionKey', 'automationKind',
+  'documentTemplate', 'duplicateKeyFields', 'updateVariables',
 ] as const;
 const PROP_FLAGS = [
   'repeatable', 'required', 'manualActivation', 'discretionary', 'autoComplete',
-  'blocking',
+  'blocking', 'approvalLinkEnabled', 'waitForChild',
 ] as const;
 
 /** Chuẩn hoá content đọc từ backend; null nếu không phải graph. */
@@ -423,18 +444,30 @@ export function normalizeCmmnGraph(raw: unknown): CmmnGraph | null {
     if (Number.isFinite(Number(item.lifecycleOrder))) {
       flat.lifecycleOrder = Number(item.lifecycleOrder);
     }
+    const props = {
+      ...flat,
+      ...(item.props && typeof item.props === 'object' ? item.props : {}),
+    } as CmmnNodeProps;
+    // Email preset bản cũ là scriptTask xếp hàng; nay là serviceTask
+    // automationKind=email qua delegate lifecycleAutomationTask.
+    let nodeType = type;
+    if (nodeType === 'scriptTask' && props.lifecyclePreset === 'email') {
+      nodeType = 'serviceTask';
+      props.automationKind = 'email';
+      props.delegateExpression = props.delegateExpression
+        || '${lifecycleAutomationTask}';
+      delete props.script;
+      delete props.scriptFormat;
+    }
     nodes.push({
       id: String(item.id),
-      type,
+      type: nodeType,
       label: String(item.label ?? CMMN_NODE_TYPES[type].label),
       x: Number(item.x ?? 100),
       y: Number(item.y ?? 100),
       w: item.w ? Number(item.w) : undefined,
       h: item.h ? Number(item.h) : undefined,
-      props: {
-        ...flat,
-        ...(item.props && typeof item.props === 'object' ? item.props : {}),
-      } as CmmnNodeProps,
+      props,
     });
   }
   if (nodes.length === 0) return null;
@@ -577,6 +610,15 @@ export const SR_CMMN_MODDLE = {
       { name: 'emailTo', isAttr: true, type: 'String' },
       { name: 'emailSubject', isAttr: true, type: 'String' },
       { name: 'emailBody', isAttr: true, type: 'String' },
+      { name: 'assigneeType', isAttr: true, type: 'String' },
+      { name: 'assigneeExpression', isAttr: true, type: 'String' },
+      { name: 'routingDecisionKey', isAttr: true, type: 'String' },
+      { name: 'automationKind', isAttr: true, type: 'String' },
+      { name: 'documentTemplate', isAttr: true, type: 'String' },
+      { name: 'duplicateKeyFields', isAttr: true, type: 'String' },
+      { name: 'updateVariables', isAttr: true, type: 'String' },
+      { name: 'approvalLinkEnabled', isAttr: true, type: 'String' },
+      { name: 'waitForChild', isAttr: true, type: 'String' },
       { name: 'sentryGenerated', isAttr: true, type: 'String' },
     ],
   }, {

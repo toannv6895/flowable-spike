@@ -181,6 +181,18 @@ public class CmmnRuntimeService {
      */
     public StartResult start(String tenantId, String key, Map<String, Object> variables,
                              Set<String> callerGroups) {
+        return start(tenantId, key, variables, callerGroups, null);
+    }
+
+    /**
+     * As {@link #start(String, String, Map, Set)}, plus the caller becomes
+     * the case initiator: the {@code initiator} variable (assigneeType=
+     * initiator routing reads it) and the variable named by
+     * {@code caseProps.initiator} in the editor content, when configured.
+     * Explicit start variables win over the caller identity.
+     */
+    public StartResult start(String tenantId, String key, Map<String, Object> variables,
+                             Set<String> callerGroups, String callerUserId) {
         // 404 for another tenant's (or a missing) definition before touching the engine.
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
@@ -203,6 +215,13 @@ public class CmmnRuntimeService {
             if (definition.content() != null
                     && definition.content().toString().contains("outcome")) {
                 startVariables.putIfAbsent("outcome", "");
+            }
+            if (callerUserId != null && !callerUserId.isBlank()) {
+                startVariables.putIfAbsent("initiator", callerUserId);
+                String initiatorVariable = initiatorVariable(definition);
+                if (initiatorVariable != null) {
+                    startVariables.putIfAbsent(initiatorVariable, callerUserId);
+                }
             }
             var builder = cmmnRuntimeService.createCaseInstanceBuilder()
                     .caseDefinitionKey(key)
@@ -832,6 +851,16 @@ public class CmmnRuntimeService {
                 ? com.example.spike.modeling.domain.ModelingDefaults
                         .DEFAULT_TENANT
                 : tenantId;
+    }
+
+    /** Variable named by caseProps.initiator in the editor content, if valid. */
+    private String initiatorVariable(ModelingDefinition definition) {
+        JsonNode content = definition.content();
+        JsonNode caseProps = content != null && content.hasNonNull("caseProps")
+                ? content.get("caseProps") : null;
+        String variable = JsonNodes.text(caseProps, "initiator");
+        return variable != null && variable.matches("[A-Za-z_]\\w*")
+                ? variable : null;
     }
 
     private String requireXml(ModelingDefinition definition) {

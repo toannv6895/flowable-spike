@@ -1,0 +1,39 @@
+package com.example.spike.notification.domain;
+
+/**
+ * sr:reference attribute names shared with the editor (Lifecycle P2/P3
+ * props). The extension element lives in namespace
+ * {@code http://orchestrate.example/sr} with prefix {@code sr}; the delegate
+ * accepts either the prefix or a namespace ending in {@code /sr}.
+ */
+public final class SrReferenceKeys {
+    public static final String NAMESPACE = "http://orchestrate.example/sr";
+    public static final String PREFIX = "sr";
+    public static final String REFERENCE = "reference";
+
+    public static final String ASSIGNEE_TYPE = "assigneeType";
+    public static final String ASSIGNEE_EXPRESSION = "assigneeExpression";
+    public static final String ROUTING_DECISION_KEY = "routingDecisionKey";
+    public static final String AUTOMATION_KIND = "automationKind";
+    public static final String DOCUMENT_TEMPLATE = "documentTemplate";
+    public static final String DOCUMENT_NAME = "documentName";
+    public static final String DUPLICATE_KEY_FIELDS = "duplicateKeyFields";
+    public static final String UPDATE_VARIABLES = "updateVariables";
+    public static final String EMAIL_TO = "emailTo";
+    public static final String EMAIL_SUBJECT = "emailSubject";
+    public static final String EMAIL_BODY = "emailBody";
+    public static final String APPROVAL_LINK_ENABLED = "approvalLinkEnabled";
+    public static final String WAIT_FOR_CHILD = "waitForChild";
+
+    /** Variables the automation delegate writes back to the execution. */
+    public static final String VAR_EMAIL_STATUS = "emailStatus";
+    public static final String VAR_EMAIL_QUEUE_ID = "emailQueueId";
+    public static final String VAR_GENERATED_DOCUMENT = "generatedDocument";
+    public static final String VAR_DOCUMENT_NAME = "documentName";
+    public static final String VAR_DUPLICATE_COUNT = "duplicateCount";
+    public static final String VAR_DUPLICATE_FOUND = "duplicateFound";
+    public static final String VAR_DUPLICATE_IDS = "duplicateIds";
+
+    private SrReferenceKeys() {
+    }
+}

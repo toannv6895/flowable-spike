@@ -39,7 +39,10 @@ import {
 } from './diagram';
 import { CmmnSimState, CmmnSimulation } from './simulation';
 import { LifecycleView } from './LifecycleView';
-import { patchLifecycleNode } from './lifecycle';
+import {
+  AssigneeType, LIFECYCLE_AUTOMATION_DELEGATE, expressionAssignee,
+  patchAssigneeRouting, patchLifecycleNode,
+} from './lifecycle';
 
 const GLYPH: Record<CmmnNodeType, string> = {
   stage: '⬠', planFragment: '▱', humanTask: '▭', processTask: '⧉',
@@ -492,6 +495,13 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
       setEpoch((v) => v + 1);
     }
   };
+  const patchRouting = (type: AssigneeType) => {
+    if (!selectedNode) return;
+    const next = patchAssigneeRouting(graphRef.current, selectedNode.id, type);
+    const node = next.nodes.find((n) => n.id === selectedNode.id);
+    if (node) editorRef.current?.updateNode(node.id, node.label, node.props);
+    graphRef.current = next; initialRef.current = next; setGraph(next);
+  };
   const patchCase = (patch: Partial<CmmnCaseProps>) => {
     const caseProps = { ...(graphRef.current.caseProps || {}), ...patch };
     for (const k of Object.keys(caseProps) as (keyof CmmnCaseProps)[]) {
@@ -873,14 +883,53 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     {graph.nodes.filter((n) => n.type === 'stage').map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
                   </select>
                 </div>
+                {flag('Approval link', 'Duyệt qua link email/mobile.',
+                  selectedNode.props.approvalLinkEnabled,
+                  (v) => patchLifecycle({ approvalLinkEnabled: v }))}
               </>}
-              {selectedNode.props.lifecyclePreset === 'email' && <>
-                {field('To', 'Người nhận email · chưa SMTP.', selectedNode.props.emailTo,
+              {(selectedNode.props.automationKind === 'email'
+                || selectedNode.props.lifecyclePreset === 'email') && <>
+                {field('To', 'Người nhận email.', selectedNode.props.emailTo,
                   (v) => patchLifecycle({ emailTo: v || undefined }))}
                 {field('Subject', 'Tiêu đề email.', selectedNode.props.emailSubject,
                   (v) => patchLifecycle({ emailSubject: v || undefined }))}
-                {field('Body', 'Nội dung email.', selectedNode.props.emailBody,
+                {field('Body', 'Nội dung email, dùng ${biến}.', selectedNode.props.emailBody,
                   (v) => patchLifecycle({ emailBody: v || undefined }))}
+              </>}
+              {selectedNode.type === 'serviceTask'
+                && selectedNode.props.automationKind && <>
+                <div className="field">
+                  <label>Automation <Hint text="Delegate lifecycleAutomationTask." /></label>
+                  <select aria-label="Automation kind"
+                    value={selectedNode.props.automationKind}
+                    onChange={(e) => patchLifecycle({
+                      automationKind: e.target.value as
+                        NonNullable<CmmnNodeProps['automationKind']>,
+                      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
+                    })}>
+                    <option value="email">Send email</option>
+                    <option value="generateDocument">Generate document</option>
+                    <option value="searchDuplicate">Search duplicate</option>
+                    <option value="updateVariables">Update variables</option>
+                  </select>
+                </div>
+                {selectedNode.props.automationKind === 'generateDocument'
+                  && field('Document template', 'Document template key.',
+                    selectedNode.props.documentTemplate,
+                    (v) => patchLifecycle({ documentTemplate: v || undefined }),
+                    'loanContract')}
+                {selectedNode.props.automationKind === 'searchDuplicate'
+                  && field('Duplicate key fields',
+                    'Field khóa tìm trùng, cách nhau dấu phẩy.',
+                    selectedNode.props.duplicateKeyFields,
+                    (v) => patchLifecycle({ duplicateKeyFields: v || undefined }),
+                    'customerId, loanId')}
+                {selectedNode.props.automationKind === 'updateVariables'
+                  && field('Update variables',
+                    'name=value; a=b — value có thể là ${biến}.',
+                    selectedNode.props.updateVariables,
+                    (v) => patchLifecycle({ updateVariables: v || undefined }),
+                    'status=updated')}
               </>}
               {selectedNode.type !== 'stage' && <>
                 {selectedNode.type !== 'humanTask' && field('Assignee', 'Người xử lý plan item.',
@@ -893,10 +942,54 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   (v) => patchLifecycle({ lifecycleProcess: v || undefined }), 'Steps')}
               </>}
               {selectedNode.type === 'humanTask' && <>
-                {field('Assignee', 'CMMN assignee; vd olivia hoặc ${initiator}.',
-                  selectedNode.props.assignee, (v) => patchNode({ assignee: v }))}
-                {field('Candidate groups', 'flowable:candidateGroups, cách nhau dấu phẩy.',
-                  selectedNode.props.candidates, (v) => patchNode({ candidates: v }))}
+                <div className="field">
+                  <label>Assignee type <Hint text="User/Group/Expression/Decision/Initiator." /></label>
+                  <select aria-label="Assignee type"
+                    value={selectedNode.props.assigneeType ?? 'user'}
+                    onChange={(e) => patchRouting(e.target.value as AssigneeType)}>
+                    <option value="user">User</option>
+                    <option value="group">Group</option>
+                    <option value="expression">Expression</option>
+                    <option value="decision">Decision</option>
+                    <option value="initiator">Initiator</option>
+                  </select>
+                </div>
+                {(selectedNode.props.assigneeType ?? 'user') === 'user'
+                  && field('Assignee', 'CMMN assignee; vd olivia hoặc ${initiator}.',
+                    selectedNode.props.assignee, (v) => patchNode({ assignee: v }))}
+                {selectedNode.props.assigneeType === 'group'
+                  && field('Candidate groups', 'flowable:candidateGroups, cách nhau dấu phẩy.',
+                    selectedNode.props.candidates, (v) => patchNode({ candidates: v }))}
+                {selectedNode.props.assigneeType === 'expression'
+                  && field('Assignee expression',
+                    'Biến/biểu thức xác định assignee; assignee = ${...}.',
+                    selectedNode.props.assigneeExpression,
+                    (v) => patchLifecycle({
+                      assigneeExpression: v || undefined,
+                      assignee: expressionAssignee(v),
+                    }), 'managerId')}
+                {selectedNode.props.assigneeType === 'decision' && <>
+                  {field('Routing decision',
+                    'DMN decision key; assignee = ${routingAssignee}.',
+                    selectedNode.props.routingDecisionKey,
+                    (v) => patchLifecycle({
+                      routingDecisionKey: v || undefined,
+                      assignee: '${routingAssignee}',
+                    }), 'routingDecision')}
+                  <p className="lifecycle-note">
+                    Thêm Decision task trước step này để decision gán
+                    routingAssignee.
+                  </p>
+                </>}
+                {selectedNode.props.assigneeType === 'initiator' && (
+                  <p className="lifecycle-note">
+                    Assignee = {'${initiator}'} (người khởi tạo case).
+                  </p>
+                )}
+                {selectedNode.props.lifecyclePreset !== 'approval'
+                  && flag('Approval link', 'Duyệt qua link email/mobile.',
+                    selectedNode.props.approvalLinkEnabled,
+                    (v) => patchLifecycle({ approvalLinkEnabled: v }))}
                 {field('Form', 'Form key gắn task.', selectedNode.props.formKey,
                   (v) => patchNode({ formKey: v }), 'loanApplication')}
                 {field('SLA', 'SLA key gắn task.', selectedNode.props.slaKey,
@@ -905,9 +998,16 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               {selectedNode.type === 'processTask' && field('Process',
                 'BPMN process key.', selectedNode.props.processKey,
                 (v) => patchNode({ processKey: v }), 'loanApproval')}
-              {selectedNode.type === 'caseTask' && field('Case',
-                'CMMN case key.', selectedNode.props.caseKey,
-                (v) => patchNode({ caseKey: v }))}
+              {selectedNode.type === 'caseTask' && <>
+                {field('Case key', 'CMMN case key của case con.',
+                  selectedNode.props.caseKey,
+                  (v) => patchNode({ caseKey: v }))}
+                {flag('Wait for child case',
+                  'Blocking: chờ case con hoàn thành.',
+                  selectedNode.props.waitForChild
+                    ?? selectedNode.props.blocking !== false,
+                  (v) => patchLifecycle({ waitForChild: v }))}
+              </>}
               {selectedNode.type === 'decisionTask' && field('Decision',
                 'DMN decision key.', selectedNode.props.decisionKey,
                 (v) => patchNode({ decisionKey: v }), 'loanDecision')}
@@ -1004,9 +1104,11 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 </div>
               </>}
               {['processTask', 'caseTask', 'decisionTask'].includes(selectedNode.type) && <>
-                {field('Mapping in', 'source=target; a=b.',
+                {field(selectedNode.type === 'caseTask' ? 'Data in' : 'Mapping in',
+                  'source=target; a=b.',
                   selectedNode.props.mappingIn, (v) => patchNode({ mappingIn: v }))}
-                {field('Mapping out', 'source=target; a=b.',
+                {field(selectedNode.type === 'caseTask' ? 'Data out' : 'Mapping out',
+                  'source=target; a=b.',
                   selectedNode.props.mappingOut, (v) => patchNode({ mappingOut: v }))}
               </>}
               {field('Service', 'Service Registry key.', selectedNode.props.serviceKey,

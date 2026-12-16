@@ -314,23 +314,111 @@ export function addLifecycleStep(
   return { graph: regenerateLifecycleSentries(renumber(next)), id };
 }
 
+/** Delegate backend chạy mọi automation preset (email/document/...). */
+export const LIFECYCLE_AUTOMATION_DELEGATE = '${lifecycleAutomationTask}';
+
+export type AssigneeType = NonNullable<CmmnNodeProps['assigneeType']>;
+
+/** "managerId" -> "${managerId}"; đã có ${...} thì giữ nguyên. */
+export function expressionAssignee(expression?: string): string | undefined {
+  const value = (expression || '').trim();
+  if (!value) return undefined;
+  return value.startsWith('${') && value.endsWith('}') ? value : `\${${value}}`;
+}
+
+/**
+ * Đổi cách routing assignee của approval/human task. value là giá trị
+ * nhập kèm theo loại (user/group/expression/routing decision key);
+ * trống thì giữ giá trị cũ tương ứng. Initiator đồng thời đặt
+ * caseProps.initiator='initiator' để engine ghi người khởi tạo.
+ */
+export function patchAssigneeRouting(
+  graph: CmmnGraph, id: string, type: AssigneeType, value?: string,
+): CmmnGraph {
+  const node = graph.nodes.find((n) => n.id === id);
+  if (!node) return graph;
+  const plainAssignee = node.props.assignee
+    && !node.props.assignee.startsWith('${') ? node.props.assignee : undefined;
+  const patch: Partial<CmmnNodeProps> = { assigneeType: type };
+  if (type === 'user') {
+    patch.assignee = value ?? plainAssignee;
+  } else if (type === 'group') {
+    patch.candidates = value ?? node.props.candidates;
+    patch.assignee = undefined;
+  } else if (type === 'expression') {
+    patch.assigneeExpression = value ?? node.props.assigneeExpression;
+    patch.assignee = expressionAssignee(patch.assigneeExpression);
+  } else if (type === 'decision') {
+    patch.routingDecisionKey = value ?? node.props.routingDecisionKey;
+    patch.assignee = '${routingAssignee}';
+  } else {
+    patch.assignee = '${initiator}';
+  }
+  const next = patchLifecycleNode(graph, id, patch);
+  if (type === 'initiator') {
+    next.caseProps = { ...next.caseProps, initiator: 'initiator' };
+  }
+  return next;
+}
+
+/** Biến chèn được vào email: data contract + biến hệ thống, không trùng. */
+export function emailVariables(graph: CmmnGraph): string[] {
+  const names = (graph.variables || []).map((v) => v.name).filter(Boolean);
+  for (const name of ['caseInstanceId', 'initiator', 'outcome']) {
+    if (!names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+/** Chèn ${variable} vào cuối text (giữ khoảng trắng phân cách nếu cần). */
+export function insertEmailVariable(text: string | undefined, variable: string): string {
+  const current = text || '';
+  const token = `\${${variable}}`;
+  if (!current) return token;
+  return /\s$/.test(current) ? `${current}${token}` : `${current} ${token}`;
+}
+
 const LIFECYCLE_PRESETS: Record<LifecyclePreset, {
   type: CmmnNodeType; label: string; props: Partial<CmmnNodeProps>;
 }> = {
   humanForm: { type: 'humanTask', label: 'Human task', props: { formKey: 'loanApplication' } },
-  approval: { type: 'humanTask', label: 'Approval', props: { formKey: 'loanApplication' } },
+  approval: { type: 'humanTask', label: 'Approval', props: { formKey: 'loanApplication', assigneeType: 'user' } },
   service: { type: 'serviceTask', label: 'Service task', props: { serviceKey: 'customerService' } },
   decision: { type: 'decisionTask', label: 'Decision task', props: { decisionKey: 'loanDecision' } },
   email: {
-    type: 'scriptTask', label: 'Send email',
+    type: 'serviceTask', label: 'Send email',
     props: {
-      scriptFormat: 'groovy',
-      script: "execution.setVariable('emailQueued', true)",
+      automationKind: 'email',
+      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
       emailSubject: 'Case update', emailBody: 'Case ${caseInstanceId}',
     },
   },
+  generateDocument: {
+    type: 'serviceTask', label: 'Generate document',
+    props: {
+      automationKind: 'generateDocument',
+      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
+      documentTemplate: 'loanContract',
+    },
+  },
+  searchDuplicate: {
+    type: 'serviceTask', label: 'Search duplicate',
+    props: {
+      automationKind: 'searchDuplicate',
+      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
+      duplicateKeyFields: 'customerId',
+    },
+  },
+  updateVariables: {
+    type: 'serviceTask', label: 'Update variables',
+    props: {
+      automationKind: 'updateVariables',
+      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
+      updateVariables: 'status=updated',
+    },
+  },
   process: { type: 'processTask', label: 'Process task', props: { processKey: 'loanApproval' } },
-  case: { type: 'caseTask', label: 'Case task', props: { caseKey: 'loanCase' } },
+  case: { type: 'caseTask', label: 'Case task', props: { caseKey: 'loanCase', waitForChild: true, blocking: true } },
   wait: { type: 'timerEvent', label: 'Wait', props: { timerDuration: 'PT1H' } },
 };
 
@@ -409,6 +497,8 @@ export function patchLifecycleNode(
     node.props.discretionaryParentId = node.props.parentId;
   }
   if (patch.discretionary === false) delete node.props.discretionaryParentId;
+  // Wait for child case chính là blocking của case task.
+  if (patch.waitForChild !== undefined) node.props.blocking = patch.waitForChild;
   return regenerateLifecycleSentries(next);
 }
 
