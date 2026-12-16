@@ -210,3 +210,163 @@ describe('palette/properties mở rộng', () => {
     expect(bpmnLocalProblemItems(bad).some((item) => item.nodeId === 'review')).toBe(true);
   });
 });
+
+
+describe('signal/escalation/conditional/link + bendpoint', () => {
+  const graph: BpmnGraph = {
+    nodes: [
+      { id: 'sigStart', type: 'signalStart', label: 'Sig start', x: 60, y: 60, props: { signalName: 'loanSubmitted' } },
+      { id: 'task', type: 'userTask', label: 'Review', x: 180, y: 40, props: {} },
+      { id: 'bSig', type: 'boundarySignal', label: 'Cancel sig', x: 230, y: 110, props: { hostId: 'task', signalName: 'loanCancelled', cancelActivity: false } },
+      { id: 'bEsc', type: 'boundaryEscalation', label: 'Esc', x: 270, y: 110, props: { hostId: 'task', escalationCode: 'SLA_RISK' } },
+      { id: 'bCond', type: 'boundaryConditional', label: 'Cond', x: 310, y: 110, props: { hostId: 'task', conditionExpression: '${amount > 1000}', cancelActivity: false } },
+      { id: 'sigCatch', type: 'signalCatch', label: 'Wait sig', x: 380, y: 60, props: { signalName: 'docsReady' } },
+      { id: 'condCatch', type: 'conditionalCatch', label: 'Wait cond', x: 480, y: 60, props: { conditionExpression: '${approved}' } },
+      { id: 'linkThrow1', type: 'linkThrow', label: 'To end', x: 580, y: 60, props: { linkName: 'toEnd' } },
+      { id: 'linkCatch1', type: 'linkCatch', label: 'From review', x: 60, y: 260, props: { linkName: 'toEnd' } },
+      { id: 'sigThrow', type: 'signalThrow', label: 'Broadcast', x: 180, y: 260, props: { signalName: 'loanDone' } },
+      { id: 'escThrow', type: 'escalationThrow', label: 'Escalate', x: 300, y: 260, props: { escalationCode: 'NEED_MANAGER' } },
+      { id: 'condStart', type: 'conditionalStart', label: 'Cond start', x: 60, y: 380, props: { conditionExpression: '${amount > 0}' } },
+      { id: 'sub', type: 'subProcess', label: 'Event sub', x: 460, y: 220, w: 320, h: 180, props: { expanded: true, eventSubProcess: true } },
+      { id: 'escStart', type: 'escalationStart', label: 'Esc start', x: 500, y: 290, props: { parentId: 'sub', escalationCode: 'SLA_RISK', cancelActivity: false } },
+      { id: 'subEnd', type: 'endEvent', label: 'Sub end', x: 680, y: 290, props: { parentId: 'sub' } },
+      { id: 'end', type: 'endEvent', label: 'End', x: 460, y: 260, props: {} },
+      { id: 'end2', type: 'endEvent', label: 'End 2', x: 180, y: 380, props: {} },
+    ],
+    edges: [
+      { id: 'f1', source: 'sigStart', target: 'task', waypoints: [{ x: 140, y: 78 }, { x: 140, y: 130 }] },
+      { id: 'f2', source: 'task', target: 'sigCatch' },
+      { id: 'f3', source: 'sigCatch', target: 'condCatch' },
+      { id: 'f4', source: 'condCatch', target: 'linkThrow1' },
+      { id: 'f5', source: 'linkCatch1', target: 'sigThrow' },
+      { id: 'f6', source: 'sigThrow', target: 'escThrow' },
+      { id: 'f7', source: 'escThrow', target: 'end' },
+      { id: 'f8', source: 'bSig', target: 'end' },
+      { id: 'f9', source: 'bEsc', target: 'end' },
+      { id: 'f10', source: 'bCond', target: 'end' },
+      { id: 'f11', source: 'condStart', target: 'end2' },
+      { id: 'f12', source: 'escStart', target: 'subEnd' },
+    ],
+  };
+
+  it('XML có Signal/Escalation root + event definition đúng loại', async () => {
+    const xml = await bpmnGraphToXml(graph, 'events', 'Events');
+    for (const needle of ['signalEventDefinition', 'escalationEventDefinition',
+      'conditionalEventDefinition', 'linkEventDefinition',
+      'intermediateThrowEvent', 'intermediateCatchEvent', 'boundaryEvent',
+      'name="loanSubmitted"', 'escalationCode="SLA_RISK"',
+      '${amount &gt; 1000}', 'name="toEnd"', 'cancelActivity="false"',
+      'isInterrupting="false"']) {
+      expect(xml).toContain(needle);
+    }
+    // bpmn:Signal / bpmn:Escalation là root element riêng.
+    expect(xml).toMatch(/<bpmn:signal id="Signal_loanSubmitted"/);
+    expect(xml).toMatch(/<bpmn:escalation id="Escalation_SLA_RISK"/);
+    // DI edge f1: neo source + 2 bendpoint giữa + neo target.
+    const edgeDi = xml.match(/<bpmndi:BPMNEdge id="f1_di"[^>]*>([\s\S]*?)<\/bpmndi:BPMNEdge>/);
+    expect(edgeDi?.[1].match(/waypoint/g)).toHaveLength(4);
+    expect(edgeDi?.[1]).toContain('x="140" y="78"');
+    expect(edgeDi?.[1]).toContain('x="140" y="130"');
+  });
+
+  it('roundtrip giữ type/props/cancelActivity/waypoints', async () => {
+    const parsed = await bpmnXmlToGraph(
+      await bpmnGraphToXml(graph, 'events', 'Events'),
+    );
+    const byId = Object.fromEntries(parsed.nodes.map((n) => [n.id, n]));
+    expect(byId.sigStart).toMatchObject({
+      type: 'signalStart', props: { signalName: 'loanSubmitted' },
+    });
+    expect(byId.sigCatch).toMatchObject({
+      type: 'signalCatch', props: { signalName: 'docsReady' },
+    });
+    expect(byId.sigThrow).toMatchObject({
+      type: 'signalThrow', props: { signalName: 'loanDone' },
+    });
+    expect(byId.bSig).toMatchObject({
+      type: 'boundarySignal',
+      props: { hostId: 'task', signalName: 'loanCancelled', cancelActivity: false },
+    });
+    expect(byId.bEsc).toMatchObject({
+      type: 'boundaryEscalation', props: { escalationCode: 'SLA_RISK' },
+    });
+    expect(byId.bEsc.props.cancelActivity).toBeUndefined();
+    expect(byId.bCond).toMatchObject({
+      type: 'boundaryConditional',
+      props: { conditionExpression: '${amount > 1000}', cancelActivity: false },
+    });
+    expect(byId.condCatch).toMatchObject({
+      type: 'conditionalCatch', props: { conditionExpression: '${approved}' },
+    });
+    expect(byId.condStart.type).toBe('conditionalStart');
+    expect(byId.escStart).toMatchObject({
+      type: 'escalationStart',
+      props: { parentId: 'sub', escalationCode: 'SLA_RISK', cancelActivity: false },
+    });
+    expect(byId.escThrow).toMatchObject({
+      type: 'escalationThrow', props: { escalationCode: 'NEED_MANAGER' },
+    });
+    expect(byId.linkThrow1).toMatchObject({
+      type: 'linkThrow', props: { linkName: 'toEnd' },
+    });
+    expect(byId.linkCatch1).toMatchObject({
+      type: 'linkCatch', props: { linkName: 'toEnd' },
+    });
+    const f1 = parsed.edges.find((e) => e.id === 'f1');
+    expect(f1?.waypoints).toEqual([{ x: 140, y: 78 }, { x: 140, y: 130 }]);
+    expect(parsed.edges.find((e) => e.id === 'f2')?.waypoints).toBeUndefined();
+  });
+
+  it('normalize giữ waypoints + props phẳng mới, loại điểm hỏng', () => {
+    const normalized = normalizeBpmnGraph({
+      nodes: [
+        { id: 'a', type: 'signalStart', label: 'A', x: 0, y: 0, signalName: 'go' },
+        { id: 'b', type: 'boundarySignal', label: 'B', x: 0, y: 0, signalName: 'stop', cancelActivity: false, attachedTo: 'a' },
+        { id: 'c', type: 'linkThrow', label: 'C', x: 0, y: 0, props: { linkName: 'jump' } },
+      ],
+      edges: [{
+        id: 'e1', source: 'a', target: 'c', kind: 'association',
+        waypoints: [{ x: 10, y: 20 }, { x: 'bad', y: 1 }, { x: 30, y: 40 }],
+      }],
+    });
+    const byId = Object.fromEntries(
+      (normalized?.nodes || []).map((n) => [n.id, n]),
+    );
+    expect(byId.a.props.signalName).toBe('go');
+    expect(byId.b.props).toMatchObject({
+      signalName: 'stop', cancelActivity: false, hostId: 'a',
+    });
+    expect(byId.c.props.linkName).toBe('jump');
+    expect(normalized?.edges[0].kind).toBe('association');
+    expect(normalized?.edges[0].waypoints)
+      .toEqual([{ x: 10, y: 20 }, { x: 30, y: 40 }]);
+  });
+
+  it('local problems: thiếu name/code/condition và link không cặp', () => {
+    const problems = bpmnLocalProblems({
+      nodes: [
+        { id: 's', type: 'startEvent', label: 'S', x: 0, y: 0, props: {} },
+        { id: 'sig', type: 'signalCatch', label: 'Sig', x: 0, y: 0, props: {} },
+        { id: 'esc', type: 'escalationThrow', label: 'Esc', x: 0, y: 0, props: {} },
+        { id: 'cond', type: 'conditionalCatch', label: 'Cond', x: 0, y: 0, props: {} },
+        { id: 'lt', type: 'linkThrow', label: 'LT', x: 0, y: 0, props: { linkName: 'nowhere' } },
+        { id: 'lc', type: 'linkCatch', label: 'LC', x: 0, y: 0, props: { linkName: 'fromNowhere' } },
+        { id: 'e', type: 'endEvent', label: 'E', x: 0, y: 0, props: {} },
+      ],
+      edges: [
+        { id: 'f1', source: 's', target: 'sig' },
+        { id: 'f2', source: 'sig', target: 'cond' },
+        { id: 'f3', source: 'cond', target: 'lt' },
+        { id: 'f4', source: 'lc', target: 'esc' },
+        { id: 'f5', source: 'esc', target: 'e' },
+      ],
+    });
+    expect(problems.some((p) => p.includes('"Sig"') && p.includes('signal'))).toBe(true);
+    expect(problems.some((p) => p.includes('"Esc"') && p.includes('escalation'))).toBe(true);
+    expect(problems.some((p) => p.includes('"Cond"') && p.includes('điều kiện'))).toBe(true);
+    expect(problems.some((p) => p.includes('link catch cùng tên'))).toBe(true);
+    expect(problems.some((p) => p.includes('link throw cùng tên'))).toBe(true);
+    // Graph đầy đủ ở trên không có problem nào.
+    expect(bpmnLocalProblems(graph)).toEqual([]);
+  });
+});

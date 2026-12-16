@@ -5,6 +5,9 @@ public final class ApiPaths {
     public static final String BASE = "/api/modeling";
     public static final String DEFINITIONS = "/definitions";
     public static final String DEFINITION = "/definitions/{type}/{key}";
+    public static final String VERSIONS = "/definitions/{type}/{key}/versions";
+    public static final String VERSION = "/definitions/{type}/{key}/versions/{version}";
+    public static final String LOCK = "/definitions/{type}/{key}/lock";
     public static final String VALIDATE = "/definitions/{type}/{key}/validate";
     public static final String BPMN_DEPLOY = "/definitions/bpmn/{key}/deploy";
     public static final String BPMN_START = "/definitions/bpmn/{key}/start";

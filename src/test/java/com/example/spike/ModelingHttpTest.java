@@ -1,7 +1,9 @@
 package com.example.spike;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -20,9 +22,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * HTTP-layer tests for the Modeling module: save/version, tenant isolation,
- * DMN/BPMN validation problems, real BPMN deploy+start and DMN evaluate on
- * the Flowable engines, and the default-tenant seeds.
+ * HTTP-layer tests for the Modeling module: save/version, version history,
+ * edit locks and save conflicts, tenant isolation, DMN/BPMN validation
+ * problems, real BPMN deploy+start and DMN evaluate on the Flowable
+ * engines, and the default-tenant seeds.
  */
 @SpringBootTest
 class ModelingHttpTest {
@@ -377,6 +380,246 @@ class ModelingHttpTest {
                 "BPMN_SUBPROCESS_END_MISSING",
                 "BPMN_DMN_DECISION_MISSING",
                 "BPMN_CALL_ELEMENT_MISSING");
+    }
+
+    @Test
+    void versionsListNewestFirstAndGetExactVersionWithTenantIsolation() throws Exception {
+        String key = "versioned" + System.nanoTime();
+        String otherTenant = "other" + System.nanoTime();
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dmnSaveBody(key, "V1", null)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dmnSaveBody(key, "V2", null)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(2));
+
+        // Full definitions (content + xml), newest first.
+        mockMvc.perform(get(BASE + "/dmn/" + key + "/versions")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].version").value(2))
+                .andExpect(jsonPath("$[0].name").value("V2"))
+                .andExpect(jsonPath("$[0].content.marker").value("V2"))
+                .andExpect(jsonPath("$[0].xml").value(containsString("V2")))
+                .andExpect(jsonPath("$[1].version").value(1))
+                .andExpect(jsonPath("$[1].name").value("V1"))
+                .andExpect(jsonPath("$[1].content.marker").value("V1"))
+                .andExpect(jsonPath("$[1].xml").value(containsString("V1")));
+
+        mockMvc.perform(get(BASE + "/dmn/" + key + "/versions/1")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.name").value("V1"));
+
+        // Missing version, missing definition, and another tenant all read as 404.
+        mockMvc.perform(get(BASE + "/dmn/" + key + "/versions/99")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("MODELING_DEFINITION_NOT_FOUND"));
+        mockMvc.perform(get(BASE + "/dmn/noSuch" + System.nanoTime() + "/versions")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("MODELING_DEFINITION_NOT_FOUND"));
+        mockMvc.perform(get(BASE + "/dmn/" + key + "/versions")
+                        .header(USER, "other-tenant-user").header(TENANT, otherTenant))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(BASE + "/dmn/" + key + "/versions/1")
+                        .header(USER, "other-tenant-user").header(TENANT, otherTenant))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void lockAcquireConflictUnlockAndSaveBlockedForOtherOwner() throws Exception {
+        String key = "locked" + System.nanoTime();
+        String otherTenant = "other" + System.nanoTime();
+        String lockPath = BASE + "/dmn/" + key + "/lock";
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dmnSaveBody(key, "V1", null)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+
+        mockMvc.perform(get(lockPath).header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("dmn"))
+                .andExpect(jsonPath("$.key").value(key))
+                .andExpect(jsonPath("$.locked").value(false));
+
+        mockMvc.perform(post(lockPath).header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locked").value(true))
+                .andExpect(jsonPath("$.owner").value("olivia"))
+                .andExpect(jsonPath("$.acquiredAt").isNotEmpty())
+                .andExpect(jsonPath("$.expiresAt").isNotEmpty());
+
+        // Same owner re-acquiring refreshes instead of conflicting.
+        mockMvc.perform(post(lockPath).header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locked").value(true))
+                .andExpect(jsonPath("$.owner").value("olivia"));
+
+        // Another owner conflicts, with the current owner named in the message.
+        mockMvc.perform(post(lockPath).header(USER, "bob").header(TENANT, "default"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("MODELING_LOCKED"))
+                .andExpect(jsonPath("$.message").value(containsString("olivia")));
+        mockMvc.perform(get(lockPath).header(USER, "bob").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locked").value(true))
+                .andExpect(jsonPath("$.owner").value("olivia"));
+
+        // The lock is tenant-scoped: the same key in another tenant is free.
+        mockMvc.perform(post(lockPath).header(USER, "bob").header(TENANT, otherTenant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.owner").value("bob"));
+        mockMvc.perform(delete(lockPath).header(USER, "bob").header(TENANT, otherTenant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locked").value(false));
+
+        // Save by a non-owner is blocked; the owner can still save.
+        mockMvc.perform(post(BASE).header(USER, "bob").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dmnSaveBody(key, "BobEdit", null)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("MODELING_LOCKED"))
+                .andExpect(jsonPath("$.message").value(containsString("olivia")));
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dmnSaveBody(key, "V2", null)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(2));
+
+        // Only the owner may unlock; unlocking twice is idempotent.
+        mockMvc.perform(delete(lockPath).header(USER, "bob").header(TENANT, "default"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("MODELING_LOCKED"));
+        mockMvc.perform(delete(lockPath).header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locked").value(false));
+        mockMvc.perform(delete(lockPath).header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locked").value(false));
+        mockMvc.perform(get(lockPath).header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locked").value(false));
+
+        // After release another user can take the lock; no X-User means 'system'.
+        mockMvc.perform(post(lockPath).header(USER, "bob").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.owner").value("bob"));
+        mockMvc.perform(delete(lockPath).header(USER, "bob").header(TENANT, "default"))
+                .andExpect(status().isOk());
+        String systemKey = "systemLock" + System.nanoTime();
+        mockMvc.perform(post(BASE + "/dmn/" + systemKey + "/lock").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locked").value(true))
+                .andExpect(jsonPath("$.owner").value("system"));
+        mockMvc.perform(delete(BASE + "/dmn/" + systemKey + "/lock").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locked").value(false));
+    }
+
+    @Test
+    void expectedVersionConflictAndMatchingSavePasses() throws Exception {
+        String key = "optimistic" + System.nanoTime();
+
+        // No definition yet: latest is 0, so expectedVersion 0 creates version 1.
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dmnSaveBody(key, "V1", 0)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+
+        // Stale expectation conflicts and names expected/actual.
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dmnSaveBody(key, "Stale", 0)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("MODELING_VERSION_CONFLICT"))
+                .andExpect(jsonPath("$.message").value(containsString("expected version 0")))
+                .andExpect(jsonPath("$.message").value(containsString("actual latest version is 1")));
+
+        // Matching expectation passes; omitting it stays backward compatible.
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dmnSaveBody(key, "V2", 1)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(2));
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dmnSaveBody(key, "V3", null)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(3));
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dmnSaveBody(key, "Future", 99)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("MODELING_VERSION_CONFLICT"));
+    }
+
+    @Test
+    void deployCompilesLinkEventPairForEngine() throws Exception {
+        // Stored XML keeps standard link throw/catch; the OSS parser
+        // rejects linkEventDefinition, so deploy compiles the pair away.
+        String key = "linkProbe" + System.nanoTime();
+        String xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    id="Definitions_%s" targetNamespace="http://orchestrate.example/bpmn">
+                  <bpmn:process id="%s" isExecutable="true">
+                    <bpmn:startEvent id="start"/>
+                    <bpmn:intermediateThrowEvent id="linkT">
+                      <bpmn:linkEventDefinition id="linkT_def" name="toEnd"/>
+                    </bpmn:intermediateThrowEvent>
+                    <bpmn:intermediateCatchEvent id="linkC">
+                      <bpmn:linkEventDefinition id="linkC_def" name="toEnd"/>
+                    </bpmn:intermediateCatchEvent>
+                    <bpmn:endEvent id="end"/>
+                    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="linkT"/>
+                    <bpmn:sequenceFlow id="f2" sourceRef="linkC" targetRef="end"/>
+                  </bpmn:process>
+                </bpmn:definitions>
+                """.formatted(key, key);
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("type", "bpmn");
+        body.put("key", key);
+        body.put("name", "Link Probe");
+        body.put("content", java.util.Map.of("nodes", java.util.List.of(), "edges", java.util.List.of()));
+        body.put("xml", xml);
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/bpmn/" + key + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value(key));
+        mockMvc.perform(post(BASE + "/bpmn/" + key + "/start")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"variables\":{}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.processDefinitionKey").value(key));
+    }
+
+    private String dmnSaveBody(String key, String name, Integer expectedVersion)
+            throws Exception {
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("type", "dmn");
+        body.put("key", key);
+        body.put("name", name);
+        body.put("content", java.util.Map.of("hitPolicy", "FIRST", "marker", name));
+        body.put("xml", "<definitions data-name=\"" + name + "\"/>");
+        if (expectedVersion != null) {
+            body.put("expectedVersion", expectedVersion);
+        }
+        return objectMapper.writeValueAsString(body);
     }
 
     private java.util.List<String> problemIds(JsonNode problems) {

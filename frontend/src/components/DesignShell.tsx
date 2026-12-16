@@ -20,11 +20,12 @@ import { TestPanel } from './TestPanel';
 import {
   ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
   DatabaseOutlined, FormOutlined, ImportOutlined, LayoutOutlined,
-  ArrowLeftOutlined, CloseOutlined, HomeOutlined, NodeIndexOutlined, PlusOutlined,
+  ArrowLeftOutlined, CloseOutlined, HomeOutlined, NodeIndexOutlined, PlusOutlined, SaveOutlined,
   ProfileOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined,
   ThunderboltOutlined, UnorderedListOutlined,
 } from '@ant-design/icons';
 import { BuilderPanelRail, Hint, IconBtn } from './ui';
+import { saveAllDirty, saveAllDirtyIds, subscribeSaveAll } from './saveAll';
 import { PALETTE } from '../formspike/builder';
 import { resolveLabel } from '../formspike/schema';
 
@@ -85,11 +86,40 @@ export function DesignShell({ identity }: { identity: Identity }) {
   const [newName, setNewName] = useState('');
   // Tab model mở nhiều: editor giữ mounted (ẩn) để không mất bản sửa dở.
   const [openTabs, setOpenTabs] = useState<DesignModel[]>([]);
+  const tabId = (m: DesignModel) => `${m.type}/${m.key}`;
   const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({});
   const [appView, setAppView] = useState<'overview' | 'models' | 'editing'>('editing');
   const [quickOpen, setQuickOpen] = useState(false);
+  const [saveAllTick, setSaveAllTick] = useState(0);
+  const [savingAll, setSavingAll] = useState(false);
+  useEffect(() => subscribeSaveAll(() => setSaveAllTick((t) => t + 1)), []);
+  // saveAllTick chỉ để re-render đếm tab dirty đã đăng ký handler.
+  void saveAllTick;
+  const registeredDirty = saveAllDirtyIds();
+  const unregisteredDirty = openTabs.filter(
+    (m) => dirtyTabs[tabId(m)] && !registeredDirty.includes(tabId(m)),
+  );
+  const onSaveAll = async () => {
+    setSavingAll(true);
+    setError(null);
+    try {
+      const result = await saveAllDirty();
+      const parts: string[] = [];
+      if (result.saved.length) parts.push(`Đã lưu ${result.saved.length} tab`);
+      if (result.failed.length) {
+        parts.push(`lỗi: ${result.failed.map((f) => `${f.label} (${f.message})`).join('; ')}`);
+      }
+      if (unregisteredDirty.length) {
+        parts.push(`chưa save-all được: ${unregisteredDirty.map((m) => m.name).join(', ')}`);
+      }
+      setNotice(parts.join(' · ') || 'Không có tab dirty.');
+      if (result.failed.length) setError(parts.join(' · '));
+    } finally {
+      setSavingAll(false);
+    }
+  };
 
-  const tabId = (m: DesignModel) => `${m.type}/${m.key}`;
+
   const openModel = useCallback((model: DesignModel) => {
     setOpenTabs((tabs) => tabs.some((t) => tabId(t) === tabId(model))
       ? tabs.map((t) => (tabId(t) === tabId(model) ? model : t))
@@ -309,6 +339,12 @@ export function DesignShell({ identity }: { identity: Identity }) {
         </div>
         {openTabs.length > 0 && (
           <div className="design-model-tabs" role="tablist" aria-label="Model đang mở">
+            <IconBtn
+              label={`Save-all tab dirty (${registeredDirty.length})${unregisteredDirty.length ? ` · ${unregisteredDirty.length} tab chưa hỗ trợ` : ''}`}
+              disabled={savingAll || registeredDirty.length === 0}
+              onClick={() => void onSaveAll()}>
+              <SaveOutlined />
+            </IconBtn>
             {openTabs.map((model) => (
               <span key={tabId(model)}
                 className={`design-model-tab${selected && tabId(selected) === tabId(model) ? ' active' : ''}`}>
@@ -543,13 +579,13 @@ function ModelEditor({ identity, model, onDirtyChange }: {
     case 'form':
       return (
         <Suspense fallback={<p className="muted">Loading…</p>}>
-          <FormSpikePanel identity={identity} initialMode="builder" formKey={model.refKey} onDirtyChange={onDirtyChange} />
+          <FormSpikePanel identity={identity} initialMode="builder" formKey={model.refKey} onDirtyChange={onDirtyChange} saveTabId={`${model.type}/${model.key}`} />
         </Suspense>
       );
     case 'page':
       return (
         <Suspense fallback={<p className="muted">Loading…</p>}>
-          <FormSpikePanel identity={identity} initialMode="page" pageKey={model.refKey} onDirtyChange={onDirtyChange} />
+          <FormSpikePanel identity={identity} initialMode="page" pageKey={model.refKey} onDirtyChange={onDirtyChange} saveTabId={`${model.type}/${model.key}`} />
         </Suspense>
       );
     case 'service':

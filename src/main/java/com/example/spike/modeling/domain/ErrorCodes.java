@@ -9,6 +9,8 @@ public final class ErrorCodes {
     public static final String DEPLOY_FAILED = "MODELING_DEPLOY_FAILED";
     public static final String START_FAILED = "MODELING_START_FAILED";
     public static final String EVALUATE_FAILED = "MODELING_EVALUATE_FAILED";
+    public static final String LOCKED = "MODELING_LOCKED";
+    public static final String VERSION_CONFLICT = "MODELING_VERSION_CONFLICT";
 
     private ErrorCodes() {
     }

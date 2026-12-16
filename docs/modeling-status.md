@@ -126,3 +126,70 @@ chưa validate biến dùng trong condition/form, event
 subprocess/transaction/compensation mới XML flags chưa test runtime
 sâu, listeners/MI chưa có picker class/collection, chưa lock/
 save-all/permission gate modeling.
+
+## BPMN event còn thiếu + bendpoint + minimap + diff server + lock/save-all (2026-12-16)
+
+- Palette 42 type: thêm signal start/catch/throw/boundary, escalation
+  start/boundary/throw, conditional start/catch/boundary, link
+  catch/throw. Properties signal name / escalation code / condition /
+  link name / cancel host (`cancelActivity`). XML round-trip đầy đủ
+  (root Signal/Escalation, event definition, FormalExpression);
+  validator local cảnh báo thiếu cấu hình và link không cặp.
+  Deploy/start thật PASS: signal boundary non-interrupting +
+  conditional catch + signal throw; escalation throw trong subprocess
+  + boundary escalation non-interrupting. Link event: XML chuẩn BPMN
+  nhưng parser Flowable OSS không nhận `linkEventDefinition`, nên
+  backend `LinkEventCompiler` compile cặp throw/catch cùng tên thành
+  sequence flow trực tiếp khi deploy (XML lưu giữ nguyên); link không
+  cặp deploy fail rõ ràng. Có test `deployCompilesLinkEventPairForEngine`.
+- Bendpoint kéo tay: diagram-js BendpointsModule — chọn flow hiện
+  handle tròn tại bendpoint và dấu `+` giữa segment, kéo để thêm/di
+  chuyển, double-click bendpoint để xóa, qua command stack
+  undo/redo. Waypoint giữa lưu vào graph `edge.waypoints`, DI waypoint
+  XML `[anchor nguồn, ...waypoints, anchor đích]`, import đọc lại.
+  Sửa bug cũ mất `kind: association` khi lấy graph từ canvas.
+- Minimap sửa sai tọa độ: bản cũ viewBox bắt đầu 0,0, đoán size node,
+  tâm edge lệch. Bản mới bounds từ kích thước node thật + waypoint +
+  viewport, viewBox bắt đầu minX/minY, preserveAspectRatio meet với
+  mapping pointer tính letterbox, edge polyline qua bendpoint, node
+  container vẽ sau, viewport rectangle teal đồng bộ pan/zoom qua
+  `canvas.viewbox.changed`, kéo minimap pan canvas, click nền nhảy
+  tâm, click node chọn node.
+- Diff hai version server: API `GET .../versions` (mới nhất trước,
+  đủ content+xml) và `GET .../versions/{version}`, tenant isolation.
+  UI chọn vA → vB, diff node/flow add/remove/change kèm field đổi
+  (`props.*`, waypoints...), click item nhảy node, node đổi được
+  highlight trên canvas. Diff local so bản đã lưu giữ ở dưới.
+- Lock/save-all: bảng `modeling_lock` unique tenant/type/key, TTL
+  5 phút, heartbeat 60s, owner từ `X-User` (thiếu -> `system`).
+  `POST/DELETE/GET .../lock`; owner khác còn hạn -> 409
+  `MODELING_LOCKED` nêu owner + hết hạn; unlock sai owner 409, không
+  lock idempotent. Save có `expectedVersion` (tương thích ngược):
+  lệch latest -> 409 `MODELING_VERSION_CONFLICT` nêu expected/actual;
+  save khi người khác giữ lock -> 409. UI BPMN tự lock khi mở, nút
+  lock/unlock kèm tooltip owner/hết hạn, banner xung đột + tải bản
+  mới nhất, nhả lock khi đóng tab. Save-all trên thanh tab lưu mọi
+  tab dirty đã đăng ký (BPMN/DMN/form/page), tab dirty chưa đăng ký
+  (event/channel/service/data/SLA) được cảnh báo tên rõ ràng.
+  DMN save cũng dùng expectedVersion (chưa có lock UI cho DMN).
+
+Kiểm chứng: mvn 188 run / 185 pass / 3 skipped broker gate
+(ModelingHttpTest 12/12 gồm versions/lock/conflict/link deploy);
+vitest 106/106; tsc sạch; build pass; API smoke lock conflict 409,
+stale save 409, deploy/start signal+conditional+link và escalation
+200. Browser Chromium thật: palette 42, thêm signal/link/conditional,
+minimap viewBox `-40 -40 1225 640` + viewport rect, kéo pan viewport
+x 0 -> 245, bendpoint handle kéo cong flow và persist vào version
+(diff v1->v2 hiện `~ flow start -> reviewApplication: waypoints`),
+diff server v1->v2 liệt kê node thêm + highlight, lock button +
+save-all hiện, save v3 với expectedVersion, 0 pageerror.
+Evidence `docs/evidence-design/61..65-bpmn-*.png` (PNG local).
+Stack đã dừng, port sạch.
+
+Còn thiếu/chưa parity: complex gateway, data store/input/output,
+group artifact, align/distribute cơ bản, auto-layout chưa pool/lane/
+subprocess lồng/artifact, where-used một process, data contract chưa
+validate biến, event subprocess/transaction/compensation runtime sâu,
+listeners/MI picker, permission gate modeling, lock UI cho DMN/form/
+page (API lock dùng chung type/key), save-all cho event/channel/
+service/data/SLA editor.

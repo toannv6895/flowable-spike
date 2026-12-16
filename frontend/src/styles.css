@@ -743,3 +743,8 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .djs-context-pad .entry.bpmn-pad-append-gateway::before { content: '◇'; }
 .djs-context-pad .entry.bpmn-pad-append-end::before { content: '◉'; }
 .djs-context-pad .entry.bpmn-pad-duplicate::before { content: '⧉'; }
+.bpmn-minimap { cursor: grab; touch-action: none; }
+.bpmn-minimap:active { cursor: grabbing; }
+.bpmn-diff-panel { display: grid; gap: 6px; margin-bottom: 10px; }
+.bpmn-diff-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bpmn-diff-controls select { height: 28px; border: 1px solid var(--border); border-radius: 4px; background: #fff; }

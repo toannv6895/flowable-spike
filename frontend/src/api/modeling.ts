@@ -41,6 +41,15 @@ export interface BpmnStartResult {
   processDefinitionKey: string;
 }
 
+export interface ModelingLock {
+  type: ModelingType;
+  key: string;
+  locked: boolean;
+  owner: string | null;
+  acquiredAt: string | null;
+  expiresAt: string | null;
+}
+
 export interface DmnEvaluateResult {
   results: unknown[];
   result: unknown;
@@ -72,6 +81,8 @@ export const modelingApi = {
     definition: {
       type: ModelingType; key: string; name: string;
       content: unknown; xml: string;
+      /** Version kỳ vọng đang sửa; lệch -> 409 MODELING_VERSION_CONFLICT. */
+      expectedVersion?: number;
     },
   ) => requestJson<ModelingDefinition>(identity, BASE, {
     method: 'POST',
@@ -80,6 +91,29 @@ export const modelingApi = {
 
   getDefinition: (identity: Identity, type: ModelingType, key: string) =>
     requestJson<ModelingDefinition>(identity, `${BASE}/${type}/${enc(key)}`),
+
+  listVersions: (identity: Identity, type: ModelingType, key: string) =>
+    requestJson<ModelingDefinition[]>(
+      identity, `${BASE}/${type}/${enc(key)}/versions`),
+
+  getVersion: (
+    identity: Identity, type: ModelingType, key: string, version: number,
+  ) => requestJson<ModelingDefinition>(
+    identity, `${BASE}/${type}/${enc(key)}/versions/${version}`),
+
+  getLock: (identity: Identity, type: ModelingType, key: string) =>
+    requestJson<ModelingLock>(identity, `${BASE}/${type}/${enc(key)}/lock`),
+
+  acquireLock: (identity: Identity, type: ModelingType, key: string) =>
+    requestJson<ModelingLock>(identity, `${BASE}/${type}/${enc(key)}/lock`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  releaseLock: (identity: Identity, type: ModelingType, key: string) =>
+    requestJson<ModelingLock>(identity, `${BASE}/${type}/${enc(key)}/lock`, {
+      method: 'DELETE',
+    }),
 
   validate: (
     identity: Identity, type: ModelingType, key: string,

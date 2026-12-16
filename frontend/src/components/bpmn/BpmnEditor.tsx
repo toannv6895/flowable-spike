@@ -2,24 +2,26 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
   CheckCircleOutlined, ColumnWidthOutlined, DeleteOutlined, DownloadOutlined,
-  ExpandOutlined, LayoutOutlined, PauseCircleOutlined, PlayCircleOutlined,
+  ExpandOutlined, LayoutOutlined, LockOutlined, PauseCircleOutlined, PlayCircleOutlined,
   RedoOutlined, RocketOutlined, SaveOutlined, SearchOutlined,
-  SelectOutlined, StepForwardOutlined, UndoOutlined, UploadOutlined,
+  SelectOutlined, StepForwardOutlined, UndoOutlined, UnlockOutlined, UploadOutlined,
   VerticalAlignMiddleOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from '@ant-design/icons';
 import 'diagram-js/assets/diagram-js.css';
 import { Identity } from '../../api/types';
 import { DesignModel } from '../../api/design';
 import {
-  isNotFound, modelingApi, ModelingProblem, parseContent,
+  isNotFound, modelingApi, ModelingLock, ModelingProblem, parseContent,
 } from '../../api/modeling';
+import { FormApiError } from '../../formspike/api';
 import { Hint, IconBtn, StatusDot } from '../ui';
+import { registerSaveHandler } from '../saveAll';
 import {
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
 import {
   BPMN_NODE_TYPES, BPMN_PALETTE_GROUPS, BpmnGraph, BpmnNode, BpmnNodeProps,
-  BpmnNodeType, defaultBpmnGraph, isBoundary, normalizeBpmnGraph,
+  BpmnNodeType, defaultBpmnGraph, isBoundary, nodeSize, normalizeBpmnGraph,
 } from './model';
 import {
   bpmnGraphDiff, bpmnGraphToXml, bpmnLocalProblemItems, bpmnWhereUsed,
@@ -59,7 +61,202 @@ const PALETTE_GLYPH: Record<BpmnNodeType, string> = {
   eventGateway: '⊕',
   dataObject: '▱',
   textAnnotation: '❝',
+  signalStart: '△',
+  signalCatch: '△',
+  signalThrow: '▲',
+  boundarySignal: '△',
+  escalationStart: '⌃',
+  boundaryEscalation: '⌃',
+  escalationThrow: '⌃',
+  conditionalStart: '≣',
+  conditionalCatch: '≣',
+  boundaryConditional: '≣',
+  linkCatch: '⇥',
+  linkThrow: '⇤',
 };
+
+
+/** Diff chi tiết hai graph: node/edge add-remove-change kèm field đổi. */
+function detailedGraphDiff(
+  before: BpmnGraph, after: BpmnGraph,
+): { kind: 'add' | 'remove' | 'change'; label: string; nodeId?: string }[] {
+  const items: { kind: 'add' | 'remove' | 'change'; label: string; nodeId?: string }[] = [];
+  const beforeNodes = new Map(before.nodes.map((n) => [n.id, n]));
+  const afterNodes = new Map(after.nodes.map((n) => [n.id, n]));
+  const changedFields = (a: object, b: object): string[] => {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return [...keys].filter((k) => JSON.stringify(
+      (a as Record<string, unknown>)[k],
+    ) !== JSON.stringify((b as Record<string, unknown>)[k]));
+  };
+  for (const node of after.nodes) {
+    const old = beforeNodes.get(node.id);
+    if (!old) {
+      items.push({ kind: 'add', label: `+ node ${node.label} (${node.type})`, nodeId: node.id });
+    } else if (JSON.stringify(old) !== JSON.stringify(node)) {
+      const fields = [
+        ...changedFields(
+          { label: old.label, type: old.type, x: old.x, y: old.y },
+          { label: node.label, type: node.type, x: node.x, y: node.y },
+        ),
+        ...changedFields(old.props, node.props).map((f) => `props.${f}`),
+      ];
+      items.push({
+        kind: 'change',
+        label: `~ node ${node.label}: ${fields.join(', ') || 'props'}`,
+        nodeId: node.id,
+      });
+    }
+  }
+  for (const node of before.nodes) {
+    if (!afterNodes.has(node.id)) {
+      items.push({ kind: 'remove', label: `- node ${node.label} (${node.type})` });
+    }
+  }
+  const beforeEdges = new Map(before.edges.map((e) => [e.id, e]));
+  const afterEdges = new Map(after.edges.map((e) => [e.id, e]));
+  for (const edge of after.edges) {
+    const old = beforeEdges.get(edge.id);
+    if (!old) {
+      items.push({ kind: 'add', label: `+ flow ${edge.source} → ${edge.target}` });
+    } else if (JSON.stringify(old) !== JSON.stringify(edge)) {
+      items.push({
+        kind: 'change',
+        label: `~ flow ${edge.source} → ${edge.target}: ${changedFields(old, edge).join(', ')}`,
+      });
+    }
+  }
+  for (const edge of before.edges) {
+    if (!afterEdges.has(edge.id)) {
+      items.push({ kind: 'remove', label: `- flow ${edge.source} → ${edge.target}` });
+    }
+  }
+  return items;
+}
+
+/**
+ * Minimap đúng tọa độ: bounds gồm node (kích thước thật) + bendpoint +
+ * viewport hiện tại, viewBox bắt đầu từ min (không ép 0,0), vẽ viewport
+ * rectangle, kéo để pan, click nhảy tâm, click node chọn node.
+ * Tỉ lệ giữ nguyên (meet) và mapping pointer tính cả letterbox.
+ */
+function BpmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
+  graph: BpmnGraph;
+  viewport: { x: number; y: number; width: number; height: number } | null;
+  selectionId?: string;
+  onSelect: (id: string) => void;
+  onPan: (centerX: number, centerY: number) => void;
+}) {
+  const dragRef = useRef<{ startX: number; startY: number; moved: boolean } | null>(null);
+  const points: { x: number; y: number }[] = [];
+  for (const node of graph.nodes) {
+    const size = nodeSize(node);
+    points.push({ x: node.x, y: node.y }, { x: node.x + size.w, y: node.y + size.h });
+  }
+  for (const edge of graph.edges) {
+    for (const point of edge.waypoints || []) points.push(point);
+  }
+  if (viewport) {
+    points.push(
+      { x: viewport.x, y: viewport.y },
+      { x: viewport.x + viewport.width, y: viewport.y + viewport.height },
+    );
+  }
+  if (points.length === 0) return null;
+  const pad = 40;
+  const minX = Math.min(...points.map((pt) => pt.x)) - pad;
+  const minY = Math.min(...points.map((pt) => pt.y)) - pad;
+  const maxX = Math.max(...points.map((pt) => pt.x)) + pad;
+  const maxY = Math.max(...points.map((pt) => pt.y)) + pad;
+  const boundsW = Math.max(maxX - minX, 1);
+  const boundsH = Math.max(maxY - minY, 1);
+
+  const toCanvas = (event: React.PointerEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const scale = Math.min(rect.width / boundsW, rect.height / boundsH);
+    const offsetX = (rect.width - boundsW * scale) / 2;
+    const offsetY = (rect.height - boundsH * scale) / 2;
+    return {
+      x: minX + (event.clientX - rect.left - offsetX) / scale,
+      y: minY + (event.clientY - rect.top - offsetY) / scale,
+    };
+  };
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  const centerOf = (id: string) => {
+    const node = nodeById.get(id);
+    if (!node) return null;
+    const size = nodeSize(node);
+    return { x: node.x + size.w / 2, y: node.y + size.h / 2 };
+  };
+  const sortedNodes = [...graph.nodes].sort((a, b) => {
+    const areaA = nodeSize(a).w * nodeSize(a).h;
+    const areaB = nodeSize(b).w * nodeSize(b).h;
+    return areaB - areaA;
+  });
+
+  return (
+    <svg className="bpmn-minimap" aria-label="Minimap" role="img"
+      viewBox={`${minX} ${minY} ${boundsW} ${boundsH}`}
+      preserveAspectRatio="xMidYMid meet"
+      onPointerDown={(event) => {
+        dragRef.current = { startX: event.clientX, startY: event.clientY, moved: false };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        const drag = dragRef.current;
+        if (!drag) return;
+        if (Math.abs(event.clientX - drag.startX)
+          + Math.abs(event.clientY - drag.startY) > 3) drag.moved = true;
+        if (drag.moved) {
+          const point = toCanvas(event);
+          onPan(point.x, point.y);
+        }
+      }}
+      onPointerUp={(event) => {
+        const drag = dragRef.current;
+        dragRef.current = null;
+        if (drag && !drag.moved
+          && !(event.target instanceof SVGRectElement
+            && event.target.dataset.nodeId)) {
+          const point = toCanvas(event);
+          onPan(point.x, point.y);
+        }
+      }}>
+      {graph.edges.map((edge) => {
+        const a = centerOf(edge.source);
+        const b = centerOf(edge.target);
+        if (!a || !b) return null;
+        const pts = [a, ...(edge.waypoints || []), b];
+        return (
+          <polyline key={edge.id}
+            points={pts.map((pt) => `${pt.x},${pt.y}`).join(' ')}
+            fill="none" stroke="#b7c3cc" strokeWidth={Math.max(boundsW / 160, 2)} />
+        );
+      })}
+      {sortedNodes.map((node) => {
+        const size = nodeSize(node);
+        return (
+          <rect key={node.id} data-node-id={node.id}
+            x={node.x} y={node.y} width={size.w} height={size.h}
+            rx={Math.min(8, size.h / 4)}
+            fill={selectionId === node.id ? '#0e7490' : '#dbe7ec'}
+            stroke="#7a8791" strokeWidth={Math.max(boundsW / 220, 1.5)}
+            onClick={() => onSelect(node.id)}>
+            <title>{node.label}</title>
+          </rect>
+        );
+      })}
+      {viewport && (
+        <rect className="bpmn-minimap-viewport" aria-label="Viewport"
+          x={viewport.x} y={viewport.y}
+          width={viewport.width} height={viewport.height}
+          fill="rgba(14,116,144,0.08)" stroke="#0e7490"
+          strokeWidth={Math.max(boundsW / 120, 2.5)}
+          pointerEvents="none" />
+      )}
+    </svg>
+  );
+}
 
 /**
  * BPMN editor (model type bpmn) trên diagram-js (MIT, không watermark):
@@ -77,9 +274,21 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const [graph, setGraph] = useState<BpmnGraph>(() => defaultBpmnGraph());
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const [version, setVersion] = useState<number | null>(null);
+  const versionRef = useRef<number | null>(null);
   const [deployedVersion, setDeployedVersion] = useState<number | null>(null);
   const [definitionHasXml, setDefinitionHasXml] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [viewport, setViewport] = useState<{
+    x: number; y: number; width: number; height: number; scale: number;
+  } | null>(null);
+  const [lock, setLock] = useState<ModelingLock | null>(null);
+  const [lockError, setLockError] = useState<string | null>(null);
+  const [serverVersions, setServerVersions] = useState<number[]>([]);
+  const [diffA, setDiffA] = useState<number | null>(null);
+  const [diffB, setDiffB] = useState<number | null>(null);
+  const [serverDiff, setServerDiff] = useState<
+    { kind: 'add' | 'remove' | 'change'; label: string; nodeId?: string }[] | null
+  >(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -100,6 +309,10 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const fileRef = useRef<HTMLInputElement>(null);
   const identityRef = useRef(identity);
   identityRef.current = identity;
+  const graphRef = useRef(graph);
+  graphRef.current = graph;
+  const lockRef = useRef<ModelingLock | null>(null);
+  lockRef.current = lock;
   const initialGraphRef = useRef<BpmnGraph>(graph);
 
   const snapshot = useMemo(() => JSON.stringify(graph), [graph]);
@@ -129,6 +342,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
+
+  useEffect(() => { versionRef.current = version; }, [version]);
 
   // Load definition theo refKey; 404 -> graph mặc định chưa lưu.
   useEffect(() => {
@@ -165,8 +380,52 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    return () => { cancelled = true; };
+    // Lock model khi mở editor + danh sách version server cho diff.
+    modelingApi.acquireLock(identityRef.current, 'bpmn', key)
+      .then((acquired) => { if (!cancelled) { setLock(acquired); setLockError(null); } })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setLock(null);
+        setLockError(e instanceof FormApiError && e.status === 409
+          ? `Model đang bị khóa: ${e.message} Sửa local được nhưng Save sẽ bị chặn.`
+          : `Không lấy được lock: ${describeError(e)}`);
+        modelingApi.getLock(identityRef.current, 'bpmn', key)
+          .then((current) => { if (!cancelled) setLock(current); })
+          .catch(() => undefined);
+      });
+    modelingApi.listVersions(identityRef.current, 'bpmn', key)
+      .then((versions) => {
+        if (cancelled) return;
+        const numbers = versions.map((v) => v.version).sort((a, b) => b - a);
+        setServerVersions(numbers);
+        setDiffB(numbers[0] ?? null);
+        setDiffA(numbers[1] ?? numbers[0] ?? null);
+      })
+      .catch(() => { if (!cancelled) setServerVersions([]); });
+    return () => {
+      cancelled = true;
+      // Nhả lock khi đóng tab/unmount nếu mình đang giữ.
+      const held = lockRef.current;
+      if (held?.locked && held.owner === (identityRef.current.user || 'anonymous')) {
+        void modelingApi.releaseLock(identityRef.current, 'bpmn', key)
+          .catch(() => undefined);
+      }
+    };
   }, [key, identity.tenant]);
+
+  // Heartbeat gia hạn lock mỗi 60s khi mình là owner.
+  useEffect(() => {
+    if (!lock?.locked || lock.owner !== (identity.user || 'anonymous')) {
+      return undefined;
+    }
+    const timer = window.setInterval(() => {
+      modelingApi.acquireLock(identityRef.current, 'bpmn', key)
+        .then(setLock)
+        .catch((e: unknown) => setLockError(
+          `Mất lock: ${describeError(e)}`));
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, [lock?.locked, lock?.owner, identity.user, key]);
 
   // Canvas diagram-js: dựng lại khi graph nạp/import xong (canvasEpoch),
   // sửa trên canvas đồng bộ ngược về state qua onChange.
@@ -174,6 +433,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     if (!canvasRef.current || loading) return undefined;
     const editor = createBpmnEditor(canvasRef.current, initialGraphRef.current, {
       onSelect: setSelection,
+      onViewport: setViewport,
       onChange: () => {
         setGraph(editor.getGraph());
         setCanUndoRedo({ undo: editor.canUndo(), redo: editor.canRedo() });
@@ -182,6 +442,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     });
     editorRef.current = editor;
     editor.zoomFit();
+    setViewport(editor.getViewport());
     let wasHidden = canvasRef.current.clientWidth === 0;
     const observer = new ResizeObserver(() => {
       const hidden = !canvasRef.current || canvasRef.current.clientWidth === 0;
@@ -197,15 +458,92 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   }, [canvasEpoch, loading]);
 
   const save = async (): Promise<number> => {
-    const xml = await bpmnGraphToXml(graph, key, model.name);
-    const saved = await modelingApi.saveDefinition(identity, {
-      type: 'bpmn', key, name: model.name, content: graph, xml,
-    });
-    setSavedSnapshot(snapshot);
-    setDefinitionHasXml(true);
-    setVersion(saved.version);
-    return saved.version;
+    const current = graphRef.current;
+    const xml = await bpmnGraphToXml(current, key, model.name);
+    try {
+      const saved = await modelingApi.saveDefinition(identityRef.current, {
+        type: 'bpmn', key, name: model.name, content: current, xml,
+        expectedVersion: versionRef.current ?? 0,
+      });
+      setSavedSnapshot(JSON.stringify(current));
+      setDefinitionHasXml(true);
+      setVersion(saved.version);
+      setServerVersions((versions) => [...new Set([saved.version, ...versions])]
+        .sort((a, b) => b - a));
+      return saved.version;
+    } catch (e) {
+      if (e instanceof FormApiError && e.status === 409) {
+        // Xung đột version/lock: làm mới trạng thái server để user quyết.
+        modelingApi.listVersions(identityRef.current, 'bpmn', key)
+          .then((versions) => setServerVersions(
+            versions.map((v) => v.version).sort((a, b) => b - a)))
+          .catch(() => undefined);
+        modelingApi.getLock(identityRef.current, 'bpmn', key)
+          .then(setLock).catch(() => undefined);
+        throw new Error(
+          `Xung đột khi lưu (${e.errorCode}): ${e.message} `
+          + 'Mở Diff để so version server, hoặc tải lại bản mới nhất.');
+      }
+      throw e;
+    }
   };
+
+  // Save-all: đăng ký handler cho tab này trong Design shell.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useEffect(() => registerSaveHandler(`${model.type}/${model.key}`, {
+    label: model.name,
+    isDirty: () => dirtyRef.current,
+    save: async () => { await saveRef.current(); },
+  }), [model.type, model.key, model.name]);
+
+  const toggleLock = () => run(async () => {
+    const me = identity.user || 'anonymous';
+    if (lock?.locked && lock.owner === me) {
+      setLock(await modelingApi.releaseLock(identity, 'bpmn', key));
+      setNotice('Đã nhả lock.');
+    } else {
+      setLock(await modelingApi.acquireLock(identity, 'bpmn', key));
+      setLockError(null);
+      setNotice('Đã giữ lock model.');
+    }
+  });
+
+  const reloadLatest = () => run(async () => {
+    const definition = await modelingApi.getDefinition(identity, 'bpmn', key);
+    const loaded = normalizeBpmnGraph(parseContent(definition.content))
+      ?? (definition.xml ? await bpmnXmlToGraph(definition.xml) : null)
+      ?? defaultBpmnGraph();
+    initialGraphRef.current = loaded;
+    setGraph(loaded);
+    setSavedSnapshot(JSON.stringify(loaded));
+    setVersion(definition.version);
+    setSelection(null);
+    setCanvasEpoch((epoch) => epoch + 1);
+    setNotice(`Đã tải bản mới nhất v${definition.version} (bỏ sửa local).`);
+  });
+
+  const loadServerDiff = () => run(async () => {
+    if (diffA == null || diffB == null) {
+      setServerDiff([]);
+      return;
+    }
+    const [a, b] = await Promise.all([
+      modelingApi.getVersion(identity, 'bpmn', key, diffA),
+      modelingApi.getVersion(identity, 'bpmn', key, diffB),
+    ]);
+    const graphA = normalizeBpmnGraph(parseContent(a.content));
+    const graphB = normalizeBpmnGraph(parseContent(b.content));
+    if (!graphA || !graphB) {
+      throw new Error('Version server không có graph content để diff.');
+    }
+    const items = detailedGraphDiff(graphA, graphB);
+    setServerDiff(items);
+    const changedIds = items.filter((i) => i.nodeId).map((i) => i.nodeId as string);
+    editorRef.current?.setSimulationMarkers([], changedIds, []);
+  });
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -368,6 +706,16 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         {version != null && <span className="badge">v{version}</span>}
+        <IconBtn
+          label={lock?.locked
+            ? `Lock: ${lock.owner}${lock.expiresAt ? ` · hết hạn ${new Date(lock.expiresAt).toLocaleTimeString()}` : ''}${lock.owner === (identity.user || 'anonymous') ? ' · click nhả' : ''}`
+            : 'Giữ lock model'}
+          active={Boolean(lock?.locked && lock.owner === (identity.user || 'anonymous'))}
+          danger={Boolean(lock?.locked && lock.owner !== (identity.user || 'anonymous'))}
+          disabled={busy || loading}
+          onClick={() => void toggleLock()}>
+          {lock?.locked ? <LockOutlined /> : <UnlockOutlined />}
+        </IconBtn>
         <IconBtn label="Lưu definition" disabled={busy || loading}
           onClick={() => void run(async () => {
             setNotice(`Đã lưu ${key} v${await save()}.`);
@@ -402,6 +750,13 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
 
       {error && <div className="alert error">{error}</div>}
       {notice && <div className="alert success">{notice}</div>}
+      {lockError && (
+        <div className="alert error">
+          <LockOutlined aria-hidden /> {lockError}{' '}
+          <button type="button" className="btn secondary builder-mini"
+            onClick={() => void reloadLatest()}>Tải bản mới nhất</button>
+        </div>
+      )}
       {(localProblemItems.length > 0 || problems.length > 0) && (
         <ul className="modeling-problems" aria-label="Problems">
           {localProblemItems.map((item, index) => (
@@ -424,18 +779,58 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         </ul>
       )}
       {showDiff && (
-        <div className="bpmn-diff" aria-label="Revision diff">
-          {diff.length === 0
-            ? <span className="muted">Không khác bản đã lưu</span>
-            : diff.map((item, index) => (
-              <button key={`${item.label}-${index}`} type="button"
-                className={`bpmn-diff-item ${item.kind}`}
-                disabled={!item.nodeId}
-                onClick={() => item.nodeId
-                  && editorRef.current?.selectElement(item.nodeId)}>
-                {item.label}
-              </button>
-            ))}
+        <div className="bpmn-diff-panel" aria-label="Revision diff">
+          <div className="bpmn-diff-controls">
+            <span className="muted">Server</span>
+            <select aria-label="Diff từ version" value={diffA ?? ''}
+              onChange={(e) => setDiffA(Number(e.target.value))}>
+              {serverVersions.map((v) => (
+                <option key={v} value={v}>v{v}</option>
+              ))}
+            </select>
+            <span aria-hidden>→</span>
+            <select aria-label="Diff tới version" value={diffB ?? ''}
+              onChange={(e) => setDiffB(Number(e.target.value))}>
+              {serverVersions.map((v) => (
+                <option key={v} value={v}>v{v}</option>
+              ))}
+            </select>
+            <button type="button" className="btn secondary builder-mini"
+              disabled={busy || serverVersions.length === 0}
+              onClick={() => void loadServerDiff()}>Diff</button>
+            {serverVersions.length === 0 && (
+              <span className="muted">Chưa có version server</span>
+            )}
+          </div>
+          <div className="bpmn-diff" aria-label="Diff hai version server">
+            {serverDiff === null
+              ? <span className="muted">Chọn hai version rồi bấm Diff; node đổi được highlight trên canvas.</span>
+              : serverDiff.length === 0
+                ? <span className="muted">Hai version giống nhau</span>
+                : serverDiff.map((item, index) => (
+                  <button key={`${item.label}-${index}`} type="button"
+                    className={`bpmn-diff-item ${item.kind}`}
+                    disabled={!item.nodeId}
+                    onClick={() => item.nodeId
+                      && editorRef.current?.selectElement(item.nodeId)}>
+                    {item.label}
+                  </button>
+                ))}
+          </div>
+          <div className="bpmn-diff" aria-label="Diff bản đã lưu">
+            <span className="muted">Local:</span>
+            {diff.length === 0
+              ? <span className="muted">không khác bản đã lưu</span>
+              : diff.map((item, index) => (
+                <button key={`${item.label}-${index}`} type="button"
+                  className={`bpmn-diff-item ${item.kind}`}
+                  disabled={!item.nodeId}
+                  onClick={() => item.nodeId
+                    && editorRef.current?.selectElement(item.nodeId)}>
+                  {item.label}
+                </button>
+              ))}
+          </div>
         </div>
       )}
 
@@ -491,31 +886,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
             ? <p className="muted">Đang tải…</p>
             : <div ref={canvasRef} className="bpmn-canvas" tabIndex={0}
               aria-label="Canvas BPMN" />}
-          {showMinimap && graph.nodes.length > 0 && (() => {
-            const maxX = Math.max(...graph.nodes.map((n) => n.x + (n.w || 140)), 800);
-            const maxY = Math.max(...graph.nodes.map((n) => n.y + (n.h || 90)), 500);
-            return (
-              <svg className="bpmn-minimap" aria-label="Minimap"
-                viewBox={`0 0 ${maxX} ${maxY}`}>
-                {graph.edges.map((edge) => {
-                  const a = graph.nodes.find((n) => n.id === edge.source);
-                  const b = graph.nodes.find((n) => n.id === edge.target);
-                  if (!a || !b) return null;
-                  return <line key={edge.id} x1={a.x + 40} y1={a.y + 30}
-                    x2={b.x + 40} y2={b.y + 30} stroke="#b7c3cc" strokeWidth="4" />;
-                })}
-                {graph.nodes.map((node) => (
-                  <rect key={node.id} x={node.x} y={node.y}
-                    width={node.w || 90} height={node.h || 54} rx="8"
-                    fill={selection?.id === node.id ? '#0e7490' : '#dbe7ec'}
-                    stroke="#7a8791" strokeWidth="3"
-                    onClick={() => editorRef.current?.selectElement(node.id)}>
-                    <title>{node.label}</title>
-                  </rect>
-                ))}
-              </svg>
-            );
-          })()}
+          {showMinimap && graph.nodes.length > 0 && (
+            <BpmnMinimap graph={graph} viewport={viewport}
+              selectionId={selection?.id}
+              onSelect={(id) => editorRef.current?.selectElement(id)}
+              onPan={(x, y) => editorRef.current?.setViewportCenter(x, y)} />
+          )}
         </div>
 
         <aside className="bpmn-properties" aria-label="Properties">
@@ -610,6 +986,38 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     selectedNode.props.dataObjectKey,
                     (dataObjectKey) => patchNode({ dataObjectKey }))}
                 </>
+              )}
+              {['signalStart', 'signalCatch', 'signalThrow', 'boundarySignal']
+                .includes(selectedNode.type) && propField(
+                'Signal', 'Tên signal (bpmn:Signal) để broadcast/catch.',
+                selectedNode.props.signalName,
+                (signalName) => patchNode({ signalName }), 'vd: loanApproved',
+              )}
+              {['escalationStart', 'boundaryEscalation', 'escalationThrow']
+                .includes(selectedNode.type) && propField(
+                'Escalation code', 'Mã escalation (bpmn:Escalation).',
+                selectedNode.props.escalationCode,
+                (escalationCode) => patchNode({ escalationCode }), 'vd: SLA_RISK',
+              )}
+              {['conditionalStart', 'conditionalCatch', 'boundaryConditional']
+                .includes(selectedNode.type) && propField(
+                'Condition', 'Điều kiện kích hoạt, vd ${amount > 1000}.',
+                selectedNode.props.conditionExpression,
+                (conditionExpression) => patchNode({ conditionExpression }),
+                '${amount > 1000}',
+              )}
+              {['linkCatch', 'linkThrow'].includes(selectedNode.type) && propField(
+                'Link name', 'Tên link ghép cặp catch/throw trong cùng process.',
+                selectedNode.props.linkName,
+                (linkName) => patchNode({ linkName }), 'vd: toReview',
+              )}
+              {isBoundary(selectedNode.type) && (
+                <div className="field">
+                  <label>Cancel host <Hint text="Bỏ chọn = non-interrupting boundary (cancelActivity=false)." /></label>
+                  <input type="checkbox" aria-label="Cancel host"
+                    checked={selectedNode.props.cancelActivity !== false}
+                    onChange={(e) => patchNode({ cancelActivity: e.target.checked })} />
+                </div>
               )}
               {(selectedNode.type === 'messageStart'
                 || selectedNode.type === 'intermediateMessage'
@@ -802,6 +1210,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               </div>
               <p className="muted">
                 {selectedEdge.source} → {selectedEdge.target}
+                {' · '}bendpoint: {selectedEdge.waypoints?.length ?? 0}
+                {' '}<Hint text="Kéo handle tròn trên flow để uốn; kéo handle + giữa đoạn để thêm bendpoint; double-click bendpoint để xóa." />
               </p>
               {propField('Label', 'Tên flow, vd yes/no.',
                 selectedEdge.label,

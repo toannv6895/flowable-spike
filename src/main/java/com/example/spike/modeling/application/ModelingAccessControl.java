@@ -20,6 +20,12 @@ public class ModelingAccessControl {
             return tenantId == null || tenantId.isBlank()
                     ? ModelingDefaults.DEFAULT_TENANT : tenantId;
         }
+
+        /** Caller for ownership checks (e.g. edit locks): no X-User means 'system'. */
+        public String effectiveUser() {
+            return userId == null || userId.isBlank()
+                    ? ModelingDefaults.SYSTEM_USER : userId;
+        }
     }
 
     public Identity identity(String user, String tenant, String groupsHeader) {

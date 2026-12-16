@@ -11,6 +11,7 @@ import {
   isNotFound, modelingApi, ModelingProblem, parseContent,
 } from '../../api/modeling';
 import { Hint, IconBtn, StatusDot } from '../ui';
+import { registerSaveHandler } from '../saveAll';
 import {
   ProblemsList, describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
@@ -95,15 +96,30 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     setNotice(null);
   };
 
+  const contentRef = useRef(content);
+  contentRef.current = content;
+  const versionRef = useRef<number | null>(null);
+  useEffect(() => { versionRef.current = version; }, [version]);
   const save = async (): Promise<number> => {
-    const xml = dmnContentToXml(content, key, model.name);
+    const current = contentRef.current;
+    const xml = dmnContentToXml(current, key, model.name);
     const saved = await modelingApi.saveDefinition(identity, {
-      type: 'dmn', key, name: model.name, content, xml,
+      type: 'dmn', key, name: model.name, content: current, xml,
+      expectedVersion: versionRef.current ?? 0,
     });
-    setSavedSnapshot(snapshot);
+    setSavedSnapshot(JSON.stringify(current));
     setVersion(saved.version);
     return saved.version;
   };
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useEffect(() => registerSaveHandler(`${model.type}/${model.key}`, {
+    label: model.name,
+    isDirty: () => dirtyRef.current,
+    save: async () => { await saveRef.current(); },
+  }), [model.type, model.key, model.name]);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);

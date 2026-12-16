@@ -10,7 +10,11 @@ export type BpmnNodeType =
   | 'boundaryTimer' | 'boundaryError' | 'boundaryMessage'
   | 'boundaryCompensation' | 'endEvent' | 'errorEnd' | 'terminateEnd'
   | 'compensateEnd' | 'subProcess' | 'pool' | 'lane'
-  | 'dataObject' | 'textAnnotation';
+  | 'dataObject' | 'textAnnotation'
+  | 'signalStart' | 'signalCatch' | 'signalThrow' | 'boundarySignal'
+  | 'escalationStart' | 'boundaryEscalation' | 'escalationThrow'
+  | 'conditionalStart' | 'conditionalCatch' | 'boundaryConditional'
+  | 'linkCatch' | 'linkThrow';
 
 export interface BpmnNodeProps {
   assignee?: string;
@@ -31,6 +35,18 @@ export interface BpmnNodeProps {
   /** Subprocess expanded (true) hay collapsed (false, ẩn node con). */
   expanded?: boolean;
   messageName?: string;
+  /** Tên signal (signal start/catch/throw/boundary), khớp bpmn:Signal/@name. */
+  signalName?: string;
+  /** Mã escalation (start/boundary/throw), khớp bpmn:Escalation/@escalationCode. */
+  escalationCode?: string;
+  /** Điều kiện conditional event, vd ${amount > 1000}. */
+  conditionExpression?: string;
+  /** Tên link ghép cặp linkThrow -> linkCatch cùng tên. */
+  linkName?: string;
+  /** Boundary: true (mặc định) interrupting, false non-interrupting
+   *  (signal/escalation/conditional/timer/message); start trong event
+   *  subprocess: false = isInterrupting=false. */
+  cancelActivity?: boolean;
   script?: string;
   scriptFormat?: string;
   decisionKey?: string;
@@ -80,6 +96,8 @@ export interface BpmnEdge {
   /** sequence (mặc định) hoặc message flow giữa các pool. */
   kind?: 'sequence' | 'message' | 'association';
   messageName?: string;
+  /** Điểm gãy giữa của edge (không gồm 2 đầu neo vào node). */
+  waypoints?: { x: number; y: number }[];
 }
 
 export interface BpmnVariable {
@@ -127,6 +145,18 @@ export const BPMN_NODE_TYPES: Record<BpmnNodeType, {
   manualTask: { label: 'Manual task', w: 130, h: 80, group: 'Tasks' },
   inclusiveGateway: { label: 'Inclusive', w: 50, h: 50, group: 'Gateways' },
   eventGateway: { label: 'Event gateway', w: 50, h: 50, group: 'Gateways' },
+  signalStart: { label: 'Signal start', w: 36, h: 36, group: 'Events' },
+  signalCatch: { label: 'Signal catch', w: 36, h: 36, group: 'Events' },
+  signalThrow: { label: 'Signal throw', w: 36, h: 36, group: 'Events' },
+  boundarySignal: { label: 'Boundary signal', w: 36, h: 36, group: 'Events' },
+  escalationStart: { label: 'Escalation start', w: 36, h: 36, group: 'Events' },
+  boundaryEscalation: { label: 'Boundary escalation', w: 36, h: 36, group: 'Events' },
+  escalationThrow: { label: 'Escalation throw', w: 36, h: 36, group: 'Events' },
+  conditionalStart: { label: 'Conditional start', w: 36, h: 36, group: 'Events' },
+  conditionalCatch: { label: 'Conditional catch', w: 36, h: 36, group: 'Events' },
+  boundaryConditional: { label: 'Boundary conditional', w: 36, h: 36, group: 'Events' },
+  linkCatch: { label: 'Link catch', w: 36, h: 36, group: 'Events' },
+  linkThrow: { label: 'Link throw', w: 36, h: 36, group: 'Events' },
   dataObject: { label: 'Data object', w: 54, h: 72, group: 'Artifacts' },
   textAnnotation: { label: 'Annotation', w: 150, h: 70, group: 'Artifacts' },
 };
@@ -137,7 +167,28 @@ export const BPMN_PALETTE_GROUPS: ('Events' | 'Tasks' | 'Gateways' | 'Containers
 
 export function isBoundary(type: BpmnNodeType): boolean {
   return type === 'boundaryTimer' || type === 'boundaryError'
-    || type === 'boundaryMessage' || type === 'boundaryCompensation';
+    || type === 'boundaryMessage' || type === 'boundaryCompensation'
+    || type === 'boundarySignal' || type === 'boundaryEscalation'
+    || type === 'boundaryConditional';
+}
+
+/** Start event mọi loại (không có incoming sequence flow). */
+export const BPMN_START_TYPES: BpmnNodeType[] = [
+  'startEvent', 'messageStart', 'timerStart', 'signalStart',
+  'escalationStart', 'conditionalStart',
+];
+
+/** End event mọi loại (không có outgoing sequence flow). */
+export const BPMN_END_TYPES: BpmnNodeType[] = [
+  'endEvent', 'errorEnd', 'terminateEnd', 'compensateEnd',
+];
+
+export function isStartEvent(type: BpmnNodeType): boolean {
+  return BPMN_START_TYPES.includes(type);
+}
+
+export function isEndEvent(type: BpmnNodeType): boolean {
+  return BPMN_END_TYPES.includes(type);
 }
 
 export function isContainer(type: BpmnNodeType): boolean {
@@ -224,7 +275,11 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
     let type = String(item.type ?? '') as BpmnNodeType;
     if ((type as string) === 'boundaryEvent') {
       type = item.errorCode ? 'boundaryError'
-        : item.messageName ? 'boundaryMessage' : 'boundaryTimer';
+        : item.messageName ? 'boundaryMessage'
+          : item.signalName ? 'boundarySignal'
+            : item.escalationCode ? 'boundaryEscalation'
+              : item.conditionExpression ? 'boundaryConditional'
+                : 'boundaryTimer';
     }
     if (!(type in BPMN_NODE_TYPES) || !item.id) continue;
     const flat: Record<string, unknown> = {};
@@ -234,11 +289,15 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       'decisionKey', 'decisionMapping', 'resultVariable', 'calledElement',
       'candidateUsers', 'candidateGroups', 'dueDate', 'priority', 'category',
       'documentation', 'listeners', 'multiInstance', 'miCollection',
+      'signalName', 'escalationCode', 'conditionExpression', 'linkName',
       'miElementVariable', 'miCompletionCondition', 'dataObjectName',
       'dataState', 'annotationText'] as const) {
       if (item[field]) flat[field] = item[field];
     }
     if (item.attachedTo) flat.hostId = item.attachedTo;
+    if (typeof item.cancelActivity === 'boolean') {
+      flat.cancelActivity = item.cancelActivity;
+    }
     nodes.push({
       id: String(item.id),
       type,
@@ -268,7 +327,16 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       condition: item.condition ? String(item.condition) : undefined,
       kind: item.kind === 'message' || item.kind === 'association' ? item.kind : undefined,
       messageName: item.messageName ? String(item.messageName) : undefined,
+      waypoints: Array.isArray(item.waypoints)
+        ? (item.waypoints as Record<string, unknown>[])
+          .filter((point) => Number.isFinite(Number(point?.x))
+            && Number.isFinite(Number(point?.y)))
+          .map((point) => ({ x: Number(point.x), y: Number(point.y) }))
+        : undefined,
     });
+  }
+  for (const edge of edges) {
+    if (edge.waypoints && edge.waypoints.length === 0) delete edge.waypoints;
   }
   const variables = Array.isArray(record.variables)
     ? (record.variables as Record<string, unknown>[])

@@ -29,13 +29,16 @@ public class BpmnRuntimeService {
     }
 
     private final ModelingDefinitionService definitionService;
+    private final LinkEventCompiler linkEventCompiler;
     private final RepositoryService repositoryService;
     private final RuntimeService runtimeService;
 
     public BpmnRuntimeService(ModelingDefinitionService definitionService,
+                              LinkEventCompiler linkEventCompiler,
                               RepositoryService repositoryService,
                               RuntimeService runtimeService) {
         this.definitionService = definitionService;
+        this.linkEventCompiler = linkEventCompiler;
         this.repositoryService = repositoryService;
         this.runtimeService = runtimeService;
     }
@@ -43,7 +46,9 @@ public class BpmnRuntimeService {
     public DeployResult deploy(String tenantId, String key) {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.BPMN, key);
-        String xml = requireXml(definition);
+        // Link events are standard BPMN but the OSS parser rejects them;
+        // compile throw/catch pairs into direct flows for deploy only.
+        String xml = linkEventCompiler.compile(requireXml(definition));
         try {
             var builder = repositoryService.createDeployment()
                     .name(key)

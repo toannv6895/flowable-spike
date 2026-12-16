@@ -15,4 +15,10 @@ public interface ModelingDefinitionRepository extends JpaRepository<ModelingDefi
 
     List<ModelingDefinitionEntity> findByTenantIdAndModelTypeOrderByDefinitionKeyAscVersionDesc(
             String tenantId, String modelType);
+
+    List<ModelingDefinitionEntity> findByTenantIdAndModelTypeAndDefinitionKeyOrderByVersionDesc(
+            String tenantId, String modelType, String definitionKey);
+
+    Optional<ModelingDefinitionEntity> findByTenantIdAndModelTypeAndDefinitionKeyAndVersion(
+            String tenantId, String modelType, String definitionKey, int version);
 }

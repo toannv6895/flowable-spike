@@ -22,6 +22,7 @@ import { FormBuilder } from './FormBuilder';
 import { PageBuilder } from './PageBuilder';
 import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
+import { registerSaveHandler } from './saveAll';
 
 // Form Engine: schema của mình -> adapter -> antd render.
 // Outcome gọi POST /api/forms/{key}/submit thật; file upload POST
@@ -39,12 +40,14 @@ interface Submission {
 }
 
 export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_FORM_KEY,
-  pageKey = SAMPLE_PAGE_KEY, onDirtyChange }: {
+  pageKey = SAMPLE_PAGE_KEY, onDirtyChange, saveTabId }: {
   identity: Identity;
   initialMode?: 'run' | 'builder' | 'page';
   formKey?: string;
   pageKey?: string;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Tab id ở Design shell (type/modelKey) cho save-all. */
+  saveTabId?: string;
 }) {
   const [locale] = useState<Locale>('vi');
   const [mode] = useState<'run' | 'builder' | 'page'>(initialMode);
@@ -145,6 +148,35 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   }), [handleSubmit]);
 
   const identityKey = `${identity.tenant}-${identity.user}-${identity.groups}`;
+
+  // Save-all: form/page deploy definition đang sửa dở trong builder.
+  const saveAllState = useRef({ builderSchema, pageBuilderSchema, identity, mode });
+  saveAllState.current = { builderSchema, pageBuilderSchema, identity, mode };
+  useEffect(() => {
+    if (mode === 'run') return undefined;
+    const tabId = saveTabId ?? (mode === 'page' ? `page/${pageKey}` : `form/${formKey}`);
+    return registerSaveHandler(tabId, {
+      label: mode === 'page' ? pageKey : formKey,
+      isDirty: () => (mode === 'page'
+        ? pageBuilderDirty.current : builderDirty.current),
+      save: async () => {
+        const state = saveAllState.current;
+        if (state.mode === 'page') {
+          await workApi.deployPageDefinition(
+            state.identity, state.pageBuilderSchema);
+          pageBuilderDirty.current = false;
+          onDirtyChange?.(false);
+        } else {
+          await workApi.deployFormDefinition(
+            state.identity, state.builderSchema);
+          builderDirty.current = false;
+          onDirtyChange?.(false);
+        }
+      },
+    });
+    // onDirtyChange ổn định theo tab ở DesignShell.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, formKey, pageKey, saveTabId]);
 
   return (
     <div>

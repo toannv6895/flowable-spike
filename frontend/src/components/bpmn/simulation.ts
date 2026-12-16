@@ -2,7 +2,9 @@
 // theo sequence/message flow, parallel fork/join, exclusive chọn path
 // theo condition đơn giản hoặc chờ user chọn, subprocess vào/ra qua
 // start/end bên trong. Boundary event không tự kích hoạt trong simulation.
-import { BpmnEdge, BpmnGraph, BpmnNode, isBoundary, isContainer } from './model';
+import {
+  BpmnEdge, BpmnGraph, BpmnNode, isBoundary, isContainer, isStartEvent,
+} from './model';
 
 export interface SimLogEntry {
   nodeId: string;
@@ -86,7 +88,7 @@ export class BpmnSimulation {
   reset(): SimState {
     this.joinArrivals = new Map();
     const starts = this.graph.nodes.filter((n) => (
-      (n.type === 'startEvent' || n.type === 'messageStart')
+      isStartEvent(n.type)
       && this.byId.get(n.props.parentId || '')?.type !== 'subProcess'
     ));
     this.state = {
@@ -96,7 +98,12 @@ export class BpmnSimulation {
       log: starts.map((n) => ({
         nodeId: n.id, label: n.label,
         note: n.type === 'messageStart'
-          ? `Message start (${n.props.messageName || n.label})` : 'Start',
+          ? `Message start (${n.props.messageName || n.label})`
+          : n.type === 'signalStart'
+            ? `Signal start (${n.props.signalName || n.label})`
+            : n.type === 'conditionalStart'
+              ? `Conditional start (${n.props.conditionExpression || ''})`
+              : 'Start',
       })),
       awaitingChoice: null,
       done: starts.length === 0,
@@ -172,8 +179,7 @@ export class BpmnSimulation {
     // Vào subprocess: token chuyển tới start bên trong.
     if (node.type === 'subProcess') {
       const innerStart = this.graph.nodes.find((n) => (
-        n.props.parentId === node.id
-        && (n.type === 'startEvent' || n.type === 'messageStart')
+        n.props.parentId === node.id && isStartEvent(n.type)
       ));
       if (innerStart) {
         this.log(innerStart, `Vào subprocess ${node.label}`);
@@ -194,6 +200,20 @@ export class BpmnSimulation {
       if (node.type === 'endEvent') this.log(node, 'Kết thúc nhánh');
       return;
     }
+    // Link throw nhảy tới link catch cùng tên (không có outgoing flow).
+    if (node.type === 'linkThrow') {
+      const target = this.graph.nodes.find((n) => n.type === 'linkCatch'
+        && n.props.linkName
+        && n.props.linkName === node.props.linkName);
+      if (target) {
+        this.log(target, `Link (${node.props.linkName})`);
+        this.state.tokens.push(target.id);
+      } else {
+        this.log(node, 'Link throw không có link catch cùng tên');
+      }
+      return;
+    }
+    // Signal/escalation/conditional catch/throw: pass-through.
     this.followEdges(node);
   }
 
