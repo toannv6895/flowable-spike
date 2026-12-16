@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BpmnGraph, defaultBpmnGraph, normalizeBpmnGraph } from './model';
-import { bpmnGraphToXml, bpmnLocalProblems, bpmnXmlToGraph } from './xml';
+import {
+  bpmnGraphDiff, bpmnGraphToXml, bpmnLocalProblemItems, bpmnLocalProblems,
+  bpmnWhereUsed, bpmnXmlToGraph,
+} from './xml';
 
 describe('bpmnGraphToXml', () => {
   it('sinh BPMN XML: process id = key, DI, sr reference, delegate service', async () => {
@@ -142,5 +145,68 @@ describe('subprocess/pool/lane/message/script/dmn/call', () => {
     const mf = parsed.edges.find((e) => e.id === 'mf1');
     expect(mf?.kind).toBe('message');
     expect(bpmnLocalProblems(graph)).toEqual([]);
+  });
+});
+
+
+describe('palette/properties mở rộng', () => {
+  const graph: BpmnGraph = {
+    variables: [{ name: 'salary', type: 'number', required: true }],
+    nodes: [
+      { id: 'timerStart', type: 'timerStart', label: 'Daily', x: 60, y: 160, props: { timerDuration: 'P1D' } },
+      { id: 'review', type: 'userTask', label: 'Review', x: 180, y: 138, props: {
+        candidateGroups: 'managers', dueDate: '${dueDate}', priority: '80',
+        formKey: 'loanApplication', listeners: 'create:com.acme.ReviewListener',
+        documentation: 'Review loan', multiInstance: 'parallel',
+        miCollection: '${approvers}', miElementVariable: 'approver',
+      } },
+      { id: 'inclusive', type: 'inclusiveGateway', label: 'Any', x: 390, y: 153, props: {} },
+      { id: 'send', type: 'sendTask', label: 'Notify', x: 500, y: 138, props: { messageName: 'loanApproved' } },
+      { id: 'data', type: 'dataObject', label: 'Loan data', x: 500, y: 280, props: { dataObjectName: 'loan', dataState: 'approved' } },
+      { id: 'note', type: 'textAnnotation', label: 'Check SLA', x: 180, y: 300, props: { annotationText: 'Check SLA' } },
+      { id: 'end', type: 'terminateEnd', label: 'Done', x: 700, y: 160, props: {} },
+    ],
+    edges: [
+      { id: 'f1', source: 'timerStart', target: 'review' },
+      { id: 'f2', source: 'review', target: 'inclusive' },
+      { id: 'f3', source: 'inclusive', target: 'send' },
+      { id: 'f4', source: 'send', target: 'end' },
+      { id: 'a1', source: 'note', target: 'review', kind: 'association' },
+      { id: 'a2', source: 'review', target: 'data', kind: 'association' },
+    ],
+  };
+
+  it('XML + roundtrip giữ timer/inclusive/send/data/annotation/MI/listener/contract', async () => {
+    const xml = await bpmnGraphToXml(graph, 'extended', 'Extended');
+    for (const needle of ['timerEventDefinition', 'inclusiveGateway', 'sendTask',
+      'dataObjectReference', 'textAnnotation', 'association',
+      'candidateGroups="managers"', 'priority="80"', 'taskListener',
+      'multiInstanceLoopCharacteristics', 'collection="${approvers}"',
+      'variable:salary', 'terminateEventDefinition']) {
+      expect(xml).toContain(needle);
+    }
+    const parsed = await bpmnXmlToGraph(xml);
+    const byId = Object.fromEntries(parsed.nodes.map((n) => [n.id, n]));
+    expect(byId.timerStart.type).toBe('timerStart');
+    expect(byId.review.props.candidateGroups).toBe('managers');
+    expect(byId.review.props.multiInstance).toBe('parallel');
+    expect(byId.review.props.listeners).toContain('ReviewListener');
+    expect(byId.data.type).toBe('dataObject');
+    expect(byId.note.type).toBe('textAnnotation');
+    expect(parsed.edges.filter((e) => e.kind === 'association')).toHaveLength(2);
+    expect(parsed.variables).toEqual([{ name: 'salary', type: 'number' }]);
+  });
+
+  it('where-used/diff/problem items có nodeId để nhảy canvas', () => {
+    expect(bpmnWhereUsed(graph)).toContainEqual({
+      kind: 'form', key: 'loanApplication', nodeIds: ['review'],
+    });
+    const changed = structuredClone(graph);
+    changed.nodes[1].label = 'Review v2';
+    changed.nodes.push({ id: 'extra', type: 'manualTask', label: 'Manual', x: 0, y: 0, props: {} });
+    expect(bpmnGraphDiff(graph, changed).map((d) => d.kind)).toEqual(['change', 'add']);
+    const bad = structuredClone(graph);
+    bad.nodes[1].props.priority = 'high';
+    expect(bpmnLocalProblemItems(bad).some((item) => item.nodeId === 'review')).toBe(true);
   });
 });

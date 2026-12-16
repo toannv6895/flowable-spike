@@ -32,6 +32,9 @@ public final class ProblemIds {
     public static final String BPMN_SCRIPT_EMPTY = "BPMN_SCRIPT_EMPTY";
     public static final String BPMN_MESSAGE_NAME_MISSING = "BPMN_MESSAGE_NAME_MISSING";
     public static final String BPMN_MESSAGE_FLOW_SAME_POOL = "BPMN_MESSAGE_FLOW_SAME_POOL";
+    public static final String BPMN_PRIORITY_INVALID = "BPMN_PRIORITY_INVALID";
+    public static final String BPMN_MULTI_INSTANCE_COLLECTION_MISSING = "BPMN_MULTI_INSTANCE_COLLECTION_MISSING";
+    public static final String BPMN_DATA_OBJECT_NAME_MISSING = "BPMN_DATA_OBJECT_NAME_MISSING";
 
     private ProblemIds() {
     }

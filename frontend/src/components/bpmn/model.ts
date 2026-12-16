@@ -3,11 +3,14 @@
 // mở rộng parallel gateway, boundary error và reference event/data.
 
 export type BpmnNodeType =
-  | 'startEvent' | 'messageStart' | 'intermediateMessage'
-  | 'userTask' | 'serviceTask' | 'scriptTask' | 'dmnTask' | 'callActivity'
-  | 'exclusiveGateway' | 'parallelGateway'
-  | 'boundaryTimer' | 'boundaryError' | 'boundaryMessage' | 'endEvent'
-  | 'subProcess' | 'pool' | 'lane';
+  | 'startEvent' | 'messageStart' | 'timerStart' | 'intermediateMessage'
+  | 'intermediateTimer' | 'userTask' | 'serviceTask' | 'scriptTask' | 'dmnTask'
+  | 'callActivity' | 'sendTask' | 'receiveTask' | 'manualTask'
+  | 'exclusiveGateway' | 'parallelGateway' | 'inclusiveGateway' | 'eventGateway'
+  | 'boundaryTimer' | 'boundaryError' | 'boundaryMessage'
+  | 'boundaryCompensation' | 'endEvent' | 'errorEnd' | 'terminateEnd'
+  | 'compensateEnd' | 'subProcess' | 'pool' | 'lane'
+  | 'dataObject' | 'textAnnotation';
 
 export interface BpmnNodeProps {
   assignee?: string;
@@ -35,6 +38,25 @@ export interface BpmnNodeProps {
   decisionMapping?: string;
   resultVariable?: string;
   calledElement?: string;
+  candidateUsers?: string;
+  candidateGroups?: string;
+  dueDate?: string;
+  priority?: string;
+  category?: string;
+  documentation?: string;
+  /** Mỗi dòng event:classOrExpression, vd create:com.acme.Listener. */
+  listeners?: string;
+  multiInstance?: 'none' | 'parallel' | 'sequential';
+  miCollection?: string;
+  miElementVariable?: string;
+  miCompletionCondition?: string;
+  dataObjectName?: string;
+  dataState?: string;
+  annotationText?: string;
+  /** Subprocess: event subprocess / transaction (XML triggeredByEvent). */
+  eventSubProcess?: boolean;
+  transaction?: boolean;
+  compensation?: boolean;
 }
 
 export interface BpmnNode {
@@ -56,18 +78,26 @@ export interface BpmnEdge {
   label?: string;
   condition?: string;
   /** sequence (mặc định) hoặc message flow giữa các pool. */
-  kind?: 'sequence' | 'message';
+  kind?: 'sequence' | 'message' | 'association';
   messageName?: string;
+}
+
+export interface BpmnVariable {
+  name: string;
+  type?: string;
+  required?: boolean;
 }
 
 export interface BpmnGraph {
   nodes: BpmnNode[];
   edges: BpmnEdge[];
+  /** Data contract cấp process: biến vào/ra khai báo tường minh. */
+  variables?: BpmnVariable[];
 }
 
 export const BPMN_NODE_TYPES: Record<BpmnNodeType, {
   label: string; w: number; h: number;
-  group: 'Events' | 'Tasks' | 'Gateways' | 'Containers';
+  group: 'Events' | 'Tasks' | 'Gateways' | 'Containers' | 'Artifacts';
 }> = {
   startEvent: { label: 'Start', w: 36, h: 36, group: 'Events' },
   messageStart: { label: 'Message start', w: 36, h: 36, group: 'Events' },
@@ -86,15 +116,28 @@ export const BPMN_NODE_TYPES: Record<BpmnNodeType, {
   subProcess: { label: 'Subprocess', w: 360, h: 230, group: 'Containers' },
   pool: { label: 'Pool', w: 760, h: 300, group: 'Containers' },
   lane: { label: 'Lane', w: 720, h: 140, group: 'Containers' },
+  timerStart: { label: 'Timer start', w: 36, h: 36, group: 'Events' },
+  intermediateTimer: { label: 'Timer catch', w: 36, h: 36, group: 'Events' },
+  boundaryCompensation: { label: 'Boundary compensate', w: 36, h: 36, group: 'Events' },
+  errorEnd: { label: 'Error end', w: 36, h: 36, group: 'Events' },
+  terminateEnd: { label: 'Terminate', w: 36, h: 36, group: 'Events' },
+  compensateEnd: { label: 'Compensate end', w: 36, h: 36, group: 'Events' },
+  sendTask: { label: 'Send task', w: 130, h: 80, group: 'Tasks' },
+  receiveTask: { label: 'Receive task', w: 130, h: 80, group: 'Tasks' },
+  manualTask: { label: 'Manual task', w: 130, h: 80, group: 'Tasks' },
+  inclusiveGateway: { label: 'Inclusive', w: 50, h: 50, group: 'Gateways' },
+  eventGateway: { label: 'Event gateway', w: 50, h: 50, group: 'Gateways' },
+  dataObject: { label: 'Data object', w: 54, h: 72, group: 'Artifacts' },
+  textAnnotation: { label: 'Annotation', w: 150, h: 70, group: 'Artifacts' },
 };
 
-export const BPMN_PALETTE_GROUPS: ('Events' | 'Tasks' | 'Gateways' | 'Containers')[] = [
-  'Events', 'Tasks', 'Gateways', 'Containers',
+export const BPMN_PALETTE_GROUPS: ('Events' | 'Tasks' | 'Gateways' | 'Containers' | 'Artifacts')[] = [
+  'Events', 'Tasks', 'Gateways', 'Containers', 'Artifacts',
 ];
 
 export function isBoundary(type: BpmnNodeType): boolean {
   return type === 'boundaryTimer' || type === 'boundaryError'
-    || type === 'boundaryMessage';
+    || type === 'boundaryMessage' || type === 'boundaryCompensation';
 }
 
 export function isContainer(type: BpmnNodeType): boolean {
@@ -188,8 +231,11 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
     for (const field of ['assignee', 'formKey', 'slaKey', 'serviceKey',
       'operationKey', 'eventKey', 'dataObjectKey', 'timerDuration',
       'errorCode', 'parentId', 'messageName', 'script', 'scriptFormat',
-      'decisionKey', 'decisionMapping', 'resultVariable',
-      'calledElement'] as const) {
+      'decisionKey', 'decisionMapping', 'resultVariable', 'calledElement',
+      'candidateUsers', 'candidateGroups', 'dueDate', 'priority', 'category',
+      'documentation', 'listeners', 'multiInstance', 'miCollection',
+      'miElementVariable', 'miCompletionCondition', 'dataObjectName',
+      'dataState', 'annotationText'] as const) {
       if (item[field]) flat[field] = item[field];
     }
     if (item.attachedTo) flat.hostId = item.attachedTo;
@@ -220,11 +266,20 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       target: String(item.target),
       label: item.label ? String(item.label) : undefined,
       condition: item.condition ? String(item.condition) : undefined,
-      kind: item.kind === 'message' ? 'message' : undefined,
+      kind: item.kind === 'message' || item.kind === 'association' ? item.kind : undefined,
       messageName: item.messageName ? String(item.messageName) : undefined,
     });
   }
-  return { nodes, edges };
+  const variables = Array.isArray(record.variables)
+    ? (record.variables as Record<string, unknown>[])
+      .filter((v) => v.name)
+      .map((v) => ({
+        name: String(v.name),
+        type: v.type ? String(v.type) : undefined,
+        required: v.required === true || undefined,
+      }))
+    : undefined;
+  return { nodes, edges, variables: variables?.length ? variables : undefined };
 }
 
 // Extension sr:reference mang key của module gốc (service/form/sla/
@@ -254,7 +309,14 @@ export const FLOWABLE_BPMN_MODDLE = {
   types: [
     {
       name: 'UserTask', extends: ['bpmn:UserTask'],
-      properties: [{ name: 'assignee', isAttr: true, type: 'String' }],
+      properties: [
+        { name: 'assignee', isAttr: true, type: 'String' },
+        { name: 'candidateUsers', isAttr: true, type: 'String' },
+        { name: 'candidateGroups', isAttr: true, type: 'String' },
+        { name: 'dueDate', isAttr: true, type: 'String' },
+        { name: 'priority', isAttr: true, type: 'String' },
+        { name: 'category', isAttr: true, type: 'String' },
+      ],
     },
     {
       name: 'ServiceTask', extends: ['bpmn:ServiceTask'],
@@ -270,6 +332,31 @@ export const FLOWABLE_BPMN_MODDLE = {
         { name: 'decisionTableSameDeployment', isAttr: true, type: 'Boolean' },
         { name: 'decisionTableThrowErrorOnNoHits', isAttr: true, type: 'Boolean' },
         { name: 'resultVariable', isAttr: true, type: 'String' },
+      ],
+    },
+    {
+      name: 'TaskListener', superClass: ['Element'],
+      properties: [
+        { name: 'event', isAttr: true, type: 'String' },
+        { name: 'class', isAttr: true, type: 'String' },
+        { name: 'expression', isAttr: true, type: 'String' },
+        { name: 'delegateExpression', isAttr: true, type: 'String' },
+      ],
+    },
+    {
+      name: 'ExecutionListener', superClass: ['Element'],
+      properties: [
+        { name: 'event', isAttr: true, type: 'String' },
+        { name: 'class', isAttr: true, type: 'String' },
+        { name: 'expression', isAttr: true, type: 'String' },
+        { name: 'delegateExpression', isAttr: true, type: 'String' },
+      ],
+    },
+    {
+      name: 'MultiInstance', extends: ['bpmn:MultiInstanceLoopCharacteristics'],
+      properties: [
+        { name: 'collection', isAttr: true, type: 'String' },
+        { name: 'elementVariable', isAttr: true, type: 'String' },
       ],
     },
     {

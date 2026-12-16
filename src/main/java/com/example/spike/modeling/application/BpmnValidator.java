@@ -175,7 +175,30 @@ public class BpmnValidator {
                         ProblemIds.BPMN_MESSAGE_NAME_MISSING,
                         "Message event '" + id + "' has no messageName"));
             }
-            if ("subprocess".equals(type)) {
+            String priority = propsText(node, "priority");
+            if (priority != null && !priority.startsWith("${")) {
+                try {
+                    Integer.parseInt(priority);
+                } catch (NumberFormatException e) {
+                    problems.add(ValidationProblem.warning(
+                            ProblemIds.BPMN_PRIORITY_INVALID,
+                            "User task '" + id + "' priority is not a number"));
+                }
+            }
+            String multiInstance = propsText(node, "multiInstance");
+            if (multiInstance != null && !"none".equals(multiInstance)
+                    && propsText(node, "miCollection") == null) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_MULTI_INSTANCE_COLLECTION_MISSING,
+                        "Node '" + id + "' multi-instance has no collection"));
+            }
+            if ("dataobject".equals(type)
+                    && propsText(node, "dataObjectName") == null) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_DATA_OBJECT_NAME_MISSING,
+                        "Data object '" + id + "' has no variable name"));
+            }
+            if ("subprocess".equals(type) || "transaction".equals(type)) {
                 boolean childStart = false;
                 boolean childEnd = false;
                 for (Map.Entry<String, JsonNode> child : nodesById.entrySet()) {

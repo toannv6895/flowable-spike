@@ -10,6 +10,7 @@ import ConnectModule from 'diagram-js/lib/features/connect/index.js';
 import ContextPadModule from 'diagram-js/lib/features/context-pad/index.js';
 import AttachSupportModule from 'diagram-js/lib/features/attach-support/index.js';
 import ResizeModule from 'diagram-js/lib/features/resize/index.js';
+import LassoToolModule from 'diagram-js/lib/features/lasso-tool/index.js';
 import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll/index.js';
 import MoveCanvasModule from 'diagram-js/lib/navigation/movecanvas/index.js';
 import BaseRenderer from 'diagram-js/lib/draw/BaseRenderer.js';
@@ -63,17 +64,23 @@ class Renderer extends BaseRenderer {
     switch (el.type as BpmnNodeType) {
       case 'startEvent':
       case 'messageStart':
+      case 'timerStart':
       case 'intermediateMessage':
+      case 'intermediateTimer':
       case 'endEvent':
+      case 'errorEnd':
+      case 'terminateEnd':
+      case 'compensateEnd':
       case 'boundaryTimer':
       case 'boundaryError':
-      case 'boundaryMessage': {
+      case 'boundaryMessage':
+      case 'boundaryCompensation': {
         shapeEl(g, 'circle', {
           cx: w / 2, cy: h / 2, r: w / 2 - 1,
-          'stroke-width': el.type === 'endEvent' ? 4 : 1.5,
+          'stroke-width': ['endEvent','errorEnd','terminateEnd','compensateEnd'].includes(el.type) ? 4 : 1.5,
           'stroke-dasharray': isBoundary(el.type) ? '4 2' : 'none',
         });
-        if (el.type === 'boundaryTimer') {
+        if (el.type === 'boundaryTimer' || el.type === 'timerStart' || el.type === 'intermediateTimer') {
           shapeEl(g, 'circle', { cx: w / 2, cy: h / 2, r: w / 2 - 7, fill: 'none' });
           shapeEl(g, 'path', {
             d: `M ${w / 2} ${h / 2 - 8} L ${w / 2} ${h / 2} L ${w / 2 + 6} ${h / 2 + 3}`,
@@ -90,7 +97,7 @@ class Renderer extends BaseRenderer {
             fill: 'none',
           });
         }
-        if (el.type === 'boundaryError') {
+        if (el.type === 'boundaryError' || el.type === 'errorEnd') {
           shapeEl(g, 'path', {
             d: `M ${w / 2 + 3} ${h / 2 - 9} L ${w / 2 - 5} ${h / 2 + 1}`
               + ` L ${w / 2 + 1} ${h / 2 + 1} L ${w / 2 - 3} ${h / 2 + 9}`
@@ -98,19 +105,58 @@ class Renderer extends BaseRenderer {
             fill: STROKE,
           });
         }
+        if (el.type === 'terminateEnd') {
+          shapeEl(g, 'circle', { cx: w / 2, cy: h / 2, r: 8, fill: STROKE });
+        }
+        if (el.type === 'compensateEnd' || el.type === 'boundaryCompensation') {
+          shapeEl(g, 'path', {
+            d: `M ${w/2-2} ${h/2-8} L ${w/2-12} ${h/2} L ${w/2-2} ${h/2+8} Z M ${w/2+10} ${h/2-8} L ${w/2} ${h/2} L ${w/2+10} ${h/2+8} Z`,
+            fill: STROKE,
+          });
+        }
         text(g, label, w / 2, h + 14, 11);
         break;
       }
+      case 'dataObject': {
+        shapeEl(g, 'path', {
+          d: `M 2 2 L ${w-14} 2 L ${w-2} 14 L ${w-2} ${h-2} L 2 ${h-2} Z`,
+        });
+        shapeEl(g, 'path', { d: `M ${w-14} 2 L ${w-14} 14 L ${w-2} 14`, fill: 'none' });
+        text(g, label, w / 2, h + 14, 11);
+        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 8, 10);
+        break;
+      }
+      case 'textAnnotation': {
+        shapeEl(g, 'path', {
+          d: `M 14 2 L 2 2 L 2 ${h-2} L 14 ${h-2}`, fill: 'none',
+        });
+        const lines = String(props.annotationText || label).split('\n').slice(0, 3);
+        lines.forEach((line: string, i: number) => text(g, line, 20, 20 + i * 15, 11, 'start'));
+        break;
+      }
       case 'exclusiveGateway':
-      case 'parallelGateway': {
+      case 'parallelGateway':
+      case 'inclusiveGateway':
+      case 'eventGateway': {
         shapeEl(g, 'path', {
           d: `M ${w / 2} 1 L ${w - 1} ${h / 2} L ${w / 2} ${h - 1} L 1 ${h / 2} Z`,
         });
         const marker = el.type === 'exclusiveGateway'
           ? `M ${w / 2 - 8} ${h / 2 - 8} L ${w / 2 + 8} ${h / 2 + 8}`
             + ` M ${w / 2 + 8} ${h / 2 - 8} L ${w / 2 - 8} ${h / 2 + 8}`
-          : `M ${w / 2} ${h / 2 - 10} L ${w / 2} ${h / 2 + 10}`
-            + ` M ${w / 2 - 10} ${h / 2} L ${w / 2 + 10} ${h / 2}`;
+          : el.type === 'inclusiveGateway'
+            ? ''
+            : el.type === 'eventGateway'
+              ? ''
+              : `M ${w / 2} ${h / 2 - 10} L ${w / 2} ${h / 2 + 10}`
+                + ` M ${w / 2 - 10} ${h / 2} L ${w / 2 + 10} ${h / 2}`;
+        if (el.type === 'inclusiveGateway') {
+          shapeEl(g, 'circle', { cx: w/2, cy: h/2, r: 9, fill: 'none', 'stroke-width': 2.5 });
+        }
+        if (el.type === 'eventGateway') {
+          shapeEl(g, 'circle', { cx: w/2, cy: h/2, r: 11, fill: 'none' });
+          shapeEl(g, 'path', { d: `M ${w/2-6} ${h/2-6} L ${w/2+6} ${h/2+6} M ${w/2+6} ${h/2-6} L ${w/2-6} ${h/2+6}`, fill: 'none' });
+        }
         shapeEl(g, 'path', { d: marker, fill: 'none', 'stroke-width': 2.5 });
         text(g, label, w / 2, h + 14, 11);
         break;
@@ -152,13 +198,20 @@ class Renderer extends BaseRenderer {
         } else {
           const glyph = el.type === 'scriptTask' ? '≡'
             : el.type === 'dmnTask' ? '▦'
-              : el.type === 'callActivity' ? '⧉' : '⚙';
+              : el.type === 'callActivity' ? '⧉'
+                : el.type === 'sendTask' ? '✉'
+                  : el.type === 'receiveTask' ? '✉'
+                    : el.type === 'manualTask' ? '✋' : '⚙';
           text(g, glyph, 16, 22, 15);
         }
         text(g, label, w / 2, h / 2 + 4, 12);
         const sub = props.formKey || props.serviceKey || props.decisionKey
           || props.calledElement || props.assignee;
         if (sub) text(g, sub, w / 2, h - 8, 10);
+        if (props.multiInstance && props.multiInstance !== 'none') {
+          text(g, props.multiInstance === 'sequential' ? '≡' : '‖', w / 2, h - 8, 14);
+        }
+        if (props.compensation) text(g, '↩', 16, h - 8, 13);
       }
     }
     return g;
@@ -172,7 +225,7 @@ class Renderer extends BaseRenderer {
     svgAttr(line, {
       points: pts.map((p: any) => `${p.x},${p.y}`).join(' '),
       fill: 'none', stroke: STROKE, 'stroke-width': 1.5,
-      'stroke-dasharray': el.kind === 'message' ? '6 4' : 'none',
+      'stroke-dasharray': el.kind === 'message' ? '6 4' : el.kind === 'association' ? '2 4' : 'none',
     });
     svgAppend(g, line);
     if (pts.length >= 2) {
@@ -218,14 +271,18 @@ class Rules extends RuleProvider {
     this.addRule('connection.create', ({ source, target }: any) => {
       if (!source || !target || source === target) return false;
       if ((source.outgoing || []).some((c: any) => c.target === target)) return false;
+      if (source.type === 'textAnnotation' || target.type === 'textAnnotation'
+        || source.type === 'dataObject' || target.type === 'dataObject') {
+        return { type: 'association', kind: 'association' };
+      }
       const sourcePool = poolOfElement(source);
       const targetPool = poolOfElement(target);
       const crossPool = source.type === 'pool' || target.type === 'pool'
         || (sourcePool && targetPool && sourcePool !== targetPool)
         || (!sourcePool && targetPool) || (sourcePool && !targetPool);
       if (crossPool) return { type: 'messageFlow', kind: 'message' };
-      if (source.type === 'endEvent' || target.type === 'startEvent'
-        || target.type === 'messageStart') return false;
+      if (['endEvent','errorEnd','terminateEnd','compensateEnd'].includes(source.type)
+        || ['startEvent','messageStart','timerStart'].includes(target.type)) return false;
       if (isBoundary(target.type)) return false;
       if (source.type === 'lane' || target.type === 'lane') return false;
       return { type: 'sequenceFlow', kind: 'sequence' };
@@ -265,6 +322,12 @@ export interface BpmnCanvasEditor {
   getGraph: () => BpmnGraph;
   setSimulationMarkers: (active: string[], visited: string[], edges: string[]) => void;
   refreshVisibility: () => void;
+  selectElement: (id: string) => void;
+  alignSelected: (mode: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
+  distributeSelected: (axis: 'x' | 'y') => void;
+  autoLayout: () => void;
+  startLasso: () => void;
+  getViewport: () => { x: number; y: number; width: number; height: number; scale: number };
   toCanvasPoint: (clientX: number, clientY: number) => { x: number; y: number };
   destroy: () => void;
 }
@@ -277,17 +340,62 @@ export function createBpmnEditor(
     onChange: () => void;
   },
 ): BpmnCanvasEditor {
-  function ContextPadProvider(this: any, contextPad: any, connect: any, modeling: any) {
+  function ContextPadProvider(this: any, contextPad: any, connect: any, modeling: any, elementFactory: any, selectionSvc: any) {
     contextPad.registerProvider(this);
+    const append = (element: any, type: BpmnNodeType) => {
+      const def = BPMN_NODE_TYPES[type];
+      const shape = elementFactory.createShape({
+        id: nextBpmnId(type), type, width: def.w, height: def.h,
+        name: def.label, props: {},
+      });
+      modeling.createShape(shape, {
+        x: element.x + element.width + 90 + def.w / 2,
+        y: element.y + element.height / 2,
+      }, element.parent || root);
+      modeling.connect(element, shape);
+      selectionSvc.select(shape);
+    };
     this.getContextPadEntries = (element: any) => {
       if (!element.type || element.waypoints) return {};
-      return {
+      const entries: any = {
         connect: {
           group: 'connect', className: 'bpmn-pad bpmn-pad-connect',
-          title: 'Nối sequence flow (kéo)',
+          title: 'Nối flow (kéo)',
           action: {
             dragstart: (event: Event) => connect.start(event, element),
             click: (event: Event) => connect.start(event, element, null, true),
+          },
+        },
+        appendTask: {
+          group: 'append', className: 'bpmn-pad bpmn-pad-append-task',
+          title: 'Thêm user task nối tiếp',
+          action: { click: () => append(element, 'userTask') },
+        },
+        appendGateway: {
+          group: 'append', className: 'bpmn-pad bpmn-pad-append-gateway',
+          title: 'Thêm gateway nối tiếp',
+          action: { click: () => append(element, 'exclusiveGateway') },
+        },
+        appendEnd: {
+          group: 'append', className: 'bpmn-pad bpmn-pad-append-end',
+          title: 'Thêm end nối tiếp',
+          action: { click: () => append(element, 'endEvent') },
+        },
+        duplicate: {
+          group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate', title: 'Nhân bản',
+          action: {
+            click: () => {
+              const copy = elementFactory.createShape({
+                id: nextBpmnId(element.type), type: element.type,
+                width: element.width, height: element.height,
+                name: element.name, props: { ...(element.props || {}), hostId: undefined },
+              });
+              modeling.createShape(copy, {
+                x: element.x + element.width / 2 + 40,
+                y: element.y + element.height / 2 + 40,
+              }, element.parent || root);
+              selectionSvc.select(copy);
+            },
           },
         },
         delete: {
@@ -295,15 +403,19 @@ export function createBpmnEditor(
           action: { click: () => modeling.removeElements([element]) },
         },
       };
+      if (['endEvent','errorEnd','terminateEnd','compensateEnd','textAnnotation','dataObject'].includes(element.type)) {
+        delete entries.appendTask; delete entries.appendGateway; delete entries.appendEnd;
+      }
+      return entries;
     };
   }
-  (ContextPadProvider as any).$inject = ['contextPad', 'connect', 'modeling'];
+  (ContextPadProvider as any).$inject = ['contextPad', 'connect', 'modeling', 'elementFactory', 'selection'];
 
   const diagram = new Diagram({
     canvas: { container },
     modules: [
       ModelingModule, MoveModule, ConnectModule, ContextPadModule,
-      AttachSupportModule, ResizeModule, ZoomScrollModule, MoveCanvasModule,
+      AttachSupportModule, ResizeModule, ZoomScrollModule, MoveCanvasModule, LassoToolModule,
       {
         renderer: ['type', Renderer],
         rulesProvider: ['type', Rules],
@@ -435,7 +547,11 @@ export function createBpmnEditor(
         }, host.parent || root);
         modeling.updateAttachment(shape, host);
       } else {
-        const point = center || { x: 320, y: 300 };
+        let count = 0;
+        elementRegistry.forEach((el: any) => { if (el.type) count += 1; });
+        const point = center || {
+          x: 320 + (count % 5) * 36, y: 300 + (count % 4) * 36,
+        };
         const parent = containerAt(point, shape.id) || root;
         modeling.createShape(shape, point, parent);
         if (host) modeling.updateAttachment(shape, host);
@@ -537,6 +653,93 @@ export function createBpmnEditor(
           canvas.addMarker(el, 'sim-visited');
         }
       });
+    },
+    selectElement(id) {
+      const element = elementRegistry.get(id);
+      if (!element) return;
+      selection.select(element);
+      if (!element.waypoints) {
+        canvas.scrollToElement(element);
+      }
+    },
+    alignSelected(mode) {
+      const selected = selection.get().filter((el: any) => !el.waypoints && el.type);
+      if (selected.length < 2) return;
+      const minX = Math.min(...selected.map((el: any) => el.x));
+      const maxX = Math.max(...selected.map((el: any) => el.x + el.width));
+      const minY = Math.min(...selected.map((el: any) => el.y));
+      const maxY = Math.max(...selected.map((el: any) => el.y + el.height));
+      for (const el of selected) {
+        let dx = 0; let dy = 0;
+        if (mode === 'left') dx = minX - el.x;
+        if (mode === 'right') dx = maxX - (el.x + el.width);
+        if (mode === 'center') dx = (minX + maxX) / 2 - (el.x + el.width / 2);
+        if (mode === 'top') dy = minY - el.y;
+        if (mode === 'bottom') dy = maxY - (el.y + el.height);
+        if (mode === 'middle') dy = (minY + maxY) / 2 - (el.y + el.height / 2);
+        if (dx || dy) modeling.moveElements([el], { x: dx, y: dy });
+      }
+    },
+    distributeSelected(axis) {
+      const selected = selection.get().filter((el: any) => !el.waypoints && el.type)
+        .sort((a: any, b: any) => axis === 'x' ? a.x - b.x : a.y - b.y);
+      if (selected.length < 3) return;
+      const first = selected[0];
+      const last = selected[selected.length - 1];
+      const start = axis === 'x' ? first.x + first.width / 2 : first.y + first.height / 2;
+      const end = axis === 'x' ? last.x + last.width / 2 : last.y + last.height / 2;
+      selected.forEach((el: any, index: number) => {
+        const target = start + ((end - start) * index) / (selected.length - 1);
+        const current = axis === 'x' ? el.x + el.width / 2 : el.y + el.height / 2;
+        const delta = target - current;
+        if (delta) modeling.moveElements([el], axis === 'x' ? { x: delta, y: 0 } : { x: 0, y: delta });
+      });
+    },
+    autoLayout() {
+      const graphNow = this.getGraph();
+      const movable = graphNow.nodes.filter((n) => !isContainer(n.type)
+        && !isBoundary(n.type) && n.type !== 'dataObject' && n.type !== 'textAnnotation'
+        && !graphNow.nodes.find((p) => p.id === n.props.parentId && p.type === 'subProcess'));
+      const ids = new Set(movable.map((n) => n.id));
+      const rank = new Map<string, number>();
+      movable.forEach((n) => rank.set(n.id, 0));
+      for (let pass = 0; pass < movable.length; pass += 1) {
+        let changed = false;
+        for (const edge of graphNow.edges) {
+          if (edge.kind || !ids.has(edge.source) || !ids.has(edge.target)) continue;
+          const next = (rank.get(edge.source) || 0) + 1;
+          if (next > (rank.get(edge.target) || 0) && next <= movable.length) {
+            rank.set(edge.target, next); changed = true;
+          }
+        }
+        if (!changed) break;
+      }
+      const byRank = new Map<number, BpmnNode[]>();
+      movable.forEach((n) => {
+        const r = rank.get(n.id) || 0;
+        byRank.set(r, [...(byRank.get(r) || []), n]);
+      });
+      for (const [r, nodes] of byRank) {
+        nodes.sort((a, b) => a.y - b.y).forEach((node, index) => {
+          const el = elementRegistry.get(node.id);
+          if (!el) return;
+          const targetX = 90 + r * 190;
+          const targetY = 120 + index * 130;
+          modeling.moveElements([el], { x: targetX - el.x, y: targetY - el.y });
+        });
+      }
+      canvas.zoom('fit-viewport');
+    },
+    startLasso() {
+      const lassoTool = diagram.get('lassoTool') as any;
+      lassoTool.activateSelection();
+    },
+    getViewport() {
+      const viewbox = canvas.viewbox();
+      return {
+        x: viewbox.x, y: viewbox.y, width: viewbox.width,
+        height: viewbox.height, scale: viewbox.scale,
+      };
     },
     destroy: () => diagram.destroy(),
   };

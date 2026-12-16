@@ -77,3 +77,52 @@ bpmn-js/dmn-js/cmmn-js) + bpmn-moddle cho XML, theo spike
   instance, chưa association/annotation/data object trên canvas, DMN
   mapping mới lưu sr:reference chưa áp runtime, simulation chưa chạy
   script/DMN thật và boundary không tự kích hoạt.
+
+## BPMN UI bổ sung palette/canvas/properties (2026-12-16)
+
+Đối chiếu Flowable editor: trước đợt này thiếu palette phụ, context pad
+append/duplicate, align/distribute, auto-layout, minimap, search element,
+validation click nhảy node, revision diff, data contract/where-used và
+properties sâu. Đã bổ sung:
+
+- Palette 30 type: thêm timer start/catch, boundary compensation,
+  error/terminate/compensate end, send/receive/manual task,
+  inclusive/event gateway, data object, text annotation; association
+  edge nối annotation/data object. XML round-trip giữ các type mới.
+- Context pad: connect, append user task/gateway/end nối tiếp,
+  duplicate, delete. Toolbar icon: lasso chọn nhiều, align
+  left/center/right/middle, distribute ngang, auto-layout theo rank
+  sequence flow, search element theo label/id/type/props click nhảy
+  node, minimap SVG click chọn node, zoom fit/in/out giữ nguyên.
+- Validation panel: problem client kèm nodeId, click nhảy tới node;
+  backend validator thêm priority/multi-instance/data-object warnings.
+- Revision diff gọn so với bản đã lưu (add/remove/change node/flow,
+  click nhảy node), data contract cấp process
+  (`name:type*` mỗi dòng, lưu graph + sr:reference trong XML),
+  where-used form/sla/service/event/data/decision/process click nhảy.
+- Properties: candidate users/groups, due date, priority, category,
+  listeners (task/execution), documentation, multi-instance
+  parallel/sequential + collection/element/completion, data object
+  variable/state, annotation text, subprocess event/transaction/
+  compensation flags (XML triggeredByEvent/Transaction/
+  isForCompensation).
+
+Kiểm chứng: mvn 185 run / 182 pass / 3 skipped broker gate; vitest
+102/102; tsc sạch; build pass; browser Chromium thật + backend/Vite:
+palette 30 item, thêm data object/annotation/inclusive, search
+"Loan" ra Review application và mở properties đầy đủ, auto-layout,
+validate hiện 2 warning click được, minimap hiện, 0 pageerror.
+Evidence `docs/evidence-design/57..60-bpmn-*.png` (PNG local).
+Stack đã dừng, port sạch.
+
+Còn thiếu/chưa parity: signal/escalation/conditional/link event,
+complex gateway, data store/input/output, group artifact, bendpoint
+kéo tay + DI waypoint cong, align/distribute mới ngang/giữa cơ bản,
+auto-layout chưa xử lý pool/lane/subprocess lồng nhau và tránh chồng
+artifact, minimap chưa vẽ viewport rectangle/kéo pan, revision diff
+chưa so hai version lịch sử trên server (mới so bản đã lưu hiện tại),
+where-used mới trong một process (chưa quét toàn app), data contract
+chưa validate biến dùng trong condition/form, event
+subprocess/transaction/compensation mới XML flags chưa test runtime
+sâu, listeners/MI chưa có picker class/collection, chưa lock/
+save-all/permission gate modeling.
