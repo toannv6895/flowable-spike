@@ -17,7 +17,8 @@ không copy asset/text.
   Settings drawer, mắt preview, undo/redo, Validate/Deploy, status dot.
 - Cây cấu trúc component (Palette | Cây) — gần Model hierarchy nhưng chỉ
   trong form, chưa phải hierarchy model/app.
-- Outcome cơ bản: value/label/primary/ignoreValidation, thêm/xoá.
+- Outcome đầy đủ: value/label/primary/ignoreValidation/ignorePayload/
+  visibleWhen/enabledWhen/optionalOutcomeFormKey/navigationUrl/styleClass.
 
 ## Thiếu — làm ngay đợt này (rẻ)
 1. Tooltip `?` từng property chính panel phải + Form Settings.
@@ -29,10 +30,10 @@ không copy asset/text.
 ## Thiếu — backlog ưu tiên (chưa làm, không fake)
 | Ưu tiên | Hạng mục | Ghi chú |
 |---|---|---|
-| P1 | Tab model mở nhiều cùng lúc | Design shell hiện mở 1 model; cần state tab + dirty từng tab + đóng tab |
-| P1 | Breadcrumb Workspaces/app/model + Overview/Models/Editing | Shell có selector + model list nhưng chưa breadcrumb/tab cấp app |
-| P1 | Quick search Ctrl+K | Tìm model/component/property toàn cục |
-| P1 | Outcome editor đầy đủ | visible/enabled expression, optional form, navigation, style, ignore payload; cần mở rộng schema + runtime, không chỉ UI |
+| ~~P1~~ xong 15/12 tối | Tab model mở nhiều | Editor giữ mounted ẩn, chấm dirty, đóng tab cảnh báo unsaved |
+| ~~P1~~ xong | Breadcrumb + Overview/Models/Editing | Click điều hướng, Overview đếm model theo type |
+| ~~P1~~ xong | Quick search Ctrl+K | Model mở tab, component thêm vào form, property lọc/mở settings; phím mũi tên + Enter |
+| ~~P1~~ xong | Outcome editor đầy đủ | visibleWhen/enabledWhen, optional form, navigation, style, ignore payload/validation, primary; runtime + validator + server từ chối outcome không khả dụng |
 | P2 | Model hierarchy panel phải | Cây workspace/app/model/component, where-used |
 | P2 | Menu bar đầy đủ | Save all, export, lock/unlock, revision editor, data model viewer, variable view, debug console |
 | P2 | Toolbar icon nổi trên canvas | Hiện toolbar ở topbar + floating toolbar khi chọn component; chưa có dock nổi giữa canvas |

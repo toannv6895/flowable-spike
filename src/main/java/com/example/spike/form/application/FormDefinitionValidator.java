@@ -1409,6 +1409,37 @@ public class FormDefinitionValidator {
             if (condition != null && !condition.isNull()) {
                 validateCondition(condition, problems, 0);
             }
+            for (String field : List.of(FormFields.VISIBLE_WHEN, FormFields.ENABLED_WHEN)) {
+                JsonNode when = outcome.get(field);
+                if (when != null && !when.isNull()) {
+                    validateCondition(when, problems, 0);
+                }
+            }
+            for (String field : List.of(FormFields.IGNORE_VALIDATION,
+                    FormFields.IGNORE_PAYLOAD)) {
+                JsonNode flag = outcome.get(field);
+                if (flag != null && !flag.isNull() && !flag.isBoolean()) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
+                            "Outcome " + field + " must be a boolean"));
+                }
+            }
+            String optionalForm = text(outcome, FormFields.OPTIONAL_OUTCOME_FORM_KEY);
+            if (optionalForm != null && !optionalForm.matches("[A-Za-z][A-Za-z0-9_-]*")) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
+                        "Outcome optionalOutcomeFormKey must be a valid form key"));
+            }
+            String navigationUrl = text(outcome, FormFields.NAVIGATION_URL);
+            if (navigationUrl != null && !(navigationUrl.startsWith("/")
+                    || navigationUrl.startsWith("https://")
+                    || navigationUrl.startsWith("http://"))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
+                        "Outcome navigationUrl must be relative or http(s)"));
+            }
+            String styleClass = text(outcome, FormFields.STYLE_CLASS);
+            if (styleClass != null && !styleClass.matches("[A-Za-z0-9 _-]+")) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
+                        "Outcome styleClass contains invalid characters"));
+            }
         }
         if (primaryCount > 1) {
             problems.add(ValidationProblem.of(ProblemIds.MULTIPLE_PRIMARY_OUTCOMES,

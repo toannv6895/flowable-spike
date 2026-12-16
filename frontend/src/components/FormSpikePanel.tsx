@@ -39,11 +39,12 @@ interface Submission {
 }
 
 export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_FORM_KEY,
-  pageKey = SAMPLE_PAGE_KEY }: {
+  pageKey = SAMPLE_PAGE_KEY, onDirtyChange }: {
   identity: Identity;
   initialMode?: 'run' | 'builder' | 'page';
   formKey?: string;
   pageKey?: string;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [locale] = useState<Locale>('vi');
   const [mode] = useState<'run' | 'builder' | 'page'>(initialMode);
@@ -156,6 +157,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
               page={pageBuilderSchema}
               onPageChange={(next, options) => {
                 pageBuilderDirty.current = options?.dirty ?? true;
+                onDirtyChange?.(pageBuilderDirty.current);
                 setPageBuilderSchema(next);
               }}
               onDeployed={(deployed, version) => {
@@ -183,6 +185,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
               schema={builderSchema}
               onSchemaChange={(next, options) => {
                 builderDirty.current = options?.dirty ?? true;
+                onDirtyChange?.(builderDirty.current);
                 setBuilderSchema(next);
               }}
               handlers={handlers}

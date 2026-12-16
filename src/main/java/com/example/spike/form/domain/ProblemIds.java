@@ -58,6 +58,7 @@ public final class ProblemIds {
     public static final String OUT_OF_RANGE = "outOfRange";
     public static final String MISSING_OUTCOME = "missingOutcome";
     public static final String UNKNOWN_OUTCOME = "unknownOutcome";
+    public static final String OUTCOME_NOT_AVAILABLE = "outcomeNotAvailable";
     public static final String INVALID_VARIABLES = "invalidVariables";
     public static final String TASK_NOT_FOUND = "taskNotFound";
     public static final String TASK_HAS_NO_FORM = "taskHasNoForm";

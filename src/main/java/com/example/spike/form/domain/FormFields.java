@@ -33,6 +33,10 @@ public final class FormFields {
     public static final String REQUIRED = "required";
     public static final String REPEAT = "repeat";
     public static final String IGNORE_VALIDATION = "ignoreValidation";
+    public static final String IGNORE_PAYLOAD = "ignorePayload";
+    public static final String OPTIONAL_OUTCOME_FORM_KEY = "optionalOutcomeFormKey";
+    public static final String NAVIGATION_URL = "navigationUrl";
+    public static final String STYLE_CLASS = "styleClass";
     public static final String DATASOURCE = "datasource";
     public static final String KIND = "kind";
     public static final String COLLECTION_KEY = "collectionKey";

@@ -32,7 +32,7 @@ import {
   FormComponent, FormOutcome, FormSchema, layoutOffset, layoutSpan, Locale,
   resolveLabel,
 } from '../formspike/schema';
-import { validateWizardStep } from '../formspike/wizard';
+import { evaluateCondition, validateWizardStep } from '../formspike/wizard';
 import {
   AttachmentListView, ChartView, DisplayDescription, DocumentGalleryView,
   ImageGalleryView, ListView, MasterDetailView, PdfViewerView,
@@ -1032,7 +1032,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       }
     }
     const current = { ...values, ...form.getFieldsValue(true) };
-    const variables = collectPayload(props.schema, current, props.identity.user);
+    const variables = outcome.ignorePayload ? {} : collectPayload(props.schema, current, props.identity.user);
     setSubmitting(outcome.value);
     try {
       const response = await fetch(url, {
@@ -1047,6 +1047,9 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       let body: unknown = null;
       try { body = text ? JSON.parse(text) : null; } catch { body = text; }
       const problems = extractProblems(body);
+      if (response.ok && outcome.navigationUrl) {
+        window.location.assign(outcome.navigationUrl);
+      }
       handlersRef.current?.onSubmit?.({
         kind: classifySubmitUrl(url) ?? 'form',
         url,
@@ -1101,12 +1104,16 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         </Row>
         {props.schema.outcomes.length > 0 ? (
           <Space style={{ marginTop: 16 }} wrap>
-            {props.schema.outcomes.map((outcome) => (
+            {props.schema.outcomes
+              .filter((outcome) => evaluateCondition(outcome.visibleWhen, values, true))
+              .map((outcome) => (
               <Button
                 key={outcome.value}
-                className="flw-outcome-btn"
+                className={`flw-outcome-btn${outcome.styleClass ? ` ${outcome.styleClass}` : ''}`}
                 type={outcome.primary ? 'primary' : 'default'}
                 danger={outcome.ignoreValidation}
+                disabled={!evaluateCondition(outcome.enabledWhen, values, true)}
+                data-optional-form={outcome.optionalOutcomeFormKey}
                 loading={submitting === outcome.value}
                 aria-label={resolveLabel(outcome.label, props.locale)}
                 onClick={() => void submit(outcome)}

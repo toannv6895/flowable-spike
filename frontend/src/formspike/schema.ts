@@ -273,6 +273,18 @@ export interface FormOutcome {
   primary?: boolean;
   /** true: bấm outcome này bỏ qua validation (vd Reject). */
   ignoreValidation?: boolean;
+  /** Điều kiện hiện nút outcome (condition tree / flw.* như component). */
+  visibleWhen?: Condition;
+  /** Điều kiện bật nút outcome; false thì nút disabled và server từ chối. */
+  enabledWhen?: Condition;
+  /** Form phụ mở kèm outcome (key definition), tuỳ chọn. */
+  optionalOutcomeFormKey?: string;
+  /** URL điều hướng sau submit thành công (tương đối hoặc http/https). */
+  navigationUrl?: string;
+  /** Class CSS gắn thêm vào nút outcome. */
+  styleClass?: string;
+  /** true: không gửi/lưu payload biến, chỉ ghi outcome. */
+  ignorePayload?: boolean;
 }
 
 export interface FormSchema {

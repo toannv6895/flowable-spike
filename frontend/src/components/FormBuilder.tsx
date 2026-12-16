@@ -354,6 +354,30 @@ export function FormBuilder({
     setSelectedId(component.id);
   };
 
+  // Quick search Ctrl+K (Design shell): thêm component / mở settings /
+  // lọc property panel theo tên.
+  useEffect(() => {
+    const onAdd = (event: Event) => {
+      const type = (event as CustomEvent<string>).detail as ComponentType;
+      if (type) addFromPalette(type);
+    };
+    const onSettings = () => setSettingsOpen(true);
+    const onProperty = (event: Event) => {
+      setPropQuery((event as CustomEvent<string>).detail ?? '');
+      setRightCollapsed(false);
+    };
+    window.addEventListener('orchestrate:add-component', onAdd);
+    window.addEventListener('orchestrate:open-form-settings', onSettings);
+    window.addEventListener('orchestrate:property-search', onProperty);
+    return () => {
+      window.removeEventListener('orchestrate:add-component', onAdd);
+      window.removeEventListener('orchestrate:open-form-settings', onSettings);
+      window.removeEventListener('orchestrate:property-search', onProperty);
+    };
+    // addFromPalette đọc schema/selected hiện tại.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schema, selectedId]);
+
   const onDropAt = (target: DropTarget) => {
     const drag = dragRef.current;
     dragRef.current = null;
@@ -918,8 +942,9 @@ export function FormBuilder({
                 </h3>
                 <div className="alert info builder-info-box">
                   Primary là nút chính. Bỏ qua validation cho phép gửi khi
-                  form chưa hợp lệ (vd Từ chối). Visible/enabled/navigation
-                  chưa hỗ trợ — xem docs/form-editor-gap.md.
+                  form chưa hợp lệ (vd Từ chối); bỏ qua payload chỉ ghi
+                  outcome. Mở rộng từng outcome để đặt visible/enabled,
+                  form phụ, navigation và style.
                 </div>
             {schema.outcomes.map((outcome, index) => (
               <div key={index} className="builder-outcome">
@@ -952,10 +977,69 @@ export function FormBuilder({
                         { ignoreValidation: event.target.checked || undefined }),
                     })} /> bỏ qua validation
                 </label>
+                <label className="builder-check">
+                  <input type="checkbox" checked={Boolean(outcome.ignorePayload)}
+                    onChange={(event) => applySchema({
+                      ...schema,
+                      outcomes: updateOutcome(schema.outcomes, index,
+                        { ignorePayload: event.target.checked || undefined }),
+                    })} /> bỏ qua payload
+                </label>
                 <button type="button" className="btn danger builder-mini"
                   onClick={() => applySchema({
                     ...schema, outcomes: removeOutcome(schema.outcomes, index),
                   })}>Xoá</button>
+                <details className="builder-outcome-more">
+                  <summary>Nâng cao</summary>
+                  <ConditionEditor title="Hiện khi (visibleWhen)"
+                    condition={outcome.visibleWhen} variables={variables}
+                    onChange={(condition) => applySchema({
+                      ...schema,
+                      outcomes: updateOutcome(schema.outcomes, index,
+                        { visibleWhen: condition }),
+                    })} />
+                  <ConditionEditor title="Bật khi (enabledWhen)"
+                    condition={outcome.enabledWhen} variables={variables}
+                    onChange={(condition) => applySchema({
+                      ...schema,
+                      outcomes: updateOutcome(schema.outcomes, index,
+                        { enabledWhen: condition }),
+                    })} />
+                  <div className="field">
+                    <label>Form phụ (optional outcome form)
+                      <Hint text="Key form definition mở kèm outcome này." /></label>
+                    <input aria-label="Optional outcome form"
+                      value={outcome.optionalOutcomeFormKey ?? ''}
+                      placeholder="formKey"
+                      onChange={(event) => applySchema({
+                        ...schema,
+                        outcomes: updateOutcome(schema.outcomes, index,
+                          { optionalOutcomeFormKey: event.target.value || undefined }),
+                      })} />
+                  </div>
+                  <div className="field">
+                    <label>Navigation URL
+                      <Hint text="Điều hướng sau submit thành công; tương đối hoặc http/https." /></label>
+                    <input aria-label="Navigation URL"
+                      value={outcome.navigationUrl ?? ''} placeholder="/work"
+                      onChange={(event) => applySchema({
+                        ...schema,
+                        outcomes: updateOutcome(schema.outcomes, index,
+                          { navigationUrl: event.target.value || undefined }),
+                      })} />
+                  </div>
+                  <div className="field">
+                    <label>Style class
+                      <Hint text="Class CSS gắn thêm vào nút outcome." /></label>
+                    <input aria-label="Style class"
+                      value={outcome.styleClass ?? ''} placeholder="vd: btn-approve"
+                      onChange={(event) => applySchema({
+                        ...schema,
+                        outcomes: updateOutcome(schema.outcomes, index,
+                          { styleClass: event.target.value || undefined }),
+                      })} />
+                  </div>
+                </details>
               </div>
             ))}
             <button type="button" className="btn secondary"

@@ -133,3 +133,26 @@ của nhà cung cấp nào).
   là kế hoạch trong ui-ux-notes, chưa triển khai.
 - Kiểm chứng: vitest 74/74, tsc sạch, build pass, browser thật 15 PASS /
   0 FAIL, evidence `docs/evidence-design/24..30`. Stack dừng, port sạch.
+
+## Backlog P1 form/page editor (15/12/2026 tối)
+- Tab model mở nhiều: editor giữ mounted (ẩn) nên chuyển tab không mất
+  bản sửa chưa deploy; icon type + chấm xanh/vàng dirty; đóng tab dirty
+  có confirm.
+- Breadcrumb Workspaces/workspace/app/model + Overview/Models/Editing
+  click điều hướng; Overview đếm model theo type.
+- Quick search Ctrl+K (nút Quick Search): tìm model (Enter mở tab),
+  component palette (thêm vào form đang mở), property (lọc panel phải
+  hoặc mở Form Settings); mũi tên + Enter + Esc, tìm không dấu.
+- Outcome editor đầy đủ: visibleWhen/enabledWhen (condition editor),
+  optionalOutcomeFormKey, navigationUrl, styleClass, ignorePayload,
+  ignoreValidation, primary. Runtime Work ẩn/disabled theo điều kiện,
+  gắn style class, ignorePayload gửi payload rỗng, navigation sau submit
+  thành công; server validator kiểm tra field và từ chối submit outcome
+  không khả dụng (outcomeNotAvailable), ignorePayload bỏ biến đã lưu.
+  Outcome cũ tương thích ngược. Partial: optional outcome form mới lưu
+  key + gắn data attribute, chưa mở form phụ trong Work.
+- Kiểm chứng: mvn 153/153 (FormOutcomeEditorTest 3 mới), vitest 75/75,
+  tsc sạch, build pass, browser Chromium + backend thật: breadcrumb/tab
+  hiện, Ctrl+K mở Customer Case thành tab thứ 2, outcome editor đủ field,
+  0 pageerror. Evidence `docs/evidence-design/34..37` (PNG local).
+  Stack đã dừng, port sạch.

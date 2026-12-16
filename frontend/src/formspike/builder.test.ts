@@ -173,6 +173,23 @@ describe('builder: outcomes', () => {
     expect(switched[1].primary).toBe(true);
     expect(removeOutcome(outcomes, 0)).toHaveLength(1);
   });
+
+  it('outcome nâng cao: visible/enabled/navigation/style/ignorePayload', () => {
+    const outcomes = [{ value: 'approve', label: 'Approve', primary: true }];
+    const next = updateOutcome(outcomes, 0, {
+      visibleWhen: { op: 'gt', variable: 'amount', value: 0 },
+      enabledWhen: { op: 'notEmpty', variable: 'amount' },
+      optionalOutcomeFormKey: 'approveExtra',
+      navigationUrl: '/work',
+      styleClass: 'btn-approve',
+      ignorePayload: true,
+    });
+    expect(next[0].visibleWhen).toEqual({ op: 'gt', variable: 'amount', value: 0 });
+    expect(next[0].navigationUrl).toBe('/work');
+    expect(next[0].ignorePayload).toBe(true);
+    const cleared = updateOutcome(next, 0, { navigationUrl: undefined });
+    expect(cleared[0].navigationUrl).toBeUndefined();
+  });
 });
 
 describe('adapter: display components', () => {
