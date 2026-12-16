@@ -22,6 +22,8 @@ export interface CmmnNodeProps {
   formKey?: string;
   slaKey?: string;
   serviceKey?: string;
+  /** serviceTask: operation của Service Registry service. */
+  operationKey?: string;
   eventKey?: string;
   dataObjectKey?: string;
   /** processTask: key của BPMN process đích (cmmn processRef). */
@@ -351,7 +353,7 @@ export function defaultCmmnGraph(): CmmnGraph {
 }
 
 const PROP_FIELDS = [
-  'assignee', 'candidates', 'formKey', 'slaKey', 'serviceKey', 'eventKey',
+  'assignee', 'candidates', 'formKey', 'slaKey', 'serviceKey', 'operationKey', 'eventKey',
   'dataObjectKey', 'processKey', 'caseKey', 'decisionKey', 'mappingIn',
   'mappingOut', 'completionCondition', 'completionNeutralRule',
   'applicabilityRule', 'timerDuration', 'parentId',
@@ -523,6 +525,46 @@ export const SR_CMMN_MODDLE = {
       { name: 'sentrySourceId', isAttr: true, type: 'String' },
       { name: 'sentryStandardEvent', isAttr: true, type: 'String' },
       { name: 'sentryTargetId', isAttr: true, type: 'String' },
+      { name: 'operationKey', isAttr: true, type: 'String' },
+    ],
+  }, {
+    // Extension delegate serviceRegistryTask đọc thật khi chạy.
+    name: 'Service', superClass: ['Element'],
+    properties: [
+      { name: 'key', isAttr: true, type: 'String' },
+      { name: 'operation', isAttr: true, type: 'String' },
+      { name: 'version', isAttr: true, type: 'String' },
+    ],
+  }, {
+    name: 'InputMapping', superClass: ['Element'],
+    properties: [{ name: 'body', isBody: true, type: 'String' }],
+  }, {
+    name: 'OutputMapping', superClass: ['Element'],
+    properties: [{ name: 'body', isBody: true, type: 'String' }],
+  }],
+};
+
+// form:reference / sla:reference là extension form + SLA runtime đọc.
+export const FORM_CMMN_MODDLE = {
+  name: 'Form', prefix: 'form', uri: 'http://example.com/form',
+  xml: { tagAlias: 'lowerCase' }, associations: [],
+  types: [{
+    name: 'Reference', superClass: ['Element'],
+    properties: [
+      { name: 'key', isAttr: true, type: 'String' },
+      { name: 'version', isAttr: true, type: 'String' },
+    ],
+  }],
+};
+
+export const SLA_CMMN_MODDLE = {
+  name: 'Sla', prefix: 'sla', uri: 'http://example.com/sla',
+  xml: { tagAlias: 'lowerCase' }, associations: [],
+  types: [{
+    name: 'Reference', superClass: ['Element'],
+    properties: [
+      { name: 'key', isAttr: true, type: 'String' },
+      { name: 'version', isAttr: true, type: 'String' },
     ],
   }],
 };
@@ -546,6 +588,14 @@ export const FLOWABLE_CMMN_MODDLE = {
       name: 'DecisionTask', extends: ['cmmn:DecisionTask'],
       properties: [
         { name: 'decisionTableReferenceKey', isAttr: true, type: 'String' },
+      ],
+    },
+    {
+      // Case deploy tenant tường minh, process deploy tenant trống
+      // (default): fallback để process task resolve được process.
+      name: 'ProcessTask', extends: ['cmmn:ProcessTask'],
+      properties: [
+        { name: 'fallbackToDefaultTenant', isAttr: true, type: 'Boolean' },
       ],
     },
     {

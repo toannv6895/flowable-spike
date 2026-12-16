@@ -27,6 +27,9 @@ public final class ErrorCodes {
             "MODELING_CASE_ROLE_FORBIDDEN";
     public static final String SIMULATION_INVALID =
             "MODELING_SIMULATION_INVALID";
+    public static final String MESSAGE_NOT_CORRELATED =
+            "MODELING_MESSAGE_NOT_CORRELATED";
+    public static final String TASK_NOT_FOUND = "MODELING_TASK_NOT_FOUND";
 
     private ErrorCodes() {
     }

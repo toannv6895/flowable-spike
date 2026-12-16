@@ -381,4 +381,37 @@ public class ModelingController {
                 identity.effectiveUser(), identity.groups(), type, key,
                 request);
     }
+
+    /** Correlates a BPMN message to a waiting execution of the process. */
+    @PostMapping(ApiPaths.PROCESS_MESSAGE)
+    public BpmnRuntimeService.MessageResult correlateMessage(
+            @PathVariable String processInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) MessageRequest request) {
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        return bpmnRuntimeService.correlateMessage(
+                identity.effectiveTenant(), processInstanceId,
+                request == null ? null : request.messageName(),
+                codec.variables(request == null ? null : request.variables()));
+    }
+
+    /** Completes a BPMN user task / CMMN human task without a form. */
+    @PostMapping(ApiPaths.TASK_COMPLETE)
+    public BpmnRuntimeService.CompleteTaskResult completeTask(
+            @PathVariable String taskId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) VariablesRequest request) {
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        return bpmnRuntimeService.completeTask(
+                identity.effectiveTenant(), taskId,
+                codec.variables(request == null ? null : request.variables()));
+    }
 }

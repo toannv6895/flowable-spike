@@ -895,3 +895,54 @@ describe('planning table lồng nhóm 2 cấp', () => {
       .toContain('không phải group/owner');
   });
 });
+
+describe('runtime extension elements', () => {
+  it('decision/process task khai báo externalRef, human task form/sla reference', async () => {
+    const graph: CmmnGraph = {
+      nodes: [
+        {
+          id: 'stageA', type: 'stage', label: 'A', x: 60, y: 60,
+          w: 700, h: 300, props: {},
+        },
+        {
+          id: 'review', type: 'humanTask', label: 'Review', x: 120, y: 120,
+          props: {
+            parentId: 'stageA', assignee: 'olivia',
+            formKey: 'loanApplication', slaKey: 'loanApplicationSLA',
+          },
+        },
+        {
+          id: 'decide', type: 'decisionTask', label: 'Decide', x: 320, y: 120,
+          props: { parentId: 'stageA', decisionKey: 'loanDecision' },
+        },
+        {
+          id: 'runProcess', type: 'processTask', label: 'Run', x: 520, y: 120,
+          props: { parentId: 'stageA', processKey: 'loanApproval' },
+        },
+        {
+          id: 'callService', type: 'serviceTask', label: 'Call', x: 320, y: 240,
+          props: {
+            parentId: 'stageA', serviceKey: 'calcService',
+            operationKey: 'vat', mappingIn: 'amount=amount',
+            mappingOut: 'total=totalWithVat',
+          },
+        },
+      ],
+      edges: [],
+    };
+    const xml = await cmmnGraphToXml(graph, 'runtimeCase', 'Runtime Case');
+    expect(xml).toContain(
+      '<cmmn:decision id="loanDecision" name="loanDecision" externalRef="loanDecision"');
+    expect(xml).toContain(
+      '<cmmn:process id="loanApproval" name="loanApproval" externalRef="loanApproval"');
+    expect(xml).toContain('<form:reference key="loanApplication"');
+    expect(xml).toContain('<sla:reference key="loanApplicationSLA"');
+    expect(xml).toContain('<sr:service key="calcService" operation="vat"');
+    const parsed = await cmmnXmlToGraph(xml);
+    expect(parsed.nodes.find((n) => n.id === 'review')?.props).toMatchObject({
+      formKey: 'loanApplication', slaKey: 'loanApplicationSLA',
+    });
+    expect(parsed.nodes.find((n) => n.id === 'callService')?.props)
+      .toMatchObject({ serviceKey: 'calcService', operationKey: 'vat' });
+  });
+});

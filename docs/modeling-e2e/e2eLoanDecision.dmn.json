@@ -1,0 +1,288 @@
+{
+  "hitPolicy": "FIRST",
+  "inputs": [
+    {
+      "id": "inSalary2",
+      "label": "Salary",
+      "expression": "salary",
+      "typeRef": "number"
+    },
+    {
+      "id": "inTier",
+      "label": "Risk Tier",
+      "expression": "riskTier",
+      "typeRef": "string"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "outApproved",
+      "label": "Approved",
+      "name": "approved",
+      "typeRef": "boolean"
+    },
+    {
+      "id": "outDecision",
+      "label": "Decision",
+      "name": "decision",
+      "typeRef": "string"
+    },
+    {
+      "id": "outRate",
+      "label": "Interest Rate",
+      "name": "interestRate",
+      "typeRef": "number"
+    }
+  ],
+  "rules": [
+    {
+      "id": "rApprove",
+      "inputEntries": [
+        ">= 1000",
+        "!= \"HIGH\""
+      ],
+      "outputEntries": [
+        "true",
+        "\"APPROVE\"",
+        "0.08"
+      ]
+    },
+    {
+      "id": "rReview",
+      "inputEntries": [
+        "-",
+        "-"
+      ],
+      "outputEntries": [
+        "false",
+        "\"MANUAL_REVIEW\"",
+        "0.15"
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "riskAssessment",
+      "name": "Risk Assessment",
+      "hitPolicy": "FIRST",
+      "inputs": [
+        {
+          "id": "inSalary",
+          "label": "Salary",
+          "expression": "salary",
+          "typeRef": "number"
+        },
+        {
+          "id": "inDebt",
+          "label": "Debt Ratio",
+          "expression": "debtRatio",
+          "typeRef": "number"
+        }
+      ],
+      "outputs": [
+        {
+          "id": "outTier",
+          "label": "Risk Tier",
+          "name": "riskTier",
+          "typeRef": "string"
+        },
+        {
+          "id": "outScore",
+          "label": "Risk Score",
+          "name": "riskScore",
+          "typeRef": "number"
+        }
+      ],
+      "rules": [
+        {
+          "id": "rLow",
+          "inputEntries": [
+            ">= 5000",
+            "< 0.3"
+          ],
+          "outputEntries": [
+            "\"LOW\"",
+            "90"
+          ]
+        },
+        {
+          "id": "rMed",
+          "inputEntries": [
+            ">= 2000",
+            "-"
+          ],
+          "outputEntries": [
+            "\"MEDIUM\"",
+            "60"
+          ]
+        },
+        {
+          "id": "rHigh",
+          "inputEntries": [
+            "-",
+            "-"
+          ],
+          "outputEntries": [
+            "\"HIGH\"",
+            "30"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "e2eLoanDecision",
+      "name": "E2E Loan Decision",
+      "hitPolicy": "FIRST",
+      "inputs": [
+        {
+          "id": "inSalary2",
+          "label": "Salary",
+          "expression": "salary",
+          "typeRef": "number"
+        },
+        {
+          "id": "inTier",
+          "label": "Risk Tier",
+          "expression": "riskTier",
+          "typeRef": "string"
+        }
+      ],
+      "outputs": [
+        {
+          "id": "outApproved",
+          "label": "Approved",
+          "name": "approved",
+          "typeRef": "boolean"
+        },
+        {
+          "id": "outDecision",
+          "label": "Decision",
+          "name": "decision",
+          "typeRef": "string"
+        },
+        {
+          "id": "outRate",
+          "label": "Interest Rate",
+          "name": "interestRate",
+          "typeRef": "number"
+        }
+      ],
+      "rules": [
+        {
+          "id": "rApprove",
+          "inputEntries": [
+            ">= 1000",
+            "!= \"HIGH\""
+          ],
+          "outputEntries": [
+            "true",
+            "\"APPROVE\"",
+            "0.08"
+          ]
+        },
+        {
+          "id": "rReview",
+          "inputEntries": [
+            "-",
+            "-"
+          ],
+          "outputEntries": [
+            "false",
+            "\"MANUAL_REVIEW\"",
+            "0.15"
+          ]
+        }
+      ]
+    }
+  ],
+  "drd": {
+    "nodes": [
+      {
+        "id": "inputSalary",
+        "kind": "inputData",
+        "name": "salary",
+        "typeRef": "number",
+        "x": 60,
+        "y": 60
+      },
+      {
+        "id": "inputDebt",
+        "kind": "inputData",
+        "name": "debtRatio",
+        "typeRef": "number",
+        "x": 60,
+        "y": 180
+      },
+      {
+        "id": "riskAssessment",
+        "kind": "decision",
+        "name": "Risk Assessment",
+        "decisionId": "riskAssessment",
+        "x": 340,
+        "y": 110
+      },
+      {
+        "id": "e2eLoanDecision",
+        "kind": "decision",
+        "name": "E2E Loan Decision",
+        "decisionId": "e2eLoanDecision",
+        "x": 640,
+        "y": 110
+      },
+      {
+        "id": "creditPolicy",
+        "kind": "knowledgeSource",
+        "name": "Credit Policy",
+        "x": 640,
+        "y": 260
+      }
+    ],
+    "requirements": [
+      {
+        "id": "req1",
+        "kind": "information",
+        "sourceId": "inputSalary",
+        "targetId": "riskAssessment"
+      },
+      {
+        "id": "req2",
+        "kind": "information",
+        "sourceId": "inputDebt",
+        "targetId": "riskAssessment"
+      },
+      {
+        "id": "req3",
+        "kind": "information",
+        "sourceId": "riskAssessment",
+        "targetId": "e2eLoanDecision"
+      },
+      {
+        "id": "req4",
+        "kind": "information",
+        "sourceId": "inputSalary",
+        "targetId": "e2eLoanDecision"
+      },
+      {
+        "id": "req5",
+        "kind": "authority",
+        "sourceId": "creditPolicy",
+        "targetId": "e2eLoanDecision"
+      }
+    ]
+  },
+  "decisionService": {
+    "id": "e2eLoanDecision_service",
+    "name": "E2E Loan Decision service",
+    "outputDecisionIds": [
+      "e2eLoanDecision"
+    ],
+    "inputMappings": [
+      {
+        "id": "mapTier",
+        "targetDecisionId": "e2eLoanDecision",
+        "targetVariable": "riskTier",
+        "sourceVariable": "riskTier"
+      }
+    ]
+  }
+}

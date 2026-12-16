@@ -11,8 +11,11 @@ import com.example.spike.modeling.domain.ModelingLock;
 import com.example.spike.modeling.domain.ModelingTypes;
 import com.example.spike.modeling.infrastructure.persistence.ModelingLockEntity;
 import com.example.spike.modeling.infrastructure.persistence.ModelingLockRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Edit locks for modeling definitions: one lock per tenant/type/key with a
@@ -28,14 +31,33 @@ public class ModelingLockService {
     static final Duration LOCK_TTL = Duration.ofMinutes(5);
 
     private final ModelingLockRepository repository;
+    private final TransactionTemplate transactionTemplate;
 
-    public ModelingLockService(ModelingLockRepository repository) {
+    public ModelingLockService(ModelingLockRepository repository,
+                               PlatformTransactionManager transactionManager) {
         this.repository = repository;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    /** Acquires or refreshes the lock for {@code user}; 409 if another owner holds it. */
-    @Transactional
-    public synchronized ModelingLock acquire(String tenantId, String user, String type, String key) {
+    /**
+     * Acquires or refreshes the lock for {@code user}; 409 if another owner
+     * holds it. The editor's StrictMode double-mount fires two acquires at
+     * once: the loser of the insert race retries in a fresh transaction and
+     * then sees the winner's row (refresh for the same owner, 409 for
+     * another) instead of surfacing a 500 unique-index violation.
+     */
+    public ModelingLock acquire(String tenantId, String user, String type, String key) {
+        try {
+            return transactionTemplate.execute(
+                    status -> acquireInTransaction(tenantId, user, type, key));
+        } catch (DataIntegrityViolationException race) {
+            return transactionTemplate.execute(
+                    status -> acquireInTransaction(tenantId, user, type, key));
+        }
+    }
+
+    private synchronized ModelingLock acquireInTransaction(
+            String tenantId, String user, String type, String key) {
         requireSupportedType(type);
         String owner = effectiveUser(user);
         Instant now = Instant.now();

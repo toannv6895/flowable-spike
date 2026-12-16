@@ -12,8 +12,11 @@ import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.modeling.domain.ModelingTypes;
+import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.engine.RepositoryService;
 import org.flowable.engine.RuntimeService;
+import org.flowable.engine.TaskService;
+import org.flowable.engine.runtime.Execution;
 import org.flowable.engine.repository.Deployment;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.flowable.engine.runtime.ProcessInstance;
@@ -57,6 +60,8 @@ public class BpmnRuntimeService {
     private final SecurityPolicyService securityPolicyService;
     private final RepositoryService repositoryService;
     private final RuntimeService runtimeService;
+    private final TaskService taskService;
+    private final CmmnTaskService cmmnTaskService;
 
     public BpmnRuntimeService(ModelingDefinitionService definitionService,
                               LinkEventCompiler linkEventCompiler,
@@ -69,7 +74,9 @@ public class BpmnRuntimeService {
                               HttpTaskCompiler httpTaskCompiler,
                               SecurityPolicyService securityPolicyService,
                               RepositoryService repositoryService,
-                              RuntimeService runtimeService) {
+                              RuntimeService runtimeService,
+                              TaskService taskService,
+                              CmmnTaskService cmmnTaskService) {
         this.definitionService = definitionService;
         this.linkEventCompiler = linkEventCompiler;
         this.multipleEventCompiler = multipleEventCompiler;
@@ -82,6 +89,8 @@ public class BpmnRuntimeService {
         this.securityPolicyService = securityPolicyService;
         this.repositoryService = repositoryService;
         this.runtimeService = runtimeService;
+        this.taskService = taskService;
+        this.cmmnTaskService = cmmnTaskService;
     }
 
     public DeployResult deploy(String tenantId, String key) {
@@ -168,6 +177,79 @@ public class BpmnRuntimeService {
         }
     }
 
+
+    public record MessageResult(String processInstanceId, String messageName,
+                                boolean processExists) {
+    }
+
+    public record CompleteTaskResult(String taskId, boolean completed) {
+    }
+
+    /**
+     * Correlates a BPMN message to the execution of this process instance
+     * waiting on it (intermediate message catch / message boundary).
+     * Another tenant's process reads as 404; no waiting execution is 409.
+     */
+    public MessageResult correlateMessage(String tenantId,
+                                          String processInstanceId,
+                                          String messageName,
+                                          Map<String, Object> variables) {
+        requireProcess(tenantId, processInstanceId);
+        if (messageName == null || messageName.isBlank()) {
+            throw new ModelingException(ErrorCodes.MESSAGE_NOT_CORRELATED, 400,
+                    "messageName is required");
+        }
+        Execution waiting = runtimeService.createExecutionQuery()
+                .processInstanceId(processInstanceId)
+                .messageEventSubscriptionName(messageName)
+                .singleResult();
+        if (waiting == null) {
+            throw new ModelingException(ErrorCodes.MESSAGE_NOT_CORRELATED, 409,
+                    "No execution of process '" + processInstanceId
+                            + "' is waiting for message '" + messageName + "'");
+        }
+        runtimeService.messageEventReceived(messageName, waiting.getId(),
+                variables == null ? Map.of() : variables);
+        boolean exists = runtimeService.createProcessInstanceQuery()
+                .processInstanceId(processInstanceId).singleResult() != null;
+        return new MessageResult(processInstanceId, messageName, exists);
+    }
+
+    /**
+     * Completes a BPMN user task or CMMN human task directly (tasks
+     * without a form; form tasks normally complete via form submit).
+     * Another tenant's task reads as 404.
+     */
+    public CompleteTaskResult completeTask(String tenantId, String taskId,
+                                           Map<String, Object> variables) {
+        Map<String, Object> vars = variables == null ? Map.of() : variables;
+        var bpmnTask = taskService.createTaskQuery().taskId(taskId).singleResult();
+        if (bpmnTask != null) {
+            requireTaskTenant(tenantId, bpmnTask.getTenantId(), taskId);
+            taskService.complete(taskId, vars);
+            return new CompleteTaskResult(taskId, true);
+        }
+        var cmmnTask = cmmnTaskService.createTaskQuery().taskId(taskId).singleResult();
+        if (cmmnTask != null) {
+            requireTaskTenant(tenantId, cmmnTask.getTenantId(), taskId);
+            cmmnTaskService.complete(taskId, vars);
+            return new CompleteTaskResult(taskId, true);
+        }
+        throw new ModelingException(ErrorCodes.TASK_NOT_FOUND, 404,
+                "No task '" + taskId + "' in this tenant");
+    }
+
+    private void requireTaskTenant(String tenantId, String taskTenantId,
+                                   String taskId) {
+        String engineTenant = EngineTenant.engineTenantId(tenantId);
+        boolean matches = engineTenant == null
+                ? taskTenantId == null || taskTenantId.isBlank()
+                : engineTenant.equals(taskTenantId);
+        if (!matches) {
+            throw new ModelingException(ErrorCodes.TASK_NOT_FOUND, 404,
+                    "No task '" + taskId + "' in this tenant");
+        }
+    }
 
     /**
      * Ad-hoc runtime: the OSS engine runs ad-hoc subprocesses for real

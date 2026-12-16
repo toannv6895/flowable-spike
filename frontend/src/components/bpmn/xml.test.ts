@@ -939,3 +939,50 @@ describe('choreography band 2 phía + conversationLink/global + data/io/pool', (
     expect(problems).toContain('Conversation link');
   });
 });
+
+describe('runtime extension elements', () => {
+  it('service/user task sinh sr:service+mapping, form/sla reference, formKey', async () => {
+    const graph: BpmnGraph = {
+      nodes: [
+        { id: 'start', type: 'startEvent', label: 'Start', x: 60, y: 100, props: {} },
+        {
+          id: 'calc', type: 'serviceTask', label: 'Calc', x: 200, y: 78,
+          props: {
+            serviceKey: 'calcService', operationKey: 'vat',
+            mappingIn: 'amount=amount', mappingOut: 'total=totalWithVat',
+          },
+        },
+        {
+          id: 'approve', type: 'userTask', label: 'Approve', x: 380, y: 78,
+          props: {
+            assignee: 'olivia', formKey: 'loanApplication',
+            slaKey: 'loanApplicationSLA',
+          },
+        },
+        { id: 'end', type: 'endEvent', label: 'End', x: 560, y: 100, props: {} },
+      ],
+      edges: [
+        { id: 'f1', source: 'start', target: 'calc' },
+        { id: 'f2', source: 'calc', target: 'approve' },
+        { id: 'f3', source: 'approve', target: 'end' },
+      ],
+    };
+    const xml = await bpmnGraphToXml(graph, 'runtimeExt', 'Runtime Ext');
+    expect(xml).toContain('<sr:service key="calcService" operation="vat"');
+    expect(xml).toContain('sr:inputMapping');
+    expect(xml).toContain('"name":"amount"');
+    expect(xml).toContain('sr:outputMapping');
+    expect(xml).toContain('"path":"total"');
+    expect(xml).toContain('flowable:formKey="loanApplication"');
+    expect(xml).toContain('<form:reference key="loanApplication"');
+    expect(xml).toContain('<sla:reference key="loanApplicationSLA"');
+    const parsed = await bpmnXmlToGraph(xml);
+    expect(parsed.nodes.find((n) => n.id === 'calc')?.props).toMatchObject({
+      serviceKey: 'calcService', operationKey: 'vat',
+      mappingIn: 'amount=amount', mappingOut: 'total=totalWithVat',
+    });
+    expect(parsed.nodes.find((n) => n.id === 'approve')?.props).toMatchObject({
+      formKey: 'loanApplication', slaKey: 'loanApplicationSLA',
+    });
+  });
+});

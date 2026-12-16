@@ -8,7 +8,8 @@ import {
   BPMN_DATA_TYPES,
   BPMN_END_TYPES, BPMN_ENGINE_UNSUPPORTED_TYPES, BPMN_MODELING_ONLY_TYPES,
   BPMN_MULTIPLE_TYPES, BPMN_NODE_TYPES, BPMN_START_TYPES, BpmnGraph,
-  BpmnNode, BpmnNodeProps, BpmnNodeType, FLOWABLE_BPMN_MODDLE, SR_MODDLE,
+  BpmnNode, BpmnNodeProps, BpmnNodeType, FLOWABLE_BPMN_MODDLE, FORM_MODDLE,
+  SLA_MODDLE, SR_MODDLE,
   choreographyParticipants, formatInterfaceOperations, formatIoEntries,
   isBoundary, isContainer, isFlowContainer, isSubProcess, nodeSize,
   parseInterfaceOperations, parseIoEntries, poolOf,
@@ -18,11 +19,44 @@ type El = ModdleElement & Record<string, any>; // eslint-disable-line @typescrip
 
 const bpmnModdle = () => new BpmnModdle({
   sr: SR_MODDLE, flowable: FLOWABLE_BPMN_MODDLE,
+  form: FORM_MODDLE, sla: SLA_MODDLE,
 }) as unknown as {
   create: (type: string, attrs?: Record<string, unknown>) => El;
   toXML: (el: El, options?: { format?: boolean }) => Promise<{ xml: string }>;
   fromXML: (xml: string) => Promise<{ rootElement: El }>;
 };
+
+/** "amount=amount; total=totalWithVat" -> [{name, variable}] cho delegate. */
+export function parseServiceMappings(
+  text?: string, output = false,
+): Record<string, string>[] {
+  if (!text) return [];
+  return text.split(/[;\n]/).map((part) => part.trim()).filter(Boolean)
+    .map((part): Record<string, string> => {
+      const eq = part.indexOf('=');
+      const left = (eq >= 0 ? part.slice(0, eq) : part).trim();
+      const right = (eq >= 0 ? part.slice(eq + 1) : part).trim();
+      return output
+        ? { path: left, variable: right, missing: 'ignore', nullValue: 'setToNull' }
+        : { name: left, variable: right };
+    })
+    .filter((mapping) => mapping.variable);
+}
+
+/** [{name|path, variable}] (JSON trong sr:*Mapping) -> text "a=b; c=d". */
+export function formatServiceMappings(body?: string): string | undefined {
+  if (!body) return undefined;
+  try {
+    const parsed = JSON.parse(body) as Record<string, string>[];
+    const text = parsed
+      .map((m) => `${m.name || m.path || ''}=${m.variable || ''}`)
+      .filter((part) => !part.startsWith('=') && !part.endsWith('='))
+      .join('; ');
+    return text || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function referenceAttrs(node: BpmnNode): Record<string, string> {
   const p = node.props;
@@ -336,6 +370,7 @@ export async function bpmnGraphToXml(
           dueDate: p.dueDate || undefined,
           priority: p.priority || undefined,
           category: p.category || undefined,
+          formKey: p.formKey || undefined,
         });
         break;
       case 'serviceTask':
@@ -766,6 +801,31 @@ export async function bpmnGraphToXml(
     const extensionValues: El[] = [];
     if (Object.keys(ref).length > 0) {
       extensionValues.push(m.create('sr:Reference', ref));
+    }
+    // Extension runtime đọc thật: form/sla reference cho user task,
+    // sr:service + mapping cho service task (delegate serviceRegistryTask).
+    if (p.formKey) {
+      extensionValues.push(m.create('form:Reference', { key: p.formKey }));
+    }
+    if (p.slaKey) {
+      extensionValues.push(m.create('sla:Reference', { key: p.slaKey }));
+    }
+    if (node.type === 'serviceTask' && p.serviceKey) {
+      extensionValues.push(m.create('sr:Service', {
+        key: p.serviceKey, operation: p.operationKey || undefined,
+      }));
+      const inputs = parseServiceMappings(p.mappingIn);
+      if (inputs.length > 0) {
+        extensionValues.push(m.create('sr:InputMapping', {
+          body: JSON.stringify(inputs),
+        }));
+      }
+      const outputs = parseServiceMappings(p.mappingOut, true);
+      if (outputs.length > 0) {
+        extensionValues.push(m.create('sr:OutputMapping', {
+          body: JSON.stringify(outputs),
+        }));
+      }
     }
     if (node.type === 'dmnTask') {
       // Flowable DMN task đọc decision key từ field extension, không phải attr.
@@ -1497,6 +1557,25 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         props.decisionKey = reference.decisionKey || undefined;
         props.decisionMapping = reference.decisionMapping || undefined;
       }
+      const formRef = el.extensionElements?.values
+        ?.find((value: El) => value.$type === 'form:Reference');
+      if (formRef?.key) props.formKey = formRef.key;
+      const slaRef = el.extensionElements?.values
+        ?.find((value: El) => value.$type === 'sla:Reference');
+      if (slaRef?.key) props.slaKey = slaRef.key;
+      const serviceEl = el.extensionElements?.values
+        ?.find((value: El) => value.$type === 'sr:Service');
+      if (serviceEl) {
+        props.serviceKey = props.serviceKey || serviceEl.key || undefined;
+        props.operationKey = props.operationKey
+          || serviceEl.operation || undefined;
+        const inEl = el.extensionElements?.values
+          ?.find((value: El) => value.$type === 'sr:InputMapping');
+        const outEl = el.extensionElements?.values
+          ?.find((value: El) => value.$type === 'sr:OutputMapping');
+        props.mappingIn = formatServiceMappings(inEl?.body);
+        props.mappingOut = formatServiceMappings(outEl?.body);
+      }
       if (type === 'userTask') {
         props.assignee = el.assignee || undefined;
         props.candidateUsers = el.candidateUsers || undefined;
@@ -1504,6 +1583,7 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         props.dueDate = el.dueDate || undefined;
         props.priority = el.priority || undefined;
         props.category = el.category || undefined;
+        props.formKey = props.formKey || el.formKey || undefined;
       }
       props.documentation = el.documentation?.[0]?.text || undefined;
       const listeners = (el.extensionElements?.values || [])

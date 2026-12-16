@@ -54,6 +54,22 @@
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
+        <!-- Script task engine: the editors default scriptFormat to groovy,
+             but Flowable only ships the JSR-223 lookup — without this the
+             engine fails at runtime with "Can't find scripting engine for
+             'groovy'". Version managed by the Boot parent. -->
+        <dependency>
+            <groupId>org.apache.groovy</groupId>
+            <artifactId>groovy</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <!-- JSR-223 factory Flowable's script lookup needs (groovy core
+             alone registers no javax.script engine). -->
+        <dependency>
+            <groupId>org.apache.groovy</groupId>
+            <artifactId>groovy-jsr223</artifactId>
+            <scope>runtime</scope>
+        </dependency>
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>

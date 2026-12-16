@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cmmn:definitions xmlns:cmmn="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:sr="http://orchestrate.example/sr" xmlns:flowable="http://flowable.org/cmmn" xmlns:form="http://example.com/form" xmlns:sla="http://example.com/sla" xmlns:cmmndi="http://www.omg.org/spec/CMMN/20151109/CMMNDI" xmlns:dc="http://www.omg.org/spec/CMMN/20151109/DC" xmlns:di="http://www.omg.org/spec/CMMN/20151109/DI" id="Definitions_e2eLoanCase" targetNamespace="http://orchestrate.example/cmmn">
+  <cmmn:case id="e2eLoanCase" name="E2E Loan Case">
+    <cmmn:extensionElements>
+      <sr:reference category="loan" initiator="initiator" dataContract="salary:number*; riskTier:string" />
+    </cmmn:extensionElements>
+    <cmmn:casePlanModel id="planModel" name="E2E Loan Case" autoComplete="true">
+      <cmmn:planItem id="pi_reviewStage" name="Review" definitionRef="reviewStage">
+        <cmmn:exitCriterion id="edgeCancelStage_criterion" sentryRef="edgeCancelStage" />
+      </cmmn:planItem>
+      <cmmn:planItem id="pi_cancelReview" name="Cancel review" definitionRef="cancelReview" />
+      <cmmn:sentry id="edgeCancelStage">
+        <cmmn:planItemOnPart id="edgeCancelStage_onPart" sourceRef="pi_cancelReview">
+          <cmmn:standardEvent>occur</cmmn:standardEvent>
+        </cmmn:planItemOnPart>
+      </cmmn:sentry>
+      <cmmn:stage id="reviewStage" name="Review" autoComplete="false">
+        <cmmn:planItem id="pi_approveLoan" name="Approve loan" definitionRef="approveLoan" />
+        <cmmn:planItem id="pi_reviewLoan" name="Review loan" definitionRef="reviewLoan">
+          <cmmn:entryCriterion id="edgeApproveReview_criterion" sentryRef="edgeApproveReview" />
+        </cmmn:planItem>
+        <cmmn:planItem id="pi_decideLoan" name="Decide loan" definitionRef="decideLoan">
+          <cmmn:entryCriterion id="edgeReviewDecide_criterion" sentryRef="edgeReviewDecide" />
+        </cmmn:planItem>
+        <cmmn:planItem id="pi_reviewTimer" name="Review overdue (4h)" definitionRef="reviewTimer" />
+        <cmmn:planItem id="pi_reviewComplete" name="Review complete" definitionRef="reviewComplete">
+          <cmmn:entryCriterion id="edgeDecideMilestone_criterion" sentryRef="edgeDecideMilestone" />
+        </cmmn:planItem>
+        <cmmn:sentry id="edgeApproveReview">
+          <cmmn:planItemOnPart id="edgeApproveReview_onPart" sourceRef="pi_approveLoan">
+            <cmmn:standardEvent>occur</cmmn:standardEvent>
+          </cmmn:planItemOnPart>
+        </cmmn:sentry>
+        <cmmn:sentry id="edgeReviewDecide">
+          <cmmn:planItemOnPart id="edgeReviewDecide_onPart" sourceRef="pi_reviewLoan">
+            <cmmn:standardEvent>complete</cmmn:standardEvent>
+          </cmmn:planItemOnPart>
+        </cmmn:sentry>
+        <cmmn:sentry id="edgeDecideMilestone">
+          <cmmn:planItemOnPart id="edgeDecideMilestone_onPart" sourceRef="pi_decideLoan">
+            <cmmn:standardEvent>complete</cmmn:standardEvent>
+          </cmmn:planItemOnPart>
+        </cmmn:sentry>
+        <cmmn:planningTable id="reviewStage_planningTable">
+          <cmmn:discretionaryItem id="di_additionalChecks" definitionRef="additionalChecks" name="Additional checks" />
+          <cmmn:discretionaryItem id="di_requestDocuments" definitionRef="requestDocuments" name="Request documents" />
+        </cmmn:planningTable>
+        <cmmn:userEventListener id="approveLoan" name="Approve loan" />
+        <cmmn:humanTask id="reviewLoan" name="Review loan" flowable:assignee="olivia" flowable:formKey="loanApplication">
+          <cmmn:extensionElements>
+            <sr:reference formKey="loanApplication" slaKey="loanApplicationSLA" />
+            <form:reference key="loanApplication" />
+            <sla:reference key="loanApplicationSLA" />
+          </cmmn:extensionElements>
+        </cmmn:humanTask>
+        <cmmn:decisionTask id="decideLoan" name="Decide loan" decisionRef="e2eLoanDecision" flowable:decisionTableReferenceKey="e2eLoanDecision">
+          <cmmn:extensionElements>
+            <sr:reference decisionKey="e2eLoanDecision" mappingIn="salary=salary; riskTier=riskTier" mappingOut="approved=approved; decision=decision" />
+            <flowable:in source="salary" target="salary" />
+            <flowable:in source="riskTier" target="riskTier" />
+            <flowable:out source="approved" target="approved" />
+            <flowable:out source="decision" target="decision" />
+          </cmmn:extensionElements>
+        </cmmn:decisionTask>
+        <cmmn:timerEventListener id="reviewTimer" name="Review overdue (4h)">
+          <cmmn:timerExpression>PT4H</cmmn:timerExpression>
+        </cmmn:timerEventListener>
+        <cmmn:milestone id="reviewComplete" name="Review complete" />
+        <cmmn:planFragment id="additionalChecks" name="Additional checks">
+          <cmmn:extensionElements>
+            <sr:reference parentId="reviewStage" />
+          </cmmn:extensionElements>
+        </cmmn:planFragment>
+        <cmmn:humanTask id="requestDocuments" name="Request documents" flowable:assignee="olivia">
+          <cmmn:extensionElements>
+            <sr:reference parentId="additionalChecks" />
+          </cmmn:extensionElements>
+        </cmmn:humanTask>
+      </cmmn:stage>
+      <cmmn:userEventListener id="cancelReview" name="Cancel review" />
+    </cmmn:casePlanModel>
+  </cmmn:case>
+  <cmmn:decision id="e2eLoanDecision" name="e2eLoanDecision" externalRef="e2eLoanDecision" />
+  <cmmndi:CMMNDI>
+    <cmmndi:CMMNDiagram id="Diagram_1" cmmnElementRef="planModel">
+      <cmmndi:CMMNShape id="reviewStage_di" cmmnElementRef="reviewStage">
+        <dc:Bounds x="100" y="60" width="760" height="560" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="100" y="60" width="760" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="approveLoan_di" cmmnElementRef="approveLoan">
+        <dc:Bounds x="160" y="160" width="130" height="80" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="160" y="160" width="130" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="reviewLoan_di" cmmnElementRef="reviewLoan">
+        <dc:Bounds x="340" y="140" width="140" height="80" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="340" y="140" width="140" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="decideLoan_di" cmmnElementRef="decideLoan">
+        <dc:Bounds x="540" y="140" width="140" height="80" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="540" y="140" width="140" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="reviewTimer_di" cmmnElementRef="reviewTimer">
+        <dc:Bounds x="340" y="300" width="130" height="80" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="340" y="300" width="130" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="reviewComplete_di" cmmnElementRef="reviewComplete">
+        <dc:Bounds x="700" y="150" width="140" height="56" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="700" y="150" width="140" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="additionalChecks_di" cmmnElementRef="additionalChecks">
+        <dc:Bounds x="160" y="420" width="320" height="150" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="160" y="420" width="320" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="requestDocuments_di" cmmnElementRef="requestDocuments">
+        <dc:Bounds x="220" y="460" width="140" height="80" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="220" y="460" width="140" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNShape id="cancelReview_di" cmmnElementRef="cancelReview">
+        <dc:Bounds x="940" y="160" width="130" height="80" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="940" y="160" width="130" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNShape>
+      <cmmndi:CMMNEdge id="edgeApproveReview_di" cmmnElementRef="edgeApproveReview" sourceCMMNElementRef="approveLoan" targetCMMNElementRef="reviewLoan" isStandardEventVisible="true">
+        <di:waypoint x="290" y="200" />
+        <di:waypoint x="340" y="180" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="250" y="150" width="80" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNEdge>
+      <cmmndi:CMMNEdge id="edgeReviewDecide_di" cmmnElementRef="edgeReviewDecide" sourceCMMNElementRef="reviewLoan" targetCMMNElementRef="decideLoan" isStandardEventVisible="true">
+        <di:waypoint x="480" y="180" />
+        <di:waypoint x="540" y="180" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="440" y="140" width="80" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNEdge>
+      <cmmndi:CMMNEdge id="edgeDecideMilestone_di" cmmnElementRef="edgeDecideMilestone" sourceCMMNElementRef="decideLoan" targetCMMNElementRef="reviewComplete" isStandardEventVisible="true">
+        <di:waypoint x="680" y="180" />
+        <di:waypoint x="700" y="178" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="620" y="145" width="80" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNEdge>
+      <cmmndi:CMMNEdge id="edgeCancelStage_di" cmmnElementRef="edgeCancelStage" sourceCMMNElementRef="cancelReview" targetCMMNElementRef="reviewStage" isStandardEventVisible="true">
+        <di:waypoint x="1070" y="200" />
+        <di:waypoint x="100" y="340" />
+        <cmmndi:CMMNLabel>
+          <dc:Bounds x="520" y="110" width="80" height="14" />
+        </cmmndi:CMMNLabel>
+      </cmmndi:CMMNEdge>
+    </cmmndi:CMMNDiagram>
+  </cmmndi:CMMNDI>
+</cmmn:definitions>

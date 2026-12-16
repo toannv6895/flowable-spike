@@ -1,0 +1,228 @@
+{
+  "variables": [
+    {
+      "name": "salary",
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "amount",
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "riskTier",
+      "type": "string"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "type": "startEvent",
+      "label": "Start",
+      "x": 60,
+      "y": 200,
+      "props": {}
+    },
+    {
+      "id": "computeScore",
+      "type": "scriptTask",
+      "label": "Compute score",
+      "x": 170,
+      "y": 178,
+      "props": {
+        "scriptFormat": "groovy",
+        "script": "execution.setVariable('score', salary / 100)"
+      }
+    },
+    {
+      "id": "decideLoan",
+      "type": "dmnTask",
+      "label": "Decide loan",
+      "x": 330,
+      "y": 178,
+      "props": {
+        "decisionKey": "e2eLoanDecision",
+        "resultVariable": "dmnResult"
+      }
+    },
+    {
+      "id": "approvalGateway",
+      "type": "exclusiveGateway",
+      "label": "Approved?",
+      "x": 500,
+      "y": 185,
+      "props": {}
+    },
+    {
+      "id": "calcVat",
+      "type": "serviceTask",
+      "label": "Calculate total with VAT",
+      "x": 610,
+      "y": 120,
+      "props": {
+        "serviceKey": "e2eCalcService",
+        "operationKey": "vat",
+        "mappingIn": "amount=amount",
+        "mappingOut": "total=totalWithVat"
+      }
+    },
+    {
+      "id": "managerApprove",
+      "type": "userTask",
+      "label": "Manager approve",
+      "x": 790,
+      "y": 120,
+      "props": {
+        "assignee": "olivia",
+        "formKey": "loanApplication",
+        "slaKey": "loanApplicationSLA",
+        "candidateGroups": "managers"
+      }
+    },
+    {
+      "id": "approveTimer",
+      "type": "boundaryTimer",
+      "label": "Approve overdue",
+      "x": 837,
+      "y": 182,
+      "props": {
+        "hostId": "managerApprove",
+        "timerDuration": "PT30S",
+        "cancelActivity": true
+      }
+    },
+    {
+      "id": "waitDisbursement",
+      "type": "intermediateMessage",
+      "label": "Wait disbursement",
+      "x": 980,
+      "y": 132,
+      "props": {
+        "messageName": "loanDisbursed"
+      }
+    },
+    {
+      "id": "endApproved",
+      "type": "endEvent",
+      "label": "Approved",
+      "x": 1110,
+      "y": 132,
+      "props": {}
+    },
+    {
+      "id": "notifyReject",
+      "type": "userTask",
+      "label": "Notify rejection",
+      "x": 610,
+      "y": 300,
+      "props": {
+        "assignee": "olivia"
+      }
+    },
+    {
+      "id": "endRejected",
+      "type": "endEvent",
+      "label": "Rejected",
+      "x": 790,
+      "y": 312,
+      "props": {}
+    },
+    {
+      "id": "endEscalated",
+      "type": "endEvent",
+      "label": "Escalated",
+      "x": 837,
+      "y": 380,
+      "props": {}
+    },
+    {
+      "id": "loanData",
+      "type": "dataObject",
+      "label": "Loan application data",
+      "x": 330,
+      "y": 320,
+      "props": {
+        "dataObjectName": "loanApplicationData"
+      }
+    },
+    {
+      "id": "note",
+      "type": "textAnnotation",
+      "label": "Note",
+      "x": 500,
+      "y": 320,
+      "props": {
+        "annotationText": "DMN decides, manager confirms"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "flowStart",
+      "source": "start",
+      "target": "computeScore"
+    },
+    {
+      "id": "flowScript",
+      "source": "computeScore",
+      "target": "decideLoan"
+    },
+    {
+      "id": "flowDecide",
+      "source": "decideLoan",
+      "target": "approvalGateway"
+    },
+    {
+      "id": "flowApprove",
+      "source": "approvalGateway",
+      "target": "calcVat",
+      "label": "approved",
+      "condition": "${approved}"
+    },
+    {
+      "id": "flowReject",
+      "source": "approvalGateway",
+      "target": "notifyReject",
+      "label": "not approved",
+      "condition": "${!approved}"
+    },
+    {
+      "id": "flowVat",
+      "source": "calcVat",
+      "target": "managerApprove"
+    },
+    {
+      "id": "flowManager",
+      "source": "managerApprove",
+      "target": "waitDisbursement"
+    },
+    {
+      "id": "flowDisbursed",
+      "source": "waitDisbursement",
+      "target": "endApproved"
+    },
+    {
+      "id": "flowNotifyEnd",
+      "source": "notifyReject",
+      "target": "endRejected"
+    },
+    {
+      "id": "flowEscalate",
+      "source": "approveTimer",
+      "target": "endEscalated"
+    },
+    {
+      "id": "assocData",
+      "source": "decideLoan",
+      "target": "loanData",
+      "kind": "association"
+    },
+    {
+      "id": "assocNote",
+      "source": "approvalGateway",
+      "target": "note",
+      "kind": "association"
+    }
+  ]
+}

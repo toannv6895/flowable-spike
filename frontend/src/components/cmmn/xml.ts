@@ -8,6 +8,7 @@ import CmmnModdle, { ModdleElement } from './vendor/cmmnModdle';
 import {
   CMMN_CASE_PROP_FIELDS, CMMN_NODE_TYPES, CMMN_STANDARD_EVENTS, CmmnEdge,
   CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType, FLOWABLE_CMMN_MODDLE,
+  FORM_CMMN_MODDLE, SLA_CMMN_MODDLE,
   SR_CMMN_MODDLE, defaultStandardEvent, formatCaseRoles, formatDataContract,
   isContainer, nodeSize, parseCaseRoles, parseDataContract,
 } from './model';
@@ -16,6 +17,7 @@ type El = ModdleElement; // any (moddle element)
 
 const cmmnModdle = () => new CmmnModdle({
   sr: SR_CMMN_MODDLE, flowable: FLOWABLE_CMMN_MODDLE,
+  form: FORM_CMMN_MODDLE, sla: SLA_CMMN_MODDLE,
 });
 
 const DEF_TYPE: Record<CmmnNodeType, string> = {
@@ -53,6 +55,7 @@ function referenceAttrs(node: CmmnNode): Record<string, string> {
     if (value) attrs[name] = value;
   };
   put('serviceKey', p.serviceKey);
+  put('operationKey', p.operationKey);
   if (p.serviceKey) attrs.key = p.serviceKey;
   put('formKey', p.formKey);
   put('slaKey', p.slaKey);
@@ -156,7 +159,10 @@ export async function cmmnGraphToXml(
       attrs.candidateUsers = p.candidates || undefined;
       attrs.formKey = p.formKey || undefined;
     }
-    if (node.type === 'processTask') attrs.processRef = p.processKey || undefined;
+    if (node.type === 'processTask') {
+      attrs.processRef = p.processKey || undefined;
+      attrs.fallbackToDefaultTenant = true;
+    }
     if (node.type === 'caseTask') attrs.caseRef = p.caseKey || undefined;
     if (node.type === 'decisionTask') {
       attrs.decisionRef = p.decisionKey || undefined;
@@ -238,6 +244,37 @@ export async function cmmnGraphToXml(
     const ref = referenceAttrs(node);
     if (Object.keys(ref).length > 0) {
       extensionValues.push(create('sr:Reference', ref));
+    }
+    // Extension runtime đọc thật: form/sla reference, sr:service+mapping
+    // cho service task (delegate serviceRegistryTask).
+    if (p.formKey) {
+      extensionValues.push(create('form:Reference', { key: p.formKey }));
+    }
+    if (p.slaKey) {
+      extensionValues.push(create('sla:Reference', { key: p.slaKey }));
+    }
+    if (node.type === 'serviceTask' && p.serviceKey
+      && !p.className && !p.expression) {
+      extensionValues.push(create('sr:Service', {
+        key: p.serviceKey, operation: p.operationKey || undefined,
+      }));
+      const inputs = parseMappings(p.mappingIn)
+        .map((m) => ({ name: m.source, variable: m.target }));
+      if (inputs.length > 0) {
+        extensionValues.push(create('sr:InputMapping', {
+          body: JSON.stringify(inputs),
+        }));
+      }
+      const outputs = parseMappings(p.mappingOut)
+        .map((m) => ({
+          path: m.source, variable: m.target,
+          missing: 'ignore', nullValue: 'setToNull',
+        }));
+      if (outputs.length > 0) {
+        extensionValues.push(create('sr:OutputMapping', {
+          body: JSON.stringify(outputs),
+        }));
+      }
     }
     // flowable:in/out là mapping engine đọc; sr:reference giữ text gốc.
     for (const mapping of parseMappings(p.mappingIn)) {
@@ -534,11 +571,29 @@ export async function cmmnGraphToXml(
     }));
   }
 
+  // Engine CMMN resolve process/decision task qua khai báo
+  // <process>/<decision> ở definitions (externalRef = key đích);
+  // thiếu khai báo decision task fail "decisionKey is null".
+  const externalRefs = (type: CmmnNodeType, prop: 'processKey' | 'decisionKey') =>
+    [...new Set(graph.nodes
+      .filter((n) => n.type === type && n.props[prop])
+      .map((n) => n.props[prop] as string))];
+  const processDecls = externalRefs('processTask', 'processKey')
+    .map((ref) => create('cmmn:Process', {
+      id: ref, name: ref, externalRef: ref,
+    }));
+  const decisionDecls = externalRefs('decisionTask', 'decisionKey')
+    .map((ref) => create('cmmn:Decision', {
+      id: ref, name: ref, externalRef: ref,
+    }));
+
   const definitions = create('cmmn:Definitions', {
     id: `Definitions_${key}`,
     targetNamespace: 'http://orchestrate.example/cmmn',
     caseFileItemDefinitions: caseFileItemDefinitions.length
       ? caseFileItemDefinitions : undefined,
+    processes: processDecls.length ? processDecls : undefined,
+    decisions: decisionDecls.length ? decisionDecls : undefined,
     cases: [create('cmmn:Case', {
       id: key, name: name || key, casePlanModel: planModel,
       // cmmn:caseRoles/cmmn:role/@name; group mapping ở sr:reference
@@ -624,6 +679,7 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
   const reference = values.find((value) => value.$type === 'sr:Reference');
   if (reference) {
     props.serviceKey = reference.serviceKey || reference.key || undefined;
+    props.operationKey = reference.operationKey || undefined;
     props.formKey = reference.formKey || undefined;
     props.slaKey = reference.slaKey || undefined;
     props.eventKey = reference.eventKey || undefined;
@@ -660,6 +716,15 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
     props.definitionType = reference.definitionType || undefined;
     props.multiplicity = reference.multiplicity || undefined;
     props.timerCycle = reference.timerCycle || undefined;
+  }
+  const formRef = values.find((value) => value.$type === 'form:Reference');
+  if (formRef?.key) props.formKey = formRef.key;
+  const slaRef = values.find((value) => value.$type === 'sla:Reference');
+  if (slaRef?.key) props.slaKey = slaRef.key;
+  const serviceEl = values.find((value) => value.$type === 'sr:Service');
+  if (serviceEl) {
+    props.serviceKey = props.serviceKey || serviceEl.key || undefined;
+    props.operationKey = props.operationKey || serviceEl.operation || undefined;
   }
   if (!props.mappingIn) {
     props.mappingIn = formatMappings(values

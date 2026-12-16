@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:flowable="http://flowable.org/dmn" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/" xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/" id="definitions_e2eLoanDecision" name="E2E Loan Decision" namespace="http://flowable.org/dmn">
+  <inputData id="inputSalary" name="salary">
+    <variable id="inputSalary_var" name="salary" typeRef="number"/>
+  </inputData>
+  <inputData id="inputDebt" name="debtRatio">
+    <variable id="inputDebt_var" name="debtRatio" typeRef="number"/>
+  </inputData>
+  <knowledgeSource id="creditPolicy" name="Credit Policy">
+  </knowledgeSource>
+  <decisionService id="e2eLoanDecision_service" name="E2E Loan Decision service">
+    <outputDecision href="#e2eLoanDecision"/>
+    <encapsulatedDecision href="#riskAssessment"/>
+    <inputData href="#inputSalary"/>
+    <inputData href="#inputDebt"/>
+  </decisionService>
+  <decision id="riskAssessment" name="Risk Assessment">
+    <informationRequirement id="req1">
+      <requiredInput href="#inputSalary"/>
+    </informationRequirement>
+    <informationRequirement id="req2">
+      <requiredInput href="#inputDebt"/>
+    </informationRequirement>
+    <decisionTable id="decisionTable_riskAssessment" hitPolicy="FIRST">
+      <input id="inSalary" label="Salary">
+        <inputExpression id="inSalary_expression" typeRef="number">
+          <text>salary</text>
+        </inputExpression>
+      </input>
+      <input id="inDebt" label="Debt Ratio">
+        <inputExpression id="inDebt_expression" typeRef="number">
+          <text>debtRatio</text>
+        </inputExpression>
+      </input>
+      <output id="outTier" label="Risk Tier" name="riskTier" typeRef="string"/>
+      <output id="outScore" label="Risk Score" name="riskScore" typeRef="number"/>
+      <rule id="rLow">
+        <inputEntry id="rLow_input_1">
+          <text>&gt;= 5000</text>
+        </inputEntry>
+        <inputEntry id="rLow_input_2">
+          <text>&lt; 0.3</text>
+        </inputEntry>
+        <outputEntry id="rLow_output_1">
+          <text>"LOW"</text>
+        </outputEntry>
+        <outputEntry id="rLow_output_2">
+          <text>90</text>
+        </outputEntry>
+      </rule>
+      <rule id="rMed">
+        <inputEntry id="rMed_input_1">
+          <text>&gt;= 2000</text>
+        </inputEntry>
+        <inputEntry id="rMed_input_2">
+          <text>-</text>
+        </inputEntry>
+        <outputEntry id="rMed_output_1">
+          <text>"MEDIUM"</text>
+        </outputEntry>
+        <outputEntry id="rMed_output_2">
+          <text>60</text>
+        </outputEntry>
+      </rule>
+      <rule id="rHigh">
+        <inputEntry id="rHigh_input_1">
+          <text>-</text>
+        </inputEntry>
+        <inputEntry id="rHigh_input_2">
+          <text>-</text>
+        </inputEntry>
+        <outputEntry id="rHigh_output_1">
+          <text>"HIGH"</text>
+        </outputEntry>
+        <outputEntry id="rHigh_output_2">
+          <text>30</text>
+        </outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <decision id="e2eLoanDecision" name="E2E Loan Decision">
+    <informationRequirement id="req3">
+      <requiredDecision href="#riskAssessment"/>
+    </informationRequirement>
+    <informationRequirement id="req4">
+      <requiredInput href="#inputSalary"/>
+    </informationRequirement>
+    <authorityRequirement id="req5">
+      <requiredAuthority href="#creditPolicy"/>
+    </authorityRequirement>
+    <decisionTable id="decisionTable_e2eLoanDecision" hitPolicy="FIRST">
+      <input id="inSalary2" label="Salary">
+        <inputExpression id="inSalary2_expression" typeRef="number">
+          <text>salary</text>
+        </inputExpression>
+      </input>
+      <input id="inTier" label="Risk Tier">
+        <inputExpression id="inTier_expression" typeRef="string">
+          <text>riskTier</text>
+        </inputExpression>
+      </input>
+      <output id="outApproved" label="Approved" name="approved" typeRef="boolean"/>
+      <output id="outDecision" label="Decision" name="decision" typeRef="string"/>
+      <output id="outRate" label="Interest Rate" name="interestRate" typeRef="number"/>
+      <rule id="rApprove">
+        <inputEntry id="rApprove_input_1">
+          <text>&gt;= 1000</text>
+        </inputEntry>
+        <inputEntry id="rApprove_input_2">
+          <text>!= "HIGH"</text>
+        </inputEntry>
+        <outputEntry id="rApprove_output_1">
+          <text>true</text>
+        </outputEntry>
+        <outputEntry id="rApprove_output_2">
+          <text>"APPROVE"</text>
+        </outputEntry>
+        <outputEntry id="rApprove_output_3">
+          <text>0.08</text>
+        </outputEntry>
+      </rule>
+      <rule id="rReview">
+        <inputEntry id="rReview_input_1">
+          <text>-</text>
+        </inputEntry>
+        <inputEntry id="rReview_input_2">
+          <text>-</text>
+        </inputEntry>
+        <outputEntry id="rReview_output_1">
+          <text>false</text>
+        </outputEntry>
+        <outputEntry id="rReview_output_2">
+          <text>"MANUAL_REVIEW"</text>
+        </outputEntry>
+        <outputEntry id="rReview_output_3">
+          <text>0.15</text>
+        </outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="drd_e2eLoanDecision" name="DRD">
+      <dmndi:DMNShape id="shape_inputSalary" dmnElementRef="inputSalary">
+        <dc:Bounds x="60" y="60" width="150" height="52"/>
+      </dmndi:DMNShape>
+      <dmndi:DMNShape id="shape_inputDebt" dmnElementRef="inputDebt">
+        <dc:Bounds x="60" y="180" width="150" height="52"/>
+      </dmndi:DMNShape>
+      <dmndi:DMNShape id="shape_riskAssessment" dmnElementRef="riskAssessment">
+        <dc:Bounds x="340" y="110" width="170" height="64"/>
+      </dmndi:DMNShape>
+      <dmndi:DMNShape id="shape_e2eLoanDecision" dmnElementRef="e2eLoanDecision">
+        <dc:Bounds x="640" y="110" width="170" height="64"/>
+      </dmndi:DMNShape>
+      <dmndi:DMNShape id="shape_creditPolicy" dmnElementRef="creditPolicy">
+        <dc:Bounds x="640" y="260" width="160" height="56"/>
+      </dmndi:DMNShape>
+      <dmndi:DMNEdge id="edge_req1" dmnElementRef="req1">
+        <di:waypoint x="135" y="86"/>
+        <di:waypoint x="425" y="142"/>
+      </dmndi:DMNEdge>
+      <dmndi:DMNEdge id="edge_req2" dmnElementRef="req2">
+        <di:waypoint x="135" y="206"/>
+        <di:waypoint x="425" y="142"/>
+      </dmndi:DMNEdge>
+      <dmndi:DMNEdge id="edge_req3" dmnElementRef="req3">
+        <di:waypoint x="425" y="142"/>
+        <di:waypoint x="725" y="142"/>
+      </dmndi:DMNEdge>
+      <dmndi:DMNEdge id="edge_req4" dmnElementRef="req4">
+        <di:waypoint x="135" y="86"/>
+        <di:waypoint x="725" y="142"/>
+      </dmndi:DMNEdge>
+      <dmndi:DMNEdge id="edge_req5" dmnElementRef="req5">
+        <di:waypoint x="720" y="288"/>
+        <di:waypoint x="725" y="142"/>
+      </dmndi:DMNEdge>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>

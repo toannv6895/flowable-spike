@@ -600,3 +600,25 @@ messageFlowRef/call thiếu called đều 422) trong
 browser Chromium thật thêm Conversation từ palette, field
 Message flows/Participants hiện, 0 pageerror, evidence
 101..102-conversation-*.png (PNG local). Stack đã dừng, port sạch.
+
+## E2E sample BPMN/CMMN/DMN deploy + runtime (2026-12-16)
+
+Bộ model mẫu giàu element ở `docs/modeling-e2e/` (graph JSON + XML sinh
+từ code editor + `run_e2e.py` + báo cáo): DMN DRD 2 decision +
+decisionService, BPMN script/DMN/service/gateway/user task form-SLA/
+boundary timer/message catch, CMMN stage/human/user event/milestone/
+discretionary/sentry/decision task. Round-trip import giữ đủ
+node/edge; API E2E 29/29 PASS (evaluate 2 nhánh, approve/reject/timer
+PT30S với async executor bật khi test, trigger user event, plan
+discretionary, milestone). Browser evidence 103..105-e2e-*.png.
+
+Lỗi thật phát hiện và đã sửa: DMN decisionService làm evaluate theo
+key fail (strip khi deploy), thiếu groovy-jsr223 cho script task, service
+task thiếu sr:service/mapping, user/human task thiếu
+form:reference/sla:reference/flowable:formKey, CMMN decision/process
+task thiếu khai báo externalRef, DMN default tenant không resolve từ
+CMMN case (deploy thêm bản tenant default), thiếu API correlate
+message/complete task (đã thêm), lock double-acquire race 500 (retry
+transaction mới). Partial: DI shape inputData/CMMN definition bị engine
+cảnh báo invalid reference (image không lưu), boundary timer cần async
+executor bật (mặc định vẫn tắt), DMN validator warning id decision phụ.

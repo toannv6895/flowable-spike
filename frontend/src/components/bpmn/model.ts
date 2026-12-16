@@ -31,6 +31,10 @@ export interface BpmnNodeProps {
   slaKey?: string;
   serviceKey?: string;
   operationKey?: string;
+  /** Service task mapping biến vào/ra, text "name=variable; a=b"
+   *  (sr:inputMapping/sr:outputMapping delegate đọc). */
+  mappingIn?: string;
+  mappingOut?: string;
   eventKey?: string;
   dataObjectKey?: string;
   /** ISO-8601 duration cho boundary timer, vd PT4H. */
@@ -446,7 +450,7 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
     if (!(type in BPMN_NODE_TYPES) || !item.id) continue;
     const flat: Record<string, unknown> = {};
     for (const field of ['assignee', 'formKey', 'slaKey', 'serviceKey',
-      'operationKey', 'eventKey', 'dataObjectKey', 'timerDuration',
+      'operationKey', 'mappingIn', 'mappingOut', 'eventKey', 'dataObjectKey', 'timerDuration',
       'errorCode', 'parentId', 'messageName', 'script', 'scriptFormat',
       'decisionKey', 'decisionMapping', 'resultVariable', 'calledElement',
       'candidateUsers', 'candidateGroups', 'dueDate', 'priority', 'category',
@@ -623,6 +627,8 @@ export function choreographyParticipants(props: BpmnNodeProps): {
 
 // Extension sr:reference mang key của module gốc (service/form/sla/
 // event/data) vào BPMN XML để runtime tra cứu, không hard-code delegate.
+// sr:service + sr:inputMapping/outputMapping là extension delegate
+// serviceRegistryTask đọc thật khi chạy (thiếu -> SERVICE_NOT_CONFIGURED).
 export const SR_MODDLE = {
   name: 'SR', prefix: 'sr', uri: 'http://orchestrate.example/sr',
   xml: { tagAlias: 'lowerCase' }, associations: [],
@@ -638,6 +644,46 @@ export const SR_MODDLE = {
       { name: 'dataObjectKey', isAttr: true, type: 'String' },
       { name: 'decisionKey', isAttr: true, type: 'String' },
       { name: 'decisionMapping', isAttr: true, type: 'String' },
+    ],
+  }, {
+    name: 'Service', superClass: ['Element'],
+    properties: [
+      { name: 'key', isAttr: true, type: 'String' },
+      { name: 'operation', isAttr: true, type: 'String' },
+      { name: 'version', isAttr: true, type: 'String' },
+    ],
+  }, {
+    name: 'InputMapping', superClass: ['Element'],
+    properties: [{ name: 'body', isBody: true, type: 'String' }],
+  }, {
+    name: 'OutputMapping', superClass: ['Element'],
+    properties: [{ name: 'body', isBody: true, type: 'String' }],
+  }],
+};
+
+// form:reference / sla:reference là extension form + SLA runtime đọc
+// (khác sr:reference chỉ mang key cho editor); thiếu chúng task không
+// gắn form và SLA không khởi tạo.
+export const FORM_MODDLE = {
+  name: 'Form', prefix: 'form', uri: 'http://example.com/form',
+  xml: { tagAlias: 'lowerCase' }, associations: [],
+  types: [{
+    name: 'Reference', superClass: ['Element'],
+    properties: [
+      { name: 'key', isAttr: true, type: 'String' },
+      { name: 'version', isAttr: true, type: 'String' },
+    ],
+  }],
+};
+
+export const SLA_MODDLE = {
+  name: 'Sla', prefix: 'sla', uri: 'http://example.com/sla',
+  xml: { tagAlias: 'lowerCase' }, associations: [],
+  types: [{
+    name: 'Reference', superClass: ['Element'],
+    properties: [
+      { name: 'key', isAttr: true, type: 'String' },
+      { name: 'version', isAttr: true, type: 'String' },
     ],
   }],
 };
@@ -655,6 +701,7 @@ export const FLOWABLE_BPMN_MODDLE = {
         { name: 'dueDate', isAttr: true, type: 'String' },
         { name: 'priority', isAttr: true, type: 'String' },
         { name: 'category', isAttr: true, type: 'String' },
+        { name: 'formKey', isAttr: true, type: 'String' },
       ],
     },
     {
