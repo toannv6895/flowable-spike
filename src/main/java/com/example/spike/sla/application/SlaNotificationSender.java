@@ -4,8 +4,9 @@ import java.util.List;
 
 /**
  * Thin platform notification boundary for the SLA email action (PRD decision
- * 4: platform SMTP, not Service Registry). The default implementation only
- * records the intent in the SLA audit log until SMTP is configured.
+ * 4: platform SMTP, not Service Registry). Implemented by
+ * {@link SlaEmailNotificationSender} over the shared notification queue;
+ * audits EMAIL_SENT / EMAIL_QUEUED (SMTP not configured) / EMAIL_FAILED.
  */
 public interface SlaNotificationSender {
 

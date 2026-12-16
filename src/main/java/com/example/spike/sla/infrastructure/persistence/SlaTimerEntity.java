@@ -17,6 +17,8 @@ public class SlaTimerEntity {
 
     public static final String STATUS_PENDING = "PENDING";
     public static final String STATUS_FIRED = "FIRED";
+    /** Firing kept failing past the retry budget (poller mode). */
+    public static final String STATUS_FAILED = "FAILED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -37,6 +39,16 @@ public class SlaTimerEntity {
     @Column(nullable = false)
     private String status = STATUS_PENDING;
 
+    /** Flowable timer job id when sla.timer.mode=flowable-job, else null. */
+    @Column(name = "flowable_job_id")
+    private String flowableJobId;
+
+    @Column(nullable = false)
+    private int attempts;
+
+    @Column(name = "last_error", length = 1000)
+    private String lastError;
+
     public SlaTimerEntity() {
     }
 
@@ -54,4 +66,10 @@ public class SlaTimerEntity {
     public Instant getFireAt() { return fireAt; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getFlowableJobId() { return flowableJobId; }
+    public void setFlowableJobId(String flowableJobId) { this.flowableJobId = flowableJobId; }
+    public int getAttempts() { return attempts; }
+    public void setAttempts(int attempts) { this.attempts = attempts; }
+    public String getLastError() { return lastError; }
+    public void setLastError(String lastError) { this.lastError = lastError; }
 }

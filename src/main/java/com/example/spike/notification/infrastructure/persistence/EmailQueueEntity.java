@@ -13,8 +13,9 @@ import jakarta.persistence.Table;
 
 /**
  * One queued (and possibly sent) email. The row is the audit trail for the
- * Lifecycle send-email step and SLA-style notifications: when SMTP is
- * disabled the row rests in QUEUED instead of the mail being dropped.
+ * Lifecycle send-email step, the SLA email action and the API test-send:
+ * when SMTP is disabled (spike.notification.mail.enabled=false) the row
+ * rests in QUEUED instead of the mail being dropped.
  */
 @Entity
 @Table(name = "notification_email_queue", indexes = {
@@ -33,11 +34,19 @@ public class EmailQueueEntity {
     @Column(name = "to_addresses", nullable = false, length = 2000)
     private String toAddresses;
 
+    /** Comma-joined cc recipients; empty when none (SLA email action). */
+    @Column(name = "cc_addresses", length = 2000)
+    private String ccAddresses;
+
     @Column(nullable = false, length = 1000)
     private String subject;
 
     @Column(nullable = false, length = 100000)
     private String body;
+
+    /** "html" renders as HTML, anything else (incl. null) plain text. */
+    @Column(name = "body_type")
+    private String bodyType;
 
     @Column(nullable = false)
     private String status;
@@ -64,13 +73,17 @@ public class EmailQueueEntity {
     protected EmailQueueEntity() {
     }
 
-    public EmailQueueEntity(String tenantId, String toAddresses, String subject,
-                            String body, String source, String caseInstanceId,
-                            String processInstanceId, Instant createdAt) {
+    public EmailQueueEntity(String tenantId, String toAddresses,
+                            String ccAddresses, String subject, String body,
+                            String bodyType, String source,
+                            String caseInstanceId, String processInstanceId,
+                            Instant createdAt) {
         this.tenantId = tenantId;
         this.toAddresses = toAddresses;
+        this.ccAddresses = ccAddresses;
         this.subject = subject;
         this.body = body;
+        this.bodyType = bodyType;
         this.status = EmailStatuses.QUEUED;
         this.source = source;
         this.caseInstanceId = caseInstanceId;
@@ -93,6 +106,8 @@ public class EmailQueueEntity {
     public Long getId() { return id; }
     public String getTenantId() { return tenantId; }
     public String getToAddresses() { return toAddresses; }
+    public String getCcAddresses() { return ccAddresses; }
+    public String getBodyType() { return bodyType; }
     public String getSubject() { return subject; }
     public String getBody() { return body; }
     public String getStatus() { return status; }

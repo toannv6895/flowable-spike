@@ -18,6 +18,11 @@ import org.springframework.stereotype.Component;
  * spike.eventregistry.rabbit.host=localhost
  * spike.eventregistry.jms.enabled=true
  * spike.eventregistry.jms.broker-url=tcp://localhost:61616
+ * spike.eventregistry.aws.enabled=true        (SQS/SNS, EVT-06)
+ * spike.eventregistry.aws.region=eu-west-1
+ * spike.eventregistry.aws.endpoint=http://localhost:4566  (LocalStack)
+ * spike.eventregistry.email.enabled=true      (IMAP/SMTP, EVT-06)
+ * spike.eventregistry.camel.enabled=true      (File/SQL, EVT-07)
  * </pre>
  */
 @Component
@@ -100,9 +105,43 @@ public class BrokerProperties {
         public void setPubSubDomain(boolean pubSubDomain) { this.pubSubDomain = pubSubDomain; }
     }
 
+    /** AWS SQS/SNS (EVT-06). Credentials come from the channel's
+     *  credentialsSecretRef (secret://) or the default AWS chain (IAM role). */
+    public static class Aws {
+        private boolean enabled;
+        private String region = "us-east-1";
+        private String endpoint;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getRegion() { return region; }
+        public void setRegion(String region) { this.region = region; }
+        public String getEndpoint() { return endpoint; }
+        public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
+    }
+
+    /** Email IMAP inbound / SMTP outbound (EVT-06). */
+    public static class Email {
+        private boolean enabled;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    }
+
+    /** Apache Camel File/SQL subset (EVT-07); FTP/Azure stay config-only. */
+    public static class Camel {
+        private boolean enabled;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    }
+
     private Kafka kafka = new Kafka();
     private Rabbit rabbit = new Rabbit();
     private Jms jms = new Jms();
+    private Aws aws = new Aws();
+    private Email email = new Email();
+    private Camel camel = new Camel();
 
     public Kafka getKafka() { return kafka; }
     public void setKafka(Kafka kafka) { this.kafka = kafka; }
@@ -110,6 +149,12 @@ public class BrokerProperties {
     public void setRabbit(Rabbit rabbit) { this.rabbit = rabbit; }
     public Jms getJms() { return jms; }
     public void setJms(Jms jms) { this.jms = jms; }
+    public Aws getAws() { return aws; }
+    public void setAws(Aws aws) { this.aws = aws; }
+    public Email getEmail() { return email; }
+    public void setEmail(Email email) { this.email = email; }
+    public Camel getCamel() { return camel; }
+    public void setCamel(Camel camel) { this.camel = camel; }
 
     /** Whether the live adapter for this channel type is enabled server-side. */
     public boolean isEnabled(String channelType) {
@@ -117,6 +162,9 @@ public class BrokerProperties {
             case ChannelTypes.KAFKA -> kafka.isEnabled();
             case ChannelTypes.RABBITMQ -> rabbit.isEnabled();
             case ChannelTypes.JMS -> jms.isEnabled();
+            case ChannelTypes.SQS, ChannelTypes.SNS -> aws.isEnabled();
+            case ChannelTypes.EMAIL -> email.isEnabled();
+            case ChannelTypes.CAMEL -> camel.isEnabled();
             default -> false;
         };
     }
@@ -127,6 +175,9 @@ public class BrokerProperties {
             case ChannelTypes.KAFKA -> "spike.eventregistry.kafka.enabled";
             case ChannelTypes.RABBITMQ -> "spike.eventregistry.rabbit.enabled";
             case ChannelTypes.JMS -> "spike.eventregistry.jms.enabled";
+            case ChannelTypes.SQS, ChannelTypes.SNS -> "spike.eventregistry.aws.enabled";
+            case ChannelTypes.EMAIL -> "spike.eventregistry.email.enabled";
+            case ChannelTypes.CAMEL -> "spike.eventregistry.camel.enabled";
             default -> "spike.eventregistry.<broker>.enabled";
         };
     }

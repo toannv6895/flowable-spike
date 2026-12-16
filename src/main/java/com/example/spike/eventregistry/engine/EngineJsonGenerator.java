@@ -73,6 +73,8 @@ public class EngineJsonGenerator {
             case ChannelTypes.KAFKA -> kafkaJson(root, definition);
             case ChannelTypes.RABBITMQ -> rabbitJson(root, definition);
             case ChannelTypes.JMS -> jmsJson(root, definition);
+            case ChannelTypes.SQS, ChannelTypes.SNS, ChannelTypes.EMAIL,
+                    ChannelTypes.CAMEL -> externalJson(root, definition);
             default -> {
                 // internal/rest: destination kept for export/inspection only
                 if (definition.destination() != null) {
@@ -190,6 +192,24 @@ public class EngineJsonGenerator {
             putIfPresent(root, "concurrency", definition.option("concurrency"));
             putIfPresent(root, "selector", definition.option("selector"));
             putIfPresent(root, "subscription", definition.option("subscription"));
+        }
+    }
+
+    /**
+     * EVT-06/07 export JSON: destination + options as configured. Secret
+     * options are secret:// references by validator rule, never values, so
+     * exporting them leaks nothing.
+     */
+    private void externalJson(ObjectNode root, ChannelDefinition definition) {
+        putIfPresent(root, "destination", definition.destination());
+        ObjectNode options = objectMapper.createObjectNode();
+        definition.safeOptions().forEach((name, value) -> {
+            if (value != null && !value.isBlank()) {
+                options.put(name, value);
+            }
+        });
+        if (!options.isEmpty()) {
+            root.set("options", options);
         }
     }
 

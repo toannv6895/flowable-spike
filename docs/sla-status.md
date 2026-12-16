@@ -1,6 +1,8 @@
 # SLA module — trạng thái triển khai
 
-Ngày: 15/12/2026 · PRD: `sla-prd.md` v1.1 (Olivia đã duyệt) · Backlog: SLA-01..09
+Ngày: 15/12/2026, cập nhật 16/12/2026 (email SMTP + dashboard + timer job executor,
+bản copy `flowable-spike-sla-work`, base dev `36bf132`, local only, chưa push) ·
+PRD: `sla-prd.md` v1.1 (Olivia đã duyệt) · Backlog: SLA-01..09
 
 Module `com.example.spike.sla` trong modular monolith, package
 `domain / api / application / infrastructure.persistence / engine`,
@@ -53,8 +55,7 @@ mỗi class một trách nhiệm, chuỗi hằng số trong các class constants
   due (tính theo business + holiday calendar), condition expression
   (`${task.assignee != null}`, biến scope, `authenticatedUserId`), đủ 8 action:
   priority, assignment (8 loại identity), expression, variable, email qua
-  `SlaNotificationSender` (bản mặc định ghi audit `EMAIL_QUEUED` vì build chưa
-  có SMTP dependency), startProcess/startCase kèm `flwSlaScopeId`/
+  notification module (xem mục Email SMTP dưới), startProcess/startCase kèm `flwSlaScopeId`/
   `flwSlaScopeType` + inParameters, `sendconversationmessage` stub audit
   `SKIPPED_NOT_IMPLEMENTED`. Action fail ghi audit, không rollback vòng đời task.
 - **SLA-09 Case/process scope** — `sla:reference` trên process/case diagram,
@@ -67,32 +68,85 @@ mỗi class một trách nhiệm, chuỗi hằng số trong các class constants
 - **SLA-05 UI tối thiểu** — tab SLA trong React frontend: danh sách definition,
   editor JSON + Validate/Deploy, holiday calendar + import CSV, bảng instances
   với Start progress/Suspend/Resume. `tsc` + `vite build` pass.
+- **Email SMTP thật (16/12/2026, hợp nhất queue 16/12/2026)** — SLA email
+  action enqueue vào queue chung của module `notification` (source `sla`,
+  xem `docs/notification-status.md`), cùng sender/cấu hình SMTP duy nhất
+  với Lifecycle automation; audit kèm `queueId`. Module
+  `com.example.spike.notification`
+  (`spring-boot-starter-mail` 4.0.10, `JavaMailSenderImpl` + `MimeMessageHelper`,
+  text/html, to/cc, timeouts, STARTTLS/SSL). Cấu hình
+  `spike.notification.mail.{enabled,host,port,from,starttls,ssl,local-host}`;
+  username/password chỉ nhận `secret://name`
+  (`username-secret`/`password-secret`), resolve từ
+  `spike.notification.secrets.<name>` hoặc env `NOTIFICATION_SECRET_<NAME>`,
+  giá trị plain bị từ chối, secret không vào log/audit (detail lỗi được scrub).
+  Audit trung thực: gửi được `EMAIL_SENT`; chưa bật SMTP (mặc định
+  `enabled=false`) `EMAIL_QUEUED`; bật mà thiếu host/from, secret sai/không
+  resolve được, không người nhận, hoặc SMTP lỗi `EMAIL_FAILED`.
+- **Dashboard SLA-06 (16/12/2026)** — `GET /api/sla/dashboard?atRiskWithinHours=4`
+  (permission `access-slas`, tenant isolation): KPI total/active/suspended/
+  completed/breached/at-risk + breach rate, aggregation by definition và by
+  scope, at-risk list (ACTIVE chưa breach, due gần nhất quá hạn hoặc trong
+  cửa sổ at-risk, tối đa 50) và recent breaches từ audit (tối đa 20). UI tab
+  SLA: hàng KPI icon+số+nhãn ngắn, bảng by definition, danh sách at-risk,
+  light flat. Aggregation in-memory theo tenant (đủ ở quy mô spike; scale-out
+  là reporting store).
+- **Timer hai mode (16/12/2026)** — `sla.timer.mode=poller|flowable-job`
+  (mặc định `poller`, hành vi cũ). `flowable-job`: `SlaEngineConfig` đăng ký
+  custom job handler `sla-timer` qua `ProcessEngineConfigurationConfigurer`
+  (`setCustomJobHandlers` — `addJobHandler` NPE trước init) và bật async
+  executor; cờ này là nguồn sự thật duy nhất cho async executor
+  (`application.properties` không còn `flowable.async-executor-activate`).
+  Schedule tạo timer job thật trong `ACT_RU_TIMER_JOB` qua internal
+  `TimerJobEntityManager` (Flowable không có public API tạo custom timer
+  job), handler config = id dòng registry `sla_timer`, id job lưu ngược vào
+  registry để cancel xoá cả hai; poller tắt ở mode này. Cả hai mode dùng
+  chung claim nguyên tử `PENDING→FIRED` (`SlaTimerClaimService`) +
+  `onTimerFired` idempotent (breach audit một lần, escalation `hasFired`,
+  auto-resume chỉ khi suspended) nên không bắn trùng kể cả khi job retry
+  hoặc hai node cùng poll. Poller: lỗi bắn timer reset `PENDING` với backoff
+  (`sla.timer.max-attempts=3`, `retry-backoff-ms`) rồi `FAILED` kèm
+  `last_error`, không mất timer âm thầm. Flowable-job: claim nằm trong
+  transaction của job nên lỗi rollback claim và job retry bắn lại.
+  **Migration mode:** dừng app → đổi `sla.timer.mode` → start;
+  `migratePendingTimers` lúc `ApplicationReady` tự backfill Flowable job
+  cho dòng PENDING thời poller, hoặc xoá job thừa + trả quyền cho poller
+  khi quay về `poller`; claim nguyên tử chống bắn trùng trong lúc chuyển.
+  Lưu ý: bật `flowable-job` cũng bật async continuation/timer event BPMN
+  thường (hình dạng deploy Flowable chuẩn); CMMN async executor không đổi.
 - Seed definition mẫu `loanApplicationSLA` (completion 4h, `24_7`) như demo.
 
 ## Partial / lệch so với PRD
 
-- **Timer không chạy trên Flowable job executor.** Async executor của app đang
-  tắt (`flowable.async-executor-activate=false`) và Flowable không có public
-  API tạo custom timer job. Timer nằm ở bảng `sla_timer` sau interface
-  `SlaTimerScheduler` (poll 1s, claim nguyên tử chống bắn trùng, bền vững qua
-  restart). Đổi sang job executor sau này không phải sửa runtime.
-- **Email chưa gửi SMTP thật** — interface + audit `EMAIL_QUEUED`; cần thêm
-  `spring-boot-starter-mail` + cấu hình SMTP platform để gửi thật.
+- **Timer mode mặc định vẫn là `poller`** (giữ hành vi cũ, async executor
+  tắt). `flowable-job` đã chạy thật và có test, nhưng chưa được chọn làm mặc
+  định — quyết định vận hành (executor chạy cả async job BPMN thường) chờ
+  Olivia. Tạo timer job dùng internal API của Flowable 8.0.0
+  (`TimerJobEntityManager`), cần kiểm lại khi nâng version engine.
+- **Email SMTP chưa chứng minh với server thật ngoài sandbox** — xem Blocked.
+  Email lỗi nằm bền vững trong queue chung (`notification_email_queue`,
+  status FAILED + audit `EMAIL_FAILED`) nhưng chưa có retry tự động;
+  gửi lại là việc của vận hành sau này. Chưa có template email SLA.
 - **Editor 6 tab (SLA-01) chưa có** — UI hiện là editor JSON có validate;
   editor cấu trúc theo tab thuộc Design module sau này.
 - **Work UI đầy đủ (SLA-05) chưa có** — chưa có inbox indicator/countdown/
   header overdue vì chưa có Work module; tab SLA là màn quản trị.
-- **Dashboard SLA-06 chưa có** — mới có audit data + API list/events;
-  aggregation/chart chờ Reporting epic.
+- **Dashboard chưa có chart/trend theo thời gian** và aggregation in-memory
+  theo tenant; reporting store + biểu đồ thuộc Reporting epic.
 - Timezone cấu hình ở mức definition + mặc định toàn cục, chưa có cấu hình
   timezone riêng theo tenant trong platform.
 
 ## Blocked
 
-- Không có blocker kỹ thuật trong sandbox cho phạm vi đợt này. Lưu ý môi
-  trường: local Maven repo bị xóa trước đợt này; đã khôi phục dependency bằng
-  curl (classpath từ surefire report cũ + parent/BOM pom) vì Java TCP bị chặn.
-  `resolve_loop.py` gốc vẫn dùng được nhưng chậm hơn nhiều.
+- **SMTP socket thật BLOCKED trong sandbox:** Java localhost TCP bị chặn dữ
+  liệu (connect thành công, byte không qua — đã chứng minh bằng raw socket
+  probe), nên test hội thoại SMTP thật với fake server local (và GreenMail,
+  cùng cơ chế socket) bị skip có điều kiện trong sandbox và chạy ở máy
+  dev/CI. Trong sandbox đã chứng minh: fake `JavaMailSender` seam bắt
+  `MimeMessage` thật (from/to/cc/subject/html), secret:// enforcement,
+  queued/failed/sent audit. `spring-boot-starter-mail` 4.0.10 +
+  `spring-boot-mail`/`spring-context-support` đã tải bằng curl vào
+  `~/workspace/tools/m2-repository` (Java TCP bị chặn nên Maven offline).
 
 ## Not done (ngoài phạm vi đợt này)
 
@@ -103,25 +157,45 @@ mỗi class một trách nhiệm, chuỗi hằng số trong các class constants
 
 ## Kiểm chứng
 
-`mvn -B -ntp -o -Dmaven.legacyLocalRepo=true test` (JDK 21, Maven 3.9.9 offline):
-**59 tests, 0 failures** — 24 test cũ (Service Registry/Data Object/HTTP/spike)
-+ 35 test SLA mới:
+Đợt 15/12/2026: `mvn -o test` **59 tests, 0 failures** (calendar/runtime/HTTP
+như mô tả ở bản trước của tài liệu này).
 
-- `SlaCalendarTest` 19: qua cuối tuần, 1 day = ngày làm việc, Sunday/plus
-  preset, holiday full/recurring/half-day, subtract cho escalation, DST
-  America/New_York, workingSecondsBetween, 24_7; multi-interval: due qua
-  nghỉ trưa (11:00 + 2h lịch 8–12/13–17 → 14:00), bắt đầu trong giờ trưa,
-  ca gãy 3 khoảng, cuối tuần + trưa (1 day = 8h), holiday nửa ngày với
-  intervals, subtract qua trưa, validator intervals (overlap/ngày sai/rỗng).
-- `SlaRuntimeTest` 9: BPMN task dueDate = create + 4h với SLA mẫu, reaction +
-  start-progress hủy breach, escalation timer đổi priority + breach marking,
-  initialization/completion steps + stub audit, suspend/auto-resume theo giới
-  hạn, process scope, CMMN human task + case scope, snapshot version,
-  startProcess action truyền scope variables.
-- `SlaHttpTest` 7 (MockMvc): tạo/đọc definition, tenant isolation 404
-  (gồm instance start/suspend/resume/audit-events của tenant khác),
-  thiếu `access-slas` 403, validate problemId + sai kiểu không 500,
-  missingCompletionTimeConfig, holiday CSV import, instances list.
+Đợt 16/12/2026 (email/dashboard/timer, bản copy `flowable-spike-sla-work`,
+base dev `36bf132`, local only):
 
-Frontend: `npm run build` (tsc + vite) pass. Không khởi động dev stack;
-không còn process/port nào bị bật sau test.
+- Full suite offline (`JAVA_HOME=~/workspace/tools/jdk-21.0.13.1+2`,
+  Maven 3.9.9, `-o -Dmaven.legacyLocalRepo=true
+  -Dmaven.repo.local=~/workspace/tools/m2-repository`):
+  **260 tests run, 0 failures, 0 errors, 4 skipped, BUILD SUCCESS**
+  (trước test migration; sau đó targeted thêm migration).
+  Skipped gồm 1 test SMTP socket BLOCKED sandbox (dưới) + 3 broker
+  Kafka/Rabbit sẵn có.
+- Targeted sau migration: `SlaTimerFlowableJobTest` 4 +
+  `SlaTimerPollerTest` 4 + `SlaDashboardTest` 2 = **10/10 PASS**
+  (tổng suite kỳ vọng 261).
+- `SmtpEmailSenderTest` 7: 6 PASS (queued khi tắt, FAILED khi thiếu
+  host/from, plain password bị từ chối không echo, secret không resolve
+  được, fake transport bắt MimeMessage thật html/to/cc, lỗi SMTP scrub
+  password), 1 SKIPPED/BLOCKED (hội thoại SMTP socket thật — Java localhost
+  TCP bị sandbox chặn dữ liệu; test tự probe và skip, chạy ở máy dev/CI;
+  GreenMail cùng cơ chế socket nên cũng BLOCKED tại đây, không thêm
+  dependency test).
+- `SlaEmailNotificationSenderTest` 1: enqueue queue chung (source `sla`,
+  cc/bodyType/body nguyên văn) + audit EMAIL_SENT/QUEUED/FAILED kèm queueId.
+- Hợp nhất notification (16/12/2026): targeted `LifecycleAutomationTest` 7 +
+  `SlaEmailNotificationSenderTest` 1 + `SmtpEmailSenderTest` 7 =
+  15 run, 0 fail, 1 skipped (SMTP socket BLOCKED sandbox), BUILD SUCCESS.
+- `SlaDashboardTest` 2: KPI/byDefinition/byScope/at-risk/recent breaches,
+  endpoint tenant isolation + 403 khi thiếu `access-slas`.
+- `SlaTimerPollerTest` 4: hai poller đồng thời claim/bắn đúng một lần,
+  restart recovery từ dòng PENDING, bắn trùng idempotent (audit một lần),
+  retry backoff rồi FAILED.
+- `SlaTimerFlowableJobTest` 4 (DB H2 riêng, `sla.timer.mode=flowable-job`):
+  async executor bật + handler `sla-timer` đăng ký, schedule tạo timer job
+  thật và executor bắn (poller tắt), cancel xoá job + registry, migration
+  backfill job cho dòng PENDING thời poller.
+- Frontend: `npm ci`, `npx tsc --noEmit` PASS, `npx vitest run`
+  **207/207 PASS** (gồm `slaDashboardLogic.test.ts` 2), `npm run build` PASS.
+- Không khởi động dev stack; cổng 8080/5173/18080 sạch sau test. Chưa có
+  browser screenshot cho dashboard (chưa chạy stack theo yêu cầu) — UI mới
+  chứng minh bằng tsc/vitest/build, cần browser test khi tích hợp vào dev.

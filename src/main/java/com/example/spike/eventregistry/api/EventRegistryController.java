@@ -15,6 +15,7 @@ import com.example.spike.eventregistry.domain.MappingDefinition;
 import com.example.spike.eventregistry.domain.ValidationProblem;
 import com.example.spike.eventregistry.engine.EngineJsonGenerator;
 import com.example.spike.eventregistry.engine.MappingXmlGenerator;
+import com.example.spike.eventregistry.external.ChannelPollService;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.flowable.eventregistry.api.EventRepositoryService;
@@ -49,6 +50,7 @@ public class EventRegistryController {
     private final EngineJsonGenerator jsonGenerator;
     private final MappingXmlGenerator xmlGenerator;
     private final EventRepositoryService eventRepositoryService;
+    private final ChannelPollService channelPollService;
 
     public EventRegistryController(EventDefinitionService eventService,
                                    ChannelDefinitionService channelService,
@@ -57,7 +59,8 @@ public class EventRegistryController {
                                    EventAccessControl accessControl,
                                    EngineJsonGenerator jsonGenerator,
                                    MappingXmlGenerator xmlGenerator,
-                                   EventRepositoryService eventRepositoryService) {
+                                   EventRepositoryService eventRepositoryService,
+                                   ChannelPollService channelPollService) {
         this.eventService = eventService;
         this.channelService = channelService;
         this.mappingService = mappingService;
@@ -66,6 +69,7 @@ public class EventRegistryController {
         this.jsonGenerator = jsonGenerator;
         this.xmlGenerator = xmlGenerator;
         this.eventRepositoryService = eventRepositoryService;
+        this.channelPollService = channelPollService;
     }
 
     @GetMapping(ApiPaths.EVENTS)
@@ -355,6 +359,18 @@ public class EventRegistryController {
         accessControl.requireAccessEvents(identity);
         return runtimeService.sendOutbound(identity.effectiveTenant(), request.channelKey(),
                 request.eventKey(), request.payload(), request.dedupKey(), "api");
+    }
+
+    /** Manual poll trigger for inbound SQS/Email channels (ops + test). */
+    @PostMapping(ApiPaths.RUNTIME_POLL)
+    public Map<String, Object> poll(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody PublishRequest request) {
+        var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireAccessEvents(identity);
+        return channelPollService.pollOnce(identity.effectiveTenant(), request.channelKey());
     }
 
     @GetMapping(ApiPaths.RUNTIME_AUDIT)

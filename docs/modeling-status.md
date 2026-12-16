@@ -740,10 +740,12 @@ thứ tự cột Lifecycle khi thêm stage mới.
 ### Lifecycle P2+P3 automation/routing/approval-link (2026-12-16)
 
 P2: Send email là serviceTask `automationKind=email` delegate
-`${lifecycleAutomationTask}` vào module `notification` mới: queue
-QUEUED/SENT/FAILED, render template `${var}`, gửi SMTP thật khi
-`spike.notification.smtp-enabled=true` + `spring.mail.*`, chưa cấu hình
-thì QUEUED rõ trạng thái (API `GET/POST /api/notifications/emails`).
+`${lifecycleAutomationTask}` vào module `notification`: queue chung
+QUEUED/SENT/FAILED (cùng queue với SLA email action + API test-send),
+render template `${var}`, gửi SMTP thật qua cấu hình duy nhất
+`spike.notification.mail.*` (credential `secret://`, xem
+`docs/notification-status.md`), chưa bật thì QUEUED rõ trạng thái
+(API `GET/POST /api/notifications/emails`).
 Insert variable trong panel email từ data contract + caseInstanceId/
 initiator/outcome. Approval routing Assignee type
 User/Group/Expression/Decision/Initiator (expression/decision/initiator

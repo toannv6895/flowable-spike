@@ -1,61 +1,62 @@
 package com.example.spike.notification.application;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.notification.domain.EmailMessage;
+import com.example.spike.notification.domain.EmailSendResult;
 import com.example.spike.notification.domain.ErrorCodes;
 import com.example.spike.notification.domain.NotificationDefaults;
 import com.example.spike.notification.domain.NotificationException;
 import com.example.spike.notification.infrastructure.persistence.EmailQueueEntity;
 import com.example.spike.notification.infrastructure.persistence.EmailQueueRepository;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.core.env.Environment;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Email queue: every send first lands as a row, then goes out over SMTP
- * when {@code spike.notification.smtp-enabled=true} and a JavaMailSender
- * bean exists (spring-boot-starter-mail creates one when
- * {@code spring.mail.host} is set). Otherwise the row rests in QUEUED —
- * visibly unsent, never silently dropped. A failed SMTP attempt marks the
- * row FAILED with the error; enqueue itself does not throw for SMTP
- * problems, so a case step completing does not depend on the mail server.
+ * The one email queue for the platform: Lifecycle automation, the SLA email
+ * action and the API test-send all land here first as a row, then go out
+ * through the single SMTP {@link EmailSender}
+ * ({@code spike.notification.mail.*}, credentials as {@code secret://}
+ * references). Outcome mapping is honest: SENT marks the row SENT,
+ * QUEUED_NOT_CONFIGURED (mail disabled, the default) leaves it resting in
+ * QUEUED — visibly unsent, never silently dropped — and FAILED marks it
+ * FAILED with the scrubbed error detail. Enqueue itself does not throw for
+ * SMTP problems, so a case step or SLA action completing does not depend on
+ * the mail server.
  */
 @Service
 public class NotificationService {
 
     /** API view of one queued email. */
-    public record EmailView(Long id, String tenantId, String to, String subject,
-                            String body, String status, String error,
-                            String source, String caseInstanceId,
-                            String processInstanceId, String createdAt,
-                            String sentAt) {
+    public record EmailView(Long id, String tenantId, String to, String cc,
+                            String subject, String body, String bodyType,
+                            String status, String error, String source,
+                            String caseInstanceId, String processInstanceId,
+                            String createdAt, String sentAt) {
+    }
+
+    /** Queue row plus the send outcome, for callers that audit it (SLA). */
+    public record QueuedEmail(EmailQueueEntity entity, EmailSendResult result) {
     }
 
     public static final String SOURCE_API_TEST = "api-test";
     public static final String SOURCE_LIFECYCLE_AUTOMATION =
             "lifecycleAutomationTask";
+    public static final String SOURCE_SLA = "sla";
 
     private final EmailQueueRepository repository;
-    private final NotificationProperties properties;
     private final NotificationTemplateRenderer templateRenderer;
-    private final ObjectProvider<JavaMailSender> mailSenderProvider;
-    private final Environment environment;
+    private final EmailSender emailSender;
 
     public NotificationService(EmailQueueRepository repository,
-                               NotificationProperties properties,
                                NotificationTemplateRenderer templateRenderer,
-                               ObjectProvider<JavaMailSender> mailSenderProvider,
-                               Environment environment) {
+                               EmailSender emailSender) {
         this.repository = repository;
-        this.properties = properties;
         this.templateRenderer = templateRenderer;
-        this.mailSenderProvider = mailSenderProvider;
-        this.environment = environment;
+        this.emailSender = emailSender;
     }
 
     /**
@@ -77,15 +78,46 @@ public class NotificationService {
                 subjectTemplate == null ? "" : subjectTemplate, variables);
         String body = templateRenderer.render(
                 bodyTemplate == null ? "" : bodyTemplate, variables);
+        return enqueueRendered(tenantId, splitAddresses(to), List.of(),
+                subject, body, null, source, caseInstanceId,
+                processInstanceId).entity();
+    }
+
+    /**
+     * Enqueues an already-rendered email (no template pass — the SLA action
+     * renders against its own context, and a literal {@code ${...}} in its
+     * body must survive). Blank recipients are dropped; with no recipient
+     * left the row is still queued and the sender reports FAILED, so the
+     * caller can audit it instead of the intent vanishing.
+     */
+    @Transactional
+    public QueuedEmail enqueueRendered(String tenantId, List<String> to,
+                                       List<String> cc, String subject,
+                                       String body, String bodyType,
+                                       String source, String caseInstanceId,
+                                       String processInstanceId) {
+        List<String> recipients = clean(to);
+        List<String> copies = clean(cc);
         EmailQueueEntity entity = new EmailQueueEntity(
                 tenantId == null || tenantId.isBlank()
                         ? NotificationDefaults.DEFAULT_TENANT : tenantId,
-                to.trim(), subject, body,
+                String.join(",", recipients), String.join(",", copies),
+                subject == null ? "" : subject, body == null ? "" : body,
+                bodyType,
                 source == null || source.isBlank() ? SOURCE_API_TEST : source,
                 caseInstanceId, processInstanceId, Instant.now());
         entity = repository.save(entity);
-        attemptSend(entity);
-        return repository.save(entity);
+        EmailSendResult result = emailSender.send(new EmailMessage(
+                recipients, copies, entity.getSubject(), entity.getBody(),
+                bodyType));
+        switch (result.status()) {
+            case SENT -> entity.markSent(Instant.now());
+            case FAILED -> entity.markFailed(result.detail());
+            case QUEUED_NOT_CONFIGURED -> {
+                // rests in QUEUED, by configuration
+            }
+        }
+        return new QueuedEmail(repository.save(entity), result);
     }
 
     /** Tenant-scoped queue listing, newest first, optionally filtered. */
@@ -109,7 +141,8 @@ public class NotificationService {
 
     public static EmailView view(EmailQueueEntity entity) {
         return new EmailView(entity.getId(), entity.getTenantId(),
-                entity.getToAddresses(), entity.getSubject(), entity.getBody(),
+                entity.getToAddresses(), entity.getCcAddresses(),
+                entity.getSubject(), entity.getBody(), entity.getBodyType(),
                 entity.getStatus(), entity.getError(), entity.getSource(),
                 entity.getCaseInstanceId(), entity.getProcessInstanceId(),
                 entity.getCreatedAt() == null ? null
@@ -118,33 +151,19 @@ public class NotificationService {
                         : entity.getSentAt().toString());
     }
 
-    private void attemptSend(EmailQueueEntity entity) {
-        if (!properties.isSmtpEnabled()) {
-            return; // rests in QUEUED, by configuration
-        }
-        JavaMailSender sender = mailSenderProvider.getIfAvailable();
-        if (sender == null) {
-            return; // enabled but no spring.mail.host: still QUEUED
-        }
-        try {
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(fromAddress());
-            message.setTo(entity.getToAddresses().split("\\s*[,;]\\s*"));
-            message.setSubject(entity.getSubject());
-            message.setText(entity.getBody());
-            sender.send(message);
-            entity.markSent(Instant.now());
-        } catch (RuntimeException e) {
-            entity.markFailed(e.getMessage());
-        }
+    private static List<String> splitAddresses(String addresses) {
+        return Arrays.stream(addresses.split("\\s*[,;]\\s*"))
+                .filter(a -> !a.isBlank())
+                .toList();
     }
 
-    private String fromAddress() {
-        if (properties.getFrom() != null && !properties.getFrom().isBlank()) {
-            return properties.getFrom();
+    private static List<String> clean(List<String> addresses) {
+        if (addresses == null) {
+            return List.of();
         }
-        String mailUsername = environment.getProperty("spring.mail.username");
-        return mailUsername == null || mailUsername.isBlank()
-                ? NotificationDefaults.DEFAULT_FROM : mailUsername;
+        return addresses.stream()
+                .filter(a -> a != null && !a.isBlank())
+                .map(String::trim)
+                .toList();
     }
 }

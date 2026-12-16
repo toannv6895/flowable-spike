@@ -66,6 +66,9 @@ public class EngineDeployer {
     }
 
     public DeployResult deployChannel(ChannelDefinition definition) {
+        if (ChannelTypes.EXTERNAL.contains(definition.type())) {
+            return deployExternal(definition);
+        }
         boolean broker = ChannelTypes.BROKER.contains(definition.type());
         if (broker && !brokerProperties.isEnabled(definition.type())) {
             return new DeployResult(EventDefaults.ENGINE_CONFIG_ONLY, null,
@@ -96,6 +99,34 @@ public class EngineDeployer {
                     definition.key(), e.getMessage());
             return new DeployResult(EventDefaults.ENGINE_INTERNAL_RUNTIME, null, e.getMessage());
         }
+    }
+
+    /**
+     * EVT-06/07 external channels (SQS/SNS/Email/Camel) are not OSS engine
+     * channel types: they run in our adapter runtime (poller/sender) when
+     * enabled server-side, otherwise CONFIG_ONLY. Camel FTP/SFTP/Azure
+     * components are config-only in this subset even when Camel is enabled.
+     * Generated .channel JSON stays exportable either way.
+     */
+    private DeployResult deployExternal(ChannelDefinition definition) {
+        if (ChannelTypes.CAMEL.equals(definition.type())
+                && ChannelTypes.CAMEL_CONFIG_ONLY_COMPONENTS
+                        .contains(definition.option("component"))) {
+            return new DeployResult(EventDefaults.ENGINE_CONFIG_ONLY, null,
+                    "Camel component " + definition.option("component")
+                            + " is config-only in this subset (File/SQL run for real); "
+                            + "no live listener/producer is claimed");
+        }
+        if (!brokerProperties.isEnabled(definition.type())) {
+            return new DeployResult(EventDefaults.ENGINE_CONFIG_ONLY, null,
+                    "Channel type " + definition.type() + " is disabled server-side; set "
+                            + brokerProperties.enableProperty(definition.type())
+                            + "=true and restart for a live adapter. "
+                            + "Definition and generated .channel JSON are stored only");
+        }
+        return new DeployResult(EventDefaults.ENGINE_EXTERNAL_RUNTIME, null,
+                "Served by the external adapter runtime (poller/sender), "
+                        + "not deployed into the OSS Event Registry engine");
     }
 
     /**

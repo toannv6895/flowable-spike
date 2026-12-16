@@ -28,7 +28,11 @@ public class DefinitionValidators {
 
     private static final Pattern KEY_PATTERN = Pattern.compile("[A-Za-z][A-Za-z0-9_-]*");
     private static final Set<String> SECRET_OPTION_NAMES =
-            Set.of("password", "secret", "apiKey", "token", "saslPassword", "credential");
+            Set.of("password", "secret", "apiKey", "token", "saslPassword", "credential",
+                    "accessKey", "secretAccessKey", "connectionString", "privateKey",
+                    "credentials");
+    private static final Pattern AWS_ACCESS_KEY_PATTERN =
+            Pattern.compile("AKIA[0-9A-Z]{16}");
     private static final Set<String> MAPPING_SCOPES = Set.of(
             MappingDefinition.SCOPE_BPMN_START, MappingDefinition.SCOPE_BPMN_CATCH,
             MappingDefinition.SCOPE_BPMN_BOUNDARY, MappingDefinition.SCOPE_BPMN_SEND,
@@ -117,6 +121,10 @@ public class DefinitionValidators {
                 validateBooleanOption(definition, "exclusive", problems);
                 validateBooleanOption(definition, "durable", problems);
             }
+            case ChannelTypes.SQS -> validateSqs(definition, problems);
+            case ChannelTypes.SNS -> validateSns(definition, problems);
+            case ChannelTypes.EMAIL -> validateEmail(definition, problems);
+            case ChannelTypes.CAMEL -> validateCamel(definition, problems);
             default -> {
                 // unknown type already reported above
             }
@@ -139,6 +147,17 @@ public class DefinitionValidators {
             if (secretName && !value.startsWith(EventDefaults.SECRET_REFERENCE_PREFIX)) {
                 problems.add(problem(ProblemIds.PLAIN_SECRET_NOT_ALLOWED, "options." + name,
                         "Option " + name + " must be a secret:// reference, not a plain value"));
+            }
+            if (name.endsWith("SecretRef")
+                    && !value.startsWith(EventDefaults.SECRET_REFERENCE_PREFIX)) {
+                problems.add(problem(ProblemIds.SECRET_REFERENCE_INVALID, "options." + name,
+                        "Option " + name + " must be a secret:// reference"));
+            }
+            if (AWS_ACCESS_KEY_PATTERN.matcher(value).find()
+                    && !value.startsWith(EventDefaults.SECRET_REFERENCE_PREFIX)) {
+                problems.add(problem(ProblemIds.PLAIN_SECRET_NOT_ALLOWED, "options." + name,
+                        "Option " + name + " looks like a plain AWS access key; "
+                                + "use credentialsSecretRef=secret://... instead"));
             }
             if (name.startsWith("custom.")
                     && value.toLowerCase().contains("password=")) {
@@ -189,6 +208,139 @@ public class DefinitionValidators {
             }
         }
         return problems;
+    }
+
+    private void validateSqs(ChannelDefinition definition, List<ValidationProblem> problems) {
+        requireDestination(definition, problems); // queue name or queue URL
+        validateIntegerRange(definition, "maxMessages", 1, 10, problems);
+        validateIntegerRange(definition, "waitTimeSeconds", 0, 20, problems);
+        validateIntegerRange(definition, "visibilityTimeoutSeconds", 0, 43200, problems);
+        validateEnumOption(definition, "deletionPolicy",
+                Set.of("onSuccess", "always", "never"), problems);
+        validateEndpointOption(definition, problems);
+    }
+
+    private void validateSns(ChannelDefinition definition, List<ValidationProblem> problems) {
+        if (definition.isInbound()) {
+            problems.add(problem(ProblemIds.DIRECTION_NOT_SUPPORTED, "direction",
+                    "SNS channel is outbound only (topic publish)"));
+        }
+        requireDestination(definition, problems); // topic ARN
+        validateEndpointOption(definition, problems);
+    }
+
+    private void validateEmail(ChannelDefinition definition, List<ValidationProblem> problems) {
+        requireDestination(definition, problems); // outbound: to; inbound: folder
+        if (definition.option("host") == null) {
+            problems.add(problem(ProblemIds.CHANNEL_OPTION_REQUIRED, "options.host",
+                    (definition.isInbound() ? "IMAP" : "SMTP") + " host is required"));
+        }
+        validateIntegerRange(definition, "port", 1, 65535, problems);
+        validateIntegerRange(definition, "maxMessages", 1, 100, problems);
+        validateBooleanOption(definition, "ssl", problems);
+        validateBooleanOption(definition, "startTls", problems);
+        validateBooleanOption(definition, "onlyUnseen", problems);
+        validateBooleanOption(definition, "markSeen", problems);
+        validateBooleanOption(definition, "deleteAfterFetch", problems);
+        if (definition.option("username") != null
+                && definition.option("passwordSecretRef") == null) {
+            problems.add(problem(ProblemIds.CHANNEL_OPTION_REQUIRED,
+                    "options.passwordSecretRef",
+                    "Email username needs passwordSecretRef=secret://..."));
+        }
+    }
+
+    private void validateCamel(ChannelDefinition definition, List<ValidationProblem> problems) {
+        String component = definition.option("component");
+        if (component == null) {
+            problems.add(problem(ProblemIds.CHANNEL_OPTION_REQUIRED, "options.component",
+                    "Camel channel needs options.component (file/sql/ftp/sftp/azureServiceBus)"));
+            return;
+        }
+        if (!ChannelTypes.CAMEL_COMPONENTS.contains(component)) {
+            problems.add(problem(ProblemIds.CHANNEL_OPTION_INVALID, "options.component",
+                    "Unknown Camel component " + component
+                            + " (file/sql run for real; ftp/sftp/azureServiceBus config-only)"));
+            return;
+        }
+        requireDestination(definition, problems); // dir / table / remote dir / queue-topic
+        switch (component) {
+            case ChannelTypes.CAMEL_SQL -> {
+                if (definition.option("jdbcUrl") == null) {
+                    problems.add(problem(ProblemIds.CHANNEL_OPTION_REQUIRED, "options.jdbcUrl",
+                            "Camel SQL channel needs options.jdbcUrl"));
+                }
+                String sqlOption = definition.isInbound() ? "sqlQuery" : "sqlStatement";
+                if (definition.option(sqlOption) == null) {
+                    problems.add(problem(ProblemIds.CHANNEL_OPTION_REQUIRED,
+                            "options." + sqlOption,
+                            "Camel SQL " + definition.direction() + " needs options." + sqlOption));
+                }
+            }
+            case ChannelTypes.CAMEL_FTP, ChannelTypes.CAMEL_SFTP -> {
+                if (definition.option("host") == null) {
+                    problems.add(problem(ProblemIds.CHANNEL_OPTION_REQUIRED, "options.host",
+                            "Camel " + component + " channel needs options.host "
+                                    + "(config-only in this subset)"));
+                }
+            }
+            case ChannelTypes.CAMEL_AZURE_SERVICE_BUS -> {
+                if (definition.option("connectionStringSecretRef") == null) {
+                    problems.add(problem(ProblemIds.CHANNEL_OPTION_REQUIRED,
+                            "options.connectionStringSecretRef",
+                            "Azure Service Bus needs connectionStringSecretRef=secret://... "
+                                    + "(config-only in this subset)"));
+                }
+            }
+            default -> {
+                // file: destination directory is enough
+            }
+        }
+        validateIntegerRange(definition, "pollIntervalMs", 50, 3600000, problems);
+    }
+
+    private void validateEndpointOption(ChannelDefinition definition,
+                                        List<ValidationProblem> problems) {
+        String endpoint = definition.option("endpoint");
+        if (endpoint == null) {
+            return;
+        }
+        try {
+            URI uri = URI.create(endpoint);
+            if (!"http".equals(uri.getScheme()) && !"https".equals(uri.getScheme())) {
+                problems.add(problem(ProblemIds.CHANNEL_OPTION_INVALID, "options.endpoint",
+                        "AWS endpoint override must be http or https (e.g. LocalStack)"));
+            }
+        } catch (IllegalArgumentException e) {
+            problems.add(problem(ProblemIds.CHANNEL_OPTION_INVALID, "options.endpoint",
+                    "AWS endpoint override is not a valid URI"));
+        }
+    }
+
+    private void validateIntegerRange(ChannelDefinition definition, String name,
+                                      int min, int max, List<ValidationProblem> problems) {
+        String value = definition.option(name);
+        if (value == null) {
+            return;
+        }
+        try {
+            int parsed = Integer.parseInt(value.trim());
+            if (parsed < min || parsed > max) {
+                throw new NumberFormatException("out of range");
+            }
+        } catch (NumberFormatException e) {
+            problems.add(problem(ProblemIds.CHANNEL_OPTION_INVALID, "options." + name,
+                    "Option " + name + " must be an integer between " + min + " and " + max));
+        }
+    }
+
+    private void validateEnumOption(ChannelDefinition definition, String name,
+                                    Set<String> allowed, List<ValidationProblem> problems) {
+        String value = definition.option(name);
+        if (value != null && !allowed.contains(value)) {
+            problems.add(problem(ProblemIds.CHANNEL_OPTION_INVALID, "options." + name,
+                    "Option " + name + " must be one of " + allowed));
+        }
     }
 
     private void validateRest(ChannelDefinition definition, List<ValidationProblem> problems) {

@@ -12,6 +12,7 @@ public final class ApiPaths {
     public static final String INSTANCE_SUSPEND = "/instances/{id}/suspend";
     public static final String INSTANCE_RESUME = "/instances/{id}/resume";
     public static final String AUDIT_INSTANCES = "/audit-instances";
+    public static final String DASHBOARD = "/dashboard";
     public static final String HOLIDAY_CALENDARS = "/holiday-calendars";
     public static final String HOLIDAY_CALENDAR = "/holiday-calendars/{key}";
     public static final String HOLIDAY_CALENDAR_IMPORT = "/holiday-calendars/{key}/import";

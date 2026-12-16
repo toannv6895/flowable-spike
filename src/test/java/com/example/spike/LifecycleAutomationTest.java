@@ -53,7 +53,6 @@ class LifecycleAutomationTest {
             .persistence.EmailQueueRepository emailQueueRepository;
     @Autowired private com.example.spike.notification.application
             .NotificationTemplateRenderer templateRenderer;
-    @Autowired private org.springframework.core.env.Environment environment;
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -503,41 +502,49 @@ class LifecycleAutomationTest {
     }
 
     @Test
-    void smtpEnabledSendsAndFailureMarksRowFailed() {
-        var properties = new com.example.spike.notification.application
-                .NotificationProperties();
-        properties.setSmtpEnabled(true);
-        properties.setFrom("noreply@example.com");
-        org.springframework.mail.javamail.JavaMailSender sender =
-                org.mockito.Mockito.mock(
-                        org.springframework.mail.javamail.JavaMailSender.class);
+    void emailSenderOutcomeMapsToQueueStatus() {
+        // The queue sends through the one platform EmailSender
+        // (spike.notification.mail.* + secret://); its outcome decides the
+        // row status: SENT / FAILED with detail / QUEUED when SMTP is off.
+        var sender = org.mockito.Mockito.mock(
+                com.example.spike.notification.application.EmailSender.class);
         var service = new com.example.spike.notification.application
-                .NotificationService(emailQueueRepository, properties,
-                        templateRenderer,
-                        new org.springframework.beans.factory.support
-                                .StaticListableBeanFactory(
-                                        Map.of("sender", sender))
-                                .getBeanProvider(
-                                        org.springframework.mail.javamail
-                                                .JavaMailSender.class),
-                        environment);
+                .NotificationService(emailQueueRepository, templateRenderer,
+                        sender);
+        org.mockito.Mockito.when(sender.send(org.mockito.ArgumentMatchers
+                        .any(com.example.spike.notification.domain
+                                .EmailMessage.class)))
+                .thenReturn(com.example.spike.notification.domain
+                        .EmailSendResult.sent());
         var sent = service.enqueue("default", "a@example.com",
                 "Hi ${name}", "Body", Map.of("name", "A"),
                 "api-test", null, null);
         assertThat(sent.getStatus()).isEqualTo("SENT");
         assertThat(sent.getSentAt()).isNotNull();
-        org.mockito.Mockito.verify(sender).send(
-                org.mockito.ArgumentMatchers.any(
-                        org.springframework.mail.SimpleMailMessage.class));
+        assertThat(sent.getSubject()).isEqualTo("Hi A");
 
-        org.mockito.Mockito.doThrow(new org.springframework.mail
-                        .MailSendException("smtp down"))
-                .when(sender).send(org.mockito.ArgumentMatchers.any(
-                        org.springframework.mail.SimpleMailMessage.class));
+        org.mockito.Mockito.when(sender.send(org.mockito.ArgumentMatchers
+                        .any(com.example.spike.notification.domain
+                                .EmailMessage.class)))
+                .thenReturn(com.example.spike.notification.domain
+                        .EmailSendResult.failed("smtp down"));
         var failed = service.enqueue("default", "a@example.com",
                 "Hi", "Body", Map.of(), "api-test", null, null);
         assertThat(failed.getStatus()).isEqualTo("FAILED");
         assertThat(failed.getError()).contains("smtp down");
+
+        org.mockito.Mockito.when(sender.send(org.mockito.ArgumentMatchers
+                        .any(com.example.spike.notification.domain
+                                .EmailMessage.class)))
+                .thenReturn(com.example.spike.notification.domain
+                        .EmailSendResult.queued(
+                                "smtp not configured "
+                                        + "(spike.notification.mail"
+                                        + ".enabled=false)"));
+        var queued = service.enqueue("default", "a@example.com",
+                "Hi", "Body", Map.of(), "api-test", null, null);
+        assertThat(queued.getStatus()).isEqualTo("QUEUED");
+        assertThat(queued.getError()).isNull();
     }
 
     private void saveCmmn(String key, String content, String xml)

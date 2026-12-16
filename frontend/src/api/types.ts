@@ -240,3 +240,64 @@ export interface SlaInstance {
   completionBreached: boolean;
   suspendedTotalSeconds: number;
 }
+
+export interface SlaDashboardKpis {
+  total: number;
+  active: number;
+  suspended: number;
+  completed: number;
+  breached: number;
+  atRisk: number;
+  breachRatePercent: number;
+}
+
+export interface SlaDashboardByDefinition {
+  definitionKey: string;
+  total: number;
+  active: number;
+  suspended: number;
+  completed: number;
+  breached: number;
+  atRisk: number;
+}
+
+export interface SlaDashboardByScope {
+  scopeType: string;
+  total: number;
+  active: number;
+  suspended: number;
+  completed: number;
+  breached: number;
+  atRisk: number;
+}
+
+export interface SlaDashboardAtRisk {
+  instanceId: number;
+  definitionKey: string;
+  scopeType: string;
+  scopeId: string;
+  state: string;
+  dueKind: string;
+  dueAt: string;
+  minutesRemaining: number;
+}
+
+export interface SlaDashboardRecentBreach {
+  auditId: number;
+  instanceId: number;
+  definitionKey?: string | null;
+  eventType: string;
+  detail?: string | null;
+  createdAt: string;
+}
+
+export interface SlaDashboard {
+  tenantId: string;
+  generatedAt: string;
+  atRiskWithinHours: number;
+  kpis: SlaDashboardKpis;
+  byDefinition: SlaDashboardByDefinition[];
+  byScope: SlaDashboardByScope[];
+  atRisk: SlaDashboardAtRisk[];
+  recentBreaches: SlaDashboardRecentBreach[];
+}
