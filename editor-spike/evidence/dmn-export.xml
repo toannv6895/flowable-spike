@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="Defs_1" name="loan" namespace="http://camunda.org/schema/1.0/dmn">
+  <decision id="loanDecision" name="Loan decision">
+    <decisionTable id="dt1" hitPolicy="FIRST">
+      <input id="in1" label="Salary">
+        <inputExpression id="ie1" typeRef="integer">
+          <text>salary</text>
+        </inputExpression>
+      </input>
+      <output id="out1" label="Approved" name="approved" typeRef="boolean" />
+      <rule id="r1">
+        <inputEntry id="re1">
+          <text>&gt;= 1000</text>
+        </inputEntry>
+        <outputEntry id="oe1">
+          <text>true</text>
+        </outputEntry>
+      </rule>
+      <rule id="r2">
+        <inputEntry id="re2">
+          <text>-</text>
+        </inputEntry>
+        <outputEntry id="oe2">
+          <text>false</text>
+        </outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="DD1">
+      <dmndi:DMNShape id="ds1" dmnElementRef="loanDecision" />
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>

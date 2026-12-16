@@ -1,0 +1,1 @@
+{"name":"editor-spike","private":true,"type":"module","scripts":{"dev":"vite --port 5199","build":"vite build"},"dependencies":{"bpmn-js":"18.33.1","cmmn-js":"0.20.0","dmn-js":"18.1.0","react":"19.3.1","react-dom":"19.3.1"},"devDependencies":{"@vitejs/plugin-react":"^4.4.0","vite":"^6.3.0","puppeteer-core":"^23.0.0"}}
