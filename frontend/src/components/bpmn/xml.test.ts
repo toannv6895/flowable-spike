@@ -472,7 +472,7 @@ describe('complex/data/group/task/businessRule/cancel', () => {
   });
 });
 
-describe('multiple event + choreography/conversation (modeling-only)', () => {
+describe('multiple event + choreography/conversation (compile ở deploy)', () => {
   const graph: BpmnGraph = {
     nodes: [
       { id: 'mStart', type: 'multipleStart', label: 'Multi start', x: 60, y: 60, props: { eventDefinitions: 'message:loanRequested; timer:PT1H' } },
@@ -485,7 +485,7 @@ describe('multiple event + choreography/conversation (modeling-only)', () => {
       { id: 'subChoreo', type: 'subChoreography', label: 'Review choreo', x: 260, y: 190, w: 340, h: 200, props: { participantName: 'Bank', expanded: true } },
       { id: 'choreo2', type: 'choreographyTask', label: 'Approve', x: 320, y: 250, props: { parentId: 'subChoreo', participantName: 'Bank' } },
       { id: 'callChoreo', type: 'callChoreography', label: 'Call payment', x: 660, y: 220, props: { participantName: 'Bank', calledElement: 'paymentChoreography' } },
-      { id: 'conv1', type: 'conversation', label: 'Loan conversation', x: 60, y: 460, props: { participantName: 'Bank' } },
+      { id: 'conv1', type: 'conversation', label: 'Loan conversation', x: 60, y: 460, props: { participantName: 'Bank', messageFlowRefs: 'mf1' } },
       { id: 'subConv', type: 'subConversation', label: 'Docs conversation', x: 240, y: 430, w: 300, h: 180, props: { expanded: true } },
       { id: 'conv2', type: 'conversation', label: 'Upload docs', x: 320, y: 490, props: { parentId: 'subConv' } },
       { id: 'callConv', type: 'callConversation', label: 'Call support', x: 620, y: 460, props: { calledElement: 'supportCollaboration' } },
@@ -499,6 +499,7 @@ describe('multiple event + choreography/conversation (modeling-only)', () => {
       { id: 'c1', source: 'choreo1', target: 'subChoreo' },
       { id: 'c2', source: 'subChoreo', target: 'callChoreo' },
       { id: 'v1', source: 'conv1', target: 'callConv', kind: 'association' },
+      { id: 'mf1', source: 'work', target: 'end', kind: 'message', messageName: 'loanApproved' },
     ],
   };
 
@@ -510,6 +511,7 @@ describe('multiple event + choreography/conversation (modeling-only)', () => {
       '<bpmn:participantRef>', 'initiatingParticipantRef=',
       '<bpmn:conversation id="conv1"', 'subConversation', 'callConversation',
       'calledCollaborationRef="supportCollaboration"', 'conversationLink',
+      '<bpmn:messageFlowRefs>mf1</bpmn:messageFlowRefs>',
       'parallelMultiple="true"', 'cancelActivity="false"']) {
       expect(xml).toContain(needle);
     }
@@ -548,7 +550,9 @@ describe('multiple event + choreography/conversation (modeling-only)', () => {
     expect(byId.callChoreo).toMatchObject({
       type: 'callChoreography', props: { calledElement: 'paymentChoreography' },
     });
-    expect(byId.conv1.type).toBe('conversation');
+    expect(byId.conv1).toMatchObject({
+      type: 'conversation', props: { messageFlowRefs: 'mf1' },
+    });
     expect(byId.subConv.type).toBe('subConversation');
     expect(byId.conv2).toMatchObject({
       type: 'conversation', props: { parentId: 'subConv' },
@@ -562,9 +566,17 @@ describe('multiple event + choreography/conversation (modeling-only)', () => {
     expect(parsed.edges.filter((e) => e.id.startsWith('c'))).toHaveLength(2);
   });
 
-  it('problems: modeling-only + multiple thiếu definition', () => {
+  it('problems: compile được khi overlay + multiple thiếu definition', () => {
     const problems = bpmnLocalProblems(graph);
-    expect(problems.filter((p) => p.includes('modeling-only'))).toHaveLength(12);
+    expect(problems.filter((p) => p.includes('modeling-only'))).toHaveLength(0);
+    expect(problems.filter((p) => p.includes('pure conversation')))
+      .toHaveLength(0);
+    const pure: BpmnGraph = {
+      nodes: [{ id: 'conv', type: 'conversation', label: 'Talk', x: 0, y: 0, props: {} }],
+      edges: [],
+    };
+    expect(bpmnLocalProblems(pure)
+      .some((p) => p.includes('pure conversation diagram'))).toBe(true);
     const bad = structuredClone(graph);
     bad.nodes.find((n) => n.id === 'mCatch')!.props.eventDefinitions = 'message:only';
     expect(bpmnLocalProblems(bad)

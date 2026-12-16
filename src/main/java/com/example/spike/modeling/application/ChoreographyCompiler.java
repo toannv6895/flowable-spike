@@ -49,17 +49,14 @@ import org.w3c.dom.Element;
  * is disconnected from an existing process flow, a choreography task
  * without any participant or message, and a call choreography whose
  * called choreography is missing/empty block deploy with a clear 422.
- * <b>Conversation</b> (conversation/sub-conversation/call
- * conversation) has no executable semantics — it only groups message
- * exchanges — so it stays modeling-only and blocks deploy clearly
- * instead of being silently dropped.
+ * <b>Conversation</b> nodes are handled by
+ * {@link ConversationCompiler} before this compiler runs: they group
+ * message exchanges and compile away over an executable model.
  */
 @Component
 public class ChoreographyCompiler {
 
     private static final String FLOWABLE_NS = "http://flowable.org/bpmn";
-    private static final List<String> CONVERSATION = List.of(
-            "conversation", "subConversation", "callConversation");
     private static final List<String> CHOREOGRAPHY = List.of(
             "choreographyTask", "subChoreography", "callChoreography");
 
@@ -72,10 +69,9 @@ public class ChoreographyCompiler {
         if (xml == null) {
             return xml;
         }
-        boolean conversation = CONVERSATION.stream().anyMatch(xml::contains);
         boolean hasChoreography = xml.contains("choreography")
                 || xml.contains("Choreography");
-        if (!conversation && !hasChoreography) {
+        if (!hasChoreography) {
             return xml;
         }
         Document document;
@@ -83,21 +79,6 @@ public class ChoreographyCompiler {
             document = XmlDom.parse(xml);
         } catch (Exception e) {
             return xml;
-        }
-        for (String localName : CONVERSATION) {
-            List<Element> found = XmlDom.elements(document, localName);
-            if (!found.isEmpty()) {
-                throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
-                        "BPMN deploy blocked: " + localName + " '"
-                                + found.get(0).getAttribute("id")
-                                + "' is modeling-only ("
-                                + ProblemIds.BPMN_MODELING_ONLY_NOT_DEPLOYABLE
-                                + "): conversation only groups message "
-                                + "exchanges and has no executable "
-                                + "semantics; remove it or model the "
-                                + "exchange as choreography/message events "
-                                + "before deploying");
-            }
         }
         List<Element> choreographies = XmlDom.elements(document, "choreography");
         boolean hasChoreographyElements = CHOREOGRAPHY.stream()

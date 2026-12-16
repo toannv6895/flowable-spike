@@ -17,7 +17,7 @@ export type BpmnNodeType =
   | 'linkCatch' | 'linkThrow'
   // Bổ sung: complex gateway, data store/input/output, group, generic +
   // business rule task, cancel (transaction), multiple event,
-  // choreography/conversation (modeling-only, deploy bị chặn).
+  // choreography/conversation (compile ở deploy, xem compiler backend).
   | 'complexGateway' | 'dataStore' | 'dataInput' | 'dataOutput' | 'group'
   | 'task' | 'businessRuleTask' | 'boundaryCancel' | 'cancelEnd'
   | 'multipleStart' | 'multipleCatch' | 'parallelMultipleCatch'
@@ -128,6 +128,10 @@ export interface BpmnNodeProps {
   /** Conversation/callConversation: global conversation
    *  (bpmn:GlobalConversation) thay vì collaboration thường. */
   globalConversation?: boolean;
+  /** Conversation/sub-conversation: id các message flow được nhóm
+   *  (messageFlowRef), cách nhau dấu phẩy. Exchange đã vẽ trong
+   *  process/collaboration chạy thật; conversation chỉ là lớp nhóm. */
+  messageFlowRefs?: string;
   /** Data reference: id/tên dataObject/dataStore được tham chiếu
    *  (dataObjectRef/dataStoreRef); trống = tự sinh từ node. */
   dataReference?: string;
@@ -299,15 +303,13 @@ export const BPMN_CONVERSATION_TYPES: BpmnNodeType[] = [
 ];
 
 /**
- * Modeling-only: vẽ/import/export XML được nhưng engine Flowable OSS
- * không execute — validator báo lỗi và deploy bị chặn rõ (backend).
- * Choreography/conversation là diagram type riêng, ở đây chỉ partial
- * (nằm chung canvas process, không có participant band đầy đủ).
+ * Modeling-only: vẽ/import/export XML được nhưng deploy luôn bị
+ * chặn. Hiện trống: multiple event/choreography compile sang
+ * construct chạy được, conversation compile khi overlay model
+ * executable (pure conversation diagram bị chặn ở backend compiler
+ * + local problem riêng).
  */
-export const BPMN_MODELING_ONLY_TYPES: BpmnNodeType[] = [
-  ...BPMN_MULTIPLE_TYPES, ...BPMN_CHOREOGRAPHY_TYPES,
-  ...BPMN_CONVERSATION_TYPES,
-];
+export const BPMN_MODELING_ONLY_TYPES: BpmnNodeType[] = [];
 
 /**
  * Engine không execute (complex gateway; business rule task cần
@@ -459,7 +461,7 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       'nonInitiatingParticipantName', 'dataReference', 'itemSubjectRef',
       'ioDataInputs', 'ioDataOutputs', 'participantMultiplicityMin',
       'participantMultiplicityMax', 'interfaceName',
-      'interfaceOperations'] as const) {
+      'interfaceOperations', 'messageFlowRefs'] as const) {
       if (item[field]) flat[field] = item[field];
     }
     if (item.attachedTo) flat.hostId = item.attachedTo;

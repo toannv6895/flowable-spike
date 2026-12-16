@@ -1303,7 +1303,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 .includes(selectedNode.type) && (
                 <>
                   {propField('Participants',
-                    'Participant (tên pool) cách nhau dấu phẩy; nối conversationLink tới pool. Modeling-only: deploy bị chặn.',
+                    'Participant (tên pool) cách nhau dấu phẩy; nối conversationLink tới pool. Conversation nhóm message exchange trên process executable, deploy compile thành metadata nhóm.',
                     selectedNode.props.participantName,
                     (participantName) => patchNode({ participantName }),
                     'vd: Bank, Customer')}
@@ -1315,6 +1315,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                         globalConversation: e.target.checked,
                       })} />
                   </div>
+                  {selectedNode.type !== 'callConversation' && propField(
+                    'Message flows',
+                    'Id message flow được nhóm (messageFlowRef), cách nhau dấu phẩy; exchange đã vẽ chạy thật trong process.',
+                    selectedNode.props.messageFlowRefs,
+                    (messageFlowRefs) => patchNode({ messageFlowRefs }),
+                    'vd: mf1, mf2')}
                   {selectedNode.type === 'callConversation' && propField(
                     'Called', 'Collaboration/global conversation đích (calledCollaborationRef).',
                     selectedNode.props.calledElement,

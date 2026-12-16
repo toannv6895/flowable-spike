@@ -16,6 +16,7 @@ import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.engine.HistoryService;
 import org.flowable.engine.ManagementService;
+import org.flowable.engine.RepositoryService;
 import org.flowable.engine.RuntimeService;
 import org.flowable.engine.TaskService;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,8 +34,10 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Engine-limit compiles (multiple event, complex gateway,
  * choreography, case file) deploy + start for real on the OSS
- * engines, unsafe shapes block with a clear 422, conversation stays
- * modeling-only, and simulation process/call/case tasks start the
+ * engines, unsafe shapes block with a clear 422, conversation
+ * compiles as a grouping overlay on an executable model (pure
+ * conversation diagrams block), and simulation process/call/case
+ * tasks start the
  * child model for real instead of passing through.
  */
 @SpringBootTest
@@ -51,6 +54,7 @@ class ModelingEngineLimitsTest {
     @Autowired private TaskService taskService;
     @Autowired private HistoryService historyService;
     @Autowired private ManagementService managementService;
+    @Autowired private RepositoryService repositoryService;
     @Autowired private CmmnRuntimeService cmmnRuntimeService;
     @Autowired private CmmnTaskService cmmnTaskService;
     @Autowired private CmmnHistoryService cmmnHistoryService;
@@ -359,7 +363,7 @@ class ModelingEngineLimitsTest {
     // --- choreography / conversation ---
 
     @Test
-    void choreographyCompilesToSendReceivePairAndConversationBlocked()
+    void choreographyCompilesToSendReceivePair()
             throws Exception {
         String key = "choreo" + System.nanoTime();
         saveModeling("bpmn", key, """
@@ -407,29 +411,187 @@ class ModelingEngineLimitsTest {
                 .processInstanceId(instance).singleResult().getEndTime())
                 .isNotNull();
 
-        String convKey = "conversation" + System.nanoTime();
-        saveModeling("bpmn", convKey, """
+    }
+
+    @Test
+    void conversationOverlayDeploysAndGroupedExchangeRuns()
+            throws Exception {
+        String key = "conversation" + System.nanoTime();
+        saveModeling("bpmn", key, """
                 {"nodes":[
                   {"id":"start","type":"startEvent","label":"Start","props":{}},
+                  {"id":"wait","type":"intermediateMessage","label":"Approved",
+                   "props":{"messageName":"loanApproved"}},
+                  {"id":"review","type":"userTask","label":"Review","props":{}},
+                  {"id":"end","type":"endEvent","label":"End","props":{}},
                   {"id":"conv","type":"conversation","label":"Loan talk",
-                   "props":{"participantName":"Bank"}},
-                  {"id":"end","type":"endEvent","label":"End","props":{}}],
+                   "props":{"participantName":"Bank, Customer",
+                            "messageFlowRefs":"mf1"}},
+                  {"id":"subConv","type":"subConversation","label":"Docs",
+                   "props":{}},
+                  {"id":"conv2","type":"conversation","label":"Upload",
+                   "props":{"parentId":"subConv"}},
+                  {"id":"callConv","type":"callConversation","label":"Support",
+                   "props":{"calledElement":"supportCollaboration"}}],
+                 "edges":[{"id":"f1","source":"start","target":"wait"},
+                          {"id":"f2","source":"wait","target":"review"},
+                          {"id":"f3","source":"review","target":"end"},
+                          {"id":"mf1","source":"wait","target":"review",
+                           "kind":"message","messageName":"loanApproved"},
+                          {"id":"v1","source":"conv","target":"callConv",
+                           "kind":"conversationLink"}]}
+                """, bpmnXml(key, """
+                  <bpmn:startEvent id="start"/>
+                  <bpmn:intermediateCatchEvent id="wait" name="Approved">
+                    <bpmn:messageEventDefinition id="wait_def"
+                        messageRef="Message_loanApproved"/>
+                  </bpmn:intermediateCatchEvent>
+                  <bpmn:userTask id="review" name="Review"/>
+                  <bpmn:endEvent id="end"/>
+                  <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="wait"/>
+                  <bpmn:sequenceFlow id="f2" sourceRef="wait" targetRef="review"/>
+                  <bpmn:sequenceFlow id="f3" sourceRef="review" targetRef="end"/>
+                """, """
+                  <bpmn:message id="Message_loanApproved" name="loanApproved"/>
+                  <bpmn:collaboration id="Collaboration_1">
+                    <bpmn:participant id="Participant_Bank" name="Bank"/>
+                    <bpmn:participant id="Participant_Customer" name="Customer"/>
+                    <bpmn:messageFlow id="mf1" name="loanApproved"
+                        sourceRef="Participant_Bank" targetRef="wait"
+                        messageRef="Message_loanApproved"/>
+                    <bpmn:conversation id="conv" name="Loan talk">
+                      <bpmn:participantRef>Participant_Bank</bpmn:participantRef>
+                      <bpmn:participantRef>Participant_Customer</bpmn:participantRef>
+                      <bpmn:messageFlowRefs>mf1</bpmn:messageFlowRefs>
+                    </bpmn:conversation>
+                    <bpmn:subConversation id="subConv" name="Docs">
+                      <bpmn:conversation id="conv2" name="Upload"/>
+                    </bpmn:subConversation>
+                    <bpmn:callConversation id="callConv" name="Support"
+                        calledCollaborationRef="supportCollaboration"/>
+                    <bpmn:conversationLink id="v1" sourceRef="conv"
+                        targetRef="Participant_Bank"/>
+                    <bpmn:conversationLink id="v2" sourceRef="conv"
+                        targetRef="callConv"/>
+                  </bpmn:collaboration>
+                  <bpmn:globalConversation id="supportCollaboration"
+                      name="supportCollaboration">
+                    <bpmn:participant id="Participant_Support" name="Support"/>
+                  </bpmn:globalConversation>
+                """));
+        deploy("bpmn", key);
+        // Grouping metadata survives in the deployed definition.
+        var definition = repositoryService.createProcessDefinitionQuery()
+                .processDefinitionKey(key).latestVersion().singleResult();
+        var model = repositoryService.getBpmnModel(definition.getId());
+        var groupings = model.getMainProcess().getExtensionElements()
+                .getOrDefault("conversation", List.of());
+        assertThat(groupings).extracting(element ->
+                        element.getAttributeValue(null, "conversationId"))
+                .contains("conv", "subConv", "conv2", "callConv");
+        var conv = groupings.stream()
+                .filter(element -> "conv".equals(
+                        element.getAttributeValue(null, "conversationId")))
+                .findFirst().orElseThrow();
+        assertThat(conv.getAttributeValue(null, "messageFlowRefs"))
+                .isEqualTo("mf1");
+        assertThat(conv.getAttributeValue(null, "participants"))
+                .contains("Bank").contains("Customer");
+        // The grouped exchange itself executes for real.
+        String instance = startBpmn(key, "{}");
+        assertThat(tasks(instance)).isEmpty();
+        runtimeService.messageEventReceived("loanApproved",
+                executionAt(instance, "wait"));
+        assertThat(tasks(instance)).containsExactly("review");
+        completeTask(instance, "review");
+        assertThat(runtimeService.createProcessInstanceQuery()
+                .processInstanceId(instance).singleResult()).isNull();
+    }
+
+    @Test
+    void pureAndDanglingConversationShapesBlockDeploy() throws Exception {
+        // Pure conversation diagram: grouping only, nothing to run.
+        String pureKey = "pureConversation" + System.nanoTime();
+        saveModeling("bpmn", pureKey, """
+                {"nodes":[
+                  {"id":"conv","type":"conversation","label":"Loan talk",
+                   "props":{"participantName":"Bank, Customer"}}],
+                 "edges":[]}
+                """, bpmnXml(pureKey, "", """
+                  <bpmn:collaboration id="Collaboration_1">
+                    <bpmn:participant id="Participant_Bank" name="Bank"/>
+                    <bpmn:participant id="Participant_Customer" name="Customer"/>
+                    <bpmn:conversation id="conv" name="Loan talk">
+                      <bpmn:participantRef>Participant_Bank</bpmn:participantRef>
+                    </bpmn:conversation>
+                    <bpmn:conversationLink id="v1" sourceRef="conv"
+                        targetRef="Participant_Customer"/>
+                  </bpmn:collaboration>
+                """));
+        mockMvc.perform(post(BASE + "/bpmn/" + pureKey + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS, WRITE))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value(
+                        org.hamcrest.Matchers.containsString(
+                                "BPMN_CONVERSATION_NOT_COMPILABLE")))
+                .andExpect(jsonPath("$.message").value(
+                        org.hamcrest.Matchers.containsString(
+                                "pure conversation diagram")));
+
+        // Dangling grouped message flow: exchange not modeled.
+        String danglingKey = "danglingConversation" + System.nanoTime();
+        saveModeling("bpmn", danglingKey, """
+                {"nodes":[
+                  {"id":"start","type":"startEvent","label":"Start","props":{}},
+                  {"id":"end","type":"endEvent","label":"End","props":{}},
+                  {"id":"conv","type":"conversation","label":"Loan talk",
+                   "props":{"messageFlowRefs":"mfMissing"}}],
                  "edges":[{"id":"f1","source":"start","target":"end"}]}
-                """, bpmnXml(convKey, """
+                """, bpmnXml(danglingKey, """
                   <bpmn:startEvent id="start"/>
                   <bpmn:endEvent id="end"/>
                   <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="end"/>
                 """, """
                   <bpmn:collaboration id="Collaboration_1">
-                    <bpmn:conversation id="conv" name="Loan talk"/>
+                    <bpmn:conversation id="conv" name="Loan talk">
+                      <bpmn:messageFlowRef>mfMissing</bpmn:messageFlowRef>
+                    </bpmn:conversation>
                   </bpmn:collaboration>
                 """));
-        mockMvc.perform(post(BASE + "/bpmn/" + convKey + "/deploy")
+        mockMvc.perform(post(BASE + "/bpmn/" + danglingKey + "/deploy")
                         .header(USER, "olivia").header(TENANT, "default")
                         .header(GROUPS, WRITE))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.message").value(
-                        org.hamcrest.Matchers.containsString("modeling-only")));
+                        org.hamcrest.Matchers.containsString("mfMissing")));
+
+        // Call conversation to a collaboration not in the model.
+        String callKey = "callConversation" + System.nanoTime();
+        saveModeling("bpmn", callKey, """
+                {"nodes":[
+                  {"id":"start","type":"startEvent","label":"Start","props":{}},
+                  {"id":"end","type":"endEvent","label":"End","props":{}},
+                  {"id":"callConv","type":"callConversation","label":"Support",
+                   "props":{"calledElement":"missingCollaboration"}}],
+                 "edges":[{"id":"f1","source":"start","target":"end"}]}
+                """, bpmnXml(callKey, """
+                  <bpmn:startEvent id="start"/>
+                  <bpmn:endEvent id="end"/>
+                  <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="end"/>
+                """, """
+                  <bpmn:collaboration id="Collaboration_1">
+                    <bpmn:callConversation id="callConv" name="Support"
+                        calledCollaborationRef="missingCollaboration"/>
+                  </bpmn:collaboration>
+                """));
+        mockMvc.perform(post(BASE + "/bpmn/" + callKey + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS, WRITE))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value(
+                        org.hamcrest.Matchers.containsString(
+                                "missingCollaboration")));
     }
 
     // --- case file ---

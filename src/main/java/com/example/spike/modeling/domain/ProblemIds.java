@@ -85,6 +85,11 @@ public final class ProblemIds {
             "BPMN_CHOREOGRAPHY_PARTICIPANT_MISSING";
     public static final String BPMN_CHOREOGRAPHY_MESSAGE_MISSING =
             "BPMN_CHOREOGRAPHY_MESSAGE_MISSING";
+    /** Conversation shape outside the compilable overlay subset (pure
+     *  conversation diagram, dangling messageFlowRef/participantRef/
+     *  link, called collaboration missing); see ConversationCompiler. */
+    public static final String BPMN_CONVERSATION_NOT_COMPILABLE =
+            "BPMN_CONVERSATION_NOT_COMPILABLE";
 
     public static final String CMMN_NODES_EMPTY = "CMMN_NODES_EMPTY";
     public static final String CMMN_NODE_ID_MISSING = "CMMN_NODE_ID_MISSING";

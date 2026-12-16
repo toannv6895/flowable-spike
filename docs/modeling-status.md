@@ -556,3 +556,47 @@ Kiểm chứng tích hợp: mvn 239 run / 236 pass / 3 skipped broker gate;
 vitest 193/193; tsc sạch; build pass; browser Chromium thật Design +
 DMN Bảng/DRD toggle 0 pageerror, evidence 98..100-*.png. Stack đã dừng,
 port sạch.
+
+## Conversation execute: compile overlay (2026-12-16)
+
+Nghiên cứu BPMN 2.0.2 clause 9.4: conversation/sub-conversation/call
+conversation là **logical grouping của các message exchange liên
+quan** (`messageFlowRefs`, `participantRef`/conversation link,
+correlation key) — không có token, thứ tự, start/end hay execution
+semantics riêng. Bịa send/receive pair như choreography task là
+fake (choreography task có initiating participant + message nên
+compile được; conversation không khai báo cả hai). Flowable
+Enterprise/Camunda cũng không execute conversation như process.
+
+Fix được ở tập con xác định — **conversation overlay trên model
+executable** (`ConversationCompiler`, chạy trước
+`ChoreographyCompiler` khi deploy, XML lưu giữ chuẩn):
+
+| Shape | Kết quả |
+|---|---|
+| Conversation/sub/call overlay process executable (hoặc choreography compile được), grouped message flow đã vẽ | Deploy được: node/link strip khỏi bản deploy, grouping ghi `sr:conversation` extension metadata trên process (query được ở deployed definition), exchange đã vẽ (message flow/message event) chạy thật trên engine |
+| Call conversation, called collaboration/global conversation có trong cùng model | Compile như trên; participantAssociation/correlationKeyRef dangling thì 422 |
+| Pure conversation diagram (không process/choreography flow) | 422 `BPMN_CONVERSATION_NOT_COMPILABLE`: không có gì để chạy, không bịa thứ tự/message |
+| `messageFlowRefs`/`participantRef`/conversation link dangling | 422 nêu rõ ref thiếu; exchange phải vẽ thật thì mới chạy |
+| Global conversation còn participant/message flow | Bản deploy đổi thành collaboration thường; collaboration rỗng sau strip bị bỏ |
+
+Semantics giữ: participant, nhóm message flow, correlation ref,
+cấu trúc sub/call (metadata `parentId`/`calledCollaborationRef`),
+exchange chạy đúng như đã vẽ. Semantics không có/không bịa: thứ tự
+exchange, token/instance riêng cho conversation, correlation
+runtime riêng ngoài message name đã vẽ. Frontend: prop
+`messageFlowRefs` (id message flow cách nhau dấu phẩy) export/import
+XML round-trip, field "Message flows" trong properties, local
+problem chỉ còn pure conversation diagram; validator backend báo
+`BPMN_CONVERSATION_NOT_COMPILABLE` cho pure diagram.
+
+Kiểm chứng: test mới `conversationOverlayDeploysAndGroupedExchangeRuns`
+(deploy + metadata ở deployed definition + message exchange chạy
+thật tới user task rồi kết thúc) và
+`pureAndDanglingConversationShapesBlockDeploy` (pure/dangling
+messageFlowRef/call thiếu called đều 422) trong
+`ModelingEngineLimitsTest`. Full suite: mvn 241 run / 238 pass /
+3 skipped broker gate; vitest 193/193; tsc sạch; build pass;
+browser Chromium thật thêm Conversation từ palette, field
+Message flows/Participants hiện, 0 pageerror, evidence
+101..102-conversation-*.png (PNG local). Stack đã dừng, port sạch.

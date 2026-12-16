@@ -50,6 +50,7 @@ public class BpmnRuntimeService {
     private final MultipleEventCompiler multipleEventCompiler;
     private final ComplexGatewayCompiler complexGatewayCompiler;
     private final ChoreographyCompiler choreographyCompiler;
+    private final ConversationCompiler conversationCompiler;
     private final StandardLoopCompiler standardLoopCompiler;
     private final AdhocSubProcessCompiler adhocSubProcessCompiler;
     private final HttpTaskCompiler httpTaskCompiler;
@@ -62,6 +63,7 @@ public class BpmnRuntimeService {
                               MultipleEventCompiler multipleEventCompiler,
                               ComplexGatewayCompiler complexGatewayCompiler,
                               ChoreographyCompiler choreographyCompiler,
+                              ConversationCompiler conversationCompiler,
                               StandardLoopCompiler standardLoopCompiler,
                               AdhocSubProcessCompiler adhocSubProcessCompiler,
                               HttpTaskCompiler httpTaskCompiler,
@@ -73,6 +75,7 @@ public class BpmnRuntimeService {
         this.multipleEventCompiler = multipleEventCompiler;
         this.complexGatewayCompiler = complexGatewayCompiler;
         this.choreographyCompiler = choreographyCompiler;
+        this.conversationCompiler = conversationCompiler;
         this.standardLoopCompiler = standardLoopCompiler;
         this.adhocSubProcessCompiler = adhocSubProcessCompiler;
         this.httpTaskCompiler = httpTaskCompiler;
@@ -86,7 +89,9 @@ public class BpmnRuntimeService {
                 tenantId, ModelingTypes.BPMN, key);
         requireDeployable(definition);
         // Engine-limit compiles for deploy only (stored XML keeps the
-        // standard form): choreography -> send/receive pair in the
+        // standard form): conversation overlay -> grouping metadata
+        // on the executable process (grouped message exchanges run
+        // as modeled), choreography -> send/receive pair in the
         // executable process, multiple event -> split events /
         // event-based or parallel gateway, complex gateway ->
         // inclusive/exclusive gateway with activation condition, link
@@ -99,7 +104,11 @@ public class BpmnRuntimeService {
                                 .compile(complexGatewayCompiler.compile(
                                         multipleEventCompiler.compile(
                                                 choreographyCompiler.compile(
-                                                        requireXml(definition),
+                                                        conversationCompiler
+                                                                .compile(
+                                                                        requireXml(definition),
+                                                                        key,
+                                                                        definition.content()),
                                                         key,
                                                         definition.content())))))));
         try {
@@ -294,15 +303,15 @@ public class BpmnRuntimeService {
     }
 
     /**
-     * Deploy gate for elements with no compile: conversation
-     * (modeling-only, no executable semantics) and business rule task
-     * (needs Drools) block deploy clearly. Multiple event, complex
-     * gateway and choreography compile at deploy (see the compilers),
-     * so they only block here when the saved graph carries them but
-     * the saved XML does not contain the node — deploying the XML
-     * would silently drop the modeled element. Quét cả content graph
-     * lẫn XML (definition lưu chỉ có XML qua API); conversation trong
-     * XML do ChoreographyCompiler chặn với lý do chi tiết.
+     * Deploy gate for elements with no compile: business rule task
+     * (needs Drools) blocks deploy clearly. Multiple event, complex
+     * gateway, choreography and conversation compile at deploy (see
+     * the compilers), so they only block here when the saved graph
+     * carries them but the saved XML does not contain the node —
+     * deploying the XML would silently drop the modeled element.
+     * Quét cả content graph lẫn XML (definition lưu chỉ có XML qua
+     * API); shape conversation không compilable do
+     * ConversationCompiler chặn với lý do chi tiết.
      */
     private void requireDeployable(ModelingDefinition definition) {
         List<String> blocked = new ArrayList<>();

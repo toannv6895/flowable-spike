@@ -25,15 +25,14 @@ import org.springframework.stereotype.Component;
 public class BpmnValidator {
 
     /**
-     * Normalized types vẽ/import/export được nhưng deploy bị chặn:
-     * conversation only groups message exchanges and has no
-     * executable semantics. Multiple event, complex gateway and
-     * choreography compile at deploy (MultipleEventCompiler /
-     * ComplexGatewayCompiler / ChoreographyCompiler), so they are
-     * deployable when their shape is compilable.
+     * Normalized types vẽ/import/export được nhưng deploy luôn bị
+     * chặn. Hiện không còn type nào: conversation compile ở deploy
+     * khi nó overlay một model executable (ConversationCompiler;
+     * pure conversation diagram vẫn bị chặn 422 ở compiler),
+     * multiple event / complex gateway / choreography cũng compile
+     * ở deploy khi shape compilable.
      */
-    static final Set<String> MODELING_ONLY_TYPES = Set.of(
-            "conversation", "subconversation", "callconversation");
+    static final Set<String> MODELING_ONLY_TYPES = Set.of();
 
     /** Engine không execute và không có compile: chặn ở deploy. */
     static final Set<String> ENGINE_UNSUPPORTED_TYPES = Set.of(
@@ -43,7 +42,8 @@ public class BpmnValidator {
     static final Set<String> COMPILABLE_TYPES = Set.of(
             "multiplestart", "multiplecatch", "parallelmultiplecatch",
             "multipleboundary", "complexgateway", "choreographytask",
-            "subchoreography", "callchoreography");
+            "subchoreography", "callchoreography", "conversation",
+            "subconversation", "callconversation");
 
     private static final Set<String> MULTIPLE_TYPES = Set.of(
             "multiplestart", "multiplecatch", "parallelmultiplecatch",
@@ -225,13 +225,6 @@ public class BpmnValidator {
                         ProblemIds.BPMN_DATA_OBJECT_NAME_MISSING,
                         "Data object '" + id + "' has no variable name"));
             }
-            if (MODELING_ONLY_TYPES.contains(type)) {
-                problems.add(ValidationProblem.error(
-                        ProblemIds.BPMN_MODELING_ONLY_NOT_DEPLOYABLE,
-                        "Element '" + id + "' (" + type + ") is modeling-only: "
-                                + "conversation has no executable semantics "
-                                + "and deploy is blocked"));
-            }
             if (ENGINE_UNSUPPORTED_TYPES.contains(type)) {
                 problems.add(ValidationProblem.warning(
                         ProblemIds.BPMN_ENGINE_NOT_SUPPORTED,
@@ -239,7 +232,7 @@ public class BpmnValidator {
                                 + "by the engine (business rule task needs "
                                 + "Drools); deploy is blocked"));
             }
-            validateCompilable(id, type, node, problems);
+            validateCompilable(id, type, node, typesById, problems);
             if (MULTIPLE_TYPES.contains(type)) {
                 String definitions = propsText(node, "eventDefinitions");
                 long count = definitions == null ? 0
@@ -359,6 +352,7 @@ public class BpmnValidator {
      * modeled participant, and blocks when neither exists).
      */
     private void validateCompilable(String id, String type, JsonNode node,
+            Map<String, String> typesById,
             List<ValidationProblem> problems) {
         if ("complexgateway".equals(type)) {
             String activation = propsText(node, "activationCondition");
@@ -392,6 +386,25 @@ public class BpmnValidator {
                         "Choreography task '" + id + "' has no "
                                 + "messageName; deploy uses the task "
                                 + "name as the message name"));
+            }
+        }
+        if (type.equals("conversation") || type.equals("subconversation")
+                || type.equals("callconversation")) {
+            // Conversation groups message exchanges; it compiles only
+            // as an overlay on an executable process/choreography.
+            boolean executable = typesById.values().stream().anyMatch(t ->
+                    ACTIVITY_TYPES.contains(t) || t.contains("task")
+                            || t.contains("event") || t.contains("gateway")
+                            || t.contains("choreography")
+                            || t.equals("subprocess"));
+            if (!executable) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.BPMN_CONVERSATION_NOT_COMPILABLE,
+                        "Conversation '" + id + "' (" + type + ") is a "
+                                + "pure conversation diagram with no "
+                                + "executable process/choreography flow; "
+                                + "a conversation only groups message "
+                                + "exchanges and deploy is blocked"));
             }
         }
     }

@@ -1221,6 +1221,21 @@ export async function bpmnGraphToXml(
     }
   }
 
+  // Conversation messageFlowRef: các message flow được nhóm
+  // (exchange chạy thật trong process/collaboration; conversation
+  // chỉ là lớp nhóm theo BPMN 2.0.2 clause 9.4).
+  for (const node of graph.nodes.filter(
+    (n) => n.type === 'conversation' || n.type === 'subConversation',
+  )) {
+    const el = byId[node.id];
+    if (!el || !node.props.messageFlowRefs) continue;
+    const ids = node.props.messageFlowRefs.split(/[,;\s]+/)
+      .map((value) => value.trim()).filter(Boolean);
+    const flows = [...messageFlows, ...choreoMessageFlows]
+      .filter((flow) => ids.includes(flow.id as string));
+    if (flows.length) el.messageFlowRefs = flows;
+  }
+
   // Choreography là root element riêng; canvas có toggle lọc riêng
   // choreography/conversation (diagram.ts setDiagramFilter).
   const choreography = choreoElements.length || choreoFlows.length
@@ -1640,6 +1655,10 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         const names = (el.participantRef || [])
           .map((participant: El) => participant.name).filter(Boolean);
         props.participantName = names.length ? names.join(', ') : undefined;
+        const groupedFlows = (el.messageFlowRefs || el.messageFlowRef || [])
+          .map((flow: El) => flow.id).filter(Boolean);
+        props.messageFlowRefs = groupedFlows.length
+          ? groupedFlows.join(', ') : undefined;
         if (type === 'callConversation') {
           props.calledElement = el.calledCollaborationRef?.name
             || el.calledCollaborationRef?.id || undefined;
@@ -1963,6 +1982,16 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
       problems.push(
         `"${node.label}" (${BPMN_NODE_TYPES[node.type].label}) là modeling-only: `
         + 'engine không execute, deploy sẽ bị chặn.',
+      );
+    }
+    if (BPMN_CONVERSATION_TYPES.includes(node.type)
+      && !graph.nodes.some((n) => !BPMN_CONVERSATION_TYPES.includes(n.type)
+        && n.type !== 'pool' && n.type !== 'lane'
+        && n.type !== 'textAnnotation' && n.type !== 'group')) {
+      problems.push(
+        `Conversation "${node.label}" là pure conversation diagram: `
+        + 'conversation chỉ nhóm message exchange, cần process/'
+        + 'choreography executable bên dưới thì deploy mới chạy được.',
       );
     }
     if (BPMN_ENGINE_UNSUPPORTED_TYPES.includes(node.type)) {
