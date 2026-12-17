@@ -150,3 +150,29 @@ thấp hơn. WAF/SES chưa bật ở dev nên chưa tính.
 5. Credential: SSO cho người, OIDC cho CI; deactivate/rotate access key
    đã gửi qua chat.
 6. Alarm email nhận cảnh báo CloudWatch (`alarm_email`).
+
+## 9. Phục hồi sau khi bị xóa ngoài Terraform (nuke độc lập)
+
+Một service nuke ngoài có thể xóa một phần resource dev lúc ~22h.
+Terraform phục hồi được vì state ở S3 còn nguyên: refresh nhận ra
+resource đã mất và loại khỏi state, apply tạo lại phần thiếu.
+Chạy `infra/recover-dev.sh` (credential qua biến môi trường tiến
+trình, không ghi file). Data không giữ nguyên: RDS/bucket tạo lại
+rỗng, app seed lại; image ECR + frontend phải đẩy/sync lại;
+CloudFront endpoint có thể đổi.
+
+Đã chỉnh để không kẹt khi tạo lại cùng tên: secret app
+`recovery_window_in_days=0` (không chờ 7 ngày), bucket/ECR dev
+`force_destroy/force_delete=true`, RDS dev không deletion
+protection + skip final snapshot.
+
+Giới hạn thật:
+- Bootstrap (bucket state + bảng lock, tag `DoNotNuke=true`) phải
+  được loại khỏi phạm vi nuke. Mất state thì không phục hồi tự
+  động được nữa, chỉ còn import tay từng resource còn sống.
+- Resource bị nuke dở dang (vd CloudFront đang disable, RDS đang
+  deleting) thì apply có thể phải chờ AWS xóa xong rồi chạy lại
+  script; script chạy lại nhiều lần an toàn.
+- Resource nuke bỏ sót (orphan không còn trong state) không tự
+  bị dọn; nếu trùng tên gây xung đột khi tạo lại, xóa tay orphan
+  đó rồi chạy lại script.

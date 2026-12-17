@@ -186,7 +186,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "form_files" {
 resource "aws_secretsmanager_secret" "app" {
   name                    = "/${var.name}/app"
   description             = "Secret app (OIDC client secret, SMTP...) doc qua secret://aws/..."
-  recovery_window_in_days = 7
+  recovery_window_in_days = 0 # xoa la mat han, tao lai cung ten ngay duoc (phuc hoi sau nuke ngoai)
   tags                    = var.tags
 }
 

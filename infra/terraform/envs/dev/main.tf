@@ -83,14 +83,19 @@ module "backend" {
   autoscaling_max     = var.autoscaling_max
   extra_environment   = var.extra_environment
   alarm_email         = var.alarm_email
-  tags                = local.tags
+  # Phuc hoi sau khi bi xoa ngoai Terraform (nuke): cho phep don sach
+  # bucket/ECR con du lieu de destroy/recreate khong ket.
+  force_delete_ecr      = true
+  force_destroy_buckets = true
+  tags                  = local.tags
 }
 
 module "frontend" {
   source = "../../modules/frontend"
 
-  name         = local.name
-  account_id   = data.aws_caller_identity.current.account_id
-  alb_dns_name = module.backend.alb_dns_name
-  tags         = local.tags
+  name                  = local.name
+  account_id            = data.aws_caller_identity.current.account_id
+  alb_dns_name          = module.backend.alb_dns_name
+  force_destroy_buckets = true
+  tags                  = local.tags
 }
