@@ -38,9 +38,10 @@ Ngày: 17/12/2026. Branch `dev` (sau hợp nhất Page/Form `82eb170`).
 - **Editor**: section datatable trong tab Datasource (group/select/
   expandable/no-data/page size/total/infinite/refresh/rules) + cột mở
   rộng; schema tương thích ngược, datatable cũ chạy nguyên.
-- **Canvas Design**: sửa tràn/clip ngang khi component rộng
-  (tabs/container): flex item co dưới min-content, nested cuộn ngang
-  trong item, trang không vỡ layout.
+- **Canvas Design**: giảm tràn/clip ngang khi component rộng
+  (tabs/container) — đính chính 17/12 tối: claim "không tràn" lúc đó chưa
+  đúng, tabs/subform vẫn bị đẩy ra rìa phải; root cause + fix thật +
+  ma trận kiểm chứng ở `docs/evidence-canvas-overflow/`.
 - **Seed dashboard**: slaTable có cột ẩn mặc định (timezone/calendar),
   badge conditional + rule nền dòng, group-by slaType, expandable,
   selectable multiple → `selectedSla`, column filter, total/refresh.

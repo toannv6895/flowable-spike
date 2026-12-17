@@ -1214,10 +1214,27 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 @media (max-width: 900px) { .workspace-app-page-row { grid-template-columns: 1fr 1fr; } }
 .workspace-app-page-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Canvas editor không tràn ngang khi component rộng (tabs/container):
-   flex item phải co được dưới min-content, nội dung lồng cắt trong item. */
+/* Canvas editor không tràn ngang: item là flex-column, wrapper container
+   lồng phải rộng 100% theo chiều ngang (flexBasis 100% trong column là
+   chiều cao + flex-wrap đẩy nó thành cột thứ hai ở rìa phải — lỗi tabs/
+   subform tràn canvas). Item không wrap, mọi con co được dưới min-content,
+   mock/label dài không khoảng trắng tự ngắt, toolbar nổi gói trong item. */
 .builder-canvas, .builder-nested { min-width: 0; max-width: 100%; }
-.builder-item { min-width: 0; max-width: 100%; overflow: hidden; }
+.builder-item { flex-wrap: nowrap; min-width: 0; max-width: 100%; }
 .builder-item > * { min-width: 0; max-width: 100%; }
-.builder-nested { overflow-x: auto; overflow-y: hidden; }
-.builder-paper, .builder-canvas-stage { min-width: 0; max-width: 100%; overflow-x: hidden; }
+.builder-nested-wrap { width: 100%; min-width: 0; }
+.builder-nested { width: 100%; overflow-x: hidden; }
+.builder-item-label, .builder-mock { overflow-wrap: anywhere; min-width: 0; }
+.builder-item .badge, .builder-item .mock-button, .builder-item .mock-link {
+  overflow-wrap: anywhere; white-space: normal; max-width: 100%;
+}
+.builder-item .mock-input, .builder-item .mock-textarea { min-width: 0; }
+.builder-floating-toolbar {
+  max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: flex-end;
+}
+.builder-paper, .builder-canvas-stage { min-width: 0; max-width: 100%; }
+/* Nút runtime/preview label dài không khoảng trắng: ngắt dòng trong cột. */
+.ant-form .ant-btn {
+  white-space: normal; height: auto; min-height: 32px;
+  overflow-wrap: anywhere; max-width: 100%;
+}

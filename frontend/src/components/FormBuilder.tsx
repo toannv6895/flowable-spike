@@ -2867,7 +2867,7 @@ function BuilderItem(props: BuilderListProps & {
       )}
       {(component.type === 'subform' || component.type === 'panel'
         || component.type === 'modal') && (
-        <div style={{ flexBasis: '100%' }}>
+        <div className="builder-nested-wrap">
           <BuilderList
             {...props}
             components={component.components ?? []}
@@ -2880,7 +2880,7 @@ function BuilderItem(props: BuilderListProps & {
         </div>
       )}
       {component.type === 'masterDetail' && (
-        <div style={{ flexBasis: '100%' }}>
+        <div className="builder-nested-wrap">
           <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
             Detail
           </div>
@@ -2897,7 +2897,7 @@ function BuilderItem(props: BuilderListProps & {
       )}
       {(component.type === 'tabs' || component.type === 'wizard'
         || component.type === 'accordion') && (
-        <div style={{ flexBasis: '100%' }}>
+        <div className="builder-nested-wrap">
           {sectionListOf(component).map((section, sectionIdx) => (
             <div key={sectionIdx} style={{ marginBottom: 8 }}>
               <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
