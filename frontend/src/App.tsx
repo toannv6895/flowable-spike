@@ -5,6 +5,8 @@ import { IdentityBar } from './components/IdentityBar';
 import {
   IdentitySession,
   loadIdentitySession,
+  loginRedirectFor,
+  startLogin,
 } from './api/identitySession';
 import { AppstoreOutlined, InboxOutlined, PartitionOutlined } from '@ant-design/icons';
 
@@ -66,6 +68,10 @@ export default function App() {
           groups: loaded.groups.join(','),
         });
       }
+      // OIDC mode without a session never enters the shell: go
+      // straight to the IdP, keeping the current path as returnTo.
+      const redirect = loginRedirectFor(loaded, window.location);
+      if (redirect) window.location.assign(redirect);
     });
     return () => {
       cancelled = true;
@@ -79,6 +85,31 @@ export default function App() {
       localStorage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify(identity));
     }
   }, [identity, session]);
+
+  // Until identity is known (and, in OIDC mode, authenticated) the
+  // shell must not render: unauthenticated users are redirected to
+  // the IdP by the effect above; a failed callback lands here with
+  // identity_error and gets a retry instead of a redirect loop.
+  if (!session || (session.mode === 'oidc' && !session.authenticated)) {
+    const failed = new URLSearchParams(window.location.search)
+      .has('identity_error');
+    return (
+      <div className="app">
+        <div className="empty-state">
+          {failed ? (
+            <>
+              <p>Đăng nhập thất bại.</p>
+              <button type="button" onClick={() => startLogin('/')}>
+                Thử lại
+              </button>
+            </>
+          ) : (
+            <p className="muted">Loading…</p>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="app">

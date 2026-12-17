@@ -78,6 +78,27 @@ export async function loadIdentitySession(): Promise<IdentitySession> {
   return current;
 }
 
+/**
+ * Login redirect for an unauthenticated OIDC session, or null when no
+ * redirect should happen (dev-header mode, already authenticated, or
+ * the callback just failed with identity_error — redirecting again
+ * would loop). returnTo keeps path + query, minus identity_error.
+ */
+export function loginRedirectFor(
+  session: IdentitySession | null,
+  location: { pathname: string; search: string },
+): string | null {
+  if (!session || session.mode !== 'oidc' || session.authenticated) {
+    return null;
+  }
+  const params = new URLSearchParams(location.search);
+  if (params.has('identity_error')) return null;
+  const query = params.toString();
+  const returnTo = query ? `${location.pathname}?${query}` : location.pathname;
+  const loginUrl = session.loginUrl ?? '/api/identity/login';
+  return `${loginUrl}?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
 /** Redirects the browser to the IdP via the BFF login endpoint. */
 export function startLogin(returnTo = window.location.pathname): void {
   const loginUrl = current?.loginUrl ?? '/api/identity/login';

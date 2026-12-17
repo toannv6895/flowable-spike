@@ -123,6 +123,12 @@ mapping.
   shared across replicas (storage-agnostic API, JDBC/Redis later).
 - No real IdP test yet (Keycloak/WSO2 container, Entra/Okta tenant);
   Entra groups overage not resolved (Graph directory P1).
+  2026-12-17 Asgardeo (WSO2) attempt: discovery/client/redirect URI
+  verified, unauthenticated frontend guard redirects straight to the
+  IdP login (returnTo kept, identity_error does not loop); user login
+  BLOCKED in sandbox by reCAPTCHA (Google POST 400 via egress proxy),
+  so callback/claims/refresh/logout still need a login on Olivia's
+  machine or reCAPTCHA disabled for the test app/user.
 - Refresh keeps login-time groups/tenant; only tokens/subject update.
 - No front-channel logout, no token revocation call on logout, no
   audit log of login/logout/denied beyond INFO logs.
