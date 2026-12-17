@@ -1673,42 +1673,57 @@ function PropertyPanel({ identity, component, components, variables, onPatch }: 
       )}
       <div className="field">
         <label>Layout <Hint text="Lưới 12 cột: span / offset." /></label>
-        <div className="grid-2">
-          <select aria-label="Span (số cột)" value={layoutSpan(component)}
-            onChange={(event) => {
-              const span = Number(event.target.value);
-              onPatch({ span: span >= 12 ? undefined : span });
-            }}>
-            {[12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((span) => (
-              <option key={span} value={span}>
-                {span}/12
-              </option>
+        <div className="layout-editor">
+          <div className="layout-strip" aria-hidden>
+            {Array.from({ length: 12 }, (_, i) => (
+              <span key={i} className={
+                i >= layoutOffset(component)
+                  && i < layoutOffset(component) + layoutSpan(component)
+                  ? 'on' : ''} />
             ))}
-          </select>
-          <select aria-label="Offset (cột trống phía trước)"
-            value={layoutOffset(component)}
-            onChange={(event) => {
-              const offset = Number(event.target.value);
-              onPatch({ offset: offset === 0 ? undefined : offset });
-            }}>
-            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((offset) => (
-              <option key={offset} value={offset}>{offset}</option>
+          </div>
+          <div className="layout-presets" role="group" aria-label="Span nhanh">
+            {[{ label: '12', span: 12 }, { label: '1/2', span: 6 },
+              { label: '1/3', span: 4 }, { label: '1/4', span: 3 }].map((quick) => (
+              <button key={quick.span} type="button"
+                className={layoutSpan(component) === quick.span ? 'active' : ''}
+                aria-pressed={layoutSpan(component) === quick.span}
+                onClick={() => onPatch({
+                  span: quick.span >= 12 ? undefined : quick.span,
+                })}>
+                {quick.label}
+              </button>
             ))}
-          </select>
+          </div>
+          <div className="layout-steppers">
+            <div className="layout-stepper">
+              <span>Span</span>
+              <button type="button" aria-label="Giảm span"
+                disabled={layoutSpan(component) <= 1}
+                onClick={() => onPatch({ span: layoutSpan(component) - 1 })}>−</button>
+              <strong>{layoutSpan(component)}/12</strong>
+              <button type="button" aria-label="Tăng span"
+                disabled={layoutSpan(component) >= 12}
+                onClick={() => onPatch({
+                  span: layoutSpan(component) + 1 >= 12
+                    ? undefined : layoutSpan(component) + 1,
+                })}>+</button>
+            </div>
+            <div className="layout-stepper">
+              <span>Offset</span>
+              <button type="button" aria-label="Giảm offset"
+                disabled={layoutOffset(component) <= 0}
+                onClick={() => onPatch({
+                  offset: layoutOffset(component) - 1 === 0
+                    ? undefined : layoutOffset(component) - 1,
+                })}>−</button>
+              <strong>{layoutOffset(component)}</strong>
+              <button type="button" aria-label="Tăng offset"
+                disabled={layoutOffset(component) >= 11}
+                onClick={() => onPatch({ offset: layoutOffset(component) + 1 })}>+</button>
+            </div>
+          </div>
         </div>
-        <div className="builder-layout-quick">
-          {[{ label: '12', span: 12 }, { label: '1/2', span: 6 },
-            { label: '1/3', span: 4 }, { label: '1/4', span: 3 }].map((quick) => (
-            <button key={quick.span} type="button"
-              className="btn secondary builder-mini"
-              onClick={() => onPatch({
-                span: quick.span >= 12 ? undefined : quick.span,
-              })}>
-              {quick.label}
-            </button>
-          ))}
-        </div>
-        <Hint text="Hoặc kéo cạnh phải của component trên canvas để resize. span + offset không vượt quá 12." />
       </div>
       </>)}
       {propTab === 'style' && (
