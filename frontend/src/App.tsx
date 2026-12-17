@@ -182,8 +182,8 @@ export default function App() {
                       setDesignView(view);
                       setDesignMenuOpen(false);
                     }}>
-                    {icon} {label}
-                    {designView === view && <CheckOutlined aria-hidden />}
+                    {icon} <span className="design-menu-label">{label}</span>
+                    {designView === view && <CheckOutlined className="design-menu-check" aria-hidden />}
                   </button>
                 ))}
               </div>

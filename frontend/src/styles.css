@@ -1298,7 +1298,10 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .design-menu button { display: flex; gap: 8px; align-items: center; border: 0; background: transparent; font: inherit; text-align: left; padding: 8px 10px; border-radius: 4px; cursor: pointer; color: var(--text); }
 .design-menu button:hover { background: var(--surface-2); }
 .design-menu button.active { color: var(--accent); font-weight: 700; }
-.design-menu button .anticon:last-child { margin-left: auto; }
+.design-menu button { justify-content: flex-start; width: 100%; }
+.design-menu button > .anticon:first-child { flex: 0 0 16px; text-align: center; }
+.design-menu-label { flex: 1; text-align: left; }
+.design-menu-check { margin-left: auto; flex: 0 0 auto; }
 .design-scope-row { display: flex; gap: 6px; align-items: center; }
 .design-scope-row select { flex: 1 1 auto; min-width: 0; }
 .design-scope-create { display: grid; gap: 6px; }
@@ -1307,3 +1310,19 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .design-models-head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -12px; background: #fff; padding: 10px 0 8px; z-index: 3; }
 .design-add-model { padding: 4px 12px; }
 @media (max-width: 900px) { .design-models { max-height: 60vh; position: static; } }
+
+/* Layout editor panel phải: strip 12 cột + preset + stepper cân đối. */
+.layout-editor { display: grid; gap: 8px; min-width: 0; }
+.layout-strip { display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; height: 14px; }
+.layout-strip span { background: var(--surface-2); border: 1px solid var(--border); border-radius: 2px; }
+.layout-strip span.on { background: var(--accent); border-color: var(--accent); }
+.layout-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.layout-presets button { height: 30px; border: 1px solid var(--border); background: #fff; border-radius: 6px; font: inherit; color: var(--text); cursor: pointer; }
+.layout-presets button.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+.layout-steppers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.layout-stepper { display: grid; grid-template-columns: 1fr 28px 44px 28px; align-items: center; gap: 4px; height: 32px; border: 1px solid var(--border); border-radius: 6px; padding: 0 4px 0 8px; min-width: 0; }
+.layout-stepper > span { color: var(--muted); font-size: 12px; }
+.layout-stepper strong { text-align: center; font-size: 13px; }
+.layout-stepper button { width: 28px; height: 24px; border: 0; background: var(--surface-2); border-radius: 4px; font: inherit; cursor: pointer; color: var(--text); }
+.layout-stepper button:disabled { opacity: .4; cursor: default; }
+@media (max-width: 900px) { .layout-steppers { grid-template-columns: 1fr; } }
