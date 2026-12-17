@@ -119,6 +119,9 @@ public class IdentitySecurityConfiguration {
             // and enforces CSRF when its cookie is presented.
             http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
                     .addFilterBefore(sessionFilter(),
+                            AuthorizationFilter.class)
+                    .addFilterBefore(
+                            new RuntimeIdentityGuardFilter(properties),
                             AuthorizationFilter.class);
             return http.build();
         }
@@ -130,7 +133,7 @@ public class IdentitySecurityConfiguration {
                             + "secret:// reference, not a plain secret");
         }
         JwtDecoder decoder = jwtDecoderProvider.getIfAvailable(
-                this::buildDecoderFromProperties);
+                () -> new ReloadableJwtDecoder());
         List<String> publicPaths = new ArrayList<>(
                 properties.getOidc().getPublicPaths());
         publicPaths.addAll(IDENTITY_PUBLIC_PATHS);
@@ -168,6 +171,9 @@ public class IdentitySecurityConfiguration {
                         BearerTokenAuthenticationFilter.class)
                 .addFilterAfter(new JwtIdentityBridgeFilter(properties,
                                 claimMapper),
+                        BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(
+                        new RuntimeIdentityGuardFilter(properties),
                         BearerTokenAuthenticationFilter.class);
         LOG.info("spike.identity.mode=oidc — Bearer JWT required "
                 + "(issuer={}, jwkSetUri={}, userClaim={}, groupsClaim={}, "
@@ -182,6 +188,33 @@ public class IdentitySecurityConfiguration {
 
     private BffSessionFilter sessionFilter() {
         return new BffSessionFilter(properties, sessions, oidcClient);
+    }
+
+    /**
+     * Decoder rebuilt when admin reloads issuer/JWKS/audience at
+     * runtime; cached per config fingerprint otherwise.
+     */
+    final class ReloadableJwtDecoder implements JwtDecoder {
+        private volatile String fingerprint;
+        private volatile JwtDecoder delegate;
+
+        @Override
+        public Jwt decode(String token)
+                throws org.springframework.security.oauth2.jwt.JwtException {
+            IdentityProperties.Oidc oidc = properties.getOidc();
+            String current = oidc.getIssuerUri() + "|"
+                    + oidc.getJwkSetUri() + "|" + oidc.getAudience();
+            if (delegate == null || !current.equals(fingerprint)) {
+                synchronized (this) {
+                    if (delegate == null
+                            || !current.equals(fingerprint)) {
+                        delegate = buildDecoderFromProperties();
+                        fingerprint = current;
+                    }
+                }
+            }
+            return delegate.decode(token);
+        }
     }
 
     private JwtDecoder buildDecoderFromProperties() {

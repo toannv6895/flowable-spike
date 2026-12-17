@@ -262,6 +262,129 @@ public class OidcClientService {
         }
     }
 
+
+    /** Drop cached discovery/JWKS after runtime config reload. */
+    public void clearCache() {
+        discovered = null;
+        jwkSet = null;
+        pending.clear();
+    }
+
+    public record ConfigCheck(String name, boolean ok, String detail) {}
+    public record ConfigTest(boolean ok, List<ConfigCheck> checks,
+                             Endpoints endpoints) {}
+
+    /**
+     * Test a candidate config without activating it: discovery (when
+     * endpoints are not all overridden), JWKS parse, required
+     * endpoints, issuer match and secret-reference resolvability.
+     * The resolved secret value is never returned or logged.
+     */
+    public ConfigTest testConfiguration(IdentityProperties.Oidc candidate) {
+        java.util.List<ConfigCheck> checks = new java.util.ArrayList<>();
+        Endpoints doc = null;
+        boolean needsDoc = isBlank(candidate.getAuthorizationUri())
+                || isBlank(candidate.getTokenUri())
+                || isBlank(candidate.getJwkSetUri());
+        if (needsDoc) {
+            String url = firstNonBlank(candidate.getDiscoveryUri(), null);
+            if (url == null && !isBlank(candidate.getIssuerUri())) {
+                url = stripTrailingSlash(candidate.getIssuerUri().trim())
+                        + "/.well-known/openid-configuration";
+            }
+            if (url == null) {
+                checks.add(new ConfigCheck("discovery", false,
+                        "issuer/discovery URI missing"));
+            } else {
+                try {
+                    JsonNode node = getJson(url, null, ERR_DISCOVERY);
+                    doc = new Endpoints(text(node, "issuer"),
+                            text(node, "authorization_endpoint"),
+                            text(node, "token_endpoint"),
+                            text(node, "userinfo_endpoint"),
+                            text(node, "jwks_uri"),
+                            text(node, "end_session_endpoint"),
+                            text(node, "introspection_endpoint"),
+                            text(node, "revocation_endpoint"));
+                    checks.add(new ConfigCheck("discovery", true, url));
+                } catch (RuntimeException e) {
+                    checks.add(new ConfigCheck("discovery", false,
+                            e.getMessage()));
+                }
+            }
+        } else {
+            checks.add(new ConfigCheck("discovery", true,
+                    "endpoint overrides"));
+        }
+        Endpoints endpoints = new Endpoints(
+                firstNonBlank(candidate.getIssuerUri(),
+                        doc == null ? null : doc.issuer()),
+                firstNonBlank(candidate.getAuthorizationUri(),
+                        doc == null ? null : doc.authorizationUri()),
+                firstNonBlank(candidate.getTokenUri(),
+                        doc == null ? null : doc.tokenUri()),
+                firstNonBlank(candidate.getUserInfoUri(),
+                        doc == null ? null : doc.userInfoUri()),
+                firstNonBlank(candidate.getJwkSetUri(),
+                        doc == null ? null : doc.jwkSetUri()),
+                firstNonBlank(candidate.getEndSessionUri(),
+                        doc == null ? null : doc.endSessionUri()),
+                firstNonBlank(candidate.getIntrospectionUri(),
+                        doc == null ? null : doc.introspectionUri()),
+                firstNonBlank(candidate.getRevocationUri(),
+                        doc == null ? null : doc.revocationUri()));
+        if (doc != null && !isBlank(candidate.getIssuerUri())
+                && !isBlank(doc.issuer())
+                && !candidate.getIssuerUri().trim().equals(doc.issuer())) {
+            checks.add(new ConfigCheck("issuer", false,
+                    "discovery issuer differs: " + doc.issuer()));
+        } else {
+            checks.add(new ConfigCheck("issuer",
+                    !isBlank(endpoints.issuer()),
+                    endpoints.issuer()));
+        }
+        checks.add(new ConfigCheck("authorizationEndpoint",
+                !isBlank(endpoints.authorizationUri()),
+                endpoints.authorizationUri()));
+        checks.add(new ConfigCheck("tokenEndpoint",
+                !isBlank(endpoints.tokenUri()), endpoints.tokenUri()));
+        if (isBlank(endpoints.jwkSetUri())) {
+            checks.add(new ConfigCheck("jwks", false, "JWKS URI missing"));
+        } else {
+            try {
+                JWKSet keys = JWKSet.parse(getJson(
+                        endpoints.jwkSetUri(), null,
+                        ERR_DISCOVERY).toString());
+                checks.add(new ConfigCheck("jwks",
+                        !keys.getKeys().isEmpty(),
+                        keys.getKeys().size() + " key(s)"));
+            } catch (Exception e) {
+                checks.add(new ConfigCheck("jwks", false,
+                        e.getMessage()));
+            }
+        }
+        String ref = candidate.getClientSecretRef();
+        if (isBlank(ref)) {
+            checks.add(new ConfigCheck("clientSecret", true,
+                    "public client (PKCE)"));
+        } else if (!ref.trim().startsWith(SECRET_REF_PREFIX)) {
+            checks.add(new ConfigCheck("clientSecret", false,
+                    "must be secret:// reference"));
+        } else {
+            try {
+                String resolved = secretResolver.resolve(ref.trim());
+                checks.add(new ConfigCheck("clientSecret",
+                        resolved != null && !resolved.isBlank(),
+                        ref.trim()));
+            } catch (RuntimeException e) {
+                checks.add(new ConfigCheck("clientSecret", false,
+                        e.getMessage()));
+            }
+        }
+        boolean ok = checks.stream().allMatch(ConfigCheck::ok);
+        return new ConfigTest(ok, List.copyOf(checks), endpoints);
+    }
+
     // --- login (Authorization Code + PKCE) --------------------------
 
     /** Starts a login: stores state/nonce/verifier, builds the URL. */

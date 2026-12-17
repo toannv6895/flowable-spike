@@ -197,3 +197,33 @@ mapping.
 - Đã test IdP thật WSO2 Asgardeo + AWS Cognito (chi tiết ở P1
   Partials); Entra/Okta/Keycloak/ADFS/LDAP vẫn fake IdP/seam tests
   only, cần tenant/container thật của Olivia/CI để chứng minh.
+
+## Admin UI cấu hình Identity/IdP (2026-12-17)
+
+- Design → **Identity** (admin / `access-identity-admin`): preset
+  generic/entra/keycloak/okta/wso2/cognito, mode, issuer/discovery,
+  endpoint overrides, client ID, **secret chỉ `secret://` ref**
+  (plain secret bị 422, không lưu/trả plaintext), redirect/logout,
+  scopes, claim mapping, default tenant, audience, opaque
+  introspection.
+- Backend `identity/admin`: config draft/active/previous lưu DB
+  theo tenant, env fallback khi chưa có DB config, audit
+  SAVE_DRAFT/TEST/ACTIVATE/ACTIVATE_REJECTED/ROLLBACK(_ENV).
+  API `/api/identity/admin/provider` GET/PUT, `/test`, `/activate`,
+  `/rollback`, `/audit`.
+- Anti-lockout: activate chạy validate + test discovery/JWKS/
+  endpoints/issuer/secret-ref resolvability trước; fail thì 422
+  `IDENTITY_CONFIG_TEST_FAILED`, active cũ giữ nguyên. Rollback về
+  previous active (test lại trước) hoặc env fallback.
+- Reload runtime không restart: `IdentityProperties` + discovery/
+  JWKS cache clear, JWT decoder rebuild theo issuer/JWKS/audience
+  fingerprint, `RuntimeIdentityGuardFilter` chặn API chưa auth khi
+  chuyển dev-header → oidc lúc runtime. Startup nạp active DB của
+  tenant default.
+- Partial: một active provider lái login cho node (tenant activate
+  cuối); chưa có per-tenant login routing. Bearer JWT khi chain
+  khởi động ở dev-header rồi switch oidc runtime: session login
+  hoạt động + guard chặn unauth, Bearer resource-server đầy đủ cần
+  restart ở oidc mode. Secret vẫn phải provision ngoài UI
+  (env/Vault qua `secret://`).
+- Evidence `152-identity-admin.png`.

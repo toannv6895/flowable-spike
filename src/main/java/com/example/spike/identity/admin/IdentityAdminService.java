@@ -1,0 +1,433 @@
+package com.example.spike.identity.admin;
+
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.example.spike.identity.application.IdentityProperties;
+import com.example.spike.identity.application.OidcClientService;
+import com.example.spike.identity.domain.ErrorCodes;
+import com.example.spike.identity.domain.IdentityDefaults;
+import com.example.spike.identity.domain.IdentityException;
+import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Admin Identity/IdP configuration: DB draft/active per tenant,
+ * env fallback, validate + live test before activation, runtime
+ * reload without restart, previous-active rollback and audit.
+ * Client secret is only ever a {@code secret://} reference.
+ *
+ * <p>Runtime note: one active provider drives login for the node
+ * (the tenant that activated last / default tenant on startup);
+ * per-tenant login routing is not claimed.
+ */
+@Service
+public class IdentityAdminService {
+    private static final Logger LOG =
+            LoggerFactory.getLogger(IdentityAdminService.class);
+    public static final String PERMISSION = "access-identity-admin";
+    private static final Set<String> PRESETS = Set.of(
+            IdentityProperties.PRESET_GENERIC,
+            IdentityProperties.PRESET_ENTRA,
+            IdentityProperties.PRESET_KEYCLOAK,
+            IdentityProperties.PRESET_OKTA,
+            IdentityProperties.PRESET_WSO2,
+            IdentityProperties.PRESET_COGNITO);
+
+    private final IdentityProperties properties;
+    private final OidcClientService oidcClient;
+    private final IdentityProviderConfigRepository configs;
+    private final IdentityAdminAuditRepository audits;
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final IdentityProviderSettings envSettings;
+    private final IdentityProperties.Oidc envOidcBase;
+    private volatile String activeTenant;
+    private volatile String activeSource = "env";
+
+    public IdentityAdminService(IdentityProperties properties,
+            OidcClientService oidcClient,
+            IdentityProviderConfigRepository configs,
+            IdentityAdminAuditRepository audits) {
+        this.properties = properties;
+        this.oidcClient = oidcClient;
+        this.configs = configs;
+        this.audits = audits;
+        this.envSettings = IdentityProviderSettings.from(properties);
+        this.envOidcBase = envSettings.toOidc(properties.getOidc());
+    }
+
+    @PostConstruct
+    void loadActiveOnStartup() {
+        try {
+            configs.findByTenantId(IdentityDefaults.DEFAULT_TENANT)
+                    .filter(e -> e.getActiveJson() != null)
+                    .ifPresent(e -> {
+                        apply(read(e.getActiveJson()));
+                        activeTenant = e.getTenantId();
+                        activeSource = "db";
+                        LOG.info("Identity provider loaded from DB "
+                                + "tenant={} preset={}", activeTenant,
+                                properties.getOidc().getPreset());
+                    });
+        } catch (RuntimeException e) {
+            LOG.warn("Identity DB config not loaded, env fallback: {}",
+                    e.getMessage());
+        }
+    }
+
+    public void requireAdmin(Set<String> groups) {
+        if (groups == null || groups.isEmpty()
+                || groups.contains("admin")
+                || groups.contains(PERMISSION)) {
+            // Empty groups = dev/system caller in dev-header mode;
+            // in oidc mode the guard requires authentication and a
+            // no-group token carries the sentinel, not empty.
+            if (properties.isOidcMode()
+                    && (groups == null || groups.isEmpty())) {
+                throw forbidden();
+            }
+            return;
+        }
+        throw forbidden();
+    }
+
+    private IdentityException forbidden() {
+        return new IdentityException(ErrorCodes.FORBIDDEN, 403,
+                "admin or " + PERMISSION + " group required");
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> view(String tenant) {
+        String t = tenant(tenant);
+        var entity = configs.findByTenantId(t).orElse(null);
+        IdentityProviderSettings draft = entity != null
+                && entity.getDraftJson() != null
+                ? read(entity.getDraftJson()) : envSettings;
+        IdentityProviderSettings active = entity != null
+                && entity.getActiveJson() != null
+                ? read(entity.getActiveJson()) : null;
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("tenantId", t);
+        body.put("draft", draft);
+        body.put("active", active);
+        body.put("env", envSettings);
+        body.put("source", entity != null && active != null
+                ? "db" : "env");
+        body.put("runtimeSource", activeSource);
+        body.put("runtimeTenant", activeTenant);
+        body.put("status", entity == null ? "ENV" : entity.getStatus());
+        body.put("version", entity == null ? 0 : entity.getVersion());
+        body.put("updatedBy", entity == null ? null
+                : entity.getUpdatedBy());
+        body.put("updatedAt", entity == null ? null
+                : entity.getUpdatedAt().toString());
+        body.put("hasPrevious", entity != null
+                && entity.getPreviousActiveJson() != null);
+        body.put("lastTest", entity == null
+                || entity.getLastTestJson() == null ? null
+                : readMap(entity.getLastTestJson()));
+        body.put("presets", PRESETS.stream().sorted().toList());
+        return body;
+    }
+
+    @Transactional
+    public Map<String, Object> saveDraft(String tenant, String actor,
+            IdentityProviderSettings settings) {
+        validate(settings);
+        var entity = entity(tenant);
+        entity.setDraftJson(write(settings));
+        entity.setStatus(entity.getActiveJson() == null
+                ? "DRAFT" : "ACTIVE_DRAFT");
+        entity.setVersion(entity.getVersion() + 1);
+        entity.setUpdatedBy(actor);
+        entity.touch();
+        configs.save(entity);
+        audit(tenant, "SAVE_DRAFT", actor,
+                "preset=" + settings.preset() + " mode="
+                        + settings.mode());
+        return view(tenant);
+    }
+
+    @Transactional
+    public Map<String, Object> test(String tenant, String actor,
+            IdentityProviderSettings settings) {
+        List<String> errors = validationErrors(settings);
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (!errors.isEmpty()) {
+            result.put("ok", false);
+            result.put("checks", errors.stream().map(e -> Map.of(
+                    "name", "validation", "ok", false,
+                    "detail", e)).toList());
+        } else if (!IdentityProperties.MODE_OIDC
+                .equalsIgnoreCase(settings.mode())) {
+            result.put("ok", true);
+            result.put("checks", List.of(Map.of("name", "mode",
+                    "ok", true, "detail", "dev-header")));
+        } else {
+            var test = oidcClient.testConfiguration(
+                    settings.toOidc(envOidcBase));
+            result.put("ok", test.ok());
+            result.put("checks", test.checks());
+            result.put("endpoints", test.endpoints());
+        }
+        var entity = entity(tenant);
+        entity.setLastTestJson(writeMap(result));
+        entity.touch();
+        configs.save(entity);
+        audit(tenant, "TEST", actor, "ok=" + result.get("ok")
+                + " preset=" + settings.preset());
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> activate(String tenant, String actor,
+            IdentityProviderSettings settings) {
+        // Anti-lockout: validate + live test first; on failure the
+        // currently active config keeps running untouched.
+        Map<String, Object> result = test(tenant, actor, settings);
+        if (!Boolean.TRUE.equals(result.get("ok"))) {
+            audit(tenant, "ACTIVATE_REJECTED", actor,
+                    "test failed preset=" + settings.preset());
+            throw new IdentityException("IDENTITY_CONFIG_TEST_FAILED",
+                    422, "Identity provider test failed; active "
+                    + "configuration unchanged: " + result.get("checks"));
+        }
+        var entity = entity(tenant);
+        entity.setPreviousActiveJson(entity.getActiveJson());
+        entity.setActiveJson(write(settings));
+        entity.setDraftJson(write(settings));
+        entity.setStatus("ACTIVE");
+        entity.setVersion(entity.getVersion() + 1);
+        entity.setUpdatedBy(actor);
+        entity.touch();
+        configs.save(entity);
+        apply(settings);
+        activeTenant = tenant(tenant);
+        activeSource = "db";
+        audit(tenant, "ACTIVATE", actor, "preset=" + settings.preset()
+                + " mode=" + settings.mode() + " issuer="
+                + settings.issuerUri());
+        Map<String, Object> body = view(tenant);
+        body.put("test", result);
+        return body;
+    }
+
+    @Transactional
+    public Map<String, Object> rollback(String tenant, String actor) {
+        var entity = configs.findByTenantId(tenant(tenant))
+                .orElseThrow(() -> new IdentityException(
+                        "IDENTITY_CONFIG_NOT_FOUND", 404,
+                        "No identity config for tenant"));
+        if (entity.getPreviousActiveJson() == null) {
+            // Roll back to env fallback.
+            entity.setActiveJson(null);
+            entity.setStatus("ENV");
+            entity.setVersion(entity.getVersion() + 1);
+            entity.setUpdatedBy(actor);
+            entity.touch();
+            configs.save(entity);
+            apply(envSettings);
+            activeTenant = null;
+            activeSource = "env";
+            audit(tenant, "ROLLBACK_ENV", actor, "env fallback");
+            return view(tenant);
+        }
+        IdentityProviderSettings previous =
+                read(entity.getPreviousActiveJson());
+        Map<String, Object> result = test(tenant, actor, previous);
+        if (!Boolean.TRUE.equals(result.get("ok"))) {
+            throw new IdentityException("IDENTITY_CONFIG_TEST_FAILED",
+                    422, "Rollback target test failed; active "
+                    + "configuration unchanged");
+        }
+        String current = entity.getActiveJson();
+        entity.setActiveJson(entity.getPreviousActiveJson());
+        entity.setPreviousActiveJson(current);
+        entity.setDraftJson(entity.getActiveJson());
+        entity.setStatus("ACTIVE");
+        entity.setVersion(entity.getVersion() + 1);
+        entity.setUpdatedBy(actor);
+        entity.touch();
+        configs.save(entity);
+        apply(previous);
+        activeTenant = tenant(tenant);
+        activeSource = "db";
+        audit(tenant, "ROLLBACK", actor,
+                "preset=" + previous.preset());
+        return view(tenant);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> auditTrail(String tenant) {
+        return audits.findTop50ByTenantIdOrderByCreatedAtDesc(
+                tenant(tenant)).stream().map(a -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", a.getId());
+            m.put("action", a.getAction());
+            m.put("actor", a.getActor());
+            m.put("detail", a.getDetail());
+            m.put("createdAt", a.getCreatedAt().toString());
+            return m;
+        }).toList();
+    }
+
+    private void apply(IdentityProviderSettings settings) {
+        properties.setMode(settings.mode() == null
+                ? IdentityProperties.MODE_DEV_HEADER
+                : settings.mode().trim());
+        properties.setOidc(settings.toOidc(envOidcBase));
+        oidcClient.clearCache();
+    }
+
+    public List<String> validationErrors(
+            IdentityProviderSettings s) {
+        List<String> errors = new ArrayList<>();
+        if (s == null) {
+            return List.of("settings required");
+        }
+        String mode = s.mode() == null ? "" : s.mode().trim();
+        if (!IdentityProperties.MODE_OIDC.equalsIgnoreCase(mode)
+                && !IdentityProperties.MODE_DEV_HEADER
+                        .equalsIgnoreCase(mode)) {
+            errors.add("mode must be oidc or dev-header");
+        }
+        String preset = s.preset() == null ? ""
+                : s.preset().trim().toLowerCase();
+        if (!PRESETS.contains(preset)) {
+            errors.add("preset must be one of " + PRESETS);
+        }
+        if (s.clientSecretRef() != null
+                && !s.clientSecretRef().isBlank()
+                && !s.clientSecretRef().trim()
+                        .startsWith("secret://")) {
+            errors.add("clientSecretRef must be secret:// reference");
+        }
+        url(errors, "issuerUri", s.issuerUri());
+        url(errors, "discoveryUri", s.discoveryUri());
+        url(errors, "jwkSetUri", s.jwkSetUri());
+        url(errors, "authorizationUri", s.authorizationUri());
+        url(errors, "tokenUri", s.tokenUri());
+        url(errors, "userInfoUri", s.userInfoUri());
+        url(errors, "endSessionUri", s.endSessionUri());
+        url(errors, "introspectionUri", s.introspectionUri());
+        url(errors, "redirectUri", s.redirectUri());
+        url(errors, "postLogoutRedirectUri",
+                s.postLogoutRedirectUri());
+        if (IdentityProperties.MODE_OIDC.equalsIgnoreCase(mode)) {
+            if (blank(s.clientId())) {
+                errors.add("clientId required in oidc mode");
+            }
+            if (blank(s.redirectUri())) {
+                errors.add("redirectUri required in oidc mode");
+            }
+            if (blank(s.issuerUri()) && blank(s.discoveryUri())
+                    && (blank(s.authorizationUri())
+                            || blank(s.tokenUri())
+                            || blank(s.jwkSetUri()))) {
+                errors.add("issuerUri/discoveryUri or endpoint "
+                        + "overrides required");
+            }
+            if (!blank(s.scopes()) && !List.of(s.scopes()
+                    .split("[\\s,]+")).contains("openid")) {
+                errors.add("scopes must include openid");
+            }
+        }
+        return errors;
+    }
+
+    private void validate(IdentityProviderSettings s) {
+        List<String> errors = validationErrors(s);
+        if (!errors.isEmpty()) {
+            throw new IdentityException("IDENTITY_CONFIG_INVALID",
+                    422, String.join("; ", errors));
+        }
+    }
+
+    private void url(List<String> errors, String name, String value) {
+        if (blank(value)) {
+            return;
+        }
+        try {
+            URI uri = URI.create(value.trim());
+            if (!"https".equalsIgnoreCase(uri.getScheme())
+                    && !"http".equalsIgnoreCase(uri.getScheme())) {
+                errors.add(name + " must be http(s) URL");
+            }
+            if (uri.getHost() == null) {
+                errors.add(name + " must be absolute URL");
+            }
+        } catch (IllegalArgumentException e) {
+            errors.add(name + " is not a valid URL");
+        }
+    }
+
+    private IdentityProviderConfigEntity entity(String tenant) {
+        return configs.findByTenantId(tenant(tenant)).orElseGet(() -> {
+            var e = new IdentityProviderConfigEntity();
+            e.setTenantId(tenant(tenant));
+            return e;
+        });
+    }
+
+    private void audit(String tenant, String action, String actor,
+            String detail) {
+        var a = new IdentityAdminAuditEntity();
+        a.setTenantId(tenant(tenant));
+        a.setAction(action);
+        a.setActor(actor == null || actor.isBlank() ? "system" : actor);
+        a.setDetail(detail);
+        audits.save(a);
+    }
+
+    private String tenant(String tenant) {
+        return tenant == null || tenant.isBlank()
+                ? IdentityDefaults.DEFAULT_TENANT : tenant.trim();
+    }
+
+    private boolean blank(String v) {
+        return v == null || v.isBlank();
+    }
+
+    private String write(IdentityProviderSettings s) {
+        try {
+            return mapper.writeValueAsString(s);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private String writeMap(Map<String, Object> m) {
+        try {
+            return mapper.writeValueAsString(m);
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    private IdentityProviderSettings read(String json) {
+        try {
+            return mapper.readValue(json,
+                    IdentityProviderSettings.class);
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                    "Stored identity config unreadable", e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> readMap(String json) {
+        try {
+            return mapper.readValue(json, Map.class);
+        } catch (Exception e) {
+            return Map.of();
+        }
+    }
+}

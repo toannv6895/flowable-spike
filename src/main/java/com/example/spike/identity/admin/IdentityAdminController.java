@@ -1,0 +1,103 @@
+package com.example.spike.identity.admin;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.example.spike.serviceregistry.api.ApiHeaders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Admin Identity/IdP settings API (admin group required). */
+@RestController
+@RequestMapping("/api/identity/admin/provider")
+public class IdentityAdminController {
+    private final IdentityAdminService service;
+
+    public IdentityAdminController(IdentityAdminService service) {
+        this.service = service;
+    }
+
+    @GetMapping
+    public Map<String, Object> view(
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        service.requireAdmin(parse(groups));
+        return service.view(tenant);
+    }
+
+    @PutMapping
+    public Map<String, Object> saveDraft(
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody IdentityProviderSettings settings) {
+        service.requireAdmin(parse(groups));
+        return service.saveDraft(tenant, user, settings);
+    }
+
+    @PostMapping("/test")
+    public Map<String, Object> test(
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody IdentityProviderSettings settings) {
+        service.requireAdmin(parse(groups));
+        return service.test(tenant, user, settings);
+    }
+
+    @PostMapping("/activate")
+    public Map<String, Object> activate(
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody IdentityProviderSettings settings) {
+        service.requireAdmin(parse(groups));
+        return service.activate(tenant, user, settings);
+    }
+
+    @PostMapping("/rollback")
+    public Map<String, Object> rollback(
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        service.requireAdmin(parse(groups));
+        return service.rollback(tenant, user);
+    }
+
+    @GetMapping("/audit")
+    public List<Map<String, Object>> audit(
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        service.requireAdmin(parse(groups));
+        return service.auditTrail(tenant);
+    }
+
+    private Set<String> parse(String groups) {
+        if (groups == null || groups.isBlank()) {
+            return Set.of();
+        }
+        return Set.of(groups.split("\\s*,\\s*"));
+    }
+}

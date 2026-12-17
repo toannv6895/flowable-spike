@@ -67,6 +67,9 @@ const CmmnEditor = lazy(() =>
 const OrgPanel = lazy(() =>
   import('./org/OrgPanel').then((m) => ({ default: m.OrgPanel })),
 );
+const IdentityAdminPanel = lazy(() =>
+  import('./IdentityAdminPanel').then((m) => ({ default: m.IdentityAdminPanel })),
+);
 
 // Design shell v1: workspace/app selector + unified model list (filter by
 // type, search) + unified properties panel; clicking a model opens its
@@ -75,7 +78,7 @@ const OrgPanel = lazy(() =>
 // visual editors (diagram-js canvas / decision table).
 // Logs & OpenAPI import stay reachable as utility views inside Design.
 
-type UtilityView = 'models' | 'org' | 'logs' | 'import';
+type UtilityView = 'models' | 'org' | 'identity' | 'logs' | 'import';
 
 const TYPE_LABEL = new Map(MODEL_TYPES.map((t) => [t.type, t.label]));
 
@@ -359,6 +362,8 @@ export function DesignShell({ identity }: { identity: Identity }) {
             onClick={() => setUtility('models')}><AppstoreOutlined aria-hidden /> Models</button>
           <button type="button" className={`tab${utility === 'org' ? ' active' : ''}`}
             onClick={() => setUtility('org')}><ApartmentOutlined aria-hidden /> Organization</button>
+          <button type="button" className={`tab${utility === 'identity' ? ' active' : ''}`}
+            onClick={() => setUtility('identity')}><SafetyCertificateOutlined aria-hidden /> Identity</button>
           <IconBtn label="Logs" active={utility === 'logs'}
             onClick={() => setUtility('logs')}><UnorderedListOutlined /></IconBtn>
           <IconBtn label="Import OpenAPI" active={utility === 'import'}
@@ -375,6 +380,11 @@ export function DesignShell({ identity }: { identity: Identity }) {
       {utility === 'org' && (
         <Suspense fallback={<p className="muted">Loading…</p>}>
           <OrgPanel identity={identity} />
+        </Suspense>
+      )}
+      {utility === 'identity' && (
+        <Suspense fallback={<p className="muted">Loading…</p>}>
+          <IdentityAdminPanel identity={identity} />
         </Suspense>
       )}
       {utility === 'logs' && <LogsPanel identity={identity} />}
