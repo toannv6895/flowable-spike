@@ -1,0 +1,7 @@
+# Copy thanh backend.hcl (gitignore) sau khi chay bootstrap, dien output cua no.
+# Dung: terraform init -backend-config=backend.hcl
+bucket         = "orchestrate-tfstate-<account-id>"
+key            = "envs/dev/terraform.tfstate"
+region         = "ap-southeast-1"
+dynamodb_table = "orchestrate-tfstate-lock"
+encrypt        = true
