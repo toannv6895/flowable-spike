@@ -660,6 +660,12 @@ pre { background: var(--surface-2); border-radius: 4px; }
 /* Panel/card phẳng, không bo tròn lớn, không đổ bóng */
 .card { background: #fff; border: 1px solid var(--border); border-radius: 4px; box-shadow: none; }
 .design-editor > .card { padding: 0; border: none; background: transparent; }
+/* Empty state "Chọn model": căn giữa vùng editor, không dính mép trên.
+   Rule .design-editor > .card ở trên xóa padding nên cần rule riêng này. */
+.design-editor > .card.design-empty-state {
+  height: 100%; min-height: 320px; box-sizing: border-box;
+  padding: 48px 16px; justify-content: center;
+}
 .layout.design-layout { gap: 0; }
 .design-models { border-radius: 0; border-top: none; }
 .def-item {

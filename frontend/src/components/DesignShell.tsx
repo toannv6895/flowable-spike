@@ -589,7 +589,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
                       : { ...current, [tabId(model)]: dirty }))} />
               </div>
             )) : (
-              <section className="card empty-state">
+              <section className="card empty-state design-empty-state">
                 <AppstoreOutlined aria-hidden /><span>Chọn model</span>
               </section>
             )}
