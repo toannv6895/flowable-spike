@@ -370,6 +370,9 @@ export interface FormComponent {
   valueField?: string;
   scopeType?: 'none' | 'case' | 'process';
   scopeFormKey?: string;
+  /** Datatable: click dòng mở detail scope (case/process/task) trong drawer. */
+  rowClickScopeType?: 'case' | 'process' | 'task';
+  rowClickIdField?: string;
   /** createInstanceButton: URL hash điều hướng sau khi tạo ({{...}}). */
   navigationUrl?: string;
   /** Button types + modal trigger: variant/size nút (mặc định default/middle). */

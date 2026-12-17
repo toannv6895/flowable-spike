@@ -406,10 +406,7 @@ public class PageDataService {
                 numeric++;
             }
             if (labelField != null) {
-                JsonNode labelNode = path(row, labelField);
-                String label = labelNode == null || labelNode.isNull() ? ""
-                        : labelNode.isString() ? labelNode.asString()
-                                : labelNode.toString();
+                String label = dimensionLabel(row, labelField);
                 points.merge(label, valueField == null ? 1.0 : value, Double::sum);
             }
         }
@@ -419,13 +416,54 @@ public class PageDataService {
                         : rows.size();
         view.put("value", result == Math.rint(result)
                 ? (Object) (long) result : result);
+        // Time dimensions sort chronologically; categorical by value desc.
+        List<Map.Entry<String, Double>> sortedPoints = new ArrayList<>(points.entrySet());
+        if (labelField != null && (labelField.endsWith("Day")
+                || labelField.endsWith("Month"))) {
+            sortedPoints.sort(Map.Entry.comparingByKey());
+        } else {
+            sortedPoints.sort(Map.Entry.<String, Double>comparingByValue()
+                    .reversed());
+        }
         List<Map<String, Object>> pointList = new ArrayList<>();
-        points.forEach((label, value) -> pointList.add(Map.of(
-                "label", label,
-                "value", value == Math.rint(value) ? (Object) value.longValue() : value)));
+        sortedPoints.forEach(entry -> pointList.add(Map.of(
+                "label", entry.getKey(),
+                "value", entry.getValue() == Math.rint(entry.getValue())
+                        ? (Object) entry.getValue().longValue()
+                        : entry.getValue())));
         view.put("points", pointList);
         view.put(PageFields.TOTAL, rows.size());
         return view;
+    }
+
+    /**
+     * Chart dimension label: plain field, or a derived time bucket
+     * (startDay/startMonth/createDay/createMonth/dueDay) from the row's
+     * ISO timestamp, for instance-report charts. Blank reads as an
+     * em dash so unassigned/empty groups stay visible.
+     */
+    private String dimensionLabel(JsonNode row, String labelField) {
+        String timeField = switch (labelField) {
+            case "startDay", "startMonth" -> "startTime";
+            case "createDay", "createMonth" -> "createTime";
+            case "dueDay" -> "dueDate";
+            default -> null;
+        };
+        JsonNode node = path(row, timeField == null ? labelField : timeField);
+        if (node == null || node.isNull()) {
+            return "—";
+        }
+        String text = node.isString() ? node.asString() : node.toString();
+        if (text.isBlank()) {
+            return "—";
+        }
+        if (labelField.endsWith("Day") && text.length() >= 10) {
+            return text.substring(0, 10);
+        }
+        if (labelField.endsWith("Month") && text.length() >= 7) {
+            return text.substring(0, 7);
+        }
+        return text;
     }
 
     private JsonNode resolveComponent(JsonNode definition, String pageKey, String componentId) {

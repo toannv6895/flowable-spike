@@ -463,6 +463,18 @@ public class PageDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
                     "pageSize must be 1..200"));
         }
+        String rowClickScope = text(component, "rowClickScopeType");
+        if (rowClickScope != null
+                && !Set.of("case", "process", "task").contains(rowClickScope)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                    "rowClickScopeType must be case, process or task"));
+        }
+        String rowClickId = text(component, "rowClickIdField");
+        if (rowClickId != null
+                && !rowClickId.matches("[A-Za-z_][A-Za-z0-9_.]*")) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                    "rowClickIdField must be a field name"));
+        }
         JsonNode rules = component.get("conditionalRules");
         if (rules != null && !rules.isNull()) {
             if (!rules.isArray() || rules.size() > 50) {

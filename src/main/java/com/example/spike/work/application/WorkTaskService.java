@@ -359,6 +359,10 @@ public class WorkTaskService {
     private Map<String, Object> toView(Task task, Candidates candidates) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("taskId", task.getId());
+        item.put("id", task.getId());
+        item.put("status", task.getAssignee() == null ? "unassigned" : "assigned");
+        item.put("definitionKey", task.getTaskDefinitionKey());
+        item.put("caseInstanceId", task.getScopeId());
         item.put("name", task.getName());
         item.put("assignee", task.getAssignee());
         item.put("candidateUsers", candidates.users());

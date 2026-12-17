@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Empty, Image, Input, List, Popover, Row as AntRow, Space, Spin, Statistic, Tag, Tooltip, Typography, theme } from 'antd';
+import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Drawer, Empty, Image, Input, List, Popover, Row as AntRow, Space, Spin, Statistic, Tag, Tooltip, Typography, theme } from 'antd';
 import {
   ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, ReloadOutlined,
   SettingOutlined, StarOutlined,
@@ -534,7 +534,7 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
       {points.length === 0 ? <Empty /> : (
         <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', maxWidth: width }}
           role="img" aria-label={resolveLabel(c.label, props.locale)}>
-          {c.chartType === 'line' ? (
+          {c.chartType === 'line' ? (<>
             <polyline
               fill="none" stroke="#1677ff" strokeWidth={2}
               points={points.map((p, i) => {
@@ -544,12 +544,20 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
                 return `${x},${y}`;
               }).join(' ')}
             />
-          ) : points.map((p, i) => {
-            const barWidth = (width - 80) / points.length;
+            {points.map((p, i) => {
+              const x = points.length === 1 ? width / 2
+                : 40 + (i * (width - 80)) / (points.length - 1);
+              const y = height - 40 - (p.value / max) * (height - 80);
+              return <circle key={p.label} cx={x} cy={y} r={4} fill="#1677ff" />;
+            })}
+          </>) : points.map((p, i) => {
+            const barWidth = Math.min(120, (width - 80) / points.length);
             const barHeight = (p.value / max) * (height - 80);
             return (
               <rect
-                key={p.label} x={40 + i * barWidth + 4} width={Math.max(4, barWidth - 8)}
+                key={p.label}
+                x={40 + ((i + 0.5) * (width - 80)) / points.length - barWidth / 2 + 4}
+                width={Math.max(4, barWidth - 8)}
                 y={height - 40 - barHeight} height={barHeight} fill="#1677ff"
               />
             );
@@ -1325,6 +1333,7 @@ function RichDataTable(props: {
   const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
   const [favName, setFavName] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
+  const [detail, setDetail] = useState<Row | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -1586,10 +1595,17 @@ function RichDataTable(props: {
         } : undefined}
         onRow={(row) => {
           const style = conditionalStyle(c.conditionalRules, row);
+          const clickable = Boolean(c.rowClickScopeType) && !row.__groupHeader;
           return {
             style: row.__groupHeader
               ? { background: '#fafafa', fontWeight: 600 }
-              : { color: style.color, background: style.background },
+              : { color: style.color, background: style.background,
+                  cursor: clickable ? 'pointer' : undefined },
+            onClick: clickable ? (event) => {
+              if ((event.target as HTMLElement).closest(
+                'button, a, input, .ant-checkbox, .ant-radio')) return;
+              setDetail(row);
+            } : undefined,
           };
         }}
         toolBarRender={() => [
@@ -1637,7 +1653,79 @@ function RichDataTable(props: {
             : `Load more (${rows.length}/${total})`}
         </Button>
       ) : null}
+      {c.rowClickScopeType && (
+        <RowDetailDrawer identity={props.identity} locale={locale}
+          scopeType={c.rowClickScopeType}
+          idField={c.rowClickIdField ?? 'id'}
+          row={detail} onClose={() => setDetail(null)} />
+      )}
     </AntdLocale>
+  );
+}
+
+/** Click dòng datatable -> drawer detail scope thật (case/process/task).
+ *  Id lấy từ field cấu hình; thiếu id/không quyền/khác tenant hiện
+ *  thông báo thân thiện, không lộ dữ liệu. */
+function RowDetailDrawer(props: {
+  identity: Identity; locale: Locale;
+  scopeType: 'case' | 'process' | 'task'; idField: string;
+  row: Row | null; onClose: () => void;
+}) {
+  const [vars, setVars] = useState<Row | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const rawId = props.row ? rowField(props.row, props.idField) : undefined;
+  const id = rawId === null || rawId === undefined ? '' : String(rawId);
+  useEffect(() => {
+    if (!props.row) return;
+    setVars(null); setError('');
+    if (!id) {
+      setError(props.locale === 'vi'
+        ? 'Dòng này không có id để mở chi tiết.'
+        : 'This row has no id to open.');
+      return;
+    }
+    const url = props.scopeType === 'case'
+      ? `/api/forms/case-instances/${encodeURIComponent(id)}`
+      : props.scopeType === 'process'
+        ? `/api/forms/process-instances/${encodeURIComponent(id)}`
+        : `/api/forms/tasks/${encodeURIComponent(id)}`;
+    setLoading(true);
+    requestJson<Record<string, unknown>>(props.identity, url)
+      .then((body) => {
+        setVars(isRecord(body.variables) ? body.variables : body);
+      })
+      .catch(() => setError(props.locale === 'vi'
+        ? 'Không mở được chi tiết (không có quyền hoặc không tồn tại).'
+        : 'Cannot open detail (no permission or not found).'))
+      .finally(() => setLoading(false));
+  }, [props.row, props.scopeType, props.identity, props.locale, id]);
+  const title = props.row
+    ? formatCell(props.row.name) || id : '';
+  return (
+    <Drawer open={Boolean(props.row)} onClose={props.onClose} width={440}
+      title={title} data-testid="row-detail-drawer" destroyOnClose>
+      {props.row && (
+        <Descriptions size="small" column={1} bordered
+          style={{ marginBottom: 12 }}
+          items={Object.entries(props.row)
+            .filter(([key, value]) => !key.startsWith('__')
+              && value !== null && value !== undefined
+              && typeof value !== 'object')
+            .map(([key, value]) => ({
+              key, label: key, children: formatCell(value),
+            }))} />
+      )}
+      {loading ? <Spin /> : error
+        ? <Alert type="warning" showIcon message={error} />
+        : vars && Object.keys(vars).length > 0 ? (
+          <Descriptions size="small" column={1} bordered
+            title={props.locale === 'vi' ? 'Biến' : 'Variables'}
+            items={Object.entries(vars).map(([key, value]) => ({
+              key, label: key, children: formatCell(value),
+            }))} />
+        ) : null}
+    </Drawer>
   );
 }
 

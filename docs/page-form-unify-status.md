@@ -94,3 +94,35 @@ cũ không còn là đường chính (PageBuilder.tsx còn trong cây nhưng kh�
   Screenshot `docs/evidence-page-form-unify/01..06*.png` +
   `bao-cao-test-browser.md` (PNG local, snapshot push không mang binary).
   Stack đã tắt, port 8080/5173 sạch.
+
+## Cập nhật 2026-12-17 tối — chart instance-report + click dòng detail
+
+- Chart báo cáo instance: datasource cases/processes/tasks aggregate
+  server-side theo chiều status/definitionKey/assignee/startedBy/
+  startDay/startMonth/createDay/createMonth/dueDay/name (bucket thời
+  gian suy từ timestamp ISO phía server, nhóm trống hiện "—", chiều
+  thời gian xếp tăng dần, chiều phân loại xếp theo count giảm dần).
+  Editor Datasource có select "Nhóm theo" + label/value field tùy ý
+  (value trống = đếm). Row instance/task bổ sung status,
+  definitionKey, businessKey, startedBy (case/process) và id/status/
+  definitionKey/caseInstanceId (task). Seed dashboard thêm chart
+  "Case theo định nghĩa" + "Task theo ngày tạo" (chỉ áp cho DB mới,
+  seedIfAbsent không ghi đè page đã có trên AWS).
+  Provenance: Enterprise chart báo cáo instance theo thời gian/định
+  nghĩa là [observed-demo] trong báo cáo so sánh; bộ chiều cụ thể ở
+  đây là [own] mở rộng trên cùng ngữ nghĩa, chưa đối chiếu từng
+  option với Enterprise.
+- Click dòng mở detail: datatable cấu hình `rowClickScopeType`
+  (case/process/task) + `rowClickIdField` trong editor; click dòng
+  (trừ nút/checkbox/link) mở Drawer hiển thị field dòng + biến scope
+  thật qua `/api/forms/{case,process}-instances/{id}` hoặc
+  `/api/forms/tasks/{id}` (tenant khác 404, thiếu access-forms 403 —
+  hiện thông báo thân thiện, không lộ dữ liệu; dòng thiếu id báo rõ).
+  Seed: bảng Task dashboard + bảng case Demo validation bật sẵn.
+  Partial: scope form chưa nhúng dạng form sửa được trong drawer
+  (chỉ xem biến), chưa điều hướng sang detail page riêng.
+- Kiểm chứng: backend targeted ChartInstanceReportTest +
+  DatatableDepthTest 5/5, vitest 312/312, build OK, browser Chromium
+  9/9 PASS pageerror 0, canvas overflow matrix PASS; evidence
+  `docs/evidence-chart-rowclick/`. Stack đã tắt, port sạch.
+  Chưa redeploy AWS trong batch này.
