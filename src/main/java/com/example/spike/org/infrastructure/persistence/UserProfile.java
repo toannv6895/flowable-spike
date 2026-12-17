@@ -46,6 +46,24 @@ public class UserProfile {
     @Column(nullable = false)
     private boolean active = true;
 
+    /** Immutable IdP object id (Graph object id / LDAP DN / SCIM id); null for local profiles. */
+    @Column(name = "external_id")
+    private String externalId;
+
+    /** Directory source: local | microsoft-graph | wso2-scim | ldap | scim. */
+    @Column(name = "source")
+    private String source;
+
+    @Column
+    private String department;
+
+    @Column(name = "job_title")
+    private String jobTitle;
+
+    /** Last directory sync / SCIM provision time; tombstoned rows keep it. */
+    @Column(name = "last_sync_at")
+    private Instant lastSyncAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -67,6 +85,16 @@ public class UserProfile {
     public void setManagerUserId(String managerUserId) { this.managerUserId = managerUserId; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+    public String getExternalId() { return externalId; }
+    public void setExternalId(String externalId) { this.externalId = externalId; }
+    public String getSource() { return source; }
+    public void setSource(String source) { this.source = source; }
+    public String getDepartment() { return department; }
+    public void setDepartment(String department) { this.department = department; }
+    public String getJobTitle() { return jobTitle; }
+    public void setJobTitle(String jobTitle) { this.jobTitle = jobTitle; }
+    public Instant getLastSyncAt() { return lastSyncAt; }
+    public void setLastSyncAt(Instant lastSyncAt) { this.lastSyncAt = lastSyncAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void touch() { this.updatedAt = Instant.now(); }

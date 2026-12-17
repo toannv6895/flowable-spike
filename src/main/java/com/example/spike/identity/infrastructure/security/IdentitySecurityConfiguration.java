@@ -3,7 +3,10 @@ package com.example.spike.identity.infrastructure.security;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.example.spike.identity.application.BffSessionService;
+import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
+import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.ErrorCodes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +28,7 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 
 /**
  * Authentication for the whole API, selected by
@@ -47,6 +51,14 @@ import org.springframework.security.web.SecurityFilterChain;
  *       {@link JwtIdentityBridgeFilter}, overwriting any client-sent
  *       identity headers.</li>
  * </ul>
+ * Browser SSO is the BFF flow in IdentityController (Authorization
+ * Code + PKCE, server-side session cookie, CSRF on mutating session
+ * requests, refresh server-side, RP + back-channel logout); API
+ * clients keep using Bearer JWTs, and opaque Bearer tokens are
+ * accepted through introspection when enabled. Login/callback/
+ * logout/back-channel/config endpoints and SAML endpoints are
+ * reachable without prior authentication; everything else still
+ * requires a session or a token.
  * A {@link JwtDecoder} bean in the context (tests sign with Nimbus test
  * keys) takes precedence over building one from properties; in oidc
  * mode with neither a bean nor issuer/jwk configuration, startup fails
@@ -59,14 +71,34 @@ public class IdentitySecurityConfiguration {
     private static final Logger LOG =
             LoggerFactory.getLogger(IdentitySecurityConfiguration.class);
 
+    /** Identity endpoints reachable before authentication (oidc mode). */
+    static final List<String> IDENTITY_PUBLIC_PATHS = List.of(
+            "/api/identity/config",
+            "/api/identity/login",
+            "/api/identity/callback",
+            "/api/identity/logout",
+            "/api/identity/back-channel-logout",
+            "/api/identity/saml/**",
+            // SCIM provisioning carries its own provisioner bearer auth.
+            "/scim/v2/**");
+
     private final IdentityProperties properties;
     private final ObjectProvider<JwtDecoder> jwtDecoderProvider;
+    private final BffSessionService sessions;
+    private final OidcClientService oidcClient;
+    private final IdentityClaimMapper claimMapper;
 
     public IdentitySecurityConfiguration(
             IdentityProperties properties,
-            ObjectProvider<JwtDecoder> jwtDecoderProvider) {
+            ObjectProvider<JwtDecoder> jwtDecoderProvider,
+            BffSessionService sessions,
+            OidcClientService oidcClient,
+            IdentityClaimMapper claimMapper) {
         this.properties = properties;
         this.jwtDecoderProvider = jwtDecoderProvider;
+        this.sessions = sessions;
+        this.oidcClient = oidcClient;
+        this.claimMapper = claimMapper;
     }
 
     @Bean
@@ -83,12 +115,25 @@ public class IdentitySecurityConfiguration {
                     + "local dev only, set SPIKE_IDENTITY_MODE=oidc "
                     + "with OIDC_ISSUER_URI or OIDC_JWK_SET_URI for real "
                     + "authentication", properties.getMode());
-            http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
+            // A BFF session (e.g. SAML login) still bridges identity
+            // and enforces CSRF when its cookie is presented.
+            http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                    .addFilterBefore(sessionFilter(),
+                            AuthorizationFilter.class);
             return http.build();
+        }
+        String secretRef = properties.getOidc().getClientSecretRef();
+        if (secretRef != null && !secretRef.isBlank()
+                && !secretRef.trim().startsWith("secret://")) {
+            throw new IllegalStateException(
+                    "spike.identity.oidc.client-secret-ref must be a "
+                            + "secret:// reference, not a plain secret");
         }
         JwtDecoder decoder = jwtDecoderProvider.getIfAvailable(
                 this::buildDecoderFromProperties);
-        List<String> publicPaths = properties.getOidc().getPublicPaths();
+        List<String> publicPaths = new ArrayList<>(
+                properties.getOidc().getPublicPaths());
+        publicPaths.addAll(IDENTITY_PUBLIC_PATHS);
         http.authorizeHttpRequests(auth -> {
                     if (!publicPaths.isEmpty()) {
                         auth.requestMatchers(
@@ -116,7 +161,13 @@ public class IdentitySecurityConfiguration {
                                 JwtIdentityBridgeFilter.writeError(response,
                                         403, ErrorCodes.FORBIDDEN,
                                         "Authenticated caller is not allowed")))
-                .addFilterAfter(new JwtIdentityBridgeFilter(properties),
+                .addFilterBefore(new OpaqueTokenIntrospectionFilter(
+                                properties, oidcClient, claimMapper),
+                        BearerTokenAuthenticationFilter.class)
+                .addFilterBefore(sessionFilter(),
+                        BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(new JwtIdentityBridgeFilter(properties,
+                                claimMapper),
                         BearerTokenAuthenticationFilter.class);
         LOG.info("spike.identity.mode=oidc — Bearer JWT required "
                 + "(issuer={}, jwkSetUri={}, userClaim={}, groupsClaim={}, "
@@ -127,6 +178,10 @@ public class IdentitySecurityConfiguration {
                 properties.getOidc().getGroupsClaim(),
                 properties.getOidc().getTenantClaim());
         return http.build();
+    }
+
+    private BffSessionFilter sessionFilter() {
+        return new BffSessionFilter(properties, sessions, oidcClient);
     }
 
     private JwtDecoder buildDecoderFromProperties() {

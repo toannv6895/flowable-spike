@@ -1,6 +1,8 @@
 package com.example.spike.identity.application;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
@@ -124,39 +126,155 @@ public class IdentityProperties {
     /** Authentication mode: {@code dev-header} (default) or {@code oidc}. */
     public static final String MODE_DEV_HEADER = "dev-header";
     public static final String MODE_OIDC = "oidc";
+    /** BFF session created by a SAML login (see BffSessionService). */
+    public static final String AUTH_METHOD_SAML = "saml";
+    public static final String AUTH_METHOD_OIDC = "oidc";
+    public static final String AUTH_METHOD_BEARER = "bearer";
 
-    /** OIDC resource-server settings, used only when mode is {@code oidc}. */
+    /** IdP presets: claim/scope defaults only, one generic OIDC code path. */
+    public static final String PRESET_GENERIC = "generic";
+    public static final String PRESET_ENTRA = "entra";
+    public static final String PRESET_KEYCLOAK = "keycloak";
+    public static final String PRESET_OKTA = "okta";
+    public static final String PRESET_WSO2 = "wso2";
+
+    /**
+     * OIDC settings, used only when mode is {@code oidc}. Resource-server
+     * Bearer validation and the BFF Authorization Code + PKCE login share
+     * this block. Claim names left blank fall back to the {@code preset}
+     * defaults (see IdentityClaimMapper); endpoint URIs left blank come
+     * from discovery ({@code discovery-uri} or
+     * {@code issuer-uri + /.well-known/openid-configuration}).
+     * {@code client-secret-ref} must be a {@code secret://} reference
+     * resolved through the platform SecretResolver — a plain secret value
+     * in configuration is rejected.
+     */
     public static class Oidc {
+        private String preset = PRESET_GENERIC;
         private String issuerUri;
+        private String discoveryUri;
         private String jwkSetUri;
-        /** Required {@code aud} value; blank disables the audience check. */
+        private String authorizationUri;
+        private String tokenUri;
+        private String userInfoUri;
+        private String endSessionUri;
+        private String introspectionUri;
+        private String revocationUri;
+        /** Required {@code aud} value for Bearer tokens; blank disables. */
         private String audience;
-        /** Claim carrying the user id (dotted path allowed). */
-        private String userClaim = "sub";
+        private String clientId;
+        /** {@code secret://name} only; blank = public client (PKCE only). */
+        private String clientSecretRef;
+        /** Absolute redirect URI registered at the IdP for /callback. */
+        private String redirectUri;
+        private String postLogoutRedirectUri;
+        /** Space/comma separated scopes; blank = preset default. */
+        private String scopes;
+        /** Claim carrying the user id (dotted path allowed); blank = preset. */
+        private String userClaim;
+        /** Stable subject claim for session/back-channel matching. */
+        private String subjectClaim = "sub";
         /** Claim carrying groups: list, or space/comma separated string. */
-        private String groupsClaim = "groups";
+        private String groupsClaim;
+        /** Claim carrying roles/authorities, merged into groups. */
+        private String rolesClaim;
         /** Claim carrying the tenant id (dotted path allowed). */
-        private String tenantClaim = "tenant_id";
-        /** Tenant used when the tenant claim is absent; blank = reject 403. */
+        private String tenantClaim;
+        private String nameClaim;
+        private String emailClaim;
+        private String allowedFeaturesClaim;
+        private String userDefinitionClaim;
+        /** Tenant used when no tenant claim/mapping resolves; see mapper. */
         private String defaultTenant;
-        /** Ant-style paths reachable without a Bearer token in oidc mode. */
+        /** Raw group value (e.g. Entra group object ID) -> group key. */
+        private Map<String, String> groupMappings = new LinkedHashMap<>();
+        /** Raw tenant claim value (e.g. Entra tid) -> tenant id. */
+        private Map<String, String> tenantMappings = new LinkedHashMap<>();
+        /** Accept opaque Bearer tokens via the introspection endpoint. */
+        private boolean opaqueTokenIntrospection;
+        /** BFF session cookie name / flags / lifetime. */
+        private String sessionCookieName = "SPIKE_SESSION";
+        private boolean sessionCookieSecure;
+        private String sessionCookieSameSite = "Lax";
+        private long sessionTtlSeconds = 8 * 60 * 60;
+        /** Refresh the access token this many seconds before expiry. */
+        private long refreshSkewSeconds = 30;
+        /** Ant-style paths reachable without authentication in oidc mode. */
         private List<String> publicPaths = List.of(
                 "/api/event-registry/webhooks/**", "/actuator/health");
 
+        public String getPreset() { return preset; }
+        public void setPreset(String preset) { this.preset = preset; }
         public String getIssuerUri() { return issuerUri; }
         public void setIssuerUri(String issuerUri) { this.issuerUri = issuerUri; }
+        public String getDiscoveryUri() { return discoveryUri; }
+        public void setDiscoveryUri(String discoveryUri) { this.discoveryUri = discoveryUri; }
         public String getJwkSetUri() { return jwkSetUri; }
         public void setJwkSetUri(String jwkSetUri) { this.jwkSetUri = jwkSetUri; }
+        public String getAuthorizationUri() { return authorizationUri; }
+        public void setAuthorizationUri(String v) { this.authorizationUri = v; }
+        public String getTokenUri() { return tokenUri; }
+        public void setTokenUri(String tokenUri) { this.tokenUri = tokenUri; }
+        public String getUserInfoUri() { return userInfoUri; }
+        public void setUserInfoUri(String userInfoUri) { this.userInfoUri = userInfoUri; }
+        public String getEndSessionUri() { return endSessionUri; }
+        public void setEndSessionUri(String endSessionUri) { this.endSessionUri = endSessionUri; }
+        public String getIntrospectionUri() { return introspectionUri; }
+        public void setIntrospectionUri(String v) { this.introspectionUri = v; }
+        public String getRevocationUri() { return revocationUri; }
+        public void setRevocationUri(String revocationUri) { this.revocationUri = revocationUri; }
         public String getAudience() { return audience; }
         public void setAudience(String audience) { this.audience = audience; }
+        public String getClientId() { return clientId; }
+        public void setClientId(String clientId) { this.clientId = clientId; }
+        public String getClientSecretRef() { return clientSecretRef; }
+        public void setClientSecretRef(String v) { this.clientSecretRef = v; }
+        public String getRedirectUri() { return redirectUri; }
+        public void setRedirectUri(String redirectUri) { this.redirectUri = redirectUri; }
+        public String getPostLogoutRedirectUri() { return postLogoutRedirectUri; }
+        public void setPostLogoutRedirectUri(String v) { this.postLogoutRedirectUri = v; }
+        public String getScopes() { return scopes; }
+        public void setScopes(String scopes) { this.scopes = scopes; }
         public String getUserClaim() { return userClaim; }
         public void setUserClaim(String userClaim) { this.userClaim = userClaim; }
+        public String getSubjectClaim() { return subjectClaim; }
+        public void setSubjectClaim(String subjectClaim) { this.subjectClaim = subjectClaim; }
         public String getGroupsClaim() { return groupsClaim; }
         public void setGroupsClaim(String groupsClaim) { this.groupsClaim = groupsClaim; }
+        public String getRolesClaim() { return rolesClaim; }
+        public void setRolesClaim(String rolesClaim) { this.rolesClaim = rolesClaim; }
         public String getTenantClaim() { return tenantClaim; }
         public void setTenantClaim(String tenantClaim) { this.tenantClaim = tenantClaim; }
+        public String getNameClaim() { return nameClaim; }
+        public void setNameClaim(String nameClaim) { this.nameClaim = nameClaim; }
+        public String getEmailClaim() { return emailClaim; }
+        public void setEmailClaim(String emailClaim) { this.emailClaim = emailClaim; }
+        public String getAllowedFeaturesClaim() { return allowedFeaturesClaim; }
+        public void setAllowedFeaturesClaim(String v) { this.allowedFeaturesClaim = v; }
+        public String getUserDefinitionClaim() { return userDefinitionClaim; }
+        public void setUserDefinitionClaim(String v) { this.userDefinitionClaim = v; }
         public String getDefaultTenant() { return defaultTenant; }
         public void setDefaultTenant(String defaultTenant) { this.defaultTenant = defaultTenant; }
+        public Map<String, String> getGroupMappings() { return groupMappings; }
+        public void setGroupMappings(Map<String, String> v) {
+            this.groupMappings = v == null ? new LinkedHashMap<>() : v;
+        }
+        public Map<String, String> getTenantMappings() { return tenantMappings; }
+        public void setTenantMappings(Map<String, String> v) {
+            this.tenantMappings = v == null ? new LinkedHashMap<>() : v;
+        }
+        public boolean isOpaqueTokenIntrospection() { return opaqueTokenIntrospection; }
+        public void setOpaqueTokenIntrospection(boolean v) { this.opaqueTokenIntrospection = v; }
+        public String getSessionCookieName() { return sessionCookieName; }
+        public void setSessionCookieName(String v) { this.sessionCookieName = v; }
+        public boolean isSessionCookieSecure() { return sessionCookieSecure; }
+        public void setSessionCookieSecure(boolean v) { this.sessionCookieSecure = v; }
+        public String getSessionCookieSameSite() { return sessionCookieSameSite; }
+        public void setSessionCookieSameSite(String v) { this.sessionCookieSameSite = v; }
+        public long getSessionTtlSeconds() { return sessionTtlSeconds; }
+        public void setSessionTtlSeconds(long v) { this.sessionTtlSeconds = v; }
+        public long getRefreshSkewSeconds() { return refreshSkewSeconds; }
+        public void setRefreshSkewSeconds(long v) { this.refreshSkewSeconds = v; }
         public List<String> getPublicPaths() { return publicPaths; }
         public void setPublicPaths(List<String> publicPaths) {
             this.publicPaths = publicPaths == null ? List.of() : publicPaths;
@@ -178,6 +296,14 @@ public class IdentityProperties {
 
     public boolean isOidcMode() {
         return MODE_OIDC.equalsIgnoreCase(mode == null ? "" : mode.trim());
+    }
+
+    /** True when the BFF login (client id + redirect URI) is configured. */
+    public boolean isBffLoginConfigured() {
+        return isOidcMode()
+                && oidc.getClientId() != null && !oidc.getClientId().isBlank()
+                && oidc.getRedirectUri() != null
+                && !oidc.getRedirectUri().isBlank();
     }
 
     public Oidc getOidc() {

@@ -2,6 +2,12 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Identity } from './api/types';
 import { DesignShell } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
+import {
+  IdentitySession,
+  loadIdentitySession,
+  loginRedirectFor,
+  startLogin,
+} from './api/identitySession';
 import { AppstoreOutlined, InboxOutlined, PartitionOutlined } from '@ant-design/icons';
 
 const WorkPanel = lazy(() =>
@@ -46,10 +52,64 @@ function loadIdentity(): Identity {
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(loadIdentity);
   const [area, setArea] = useState<Area>('design');
+  const [session, setSession] = useState<IdentitySession | null>(null);
+
+  // BFF session (oidc mode): current user from /api/identity/me
+  // replaces the dev-header stand-in; dev-header mode is unchanged.
+  useEffect(() => {
+    let cancelled = false;
+    void loadIdentitySession().then((loaded) => {
+      if (cancelled) return;
+      setSession(loaded);
+      if (loaded.mode === 'oidc' && loaded.authenticated && loaded.userId) {
+        setIdentity({
+          tenant: loaded.tenantId ?? 'default',
+          user: loaded.userId,
+          groups: loaded.groups.join(','),
+        });
+      }
+      // OIDC mode without a session never enters the shell: go
+      // straight to the IdP, keeping the current path as returnTo.
+      const redirect = loginRedirectFor(loaded, window.location);
+      if (redirect) window.location.assign(redirect);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify(identity));
-  }, [identity]);
+    // Only the dev-header stand-in is persisted; an OIDC session
+    // identity must not overwrite it.
+    if (session?.mode !== 'oidc') {
+      localStorage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify(identity));
+    }
+  }, [identity, session]);
+
+  // Until identity is known (and, in OIDC mode, authenticated) the
+  // shell must not render: unauthenticated users are redirected to
+  // the IdP by the effect above; a failed callback lands here with
+  // identity_error and gets a retry instead of a redirect loop.
+  if (!session || (session.mode === 'oidc' && !session.authenticated)) {
+    const failed = new URLSearchParams(window.location.search)
+      .has('identity_error');
+    return (
+      <div className="app">
+        <div className="empty-state">
+          {failed ? (
+            <>
+              <p>Đăng nhập thất bại.</p>
+              <button type="button" onClick={() => startLogin('/')}>
+                Thử lại
+              </button>
+            </>
+          ) : (
+            <p className="muted">Loading…</p>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="app">
@@ -67,7 +127,7 @@ export default function App() {
             <InboxOutlined aria-hidden /> Work
           </button>
         </nav>
-        <IdentityBar identity={identity} onChange={setIdentity} />
+        <IdentityBar identity={identity} onChange={setIdentity} session={session} />
       </header>
 
       {area === 'design' && <DesignShell identity={identity} />}

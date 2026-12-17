@@ -4,89 +4,137 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.identity.directory.DirectoryCache;
+import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
+import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
+import com.example.spike.identity.directory.DirectoryProperties;
+import com.example.spike.identity.directory.IdentityDirectoryProvider;
+import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
 import com.example.spike.identity.domain.IdentityDefaults;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * Identity directory stand-in for the user/group picker, backed by
- * {@code spike.identity.*} configuration with a seed fallback. STAND-IN
- * ONLY, waiting for OIDC / platform user directory: entries carry a
- * {@code tenantId} and only the caller's tenant is returned (blank tenant
- * reads as the default tenant, matching the Form module), but the tenant
- * itself still comes from the X-Tenant header stand-in, so this is picker
- * scoping, not a security boundary, until OIDC lands.
+ * Identity directory for the user/group picker. Source is selected by
+ * {@code spike.identity.directory.type}: local/config (default, seed
+ * fallback), microsoft-graph (Entra), wso2-scim, ldap, or scim (provisioned
+ * read model). External results are TTL-cached; on provider failure or an
+ * empty external result the local/config directory is the fallback so the
+ * picker never goes blank because an IdP is down. Tenant scoping: external
+ * directories serve their configured tenant; other tenants read local.
  */
 @Service
 public class IdentityService {
+    private static final Logger log = LoggerFactory.getLogger(IdentityService.class);
 
-    private final IdentityProperties properties;
+    private final DirectoryProperties directoryProperties;
+    private final List<IdentityDirectoryProvider> providers;
+    private final LocalConfigDirectoryProvider local;
+    private final DirectoryCache cache;
 
-    public IdentityService(IdentityProperties properties) {
-        this.properties = properties;
+    public IdentityService(DirectoryProperties directoryProperties,
+                           List<IdentityDirectoryProvider> providers,
+                           LocalConfigDirectoryProvider local,
+                           DirectoryCache cache) {
+        this.directoryProperties = directoryProperties;
+        this.providers = providers;
+        this.local = local;
+        this.cache = cache;
     }
 
-    /** {items:[{id, label, email, groups, tenantId}]} of one tenant; email omitted when not configured. */
+    /** {items:[{id, label, email, groups, tenantId, department?, jobTitle?, active, source}]} */
     public Map<String, Object> users(String tenantId) {
         String tenant = effectiveTenant(tenantId);
-        List<Map<String, Object>> items = configuredUsers().stream()
-                .filter(user -> tenant.equals(effectiveTenant(user.getTenantId())))
-                .map(user -> {
-                    Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("id", user.getId());
-                    item.put("label", user.getLabel() == null || user.getLabel().isBlank()
-                            ? user.getId() : user.getLabel());
-                    if (user.getEmail() != null && !user.getEmail().isBlank()) {
-                        item.put("email", user.getEmail());
-                    }
-                    item.put("groups", user.getGroups() == null ? List.of() : user.getGroups());
-                    item.put("tenantId", effectiveTenant(user.getTenantId()));
-                    return item;
-                }).toList();
+        DirectoryResult result = directoryUsers(tenant);
+        List<DirectoryUser> users = result.users();
+        List<Map<String, Object>> items = users.stream().map(user -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", user.id());
+            item.put("label", user.displayName());
+            if (user.email() != null && !user.email().isBlank()) {
+                item.put("email", user.email());
+            }
+            item.put("groups", user.groups());
+            item.put("tenantId", effectiveTenant(user.tenantId()));
+            if (user.department() != null) {
+                item.put("department", user.department());
+            }
+            if (user.jobTitle() != null) {
+                item.put("jobTitle", user.jobTitle());
+            }
+            item.put("active", user.active());
+            item.put("source", result.source());
+            return item;
+        }).toList();
         return Map.of("items", items);
     }
 
     /** {items:[{id, label, tenantId}]} of one tenant. */
     public Map<String, Object> groups(String tenantId) {
         String tenant = effectiveTenant(tenantId);
-        List<Map<String, Object>> items = configuredGroups().stream()
-                .filter(group -> tenant.equals(effectiveTenant(group.getTenantId())))
-                .map(group -> {
-                    Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("id", group.getId());
-                    item.put("label", group.getLabel() == null || group.getLabel().isBlank()
-                            ? group.getId() : group.getLabel());
-                    item.put("tenantId", effectiveTenant(group.getTenantId()));
-                    return item;
-                }).toList();
+        List<DirectoryGroup> groups = directoryGroups(tenant);
+        List<Map<String, Object>> items = groups.stream().map(group -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", group.id());
+            item.put("label", group.displayName());
+            item.put("tenantId", effectiveTenant(group.tenantId()));
+            return item;
+        }).toList();
         return Map.of("items", items);
+    }
+
+    private record DirectoryResult(List<DirectoryUser> users, String source) {}
+
+    private DirectoryResult directoryUsers(String tenant) {
+        IdentityDirectoryProvider provider = externalProvider(tenant);
+        if (provider == null) {
+            return new DirectoryResult(local.listUsers(tenant), DirectoryProperties.TYPE_LOCAL);
+        }
+        try {
+            List<DirectoryUser> users = cache.get("users:" + provider.source() + ":" + tenant,
+                    () -> provider.listUsers(tenant));
+            if (users.isEmpty()) {
+                log.warn("DIRECTORY_EMPTY source={} tenant={} falling back to local", provider.source(), tenant);
+                return new DirectoryResult(local.listUsers(tenant), DirectoryProperties.TYPE_LOCAL);
+            }
+            return new DirectoryResult(users, provider.source());
+        } catch (Exception e) {
+            log.warn("DIRECTORY_FALLBACK source={} tenant={} error={}",
+                    provider.source(), tenant, e.getMessage());
+            return new DirectoryResult(local.listUsers(tenant), DirectoryProperties.TYPE_LOCAL);
+        }
+    }
+
+    private List<DirectoryGroup> directoryGroups(String tenant) {
+        IdentityDirectoryProvider provider = externalProvider(tenant);
+        if (provider == null) {
+            return local.listGroups(tenant);
+        }
+        try {
+            List<DirectoryGroup> groups = cache.get("groups:" + provider.source() + ":" + tenant,
+                    () -> provider.listGroups(tenant));
+            return groups.isEmpty() ? local.listGroups(tenant) : groups;
+        } catch (Exception e) {
+            log.warn("DIRECTORY_FALLBACK source={} tenant={} error={}",
+                    provider.source(), tenant, e.getMessage());
+            return local.listGroups(tenant);
+        }
+    }
+
+    private IdentityDirectoryProvider externalProvider(String tenant) {
+        String type = directoryProperties.normalizedType();
+        if (DirectoryProperties.TYPE_LOCAL.equals(type)) {
+            return null;
+        }
+        if (!tenant.equals(effectiveTenant(directoryProperties.getTenantId()))) {
+            return null; // one external directory serves its configured tenant only
+        }
+        return providers.stream().filter(p -> p.source().equals(type)).findFirst().orElse(null);
     }
 
     private String effectiveTenant(String tenantId) {
         return tenantId == null || tenantId.isBlank()
                 ? IdentityDefaults.DEFAULT_TENANT : tenantId;
-    }
-
-    private List<IdentityProperties.User> configuredUsers() {
-        List<IdentityProperties.User> users = properties.getUsers().stream()
-                .filter(u -> u.getId() != null && !u.getId().isBlank())
-                .toList();
-        if (!users.isEmpty()) {
-            return users;
-        }
-        return IdentityDefaults.SEED_USERS.stream()
-                .map(u -> new IdentityProperties.User(u.id(), u.label(), u.email(), u.groups(), u.tenantId()))
-                .toList();
-    }
-
-    private List<IdentityProperties.Group> configuredGroups() {
-        List<IdentityProperties.Group> groups = properties.getGroups().stream()
-                .filter(g -> g.getId() != null && !g.getId().isBlank())
-                .toList();
-        if (!groups.isEmpty()) {
-            return groups;
-        }
-        return IdentityDefaults.SEED_GROUPS.stream()
-                .map(g -> new IdentityProperties.Group(g.id(), g.label(), g.tenantId()))
-                .toList();
     }
 }
