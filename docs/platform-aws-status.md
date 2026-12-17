@@ -20,9 +20,13 @@ này ghi phần code app, cách chạy và bằng chứng test. **Chưa apply AW
 - **Branch nguồn deploy: `infra`** cho tới khi Olivia chốt merge
   `dev`→`main` (styling+validation) và hợp nhất infra vào dev/main.
   Chưa tự merge dev/main trong batch đồng bộ này.
-- Runbook deploy dev: `infra/DEPLOY-DEV.md`; CI:
-  `.github/workflows/deploy-dev.yml` (chạy tay, OIDC, không secret,
-  duyệt ở GitHub Environment `dev`).
+- Runbook deploy dev: `infra/DEPLOY-DEV.md`; CI workflow
+  `.github/workflows/deploy-dev.yml` đã soạn (chạy tay, OIDC, không
+  secret, duyệt ở GitHub Environment `dev`) nhưng **chưa push được**:
+  GitHub App trả 403 khi tạo tree chứa `.github/workflows/*` (thiếu
+  quyền workflows). File nằm ở cây local `flowable-spike-infra-sync`,
+  cần Olivia cấp quyền workflows cho Muse GitHub App hoặc tự commit
+  file này, rồi mới dùng CI deploy.
 - Kiểm chứng cây hợp nhất 2026-12-17: full `mvn test` **398 run / 0
   fail / 7 skipped** (gồm fix assertion seed `approvers` trong
   ValidationEventBackendTest — lỗi có sẵn trên dev, cần đồng bộ ngược),

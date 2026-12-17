@@ -76,6 +76,8 @@ aws ecs wait services-stable --cluster "$(terraform output -raw ecs_cluster_name
 
 Hoặc dùng workflow `.github/workflows/deploy-dev.yml` (chạy tay,
 `apply=true`, duyệt ở Environment `dev`) làm các bước 3–6 tự động qua OIDC.
+Lưu ý: workflow chưa lên GitHub do GitHub App thiếu quyền `workflows`
+(403 khi push) — cần cấp quyền hoặc commit tay file này trước.
 
 ## 5. Frontend
 
