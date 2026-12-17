@@ -5,6 +5,11 @@ public final class ApiPaths {
     public static final String BASE = "/api/work";
     public static final String TASKS = "/tasks";
     public static final String TASK_CLAIM = "/tasks/{taskId}/claim";
+    public static final String TASK_DETAIL = "/tasks/{taskId}";
+    public static final String TASK_ACTIONS = "/tasks/{taskId}/actions";
+    public static final String TASK_SUBTASKS = "/tasks/{taskId}/subtasks";
+    public static final String TASK_WATCHERS = "/tasks/{taskId}/watchers";
+    public static final String TASK_DOCUMENT_CONTENT = "/tasks/{taskId}/documents/{documentId}/content";
     public static final String TASK_COMMENTS = "/tasks/{taskId}/comments";
     public static final String TASK_DOCUMENTS = "/tasks/{taskId}/documents";
     public static final String PROCESS_INSTANCES = "/process-instances";

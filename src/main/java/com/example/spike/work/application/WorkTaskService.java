@@ -23,6 +23,8 @@ import com.example.spike.work.domain.ProblemIds;
 import com.example.spike.work.domain.WorkDefaults;
 import com.example.spike.work.domain.WorkException;
 import org.flowable.cmmn.api.CmmnTaskService;
+import org.flowable.cmmn.api.CmmnRuntimeService;
+import org.flowable.engine.RuntimeService;
 import org.flowable.engine.TaskService;
 import org.flowable.identitylink.api.IdentityLink;
 import org.flowable.identitylink.api.IdentityLinkType;
@@ -79,6 +81,8 @@ public class WorkTaskService {
     private final AssignmentTargetService assignmentTargets;
     private final SecurityPolicyService securityPolicies;
     private final AbacResourceService abacResources;
+    private final RuntimeService runtimeService;
+    private final CmmnRuntimeService cmmnRuntimeService;
 
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
                            FormTaskService formTaskService,
@@ -86,7 +90,9 @@ public class WorkTaskService {
                            CanonicalMembershipService membership,
                            AssignmentTargetService assignmentTargets,
                            SecurityPolicyService securityPolicies,
-                           AbacResourceService abacResources) {
+                           AbacResourceService abacResources,
+                           RuntimeService runtimeService,
+                           CmmnRuntimeService cmmnRuntimeService) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.formTaskService = formTaskService;
@@ -95,6 +101,8 @@ public class WorkTaskService {
         this.assignmentTargets = assignmentTargets;
         this.securityPolicies = securityPolicies;
         this.abacResources = abacResources;
+        this.runtimeService = runtimeService;
+        this.cmmnRuntimeService = cmmnRuntimeService;
     }
 
     /** ABAC resource + policy keys for a task (empty keys = unrestricted). */
@@ -122,6 +130,11 @@ public class WorkTaskService {
 
     public Map<String, Object> tasks(String tenantId, String assignee, boolean mine,
                                      String userId, Set<String> userGroups) {
+        return tasks(tenantId, assignee, mine ? "forMe" : "open", userId, userGroups);
+    }
+
+    public Map<String, Object> tasks(String tenantId, String assignee, String filter,
+                                     String userId, Set<String> userGroups) {
         String tenant = effectiveTenant(tenantId);
         userGroups = effectiveGroups(tenant, userId, userGroups);
         Map<String, Task> byId = new LinkedHashMap<>();
@@ -135,9 +148,25 @@ public class WorkTaskService {
         tasks.sort(Comparator.<Task, Date>comparing(Task::getCreateTime,
                 Comparator.nullsLast(Comparator.naturalOrder())));
         List<Map<String, Object>> items = new ArrayList<>();
+        Map<String, Integer> counts = new LinkedHashMap<>(Map.of(
+                "open", 0, "forMe", 0, "createdByMe", 0, "unassigned", 0));
+        String wanted = filter == null || filter.isBlank() ? "open" : filter;
         for (Task task : tasks) {
             Candidates candidates = candidates(task);
-            if (mine && !isMine(task, candidates, userId, userGroups)) {
+            boolean forMe = isMine(task, candidates, userId, userGroups);
+            boolean created = isCreatedBy(task, userId);
+            boolean unassigned = task.getAssignee() == null || task.getAssignee().isBlank();
+            counts.merge("open", 1, Integer::sum);
+            if (forMe) counts.merge("forMe", 1, Integer::sum);
+            if (created) counts.merge("createdByMe", 1, Integer::sum);
+            if (unassigned) counts.merge("unassigned", 1, Integer::sum);
+            boolean keep = switch (wanted) {
+                case "forMe", "mine" -> forMe;
+                case "createdByMe" -> created;
+                case "unassigned" -> unassigned;
+                default -> true;
+            };
+            if (!keep) {
                 continue;
             }
             // ABAC view: tasks whose definition policy denies view are
@@ -152,6 +181,8 @@ public class WorkTaskService {
         }
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("items", items);
+        view.put("counts", counts);
+        view.put("filter", wanted);
         return view;
     }
 
@@ -231,6 +262,8 @@ public class WorkTaskService {
         item.put("id", comment.getId());
         item.put("userId", userId);
         item.put("message", message.trim());
+        item.put("mentions", java.util.regex.Pattern.compile("@([A-Za-z0-9_.-]+)")
+                .matcher(message).results().map(m -> m.group(1)).toList());
         item.put("time", iso(comment.getTime()));
         return item;
     }
@@ -290,6 +323,204 @@ public class WorkTaskService {
         item.put("userId", userId);
         item.put("time", iso(attachment.getTime()));
         return item;
+    }
+
+
+    private boolean isCreatedBy(Task task, String userId) {
+        if (userId == null || userId.isBlank()) return false;
+        if (userId.equals(task.getOwner())) return true;
+        try {
+            if (task.getProcessInstanceId() != null) {
+                var pi = runtimeService.createProcessInstanceQuery()
+                        .processInstanceId(task.getProcessInstanceId()).singleResult();
+                if (pi != null && userId.equals(pi.getStartUserId())) return true;
+            }
+            if (task.getScopeId() != null && task.getProcessInstanceId() == null) {
+                var ci = cmmnRuntimeService.createCaseInstanceQuery()
+                        .caseInstanceId(task.getScopeId()).singleResult();
+                if (ci != null && userId.equals(ci.getStartUserId())) return true;
+            }
+        } catch (RuntimeException ignored) { }
+        return false;
+    }
+
+    /** Task detail: people, subtasks, comments, documents, history. */
+    public Map<String, Object> detail(String tenantId, String userId,
+                                      Set<String> userGroups, String taskId) {
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        enforce(tenantId, userId, userGroups, resolved.task(), "view");
+        Task task = resolved.task();
+        List<String> watchers = new ArrayList<>();
+        var links = resolved.cmmn()
+                ? cmmnTaskService.getIdentityLinksForTask(taskId)
+                : taskService.getIdentityLinksForTask(taskId);
+        for (IdentityLink link : links) {
+            if (IdentityLinkType.PARTICIPANT.equals(link.getType())
+                    && link.getUserId() != null) watchers.add(link.getUserId());
+        }
+        List<Map<String, Object>> subtasks = new ArrayList<>();
+        taskService.createTaskQuery().list().stream()
+                .filter(t -> taskId.equals(t.getParentTaskId()))
+                .forEach(t -> subtasks.add(toView(t, candidates(t))));
+        Map<String, Object> people = new LinkedHashMap<>();
+        people.put("assignee", task.getAssignee());
+        people.put("owner", task.getOwner());
+        people.put("candidateUsers", resolved.candidates().users());
+        people.put("candidateGroups", resolved.candidates().groups());
+        people.put("watchers", watchers);
+        List<Map<String, Object>> history = new ArrayList<>();
+        history.add(event("created", task.getCreateTime(), null, task.getName()));
+        for (var c : taskService.getTaskComments(taskId)) {
+            history.add(event("comment", c.getTime(), c.getUserId(), c.getFullMessage()));
+        }
+        for (var a : taskService.getTaskAttachments(taskId)) {
+            history.add(event("document", a.getTime(), a.getUserId(), a.getName()));
+        }
+        history.sort(Comparator.comparing(m -> String.valueOf(m.get("time"))));
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("task", toView(task, resolved.candidates()));
+        view.put("people", people);
+        view.put("subtasks", subtasks);
+        view.put("comments", comments(tenantId, userId, userGroups, taskId).get("items"));
+        view.put("documents", documents(tenantId, userId, userGroups, taskId).get("items"));
+        view.put("history", history);
+        view.put("audit", history);
+        return view;
+    }
+
+    private Map<String, Object> event(String type, Date time, String user, String detail) {
+        Map<String, Object> e = new LinkedHashMap<>();
+        e.put("type", type); e.put("time", iso(time));
+        e.put("userId", user); e.put("detail", detail);
+        return e;
+    }
+
+    /** More-actions: complete/save/unclaim/delegate/reassign/due/priority/abandon. */
+    @Transactional
+    public Map<String, Object> action(String tenantId, String userId,
+                                      Set<String> userGroups, String taskId,
+                                      Map<String, Object> body) {
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        Task task = resolved.task();
+        String action = body == null ? "" : String.valueOf(body.getOrDefault("action", ""));
+        enforce(tenantId, userId, userGroups, task,
+                "complete".equals(action) || "abandon".equals(action) ? "complete" : "assign");
+        var svc = taskService;
+        Map<String, Object> vars = new LinkedHashMap<>();
+        if (body != null && body.get("variables") instanceof Map<?, ?> raw) {
+            raw.forEach((k, v) -> vars.put(String.valueOf(k), v));
+        }
+        switch (action) {
+            case "save" -> svc.setVariablesLocal(taskId, vars);
+            case "complete" -> {
+                if (body != null && body.get("outcome") != null) {
+                    vars.put("outcome", String.valueOf(body.get("outcome")));
+                }
+                if (task.getDelegationState() != null
+                        && "PENDING".equals(task.getDelegationState().name())) {
+                    svc.resolveTask(taskId, vars);
+                } else if (resolved.cmmn()) {
+                    cmmnTaskService.complete(taskId, vars);
+                } else {
+                    svc.complete(taskId, vars);
+                }
+                return Map.of("taskId", taskId, "action", action, "completed", true);
+            }
+            case "unclaim" -> svc.unclaim(taskId);
+            case "delegate" -> svc.delegateTask(taskId, required(body, "assignee"));
+            case "reassign" -> svc.setAssignee(taskId, required(body, "assignee"));
+            case "dueDate" -> svc.setDueDate(taskId, body.get("dueDate") == null
+                    ? null : Date.from(Instant.parse(String.valueOf(body.get("dueDate")))));
+            case "priority" -> svc.setPriority(taskId,
+                    Integer.parseInt(String.valueOf(body.get("priority"))));
+            case "abandon" -> {
+                String reason = body == null || body.get("reason") == null
+                        ? "abandoned" : String.valueOf(body.get("reason"));
+                taskService.addComment(taskId, task.getProcessInstanceId(),
+                        "Abandon: " + reason);
+                if (resolved.cmmn() && task.getScopeId() != null) {
+                    // Terminate the plan item so the case advances correctly.
+                    var planItems = cmmnRuntimeService.createPlanItemInstanceQuery()
+                            .caseInstanceId(task.getScopeId()).list();
+                    var match = planItems.stream()
+                            .filter(pi -> taskId.equals(pi.getReferenceId()))
+                            .findFirst();
+                    if (match.isPresent()) {
+                        cmmnRuntimeService.terminatePlanItemInstance(match.get().getId());
+                    } else {
+                        svc.deleteTask(taskId, reason);
+                    }
+                } else {
+                    svc.deleteTask(taskId, reason);
+                }
+                return Map.of("taskId", taskId, "action", action, "abandoned", true);
+            }
+            default -> throw new WorkException(ErrorCodes.FORBIDDEN, 400,
+                    "Unknown task action " + action);
+        }
+        ResolvedTask updated = resolve(tenantId, taskId);
+        return toView(updated.task(), updated.candidates());
+    }
+
+    private String required(Map<String, Object> body, String key) {
+        Object v = body == null ? null : body.get(key);
+        if (v == null || String.valueOf(v).isBlank()) {
+            throw new WorkException(ErrorCodes.FORBIDDEN, 400, key + " is required");
+        }
+        return String.valueOf(v).trim();
+    }
+
+    @Transactional
+    public Map<String, Object> createSubtask(String tenantId, String userId,
+                                             Set<String> userGroups, String taskId,
+                                             Map<String, Object> body) {
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        enforce(tenantId, userId, userGroups, resolved.task(), "assign");
+        var svc = taskService;
+        Task sub = svc.newTask();
+        sub.setName(required(body, "name"));
+        sub.setParentTaskId(taskId);
+        sub.setTenantId(resolved.task().getTenantId());
+        if (body.get("assignee") != null) sub.setAssignee(String.valueOf(body.get("assignee")));
+        if (body.get("dueDate") != null) {
+            sub.setDueDate(Date.from(Instant.parse(String.valueOf(body.get("dueDate")))));
+        }
+        svc.saveTask(sub);
+        return toView(sub, new Candidates(List.of(), List.of()));
+    }
+
+    @Transactional
+    public Map<String, Object> watcher(String tenantId, String userId,
+                                       Set<String> userGroups, String taskId,
+                                       Map<String, Object> body) {
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        enforce(tenantId, userId, userGroups, resolved.task(), "assign");
+        String watcher = required(body, "userId");
+        var svc = taskService;
+        if (Boolean.TRUE.equals(body.get("remove"))) {
+            svc.deleteUserIdentityLink(taskId, watcher, IdentityLinkType.PARTICIPANT);
+        } else {
+            svc.addUserIdentityLink(taskId, watcher, IdentityLinkType.PARTICIPANT);
+        }
+        return detail(tenantId, userId, userGroups, taskId);
+    }
+
+    public byte[] documentContent(String tenantId, String userId,
+                                  Set<String> userGroups, String taskId,
+                                  String documentId) {
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        enforce(tenantId, userId, userGroups, resolved.task(), "view");
+        boolean belongs = taskService.getTaskAttachments(taskId).stream()
+                .anyMatch(a -> documentId.equals(a.getId()));
+        if (!belongs) {
+            throw new WorkException(ErrorCodes.TASK_NOT_FOUND, 404,
+                    ProblemIds.TASK_NOT_FOUND, "Document not found");
+        }
+        try (var in = taskService.getAttachmentContent(documentId)) {
+            return in == null ? new byte[0] : in.readAllBytes();
+        } catch (java.io.IOException e) {
+            throw new WorkException(ErrorCodes.FORBIDDEN, 500, "Cannot read document");
+        }
     }
 
     private void enforce(String tenantId, String userId,
@@ -369,6 +600,13 @@ public class WorkTaskService {
         item.put("candidateGroups", candidates.groups());
         item.put("createTime", iso(task.getCreateTime()));
         item.put("dueDate", iso(task.getDueDate()));
+        item.put("priority", task.getPriority());
+        item.put("owner", task.getOwner());
+        item.put("parentTaskId", task.getParentTaskId());
+        item.put("delegationState", task.getDelegationState() == null ? null
+                : task.getDelegationState().name());
+        item.put("cmmn", task.getScopeDefinitionId() != null
+                && task.getProcessDefinitionId() == null);
         item.put("processInstanceId", task.getProcessInstanceId());
         item.put("formKey", formTaskService.formKeyFor(task));
         item.put("sla", slaView(task));
