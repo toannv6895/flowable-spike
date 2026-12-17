@@ -20,8 +20,9 @@ import { newChannel, newEvent } from './eventregistry/logic';
 import { TestPanel } from './TestPanel';
 import {
   ApartmentOutlined, ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
-  DatabaseOutlined, FormOutlined, ImportOutlined, LayoutOutlined,
-  ArrowLeftOutlined, CloseOutlined, HomeOutlined, NodeIndexOutlined, PlusOutlined, SaveOutlined,
+  ClockCircleOutlined, DatabaseOutlined, FormOutlined, ImportOutlined, LayoutOutlined,
+  ArrowLeftOutlined, CloseOutlined, HomeOutlined, NodeIndexOutlined, PlusOutlined,
+  RightOutlined, SaveOutlined,
   ProfileOutlined, ReloadOutlined, RocketOutlined, RollbackOutlined,
   HistoryOutlined, LinkOutlined, SafetyCertificateOutlined, SearchOutlined,
   ThunderboltOutlined, UnorderedListOutlined,
@@ -77,6 +78,15 @@ const OrgPanel = lazy(() =>
 type UtilityView = 'models' | 'org' | 'logs' | 'import';
 
 const TYPE_LABEL = new Map(MODEL_TYPES.map((t) => [t.type, t.label]));
+
+const QUICK_CREATE: { type: ModelType; label: string }[] = [
+  { type: 'bpmn', label: 'BPMN' },
+  { type: 'cmmn', label: 'CMMN' },
+  { type: 'dmn', label: 'DMN' },
+  { type: 'form', label: 'Form' },
+  { type: 'page', label: 'Page' },
+  { type: 'service', label: 'Service' },
+];
 
 function describe(e: unknown): string {
   return e instanceof ApiError ? `${e.errorCode}: ${e.message}` : describeError(e);
@@ -272,6 +282,17 @@ export function DesignShell({ identity }: { identity: Identity }) {
       && (!needle || m.key.toLowerCase().includes(needle)
         || m.name.toLowerCase().includes(needle)));
   }, [models, typeFilter, query]);
+
+  const recentModels = useMemo(() => [...models]
+    .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))
+    .slice(0, 6), [models]);
+
+  const startCreate = (type: ModelType) => {
+    setNewType(type);
+    setCreating(true);
+    setModelsCollapsed(false);
+    window.setTimeout(() => document.getElementById('new-model-key')?.focus(), 0);
+  };
 
   const selectWorkspace = async (key: string) => {
     setWorkspaceKey(key);
@@ -589,8 +610,67 @@ export function DesignShell({ identity }: { identity: Identity }) {
                       : { ...current, [tabId(model)]: dirty }))} />
               </div>
             )) : (
-              <section className="card empty-state design-empty-state">
-                <AppstoreOutlined aria-hidden /><span>Chọn model</span>
+              <section className="card empty-state design-empty-state"
+                aria-label="Chọn model">
+                <div className="design-empty-panel">
+                  <div className="design-empty-head">
+                    <span className="design-empty-mark" aria-hidden>
+                      <AppstoreOutlined />
+                    </span>
+                    <span className="design-empty-title">
+                      <strong>{apps.find((a) => a.key === appKey)?.name ?? 'Chọn model'}</strong>
+                      <span>{loading && models.length === 0
+                        ? 'Đang tải…'
+                        : `${models.length} model`}</span>
+                    </span>
+                    <button type="button" className="design-empty-search"
+                      aria-label="Tìm model (Ctrl+K)" title="Tìm model (Ctrl+K)"
+                      onClick={() => setQuickOpen(true)}>
+                      <SearchOutlined aria-hidden /><kbd>Ctrl K</kbd>
+                    </button>
+                  </div>
+
+                  <div className="design-empty-section">
+                    <div className="design-empty-label">
+                      <PlusOutlined aria-hidden /> Tạo mới
+                    </div>
+                    <div className="design-quick-create">
+                      {QUICK_CREATE.map(({ type, label }) => (
+                        <button key={type} type="button"
+                          aria-label={`Tạo ${TYPE_LABEL.get(type) ?? label}`}
+                          disabled={!workspaceKey || !appKey}
+                          onClick={() => startCreate(type)}>
+                          <span aria-hidden>{TYPE_ICON[type]}</span>
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {recentModels.length > 0 && (
+                    <div className="design-empty-section">
+                      <div className="design-empty-label">
+                        <ClockCircleOutlined aria-hidden /> Gần đây
+                      </div>
+                      <div className="design-recent-models">
+                        {recentModels.map((model) => (
+                          <button key={`${model.type}/${model.key}`} type="button"
+                            title={`${model.name} · ${model.key}`}
+                            onClick={() => openModel(model)}>
+                            <span className="design-recent-icon" aria-hidden>
+                              {TYPE_ICON[model.type] ?? <AppstoreOutlined />}
+                            </span>
+                            <span className="design-recent-main">
+                              <strong>{model.name}</strong>
+                              <span>{TYPE_LABEL.get(model.type) ?? model.type} · v{model.version}</span>
+                            </span>
+                            <RightOutlined aria-hidden />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </section>
             )}
           </div>
