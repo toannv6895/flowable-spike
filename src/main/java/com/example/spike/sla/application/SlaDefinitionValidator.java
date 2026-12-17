@@ -3,6 +3,7 @@ package com.example.spike.sla.application;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.example.spike.org.domain.OrgDefaults;
 import com.example.spike.sla.domain.ActionTypes;
 import com.example.spike.sla.domain.CalendarTypes;
 import com.example.spike.sla.domain.ProblemIds;
@@ -347,10 +348,52 @@ public class SlaDefinitionValidator {
                             problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_CONFIG,
                                     "Assignment type is invalid"));
                         }
+                        if (entry.isObject()) {
+                            validateAssignmentSelection(entry, problems);
+                        }
                     }
                 }
             }
             default -> problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION, "Unsupported action"));
+        }
+    }
+
+    /**
+     * Assignment selection must be static/expression/orgRule; an org-rule
+     * entry (selection orgRule or targetType org) needs a known rule, a
+     * positionCode for the position rule and an amount for authority.
+     */
+    private void validateAssignmentSelection(JsonNode entry, List<ValidationProblem> problems) {
+        String selection = text(entry, "selection");
+        if (selection != null && !ActionTypes.SELECTION_TYPES.contains(selection)) {
+            problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_CONFIG,
+                    "Assignment selection must be one of static, expression, orgRule"));
+            return;
+        }
+        boolean orgTarget = ActionTypes.SELECTION_ORG_RULE.equals(selection)
+                || ActionTypes.TARGET_TYPE_ORG.equals(text(entry, "targetType"));
+        if (!orgTarget) {
+            return;
+        }
+        String rule = text(entry, "rule");
+        if (rule == null && OrgDefaults.RULES.contains(text(entry, "value"))) {
+            rule = text(entry, "value");
+        }
+        if (rule == null || !OrgDefaults.RULES.contains(rule)) {
+            problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_CONFIG,
+                    "Org assignment rule must be one of assigneeManager, orgUnitManager, "
+                            + "position, authority"));
+            return;
+        }
+        if (OrgDefaults.RULE_POSITION.equals(rule) && isBlank(text(entry, "positionCode"))) {
+            problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_CONFIG,
+                    "Org position rule requires positionCode"));
+        }
+        if (OrgDefaults.RULE_AUTHORITY.equals(rule)
+                && entry.get("amount") == null && isBlank(text(entry, "amountExpression"))
+                && isBlank(text(entry, "amountVariable"))) {
+            problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_CONFIG,
+                    "Org authority rule requires amount, amountExpression or amountVariable"));
         }
     }
 
@@ -365,6 +408,42 @@ public class SlaDefinitionValidator {
         }
         if (payload == null || isBlank(text(payload, "body"))) {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_EMAIL_BODY, "Missing email body"));
+        }
+        if (payload != null) {
+            validateOrgRecipients(payload.get("to"), problems);
+            validateOrgRecipients(payload.get("cc"), problems);
+        }
+    }
+
+    /** Email recipients org:&lt;rule&gt;[:arg] must name a known org rule. */
+    private void validateOrgRecipients(JsonNode node, List<ValidationProblem> problems) {
+        if (node == null || node.isNull()) {
+            return;
+        }
+        List<String> entries = new ArrayList<>();
+        if (node.isArray()) {
+            node.forEach(e -> entries.add(e.isString() ? e.asString() : null));
+        } else if (node.isString()) {
+            entries.add(node.asString());
+        }
+        for (String entry : entries) {
+            if (entry == null || !entry.startsWith(ActionTypes.EMAIL_ORG_PREFIX)) {
+                continue;
+            }
+            String[] parts = entry.substring(ActionTypes.EMAIL_ORG_PREFIX.length()).split(":", 2);
+            String rule = parts[0].trim();
+            String arg = parts.length > 1 ? parts[1].trim() : null;
+            if (!OrgDefaults.RULES.contains(rule)) {
+                problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_EMAIL_TO,
+                        "Email org recipient rule must be one of assigneeManager, "
+                                + "orgUnitManager, position, authority: " + entry));
+            } else if (OrgDefaults.RULE_POSITION.equals(rule) && isBlank(arg)) {
+                problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_EMAIL_TO,
+                        "Email org position recipient requires org:position:<positionCode>"));
+            } else if (OrgDefaults.RULE_AUTHORITY.equals(rule) && !isNumber(arg)) {
+                problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_EMAIL_TO,
+                        "Email org authority recipient requires org:authority:<amount>"));
+            }
         }
     }
 

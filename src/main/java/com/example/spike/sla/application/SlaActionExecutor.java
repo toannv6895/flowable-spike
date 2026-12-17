@@ -1,10 +1,13 @@
 package com.example.spike.sla.application;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.org.application.OrgRoutingService;
+import com.example.spike.org.domain.OrgDefaults;
 import com.example.spike.sla.domain.ActionTypes;
 import com.example.spike.sla.domain.AuditEventTypes;
 import com.example.spike.sla.domain.ScopeTypes;
@@ -36,12 +39,14 @@ public class SlaActionExecutor {
     private final SlaExpressionEvaluator expressions;
     private final SlaNotificationSender notificationSender;
     private final SlaAuditRepository auditRepository;
+    private final OrgRoutingService orgRouting;
 
     public SlaActionExecutor(TaskService taskService, CmmnTaskService cmmnTaskService,
                              RuntimeService runtimeService, CmmnRuntimeService cmmnRuntimeService,
                              SlaExpressionEvaluator expressions,
                              SlaNotificationSender notificationSender,
-                             SlaAuditRepository auditRepository) {
+                             SlaAuditRepository auditRepository,
+                             OrgRoutingService orgRouting) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.runtimeService = runtimeService;
@@ -49,6 +54,7 @@ public class SlaActionExecutor {
         this.expressions = expressions;
         this.notificationSender = notificationSender;
         this.auditRepository = auditRepository;
+        this.orgRouting = orgRouting;
     }
 
     /** Builds the expression context: scope variables + task attributes. */
@@ -107,7 +113,8 @@ public class SlaActionExecutor {
         switch (step.action() == null ? "" : step.action()) {
             case ActionTypes.PRIORITY -> applyPriority(instance, payload(config, ActionTypes.PAYLOAD_PRIORITY), context);
             case ActionTypes.ASSIGNMENT -> applyAssignment(instance,
-                    config == null ? null : config.get(ActionTypes.PAYLOAD_ASSIGNMENT), context);
+                    config == null ? null : config.get(ActionTypes.PAYLOAD_ASSIGNMENT), context,
+                    actor);
             case ActionTypes.EXPRESSION -> {
                 JsonNode payload = payload(config, ActionTypes.PAYLOAD_EXPRESSION);
                 if (payload != null) {
@@ -115,7 +122,7 @@ public class SlaActionExecutor {
                 }
             }
             case ActionTypes.VARIABLE -> applyVariable(instance, payload(config, ActionTypes.PAYLOAD_VARIABLE), context);
-            case ActionTypes.EMAIL -> applyEmail(instance, payload(config, ActionTypes.PAYLOAD_EMAIL), context);
+            case ActionTypes.EMAIL -> applyEmail(instance, payload(config, ActionTypes.PAYLOAD_EMAIL), context, actor);
             case ActionTypes.START_PROCESS -> startProcess(instance,
                     payload(config, ActionTypes.PAYLOAD_START_PROCESS), context);
             case ActionTypes.START_CASE -> startCase(instance,
@@ -144,7 +151,8 @@ public class SlaActionExecutor {
         }
     }
 
-    private void applyAssignment(SlaInstanceEntity instance, JsonNode payload, Map<String, Object> context) {
+    private void applyAssignment(SlaInstanceEntity instance, JsonNode payload,
+                                 Map<String, Object> context, String actor) {
         if (payload == null || !payload.isArray() || instance.getTaskId() == null) {
             return;
         }
@@ -154,8 +162,14 @@ public class SlaActionExecutor {
             String type = text(entry, "type");
             String selection = text(entry, "selection");
             String rawValue = text(entry, "value");
-            String value = "expression".equals(selection)
-                    ? stringValue(expressions.evaluate(rawValue, context)) : rawValue;
+            String value;
+            if (isOrgTarget(entry, selection)) {
+                value = resolveOrgTarget(instance, entry, context, actor);
+            } else if (ActionTypes.SELECTION_EXPRESSION.equals(selection)) {
+                value = stringValue(expressions.evaluate(rawValue, context));
+            } else {
+                value = rawValue;
+            }
             if (type == null || value == null || value.isBlank()) {
                 continue;
             }
@@ -202,12 +216,13 @@ public class SlaActionExecutor {
         }
     }
 
-    private void applyEmail(SlaInstanceEntity instance, JsonNode payload, Map<String, Object> context) {
+    private void applyEmail(SlaInstanceEntity instance, JsonNode payload,
+                            Map<String, Object> context, String actor) {
         if (payload == null) {
             return;
         }
-        List<String> to = resolveRecipients(instance, payload.get("to"), context);
-        List<String> cc = resolveRecipients(instance, payload.get("cc"), context);
+        List<String> to = resolveRecipients(instance, payload.get("to"), context, actor);
+        List<String> cc = resolveRecipients(instance, payload.get("cc"), context, actor);
         String subject = expressions.renderTemplate(text(payload, "subject"), context);
         String body = expressions.renderTemplate(text(payload, "body"), context);
         String bodyType = text(payload, "bodyType");
@@ -216,7 +231,7 @@ public class SlaActionExecutor {
     }
 
     private List<String> resolveRecipients(SlaInstanceEntity instance, JsonNode node,
-                                           Map<String, Object> context) {
+                                           Map<String, Object> context, String actor) {
         List<String> recipients = new ArrayList<>();
         if (node == null || node.isNull()) {
             return recipients;
@@ -239,11 +254,172 @@ public class SlaActionExecutor {
                 case "candidates" -> recipients.addAll(identityUsers(instance, "candidate"));
                 case "participants" -> recipients.addAll(identityUsers(instance, "participant"));
                 case "watchers" -> recipients.addAll(identityUsers(instance, "watcher"));
-                default -> recipients.add(entry.startsWith("${")
-                        ? stringValue(expressions.evaluate(entry, context)) : entry);
+                default -> {
+                    if (entry.startsWith(ActionTypes.EMAIL_ORG_PREFIX)) {
+                        addIfPresent(recipients, resolveOrgRecipient(instance, entry, context,
+                                actor));
+                    } else {
+                        recipients.add(entry.startsWith("${")
+                                ? stringValue(expressions.evaluate(entry, context)) : entry);
+                    }
+                }
             }
         }
         return recipients;
+    }
+
+    // ------------------------------------------------------- org rule target
+
+    private boolean isOrgTarget(JsonNode entry, String selection) {
+        return ActionTypes.SELECTION_ORG_RULE.equals(selection)
+                || ActionTypes.TARGET_TYPE_ORG.equals(text(entry, "targetType"));
+    }
+
+    /**
+     * Resolves an assignment entry through the org directory. Entry shape:
+     * {@code {type, selection:"orgRule"|targetType:"org", rule, userId,
+     * positionCode, amount|amountVariable, fallbackValue}}. The rule may
+     * also ride in {@code value}. Source user defaults to the task assignee
+     * (initiator/starter for the authority rule). A degraded or empty
+     * resolution is audited as ORG_ROUTING_FALLBACK; an explicitly
+     * configured fallbackValue then wins over the degraded target,
+     * otherwise the degraded target is assigned. Delegation is audited as
+     * ORG_ROUTING_DELEGATED.
+     */
+    private String resolveOrgTarget(SlaInstanceEntity instance, JsonNode entry,
+                                    Map<String, Object> context, String actor) {
+        String rule = text(entry, "rule");
+        if (rule == null && OrgDefaults.RULES.contains(text(entry, "value"))) {
+            rule = text(entry, "value");
+        }
+        if (rule == null) {
+            rule = OrgDefaults.RULE_ASSIGNEE_MANAGER;
+        }
+        String fallbackValue = evaluatedText(entry, "fallbackValue", context);
+        if (fallbackValue == null) {
+            fallbackValue = evaluatedText(entry, "fallbackUserId", context);
+        }
+        try {
+            String sourceUser = orgSourceUser(instance, entry, context, actor, rule);
+            OrgRoutingService.Resolution resolution = orgRouting.resolve(instance.getTenantId(),
+                    rule, sourceUser, text(entry, "positionCode"),
+                    orgAmount(entry, context));
+            // An explicitly configured fallbackValue wins over a degraded
+            // (fallback-chain) resolution; without one the degraded target
+            // is still assigned.
+            String assigned = resolution.fallback() && fallbackValue != null
+                    ? fallbackValue : resolution.userId();
+            auditOrgResolution(instance, actor, rule, resolution, fallbackValue, assigned);
+            return assigned;
+        } catch (RuntimeException e) {
+            auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+                    AuditEventTypes.ORG_ROUTING_FALLBACK, actor,
+                    "rule=" + rule + " failed: " + e.getMessage()
+                            + " fallbackValue=" + fallbackValue));
+            return fallbackValue;
+        }
+    }
+
+    /** Email recipient {@code org:<rule>[:positionCode|amount]} via org routing. */
+    private String resolveOrgRecipient(SlaInstanceEntity instance, String entry,
+                                       Map<String, Object> context, String actor) {
+        String[] parts = entry.substring(ActionTypes.EMAIL_ORG_PREFIX.length()).split(":", 2);
+        String rule = parts[0].trim();
+        String arg = parts.length > 1 ? parts[1].trim() : null;
+        try {
+            String sourceUser = orgSourceUser(instance, null, context, actor, rule);
+            OrgRoutingService.Resolution resolution = orgRouting.resolve(instance.getTenantId(),
+                    rule, sourceUser,
+                    OrgDefaults.RULE_POSITION.equals(rule) ? arg : null,
+                    OrgDefaults.RULE_AUTHORITY.equals(rule) && arg != null
+                            ? new BigDecimal(arg) : null);
+            auditOrgResolution(instance, actor, rule, resolution, null, resolution.userId());
+            if (resolution.userId() == null) {
+                return null;
+            }
+            String email = orgRouting.emailOf(instance.getTenantId(), resolution.userId());
+            return email != null && !email.isBlank() ? email : resolution.userId();
+        } catch (RuntimeException e) {
+            auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+                    AuditEventTypes.ORG_ROUTING_FALLBACK, actor,
+                    "email org target " + entry + " failed: " + e.getMessage()));
+            return null;
+        }
+    }
+
+    private void auditOrgResolution(SlaInstanceEntity instance, String actor, String rule,
+                                    OrgRoutingService.Resolution resolution,
+                                    String fallbackValue, String assigned) {
+        if (resolution.fallback() || resolution.userId() == null) {
+            auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+                    AuditEventTypes.ORG_ROUTING_FALLBACK, actor,
+                    "rule=" + rule + " resolved=" + resolution.userId()
+                            + " fallbackValue=" + fallbackValue + " assigned=" + assigned
+                            + " audit=" + resolution.audit()));
+        } else if (resolution.delegateApplied()) {
+            auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+                    AuditEventTypes.ORG_ROUTING_DELEGATED, actor,
+                    "rule=" + rule + " resolved=" + resolution.userId()
+                            + " assigned=" + assigned + " audit=" + resolution.audit()));
+        }
+    }
+
+    private String orgSourceUser(SlaInstanceEntity instance, JsonNode entry,
+                                 Map<String, Object> context, String actor, String rule) {
+        String explicit = entry == null ? null : evaluatedText(entry, "userId", context);
+        Task task = findTask(instance);
+        if (explicit != null && !explicit.isBlank()) {
+            return switch (explicit) {
+                case "assignee" -> task == null ? null : task.getAssignee();
+                case "owner" -> task == null ? null : task.getOwner();
+                case "starter", "initiator" -> firstNonBlank(
+                        stringValue(context.get("initiator")), starter(instance));
+                default -> explicit;
+            };
+        }
+        if (OrgDefaults.RULE_AUTHORITY.equals(rule)) {
+            return firstNonBlank(stringValue(context.get("initiator")), starter(instance),
+                    task == null ? null : task.getAssignee(), actor);
+        }
+        return firstNonBlank(task == null ? null : task.getAssignee(),
+                stringValue(context.get("initiator")), starter(instance), actor);
+    }
+
+    private BigDecimal orgAmount(JsonNode entry, Map<String, Object> context) {
+        JsonNode amount = entry.get("amount");
+        if (amount != null && amount.isNumber()) {
+            return amount.decimalValue();
+        }
+        String amountText = evaluatedText(entry, "amount", context);
+        if (amountText == null) {
+            amountText = evaluatedText(entry, "amountExpression", context);
+        }
+        if (amountText != null && !amountText.isBlank()) {
+            return new BigDecimal(amountText.trim());
+        }
+        String variable = text(entry, "amountVariable");
+        Object value = variable == null ? null : context.get(variable);
+        if (value instanceof Number number) {
+            return new BigDecimal(number.toString());
+        }
+        return value == null ? null : new BigDecimal(value.toString().trim());
+    }
+
+    private String evaluatedText(JsonNode entry, String field, Map<String, Object> context) {
+        String value = text(entry, field);
+        if (value != null && value.startsWith("${")) {
+            return stringValue(expressions.evaluate(value, context));
+        }
+        return value;
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
     }
 
     private String starter(SlaInstanceEntity instance) {

@@ -199,3 +199,16 @@ base dev `36bf132`, local only):
 - Không khởi động dev stack; cổng 8080/5173/18080 sạch sau test. Chưa có
   browser screenshot cho dashboard (chưa chạy stack theo yêu cầu) — UI mới
   chứng minh bằng tsc/vitest/build, cần browser test khi tích hợp vào dev.
+
+## Gộp org-directory vào dev (17/12/2026)
+- Organization/routing directory: OrgUnit/Position/UserProfile/UserPosition/
+  DelegateRule CRUD + UI Organization trong Design; SLA escalation target
+  `assigneeManager/orgUnitManager/position/authority` (selection `orgRule`,
+  email recipient `org:<rule>`) với fallback + audit
+  ORG_ROUTING_FALLBACK/DELEGATED; approval authority limit, manager-chain,
+  segregation of duties, delegate/substitute.
+- Kiểm chứng bản gộp: mvn 290 run / 0 fail / 6 skipped (gate sandbox),
+  vitest 225/225, tsc + build PASS, browser Chromium thật Organization +
+  SLA dashboard KPI 0 pageerror (evidence 134/135, PNG local).
+- Partial: chưa import CSV/LDAP/SCIM; approval check chưa enforce tự động
+  tại complete task; Work chưa badge delegate/position.

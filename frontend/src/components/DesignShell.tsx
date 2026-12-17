@@ -19,7 +19,7 @@ import { eventApi } from './eventregistry/api';
 import { newChannel, newEvent } from './eventregistry/logic';
 import { TestPanel } from './TestPanel';
 import {
-  ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
+  ApartmentOutlined, ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
   DatabaseOutlined, FormOutlined, ImportOutlined, LayoutOutlined,
   ArrowLeftOutlined, CloseOutlined, HomeOutlined, NodeIndexOutlined, PlusOutlined, SaveOutlined,
   ProfileOutlined, ReloadOutlined, RocketOutlined, RollbackOutlined,
@@ -63,6 +63,9 @@ const DmnEditor = lazy(() =>
 const CmmnEditor = lazy(() =>
   import('./cmmn/CmmnEditor').then((m) => ({ default: m.CmmnEditor })),
 );
+const OrgPanel = lazy(() =>
+  import('./org/OrgPanel').then((m) => ({ default: m.OrgPanel })),
+);
 
 // Design shell v1: workspace/app selector + unified model list (filter by
 // type, search) + unified properties panel; clicking a model opens its
@@ -71,7 +74,7 @@ const CmmnEditor = lazy(() =>
 // visual editors (diagram-js canvas / decision table).
 // Logs & OpenAPI import stay reachable as utility views inside Design.
 
-type UtilityView = 'models' | 'logs' | 'import';
+type UtilityView = 'models' | 'org' | 'logs' | 'import';
 
 const TYPE_LABEL = new Map(MODEL_TYPES.map((t) => [t.type, t.label]));
 
@@ -333,6 +336,8 @@ export function DesignShell({ identity }: { identity: Identity }) {
         <div className="tabs" style={{ marginBottom: 0 }}>
           <button type="button" className={`tab${utility === 'models' ? ' active' : ''}`}
             onClick={() => setUtility('models')}><AppstoreOutlined aria-hidden /> Models</button>
+          <button type="button" className={`tab${utility === 'org' ? ' active' : ''}`}
+            onClick={() => setUtility('org')}><ApartmentOutlined aria-hidden /> Organization</button>
           <IconBtn label="Logs" active={utility === 'logs'}
             onClick={() => setUtility('logs')}><UnorderedListOutlined /></IconBtn>
           <IconBtn label="Import OpenAPI" active={utility === 'import'}
@@ -346,6 +351,11 @@ export function DesignShell({ identity }: { identity: Identity }) {
       {error && <div className="alert error">{error}</div>}
       {notice && <div className="alert success">{notice}</div>}
 
+      {utility === 'org' && (
+        <Suspense fallback={<p className="muted">Loading…</p>}>
+          <OrgPanel identity={identity} />
+        </Suspense>
+      )}
       {utility === 'logs' && <LogsPanel identity={identity} />}
       {utility === 'import' && (
         <OpenApiImport
