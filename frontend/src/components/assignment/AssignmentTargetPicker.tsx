@@ -21,16 +21,16 @@ import {
 export const ASSIGNMENT_TYPE_META: Record<AssignmentTargetType, {
   label: string; icon: React.ReactNode;
 }> = {
-  user: { label: 'User', icon: <UserOutlined aria-hidden /> },
-  group: { label: 'Group', icon: <TeamOutlined aria-hidden /> },
-  role: { label: 'Role', icon: <IdcardOutlined aria-hidden /> },
-  orgUnit: { label: 'Org unit', icon: <ApartmentOutlined aria-hidden /> },
-  position: { label: 'Position', icon: <ContactsOutlined aria-hidden /> },
-  managerOf: { label: 'Manager', icon: <UserSwitchOutlined aria-hidden /> },
-  orgUnitManager: { label: 'Unit mgr', icon: <ApartmentOutlined aria-hidden /> },
-  authority: { label: 'Authority', icon: <DollarCircleOutlined aria-hidden /> },
-  caseRole: { label: 'Case role', icon: <TagsOutlined aria-hidden /> },
-  expression: { label: 'Expression', icon: <FunctionOutlined aria-hidden /> },
+  user: { label: 'Người dùng', icon: <UserOutlined aria-hidden /> },
+  group: { label: 'Nhóm', icon: <TeamOutlined aria-hidden /> },
+  role: { label: 'Vai trò', icon: <IdcardOutlined aria-hidden /> },
+  orgUnit: { label: 'Đơn vị', icon: <ApartmentOutlined aria-hidden /> },
+  position: { label: 'Vị trí', icon: <ContactsOutlined aria-hidden /> },
+  managerOf: { label: 'Quản lý của', icon: <UserSwitchOutlined aria-hidden /> },
+  orgUnitManager: { label: 'Trưởng đơn vị', icon: <ApartmentOutlined aria-hidden /> },
+  authority: { label: 'Hạn mức duyệt', icon: <DollarCircleOutlined aria-hidden /> },
+  caseRole: { label: 'Vai trò case', icon: <TagsOutlined aria-hidden /> },
+  expression: { label: 'Biểu thức', icon: <FunctionOutlined aria-hidden /> },
 };
 
 const KEY_PLACEHOLDER: Partial<Record<AssignmentTargetType, string>> = {
@@ -152,7 +152,6 @@ export function AssignmentTargetPicker({
         <span className="assignment-option">
           <span className="assignment-option-label">{option.label}</span>
           {option.label !== option.key && <code>{option.key}</code>}
-          {option.source && <span className="badge">{option.source}</span>}
           {option.memberCount != null && (
             <span className="badge" title="Members">
               <TeamOutlined aria-hidden /> {option.memberCount}
@@ -258,9 +257,9 @@ export function AssignmentTargetPicker({
         showFallback || target.fallback ? (
           <div className="assignment-fallback">
             <span className="assignment-fallback-label">
-              Fallback
+              Nếu trống, giao cho
               <button type="button" className="assignment-clear"
-                aria-label="Remove fallback" title="Remove fallback"
+                aria-label="Bỏ phương án dự phòng" title="Bỏ phương án dự phòng"
                 onClick={() => {
                   setShowFallback(false);
                   patch({ fallback: undefined });
@@ -285,19 +284,21 @@ export function AssignmentTargetPicker({
         ) : (
           <button type="button" className="assignment-add-fallback"
             onClick={() => setShowFallback(true)}>
-            <PlusOutlined aria-hidden /> Fallback
+            <PlusOutlined aria-hidden /> Nếu trống…
           </button>
         )
       )}
 
       {showPreview && depth === 0 && (
-        <div className="assignment-preview" aria-label="Assignment preview">
-          <EyeOutlined aria-hidden />
+        <div className="assignment-preview" aria-label="Xem trước người nhận">
+          <span className="assignment-preview-label">
+            <EyeOutlined aria-hidden /> Người nhận
+          </span>
           <Input
-            aria-label="Preview initiator"
+            aria-label="Người khởi tạo mẫu để xem trước"
             size="small"
             value={initiator}
-            placeholder="initiator"
+            placeholder="Người khởi tạo mẫu"
             onChange={(e) => setInitiator(e.target.value)}
           />
           <span className="assignment-preview-result">
@@ -318,7 +319,7 @@ export function AssignmentTargetPicker({
             ))}
             {preview?.empty && (
               <span className="badge warning">
-                <WarningOutlined aria-hidden /> empty
+                <WarningOutlined aria-hidden /> chưa có người nhận
               </span>
             )}
             {preview?.warnings.map((warning) => (

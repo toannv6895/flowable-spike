@@ -330,11 +330,17 @@ export function FormBuilder({
       } else if ((event.key === 'Delete' || event.key === 'Backspace')
         && !editing && selectedId) {
         event.preventDefault(); removeSelected();
+      } else if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+        && !editing && selectedId) {
+        // Di chuyển thứ tự bằng phím (toolbar nổi chỉ còn nhân bản/xoá).
+        event.preventDefault();
+        applySchema({ ...schema, components: moveSibling(
+          schema.components, selectedId, event.key === 'ArrowUp' ? -1 : 1) });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, duplicateSelected, removeSelected, selectedId]);
+  }, [undo, redo, duplicateSelected, removeSelected, selectedId, schema]);
   const applyComponents = (components: FormComponent[]) =>
     applySchema({ ...schema, components });
   const patchSelected = (patch: Partial<FormComponent>) => {
@@ -3413,23 +3419,9 @@ function BuilderItem(props: BuilderListProps & {
         </span>
       )}
       <CanvasMock component={component} locale={locale} />
-      {(
+      {isSelected && (
         <span className="builder-floating-toolbar" role="toolbar"
           aria-label="Thao tác component">
-          <button type="button" title="Di chuyển lên" aria-label="Di chuyển lên"
-            disabled={index === 0}
-            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, -1); }}><ArrowUpOutlined /></button>
-          <button type="button" title="Di chuyển xuống" aria-label="Di chuyển xuống"
-            disabled={index === props.listLength - 1}
-            onClick={(event) => { event.stopPropagation(); props.onMoveSibling(component.id, 1); }}><ArrowDownOutlined /></button>
-          {[12, 6, 4, 3].map((quickSpan) => (
-            <button key={quickSpan} type="button"
-              className={span === quickSpan ? 'active' : ''}
-              title={`Bề rộng ${quickSpan}/12`}
-              onClick={(event) => { event.stopPropagation(); props.onResize(component.id, quickSpan); }}>
-              {quickSpan === 12 ? '12' : `1/${12 / quickSpan}`}
-            </button>
-          ))}
           <button type="button" title="Nhân bản (Ctrl+D)" aria-label="Nhân bản"
             onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }}><CopyOutlined /></button>
           <button type="button" title="Xoá (Delete)" aria-label="Xoá"
