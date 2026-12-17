@@ -39,7 +39,7 @@ class FormOutcomeEditorTest {
                   "visibleWhen":{"op":"gt","variable":"amount","value":0},
                   "enabledWhen":{"op":"notEmpty","variable":"amount"},
                   "optionalOutcomeFormKey":"approveExtra",
-                  "navigationUrl":"/work","styleClass":"btn-approve"}]""");
+                  "navigationUrl":"/work","styleClass":"highlight"}]""");
         assertThat(definitionValidator.validate(full)).isEmpty();
         var old = definition("""
                 [{"value":"submit","label":{"vi":"Gửi","en":"Submit"},"primary":true}]""");

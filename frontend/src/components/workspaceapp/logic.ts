@@ -75,3 +75,27 @@ export function slugify(key: string): string {
     .replace(/-+/g, '-').replace(/^-|-$/g, '');
   return slug || 'page';
 }
+
+/** Theme Workspace App định sẵn: accent + nền menu/header ở Work.
+ *  Giá trị cũ default/light/dark giữ nguyên; lạ -> default. */
+export interface WorkspaceTheme {
+  name: string;
+  accent: string;
+  menuBg: string;
+  headerBg: string;
+  activeBg: string;
+}
+
+export const WORKSPACE_THEMES: readonly WorkspaceTheme[] = [
+  { name: 'default', accent: '#1677ff', menuBg: 'transparent', headerBg: 'transparent', activeBg: 'rgba(22,119,255,0.14)' },
+  { name: 'light', accent: '#1677ff', menuBg: '#f0f5ff', headerBg: '#f0f5ff', activeBg: 'rgba(22,119,255,0.16)' },
+  { name: 'dark', accent: '#69b1ff', menuBg: '#141414', headerBg: '#1f1f1f', activeBg: 'rgba(105,177,255,0.22)' },
+  { name: 'green', accent: '#389e0d', menuBg: '#f6ffed', headerBg: '#f6ffed', activeBg: 'rgba(56,158,13,0.14)' },
+  { name: 'purple', accent: '#722ed1', menuBg: '#f9f0ff', headerBg: '#f9f0ff', activeBg: 'rgba(114,46,209,0.14)' },
+  { name: 'orange', accent: '#d46b08', menuBg: '#fff7e6', headerBg: '#fff7e6', activeBg: 'rgba(212,107,8,0.14)' },
+];
+
+export function workspaceTheme(name: string | undefined): WorkspaceTheme {
+  return WORKSPACE_THEMES.find((theme) => theme.name === name)
+    ?? WORKSPACE_THEMES[0];
+}

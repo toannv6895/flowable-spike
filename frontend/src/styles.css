@@ -192,10 +192,17 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-mock { display: inline-flex; align-items: center; color: var(--muted); font-size: 13px; }
 .mock-input, .mock-textarea { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 5px 10px; min-width: 130px; justify-content: space-between; }
 .mock-textarea { min-height: 38px; align-items: flex-start; }
-.mock-heading { font-size: 17px; font-weight: 700; color: var(--text); }
+.mock-heading { font-size: 17px; font-weight: 700; color: var(--text); display: block; width: 100%; }
 .mock-divider { flex: 1 1 80px; border-top: 1px solid var(--border); }
 .mock-dashed { border: 1px dashed var(--border); border-radius: 7px; padding: 6px 12px; }
-.mock-button { background: var(--accent); color: #fff; border-radius: 7px; padding: 5px 14px; font-weight: 600; }
+.mock-button { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 5px 14px; font-weight: 600; }
+.mock-button-primary { background: #1677ff; border-color: #1677ff; color: #fff; }
+.mock-button-danger { background: #ff4d4f; border-color: #ff4d4f; color: #fff; }
+.mock-button-dashed { border-style: dashed; }
+.mock-button-link { background: none; border-color: transparent; color: #1677ff; }
+.mock-button-text { background: none; border-color: transparent; }
+.mock-button-small { padding: 1px 8px; font-size: 12px; }
+.mock-button-large { padding: 9px 20px; font-size: 15px; }
 .mock-link { color: var(--accent); text-decoration: underline; }
 .mock-alert { background: rgba(255,184,79,.12); border: 1px solid var(--warning); border-radius: 7px; padding: 5px 10px; color: var(--text); }
 .mock-progress { width: 140px; height: 8px; background: var(--bg); border-radius: 99px; overflow: hidden; }
@@ -1238,3 +1245,31 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
   white-space: normal; height: auto; min-height: 32px;
   overflow-wrap: anywhere; max-width: 100%;
 }
+
+/* Styling component: style class định sẵn (definition chỉ chọn từ
+   STYLE_CLASSES, không CSS tùy ý). Áp cả runtime lẫn canvas mock. */
+.flw-style-card-shadow { box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16); }
+.flw-style-muted { opacity: 0.72; }
+.flw-style-highlight { background: #fffbe6; border: 1px solid #ffe58f; border-radius: 8px; padding: 8px; }
+.flw-style-compact { padding: 4px 8px !important; font-size: 12px; }
+.flw-style-bordered { border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.flw-style-rounded { border-radius: 16px !important; }
+.flw-styled { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.builder-style-colors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.builder-style-colors input[type="color"] { width: 100%; height: 32px; padding: 2px; }
+.wa-theme-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border); vertical-align: -2px; margin-left: 8px; }
+
+/* Theme Workspace App ở runtime Work: biến màu theo app đang mở,
+   áp cho menu (nền/accent/active) và header trang. */
+.workspace-app-layout {
+  --wa-accent: #1677ff;
+  --wa-menu-bg: transparent;
+  --wa-header-bg: transparent;
+  --wa-active-bg: rgba(22, 119, 255, 0.14);
+}
+.workspace-app-menu { background: var(--wa-menu-bg); }
+.workspace-app-item:hover { background: var(--wa-active-bg); }
+.workspace-app-item.active { background: var(--wa-active-bg); color: var(--wa-accent); }
+.workspace-app-item.app { color: var(--wa-accent); }
+.workspace-app-page-card { background: var(--wa-header-bg); }
+.workspace-app-page-head { border-bottom: 2px solid var(--wa-accent); padding-bottom: 8px; }

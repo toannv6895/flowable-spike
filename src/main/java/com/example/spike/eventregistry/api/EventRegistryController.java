@@ -16,6 +16,9 @@ import com.example.spike.eventregistry.domain.ValidationProblem;
 import com.example.spike.eventregistry.engine.EngineJsonGenerator;
 import com.example.spike.eventregistry.engine.MappingXmlGenerator;
 import com.example.spike.eventregistry.external.ChannelPollService;
+import com.example.spike.eventregistry.domain.ErrorCodes;
+import com.example.spike.eventregistry.domain.EventRegistryException;
+import com.example.spike.form.application.ComponentPermissionService;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.flowable.eventregistry.api.EventRepositoryService;
@@ -51,6 +54,7 @@ public class EventRegistryController {
     private final MappingXmlGenerator xmlGenerator;
     private final EventRepositoryService eventRepositoryService;
     private final ChannelPollService channelPollService;
+    private final ComponentPermissionService componentPermissions;
 
     public EventRegistryController(EventDefinitionService eventService,
                                    ChannelDefinitionService channelService,
@@ -60,7 +64,8 @@ public class EventRegistryController {
                                    EngineJsonGenerator jsonGenerator,
                                    MappingXmlGenerator xmlGenerator,
                                    EventRepositoryService eventRepositoryService,
-                                   ChannelPollService channelPollService) {
+                                   ChannelPollService channelPollService,
+                                   ComponentPermissionService componentPermissions) {
         this.eventService = eventService;
         this.channelService = channelService;
         this.mappingService = mappingService;
@@ -70,6 +75,31 @@ public class EventRegistryController {
         this.xmlGenerator = xmlGenerator;
         this.eventRepositoryService = eventRepositoryService;
         this.channelPollService = channelPollService;
+        this.componentPermissions = componentPermissions;
+    }
+
+    /**
+     * Optional componentRef on publish/send: a form/page button naming
+     * itself gets its permissionGroups enforced server-side (403 when the
+     * caller is in none of them, 400 on a malformed ref).
+     */
+    private void requireComponentPermission(EventAccessControl.Identity identity,
+                                            PublishRequest request) {
+        if (request == null || request.componentRef() == null) {
+            return;
+        }
+        var ref = request.componentRef();
+        var denial = componentPermissions.check(identity.effectiveTenant(),
+                identity.groups(), identity.isSystem(),
+                ref.definitionKey(), ref.modelType(), ref.componentId());
+        if (denial != null) {
+            throw new EventRegistryException(
+                    denial.status() == 403 ? ErrorCodes.FORBIDDEN
+                            : ErrorCodes.PAYLOAD_INVALID,
+                    denial.status(), denial.message(),
+                    List.of(new ValidationProblem(denial.problemId(), null,
+                            denial.message())));
+        }
     }
 
     @GetMapping(ApiPaths.EVENTS)
@@ -345,6 +375,7 @@ public class EventRegistryController {
             @RequestBody PublishRequest request) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessEvents(identity);
+        requireComponentPermission(identity, request);
         return runtimeService.publishInbound(identity.effectiveTenant(), request.channelKey(),
                 request.eventKey(), request.payload(), request.dedupKey(), "api");
     }
@@ -357,6 +388,7 @@ public class EventRegistryController {
             @RequestBody PublishRequest request) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessEvents(identity);
+        requireComponentPermission(identity, request);
         return runtimeService.sendOutbound(identity.effectiveTenant(), request.channelKey(),
                 request.eventKey(), request.payload(), request.dedupKey(), "api");
     }

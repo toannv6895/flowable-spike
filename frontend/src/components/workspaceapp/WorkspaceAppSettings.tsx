@@ -10,7 +10,7 @@ import { IconBtn, toastError, toastSuccess } from '../ui';
 import {
   workspaceAppApi, WorkspaceAppConfig, WorkspaceAppPageMount,
 } from './api';
-import { slugify, sortPages } from './logic';
+import { slugify, sortPages, WORKSPACE_THEMES, workspaceTheme } from './logic';
 
 // Design-side Workspace App settings for one app: enable, url, icon,
 // theme, order, app access, and the mounted pages (add from page
@@ -18,7 +18,6 @@ import { slugify, sortPages } from './logic';
 // icon actions with tooltips.
 
 const ICONS = ['appstore', 'dashboard', 'layout', 'home', 'folder', 'team', 'bank', 'file'];
-const THEMES = ['default', 'light', 'dark'];
 
 export interface PageModelOption {
   key: string;
@@ -169,10 +168,16 @@ export function WorkspaceAppSettings(props: {
             </div>
             <div className="field">
               <label htmlFor="wa-theme">Theme</label>
-              <select id="wa-theme" value={config.theme}
-                onChange={(e) => patch({ theme: e.target.value })}>
-                {THEMES.map((theme) => <option key={theme} value={theme}>{theme}</option>)}
-              </select>
+              <span className="row">
+                <select id="wa-theme" value={workspaceTheme(config.theme).name}
+                  onChange={(e) => patch({ theme: e.target.value })}>
+                  {WORKSPACE_THEMES.map((theme) => (
+                    <option key={theme.name} value={theme.name}>{theme.name}</option>
+                  ))}
+                </select>
+                <span className="wa-theme-swatch" aria-hidden
+                  style={{ background: workspaceTheme(config.theme).accent }} />
+              </span>
             </div>
             <div className="field">
               <label htmlFor="wa-order">Order</label>

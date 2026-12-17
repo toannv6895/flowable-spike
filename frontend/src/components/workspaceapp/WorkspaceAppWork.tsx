@@ -14,7 +14,8 @@ import {
   ResolvedWorkspacePage, workspaceAppApi, WorkspaceAppList, WorkspaceAppRef,
 } from './api';
 import {
-  firstPage, homepageHash, isSelected, pageHash, pageLabel, sortApps, WORK_HASH,
+  firstPage, homepageHash, isSelected, pageHash, pageLabel, sortApps,
+  WORK_HASH, workspaceTheme,
 } from './logic';
 
 // Work shell with Workspace App menu: favorites, then each app (level 1)
@@ -141,9 +142,19 @@ export function WorkspaceAppWork(props: {
 
   const apps = list?.apps ?? [];
   const favorites = list?.favorites ?? [];
+  const currentApp = route
+    ? apps.find((app) => app.urlSegment === route.appUrl) : undefined;
+  const theme = workspaceTheme(resolved?.app.theme ?? currentApp?.theme);
 
   return (
-    <div className="workspace-app-layout">
+    <div className="workspace-app-layout"
+      data-wa-theme={theme.name}
+      style={{
+        '--wa-accent': theme.accent,
+        '--wa-menu-bg': theme.menuBg,
+        '--wa-header-bg': theme.headerBg,
+        '--wa-active-bg': theme.activeBg,
+      } as React.CSSProperties}>
       <nav className="card workspace-app-menu" aria-label="Workspace App">
         <button type="button"
           className={`workspace-app-item${route === null ? ' active' : ''}`}
@@ -195,8 +206,9 @@ export function WorkspaceAppWork(props: {
       <div className="workspace-app-main">
         {route === null && props.children}
         {route !== null && (
-          <section className="card">
-            <div className="row" style={{ justifyContent: 'space-between' }}>
+          <section className="card workspace-app-page-card">
+            <div className="row workspace-app-page-head"
+              style={{ justifyContent: 'space-between' }}>
               <h2 style={{ margin: 0 }}>
                 {resolved ? pageLabel(resolved.page, locale) : route.pageUrl}
               </h2>

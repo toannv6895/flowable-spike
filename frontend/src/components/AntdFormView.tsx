@@ -13,11 +13,22 @@ import dayjs from 'dayjs';
 import { Identity } from '../api/types';
 import { identityHeaders, requestJson } from '../formspike/api';
 import {
-  collectPayload, createInstancePayload, effectiveDatasource, fieldNames,
+  collectPayload, effectiveDatasource, fieldNames,
   isDatasourceComplete, isDisabled, isRequired, isVisible,
-  parseScriptAction, safeHref,
-  serviceRequestBody, staticOptions, userEventPayload, Values,
+  safeHref, staticOptions, userEventPayload, Values,
 } from '../formspike/antdAdapter';
+import {
+  applyDefaultValues, componentActions, computeComputedValues,
+  flatFormComponents, hasButtonPermission, OnChangeGuard, runActionChain,
+  safeNavigationUrl,
+} from '../formspike/actions';
+import {
+  applyResponseMapping, evaluateExpression, isEmptyValue,
+  isValidExpression, parseAssignments, resolveTemplateValue,
+} from '../formspike/expression';
+import {
+  FieldValidationError, validateComponents, validateValue,
+} from '../formspike/validation';
 import {
   CREATE_INSTANCE_ACTION_URL, DATA_OBJECT_DATASOURCE_URL, EVENT_PUBLISH_URL, FILE_UPLOAD_URL,
   SERVICE_REGISTRY_DATASOURCE_URL, USER_EVENT_ACTION_URL, formSubmitUrl,
@@ -29,8 +40,8 @@ import {
   normalizeInitialVariables,
 } from '../formspike/normalize';
 import {
-  FormComponent, FormOutcome, FormSchema, layoutOffset, layoutSpan, Locale,
-  resolveLabel,
+  FormAction, FormComponent, FormOutcome, FormSchema, layoutOffset,
+  layoutSpan, Locale, resolveLabel,
 } from '../formspike/schema';
 import { evaluateCondition, validateWizardStep } from '../formspike/wizard';
 import {
@@ -41,6 +52,9 @@ import {
 import {
   EMPTY_PAGE_CONTEXT, PageContext, resolveExpression, resolveParameters,
 } from '../formspike/pageUnify';
+import {
+  antdButtonProps, componentClassName, componentCssStyle, styleClassName,
+} from '../formspike/styling';
 import { assignmentApi } from './assignment/api';
 import {
   KEY_TARGET_TYPES, parseAssignmentTarget,
@@ -61,6 +75,14 @@ interface Ctx {
   errors: { name: string; errors: string[] }[];
   setValues: (updater: (prev: Values) => Values) => void;
   pageContext: PageContext;
+  userGroups: string[];
+  reloadKeys: Record<string, number>;
+  /** Chạy chuỗi action của nút/input; trả lỗi nếu dừng giữa chừng. */
+  runActions: (
+    component: FormComponent, actions: FormAction[],
+  ) => Promise<{ ok: boolean; error?: string; results: unknown[] }>;
+  /** Validate toàn bộ field trước action gọi API trên page. */
+  validateBeforeAction: () => Promise<FieldValidationError[]>;
 }
 
 const t = (locale: Locale, vi: string, en: string) => (locale === 'vi' ? vi : en);
@@ -106,7 +128,8 @@ function datasourceOptions(ctx: Ctx, c: FormComponent) {
       value: String(item.value ?? ''),
     }));
     }, [ctx.identity, ctx.locale, JSON.stringify(c.datasource ?? {}),
-    JSON.stringify(c.parameters ?? {}), JSON.stringify(ctx.values)]);
+    JSON.stringify(c.parameters ?? {}), JSON.stringify(ctx.values),
+    ctx.reloadKeys[c.id] ?? 0]);
 }
 
 function PickerField(props: {
@@ -374,10 +397,61 @@ function FileField(props: {
   );
 }
 
-/** Nút hành động dùng chung: actionButton, button (có action thì như
- *  actionButton, không thì nút thường), expressionButton (script literal
- *  trong expression), serviceButton (service registry), createInstanceButton
- *  và userEventListenerButton (endpoint /api/forms/actions/*). */
+/** Action thiếu cấu hình / script không hỗ trợ -> nút disabled. */
+function actionConfigProblem(
+  component: FormComponent, actions: FormAction[],
+): 'unsupported' | 'missing' | null {
+  if (component.type === 'expressionButton' && actions.length === 0) {
+    return 'missing';
+  }
+  if (component.type === 'userEventListenerButton'
+    && !component.planItemDefinitionId?.trim()) {
+    return 'missing';
+  }
+  for (const action of actions) {
+    switch (action.kind) {
+      case 'script':
+        if (!action.script?.trim()) return 'missing';
+        if (!parseAssignments(action.script, {})) return 'unsupported';
+        break;
+      case 'assign':
+        if (!action.targetVariable?.trim() || !action.expression?.trim()) {
+          return 'missing';
+        }
+        if (!isValidExpression(action.expression)) return 'unsupported';
+        break;
+      case 'service':
+        if (!action.serviceKey?.trim() || !action.operationKey?.trim()) {
+          return 'missing';
+        }
+        break;
+      case 'event':
+        if (!action.channelKey?.trim()) return 'missing';
+        break;
+      case 'createInstance':
+        if (!(action.definitionKey ?? component.definitionKey)?.trim()) {
+          return 'missing';
+        }
+        break;
+      case 'navigation':
+        if (!action.navigationUrl?.trim()) return 'missing';
+        break;
+      case 'reload':
+        if (!action.targetComponentId?.trim()) return 'missing';
+        break;
+      default:
+        return 'unsupported';
+    }
+  }
+  return null;
+}
+
+const API_ACTION_KINDS = new Set(['service', 'event', 'createInstance']);
+
+/** Nút hành động dùng chung: actions[] tuần tự (assign/script/service/
+ *  event/createInstance/navigation/reload) hoặc cấu hình cũ một action
+ *  (action/expression/definitionKey/datasource service). Confirm dialog,
+ *  permissionGroups, responseMapping, validate trước API trên page. */
 function ActionButtonView(props: {
   ctx: Ctx; component: FormComponent; scope: Values;
 }) {
@@ -385,29 +459,16 @@ function ActionButtonView(props: {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<
     { type: 'success' | 'error'; text: string } | null>(null);
-  const action = c.action;
-  const script = c.type === 'expressionButton'
-    ? (c.expression ?? action?.script)
-    : action?.kind === 'script' ? action.script : undefined;
-  const assignments = script !== undefined ? parseScriptAction(script) : null;
-  const unsupported = script !== undefined && !assignments;
-  const serviceBody = c.type === 'serviceButton' || action?.kind === 'service'
-    ? serviceRequestBody(c) : null;
-  const missingConfig = (c.type === 'expressionButton' && !script)
-    || (c.type === 'serviceButton' && !serviceBody)
-    || (c.type === 'createInstanceButton' && !c.definitionKey?.trim())
-    || (c.type === 'userEventListenerButton'
-      && !c.planItemDefinitionId?.trim())
-    || (action?.kind === 'service' && !serviceBody)
-    || (action?.kind === 'event' && !action.channelKey?.trim());
-  const tooltip = unsupported
+  const actions = componentActions(c);
+  const problem = actionConfigProblem(c, actions);
+  const tooltip = problem === 'unsupported'
     ? t(ctx.locale,
-      'Script không hỗ trợ: chỉ gán literal dạng biến = giá trị.',
-      'Unsupported script: only literal assignments.')
-    : missingConfig
+      'Script/biểu thức không hỗ trợ.',
+      'Unsupported script/expression.')
+    : problem === 'missing'
       ? t(ctx.locale,
-        'Chưa cấu hình đủ cho nút này (definitionKey/planItemDefinitionId/service).',
-        'This button is not fully configured (definitionKey/planItemDefinitionId/service).')
+        'Chưa cấu hình đủ cho nút này.',
+        'This button is not fully configured.')
       : c.tooltip === undefined
         ? undefined : resolveLabel(c.tooltip, ctx.locale);
   const fail = (error: unknown) => {
@@ -415,134 +476,104 @@ function ActionButtonView(props: {
     setStatus({ type: 'error', text });
     ctx.handlers?.onApiError?.(text);
   };
-  const currentValues = (): Values => ({
-    ...ctx.values, ...ctx.form.getFieldsValue(true), ...scope,
-  });
-  const onClick = async () => {
-    if (assignments) {
-      ctx.form.setFieldsValue(assignments);
-      ctx.setValues((prev) => ({ ...prev, ...assignments }));
+
+  const runUserEvent = async () => {
+    const values = { ...ctx.values, ...ctx.form.getFieldsValue(true), ...scope };
+    const payload = userEventPayload(c, values);
+    if (!payload) {
+      fail(new Error(t(ctx.locale,
+        'Thiếu caseInstanceId (biến cấu hình hoặc biến caseInstanceId) hoặc planItemDefinitionId.',
+        'Missing caseInstanceId (configured variable or caseInstanceId variable) or planItemDefinitionId.')));
       return;
     }
-    if (c.type === 'createInstanceButton') {
-      const variables = collectPayload(
-        ctx.schema, currentValues(), ctx.identity.user);
-      delete variables.outcome;
-      const payload = createInstancePayload(c, variables);
-      if (!payload) return;
-      setBusy(true);
-      setStatus(null);
-      try {
-        const body = await requestJson<Record<string, unknown>>(
-          ctx.identity, CREATE_INSTANCE_ACTION_URL,
-          { method: 'POST', body: JSON.stringify(payload) });
-        const id = body?.instanceId ?? body?.processInstanceId
-          ?? body?.caseInstanceId ?? body?.id;
+    await requestJson(ctx.identity, USER_EVENT_ACTION_URL, {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        componentRef: {
+          definitionKey: ctx.schema.key,
+          modelType: ctx.schema.modelType ?? 'form',
+          componentId: c.id,
+        },
+      }),
+    });
+    setStatus({
+      type: 'success',
+      text: t(ctx.locale,
+        'Đã kích hoạt user event listener.',
+        'User event listener triggered.'),
+    });
+  };
+
+  const validateFirst = async (): Promise<boolean> => {
+    // Page: validate toàn bộ required/validations trước confirm/API.
+    const callsApi = c.type === 'userEventListenerButton'
+      || actions.some((action) => API_ACTION_KINDS.has(action.kind));
+    if (ctx.schema.modelType === 'page' && callsApi) {
+      const errors = await ctx.validateBeforeAction();
+      if (errors.length > 0) {
         setStatus({
-          type: 'success',
-          text: t(ctx.locale,
-            `Đã tạo ${payload.kind === 'case' ? 'case' : 'process'} instance${id ? ` ${String(id)}` : ''}.`,
-            `Created ${payload.kind} instance${id ? ` ${String(id)}` : ''}.`),
+          type: 'error',
+          text: errors.map((error) => error.message).join(' '),
         });
-        if (c.navigationUrl) {
-          const target = resolveExpression(
-            c.navigationUrl.replace(/\{\{\s*\$response\.(?:id|instanceId|caseInstanceId|processInstanceId)\s*\}\}/g,
-              encodeURIComponent(String(id ?? ''))),
-            { ...ctx.pageContext, temp: currentValues() }, currentValues());
-          if (target.startsWith('#/')) window.location.hash = target.slice(1);
-          else if (/^\/(?!\/)/.test(target)) window.location.assign(target);
-        }
-      } catch (error) {
-        fail(error);
-      } finally {
-        setBusy(false);
+        return false;
       }
-      return;
     }
-    if (c.type === 'userEventListenerButton') {
-      const payload = userEventPayload(c, currentValues());
-      if (!payload) {
-        fail(new Error(t(ctx.locale,
-          'Thiếu caseInstanceId (biến cấu hình hoặc biến caseInstanceId) hoặc planItemDefinitionId.',
-          'Missing caseInstanceId (configured variable or caseInstanceId variable) or planItemDefinitionId.')));
+    return true;
+  };
+
+  const run = async () => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      if (c.type === 'userEventListenerButton' && actions.length === 0) {
+        await runUserEvent();
         return;
       }
-      setBusy(true);
-      setStatus(null);
-      try {
-        await requestJson(ctx.identity, USER_EVENT_ACTION_URL, {
-          method: 'POST', body: JSON.stringify(payload),
-        });
-        setStatus({
-          type: 'success',
-          text: t(ctx.locale,
-            'Đã kích hoạt user event listener.',
-            'User event listener triggered.'),
-        });
-      } catch (error) {
-        fail(error);
-      } finally {
-        setBusy(false);
+      const result = await ctx.runActions(c, actions);
+      if (!result.ok) {
+        fail(new Error(result.error ?? 'Action failed.'));
+        return;
       }
-      return;
+      const successText = successMessage(ctx.locale, c, actions, result.results);
+      if (successText) setStatus({ type: 'success', text: successText });
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
     }
-    if (action?.kind === 'event') {
-      const variables = collectPayload(
-        ctx.schema, currentValues(), ctx.identity.user);
-      delete variables.outcome;
-      setBusy(true);
-      setStatus(null);
-      try {
-        const body = await requestJson<Record<string, unknown>>(
-          ctx.identity, EVENT_PUBLISH_URL, {
-            method: 'POST',
-            body: JSON.stringify({
-              channelKey: action.channelKey,
-              eventKey: action.eventKey,
-              payload: { ...(action.parameters ?? {}), ...variables },
-            }),
-          });
-        setStatus({
-          type: body?.status === 'FAILED' ? 'error' : 'success',
-          text: t(ctx.locale,
-            `Đã publish event ${String(body?.eventKey ?? action.eventKey ?? '')} (${String(body?.status ?? '')}).`,
-            `Published event ${String(body?.eventKey ?? action.eventKey ?? '')} (${String(body?.status ?? '')}).`),
-        });
-      } catch (error) {
-        fail(error);
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-    if (serviceBody) {
-      setBusy(true);
-      setStatus(null);
-      try {
-        await requestJson(ctx.identity, SERVICE_REGISTRY_DATASOURCE_URL, {
-          method: 'POST', body: JSON.stringify(serviceBody),
-        });
-        if (c.type === 'serviceButton') {
-          setStatus({
-            type: 'success',
-            text: t(ctx.locale, 'Đã gọi service.', 'Service called.'),
-          });
-        }
-      } catch (error) {
-        fail(error);
-      } finally {
-        setBusy(false);
-      }
-    }
-    // button không action: nút thường, không làm gì thêm.
   };
+
+  const onClick = async () => {
+    if (!(await validateFirst())) return;
+    if (c.confirm) {
+      const values = { ...ctx.values, ...ctx.form.getFieldsValue(true), ...scope };
+      const resolveText = (text: string) => resolveExpression(text,
+        { ...ctx.pageContext, temp: values }, values);
+      Modal.confirm({
+        title: resolveText(resolveLabel(c.confirm.title, ctx.locale))
+          || t(ctx.locale, 'Xác nhận', 'Confirm'),
+        content: resolveText(resolveLabel(c.confirm.message, ctx.locale))
+          || undefined,
+        okText: t(ctx.locale, 'Đồng ý', 'OK'),
+        cancelText: t(ctx.locale, 'Hủy', 'Cancel'),
+        onOk: () => run(),
+      });
+      return;
+    }
+    void run();
+  };
+
   return (
     <div>
       <Button
-        className="flw-action-btn" loading={busy} tabIndex={c.tabIndex}
-        disabled={unsupported || missingConfig || isDisabled(c, scope)}
+        {...antdButtonProps(c)}
+        className={componentClassName(c, 'flw-action-btn')}
+        style={componentCssStyle(c.style)}
+        loading={busy} tabIndex={c.tabIndex}
+        disabled={problem !== null || isDisabled(c, scope)}
         title={tooltip}
-        onClick={() => void onClick()}
+        onClick={onClick}
       >
         {resolveLabel(c.label, ctx.locale)}
       </Button>
@@ -555,6 +586,37 @@ function ActionButtonView(props: {
       <DisplayDescription component={c} locale={ctx.locale} />
     </div>
   );
+}
+
+function successMessage(
+  locale: Locale,
+  component: FormComponent,
+  actions: FormAction[],
+  results: unknown[],
+): string | null {
+  for (let index = actions.length - 1; index >= 0; index -= 1) {
+    const action = actions[index];
+    const body: Record<string, unknown> = isRecord(results[index])
+      ? results[index] as Record<string, unknown> : {};
+    if (action.kind === 'createInstance') {
+      const id = body.instanceId ?? body.processInstanceId
+        ?? body.caseInstanceId ?? body.id;
+      const kind = (action.instanceKind ?? component.instanceKind) === 'case'
+        ? 'case' : 'process';
+      return t(locale,
+        `Đã tạo ${kind} instance${id ? ` ${String(id)}` : ''}.`,
+        `Created ${kind} instance${id ? ` ${String(id)}` : ''}.`);
+    }
+    if (action.kind === 'event') {
+      return t(locale,
+        `Đã publish event ${String(body.eventKey ?? action.eventKey ?? '')} (${String(body.status ?? '')}).`,
+        `Published event ${String(body.eventKey ?? action.eventKey ?? '')} (${String(body.status ?? '')}).`);
+    }
+    if (action.kind === 'service' && component.type === 'serviceButton') {
+      return t(locale, 'Đã gọi service.', 'Service called.');
+    }
+  }
+  return null;
 }
 
 /** link: chỉ href an toàn (safeHref); href nguy hiểm/rỗng hiển thị dạng
@@ -604,7 +666,8 @@ function WizardView(props: {
   if (steps.length === 0) return null;
   const current = Math.min(step, steps.length - 1);
   return (
-    <Card size="small" title={resolveLabel(c.label, ctx.locale)}>
+    <Card size="small" title={resolveLabel(c.label, ctx.locale)}
+      className={componentClassName(c)} style={componentCssStyle(c.style)}>
       <Steps
         current={current} size="small" style={{ marginBottom: 16 }}
         items={steps.map((s) => ({ title: resolveLabel(s.label, ctx.locale) }))}
@@ -656,7 +719,9 @@ function ModalView(props: {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button onClick={() => setOpen(true)}>
+      <Button {...antdButtonProps(c)}
+        className={componentClassName(c)} style={componentCssStyle(c.style)}
+        onClick={() => setOpen(true)}>
         {resolveLabel(c.triggerLabel ?? c.label, ctx.locale)}
       </Button>
       <Modal
@@ -793,9 +858,18 @@ function renderComponent(
 
   switch (c.type) {
     case 'heading':
-      return <Typography.Title level={4} style={{ margin: '8px 0' }}>{label}</Typography.Title>;
+      return (
+        <Typography.Title level={4}
+          className={componentClassName(c)}
+          style={{ margin: '8px 0', ...componentCssStyle(c.style) }}>
+          {label}
+        </Typography.Title>
+      );
     case 'label':
-      return <Typography.Paragraph>{label}</Typography.Paragraph>;
+      return (
+        <Typography.Paragraph className={componentClassName(c)}
+          style={componentCssStyle(c.style)}>{label}</Typography.Paragraph>
+      );
     case 'divider':
       return <Divider>{label || undefined}</Divider>;
     case 'blankSpace':
@@ -807,7 +881,8 @@ function renderComponent(
       return (
         <Space>
           {label ? <Typography.Text>{label}</Typography.Text> : null}
-          <Tag color={colors[c.level ?? 'info']}>
+          <Tag color={colors[c.level ?? 'info']}
+            className={componentClassName(c)} style={componentCssStyle(c.style)}>
             {resolveExpression(resolveLabel(c.text ?? c.label, ctx.locale), { ...ctx.pageContext, temp: scope }, scope)}
           </Tag>
         </Space>
@@ -828,6 +903,7 @@ function renderComponent(
       const title = c.text ? label : '';
       return (
         <Alert
+          className={componentClassName(c)} style={componentCssStyle(c.style)}
           type={c.level === 'danger' ? 'error' : (c.level ?? 'info')}
           showIcon message={title && title !== text ? title : text}
           description={title && title !== text ? text : undefined}
@@ -839,7 +915,8 @@ function renderComponent(
         ? String(scope[c.variable])
         : c.text === undefined ? '' : resolveLabel(c.text, ctx.locale);
       return (
-        <div>
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
           {label ? <Typography.Text strong>{label}: </Typography.Text> : null}
           <Typography.Text>{value}</Typography.Text>
         </div>
@@ -874,9 +951,12 @@ function renderComponent(
     case 'kpi':
     case 'scopeDetail':
       return (
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
         <UnifiedPageDataView
           identity={ctx.identity} pageKey={ctx.schema.key} component={c}
           locale={ctx.locale} handlers={ctx.handlers}
+          reloadKey={ctx.reloadKeys[c.id] ?? 0}
           parameters={resolveParameters(
             { ...(c.pageDatasource?.parameters ?? {}), ...(c.parameters ?? {}) },
             { ...ctx.pageContext, temp: scope })}
@@ -891,12 +971,14 @@ function renderComponent(
             }
           }}
         />
+        </div>
       );
     case 'chart':
       return c.pageDatasource ? (
         <UnifiedPageDataView
           identity={ctx.identity} pageKey={ctx.schema.key} component={c}
           locale={ctx.locale} handlers={ctx.handlers}
+          reloadKey={ctx.reloadKeys[c.id] ?? 0}
           parameters={resolveParameters(
             { ...(c.pageDatasource.parameters ?? {}), ...(c.parameters ?? {}) },
             { ...ctx.pageContext, temp: scope })}
@@ -904,7 +986,13 @@ function renderComponent(
         />
       ) : <ChartView component={c} locale={ctx.locale} />;
     case 'validationPanel': {
-      const messages = ctx.errors.flatMap((e) => e.errors);
+      const live = validateComponents(ctx.schema.components, scope, ctx.locale)
+        .filter((error) => error.variable
+          && !isEmptyValue(scope[error.variable]))
+        .map((error) => error.message);
+      const messages = [...new Set([
+        ...ctx.errors.flatMap((e) => e.errors), ...live,
+      ])];
       return (
         <Alert
           type={messages.length > 0 ? 'error' : 'info'} showIcon
@@ -921,6 +1009,7 @@ function renderComponent(
     case 'userEventListenerButton':
     case 'expressionButton':
     case 'serviceButton':
+      if (!hasButtonPermission(c, ctx.userGroups)) return null;
       return <ActionButtonView ctx={ctx} component={c} scope={scope} />;
     case 'link':
       return <LinkView ctx={ctx} component={c} scope={scope} />;
@@ -930,6 +1019,7 @@ function renderComponent(
           <UnifiedPageDataView
             identity={ctx.identity} pageKey={ctx.schema.key} component={c}
             locale={ctx.locale} handlers={ctx.handlers}
+            reloadKey={ctx.reloadKeys[c.id] ?? 0}
             parameters={resolveParameters(
               { ...(c.pageDatasource.parameters ?? {}), ...(c.parameters ?? {}) },
               { ...ctx.pageContext, temp: scope })}
@@ -999,12 +1089,15 @@ function renderComponent(
       return <MasterDetailView identity={ctx.identity} component={c} locale={ctx.locale} />;
     case 'panel':
       return (
-        <Card size="small" title={label || undefined}>
+        <Card size="small" title={label || undefined}
+          className={componentClassName(c)} style={componentCssStyle(c.style)}>
           {renderList(c.components ?? [], scope)}
         </Card>
       );
     case 'tabs':
       return (
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
         <Tabs
           items={(c.tabs ?? []).map((tab, index) => ({
             key: String(index),
@@ -1013,9 +1106,12 @@ function renderComponent(
             children: renderList(tab.components, scope),
           }))}
         />
+        </div>
       );
     case 'accordion':
       return (
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
         <Collapse
           items={(c.sections ?? []).map((section, index) => ({
             key: String(index),
@@ -1024,6 +1120,7 @@ function renderComponent(
             children: renderList(section.components, scope),
           }))}
         />
+        </div>
       );
     case 'wizard':
       return <WizardView ctx={ctx} component={c} renderList={renderList} />;
@@ -1035,7 +1132,8 @@ function renderComponent(
         const rowScope = isRecord(scope[c.variable])
           ? { ...scope, ...(scope[c.variable] as Values) } : scope;
         return (
-          <Card size="small" title={label || undefined}>
+          <Card size="small" title={label || undefined}
+            className={componentClassName(c)} style={componentCssStyle(c.style)}>
             <Row gutter={[16, 4]}>
               {(c.components ?? []).map((child) => (
                 <Col key={child.id} xs={24} md={layoutSpan(child) * 2}>
@@ -1048,7 +1146,8 @@ function renderComponent(
         );
       }
       return (
-        <Card size="small" title={label || undefined}>
+        <Card size="small" title={label || undefined}
+          className={componentClassName(c)} style={componentCssStyle(c.style)}>
           <Form.List name={c.variable}>
             {(fields, { add, remove }) => (
               <Space orientation="vertical" style={{ width: '100%' }}>
@@ -1096,15 +1195,13 @@ function renderComponent(
     default: {
       if (!c.variable) return null;
       const required = isRequired(c, scope);
-      const disabled = isDisabled(c, scope);
-      const rules = required ? [{
+      const disabled = isDisabled(c, scope) || Boolean(c.computed);
+      const rules = required || c.validations?.length ? [{
         validator: async (_rule: unknown, value: unknown) => {
-          const empty = value === null || value === undefined || value === ''
-            || (Array.isArray(value) && value.length === 0)
-            || (c.type === 'checkbox' && value !== true);
-          if (empty) {
-            throw new Error(t(ctx.locale,
-              `${label} là bắt buộc.`, `${label} is required.`));
+          const errors = validateValue(c, value, scope, ctx.locale,
+            { required });
+          if (errors.length > 0) {
+            throw new Error(errors[0]);
           }
         },
       }] : [];
@@ -1127,6 +1224,7 @@ function renderComponent(
             ? undefined : resolveLabel(c.description, ctx.locale)}
           required={required}
           rules={rules}
+          validateTrigger={['onBlur', 'onChange']}
           valuePropName={c.type === 'checkbox' || c.type === 'switch'
             ? 'checked' : 'value'}
           labelCol={c.labelPosition === 'left' ? { span: 8 } : undefined}
@@ -1153,23 +1251,307 @@ export interface AntdFormViewProps {
 
 export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps) {
   const [form] = Form.useForm();
-  const initial = useMemo(
-    () => (props.initialData
-      ? normalizeInitialVariables(props.schema, props.initialData) : {}),
-    [props.schema, props.initialData],
+  const userGroups = useMemo(
+    () => props.identity.groups.split(',').map((g) => g.trim()).filter(Boolean),
+    [props.identity.groups],
   );
-  const [values, setValues] = useState<Values>(initial);
+  const pageContext: PageContext = props.pageContext ?? {
+    ...EMPTY_PAGE_CONTEXT,
+    currentUser: { id: props.identity.user, groups: userGroups },
+  };
+  const extraScope = {
+    $currentUser: pageContext.currentUser,
+    $route: pageContext.route,
+  };
+  const initial = useMemo(() => {
+    const base = props.initialData
+      ? normalizeInitialVariables(props.schema, props.initialData) : {};
+    // defaultValue chỉ điền chỗ chưa có giá trị; computed tính ngay.
+    const withDefaults = applyDefaultValues(
+      props.schema.components, base, extraScope);
+    return {
+      ...withDefaults,
+      ...computeComputedValues(props.schema.components, withDefaults, extraScope),
+    };
+    // extraScope suy từ identity/pageContext, không đưa vào deps để
+    // tránh reset form khi object ngữ cảnh đổi identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.schema, props.initialData]);
+  const [values, setValuesState] = useState<Values>(initial);
   const [errors, setErrors] = useState<{ name: string; errors: string[] }[]>([]);
   const [submitting, setSubmitting] = useState('');
+  const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({});
   const handlersRef = useRef(props.handlers);
   handlersRef.current = props.handlers;
   const onDataChangeRef = useRef(props.onDataChange);
   onDataChangeRef.current = props.onDataChange;
+  const valuesRef = useRef<Values>(initial);
+  const onChangeGuardRef = useRef(new OnChangeGuard());
+
+  const setValues = useCallback((next: Values) => {
+    valuesRef.current = next;
+    setValuesState(next);
+    onDataChangeRef.current?.(next);
+  }, []);
 
   useEffect(() => {
     form.setFieldsValue(initial);
     setValues(initial);
-  }, [form, initial]);
+  }, [form, initial, setValues]);
+
+  // computed: tự cập nhật khi biến nguồn đổi, không vòng lặp (diff rỗng
+  // thì dừng).
+  useEffect(() => {
+    const diff = computeComputedValues(
+      props.schema.components, values, extraScope);
+    if (Object.keys(diff).length > 0) {
+      form.setFieldsValue(diff);
+      setValues({ ...valuesRef.current, ...diff });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [values, props.schema, form, setValues]);
+
+  const currentValues = useCallback((): Values => ({
+    ...valuesRef.current, ...form.getFieldsValue(true),
+  }), [form]);
+
+  const scopeOf = useCallback((vals: Values): Values => ({
+    ...vals,
+    $temp: vals,
+    $currentUser: pageContext.currentUser,
+    $route: pageContext.route,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [props.pageContext, props.identity]);
+
+  const componentRefOf = useCallback((component: FormComponent) => ({
+    definitionKey: props.schema.key,
+    modelType: props.schema.modelType ?? 'form',
+    componentId: component.id,
+  }), [props.schema]);
+
+  // Khai báo vòng: executeAction -> applyAssignments -> triggerOnChange
+  // -> runActions -> executeAction. Dùng ref để tránh phụ thuộc vòng.
+  const runActionsRef = useRef<Ctx['runActions']>(
+    async () => ({ ok: true, results: [] }));
+
+  const triggerOnChangeFor = useCallback(async (
+    variables: string[], sourceComponentId?: string,
+  ): Promise<void> => {
+    const targets = flatFormComponents(props.schema.components).filter(
+      (component) => component.variable
+        && variables.includes(component.variable)
+        && component.id !== sourceComponentId
+        && component.onChange && component.onChange.length > 0);
+    for (const target of targets) {
+      if (!onChangeGuardRef.current.tryEnter(target.id)) continue;
+      try {
+        const result = await runActionsRef.current(
+          target, target.onChange ?? []);
+        if (!result.ok && result.error) {
+          handlersRef.current?.onApiError?.(result.error);
+        }
+      } finally {
+        onChangeGuardRef.current.exit(target.id);
+      }
+    }
+  }, [props.schema]);
+
+  const applyAssignments = useCallback(async (
+    assignments: Record<string, unknown>, sourceComponentId?: string,
+  ): Promise<void> => {
+    if (Object.keys(assignments).length === 0) return;
+    form.setFieldsValue(assignments);
+    setValues({ ...currentValues(), ...assignments });
+    await triggerOnChangeFor(Object.keys(assignments), sourceComponentId);
+  }, [form, currentValues, setValues, triggerOnChangeFor]);
+
+  const navigate = useCallback((rawUrl: string, vals: Values,
+    response?: unknown): void => {
+    const resolved = resolveTemplateValue(rawUrl, {
+      ...scopeOf(vals),
+      ...(response !== undefined ? { $response: response } : {}),
+    });
+    const target = safeNavigationUrl(
+      typeof resolved === 'string' ? resolved : undefined);
+    if (!target) return;
+    if (target.startsWith('#/')) window.location.hash = target.slice(1);
+    else window.location.assign(target);
+  }, [scopeOf]);
+
+  const executeAction = useCallback(async (
+    component: FormComponent, action: FormAction,
+  ): Promise<unknown> => {
+    const vals = currentValues();
+    const scope = scopeOf(vals);
+    const resolveParams = (
+      parameters: Record<string, unknown> | undefined,
+    ): Record<string, unknown> => Object.fromEntries(
+      Object.entries(parameters ?? {}).map(([key, value]) => [
+        key, resolveTemplateValue(value, scope),
+      ]));
+    const mappingOf = () => action.responseMapping
+      ?? component.responseMapping;
+    switch (action.kind) {
+      case 'script': {
+        const assignments = parseAssignments(action.script, scope);
+        if (!assignments) {
+          throw new Error(t(props.locale,
+            'Script không hỗ trợ.', 'Unsupported script.'));
+        }
+        await applyAssignments(assignments, component.id);
+        return assignments;
+      }
+      case 'assign': {
+        const target = (action.targetVariable ?? '').replace(/^\$temp\./, '');
+        if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(target)
+          || target.startsWith('$') || !action.expression) {
+          throw new Error(t(props.locale,
+            'Assign chưa cấu hình đủ.', 'Assign is not fully configured.'));
+        }
+        const value = evaluateExpression(action.expression, scope);
+        await applyAssignments({ [target]: value }, component.id);
+        return value;
+      }
+      case 'service': {
+        if (!action.serviceKey?.trim() || !action.operationKey?.trim()) {
+          throw new Error(t(props.locale,
+            'Chưa cấu hình service/operation.', 'Service/operation not configured.'));
+        }
+        const body = await requestJson<Record<string, unknown>>(
+          props.identity, SERVICE_REGISTRY_DATASOURCE_URL, {
+            method: 'POST',
+            body: JSON.stringify({
+              serviceKey: action.serviceKey,
+              operationKey: action.operationKey,
+              parameters: resolveParams(action.parameters),
+              variables: collectPayload(
+                props.schema, vals, props.identity.user),
+              componentRef: componentRefOf(component),
+            }),
+          });
+        await applyAssignments(
+          applyResponseMapping(mappingOf(), body), component.id);
+        return body;
+      }
+      case 'event': {
+        if (!action.channelKey?.trim()) {
+          throw new Error(t(props.locale,
+            'Chưa cấu hình channel.', 'Channel not configured.'));
+        }
+        const variables = collectPayload(
+          props.schema, vals, props.identity.user);
+        delete variables.outcome;
+        const body = await requestJson<Record<string, unknown>>(
+          props.identity, EVENT_PUBLISH_URL, {
+            method: 'POST',
+            body: JSON.stringify({
+              channelKey: action.channelKey,
+              eventKey: action.eventKey,
+              payload: { ...resolveParams(action.parameters), ...variables },
+              componentRef: componentRefOf(component),
+            }),
+          });
+        if (body?.status === 'FAILED') {
+          throw new Error(t(props.locale,
+            `Publish event thất bại (${String(body.eventKey ?? action.eventKey ?? '')}).`,
+            `Event publish failed (${String(body.eventKey ?? action.eventKey ?? '')}).`));
+        }
+        await applyAssignments(
+          applyResponseMapping(mappingOf(), body), component.id);
+        return body;
+      }
+      case 'createInstance': {
+        const definitionKey = (action.definitionKey
+          ?? component.definitionKey)?.trim();
+        if (!definitionKey) {
+          throw new Error(t(props.locale,
+            'Chưa cấu hình definitionKey.', 'definitionKey not configured.'));
+        }
+        const variables = collectPayload(
+          props.schema, vals, props.identity.user);
+        delete variables.outcome;
+        const body = await requestJson<Record<string, unknown>>(
+          props.identity, CREATE_INSTANCE_ACTION_URL, {
+            method: 'POST',
+            body: JSON.stringify({
+              kind: (action.instanceKind ?? component.instanceKind) === 'case'
+                ? 'case' : 'process',
+              key: definitionKey,
+              variables,
+              componentRef: componentRefOf(component),
+            }),
+          });
+        await applyAssignments(
+          applyResponseMapping(mappingOf(), body), component.id);
+        const navigationUrl = action.navigationUrl ?? component.navigationUrl;
+        if (navigationUrl) navigate(navigationUrl, currentValues(), body);
+        return body;
+      }
+      case 'navigation': {
+        if (!action.navigationUrl) {
+          throw new Error(t(props.locale,
+            'Chưa cấu hình URL.', 'URL not configured.'));
+        }
+        navigate(action.navigationUrl, vals);
+        return action.navigationUrl;
+      }
+      case 'reload': {
+        const targetId = action.targetComponentId?.trim();
+        if (!targetId) {
+          throw new Error(t(props.locale,
+            'Chưa cấu hình component đích.', 'Target component not configured.'));
+        }
+        setReloadKeys((prev) => ({
+          ...prev, [targetId]: (prev[targetId] ?? 0) + 1,
+        }));
+        return targetId;
+      }
+      default:
+        throw new Error(t(props.locale,
+          'Action không hỗ trợ.', 'Unsupported action.'));
+    }
+  }, [applyAssignments, componentRefOf, currentValues, navigate,
+    props.identity, props.locale, props.schema, scopeOf]);
+
+  const runActions = useCallback<Ctx['runActions']>(
+    async (component, actions) => {
+      const result = await runActionChain(actions,
+        (action) => executeAction(component, action));
+      return {
+        ok: result.error === undefined,
+        error: result.error,
+        results: result.results,
+      };
+    }, [executeAction]);
+  runActionsRef.current = runActions;
+
+  const validateBeforeAction = useCallback(
+    async (): Promise<FieldValidationError[]> => {
+      const vals = currentValues();
+      const fieldErrors = validateComponents(
+        props.schema.components, vals, props.locale);
+      // Hiện lỗi dưới field qua rules antd + validationPanel.
+      await form.validateFields().catch(() => undefined);
+      if (fieldErrors.length > 0) {
+        const grouped = new Map<string, string[]>();
+        for (const error of fieldErrors) {
+          const name = error.variable ?? error.componentId ?? '';
+          grouped.set(name, [...(grouped.get(name) ?? []), error.message]);
+        }
+        setErrors([...grouped.entries()]
+          .map(([name, messages]) => ({ name, errors: messages })));
+        const first = fieldErrors.find((error) => error.variable);
+        if (first?.variable) {
+          try {
+            form.scrollToField(first.variable, { behavior: 'smooth' });
+            form.focusField?.(first.variable);
+          } catch { /* field trong wizard/tab chưa render */ }
+        }
+      } else {
+        setErrors([]);
+      }
+      return fieldErrors;
+    }, [currentValues, form, props.locale, props.schema]);
 
   const ctx: Ctx = {
     identity: props.identity,
@@ -1179,24 +1561,18 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     form,
     handlers: props.handlers,
     errors,
-    setValues: (updater) => setValues((prev) => {
-      const next = updater(prev);
-      onDataChangeRef.current?.(next);
-      return next;
-    }),
-    pageContext: props.pageContext ?? {
-      ...EMPTY_PAGE_CONTEXT,
-      currentUser: {
-        id: props.identity.user,
-        groups: props.identity.groups.split(',').map((g) => g.trim()).filter(Boolean),
-      },
-    },
+    setValues: (updater) => setValues(updater(valuesRef.current)),
+    pageContext,
+    userGroups,
+    reloadKeys,
+    runActions,
+    validateBeforeAction,
   };
   const rootScope: Values = {
     ...values,
     $temp: values,
-    $currentUser: ctx.pageContext.currentUser,
-    $route: ctx.pageContext.route,
+    $currentUser: pageContext.currentUser,
+    $route: pageContext.route,
   };
 
   const submit = useCallback(async (outcome: FormOutcome) => {
@@ -1272,9 +1648,10 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         form={form}
         layout="vertical"
         initialValues={initial}
-        onValuesChange={(_changed, all) => {
+        onValuesChange={(changed, all) => {
           setValues(all as Values);
-          onDataChangeRef.current?.(all as Values);
+          // onChange của input vừa đổi (guard chống loop/đệ quy).
+          void triggerOnChangeFor(Object.keys(changed ?? {}));
         }}
       >
         <Row gutter={[16, 4]}>
@@ -1296,7 +1673,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
               .map((outcome) => (
               <Button
                 key={outcome.value}
-                className={`flw-outcome-btn${outcome.styleClass ? ` ${outcome.styleClass}` : ''}`}
+                className={['flw-outcome-btn', styleClassName(outcome.styleClass)]
+                  .filter(Boolean).join(' ')}
                 type={outcome.primary ? 'primary' : 'default'}
                 danger={outcome.ignoreValidation}
                 disabled={!evaluateCondition(outcome.enabledWhen, values, true)}

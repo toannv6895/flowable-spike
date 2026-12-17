@@ -1,8 +1,38 @@
-# Platform AWS — trạng thái sửa app (branch `infra`)
+# Platform AWS — trạng thái sửa app + đồng bộ branch (branch `infra`)
 
 Batch: PostgreSQL + Flyway + S3 upload + actuator, theo lựa chọn của Olivia
 2026-12-17. Hạ tầng Terraform ở `infra/` (xem `infra/README.md`); tài liệu
 này ghi phần code app, cách chạy và bằng chứng test. **Chưa apply AWS.**
+
+
+## Đồng bộ infra với dev/main (2026-12-17)
+
+- Head trước đồng bộ: `main` `0779317` (= nội dung dev `c08131d`),
+  `dev` `1936ced` (thêm styling `24beeec` + validation/event `1936ced`),
+  `infra` `1602a53` (từ `c08131d` + Terraform + app readiness).
+- Đối chiếu theo path từ mốc chung `c08131d`: dev sửa 51 file, infra sửa
+  45 file, **giao nhau 0 file** — không conflict trực tiếp. Cây hợp nhất =
+  code dev mới nhất + toàn bộ infra (Terraform, Dockerfile, profile
+  postgres/Flyway, S3 storage, actuator, workflow deploy).
+- Flyway: styling/validation không thêm entity/cột entity mới; V1 vẫn
+  khớp 61 JPA entity + 1 element-collection table, **không cần V2**,
+  không sửa V1.
+- **Branch nguồn deploy: `infra`** cho tới khi Olivia chốt merge
+  `dev`→`main` (styling+validation) và hợp nhất infra vào dev/main.
+  Chưa tự merge dev/main trong batch đồng bộ này.
+- Runbook deploy dev: `infra/DEPLOY-DEV.md`; CI:
+  `.github/workflows/deploy-dev.yml` (chạy tay, OIDC, không secret,
+  duyệt ở GitHub Environment `dev`).
+- Kiểm chứng cây hợp nhất 2026-12-17: full `mvn test` **398 run / 0
+  fail / 7 skipped** (gồm fix assertion seed `approvers` trong
+  ValidationEventBackendTest — lỗi có sẵn trên dev, cần đồng bộ ngược),
+  vitest **312/312**, frontend build OK, `terraform fmt -check` +
+  `validate` PASS bootstrap và envs/dev. PostgreSQL thật gated test
+  giữ nguyên bằng chứng batch trước (V1 không đổi).
+- Chi phí dev ước lượng lại theo sizing mặc định: **~165–215 USD/tháng**
+  on-demand `ap-southeast-1` (chi tiết + giả định trong runbook mục 8),
+  cao hơn ước lượng 60–120 trước đây vì RDS `db.t4g.medium` + NAT + ALB.
+  Kiểm chứng bằng AWS Pricing Calculator trước apply.
 
 ## Đã làm
 

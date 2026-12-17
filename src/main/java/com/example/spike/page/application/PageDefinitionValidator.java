@@ -5,6 +5,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.example.spike.form.application.ComponentContractValidator;
+import com.example.spike.form.application.FormDefinitionValidator;
+import com.example.spike.form.application.SafeExpressionEvaluator;
+import com.example.spike.form.domain.ComponentStyling;
 import com.example.spike.form.domain.DatasourceTypes;
 import com.example.spike.page.domain.PageComponentTypes;
 import com.example.spike.page.domain.PageFields;
@@ -26,6 +30,16 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class PageDefinitionValidator {
+
+    // Validation/event contract fields are the unified Form schema, so the
+    // same contract validator (and condition-tree checker) runs here.
+    private final FormDefinitionValidator formValidator = new FormDefinitionValidator();
+    private final ComponentContractValidator contractValidator =
+            new ComponentContractValidator(new SafeExpressionEvaluator(),
+                    condition -> formValidator.validateConditionNode(condition).stream()
+                            .map(problem -> new ComponentContractValidator.ContractProblem(
+                                    problem.problemId(), problem.description()))
+                            .toList());
 
     public List<ValidationProblem> validate(JsonNode content) {
         List<ValidationProblem> problems = new ArrayList<>();
@@ -101,6 +115,12 @@ public class PageDefinitionValidator {
                 continue;
             }
             validateLayout(component, problems);
+            ComponentStyling.problems(component, type).forEach(message ->
+                    problems.add(ValidationProblem.of(
+                            ProblemIds.INVALID_COMPONENT, message)));
+            contractValidator.validateComponent(component).forEach(problem ->
+                    problems.add(ValidationProblem.of(
+                            problem.problemId(), problem.description())));
             validateBlockOptions(component, type, problems);
             validateBindings(component, problems);
             JsonNode datasource = component.get(PageFields.PAGE_DATASOURCE);

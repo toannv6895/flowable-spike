@@ -1,8 +1,9 @@
 # Hạ tầng AWS cho Orchestrate Studio (flowable-spike)
 
 Tài liệu này chốt tech stack và kiến trúc deploy lên AWS, đồng thời mô tả
-code Terraform trong thư mục `infra/terraform/`. Trạng thái: **bản dựng đầu
-tiên trên branch `infra`, chưa apply lên AWS**.
+code Terraform trong thư mục `infra/terraform/`. Trạng thái: **branch `infra` là nguồn deploy, đã đồng bộ code dev mới
+nhất (styling + validation/event) ngày 2026-12-17, chưa apply lên AWS**.
+Runbook: `infra/DEPLOY-DEV.md`.
 
 ## 1. Hiện trạng ứng dụng (căn cứ chọn stack)
 
@@ -117,8 +118,9 @@ Hai môi trường dùng chung module, khác biến số:
 | Endpoint | CloudFront endpoint mặc định | CloudFront endpoint mặc định |
 
 Chi phí **ước lượng thô** (chưa gồm traffic lớn, cần kiểm chứng bằng AWS
-Pricing Calculator trước khi apply): dev khoảng **60–120 USD/tháng**, prod
-nhỏ khoảng **180–350 USD/tháng**. Khoản cố định đáng kể nhất là NAT gateway,
+Pricing Calculator trước khi apply): dev khoảng **165–215 USD/tháng** theo
+sizing mặc định hiện tại (bảng chi tiết ở `DEPLOY-DEV.md` mục 8), prod
+nhỏ khoảng **250–450 USD/tháng**. Khoản cố định đáng kể nhất là NAT gateway,
 ALB và RDS Multi-AZ; Fargate/S3/CloudFront theo dùng thực tế.
 
 ## 5. Cấu trúc Terraform

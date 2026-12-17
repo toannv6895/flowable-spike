@@ -111,10 +111,11 @@ class WorkspaceAppHttpTest {
                         "someone", "default", VIEWER))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.apps[0].urlSegment").value("loan"))
-                .andExpect(jsonPath("$.apps[0].pages.length()").value(3))
+                .andExpect(jsonPath("$.apps[0].pages.length()").value(4))
                 .andExpect(jsonPath("$.apps[0].pages[0].urlSegment").value("dashboard"))
                 .andExpect(jsonPath("$.apps[0].pages[1].urlSegment").value("sla"))
                 .andExpect(jsonPath("$.apps[0].pages[2].urlSegment").value("loan-case"))
+                .andExpect(jsonPath("$.apps[0].pages[3].urlSegment").value("validation-event"))
                 .andReturn().getResponse().getContentAsString();
         assertThat(objectMapper.readTree(body).path("apps").size()).isGreaterThanOrEqualTo(1);
 
