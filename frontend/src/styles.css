@@ -1213,3 +1213,11 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .workspace-app-page-row { display: grid; grid-template-columns: 168px 112px 1fr 1fr 56px 112px auto; gap: 6px; align-items: center; margin-bottom: 6px; }
 @media (max-width: 900px) { .workspace-app-page-row { grid-template-columns: 1fr 1fr; } }
 .workspace-app-page-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Canvas editor không tràn ngang khi component rộng (tabs/container):
+   flex item phải co được dưới min-content, nội dung lồng cắt trong item. */
+.builder-canvas, .builder-nested { min-width: 0; max-width: 100%; }
+.builder-item { min-width: 0; max-width: 100%; overflow: hidden; }
+.builder-item > * { min-width: 0; max-width: 100%; }
+.builder-nested { overflow-x: auto; overflow-y: hidden; }
+.builder-paper, .builder-canvas-stage { min-width: 0; max-width: 100%; overflow-x: hidden; }

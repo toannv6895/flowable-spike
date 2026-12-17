@@ -1219,6 +1219,9 @@ function PageDatasourceEditor({ component, onPatch }: {
               onChange={(e) => onPatch({ valueField: e.target.value || undefined })} /></div>
         </div>
       )}
+      {component.type === 'datatable' && (
+        <DatatableOptionsEditor component={component} onPatch={onPatch} />
+      )}
       {(component.type === 'datatable' || component.type === 'list') && (
         <ColumnsEditor component={component} onPatch={onPatch} />
       )}
@@ -1615,6 +1618,125 @@ function PropertyPanel({ identity, component, variables, onPatch }: {
 
 
 /** Editor cột bảng dùng chung cho list/queryTable/masterDetail. */
+/** Datatable depth settings: group/select/expandable/rules/pagination. */
+function DatatableOptionsEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const rules = component.conditionalRules ?? [];
+  const setRules = (next: FormComponent['conditionalRules']) =>
+    onPatch({ conditionalRules: next?.length ? next : undefined });
+  return (
+    <div>
+      <div className="grid-2">
+        <div className="field"><label>Group by</label>
+          <input aria-label="Group by" value={component.groupBy ?? ''}
+            onChange={(e) => onPatch({ groupBy: e.target.value || undefined })} /></div>
+        <div className="field"><label>Chọn dòng</label>
+          <select aria-label="Selectable" value={component.selectable ?? 'none'}
+            onChange={(e) => onPatch({
+              selectable: e.target.value as FormComponent['selectable'],
+            })}>
+            <option value="none">none</option>
+            <option value="single">single</option>
+            <option value="multiple">multiple</option>
+          </select></div>
+        <div className="field"><label>Selection variable</label>
+          <input aria-label="Selection variable"
+            value={component.selectionVariable ?? ''}
+            onChange={(e) => onPatch({
+              selectionVariable: e.target.value || undefined,
+            })} /></div>
+        <div className="field"><label>Page size</label>
+          <input aria-label="Page size" type="number" min={1} max={200}
+            value={component.pageSize ?? ''}
+            onChange={(e) => onPatch({
+              pageSize: e.target.value ? Number(e.target.value) : undefined,
+            })} /></div>
+        <div className="field"><label>Expandable fields</label>
+          <input aria-label="Expandable fields" placeholder="key,timezone"
+            value={(component.expandableFields ?? []).join(',')}
+            onChange={(e) => onPatch({
+              expandableFields: e.target.value.split(',')
+                .map((f) => f.trim()).filter(Boolean),
+            })} /></div>
+        <div className="field"><label>Expandable when</label>
+          <input aria-label="Expandable when" placeholder="slaType=completion"
+            value={component.expandableWhen ?? ''}
+            onChange={(e) => onPatch({
+              expandableWhen: e.target.value || undefined,
+            })} /></div>
+        <div className="field"><label>No data</label>
+          <input aria-label="No data message"
+            value={singleTextValue(component.noDataMessage)}
+            onChange={(e) => onPatch({
+              noDataMessage: e.target.value
+                ? withSingleText(e.target.value) : undefined,
+            })} /></div>
+      </div>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <label className="builder-check">
+          <input type="checkbox" checked={Boolean(component.showTotal)}
+            onChange={(e) => onPatch({ showTotal: e.target.checked || undefined })} />
+          Tổng
+        </label>
+        <label className="builder-check">
+          <input type="checkbox" checked={Boolean(component.infiniteScroll)}
+            onChange={(e) => onPatch({
+              infiniteScroll: e.target.checked || undefined,
+            })} />
+          Infinite scroll
+        </label>
+        <label className="builder-check">
+          <input type="checkbox" checked={component.showRefresh !== false}
+            onChange={(e) => onPatch({
+              showRefresh: e.target.checked ? undefined : false,
+            })} />
+          Refresh
+        </label>
+      </div>
+      <div className="field">
+        <label>Conditional formatting</label>
+        {rules.map((rule, index) => (
+          <div key={index} className="builder-option" style={{ marginTop: 6 }}>
+            <input aria-label="Rule field" placeholder="field" value={rule.field}
+              onChange={(e) => setRules(rules.map((r, i) => i === index
+                ? { ...r, field: e.target.value } : r))} />
+            <select aria-label="Rule operator" value={rule.operator}
+              onChange={(e) => setRules(rules.map((r, i) => i === index
+                ? { ...r, operator: e.target.value as typeof rule.operator } : r))}>
+              {['eq', 'neq', 'contains', 'gt', 'lt', 'empty', 'notEmpty']
+                .map((op) => <option key={op} value={op}>{op}</option>)}
+            </select>
+            <input aria-label="Rule value" placeholder="value"
+              value={rule.value ?? ''}
+              onChange={(e) => setRules(rules.map((r, i) => i === index
+                ? { ...r, value: e.target.value || undefined } : r))} />
+            <input aria-label="Rule column" placeholder="column (trống = dòng)"
+              value={rule.column ?? ''}
+              onChange={(e) => setRules(rules.map((r, i) => i === index
+                ? { ...r, column: e.target.value || undefined } : r))} />
+            <input aria-label="Rule background" placeholder="#f6ffed"
+              value={rule.background ?? ''}
+              onChange={(e) => setRules(rules.map((r, i) => i === index
+                ? { ...r, background: e.target.value || undefined } : r))} />
+            <input aria-label="Rule color" placeholder="color"
+              value={rule.color ?? ''}
+              onChange={(e) => setRules(rules.map((r, i) => i === index
+                ? { ...r, color: e.target.value || undefined } : r))} />
+            <IconBtn label="Xoá rule" danger
+              onClick={() => setRules(rules.filter((_, i) => i !== index))}>
+              <DeleteOutlined /></IconBtn>
+          </div>
+        ))}
+        <IconBtn label="Thêm rule" onClick={() => setRules([...rules,
+          { field: 'status', operator: 'eq', value: '', background: '#f6ffed' }])}>
+          <PlusOutlined /></IconBtn>
+      </div>
+    </div>
+  );
+}
+
 function ColumnsEditor({ component, onPatch }: {
   component: FormComponent;
   onPatch: (patch: Partial<FormComponent>) => void;
@@ -1652,6 +1774,12 @@ function ColumnsEditor({ component, onPatch }: {
             <option value="">text</option>
             <option value="badge">badge</option>
             <option value="link">link</option>
+            <option value="userId">user</option>
+            <option value="localDate">date</option>
+            <option value="number">number</option>
+            <option value="currency">currency</option>
+            <option value="boolean">boolean</option>
+            <option value="custom">custom</option>
           </select>
           {column.cellType === 'link' && (
             <input aria-label="Link template cột" placeholder="/items/{id}"
@@ -1660,6 +1788,63 @@ function ColumnsEditor({ component, onPatch }: {
                 ? { ...c, linkTemplate: event.target.value || undefined }
                 : c))} />
           )}
+          {column.cellType === 'custom' && (
+            <input aria-label="Template cột" placeholder="{{ $item.key }}"
+              value={column.template ?? ''}
+              onChange={(event) => setColumns(columns.map((c, i) => i === index
+                ? { ...c, template: event.target.value || undefined }
+                : c))} />
+          )}
+          {(column.cellType === 'badge' || column.cellType === 'custom') && (
+            <input aria-label="Màu badge cột" placeholder="completion=green"
+              value={Object.entries(column.badgeColors ?? {})
+                .map(([k, v]) => `${k}=${v}`).join(',')}
+              onChange={(event) => setColumns(columns.map((c, i) => i === index
+                ? { ...c, badgeColors: Object.fromEntries(
+                    event.target.value.split(',').map((pair) => pair.split('='))
+                      .filter((pair) => pair.length === 2 && pair[0].trim())
+                      .map(([k, v]) => [k.trim(), v.trim()])) }
+                : c))} />
+          )}
+          {(column.cellType === 'localDate' || column.cellType === 'number'
+            || column.cellType === 'currency') && (
+            <input aria-label="Format cột" placeholder="DD/MM/YYYY HH:mm"
+              value={column.format ?? ''}
+              onChange={(event) => setColumns(columns.map((c, i) => i === index
+                ? { ...c, format: event.target.value || undefined }
+                : c))} />
+          )}
+          <select aria-label="Căn cột" value={column.align ?? ''}
+            onChange={(event) => setColumns(columns.map((c, i) => i === index
+              ? { ...c, align: (event.target.value || undefined) as typeof column.align }
+              : c))}>
+            <option value="">left</option>
+            <option value="center">center</option>
+            <option value="right">right</option>
+          </select>
+          <input aria-label="Rộng cột" type="number" placeholder="width"
+            value={column.width ?? ''}
+            onChange={(event) => setColumns(columns.map((c, i) => i === index
+              ? { ...c, width: event.target.value ? Number(event.target.value) : undefined }
+              : c))} />
+          <label className="builder-check">
+            <input type="checkbox" checked={Boolean(column.hidden)}
+              onChange={(event) => setColumns(columns.map((c, i) => i === index
+                ? { ...c, hidden: event.target.checked || undefined } : c))} />
+            Ẩn
+          </label>
+          <label className="builder-check">
+            <input type="checkbox" checked={Boolean(column.filterable)}
+              onChange={(event) => setColumns(columns.map((c, i) => i === index
+                ? { ...c, filterable: event.target.checked || undefined } : c))} />
+            Lọc
+          </label>
+          <label className="builder-check">
+            <input type="checkbox" checked={Boolean(column.sortable)}
+              onChange={(event) => setColumns(columns.map((c, i) => i === index
+                ? { ...c, sortable: event.target.checked || undefined } : c))} />
+            Sort
+          </label>
           <IconBtn label="Xoá cột" danger
             onClick={() => setColumns(columns.filter((_, i) => i !== index))}>
             <DeleteOutlined /></IconBtn>

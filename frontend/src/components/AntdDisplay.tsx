@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Col, ConfigProvider, Descriptions, Empty, Image, Input, List, Row as AntRow, Space, Spin, Statistic, Tag, Typography, theme } from 'antd';
+import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Empty, Image, Input, List, Popover, Row as AntRow, Space, Spin, Statistic, Tag, Tooltip, Typography, theme } from 'antd';
+import {
+  ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, ReloadOutlined,
+  SettingOutlined, StarOutlined,
+} from '@ant-design/icons';
 import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import { ProTable } from '@ant-design/pro-components';
@@ -11,11 +15,17 @@ import {
   normalizeDatasource, pageSortsParam,
 } from '../formspike/antdAdapter';
 import {
-  DATA_OBJECT_DATASOURCE_URL, QUERY_TABLE_URL, SERVICE_REGISTRY_DATASOURCE_URL,
+  DATA_OBJECT_DATASOURCE_URL, IDENTITY_USERS_URL, QUERY_TABLE_URL,
+  SERVICE_REGISTRY_DATASOURCE_URL,
   WORK_CASE_INSTANCES_URL, WORK_PROCESS_INSTANCES_URL,
   fileDownloadUrl, masterDataDatasourceUrl, pageDataUrl, pageExportCsvUrl,
-  workTasksUrl,
+  tablePreferenceUrl, workTasksUrl,
 } from '../formspike/constants';
+import {
+  ColumnConfig, TableFavorite, TablePreference, applyColumnConfig, badgeColor,
+  conditionalStyle, defaultColumnConfig, expandableVisible, formatLocalDate,
+  formatNumberCell, groupRows, renderCellTemplate, rowField, rowKeyOf,
+} from '../formspike/datatable';
 import { FormHandlers } from '../formspike/env';
 import { FileRef, isRecord, toFileRef } from '../formspike/normalize';
 import {
@@ -48,31 +58,153 @@ function linkFromTemplate(template: string, row: Row): string {
     encodeURIComponent(formatCell(row[a ?? b])));
 }
 
+/** Tên người từ directory cho cell userId (cache theo identity user). */
+const userNameCache = new Map<string, Promise<Record<string, string>>>();
+function useUserNames(identity: Identity, enabled: boolean) {
+  const [users, setUsers] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!enabled) return;
+    const cacheKey = `${identity.tenant}:${identity.user}`;
+    let promise = userNameCache.get(cacheKey);
+    if (!promise) {
+      promise = requestJson<unknown>(identity, IDENTITY_USERS_URL)
+        .then((payload) => {
+          const map: Record<string, string> = {};
+          const items = Array.isArray(payload) ? payload
+            : isRecord(payload) && Array.isArray(payload.items) ? payload.items : [];
+          for (const item of items) {
+            if (isRecord(item)) {
+              const id = formatCell(item.id ?? item.userId ?? item.username);
+              const name = formatCell(
+                item.displayName ?? item.name ?? item.fullName);
+              if (id && name) map[id] = name;
+            }
+          }
+          return map;
+        })
+        .catch(() => ({}));
+      userNameCache.set(cacheKey, promise);
+    }
+    let alive = true;
+    void promise.then((map) => { if (alive) setUsers(map); });
+    return () => { alive = false; };
+  }, [identity, enabled]);
+  return users;
+}
+
+export function renderCell(
+  column: PageColumn, row: Row, locale: Locale,
+  users: Record<string, string> = {},
+  rules?: FormComponent['conditionalRules'],
+): React.ReactNode {
+  const value = rowField(row, column.name);
+  const style = conditionalStyle(rules, row, column.name);
+  const wrap = (node: React.ReactNode) => (
+    <span style={{ color: style.color, background: style.background,
+      padding: style.background ? '1px 6px' : undefined,
+      borderRadius: style.background ? 4 : undefined }}>{node}</span>
+  );
+  switch (column.cellType) {
+    case 'badge':
+      return <Tag color={style.badgeColor ?? badgeColor(column, value)}>
+        {formatCell(value)}</Tag>;
+    case 'custom': {
+      const text = column.template
+        ? renderCellTemplate(column.template, row) : formatCell(value);
+      return style.badgeColor || column.badgeColors
+        ? <Tag color={style.badgeColor ?? badgeColor(column, value)}>{text}</Tag>
+        : wrap(text);
+    }
+    case 'link': {
+      if (!column.linkTemplate) return wrap(formatCell(value));
+      const href = linkFromTemplate(column.linkTemplate, row);
+      const internal = href.startsWith('#/');
+      return (
+        <a href={href} {...(internal ? {} : { target: '_blank', rel: 'noreferrer' })}>
+          {formatCell(value)}
+        </a>
+      );
+    }
+    case 'userId':
+      return wrap(users[formatCell(value)] ?? formatCell(value));
+    case 'localDate':
+      return wrap(formatLocalDate(value, column.format));
+    case 'number':
+      return wrap(formatNumberCell(value, column.format, false, locale));
+    case 'currency':
+      return wrap(formatNumberCell(value, column.format, true, locale));
+    case 'boolean':
+      return wrap(value === true || value === 'true'
+        ? (locale === 'vi' ? 'Có' : 'Yes')
+        : value === false || value === 'false'
+          ? (locale === 'vi' ? 'Không' : 'No') : formatCell(value));
+    default:
+      return wrap(formatCell(value));
+  }
+}
+
 export function proColumns(
   columns: PageColumn[] | undefined, locale: Locale,
+  options?: {
+    users?: Record<string, string>;
+    rules?: FormComponent['conditionalRules'];
+    columnFilters?: Record<string, string>;
+    onColumnFilter?: (field: string, value: string) => void;
+  },
 ): ProColumns<Row>[] {
-  return (columns ?? []).map((column) => ({
+  return (columns ?? []).map((column, columnIndex) => ({
     title: resolveLabel(column.label, locale),
     dataIndex: column.name,
     key: column.name,
     sorter: column.sortable || undefined,
     search: false,
-    render: (_dom, row) => {
-      const value = row[column.name];
-      if (column.cellType === 'badge') {
-        return <Tag color="blue">{formatCell(value)}</Tag>;
-      }
-      if (column.cellType === 'link' && column.linkTemplate) {
-        const href = linkFromTemplate(column.linkTemplate, row);
-        const internal = href.startsWith('#/');
-        return (
-          <a href={href} {...(internal ? {} : { target: '_blank', rel: 'noreferrer' })}>
-            {formatCell(value)}
-          </a>
-        );
-      }
-      return formatCell(value);
-    },
+    width: column.width,
+    align: column.align,
+    ellipsis: column.maxWidth ? { showTitle: true } : undefined,
+    onCell: () => ({
+      style: {
+        minWidth: column.minWidth, maxWidth: column.maxWidth,
+      } as React.CSSProperties,
+    }),
+    ...(column.filterable && options?.onColumnFilter ? {
+      filteredValue: options.columnFilters?.[column.name]
+        ? [options.columnFilters[column.name]] : null,
+      filterDropdown: ({ confirm, clearFilters }: {
+        confirm: () => void; clearFilters?: () => void;
+      }) => (
+        <div style={{ padding: 8 }}>
+          <Input
+            aria-label={`Filter ${column.name}`}
+            placeholder={locale === 'vi' ? 'Lọc…' : 'Filter…'}
+            defaultValue={options.columnFilters?.[column.name] ?? ''}
+            onPressEnter={(event) => {
+              options.onColumnFilter?.(column.name,
+                (event.target as HTMLInputElement).value);
+              confirm();
+            }}
+            style={{ width: 180, marginBottom: 8, display: 'block' }}
+          />
+          <Space>
+            <Button size="small" type="primary" onClick={(event) => {
+              const input = (event.currentTarget.closest('div')
+                ?.parentElement?.querySelector('input')) as HTMLInputElement | null;
+              options.onColumnFilter?.(column.name, input?.value ?? '');
+              confirm();
+            }}>{locale === 'vi' ? 'Lọc' : 'Filter'}</Button>
+            <Button size="small" onClick={() => {
+              options.onColumnFilter?.(column.name, '');
+              clearFilters?.();
+              confirm();
+            }}>{locale === 'vi' ? 'Xoá' : 'Clear'}</Button>
+          </Space>
+        </div>
+      ),
+    } : {}),
+    render: (_dom, row) => (row.__groupHeader
+      ? (columnIndex === 0
+        ? `${formatCell(row.__groupLabel)} (${formatCell(row.__groupTotal)})`
+        : null)
+      : renderCell(column, row, locale, options?.users, options?.rules)),
   }));
 }
 
@@ -1063,6 +1195,7 @@ export function UnifiedPageDataView(props: {
   identity: Identity; pageKey: string; component: FormComponent;
   locale: Locale; parameters: Record<string, string>; keyword?: string;
   handlers?: FormHandlers; scopeId?: string;
+  onSelection?: (rows: Row[]) => void;
 }) {
   const c = props.component;
   const paramsKey = JSON.stringify(props.parameters);
@@ -1155,14 +1288,150 @@ export function UnifiedPageDataView(props: {
       </Card>
     );
   }
-  // datatable
+  // datatable (depth: column config/favorite/cell/group/expandable/select)
+  return (
+    <RichDataTable
+      identity={props.identity} pageKey={props.pageKey} component={c}
+      locale={props.locale} parametersJson={debouncedParams}
+      keyword={props.keyword} handlers={props.handlers}
+      onSelection={props.onSelection}
+    />
+  );
+}
+
+function RichDataTable(props: {
+  identity: Identity; pageKey: string; component: FormComponent;
+  locale: Locale; parametersJson: string; keyword?: string;
+  handlers?: FormHandlers; onSelection?: (rows: Row[]) => void;
+}) {
+  const c = props.component;
+  const locale = props.locale;
+  const allColumns = c.columns ?? [];
+  const users = useUserNames(props.identity,
+    allColumns.some((column) => column.cellType === 'userId'));
+  const [preference, setPreference] = useState<TablePreference>({});
+  const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
+  const [keyword, setKeyword] = useState('');
+  const [sort, setSort] = useState<{ field: string; dir: 'asc' | 'desc' } | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(c.pageSize ?? 5);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [total, setTotal] = useState(0);
+  const [serverGroups, setServerGroups] = useState<{ value: string; count: number }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
+  const [favName, setFavName] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    requestJson<TablePreference>(props.identity,
+      tablePreferenceUrl(props.pageKey, c.id))
+      .then((pref) => { if (alive && pref && typeof pref === 'object') setPreference(pref); })
+      .catch(() => { /* preference là tùy chọn, lỗi không chặn bảng */ });
+    return () => { alive = false; };
+  }, [props.identity, props.pageKey, c.id]);
+
+  const savePreference = useCallback((next: TablePreference) => {
+    setPreference(next);
+    void requestJson(props.identity, tablePreferenceUrl(props.pageKey, c.id), {
+      method: 'PUT', body: JSON.stringify(next),
+    }).catch(() => { /* giữ state local nếu lưu lỗi */ });
+  }, [props.identity, props.pageKey, c.id]);
+
+  const effectiveKeyword = keyword || props.keyword || '';
+  const filtersKey = JSON.stringify(columnFilters);
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    const parameters = JSON.parse(props.parametersJson) as Record<string, string>;
+    const extra: Record<string, string> = {
+      page: String(c.infiniteScroll ? 1 : page),
+      perPage: String(c.infiniteScroll ? page * pageSize : pageSize),
+      ...(effectiveKeyword ? { keyword: effectiveKeyword } : {}),
+      ...(sort ? { orderBy: sort.field, orderDir: sort.dir } : {}),
+    };
+    const query = new URLSearchParams(pageDataQuery(c, parameters, extra));
+    for (const [field, value] of Object.entries(
+      JSON.parse(filtersKey) as Record<string, string>)) {
+      if (value) query.set(`f_${field}`, value);
+    }
+    requestJson<Record<string, unknown>>(props.identity,
+      `${pageDataUrl(props.pageKey)}?${query.toString()}`)
+      .then((body) => {
+        if (!alive) return;
+        const result = rowsFromPayload(body);
+        setRows(result.rows);
+        setTotal(result.total);
+        setServerGroups(Array.isArray(body.groups)
+          ? body.groups as { value: string; count: number }[] : []);
+      })
+      .catch((e) => props.handlers?.onApiError?.(
+        e instanceof Error ? e.message : String(e)))
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.parametersJson, effectiveKeyword, filtersKey, sort, page, pageSize,
+    reloadTick, props.identity, props.pageKey, c.id]);
+
+  useEffect(() => {
+    if (!c.pollingSeconds || c.pollingSeconds <= 0) return undefined;
+    const timer = window.setInterval(
+      () => setReloadTick((tick) => tick + 1), c.pollingSeconds * 1000);
+    return () => window.clearInterval(timer);
+  }, [c.pollingSeconds]);
+
+  const visibleColumns = applyColumnConfig(allColumns, preference.columns);
+  const config: ColumnConfig = preference.columns
+    ?? defaultColumnConfig(allColumns);
+  const setConfig = (next: ColumnConfig) =>
+    savePreference({ ...preference, columns: next });
+  const moveColumn = (name: string, delta: number) => {
+    const order = [...config.order];
+    const index = order.indexOf(name);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= order.length) return;
+    [order[index], order[target]] = [order[target], order[index]];
+    setConfig({ ...config, order });
+  };
+
+  const applyFavorite = (favorite: TableFavorite) => {
+    if (favorite.columns) {
+      savePreference({ ...preference, columns: favorite.columns });
+    }
+    setSort(favorite.sortField
+      ? { field: favorite.sortField, dir: favorite.sortDir ?? 'asc' } : null);
+    setKeyword(favorite.keyword ?? '');
+    setColumnFilters(favorite.columnFilters ?? {});
+    setPage(1);
+  };
+  const saveFavorite = () => {
+    const name = favName.trim();
+    if (!name) return;
+    const favorite: TableFavorite = {
+      name, columns: config,
+      sortField: sort?.field, sortDir: sort?.dir,
+      keyword: effectiveKeyword || undefined,
+      columnFilters,
+    };
+    savePreference({
+      ...preference,
+      favorites: [...(preference.favorites ?? [])
+        .filter((f) => f.name !== name), favorite],
+    });
+    setFavName('');
+  };
+
   const exportCsv = async () => {
     try {
-      const parameters = JSON.parse(debouncedParams) as Record<string, string>;
-      const query = pageDataQuery(c, parameters,
-        props.keyword ? { keyword: props.keyword } : {});
+      const parameters = JSON.parse(props.parametersJson) as Record<string, string>;
+      const query = new URLSearchParams(pageDataQuery(c, parameters,
+        effectiveKeyword ? { keyword: effectiveKeyword } : {}));
+      for (const [field, value] of Object.entries(columnFilters)) {
+        if (value) query.set(`f_${field}`, value);
+      }
       const response = await fetch(
-        `${pageExportCsvUrl(props.pageKey)}?${query}`,
+        `${pageExportCsvUrl(props.pageKey)}?${query.toString()}`,
         { headers: identityHeaders(props.identity) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const blob = await response.blob();
@@ -1176,45 +1445,195 @@ export function UnifiedPageDataView(props: {
       props.handlers?.onApiError?.(e instanceof Error ? e.message : String(e));
     }
   };
+
+  const displayRows: Row[] = c.groupBy
+    ? groupRows(rows, c.groupBy, c.groupLabels, serverGroups)
+      .flatMap((group) => [
+        { __groupHeader: true, __groupLabel: group.label,
+          __groupTotal: group.total ?? group.rows.length,
+          id: `__group-${group.value}` },
+        ...group.rows,
+      ])
+    : rows;
+  const selectable = c.selectable && c.selectable !== 'none';
+
+  const columnConfigPanel = (
+    <div style={{ width: 260 }} data-testid={`column-config-${c.id}`}>
+      {config.order.map((name) => {
+        const column = allColumns.find((col) => col.name === name);
+        if (!column) return null;
+        return (
+          <div key={name} style={{
+            display: 'flex', alignItems: 'center', gap: 6, padding: '2px 0',
+          }}>
+            <Checkbox
+              aria-label={`Hiện cột ${name}`}
+              checked={config.visible.includes(name)}
+              onChange={(event) => setConfig({
+                ...config,
+                visible: event.target.checked
+                  ? [...config.visible, name]
+                  : config.visible.filter((n) => n !== name),
+              })}
+            />
+            <span style={{ flex: 1 }}>{resolveLabel(column.label, locale)}</span>
+            <Button size="small" type="text" aria-label={`Cột ${name} lên`}
+              icon={<ArrowUpOutlined />} onClick={() => moveColumn(name, -1)} />
+            <Button size="small" type="text" aria-label={`Cột ${name} xuống`}
+              icon={<ArrowDownOutlined />} onClick={() => moveColumn(name, 1)} />
+          </div>
+        );
+      })}
+      <Button size="small" style={{ marginTop: 8 }} onClick={() => {
+        savePreference({ ...preference, columns: undefined });
+      }}>{locale === 'vi' ? 'Mặc định' : 'Reset'}</Button>
+    </div>
+  );
+
+  const favoritePanel = (
+    <div style={{ width: 260 }} data-testid={`table-favorites-${c.id}`}>
+      {(preference.favorites ?? []).map((favorite) => (
+        <div key={favorite.name} style={{
+          display: 'flex', alignItems: 'center', gap: 6, padding: '2px 0',
+        }}>
+          <Button size="small" type="link" style={{ flex: 1, textAlign: 'left' }}
+            onClick={() => applyFavorite(favorite)}>{favorite.name}</Button>
+          <Button size="small" type="text" danger
+            aria-label={`Xoá favorite ${favorite.name}`}
+            icon={<DeleteOutlined />}
+            onClick={() => savePreference({
+              ...preference,
+              favorites: (preference.favorites ?? [])
+                .filter((f) => f.name !== favorite.name),
+            })} />
+        </div>
+      ))}
+      <Space.Compact style={{ width: '100%', marginTop: 8 }}>
+        <Input aria-label="Tên favorite" placeholder={locale === 'vi' ? 'Tên view' : 'View name'}
+          value={favName} onChange={(e) => setFavName(e.target.value)} />
+        <Button onClick={saveFavorite}>{locale === 'vi' ? 'Lưu' : 'Save'}</Button>
+      </Space.Compact>
+    </div>
+  );
+
   return (
-    <AntdLocale locale={props.locale}>
+    <AntdLocale locale={locale}>
       <ProTable<Row>
-        key={`${debouncedParams}|${props.keyword ?? ''}`}
-        actionRef={actionRef}
-        headerTitle={resolveLabel(c.label, props.locale)}
-        rowKey={(_row, index) => String(index)}
-        columns={proColumns(c.columns, props.locale)}
+        headerTitle={resolveLabel(c.label, locale)}
+        rowKey={(row, index) => rowKeyOf(row, index ?? 0)}
+        columns={proColumns(visibleColumns, locale, {
+          users, rules: c.conditionalRules, columnFilters,
+          onColumnFilter: (field, value) => {
+            setColumnFilters((prev) => ({ ...prev, [field]: value }));
+            setPage(1);
+          },
+        })}
+        dataSource={displayRows}
+        loading={loading}
         search={false}
-        options={{ reload: true, density: false, setting: false }}
-        pagination={{ pageSize: 5, showSizeChanger: true }}
-        toolBarRender={() => (c.exportCsv ? [
-          <Button key="export" onClick={() => void exportCsv()}>
-            {props.locale === 'vi' ? 'Xuất CSV' : 'Export CSV'}
-          </Button>,
-        ] : [])}
-        request={async (params, sort) => {
-          const orderBy = Object.keys(sort ?? {})[0] ?? '';
-          const orderDir = orderBy
-            ? (sort[orderBy] === 'descend' ? 'desc' : 'asc') : 'asc';
-          const parameters = JSON.parse(debouncedParams) as Record<string, string>;
-          const query = pageDataQuery(c, parameters, {
-            page: String(params.current ?? 1),
-            perPage: String(params.pageSize ?? 5),
-            orderBy, orderDir,
-            ...(props.keyword ? { keyword: props.keyword } : {}),
-          });
-          try {
-            const payload = await requestJson<unknown>(
-              props.identity, `${pageDataUrl(props.pageKey)}?${query}`);
-            const result = rowsFromPayload(payload);
-            return { data: result.rows, success: true, total: result.total };
-          } catch (e) {
-            props.handlers?.onApiError?.(
-              e instanceof Error ? e.message : String(e));
-            return { data: [], success: false, total: 0 };
+        options={false}
+        scroll={{ x: 'max-content' }}
+        locale={{
+          emptyText: c.noDataMessage
+            ? resolveLabel(c.noDataMessage, locale)
+            : locale === 'vi' ? 'Chưa có dữ liệu' : 'No data',
+        }}
+        pagination={c.infiniteScroll ? false : {
+          current: page, pageSize, total,
+          showSizeChanger: true,
+          pageSizeOptions: (c.pageSizeOptions ?? [5, 10, 20, 50]).map(String),
+          showTotal: c.showTotal
+            ? (count) => locale === 'vi' ? `Tổng ${count}` : `Total ${count}`
+            : undefined,
+          onChange: (next, size) => { setPage(next); setPageSize(size); },
+        }}
+        onChange={(_pagination, _filters, sorter) => {
+          const single = Array.isArray(sorter) ? sorter[0] : sorter;
+          if (single?.field && single.order) {
+            setSort({
+              field: String(single.field),
+              dir: single.order === 'descend' ? 'desc' : 'asc',
+            });
+          } else {
+            setSort(null);
           }
         }}
+        rowSelection={selectable ? {
+          type: c.selectable === 'single' ? 'radio' : 'checkbox',
+          selectedRowKeys: selectedKeys,
+          getCheckboxProps: (row) => ({ disabled: Boolean(row.__groupHeader) }),
+          onChange: (keys, selectedRows) => {
+            setSelectedKeys(keys);
+            props.onSelection?.(selectedRows.filter((r) => !r.__groupHeader));
+          },
+        } : undefined}
+        expandable={c.expandableFields?.length ? {
+          rowExpandable: (row) => !row.__groupHeader
+            && expandableVisible(c.expandableWhen, row),
+          expandedRowRender: (row) => (
+            <Descriptions size="small" column={2} bordered
+              items={(c.expandableFields ?? []).map((field) => ({
+                key: field,
+                label: resolveLabel(
+                  allColumns.find((col) => col.name === field)?.label ?? field,
+                  locale),
+                children: formatCell(rowField(row, field)),
+              }))} />
+          ),
+        } : undefined}
+        onRow={(row) => {
+          const style = conditionalStyle(c.conditionalRules, row);
+          return {
+            style: row.__groupHeader
+              ? { background: '#fafafa', fontWeight: 600 }
+              : { color: style.color, background: style.background },
+          };
+        }}
+        toolBarRender={() => [
+          <Input.Search
+            key="keyword" aria-label="Tìm trong bảng"
+            placeholder={locale === 'vi' ? 'Tìm kiếm' : 'Search'}
+            style={{ width: 200 }} allowClear
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            onSearch={() => setPage(1)}
+          />,
+          ...(c.showTotal ? [
+            <Typography.Text key="total" type="secondary">
+              {locale === 'vi' ? `Tổng ${total}` : `Total ${total}`}
+            </Typography.Text>,
+          ] : []),
+          <Popover key="columns" trigger="click" content={columnConfigPanel}
+            title={locale === 'vi' ? 'Cột' : 'Columns'}>
+            <Tooltip title={locale === 'vi' ? 'Cấu hình cột' : 'Columns'}>
+              <Button aria-label="Cấu hình cột" icon={<SettingOutlined />} />
+            </Tooltip>
+          </Popover>,
+          <Popover key="favorites" trigger="click" content={favoritePanel}
+            title="Favorite">
+            <Tooltip title="Favorite">
+              <Button aria-label="Favorite" icon={<StarOutlined />} />
+            </Tooltip>
+          </Popover>,
+          ...(c.showRefresh !== false ? [
+            <Tooltip key="refresh" title={locale === 'vi' ? 'Tải lại' : 'Refresh'}>
+              <Button aria-label="Tải lại" icon={<ReloadOutlined />}
+                onClick={() => setReloadTick((tick) => tick + 1)} />
+            </Tooltip>,
+          ] : []),
+          ...(c.exportCsv ? [
+            <Button key="export" onClick={() => void exportCsv()}>
+              {locale === 'vi' ? 'Xuất CSV' : 'Export CSV'}
+            </Button>,
+          ] : []),
+        ]}
       />
+      {c.infiniteScroll && rows.length < total ? (
+        <Button block onClick={() => setPage(page + 1)}>
+          {locale === 'vi' ? `Tải thêm (${rows.length}/${total})`
+            : `Load more (${rows.length}/${total})`}
+        </Button>
+      ) : null}
     </AntdLocale>
   );
 }

@@ -63,9 +63,11 @@ cũ không còn là đường chính (PageBuilder.tsx còn trong cây nhưng kh�
 
 ## Partial / not done
 
-- Datatable depth chưa làm: column configuration/favorite theo user,
-  cell stencil lồng/custom HTML, group-by, expandable panel, conditional
-  formatting, infinite-scroll [observed-demo có các mục này].
+- Datatable depth đã làm 17/12 (xem `datatable-depth-status.md`):
+  column config/favorite theo user, cell types + custom template,
+  group-by, expandable, conditional formatting, selectable,
+  infinite-scroll. Còn thiếu: inline edit/CRUD trong bảng, cell HTML
+  thô kiểu Enterprise.
 - Chart chưa đúng ngữ nghĩa Enterprise (báo cáo instance theo
   thời gian/định nghĩa); chart hiện tại là datasource tùy ý [own].
 - Detail/scope: `scopeDetail` hiện biến case/process khi có `scopeId`

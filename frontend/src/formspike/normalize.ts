@@ -143,17 +143,32 @@ function normalizePageColumn(raw: unknown): PageColumn | null {
   if (!name) {
     return null;
   }
+  const cellTypes = ['text', 'badge', 'link', 'userId', 'localDate',
+    'number', 'currency', 'boolean', 'custom'];
   return {
     name,
     label: asLocalizedText(raw.label) ?? asLocalizedText(raw.title)
       ?? asLocalizedText(raw.header) ?? name,
     sortable: raw.sortable === true,
-    ...(raw.cellType === 'badge' || raw.cellType === 'link'
-      ? { cellType: raw.cellType }
+    ...(cellTypes.includes(raw.cellType as string)
+      ? { cellType: raw.cellType as PageColumn['cellType'] }
       : {}),
     ...(asString(raw.linkTemplate)
       ? { linkTemplate: asString(raw.linkTemplate) }
       : {}),
+    ...(raw.hidden === true ? { hidden: true } : {}),
+    ...(typeof raw.width === 'number' ? { width: raw.width } : {}),
+    ...(typeof raw.minWidth === 'number' ? { minWidth: raw.minWidth } : {}),
+    ...(typeof raw.maxWidth === 'number' ? { maxWidth: raw.maxWidth } : {}),
+    ...(raw.align === 'left' || raw.align === 'center' || raw.align === 'right'
+      ? { align: raw.align } : {}),
+    ...(raw.filterable === true ? { filterable: true } : {}),
+    ...(asString(raw.format) ? { format: asString(raw.format) } : {}),
+    ...(isRecord(raw.badgeColors)
+      ? { badgeColors: Object.fromEntries(Object.entries(raw.badgeColors)
+          .filter(([, v]) => typeof v === 'string')) as Record<string, string> }
+      : {}),
+    ...(asString(raw.template) ? { template: asString(raw.template) } : {}),
   };
 }
 

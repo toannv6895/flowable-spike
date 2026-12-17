@@ -31,6 +31,9 @@ export const pageDefinitionUrl = (pageKey: string): string =>
 export const pageDataUrl = (pageKey: string): string =>
   `${pageDefinitionUrl(pageKey)}/data`;
 
+export const tablePreferenceUrl = (scopeKey: string, componentId: string): string =>
+  `/api/table-preferences/${encodeURIComponent(scopeKey)}/${encodeURIComponent(componentId)}`;
+
 export const FILE_UPLOAD_URL = `${FORM_API_BASE}/files`;
 
 export const fileDownloadUrl = (fileId: string): string =>

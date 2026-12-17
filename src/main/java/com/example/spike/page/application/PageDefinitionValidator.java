@@ -119,6 +119,7 @@ public class PageDefinitionValidator {
             }
             validateColumns(component.get(PageFields.COLUMNS), problems);
             validatePageOptions(component, problems);
+            validateDatatableOptions(component, problems);
             // Containers: children share the id space.
             for (String childField : new String[] {
                     PageFields.COMPONENTS, "detailComponents"}) {
@@ -372,10 +373,12 @@ public class PageDefinitionValidator {
             JsonNode cellType = column.get(PageFields.CELL_TYPE);
             String cellTypeValue = cellType != null && cellType.isString()
                     ? cellType.asString() : null;
+            Set<String> cellTypes = Set.of("text", "badge", "link", "userId",
+                    "localDate", "number", "currency", "boolean", "custom");
             if (cellType != null && !cellType.isNull()
-                    && !"badge".equals(cellTypeValue) && !"link".equals(cellTypeValue)) {
+                    && !cellTypes.contains(cellTypeValue)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
-                        "Column cellType must be one of badge, link"));
+                        "Column cellType must be one of " + cellTypes));
             }
             JsonNode linkTemplate = column.get(PageFields.LINK_TEMPLATE);
             if ("link".equals(cellTypeValue) && isBlank(text(column, PageFields.LINK_TEMPLATE))) {
@@ -384,6 +387,91 @@ public class PageDefinitionValidator {
             } else if (linkTemplate != null && !linkTemplate.isNull() && !linkTemplate.isString()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
                         "Column linkTemplate must be a string"));
+            }
+            String align = text(column, "align");
+            if (align != null && !Set.of("left", "center", "right").contains(align)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "Column align must be left, center or right"));
+            }
+            for (String sizeField : new String[] {"width", "minWidth", "maxWidth"}) {
+                JsonNode size = column.get(sizeField);
+                if (size != null && !size.isNull()
+                        && (!size.isNumber() || size.asDouble() < 24
+                                || size.asDouble() > 2000)) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                            "Column " + sizeField + " must be 24..2000"));
+                }
+            }
+            String template = text(column, "template");
+            if ("custom".equals(cellTypeValue) && isBlank(template)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "Custom cell requires a template"));
+            }
+            if (template != null && (template.contains("<")
+                    || template.length() > 500)) {
+                // Custom cells are plain-text templates, never raw HTML.
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "Custom cell template must be plain text {{ $item.field }}"));
+            }
+            JsonNode badgeColors = column.get("badgeColors");
+            if (badgeColors != null && !badgeColors.isNull()
+                    && !badgeColors.isObject()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "badgeColors must be an object value -> color"));
+            }
+        }
+    }
+
+    /** Datatable depth options: group/selectable/expandable/rules. */
+    private void validateDatatableOptions(JsonNode component,
+                                          List<ValidationProblem> problems) {
+        String groupBy = text(component, "groupBy");
+        if (groupBy != null && !groupBy.matches("[A-Za-z_][A-Za-z0-9_.]*")) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                    "groupBy must be a field name"));
+        }
+        String selectable = text(component, "selectable");
+        if (selectable != null
+                && !Set.of("none", "single", "multiple").contains(selectable)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                    "selectable must be none, single or multiple"));
+        }
+        JsonNode pageSize = component.get("pageSize");
+        if (pageSize != null && !pageSize.isNull()
+                && (!pageSize.isIntegralNumber() || pageSize.asInt() < 1
+                        || pageSize.asInt() > 200)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                    "pageSize must be 1..200"));
+        }
+        JsonNode rules = component.get("conditionalRules");
+        if (rules != null && !rules.isNull()) {
+            if (!rules.isArray() || rules.size() > 50) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "conditionalRules must be an array of at most 50"));
+            } else {
+                Set<String> operators = Set.of("eq", "neq", "contains",
+                        "gt", "lt", "empty", "notEmpty");
+                for (JsonNode rule : rules) {
+                    String field = rule == null ? null : text(rule, "field");
+                    String operator = rule == null ? null : text(rule, "operator");
+                    if (field == null
+                            || !field.matches("[A-Za-z_][A-Za-z0-9_.]*")
+                            || operator == null || !operators.contains(operator)) {
+                        problems.add(ValidationProblem.of(
+                                ProblemIds.INVALID_COLUMNS,
+                                "Conditional rule requires field + valid operator"));
+                    }
+                    for (String styleField : new String[] {
+                            "color", "background", "badgeColor"}) {
+                        String style = rule == null ? null : text(rule, styleField);
+                        if (style != null && !style.matches(
+                                "[A-Za-z0-9#(),. %]{1,40}")) {
+                            problems.add(ValidationProblem.of(
+                                    ProblemIds.INVALID_COLUMNS,
+                                    "Conditional rule style is invalid"));
+                        }
+                    }
+                }
             }
         }
     }

@@ -274,6 +274,21 @@ export interface FormComponent {
   exportCsv?: boolean;
   sorts?: PageSort[];
   pollingSeconds?: number;
+  /** Datatable depth (dùng chung Form+Page). */
+  groupBy?: string;
+  groupLabels?: Record<string, string>;
+  expandableFields?: string[];
+  /** Điều kiện hiện expand: "field=value" hoặc "field" (có giá trị). */
+  expandableWhen?: string;
+  selectable?: 'none' | 'single' | 'multiple';
+  selectionVariable?: string;
+  showTotal?: boolean;
+  noDataMessage?: LocalizedText;
+  pageSize?: number;
+  pageSizeOptions?: number[];
+  infiniteScroll?: boolean;
+  showRefresh?: boolean;
+  conditionalRules?: ConditionalRule[];
   aggregate?: 'count' | 'sum' | 'avg';
   labelField?: string;
   valueField?: string;
@@ -341,14 +356,43 @@ export type UnifiedPageSchema = FormSchema & {
   schemaVersion: 2;
 };
 
+export type CellType = 'text' | 'badge' | 'link' | 'userId' | 'localDate'
+  | 'number' | 'currency' | 'boolean' | 'custom';
+
 export interface PageColumn {
   name: string;
   label: LocalizedText;
   sortable?: boolean;
-  /** Cách render ô: badge (tag) hoặc link (anchor theo linkTemplate). */
-  cellType?: 'badge' | 'link';
+  /** Cách render ô (cell definition). Mặc định text. */
+  cellType?: CellType;
   /** Mẫu URL cho cellType link; {field} hoặc ${field} lấy từ dòng. */
   linkTemplate?: string;
+  /** Ẩn mặc định; user bật lại qua cấu hình cột runtime. */
+  hidden?: boolean;
+  width?: number;
+  minWidth?: number;
+  maxWidth?: number;
+  align?: 'left' | 'center' | 'right';
+  /** Lọc theo cột ở runtime (f_<field> contains phía server). */
+  filterable?: boolean;
+  /** localDate: mẫu DD/MM/YYYY HH:mm; number/currency: số thập phân. */
+  format?: string;
+  /** badge/custom: map giá trị -> màu antd (vd completion=green). */
+  badgeColors?: Record<string, string>;
+  /** custom: template an toàn {{ $item.field }} (không HTML/eval). */
+  template?: string;
+}
+
+/** Rule conditional formatting cho datatable (cột hoặc cả dòng). */
+export interface ConditionalRule {
+  field: string;
+  operator: 'eq' | 'neq' | 'contains' | 'gt' | 'lt' | 'empty' | 'notEmpty';
+  value?: string;
+  /** Cột áp style; trống = cả dòng. */
+  column?: string;
+  color?: string;
+  background?: string;
+  badgeColor?: string;
 }
 
 /** Datasource của page: backend resolve tại GET /api/pages/{key}/data.

@@ -882,6 +882,14 @@ function renderComponent(
             { ...ctx.pageContext, temp: scope })}
           keyword={typeof scope.keyword === 'string' ? scope.keyword : undefined}
           scopeId={typeof scope.scopeId === 'string' ? scope.scopeId : undefined}
+          onSelection={(rows) => {
+            const variable = c.selectionVariable ?? c.variable;
+            if (variable) {
+              ctx.form.setFieldsValue({
+                [variable]: c.selectable === 'single' ? rows[0] : rows,
+              });
+            }
+          }}
         />
       );
     case 'chart':

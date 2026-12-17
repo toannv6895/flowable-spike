@@ -87,17 +87,47 @@ public class PageDataService {
         List<JsonNode> rowList = new ArrayList<>();
         rows.forEach(rowList::add);
         rowList = applyParameters(rowList, query);
+        rowList = applyColumnFilters(rowList, query);
         if ("true".equals(query.params().get("aggregate"))) {
             return aggregateView(component, rowQuery.filterAndSort(rowList,
                     filterField(definition, component), query));
         }
-        PageRowQuery.Result result = rowQuery.apply(rowList,
+        List<JsonNode> sorted = rowQuery.filterAndSort(rowList,
                 filterField(definition, component), query);
+        String groupBy = text(component, "groupBy");
+        List<Map<String, Object>> groupMeta = null;
+        if (groupBy != null && !groupBy.isBlank()
+                && groupBy.matches("[A-Za-z_][A-Za-z0-9_.]*")) {
+            // Group metadata counts ALL filtered rows server-side; rows
+            // are stable-sorted by group so a page never splits ordering,
+            // the client renders group headers within the current page.
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            for (JsonNode row : sorted) {
+                counts.merge(cellText(path(row, groupBy)), 1, Integer::sum);
+            }
+            groupMeta = new ArrayList<>();
+            for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+                groupMeta.add(Map.of("value", entry.getKey(), "count", entry.getValue()));
+            }
+            List<JsonNode> grouped = new ArrayList<>(sorted);
+            grouped.sort(java.util.Comparator.comparing(
+                    row -> cellText(path(row, groupBy)),
+                    String.CASE_INSENSITIVE_ORDER));
+            sorted = grouped;
+        }
+        int total = sorted.size();
+        long from = (long) (query.page() - 1) * query.perPage();
+        List<JsonNode> pageItems = from >= total ? List.of()
+                : sorted.subList((int) from,
+                        (int) Math.min(from + query.perPage(), total));
         ArrayNode items = objectMapper.createArrayNode();
-        result.items().forEach(items::add);
+        pageItems.forEach(items::add);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put(PageFields.ITEMS, items);
-        view.put(PageFields.TOTAL, result.total());
+        view.put(PageFields.TOTAL, total);
+        if (groupMeta != null) {
+            view.put("groups", groupMeta);
+        }
         return view;
     }
 
@@ -126,6 +156,7 @@ public class PageDataService {
         List<JsonNode> rowList = new ArrayList<>();
         rows.forEach(rowList::add);
         rowList = applyParameters(rowList, query);
+        rowList = applyColumnFilters(rowList, query);
         List<JsonNode> sorted = rowQuery.filterAndSort(rowList,
                 filterField(definition, component), query);
         if (sorted.size() > PageDefaults.EXPORT_MAX_ROWS) {
@@ -300,6 +331,47 @@ public class PageDataService {
                 String cellText = cell == null || cell.isNull() ? ""
                         : cell.isString() ? cell.asString() : cell.toString();
                 if (!cellText.equalsIgnoreCase(filter.getValue())) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                filtered.add(row);
+            }
+        }
+        return filtered;
+    }
+
+    private String cellText(JsonNode cell) {
+        return cell == null || cell.isNull() ? ""
+                : cell.isString() ? cell.asString() : cell.toString();
+    }
+
+    /**
+     * Per-column runtime filters arrive as {@code f_<field>=<value>}:
+     * case-insensitive substring on that row field only. Same charset /
+     * length guards as bound parameters; never evaluated.
+     */
+    private List<JsonNode> applyColumnFilters(List<JsonNode> rows, PageDataQuery query) {
+        Map<String, String> filters = new LinkedHashMap<>();
+        query.params().forEach((name, value) -> {
+            if (name.startsWith("f_") && value != null && !value.isBlank()) {
+                String field = name.substring(2);
+                if (field.matches("[A-Za-z_][A-Za-z0-9_.]*")
+                        && field.length() <= 64 && value.length() <= 256) {
+                    filters.put(field, value.trim().toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+        });
+        if (filters.isEmpty()) {
+            return rows;
+        }
+        List<JsonNode> filtered = new ArrayList<>();
+        for (JsonNode row : rows) {
+            boolean match = true;
+            for (Map.Entry<String, String> filter : filters.entrySet()) {
+                if (!cellText(path(row, filter.getKey()))
+                        .toLowerCase(java.util.Locale.ROOT).contains(filter.getValue())) {
                     match = false;
                     break;
                 }
