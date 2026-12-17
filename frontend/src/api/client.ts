@@ -18,6 +18,7 @@ import {
   SlaValidationResult,
   ValidationResult,
 } from './types';
+import { csrfHeaders } from './identitySession';
 
 const BASE = '/api/service-registry';
 const DICTIONARY_BASE = '/api/data-dictionary';
@@ -35,11 +36,15 @@ async function request<T>(
     'X-Tenant': identity.tenant || 'default',
     'X-User': identity.user || 'anonymous',
     ...(identity.groups ? { 'X-Groups': identity.groups } : {}),
+    // BFF session: CSRF token on mutating requests (no-op in
+    // dev-header mode / Bearer calls). Identity headers above are
+    // overwritten server-side when a session or token is present.
+    ...csrfHeaders(),
     ...(init.body ? { 'Content-Type': 'application/json' } : {}),
   };
   let response: Response;
   try {
-    response = await fetch(`${base}${path}`, { ...init, headers });
+    response = await fetch(`${base}${path}`, { ...init, headers, credentials: 'same-origin' });
   } catch {
     throw new ApiError('NETWORK_ERROR', 'Không kết nối được backend. Kiểm tra ứng dụng Spring Boot ở cổng 8080.', 0);
   }

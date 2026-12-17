@@ -1,22 +1,80 @@
 import { useState } from 'react';
 import { Popover } from 'antd';
+import { LoginOutlined, LogoutOutlined } from '@ant-design/icons';
 import { Identity } from '../api/types';
+import {
+  IdentitySession,
+  logout,
+  startLogin,
+} from '../api/identitySession';
 
 interface Props {
   identity: Identity;
   onChange: (identity: Identity) => void;
+  /** BFF session state; null/undefined = dev-header stand-in. */
+  session?: IdentitySession | null;
 }
 
-/** Identity gọn header: avatar + chấm trạng thái, sửa tenant/user/groups
- * trong popover (stand-in OIDC, không mất khả năng sửa). */
-export function IdentityBar({ identity, onChange }: Props) {
+/**
+ * Identity gọn header: avatar + chấm trạng thái.
+ * - dev-header: sửa tenant/user/groups trong popover (stand-in cũ).
+ * - oidc + session: read-only name/email/user/tenant/groups + logout.
+ * - oidc chưa login: nút login (redirect IdP qua BFF).
+ */
+export function IdentityBar({ identity, onChange, session }: Props) {
   const [open, setOpen] = useState(false);
   const set = (patch: Partial<Identity>) => onChange({ ...identity, ...patch });
-  const ready = Boolean(identity.tenant.trim() && identity.user.trim());
-  const label = `${identity.user || 'User'} · ${identity.tenant || 'Tenant'}`;
-  const initial = (identity.user.trim()[0] ?? '?').toUpperCase();
+  const oidc = session?.mode === 'oidc';
 
-  const form = (
+  if (oidc && !session.authenticated) {
+    return (
+      <div className="identity">
+        <button
+          type="button"
+          className="identity-avatar"
+          aria-label="Đăng nhập"
+          title="Đăng nhập"
+          disabled={!session.bffLogin}
+          onClick={() => startLogin()}
+        >
+          <LoginOutlined aria-hidden />
+          <span aria-hidden className="status-dot new identity-dot" />
+        </button>
+      </div>
+    );
+  }
+
+  const ready = oidc
+    ? Boolean(session?.authenticated)
+    : Boolean(identity.tenant.trim() && identity.user.trim());
+  const displayName = oidc
+    ? session?.name || session?.userId || identity.user
+    : identity.user;
+  const label = `${displayName || 'User'} · ${identity.tenant || 'Tenant'}`;
+  const initial = ((displayName || '?').trim()[0] ?? '?').toUpperCase();
+
+  const form = oidc ? (
+    <div className="identity-popover" aria-label="Danh tính đăng nhập">
+      <div className="field">
+        <span>{session?.name || session?.userId}</span>
+        {session?.email && <span className="muted">{session.email}</span>}
+      </div>
+      <div className="field">
+        <span className="muted">
+          {session?.userId} · {session?.tenantId}
+        </span>
+        <span className="muted">{session?.groups.join(', ')}</span>
+      </div>
+      <button
+        type="button"
+        aria-label="Đăng xuất"
+        title="Đăng xuất"
+        onClick={() => void logout()}
+      >
+        <LogoutOutlined aria-hidden /> Đăng xuất
+      </button>
+    </div>
+  ) : (
     <div className="identity-popover" aria-label="Danh tính gọi API">
       <div className="field">
         <label htmlFor="tenant">Tenant</label>

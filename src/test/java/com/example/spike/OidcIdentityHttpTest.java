@@ -162,6 +162,36 @@ class OidcIdentityHttpTest {
     }
 
     @Test
+    void authorityPrefixesAndRolesAreMapped() throws Exception {
+        Instant now = Instant.now();
+        JWTClaimsSet claims = new JWTClaimsSet.Builder()
+                .subject("erin")
+                .issuer("https://issuer.example.test")
+                .issueTime(Date.from(now))
+                .expirationTime(Date.from(now.plusSeconds(300)))
+                .claim("groups", List.of("GROUP_access-forms",
+                        "TENANT_default",
+                        "USER_DEFINITION_KEY_approver-def"))
+                .claim("roles", List.of("approvers"))
+                .build();
+        SignedJWT jwt = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.RS256)
+                        .keyID("test-key").build(), claims);
+        jwt.sign(new RSASSASigner((RSAPrivateKey) KEYS.getPrivate()));
+        mockMvc.perform(get("/api/identity/me")
+                        .header("Authorization",
+                                "Bearer " + jwt.serialize()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tenantId").value("default"))
+                .andExpect(jsonPath("$.groups[?(@=='access-forms')]")
+                        .isNotEmpty())
+                .andExpect(jsonPath("$.groups[?(@=='approvers')]")
+                        .isNotEmpty())
+                .andExpect(jsonPath("$.userDefinitionKey")
+                        .value("approver-def"));
+    }
+
+    @Test
     void webhookPathStaysPublicForItsOwnAuth() throws Exception {
         // No Bearer token: reaches the webhook handler (own API-key/HMAC
         // auth), so the answer is the handler's, not a 401 from OIDC.

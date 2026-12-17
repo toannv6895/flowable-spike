@@ -1,8 +1,6 @@
 package com.example.spike.identity.infrastructure.security;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
@@ -11,9 +9,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
-import com.example.spike.identity.domain.ErrorCodes;
 import com.example.spike.identity.domain.IdentityDefaults;
+import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -22,7 +21,6 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -30,23 +28,35 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Bridges a validated OIDC JWT to the X-User/X-Tenant/X-Groups headers
  * every module already reads, so oidc mode needs no controller changes
  * and client-supplied identity headers are always overwritten (never
- * trusted) in oidc mode. Claim names are configurable
- * ({@code spike.identity.oidc.user-claim/groups-claim/tenant-claim},
- * dotted paths into nested claims allowed, e.g.
- * {@code realm_access.roles}); groups may be a list or a space/comma
- * separated string, and a leading {@code /} (Keycloak group path) is
- * stripped. A token with no groups gets
+ * trusted) in oidc mode. Claim mapping (preset claim names, roles,
+ * GROUP_/TENANT_/USER_DEFINITION_KEY_ prefixes, group mappings) lives
+ * in {@link IdentityClaimMapper}, shared with the BFF login and opaque
+ * token introspection. A token with no groups gets
  * {@link IdentityDefaults#NO_GROUPS_SENTINEL} so downstream permission
  * checks return 403 instead of the no-groups dev/system bypass. A
- * token without a user claim is 401, without a tenant claim (and no
- * configured default tenant) is 403 — both with a stable error code.
+ * token without a user claim is 401, without a tenant is 403 — both
+ * with a stable error code. BFF session requests are bridged by
+ * {@link BffSessionFilter} before this filter and pass through here.
  */
 public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
 
-    private final IdentityProperties properties;
+    /** Request attribute holding the BFF session, when present. */
+    public static final String SESSION_ATTRIBUTE =
+            "spike.identity.bffSession";
+    /** Request attribute holding the mapped Bearer identity. */
+    public static final String MAPPED_ATTRIBUTE =
+            "spike.identity.mappedIdentity";
 
+    private final IdentityClaimMapper claimMapper;
+
+    public JwtIdentityBridgeFilter(IdentityProperties properties,
+                                   IdentityClaimMapper claimMapper) {
+        this.claimMapper = claimMapper;
+    }
+
+    /** Backwards-compatible constructor for tests/wiring. */
     public JwtIdentityBridgeFilter(IdentityProperties properties) {
-        this.properties = properties;
+        this(properties, new IdentityClaimMapper(properties));
     }
 
     @Override
@@ -58,86 +68,34 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
                 SecurityContextHolder.getContext().getAuthentication();
         if (!(authentication instanceof JwtAuthenticationToken token)
                 || !token.isAuthenticated()) {
-            // Public path (webhook/health) or dev-header mode: pass through.
+            // Public path, dev-header mode, or BFF session (already
+            // bridged): pass through.
             chain.doFilter(request, response);
             return;
         }
-        Jwt jwt = token.getToken();
-        IdentityProperties.Oidc oidc = properties.getOidc();
-        String user = textClaim(jwt, oidc.getUserClaim());
-        if (user == null) {
-            writeError(response, 401, ErrorCodes.USER_MISSING,
-                    "JWT has no '" + oidc.getUserClaim() + "' claim");
+        IdentityClaimMapper.MappedIdentity identity;
+        try {
+            identity = claimMapper.map(token.getToken().getClaims());
+        } catch (IdentityException e) {
+            writeError(response, e.getStatus(), e.getErrorCode(),
+                    e.getMessage());
             return;
         }
-        String tenant = textClaim(jwt, oidc.getTenantClaim());
-        if (tenant == null) {
-            tenant = blankToNull(oidc.getDefaultTenant());
-        }
-        if (tenant == null) {
-            writeError(response, 403, ErrorCodes.TENANT_MISSING,
-                    "JWT has no '" + oidc.getTenantClaim()
-                            + "' claim and no default tenant is configured");
-            return;
-        }
-        List<String> groups = groupsClaim(jwt, oidc.getGroupsClaim());
+        request.setAttribute(MAPPED_ATTRIBUTE, identity);
+        chain.doFilter(wrap(request, identity.user(), identity.tenant(),
+                identity.groups()), response);
+    }
+
+    /** Request with identity headers replaced by validated values. */
+    static HttpServletRequest wrap(HttpServletRequest request, String user,
+                                   String tenant, List<String> groups) {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put(ApiHeaders.USER, user);
         headers.put(ApiHeaders.TENANT, tenant);
-        headers.put(ApiHeaders.GROUPS, groups.isEmpty()
+        headers.put(ApiHeaders.GROUPS, groups == null || groups.isEmpty()
                 ? IdentityDefaults.NO_GROUPS_SENTINEL
                 : String.join(",", groups));
-        chain.doFilter(new HeaderOverrideRequest(request, headers), response);
-    }
-
-    /** Claim value at a dotted path, as text; null when absent/blank. */
-    static String textClaim(Jwt jwt, String claimPath) {
-        Object value = claimValue(jwt, claimPath);
-        return value == null ? null : blankToNull(String.valueOf(value));
-    }
-
-    /** Groups claim as a de-duplicated list (list or delimited string). */
-    static List<String> groupsClaim(Jwt jwt, String claimPath) {
-        Object value = claimValue(jwt, claimPath);
-        Set<String> groups = new LinkedHashSet<>();
-        if (value instanceof Collection<?> collection) {
-            for (Object item : collection) {
-                addGroup(groups, item == null ? null : String.valueOf(item));
-            }
-        } else if (value instanceof String text) {
-            for (String item : text.split("[,\\s]+")) {
-                addGroup(groups, item);
-            }
-        }
-        return new ArrayList<>(groups);
-    }
-
-    private static void addGroup(Set<String> groups, String raw) {
-        String group = blankToNull(raw);
-        if (group != null && group.startsWith("/")) {
-            group = blankToNull(group.substring(1));
-        }
-        if (group != null) {
-            groups.add(group);
-        }
-    }
-
-    private static Object claimValue(Jwt jwt, String claimPath) {
-        if (claimPath == null || claimPath.isBlank()) {
-            return null;
-        }
-        Object current = jwt.getClaims();
-        for (String part : claimPath.split("\\.")) {
-            if (!(current instanceof Map<?, ?> map)) {
-                return null;
-            }
-            current = map.get(part);
-        }
-        return current;
-    }
-
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
+        return new HeaderOverrideRequest(request, headers);
     }
 
     static void writeError(HttpServletResponse response, int status,

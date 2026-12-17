@@ -2,6 +2,10 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Identity } from './api/types';
 import { DesignShell } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
+import {
+  IdentitySession,
+  loadIdentitySession,
+} from './api/identitySession';
 import { AppstoreOutlined, InboxOutlined, PartitionOutlined } from '@ant-design/icons';
 
 const WorkPanel = lazy(() =>
@@ -46,10 +50,35 @@ function loadIdentity(): Identity {
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(loadIdentity);
   const [area, setArea] = useState<Area>('design');
+  const [session, setSession] = useState<IdentitySession | null>(null);
+
+  // BFF session (oidc mode): current user from /api/identity/me
+  // replaces the dev-header stand-in; dev-header mode is unchanged.
+  useEffect(() => {
+    let cancelled = false;
+    void loadIdentitySession().then((loaded) => {
+      if (cancelled) return;
+      setSession(loaded);
+      if (loaded.mode === 'oidc' && loaded.authenticated && loaded.userId) {
+        setIdentity({
+          tenant: loaded.tenantId ?? 'default',
+          user: loaded.userId,
+          groups: loaded.groups.join(','),
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify(identity));
-  }, [identity]);
+    // Only the dev-header stand-in is persisted; an OIDC session
+    // identity must not overwrite it.
+    if (session?.mode !== 'oidc') {
+      localStorage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify(identity));
+    }
+  }, [identity, session]);
 
   return (
     <div className="app">
@@ -67,7 +96,7 @@ export default function App() {
             <InboxOutlined aria-hidden /> Work
           </button>
         </nav>
-        <IdentityBar identity={identity} onChange={setIdentity} />
+        <IdentityBar identity={identity} onChange={setIdentity} session={session} />
       </header>
 
       {area === 'design' && <DesignShell identity={identity} />}

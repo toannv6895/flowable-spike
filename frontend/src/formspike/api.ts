@@ -1,4 +1,5 @@
 import { Identity } from '../api/types';
+import { csrfHeaders } from '../api/identitySession';
 import {
   caseInstanceFormUrl,
   DEPLOY_SAMPLE_PROCESS_URL,
@@ -58,6 +59,10 @@ export function identityHeaders(identity: Identity): Record<string, string> {
     'X-Tenant': identity.tenant || 'default',
     'X-User': identity.user || 'anonymous',
     ...(identity.groups ? { 'X-Groups': identity.groups } : {}),
+    // BFF session CSRF token (empty in dev-header mode); harmless on
+    // GETs, required on mutating session requests. Session identity
+    // itself is bridged server-side, headers above are overwritten.
+    ...csrfHeaders(),
   };
 }
 
@@ -78,6 +83,7 @@ export async function requestJson<T>(
   try {
     response = await fetch(url, {
       ...init,
+      credentials: 'same-origin',
       headers: {
         ...(init.body && !isFormData ? { 'Content-Type': 'application/json' } : {}),
         ...(init.headers as Record<string, string> | undefined),

@@ -1,91 +1,319 @@
 package com.example.spike.identity.api;
 
+import java.net.URI;
+import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.example.spike.form.application.FormAccessControl;
+import com.example.spike.identity.application.BffSessionService;
+import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.IdentityService;
+import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.ErrorCodes;
 import com.example.spike.identity.domain.IdentityDefaults;
 import com.example.spike.identity.domain.IdentityException;
+import com.example.spike.identity.infrastructure.security.JwtIdentityBridgeFilter;
 import com.example.spike.serviceregistry.api.ApiHeaders;
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Identity directory API for the user/group picker (contract with the
- * frontend): GET /api/identity/users -&gt; {items:[{id, label, email?,
- * groups, tenantId}]}, GET /api/identity/groups -&gt; {items:[{id, label,
- * tenantId}]}, scoped to the caller's tenant only.
- * STAND-IN backed by spike.identity.* configuration/seed, waiting for OIDC;
- * same header identity + access-forms permission semantics as the Form API.
+ * Identity API: directory picker (users/groups, tenant-scoped) plus
+ * the BFF browser SSO surface — {@code GET /config} (public: mode,
+ * preset, login/logout URLs), {@code GET /login} (302 to the IdP,
+ * Authorization Code + PKCE), {@code GET /callback} (code exchange,
+ * server-side session + HttpOnly cookie, 302 back), {@code GET /me}
+ * (effective identity incl. CSRF token for session callers),
+ * {@code POST|GET /logout} (destroy session, RP-initiated IdP
+ * logout) and {@code POST /back-channel-logout} (IdP logout token
+ * destroys sessions by sid/sub). In dev-header mode the directory/me
+ * behaviour is unchanged and login endpoints report not-configured.
  */
 @RestController
 @RequestMapping(ApiPaths.BASE)
 public class IdentityController {
 
+    private static final Logger LOG =
+            LoggerFactory.getLogger(IdentityController.class);
+
     private final IdentityService identityService;
     private final FormAccessControl accessControl;
     private final IdentityProperties properties;
+    private final BffSessionService sessions;
+    private final OidcClientService oidcClient;
+    private final IdentityClaimMapper claimMapper;
 
     public IdentityController(IdentityService identityService,
                               FormAccessControl accessControl,
-                              IdentityProperties properties) {
+                              IdentityProperties properties,
+                              BffSessionService sessions,
+                              OidcClientService oidcClient,
+                              IdentityClaimMapper claimMapper) {
         this.identityService = identityService;
         this.accessControl = accessControl;
         this.properties = properties;
+        this.sessions = sessions;
+        this.oidcClient = oidcClient;
+        this.claimMapper = claimMapper;
     }
 
-    /**
-     * Caller's effective identity: {mode, userId, tenantId, groups}.
-     * In oidc mode the values come from the validated JWT claims (the
-     * bridge filter overwrites the headers); in dev-header mode from
-     * the stand-in headers (null userId = dev/system caller).
-     */
-    @GetMapping(ApiPaths.ME)
-    public Map<String, Object> me(
-            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
-            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        var identity = accessControl.identity(user, tenant, groups);
-        Map<String, Object> body = new java.util.LinkedHashMap<>();
+    /** Public bootstrap for the frontend: mode + where to log in/out. */
+    @GetMapping(ApiPaths.CONFIG)
+    public Map<String, Object> config() {
+        Map<String, Object> body = new LinkedHashMap<>();
         body.put("mode", properties.isOidcMode()
                 ? IdentityProperties.MODE_OIDC
                 : IdentityProperties.MODE_DEV_HEADER);
+        body.put("preset", properties.getOidc().getPreset());
+        body.put("bffLogin", properties.isBffLoginConfigured());
+        body.put("loginUrl", properties.isBffLoginConfigured()
+                ? ApiPaths.BASE + ApiPaths.LOGIN : null);
+        body.put("logoutUrl", ApiPaths.BASE + ApiPaths.LOGOUT);
+        body.put("csrfHeader", BffSessionService.CSRF_HEADER);
+        return body;
+    }
+
+    /**
+     * Caller's effective identity: {mode, authenticated, userId,
+     * tenantId, groups, name, email, authMethod, csrfToken?}. Session
+     * callers get their CSRF token here; Bearer callers get the mapped
+     * claims; dev-header callers get the stand-in headers (null userId
+     * = dev/system caller).
+     */
+    @GetMapping(ApiPaths.ME)
+    public Map<String, Object> me(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            HttpServletRequest request) {
+        var identity = accessControl.identity(user, tenant, groups);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("mode", properties.isOidcMode()
+                ? IdentityProperties.MODE_OIDC
+                : IdentityProperties.MODE_DEV_HEADER);
+        body.put("authenticated", identity.userId() != null);
         body.put("userId", identity.userId());
         body.put("tenantId", identity.effectiveTenant());
         body.put("groups", identity.groups().stream()
                 .filter(g -> !IdentityDefaults.NO_GROUPS_SENTINEL.equals(g))
                 .sorted().toList());
+        BffSessionService.Session session = session(request);
+        if (session != null) {
+            body.put("name", session.getName());
+            body.put("email", session.getEmail());
+            body.put("authMethod", session.getAuthMethod());
+            body.put("csrfToken", session.getCsrfToken());
+        } else if (request.getAttribute(
+                JwtIdentityBridgeFilter.MAPPED_ATTRIBUTE)
+                instanceof IdentityClaimMapper.MappedIdentity mapped) {
+            body.put("name", mapped.name());
+            body.put("email", mapped.email());
+            body.put("authMethod", IdentityProperties.AUTH_METHOD_BEARER);
+            body.put("roles", mapped.roles());
+            body.put("allowedFeatures", mapped.allowedFeatures());
+            body.put("userDefinitionKey", mapped.userDefinitionKey());
+        } else {
+            body.put("name", null);
+            body.put("email", null);
+            body.put("authMethod", properties.isOidcMode()
+                    ? null : IdentityProperties.MODE_DEV_HEADER);
+        }
         return body;
+    }
+
+    /** Starts BFF login: 302 to the IdP authorization endpoint. */
+    @GetMapping(ApiPaths.LOGIN)
+    public ResponseEntity<Void> login(
+            @RequestParam(value = "returnTo", required = false)
+            String returnTo) {
+        OidcClientService.LoginStart start = oidcClient.startLogin(returnTo);
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(start.authorizationUrl())).build();
+    }
+
+    /**
+     * IdP redirect target: exchanges the code, creates the BFF
+     * session and redirects back into the app. Failures redirect to
+     * {@code /?identity_error=<code>} instead of a raw error page.
+     */
+    @GetMapping(ApiPaths.CALLBACK)
+    public ResponseEntity<Void> callback(
+            @RequestParam(value = "code", required = false) String code,
+            @RequestParam(value = "state", required = false) String state,
+            @RequestParam(value = "error", required = false) String error) {
+        try {
+            if (error != null && !error.isBlank()) {
+                throw new IdentityException(
+                        OidcClientService.ERR_TOKEN, 401,
+                        "IdP returned error: " + error);
+            }
+            OidcClientService.CompletedLogin login =
+                    oidcClient.completeLogin(code, state);
+            IdentityClaimMapper.MappedIdentity identity =
+                    claimMapper.map(login.claims());
+            if (identity.groupsOverage()) {
+                LOG.warn("Entra groups overage for {}: groups not in "
+                        + "token, directory lookup required",
+                        identity.user());
+            }
+            BffSessionService.CreatedSession created = sessions.create(
+                    identity.user(), identity.tenant(), identity.groups(),
+                    identity.name(), identity.email(), identity.sid(),
+                    IdentityProperties.AUTH_METHOD_OIDC);
+            sessions.attachTokens(created.sessionId(),
+                    login.tokens().accessToken(),
+                    login.tokens().refreshToken(),
+                    login.tokens().idToken(),
+                    login.tokens().accessTokenExpiresAt(Instant.now()),
+                    identity.subject());
+            LOG.info("OIDC BFF login: user={} tenant={} groups={}",
+                    identity.user(), identity.tenant(),
+                    identity.groups().size());
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .location(URI.create(login.returnTo()))
+                    .header(HttpHeaders.SET_COOKIE,
+                            sessions.sessionCookieHeader(created))
+                    .build();
+        } catch (IdentityException e) {
+            LOG.warn("OIDC BFF callback failed: {} {}",
+                    e.getErrorCode(), e.getMessage());
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .location(URI.create("/?identity_error="
+                            + e.getErrorCode()))
+                    .build();
+        }
+    }
+
+    /**
+     * Logout for the frontend: destroys the local session and returns
+     * the RP-initiated IdP logout URL to redirect to (null when the
+     * IdP has no end-session endpoint). CSRF-protected like every
+     * mutating session request.
+     */
+    @PostMapping(ApiPaths.LOGOUT)
+    public ResponseEntity<Map<String, Object>> logout(
+            HttpServletRequest request) {
+        String logoutUrl = destroySession(request);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("logoutUrl", logoutUrl);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE,
+                        sessions.clearCookieHeader())
+                .body(body);
+    }
+
+    /** Direct-link logout: destroy session, 302 to the IdP or home. */
+    @GetMapping(ApiPaths.LOGOUT)
+    public ResponseEntity<Void> logoutRedirect(
+            HttpServletRequest request) {
+        String logoutUrl = destroySession(request);
+        String target = logoutUrl != null ? logoutUrl
+                : firstNonBlank(properties.getOidc()
+                        .getPostLogoutRedirectUri(), "/");
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(target))
+                .header(HttpHeaders.SET_COOKIE,
+                        sessions.clearCookieHeader())
+                .build();
+    }
+
+    /**
+     * Back-channel logout: the IdP POSTs a signed logout_token;
+     * matching sessions (sid and/or sub) are destroyed server-side.
+     */
+    @PostMapping(value = ApiPaths.BACK_CHANNEL_LOGOUT,
+            consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    public ResponseEntity<Map<String, Object>> backChannelLogout(
+            @RequestParam("logout_token") String logoutToken) {
+        Map<String, Object> claims =
+                oidcClient.validateLogoutToken(logoutToken);
+        String sid = IdentityClaimMapper.text(claims, "sid");
+        String sub = IdentityClaimMapper.text(claims, "sub");
+        int destroyed = sessions.destroyBySidOrSubject(sid, sub);
+        LOG.info("OIDC back-channel logout: destroyed {} session(s)",
+                destroyed);
+        return ResponseEntity.ok(Map.of("destroyed", destroyed));
     }
 
     @GetMapping(ApiPaths.USERS)
     public Map<String, Object> users(
-            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
-            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
         var identity = requireAccess(user, tenant, groups);
         return identityService.users(identity.effectiveTenant());
     }
 
     @GetMapping(ApiPaths.GROUPS)
     public Map<String, Object> groups(
-            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
-            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
         var identity = requireAccess(user, tenant, groups);
         return identityService.groups(identity.effectiveTenant());
     }
 
-    private FormAccessControl.Identity requireAccess(String user, String tenant, String groups) {
+    private String destroySession(HttpServletRequest request) {
+        BffSessionService.Session session = session(request);
+        if (session == null) {
+            return null;
+        }
+        String idToken = session.getIdToken();
+        sessions.destroy(session.getId());
+        LOG.info("BFF logout: user={} authMethod={}", session.getUser(),
+                session.getAuthMethod());
+        return IdentityProperties.AUTH_METHOD_OIDC
+                .equals(session.getAuthMethod())
+                ? oidcClient.endSessionUrl(idToken) : null;
+    }
+
+    private BffSessionService.Session session(HttpServletRequest request) {
+        Object attribute = request.getAttribute(
+                JwtIdentityBridgeFilter.SESSION_ATTRIBUTE);
+        if (attribute instanceof BffSessionService.Session session) {
+            return session;
+        }
+        String sessionId = sessions.sessionIdFromCookieHeader(
+                request.getHeader(HttpHeaders.COOKIE));
+        return sessions.find(sessionId).orElse(null);
+    }
+
+    private FormAccessControl.Identity requireAccess(String user,
+                                                     String tenant,
+                                                     String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         if (!accessControl.hasAccessForms(identity)) {
             throw new IdentityException(ErrorCodes.FORBIDDEN, 403,
-                    "Permission " + IdentityDefaults.PERMISSION_ACCESS_FORMS + " is required");
+                    "Permission "
+                            + IdentityDefaults.PERMISSION_ACCESS_FORMS
+                            + " is required");
         }
         return identity;
+    }
+
+    private static String firstNonBlank(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value.trim();
     }
 }
