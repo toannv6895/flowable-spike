@@ -202,7 +202,8 @@ public class IdentityProperties {
         private long refreshSkewSeconds = 30;
         /** Ant-style paths reachable without authentication in oidc mode. */
         private List<String> publicPaths = List.of(
-                "/api/event-registry/webhooks/**", "/actuator/health");
+                "/api/event-registry/webhooks/**", "/actuator/health",
+                "/actuator/health/**");
 
         public String getPreset() { return preset; }
         public void setPreset(String preset) { this.preset = preset; }

@@ -29,6 +29,15 @@ public final class FormDefaults {
     public static final long DEFAULT_FILE_MAX_SIZE_BYTES = 10L * 1024 * 1024;
     public static final String DEFAULT_FILE_ALLOWED_EXTENSIONS =
             "pdf,png,jpg,jpeg,gif,txt,csv,doc,docx,xls,xlsx";
+    /** Byte storage selection: filesystem (default) or s3 (AWS deploy). */
+    public static final String FILE_STORAGE_PROPERTY = "spike.form.files.storage";
+    public static final String FILE_STORAGE_FILESYSTEM = "filesystem";
+    public static final String FILE_STORAGE_S3 = "s3";
+    public static final String FILE_S3_BUCKET_PROPERTY = "spike.form.files.s3.bucket";
+    public static final String FILE_S3_PREFIX_PROPERTY = "spike.form.files.s3.prefix";
+    public static final String FILE_S3_REGION_PROPERTY = "spike.form.files.s3.region";
+    public static final String FILE_S3_ENDPOINT_PROPERTY = "spike.form.files.s3.endpoint";
+    public static final String DEFAULT_FILE_S3_PREFIX = "form-files";
 
     private FormDefaults() {
     }

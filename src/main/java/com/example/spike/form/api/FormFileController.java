@@ -6,7 +6,7 @@ import java.util.Map;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.application.FormFileService;
 import com.example.spike.serviceregistry.api.ApiHeaders;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -111,7 +111,7 @@ public class FormFileController {
                 .contentLength(file.size())
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename(file.name()).build().toString())
-                .body(new FileSystemResource(file.path()));
+                .body(new InputStreamResource(file.content()));
     }
 
     private FormAccessControl.Identity requireAccess(String user, String tenant, String groups) {

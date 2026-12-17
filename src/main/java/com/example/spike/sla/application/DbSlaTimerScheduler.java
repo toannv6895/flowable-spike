@@ -135,9 +135,11 @@ public class DbSlaTimerScheduler implements SlaTimerScheduler {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void migratePendingTimers() {
+        // All PENDING rows regardless of fire time. (Instant.MAX as a
+        // query bound overflows PostgreSQL timestamptz, so query by
+        // status only.)
         List<SlaTimerEntity> pending = timerRepository
-                .findByStatusAndFireAtLessThanEqualOrderByFireAtAsc(
-                        SlaTimerEntity.STATUS_PENDING, Instant.MAX);
+                .findByStatusOrderByFireAtAsc(SlaTimerEntity.STATUS_PENDING);
         for (SlaTimerEntity timer : pending) {
             try {
                 if (TimerModes.isFlowableJob(mode) && timer.getFlowableJobId() == null) {

@@ -11,6 +11,8 @@ import org.springframework.data.repository.query.Param;
 public interface SlaTimerRepository extends JpaRepository<SlaTimerEntity, Long> {
     List<SlaTimerEntity> findByStatusAndFireAtLessThanEqualOrderByFireAtAsc(String status, Instant fireAt);
 
+    List<SlaTimerEntity> findByStatusOrderByFireAtAsc(String status);
+
     List<SlaTimerEntity> findBySlaInstanceIdAndStatus(Long slaInstanceId, String status);
 
     @Modifying

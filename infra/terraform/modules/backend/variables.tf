@@ -85,9 +85,9 @@ variable "autoscaling_max" {
 }
 
 variable "jpa_ddl_auto" {
-  description = "update cho lan dau; chuyen validate khi da co Flyway"
+  description = "Flyway quan bang app, Hibernate chi validate"
   type        = string
-  default     = "update"
+  default     = "validate"
 }
 
 variable "extra_environment" {

@@ -283,11 +283,12 @@ resource "aws_ecs_cluster" "this" {
 locals {
   environment = merge(
     {
+      SPRING_PROFILES_ACTIVE              = "postgres"
       SPRING_DATASOURCE_URL               = "jdbc:postgresql://${var.db_address}:${var.db_port}/${var.db_name}?sslmode=require"
       SPRING_DATASOURCE_DRIVER_CLASS_NAME = "org.postgresql.Driver"
       SPRING_JPA_HIBERNATE_DDL_AUTO       = var.jpa_ddl_auto
       SERVER_PORT                         = tostring(var.container_port)
-      FORM_FILES_DIR                      = "/tmp/form-files"
+      FORM_FILES_STORAGE                  = "s3"
       FORM_FILES_S3_BUCKET                = aws_s3_bucket.form_files.bucket
       AWS_REGION                          = var.region
       AWS_SECRETS_ENABLED                 = "true"

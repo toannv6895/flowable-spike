@@ -150,16 +150,20 @@ ngoài Terraform); biến số môi trường nằm ở `envs/<env>/terraform.tf
 
 ## 6. Việc phải sửa ở code app trước khi deploy thật
 
-1. **PostgreSQL**: thêm driver `org.postgresql:postgresql`, datasource lấy từ
-   biến môi trường (`SPRING_DATASOURCE_URL/USERNAME/PASSWORD` — Terraform đã
-   bơm sẵn vào task), bỏ H2 khỏi runtime prod.
-2. **Migration**: thêm Flyway, `ddl-auto` chuyển `validate`; Flowable
-   `database-schema-update` giữ `true` cho lần đầu hoặc quản bằng migration.
-3. **File upload → S3**: `FormFileService` chuyển bytes sang S3 bucket
-   Terraform tạo (task role đã có quyền), hoặc tạm dùng EFS nếu muốn không
-   sửa code (không khuyến nghị lâu dài).
-4. **Health endpoint**: thêm `spring-boot-starter-actuator`, mở
-   `/actuator/health` cho ALB health check.
+Đã làm (chi tiết + bằng chứng test: `docs/platform-aws-status.md`):
+
+1. ~~**PostgreSQL**~~: driver + profile `postgres` (datasource từ env,
+   Terraform bơm `SPRING_PROFILES_ACTIVE=postgres`); mặc định vẫn H2 cho dev/test.
+2. ~~**Migration**~~: Flyway baseline V1 cho toàn bộ bảng app,
+   `ddl-auto=validate` ở profile postgres; bảng engine Flowable vẫn do
+   `database-schema-update` của engine quản, không chồng chéo.
+3. ~~**File upload → S3**~~: `FormFileStorage` hai implementation
+   filesystem/S3, chọn bằng `FORM_FILES_STORAGE=s3` (Terraform đã bơm),
+   credential theo IAM task role.
+4. ~~**Health endpoint**~~: actuator chỉ expose health/info,
+   `/actuator/health` + readiness/liveness không cần auth.
+
+Còn lại:
 5. **Poller nhiều instance**: kiểm chứng SLA poller/identity sync có claim
    an toàn ở DB không; trước khi chắc chắn, giữ `desired_count = 1`.
 6. **Identity prod**: bật `SPIKE_IDENTITY_MODE=oidc`, khai issuer/client,
