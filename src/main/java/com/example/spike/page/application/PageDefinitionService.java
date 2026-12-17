@@ -217,6 +217,14 @@ public class PageDefinitionService {
                     "label":{"vi":"Định nghĩa SLA","en":"SLA definitions"},
                     "aggregate":"count","pageDatasource":{"type":"slaDefinitions"},
                     "parameters":{"slaType":"{{$temp.slaType}}"}},
+                   {"id":"chartCases","type":"chart","span":6,"chartType":"bar",
+                    "label":{"vi":"Case theo định nghĩa","en":"Cases by definition"},
+                    "labelField":"definitionKey",
+                    "pageDatasource":{"type":"cases"}},
+                   {"id":"chartTasks","type":"chart","span":6,"chartType":"line",
+                    "label":{"vi":"Task theo ngày tạo","en":"Tasks by creation day"},
+                    "labelField":"createDay",
+                    "pageDatasource":{"type":"tasks"}},
                    {"id":"createCase","type":"createInstanceButton","span":6,"variant":"primary",
                     "label":{"vi":"Tạo case khoản vay","en":"Create loan case"},
                     "instanceKind":"case","definitionKey":"loanCaseSample"},
@@ -268,6 +276,7 @@ public class PageDefinitionService {
                         {"id":"taskTable","type":"datatable","span":12,
                          "label":{"vi":"Task","en":"Tasks"},
                          "pageDatasource":{"type":"tasks"},
+                         "rowClickScopeType":"task","rowClickIdField":"id",
                          "columns":[
                            {"name":"name","label":{"vi":"Task","en":"Task"}},
                            {"name":"assignee","label":{"vi":"Người xử lý","en":"Assignee"}}]}]}]}]}
@@ -356,6 +365,7 @@ public class PageDefinitionService {
                    {"id":"loanTable","type":"datatable","span":12,
                     "label":{"vi":"Case khoản vay","en":"Loan cases"},
                     "pageDatasource":{"type":"cases"},
+                    "rowClickScopeType":"case","rowClickIdField":"id",
                     "columns":[
                       {"name":"id","label":"ID"},
                       {"name":"name","label":{"vi":"Tên","en":"Name"}}]}]}

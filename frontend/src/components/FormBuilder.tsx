@@ -1223,11 +1223,34 @@ function PageDatasourceEditor({ component, onPatch }: {
       )}
       {component.type === 'chart' && (
         <div className="grid-2">
+          <div className="field"><label>Nhóm theo</label>
+            <select aria-label="Chart dimension"
+              value={['status', 'definitionKey', 'assignee', 'startedBy',
+                'startDay', 'startMonth', 'createDay', 'createMonth',
+                'dueDay', 'name'].includes(component.labelField ?? '')
+                ? component.labelField : ''}
+              onChange={(e) => onPatch({
+                labelField: e.target.value || undefined,
+                valueField: e.target.value ? undefined : component.valueField,
+              })}>
+              <option value="">— field tùy ý —</option>
+              <option value="status">Trạng thái</option>
+              <option value="definitionKey">Định nghĩa</option>
+              <option value="assignee">Người xử lý</option>
+              <option value="startedBy">Người tạo</option>
+              <option value="startDay">Ngày bắt đầu</option>
+              <option value="startMonth">Tháng bắt đầu</option>
+              <option value="createDay">Ngày tạo</option>
+              <option value="createMonth">Tháng tạo</option>
+              <option value="dueDay">Ngày đến hạn</option>
+              <option value="name">Tên</option>
+            </select></div>
           <div className="field"><label>Label field</label>
-            <input value={component.labelField ?? ''}
+            <input aria-label="Chart label field" value={component.labelField ?? ''}
               onChange={(e) => onPatch({ labelField: e.target.value || undefined })} /></div>
           <div className="field"><label>Value field</label>
             <input value={component.valueField ?? ''}
+              placeholder="trống = đếm"
               onChange={(e) => onPatch({ valueField: e.target.value || undefined })} /></div>
         </div>
       )}
@@ -1816,6 +1839,24 @@ function DatatableOptionsEditor({ component, onPatch }: {
             value={component.expandableWhen ?? ''}
             onChange={(e) => onPatch({
               expandableWhen: e.target.value || undefined,
+            })} /></div>
+        <div className="field"><label>Click dòng mở</label>
+          <select aria-label="Row click scope"
+            value={component.rowClickScopeType ?? ''}
+            onChange={(e) => onPatch({
+              rowClickScopeType: (e.target.value || undefined) as
+                FormComponent['rowClickScopeType'],
+            })}>
+            <option value="">— tắt —</option>
+            <option value="case">Case</option>
+            <option value="process">Process</option>
+            <option value="task">Task</option>
+          </select></div>
+        <div className="field"><label>ID field</label>
+          <input aria-label="Row click id field" placeholder="id"
+            value={component.rowClickIdField ?? ''}
+            onChange={(e) => onPatch({
+              rowClickIdField: e.target.value || undefined,
             })} /></div>
         <div className="field"><label>No data</label>
           <input aria-label="No data message"

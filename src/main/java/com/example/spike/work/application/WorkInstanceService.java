@@ -121,6 +121,10 @@ public class WorkInstanceService {
                 : definitionNames.computeIfAbsent(instance.getProcessDefinitionId(),
                         this::processDefinitionName));
         item.put("startTime", iso(instance.getStartTime()));
+        item.put("status", instance.isSuspended() ? "suspended" : "running");
+        item.put("definitionKey", instance.getProcessDefinitionKey());
+        item.put("businessKey", instance.getBusinessKey());
+        item.put("startedBy", instance.getStartUserId());
         return item;
     }
 
@@ -134,6 +138,11 @@ public class WorkInstanceService {
                 : definitionNames.computeIfAbsent(instance.getCaseDefinitionId(),
                         this::caseDefinitionName));
         item.put("startTime", iso(instance.getStartTime()));
+        item.put("status", instance.getState() == null
+                ? "running" : instance.getState().toLowerCase());
+        item.put("definitionKey", instance.getCaseDefinitionKey());
+        item.put("businessKey", instance.getBusinessKey());
+        item.put("startedBy", instance.getStartUserId());
         return item;
     }
 
