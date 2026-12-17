@@ -228,3 +228,22 @@ của nhà cung cấp nào).
   groups + page mount. Work có menu Workspace App → page, hash route,
   favorite/homepage theo user. Chi tiết + partial:
   `docs/workspace-app-status.md`.
+
+## Cập nhật 17/12/2026 — Design Home tập trung (hướng A) + Ctrl+K
+
+- Bỏ panel trái luôn hiện: Home icon button (Workspace, Organization,
+  Identity, Logs, Import OpenAPI, Tìm nhanh) + Gần đây (localStorage
+  theo tenant/user, fallback model mới sửa). Luồng Home → Workspace/
+  Application → App (danh sách model, +Model, scroll riêng) → Editor
+  (multi-model tabs giữ mounted ẩn ngoài màn hình editor, breadcrumb
+  quay lại). Utility là màn hình riêng, breadcrumb về Home. Dropdown
+  Design trên topbar giữ nguyên.
+- Ctrl+K tìm phần/workspace/application/model mọi app (+ component/
+  property khi sửa form/page), ↑↓ Enter Esc.
+- Bỏ: màn hình Overview đếm model theo loại (số lượng vẫn ở filter
+  loại model), select workspace/app trong panel model (thay bằng màn
+  hình Workspace/Application), rail thu gọn danh sách model.
+- Kiểm chứng: vitest 312/312, build OK, browser Chromium 17/17 PASS
+  pageerror 0, evidence `docs/evidence-design-home/` (PNG local).
+- Partial: Gần đây chỉ localStorage (chưa API theo user phía server);
+  permission ẩn/hiện tile như dropdown cũ (panel tự xử lý 403).

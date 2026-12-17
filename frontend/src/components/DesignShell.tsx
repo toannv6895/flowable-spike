@@ -25,11 +25,10 @@ import {
   RightOutlined, SaveOutlined,
   ProfileOutlined, ReloadOutlined, RocketOutlined, RollbackOutlined,
   HistoryOutlined, LinkOutlined, SafetyCertificateOutlined, SearchOutlined,
-  ThunderboltOutlined, UnorderedListOutlined,
+  ThunderboltOutlined, UnorderedListOutlined, ApartmentOutlined,
+  ImportOutlined,
 } from '@ant-design/icons';
-import {
-  BuilderPanelRail, Hint, IconBtn, toastError, toastSuccess,
-} from './ui';
+import { Hint, IconBtn, toastError, toastSuccess } from './ui';
 import {
   hasSaveHandler, saveAllDirty, saveAllDirtyIds, subscribeSaveAll,
 } from './saveAll';
@@ -82,6 +81,21 @@ const IdentityAdminPanel = lazy(() =>
 export type UtilityView = 'models' | 'org' | 'identity' | 'logs' | 'import';
 
 const TYPE_LABEL = new Map(MODEL_TYPES.map((t) => [t.type, t.label]));
+
+type Screen = 'home' | 'scope' | 'app' | 'editor';
+
+interface RecentEntry {
+  kind: 'workspace' | 'app' | 'model';
+  label: string;
+  workspaceKey: string;
+  appKey?: string;
+  model?: DesignModel;
+  at: number;
+}
+
+const recentId = (e: RecentEntry) => e.kind === 'model' && e.model
+  ? `model/${e.model.type}/${e.model.key}`
+  : `${e.kind}/${e.workspaceKey}/${e.appKey ?? ''}`;
 
 const QUICK_CREATE: { type: ModelType; label: string }[] = [
   { type: 'bpmn', label: 'BPMN' },
@@ -153,8 +167,25 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<DesignModel | null>(null);
-  // Mở form/page editor thì thu cột model list để canvas thoáng.
-  const [modelsCollapsed, setModelsCollapsed] = useState(false);
+  // Hướng A: mỗi màn hình một việc, không panel trái luôn hiện.
+  const [screen, setScreen] = useState<Screen>('home');
+  const recentStorageKey = `design-recent:${identity.tenant}:${identity.user}`;
+  const [recent, setRecent] = useState<RecentEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(recentStorageKey);
+      return raw ? JSON.parse(raw) as RecentEntry[] : [];
+    } catch { return []; }
+  });
+  const recordRecent = useCallback((entry: Omit<RecentEntry, 'at'>) => {
+    setRecent((list) => {
+      const next = [{ ...entry, at: Date.now() },
+        ...list.filter((e) => recentId(e) !== recentId({ ...entry, at: 0 }))]
+        .slice(0, 8);
+      try { localStorage.setItem(recentStorageKey, JSON.stringify(next)); }
+      catch { /* localStorage đầy/bị chặn: bỏ qua */ }
+      return next;
+    });
+  }, [recentStorageKey]);
   const setUtility = onUtilityChange;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -172,7 +203,6 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
   const [openTabs, setOpenTabs] = useState<DesignModel[]>([]);
   const tabId = (m: DesignModel) => `${m.type}/${m.key}`;
   const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({});
-  const [appView, setAppView] = useState<'overview' | 'models' | 'editing'>('editing');
   const [quickOpen, setQuickOpen] = useState(false);
   const [saveAllTick, setSaveAllTick] = useState(0);
   const [savingAll, setSavingAll] = useState(false);
@@ -209,9 +239,12 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
       ? tabs.map((t) => (tabId(t) === tabId(model) ? model : t))
       : [...tabs, model]);
     setSelected(model);
-    setAppView('editing');
-    if (['form', 'page', 'bpmn', 'cmmn', 'dmn'].includes(model.type)) setModelsCollapsed(true);
-  }, []);
+    setScreen('editor');
+    recordRecent({
+      kind: 'model', label: model.name,
+      workspaceKey: model.workspaceKey, appKey: model.appKey, model,
+    });
+  }, [recordRecent]);
   const closeTab = (model: DesignModel) => {
     if (dirtyTabs[tabId(model)]
       && !window.confirm(`Model ${model.name} có thay đổi chưa deploy. Đóng tab?`)) {
@@ -259,17 +292,9 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
         appKey: aKey || undefined,
       });
       setModels(list);
-      setSelected((current) => {
-        if (current) {
-          const again = list.find((m) => m.key === current.key && m.type === current.type);
-          if (again) return again;
-        }
-        const first = list.find((m) => m.type === 'form') ?? list[0] ?? null;
-        if (first) {
-          setOpenTabs((tabs) => tabs.length > 0 ? tabs : [first]);
-        }
-        return first;
-      });
+      setSelected((current) => current
+        ? list.find((m) => m.key === current.key && m.type === current.type) ?? current
+        : null);
     } catch (e) {
       setError(describe(e));
     } finally {
@@ -304,14 +329,17 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
   const startCreate = (type: ModelType) => {
     setNewType(type);
     setCreating(true);
-    setModelsCollapsed(false);
+    setScreen('app');
     window.setTimeout(() => document.getElementById('new-model-key')?.focus(), 0);
   };
 
-  const selectWorkspace = async (key: string) => {
+  const selectWorkspace = async (key: string, go: Screen = 'scope') => {
     setWorkspaceKey(key);
     const firstApp = apps.find((a) => a.workspaceKey === key);
     setAppKey(firstApp?.key ?? '');
+    const ws = workspaces.find((w) => w.key === key);
+    if (ws) recordRecent({ kind: 'workspace', label: ws.name, workspaceKey: key });
+    setScreen(go);
     await reloadModels(key, firstApp?.key ?? '');
   };
 
@@ -343,15 +371,39 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
         setNotice(`✓ Application ${created.name}`);
       }
       setCreatingScope(null); setScopeKey(''); setScopeName('');
-      setAppView('models'); setModelsCollapsed(false);
+      setScreen(creatingScope === 'workspace' ? 'scope' : 'app');
     } catch (e) {
       setError(describe(e));
     } finally { setScopeBusy(false); }
   };
 
-  const selectApp = async (key: string) => {
+  const selectApp = async (key: string, wsKey = workspaceKey) => {
+    setWorkspaceKey(wsKey);
     setAppKey(key);
-    await reloadModels(workspaceKey, key);
+    const app = apps.find((a) => a.key === key);
+    if (app) {
+      recordRecent({
+        kind: 'app', label: app.name, workspaceKey: wsKey, appKey: key,
+      });
+    }
+    setScreen('app');
+    await reloadModels(wsKey, key);
+  };
+
+  const openRecent = async (entry: RecentEntry) => {
+    if (entry.kind === 'workspace') {
+      await selectWorkspace(entry.workspaceKey);
+    } else if (entry.kind === 'app' && entry.appKey) {
+      await selectApp(entry.appKey, entry.workspaceKey);
+    } else if (entry.kind === 'model' && entry.model) {
+      const model = entry.model;
+      if (model.workspaceKey !== workspaceKey || model.appKey !== appKey) {
+        setWorkspaceKey(model.workspaceKey);
+        setAppKey(model.appKey);
+        await reloadModels(model.workspaceKey, model.appKey);
+      }
+      openModel(model);
+    }
   };
 
   const reloadModels = async (wsKey: string, aKey: string) => {
@@ -362,7 +414,6 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
         appKey: aKey || undefined,
       });
       setModels(list);
-      if (list[0]) openModel(list[0]); else setSelected(null);
     } catch (e) {
       setError(describe(e));
     }
@@ -389,7 +440,6 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
       setQuery('');
       await reloadModels(workspaceKey, appKey);
       openModel(created);
-      if (['form', 'page', 'bpmn', 'cmmn', 'dmn'].includes(newType)) setModelsCollapsed(true);
       setCreating(false);
       setNotice(warning
         ? `✓ ${key} (${newType}) v${created.version} · ${warning}`
@@ -410,6 +460,22 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
       {error && <div className="alert error">{error}</div>}
       {notice && <div className="alert success">{notice}</div>}
 
+      {utility !== 'models' && (
+        <div className="design-breadcrumb" aria-label="Breadcrumb">
+          <button type="button" onClick={() => { setUtility('models'); setScreen('home'); }}>
+            <HomeOutlined aria-hidden /> Home
+          </button>
+          <span aria-hidden>/</span>
+          <button type="button" className="current">
+            {{ org: 'Organization', identity: 'Identity', logs: 'Logs', import: 'Import OpenAPI' }[utility]}
+          </button>
+          <span className="design-quick-btn">
+            <IconBtn label="Quick Search (Ctrl+K)" onClick={() => setQuickOpen(true)}>
+              <SearchOutlined />
+            </IconBtn>
+          </span>
+        </div>
+      )}
       {utility === 'org' && (
         <Suspense fallback={<p className="muted">Loading…</p>}>
           <OrgPanel identity={identity} />
@@ -427,6 +493,7 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
           onImported={(definition) => {
             setNotice(`✓ ${definition.key} v${definition.version} · tạo model service cùng key ở Models.`);
             setUtility('models');
+            setScreen('app');
           }}
         />
       )}
@@ -443,20 +510,26 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
           onClose={() => setWorkspaceAppOpen(false)}
         />
         <div className="design-breadcrumb" aria-label="Breadcrumb">
-          <button type="button" aria-label="Workspaces" title="Workspaces"
-            onClick={() => setAppView('overview')}><HomeOutlined aria-hidden /></button>
-          <span aria-hidden>/</span>
-          <button type="button" onClick={() => setAppView('overview')}>
-            {workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey}
-          </button>
-          <span aria-hidden>/</span>
-          <button type="button" onClick={() => { setAppView('models'); setModelsCollapsed(false); }}>
-            {apps.find((a) => a.key === appKey)?.name ?? appKey}
-          </button>
-          {selected && (<>
+          <button type="button" aria-label="Home" title="Home"
+            className={screen === 'home' ? 'current' : ''}
+            onClick={() => setScreen('home')}><HomeOutlined aria-hidden /> Home</button>
+          {screen !== 'home' && (<>
             <span aria-hidden>/</span>
-            <button type="button" className="current"
-              onClick={() => setAppView('editing')}>{selected.name}</button>
+            <button type="button" className={screen === 'scope' ? 'current' : ''}
+              onClick={() => setScreen('scope')}>
+              {workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey}
+            </button>
+          </>)}
+          {(screen === 'app' || screen === 'editor') && (<>
+            <span aria-hidden>/</span>
+            <button type="button" className={screen === 'app' ? 'current' : ''}
+              onClick={() => setScreen('app')}>
+              {apps.find((a) => a.key === appKey)?.name ?? appKey}
+            </button>
+          </>)}
+          {screen === 'editor' && selected && (<>
+            <span aria-hidden>/</span>
+            <button type="button" className="current">{selected.name}</button>
           </>)}
           <span className="design-quick-btn">
             <IconBtn label="Quick Search (Ctrl+K)" onClick={() => setQuickOpen(true)}>
@@ -464,57 +537,137 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
             </IconBtn>
           </span>
         </div>
-        {openTabs.length > 0 && (
-          <div className="design-model-tabs" role="tablist" aria-label="Model đang mở">
-            <IconBtn
-              label={`Save-all tab dirty (${registeredDirty.length})${unregisteredDirty.length ? ` · ${unregisteredDirty.length} tab chưa hỗ trợ` : ''}`}
-              disabled={savingAll || registeredDirty.length === 0}
-              onClick={() => void onSaveAll()}>
-              <SaveOutlined />
-            </IconBtn>
-            {openTabs.map((model) => (
-              <span key={tabId(model)}
-                className={`design-model-tab${selected && tabId(selected) === tabId(model) ? ' active' : ''}`}>
-                <button type="button" role="tab"
-                  aria-selected={Boolean(selected && tabId(selected) === tabId(model))}
-                  onClick={() => openModel(model)}>
-                  <span aria-hidden>{TYPE_ICON[model.type] ?? <AppstoreOutlined />}</span>
-                  {model.name}
-                  <span aria-hidden className={`status-dot ${dirtyTabs[tabId(model)] ? 'dirty' : 'clean'}`}
-                    title={dirtyTabs[tabId(model)] ? 'Chưa deploy' : 'Đã lưu'} />
-                </button>
-                <button type="button" aria-label={`Đóng tab ${model.name}`}
-                  title={`Đóng tab ${model.name}`}
-                  onClick={() => closeTab(model)}><CloseOutlined aria-hidden /></button>
-              </span>
-            ))}
-          </div>
-        )}
-        {appView === 'overview' ? (
-          <section className="card">
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <h2 style={{ margin: 0 }}>{apps.find((a) => a.key === appKey)?.name ?? appKey}</h2>
-              <IconBtn label="Workspace App" disabled={!appKey}
-                onClick={() => setWorkspaceAppOpen(true)}>
-                <LayoutOutlined /></IconBtn>
+
+        {screen === 'home' && (
+          <section className="design-home" aria-label="Design Home">
+            <div className="design-home-grid">
+              <button type="button" className="design-home-tile"
+                onClick={() => setScreen('scope')}>
+                <AppstoreOutlined aria-hidden />
+                <span>Workspace</span>
+                <small>{workspaces.length} workspace · {apps.length} application</small>
+              </button>
+              <button type="button" className="design-home-tile"
+                onClick={() => setUtility('org')}>
+                <ApartmentOutlined aria-hidden /><span>Organization</span>
+              </button>
+              <button type="button" className="design-home-tile"
+                onClick={() => setUtility('identity')}>
+                <SafetyCertificateOutlined aria-hidden /><span>Identity</span>
+              </button>
+              <button type="button" className="design-home-tile"
+                onClick={() => setUtility('logs')}>
+                <UnorderedListOutlined aria-hidden /><span>Logs</span>
+              </button>
+              <button type="button" className="design-home-tile"
+                title="Tạo Service từ OpenAPI"
+                onClick={() => setUtility('import')}>
+                <ImportOutlined aria-hidden /><span>Import OpenAPI</span>
+              </button>
+              <button type="button" className="design-home-tile"
+                onClick={() => setQuickOpen(true)}>
+                <SearchOutlined aria-hidden /><span>Tìm nhanh</span>
+                <small>Ctrl K</small>
+              </button>
             </div>
-            <p className="muted">
-              {workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey}
-              {' · '}{models.length}
-            </p>
-            <div className="props-grid">
-              {MODEL_TYPES.map(({ type, label }) => (
-                <div key={type}><label>{label}</label>
-                  <div>{models.filter((m) => m.type === type).length}</div></div>
-              ))}
+            <div className="design-empty-section">
+              <div className="design-empty-label">
+                <ClockCircleOutlined aria-hidden /> Gần đây
+              </div>
+              <div className="design-recent-models">
+                {(recent.length > 0 ? recent : recentModels.map((model) => ({
+                  kind: 'model' as const, label: model.name,
+                  workspaceKey: model.workspaceKey, appKey: model.appKey,
+                  model, at: 0,
+                }))).map((entry) => (
+                  <button key={recentId(entry)} type="button"
+                    title={entry.label}
+                    onClick={() => void openRecent(entry)}>
+                    <span className="design-recent-icon" aria-hidden>
+                      {entry.kind === 'model' && entry.model
+                        ? TYPE_ICON[entry.model.type] ?? <AppstoreOutlined />
+                        : entry.kind === 'app' ? <LayoutOutlined /> : <AppstoreOutlined />}
+                    </span>
+                    <span className="design-recent-main">
+                      <strong>{entry.label}</strong>
+                      <span>{entry.kind === 'model' && entry.model
+                        ? `${TYPE_LABEL.get(entry.model.type) ?? entry.model.type} · ${entry.model.key}`
+                        : entry.kind === 'app' ? 'Application' : 'Workspace'}</span>
+                    </span>
+                    <RightOutlined aria-hidden />
+                  </button>
+                ))}
+                {recent.length === 0 && recentModels.length === 0 && (
+                  <p className="muted">{loading ? 'Đang tải…' : 'Chưa có mục nào.'}</p>
+                )}
+              </div>
             </div>
           </section>
-        ) : (
-        <div className={`layout design-layout${modelsCollapsed ? ' models-collapsed' : ''}`}>
-          {modelsCollapsed ? (
-            <BuilderPanelRail label="Mở danh sách model"
-              onExpand={() => setModelsCollapsed(false)} />
-          ) : (
+        )}
+
+        {screen === 'scope' && (
+          <section className="design-scope" aria-label="Workspace và Application">
+            <div className="design-scope-head">
+              <h2>Workspace</h2>
+              <button type="button" className="btn"
+                onClick={() => { setCreatingScope('workspace'); setScopeKey(''); setScopeName(''); }}>
+                <PlusOutlined aria-hidden /> Workspace
+              </button>
+            </div>
+            <div className="design-home-grid">
+              {workspaces.map((w) => (
+                <button key={w.key} type="button"
+                  className={`design-home-tile${w.key === workspaceKey ? ' active' : ''}`}
+                  aria-pressed={w.key === workspaceKey}
+                  onClick={() => void selectWorkspace(w.key)}>
+                  <AppstoreOutlined aria-hidden />
+                  <span>{w.name}</span>
+                  <small>{apps.filter((a) => a.workspaceKey === w.key).length} application</small>
+                </button>
+              ))}
+            </div>
+            <div className="design-scope-head">
+              <h2>Application</h2>
+              <button type="button" className="btn" disabled={!workspaceKey}
+                onClick={() => { setCreatingScope('app'); setScopeKey(''); setScopeName(''); }}>
+                <PlusOutlined aria-hidden /> Application
+              </button>
+            </div>
+            <div className="design-home-grid">
+              {visibleApps.map((a) => (
+                <button key={a.key} type="button" className="design-home-tile"
+                  onClick={() => void selectApp(a.key)}>
+                  <LayoutOutlined aria-hidden />
+                  <span>{a.name}</span>
+                  <small>{a.key}</small>
+                </button>
+              ))}
+              {visibleApps.length === 0 && (
+                <p className="muted">Chưa có application.</p>
+              )}
+            </div>
+            {creatingScope && (
+              <div className="field design-scope-create">
+                <input aria-label={creatingScope === 'workspace'
+                  ? 'Key workspace mới' : 'Key application mới'}
+                  placeholder="Key" value={scopeKey} autoFocus
+                  onChange={(e) => setScopeKey(e.target.value)} />
+                <input aria-label={creatingScope === 'workspace'
+                  ? 'Tên workspace mới' : 'Tên application mới'}
+                  placeholder="Tên" value={scopeName}
+                  onChange={(e) => setScopeName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') void createScope(); }} />
+                <button type="button" className="btn" disabled={scopeBusy}
+                  onClick={() => void createScope()}>Tạo</button>
+                <IconBtn label="Hủy tạo" onClick={() => setCreatingScope(null)}>
+                  <CloseOutlined /></IconBtn>
+              </div>
+            )}
+          </section>
+        )}
+
+        {screen === 'app' && (
+          <div className="design-app-screen">
           <section className="card design-models">
             <div className="design-models-head">
               <strong>Models</strong>
@@ -567,48 +720,6 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
               </div>
             )}
             
-            <div className="field design-scope-row">
-              <select id="design-workspace" aria-label="Workspace" title="Workspace"
-                value={workspaceKey}
-                onChange={(e) => void selectWorkspace(e.target.value)}>
-                {workspaces.length === 0 && <option value="">Workspace</option>}
-                {workspaces.map((w) => (
-                  <option key={w.key} value={w.key}>{w.name} ({w.key})</option>
-                ))}
-              </select>
-              <IconBtn label="Tạo workspace"
-                onClick={() => { setCreatingScope('workspace'); setScopeKey(''); setScopeName(''); }}>
-                <PlusOutlined /></IconBtn>
-            </div>
-            <div className="field design-scope-row">
-              <select id="design-app" aria-label="App" title="App" value={appKey}
-                onChange={(e) => void selectApp(e.target.value)}>
-                {visibleApps.length === 0 && <option value="">App</option>}
-                {visibleApps.map((a) => (
-                  <option key={a.key} value={a.key}>{a.name} ({a.key})</option>
-                ))}
-              </select>
-              <IconBtn label="Tạo application" disabled={!workspaceKey}
-                onClick={() => { setCreatingScope('app'); setScopeKey(''); setScopeName(''); }}>
-                <PlusOutlined /></IconBtn>
-            </div>
-            {creatingScope && (
-              <div className="field design-scope-create">
-                <input aria-label={creatingScope === 'workspace'
-                  ? 'Key workspace mới' : 'Key application mới'}
-                  placeholder="Key" value={scopeKey} autoFocus
-                  onChange={(e) => setScopeKey(e.target.value)} />
-                <input aria-label={creatingScope === 'workspace'
-                  ? 'Tên workspace mới' : 'Tên application mới'}
-                  placeholder="Tên" value={scopeName}
-                  onChange={(e) => setScopeName(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') void createScope(); }} />
-                <button type="button" className="btn" disabled={scopeBusy}
-                  onClick={() => void createScope()}>Tạo</button>
-                <IconBtn label="Hủy tạo" onClick={() => setCreatingScope(null)}>
-                  <CloseOutlined /></IconBtn>
-              </div>
-            )}
             <div className="field design-package-actions">
               <IconBtn label="Deploy app package"
                 disabled={!appKey || packageBusy}
@@ -648,7 +759,7 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
               </select>
             </div>
 
-            <div>
+            <div className="design-model-list">
               {visibleModels.length === 0 && (
                 <p className="muted">{loading ? 'Đang tải…' : 'Không có model.'}</p>
               )}
@@ -668,10 +779,38 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
                 </button>
               ))}
             </div>
-
           </section>
-          )}
+          </div>
+        )}
 
+        {screen === 'editor' && openTabs.length > 0 && (
+          <div className="design-model-tabs" role="tablist" aria-label="Model đang mở">
+            <IconBtn
+              label={`Save-all tab dirty (${registeredDirty.length})${unregisteredDirty.length ? ` · ${unregisteredDirty.length} tab chưa hỗ trợ` : ''}`}
+              disabled={savingAll || registeredDirty.length === 0}
+              onClick={() => void onSaveAll()}>
+              <SaveOutlined />
+            </IconBtn>
+            {openTabs.map((model) => (
+              <span key={tabId(model)}
+                className={`design-model-tab${selected && tabId(selected) === tabId(model) ? ' active' : ''}`}>
+                <button type="button" role="tab"
+                  aria-selected={Boolean(selected && tabId(selected) === tabId(model))}
+                  onClick={() => openModel(model)}>
+                  <span aria-hidden>{TYPE_ICON[model.type] ?? <AppstoreOutlined />}</span>
+                  {model.name}
+                  <span aria-hidden className={`status-dot ${dirtyTabs[tabId(model)] ? 'dirty' : 'clean'}`}
+                    title={dirtyTabs[tabId(model)] ? 'Chưa deploy' : 'Đã lưu'} />
+                </button>
+                <button type="button" aria-label={`Đóng tab ${model.name}`}
+                  title={`Đóng tab ${model.name}`}
+                  onClick={() => closeTab(model)}><CloseOutlined aria-hidden /></button>
+              </span>
+            ))}
+          </div>
+        )}
+        {/* Editor giữ mounted (ẩn ngoài màn hình editor) để không mất bản sửa dở. */}
+        <div hidden={screen !== 'editor'}>
           <div className="design-editor">
             {openTabs.length > 0 ? openTabs.map((model) => (
               <div key={`${tabId(model)}/${identity.tenant}`}
@@ -751,13 +890,28 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
             )}
           </div>
         </div>
-        )}
         </>
       )}
       {quickOpen && (
-        <QuickSearch models={models} activeType={selected?.type}
+        <QuickSearch identity={identity} models={models}
+          workspaces={workspaces} apps={apps} activeType={selected?.type}
           onClose={() => setQuickOpen(false)}
-          onOpenModel={(model) => { openModel(model); setQuickOpen(false); }} />
+          onOpenSection={(view) => {
+            setQuickOpen(false);
+            if (view === 'home') { setUtility('models'); setScreen('home'); }
+            else setUtility(view);
+          }}
+          onOpenWorkspace={(key) => { setQuickOpen(false); setUtility('models'); void selectWorkspace(key); }}
+          onOpenApp={(app) => { setQuickOpen(false); setUtility('models'); void selectApp(app.key, app.workspaceKey); }}
+          onOpenModel={(model) => {
+            setQuickOpen(false);
+            setUtility('models');
+            void openRecent({
+              kind: 'model', label: model.name,
+              workspaceKey: model.workspaceKey, appKey: model.appKey,
+              model, at: 0,
+            });
+          }} />
       )}
     </div>
   );
@@ -1170,22 +1324,57 @@ const PROPERTY_ITEMS = [
   'Enabled when', 'Outcomes', 'Form Settings', 'Datasource', 'Validation',
 ];
 
-/** Quick search Ctrl+K: model / component palette / property. */
-function QuickSearch({ models, activeType, onClose, onOpenModel }: {
+/** Quick search Ctrl+K: phần / workspace / application / model mọi app,
+ *  cộng component palette / property khi đang sửa form/page. */
+function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
+  onOpenModel, onOpenWorkspace, onOpenApp, onOpenSection }: {
+  identity: Identity;
   models: DesignModel[];
+  workspaces: DesignWorkspace[];
+  apps: DesignApp[];
   activeType?: string;
   onClose: () => void;
   onOpenModel: (model: DesignModel) => void;
+  onOpenWorkspace: (key: string) => void;
+  onOpenApp: (app: DesignApp) => void;
+  onOpenSection: (view: UtilityView | 'home') => void;
 }) {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
+  const [allModels, setAllModels] = useState<DesignModel[]>(models);
+  useEffect(() => {
+    let cancelled = false;
+    designApi.listModels(identity)
+      .then((list) => { if (!cancelled && list.length) setAllModels(list); })
+      .catch(() => { /* giữ model của app hiện tại */ });
+    return () => { cancelled = true; };
+  }, [identity]);
   const needle = query.trim().toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const match = (text: string) => !needle || text.toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(needle);
   type Item = { kind: string; label: string; hint: string; run: () => void };
+  const sections: { view: UtilityView | 'home'; label: string }[] = [
+    { view: 'home', label: 'Home' },
+    { view: 'org', label: 'Organization' },
+    { view: 'identity', label: 'Identity' },
+    { view: 'logs', label: 'Logs' },
+    { view: 'import', label: 'Import OpenAPI' },
+  ];
   const items: Item[] = [
-    ...models.filter((m) => match(`${m.name} ${m.key} ${m.type}`)).map((m) => ({
+    ...sections.filter((sec) => match(sec.label)).map((sec) => ({
+      kind: 'Phần', label: sec.label, hint: 'Design',
+      run: () => onOpenSection(sec.view),
+    })),
+    ...workspaces.filter((w) => match(`${w.name} ${w.key}`)).map((w) => ({
+      kind: 'Workspace', label: w.name, hint: w.key,
+      run: () => onOpenWorkspace(w.key),
+    })),
+    ...apps.filter((a) => match(`${a.name} ${a.key}`)).map((a) => ({
+      kind: 'Application', label: a.name, hint: `${a.workspaceKey} · ${a.key}`,
+      run: () => onOpenApp(a),
+    })),
+    ...allModels.filter((m) => match(`${m.name} ${m.key} ${m.type}`)).map((m) => ({
       kind: 'Model', label: m.name, hint: `${m.type} · ${m.key}`,
       run: () => onOpenModel(m),
     })),
@@ -1223,7 +1412,7 @@ function QuickSearch({ models, activeType, onClose, onOpenModel }: {
       <div className="quick-search" role="dialog" aria-label="Quick Search"
         onClick={(event) => event.stopPropagation()}>
         <input autoFocus aria-label="Quick Search" value={query}
-          placeholder="Model, component, property…"
+          placeholder="Workspace, application, model…"
           onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') onClose();
