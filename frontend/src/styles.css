@@ -1273,3 +1273,37 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .workspace-app-item.app { color: var(--wa-accent); }
 .workspace-app-page-card { background: var(--wa-header-bg); }
 .workspace-app-page-head { border-bottom: 2px solid var(--wa-accent); padding-bottom: 8px; }
+
+/* UI fix 17/12: toolbar nổi gọn (nhân bản/xoá), panel phải không tràn */
+.builder-floating-toolbar { top: -24px; right: 6px; padding: 2px; gap: 0; }
+.builder-floating-toolbar button { padding: 2px 7px; font-size: 13px; line-height: 1; }
+.builder-properties { min-width: 0; overflow-x: hidden; }
+.builder-properties *, .builder-properties *::before, .builder-properties *::after { min-width: 0; }
+.builder-properties input, .builder-properties select, .builder-properties textarea { max-width: 100%; box-sizing: border-box; }
+.builder-properties .ant-select { max-width: 100%; }
+.builder-properties .ant-select-selection-item { overflow: hidden; text-overflow: ellipsis; }
+.assignment-picker { min-width: 0; }
+.assignment-row { flex-wrap: wrap; }
+.assignment-row > .ant-select:first-of-type { flex: 0 1 auto; }
+.assignment-row > .ant-select:last-of-type { flex: 1 1 140px; }
+.assignment-option { max-width: 100%; }
+.assignment-option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assignment-preview { flex-wrap: wrap; }
+.assignment-preview .ant-input { width: 150px; max-width: 100%; }
+.assignment-preview-label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; white-space: nowrap; }
+.assignment-preview-result { min-width: 0; }
+.assignment-preview-result .badge { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.design-menu-wrap { position: relative; display: inline-flex; }
+.design-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; display: grid; min-width: 210px; background: #fff; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 10px 28px rgba(36,49,58,.18); padding: 4px; }
+.design-menu button { display: flex; gap: 8px; align-items: center; border: 0; background: transparent; font: inherit; text-align: left; padding: 8px 10px; border-radius: 4px; cursor: pointer; color: var(--text); }
+.design-menu button:hover { background: var(--surface-2); }
+.design-menu button.active { color: var(--accent); font-weight: 700; }
+.design-menu button .anticon:last-child { margin-left: auto; }
+.design-scope-row { display: flex; gap: 6px; align-items: center; }
+.design-scope-row select { flex: 1 1 auto; min-width: 0; }
+.design-scope-create { display: grid; gap: 6px; }
+.design-scope-create input { width: 100%; box-sizing: border-box; }
+.design-models { max-height: calc(100vh - 190px); overflow-y: auto; position: sticky; top: 12px; }
+.design-models-head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -12px; background: #fff; padding: 10px 0 8px; z-index: 3; }
+.design-add-model { padding: 4px 12px; }
+@media (max-width: 900px) { .design-models { max-height: 60vh; position: static; } }

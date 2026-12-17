@@ -252,6 +252,14 @@ class FormWorkPageTest {
                 .andExpect(jsonPath("$.items[?(@.key=='loanApplicationSLA')].slaType")
                         .value("completion"));
 
+        // Client cũ gửi componentId mặc định "table" cho seed một bảng
+        // (id thật slaTable): fallback êm thay vì 404 đỏ.
+        mockMvc.perform(as(get("/api/pages/slaDefinitionsPage/data")
+                        .param("componentId", "table"), "olivia", "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.key=='loanApplicationSLA')].slaType")
+                        .value("completion"));
+
         mockMvc.perform(as(post("/api/pages"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""

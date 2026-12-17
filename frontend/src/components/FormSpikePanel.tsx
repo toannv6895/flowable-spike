@@ -51,6 +51,8 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
 }) {
   const [locale] = useState<Locale>('vi');
   const [mode] = useState<'run' | 'builder' | 'page'>(initialMode);
+  // Preview duy nhất qua nút eye trong toolbar FormBuilder; không còn
+  // section preview phía dưới editor (tránh duplicate layout).
   const initialForm: FormSchema = formKey === LOAN_FORM_KEY ? loanForm
     : { ...loanForm, key: formKey, name: formKey };
   const initialPage: UnifiedPageSchema = pageKey === SAMPLE_PAGE_KEY
@@ -72,8 +74,6 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   const [builderSchema, setBuilderSchema] = useState<FormSchema>(initialForm);
   const builderDirty = useRef(false);
 
-  const [pageSchema, setPageSchema] = useState<UnifiedPageSchema>(initialPage);
-  const [pageSource, setPageSource] = useState('hardcoded fallback (chưa tải backend)');
   // Page builder giữ schema riêng ở panel như form builder.
   const [pageBuilderSchema, setPageBuilderSchema] = useState<UnifiedPageSchema>(initialPage);
   const pageBuilderDirty = useRef(false);
@@ -112,22 +112,13 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
       .then((definition) => {
         const page = normalizeUnifiedPageDefinition(definition, pageKey);
         if (!cancelled && page) {
-          setPageSchema(page);
           if (!pageBuilderDirty.current) {
             setPageBuilderSchema(page);
           }
-          setPageSource(`backend /api/pages/${pageKey}`);
-        } else if (!cancelled) {
-          setPageSchema(initialPage);
-          setPageSource('hardcoded fallback (backend trả page definition không hợp lệ)');
         }
+        // Lỗi tải: giữ fallback hardcode trong builder.
       })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setPageSchema(initialPage);
-          setPageSource(`hardcoded fallback (lỗi tải backend: ${describeError(error)})`);
-        }
-      });
+      .catch(() => undefined);
     return () => { cancelled = true; };
   }, [identity]);
 
@@ -197,10 +188,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 setPageBuilderSchema(next as UnifiedPageSchema);
               }}
               handlers={handlers}
-              onDeployed={(deployed, version) => {
-                setPageSchema(deployed as UnifiedPageSchema);
-                setPageSource(`backend /api/pages/${deployed.key} v${version ?? '?'}`);
-              }}
+              onDeployed={() => undefined}
             />
           </>
         ) : mode === 'run' ? (
@@ -253,16 +241,6 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
             <FormProblems problems={submitProblems} />
           </div>
         )}
-      </section>
-      <section className="card">
-        <h2>Page</h2>
-        <AntdFormView
-          key={`page-${locale}-${pageSource}-${identityKey}`}
-          identity={identity}
-          schema={pageSchema}
-          locale={locale}
-          handlers={handlers}
-        />
       </section>
     </div>
   );

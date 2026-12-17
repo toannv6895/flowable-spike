@@ -70,6 +70,16 @@ export interface AppPackageInfo {
 export const designApi = {
   listWorkspaces: (identity: Identity) =>
     requestJson<DesignWorkspace[]>(identity, `${BASE}/workspaces`),
+  createWorkspace: (identity: Identity, workspace: { key: string; name: string }) =>
+    requestJson<DesignWorkspace>(identity, `${BASE}/workspaces`, {
+      method: 'POST', body: JSON.stringify(workspace),
+    }),
+  createApp: (identity: Identity, app: {
+    key: string; name: string; workspaceKey: string;
+  }) =>
+    requestJson<DesignApp>(identity, `${BASE}/apps`, {
+      method: 'POST', body: JSON.stringify(app),
+    }),
   listApps: (identity: Identity, workspaceKey?: string) =>
     requestJson<DesignApp[]>(identity,
       `${BASE}/apps${workspaceKey ? `?workspaceKey=${encodeURIComponent(workspaceKey)}` : ''}`),

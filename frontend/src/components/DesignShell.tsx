@@ -19,8 +19,8 @@ import { eventApi } from './eventregistry/api';
 import { newChannel, newEvent } from './eventregistry/logic';
 import { TestPanel } from './TestPanel';
 import {
-  ApartmentOutlined, ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
-  ClockCircleOutlined, DatabaseOutlined, FormOutlined, ImportOutlined, LayoutOutlined,
+  ApiOutlined, AppstoreOutlined, BookOutlined, BranchesOutlined,
+  ClockCircleOutlined, DatabaseOutlined, FormOutlined, LayoutOutlined,
   ArrowLeftOutlined, CloseOutlined, HomeOutlined, NodeIndexOutlined, PlusOutlined,
   RightOutlined, SaveOutlined,
   ProfileOutlined, ReloadOutlined, RocketOutlined, RollbackOutlined,
@@ -79,7 +79,7 @@ const IdentityAdminPanel = lazy(() =>
 // visual editors (diagram-js canvas / decision table).
 // Logs & OpenAPI import stay reachable as utility views inside Design.
 
-type UtilityView = 'models' | 'org' | 'identity' | 'logs' | 'import';
+export type UtilityView = 'models' | 'org' | 'identity' | 'logs' | 'import';
 
 const TYPE_LABEL = new Map(MODEL_TYPES.map((t) => [t.type, t.label]));
 
@@ -96,7 +96,11 @@ function describe(e: unknown): string {
   return e instanceof ApiError ? `${e.errorCode}: ${e.message}` : describeError(e);
 }
 
-export function DesignShell({ identity }: { identity: Identity }) {
+export function DesignShell({ identity, utility, onUtilityChange }: {
+  identity: Identity;
+  utility: UtilityView;
+  onUtilityChange: (view: UtilityView) => void;
+}) {
   const [workspaces, setWorkspaces] = useState<DesignWorkspace[]>([]);
   const [apps, setApps] = useState<DesignApp[]>([]);
   const [models, setModels] = useState<DesignModel[]>([]);
@@ -151,11 +155,16 @@ export function DesignShell({ identity }: { identity: Identity }) {
   const [selected, setSelected] = useState<DesignModel | null>(null);
   // Mở form/page editor thì thu cột model list để canvas thoáng.
   const [modelsCollapsed, setModelsCollapsed] = useState(false);
-  const [utility, setUtility] = useState<UtilityView>('models');
+  const setUtility = onUtilityChange;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // Tạo workspace/app: form ngắn ngay dưới select tương ứng.
+  const [creatingScope, setCreatingScope] = useState<'workspace' | 'app' | null>(null);
+  const [scopeKey, setScopeKey] = useState('');
+  const [scopeName, setScopeName] = useState('');
+  const [scopeBusy, setScopeBusy] = useState(false);
   const [newType, setNewType] = useState<ModelType>('form');
   const [newKey, setNewKey] = useState('');
   const [newName, setNewName] = useState('');
@@ -306,6 +315,40 @@ export function DesignShell({ identity }: { identity: Identity }) {
     await reloadModels(key, firstApp?.key ?? '');
   };
 
+  const createScope = async () => {
+    const key = scopeKey.trim();
+    const name = scopeName.trim() || key;
+    if (!key) { setError('Nhập key.'); return; }
+    if (creatingScope === 'workspace'
+      && workspaces.some((w) => w.key === key)) {
+      setError(`Workspace "${key}" đã tồn tại.`); return;
+    }
+    if (creatingScope === 'app' && apps.some((a) => a.key === key)) {
+      setError(`Application "${key}" đã tồn tại.`); return;
+    }
+    setScopeBusy(true); setError(null);
+    try {
+      if (creatingScope === 'workspace') {
+        const created = await designApi.createWorkspace(identity, { key, name });
+        setWorkspaces((list) => [...list, created]);
+        setWorkspaceKey(created.key); setAppKey('');
+        setModels([]); setSelected(null); setOpenTabs([]);
+        setNotice(`✓ Workspace ${created.name}`);
+      } else {
+        const created = await designApi.createApp(identity,
+          { key, name, workspaceKey });
+        setApps((list) => [...list, created]);
+        setAppKey(created.key);
+        await reloadModels(workspaceKey, created.key);
+        setNotice(`✓ Application ${created.name}`);
+      }
+      setCreatingScope(null); setScopeKey(''); setScopeName('');
+      setAppView('models'); setModelsCollapsed(false);
+    } catch (e) {
+      setError(describe(e));
+    } finally { setScopeBusy(false); }
+  };
+
   const selectApp = async (key: string) => {
     setAppKey(key);
     await reloadModels(workspaceKey, key);
@@ -358,19 +401,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
 
   return (
     <div>
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
-        <div className="tabs" style={{ marginBottom: 0 }}>
-          <button type="button" className={`tab${utility === 'models' ? ' active' : ''}`}
-            onClick={() => setUtility('models')}><AppstoreOutlined aria-hidden /> Models</button>
-          <button type="button" className={`tab${utility === 'org' ? ' active' : ''}`}
-            onClick={() => setUtility('org')}><ApartmentOutlined aria-hidden /> Organization</button>
-          <button type="button" className={`tab${utility === 'identity' ? ' active' : ''}`}
-            onClick={() => setUtility('identity')}><SafetyCertificateOutlined aria-hidden /> Identity</button>
-          <IconBtn label="Logs" active={utility === 'logs'}
-            onClick={() => setUtility('logs')}><UnorderedListOutlined /></IconBtn>
-          <IconBtn label="Import OpenAPI" active={utility === 'import'}
-            onClick={() => setUtility('import')}><ImportOutlined /></IconBtn>
-        </div>
+      <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 8 }}>
         <IconBtn label="Tải lại" disabled={loading} onClick={() => void refresh()}>
           <ReloadOutlined spin={loading} />
         </IconBtn>
@@ -419,7 +450,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
             {workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey}
           </button>
           <span aria-hidden>/</span>
-          <button type="button" onClick={() => setAppView('models')}>
+          <button type="button" onClick={() => { setAppView('models'); setModelsCollapsed(false); }}>
             {apps.find((a) => a.key === appKey)?.name ?? appKey}
           </button>
           {selected && (<>
@@ -427,19 +458,6 @@ export function DesignShell({ identity }: { identity: Identity }) {
             <button type="button" className="current"
               onClick={() => setAppView('editing')}>{selected.name}</button>
           </>)}
-          <span className="design-app-tabs" role="tablist" aria-label="App">
-            {(['overview', 'models', 'editing'] as const).map((view) => (
-              <button key={view} type="button" role="tab"
-                aria-selected={appView === view}
-                className={`tab${appView === view ? ' active' : ''}`}
-                onClick={() => {
-                  setAppView(view);
-                  if (view === 'models') setModelsCollapsed(false);
-                }}>
-                {view === 'overview' ? 'Overview' : view === 'models' ? 'Models' : 'Editing'}
-              </button>
-            ))}
-          </span>
           <span className="design-quick-btn">
             <IconBtn label="Quick Search (Ctrl+K)" onClick={() => setQuickOpen(true)}>
               <SearchOutlined />
@@ -498,8 +516,58 @@ export function DesignShell({ identity }: { identity: Identity }) {
               onExpand={() => setModelsCollapsed(false)} />
           ) : (
           <section className="card design-models">
+            <div className="design-models-head">
+              <strong>Models</strong>
+              {!creating && (
+                <button type="button" className="btn design-add-model"
+                  onClick={() => setCreating(true)}>
+                  <PlusOutlined aria-hidden /> Model
+                </button>
+              )}
+            </div>
+            {creating && (
+              <div style={{ marginTop: 8 }}>
+                <div className="field">
+                  <div className="create-type-grid" role="radiogroup"
+                    aria-label="Loại model">
+                    {MODEL_TYPES.map(({ type, label }) => (
+                      <button key={type} type="button" role="radio"
+                        aria-checked={newType === type}
+                        aria-label={`Tạo ${label}`}
+                        className={`create-type-tile${newType === type ? ' active' : ''}`}
+                        onClick={() => setNewType(type)}>
+                        <span className="create-type-icon" aria-hidden>
+                          {TYPE_ICON[type] ?? <AppstoreOutlined />}
+                        </span>
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <Hint text="Form và Page phân biệt ngay lúc tạo; vào edit không chuyển type." />
+                </div>
+                <div className="field">
+                  <input id="new-model-key" aria-label="Key" value={newKey}
+                    placeholder="Key · vd: creditCheckForm"
+                    onChange={(e) => setNewKey(e.target.value)} />
+                </div>
+                <div className="field">
+                  <input id="new-model-name" aria-label="Tên" value={newName}
+                    placeholder="Tên"
+                    onChange={(e) => setNewName(e.target.value)} />
+                </div>
+                <div className="row">
+                  <button type="button" className="btn" onClick={() => void createModel()}>
+                    Tạo
+                  </button>
+                  <IconBtn label="Hủy" onClick={() => setCreating(false)}>
+                    <CloseOutlined />
+                  </IconBtn>
+                </div>
+                <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/CMMN/DMN tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
+              </div>
+            )}
             
-            <div className="field">
+            <div className="field design-scope-row">
               <select id="design-workspace" aria-label="Workspace" title="Workspace"
                 value={workspaceKey}
                 onChange={(e) => void selectWorkspace(e.target.value)}>
@@ -508,8 +576,11 @@ export function DesignShell({ identity }: { identity: Identity }) {
                   <option key={w.key} value={w.key}>{w.name} ({w.key})</option>
                 ))}
               </select>
+              <IconBtn label="Tạo workspace"
+                onClick={() => { setCreatingScope('workspace'); setScopeKey(''); setScopeName(''); }}>
+                <PlusOutlined /></IconBtn>
             </div>
-            <div className="field">
+            <div className="field design-scope-row">
               <select id="design-app" aria-label="App" title="App" value={appKey}
                 onChange={(e) => void selectApp(e.target.value)}>
                 {visibleApps.length === 0 && <option value="">App</option>}
@@ -517,7 +588,27 @@ export function DesignShell({ identity }: { identity: Identity }) {
                   <option key={a.key} value={a.key}>{a.name} ({a.key})</option>
                 ))}
               </select>
+              <IconBtn label="Tạo application" disabled={!workspaceKey}
+                onClick={() => { setCreatingScope('app'); setScopeKey(''); setScopeName(''); }}>
+                <PlusOutlined /></IconBtn>
             </div>
+            {creatingScope && (
+              <div className="field design-scope-create">
+                <input aria-label={creatingScope === 'workspace'
+                  ? 'Key workspace mới' : 'Key application mới'}
+                  placeholder="Key" value={scopeKey} autoFocus
+                  onChange={(e) => setScopeKey(e.target.value)} />
+                <input aria-label={creatingScope === 'workspace'
+                  ? 'Tên workspace mới' : 'Tên application mới'}
+                  placeholder="Tên" value={scopeName}
+                  onChange={(e) => setScopeName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') void createScope(); }} />
+                <button type="button" className="btn" disabled={scopeBusy}
+                  onClick={() => void createScope()}>Tạo</button>
+                <IconBtn label="Hủy tạo" onClick={() => setCreatingScope(null)}>
+                  <CloseOutlined /></IconBtn>
+              </div>
+            )}
             <div className="field design-package-actions">
               <IconBtn label="Deploy app package"
                 disabled={!appKey || packageBusy}
@@ -578,51 +669,6 @@ export function DesignShell({ identity }: { identity: Identity }) {
               ))}
             </div>
 
-            {!creating ? (
-              <button type="button" className="btn" onClick={() => setCreating(true)}>
-                <PlusOutlined aria-hidden /> Model
-              </button>
-            ) : (
-              <div style={{ marginTop: 8 }}>
-                <div className="field">
-                  <div className="create-type-grid" role="radiogroup"
-                    aria-label="Loại model">
-                    {MODEL_TYPES.map(({ type, label }) => (
-                      <button key={type} type="button" role="radio"
-                        aria-checked={newType === type}
-                        aria-label={`Tạo ${label}`}
-                        className={`create-type-tile${newType === type ? ' active' : ''}`}
-                        onClick={() => setNewType(type)}>
-                        <span className="create-type-icon" aria-hidden>
-                          {TYPE_ICON[type] ?? <AppstoreOutlined />}
-                        </span>
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <Hint text="Form và Page phân biệt ngay lúc tạo; vào edit không chuyển type." />
-                </div>
-                <div className="field">
-                  <input id="new-model-key" aria-label="Key" value={newKey}
-                    placeholder="Key · vd: creditCheckForm"
-                    onChange={(e) => setNewKey(e.target.value)} />
-                </div>
-                <div className="field">
-                  <input id="new-model-name" aria-label="Tên" value={newName}
-                    placeholder="Tên"
-                    onChange={(e) => setNewName(e.target.value)} />
-                </div>
-                <div className="row">
-                  <button type="button" className="btn" onClick={() => void createModel()}>
-                    Tạo
-                  </button>
-                  <IconBtn label="Hủy" onClick={() => setCreating(false)}>
-                    <CloseOutlined />
-                  </IconBtn>
-                </div>
-                <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/CMMN/DMN tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
-              </div>
-            )}
           </section>
           )}
 

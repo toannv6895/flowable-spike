@@ -478,6 +478,14 @@ public class PageDataService {
                     return component;
                 }
             }
+            // Tương thích client cũ gửi id mặc định "table" cho page
+            // legacy một bảng: nếu page chỉ có một component datasource
+            // thì dùng nó thay vì lỗi đỏ. Nhiều datasource thì vẫn 404.
+            List<JsonNode> withDatasource = all.stream()
+                    .filter(this::hasDatasource).toList();
+            if ("table".equals(componentId) && withDatasource.size() == 1) {
+                return withDatasource.get(0);
+            }
             throw new PageException(ErrorCodes.DEFINITION_NOT_FOUND, 404,
                     ProblemIds.COMPONENT_NOT_FOUND,
                     "Component " + componentId + " not found on page " + pageKey);

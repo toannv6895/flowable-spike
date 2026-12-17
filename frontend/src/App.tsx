@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Identity } from './api/types';
-import { DesignShell } from './components/DesignShell';
+import { DesignShell, UtilityView } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
 import {
   IdentitySession,
@@ -8,7 +8,11 @@ import {
   loginRedirectFor,
   startLogin,
 } from './api/identitySession';
-import { AppstoreOutlined, InboxOutlined, PartitionOutlined } from '@ant-design/icons';
+import {
+  ApartmentOutlined, AppstoreOutlined, CheckOutlined, DownOutlined,
+  ImportOutlined, InboxOutlined, PartitionOutlined,
+  SafetyCertificateOutlined, UnorderedListOutlined,
+} from '@ant-design/icons';
 import { parsePageHash } from './components/workspaceapp/logic';
 
 const WorkPanel = lazy(() =>
@@ -65,6 +69,28 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
   const [session, setSession] = useState<IdentitySession | null>(null);
+  // Menu Design: Models/Organization/Identity/Logs/Import OpenAPI nằm
+  // trong dropdown của nút Design, không còn thanh tab riêng.
+  const [designView, setDesignView] = useState<UtilityView>('models');
+  const [designMenuOpen, setDesignMenuOpen] = useState(false);
+  const designMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!designMenuOpen) return undefined;
+    const onDown = (event: MouseEvent) => {
+      if (!designMenuRef.current?.contains(event.target as Node)) {
+        setDesignMenuOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDesignMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [designMenuOpen]);
 
   // BFF session (oidc mode): current user from /api/identity/me
   // replaces the dev-header stand-in; dev-header mode is unchanged.
@@ -130,10 +156,39 @@ export default function App() {
           <h1><PartitionOutlined aria-hidden /> Orchestrate Studio</h1>
         </div>
         <nav className="tabs topbar-nav" aria-label="Khu vực chính">
-          <button type="button" className={`tab${area === 'design' ? ' active' : ''}`}
-            onClick={() => setArea('design')}>
-            <AppstoreOutlined aria-hidden /> Design
-          </button>
+          <div className="design-menu-wrap" ref={designMenuRef}>
+            <button type="button" className={`tab${area === 'design' ? ' active' : ''}`}
+              aria-haspopup="menu" aria-expanded={designMenuOpen}
+              onClick={() => {
+                if (area !== 'design') setArea('design');
+                setDesignMenuOpen((open) => !open);
+              }}>
+              <AppstoreOutlined aria-hidden /> Design <DownOutlined aria-hidden />
+            </button>
+            {designMenuOpen && (
+              <div className="design-menu" role="menu" aria-label="Menu Design">
+                {([
+                  ['models', 'Models', <AppstoreOutlined key="m" aria-hidden />, undefined],
+                  ['org', 'Organization', <ApartmentOutlined key="o" aria-hidden />, undefined],
+                  ['identity', 'Identity', <SafetyCertificateOutlined key="i" aria-hidden />, undefined],
+                  ['logs', 'Logs', <UnorderedListOutlined key="l" aria-hidden />, undefined],
+                  ['import', 'Import OpenAPI', <ImportOutlined key="p" aria-hidden />, 'Tạo Service từ OpenAPI'],
+                ] as const).map(([view, label, icon, hint]) => (
+                  <button key={view} type="button" role="menuitem" title={hint}
+                    className={designView === view ? 'active' : ''}
+                    aria-current={designView === view ? 'page' : undefined}
+                    onClick={() => {
+                      setArea('design');
+                      setDesignView(view);
+                      setDesignMenuOpen(false);
+                    }}>
+                    {icon} {label}
+                    {designView === view && <CheckOutlined aria-hidden />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <button type="button" className={`tab${area === 'work' ? ' active' : ''}`}
             onClick={() => setArea('work')}>
             <InboxOutlined aria-hidden /> Work
@@ -142,7 +197,10 @@ export default function App() {
         <IdentityBar identity={identity} onChange={setIdentity} session={session} />
       </header>
 
-      {area === 'design' && <DesignShell identity={identity} />}
+      {area === 'design' && (
+        <DesignShell identity={identity} utility={designView}
+          onUtilityChange={setDesignView} />
+      )}
       {area === 'work' && (
         <Suspense fallback={<p className="muted">Loading…</p>}>
           <WorkPanel identity={identity} />

@@ -875,7 +875,13 @@ function renderComponent(
     case 'blankSpace':
       return <div aria-hidden="true" style={{ height: c.height ?? 24 }} />;
     case 'image':
-      return <Image src={c.src ?? ''} alt={label} style={{ maxWidth: '100%' }} />;
+      // Ảnh lấp đầy bề rộng cột theo span (12 = đủ ngang), không giữ
+      // kích thước tự nhiên của file.
+      return (
+        <Image src={c.src ?? ''} alt={label}
+          wrapperStyle={{ display: 'block', width: '100%' }}
+          style={{ width: '100%', height: 'auto', display: 'block' }} />
+      );
     case 'badge': {
       const colors = { info: 'blue', success: 'green', warning: 'orange', danger: 'red' } as const;
       return (
