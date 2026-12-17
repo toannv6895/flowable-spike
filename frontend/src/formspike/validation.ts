@@ -1,0 +1,249 @@
+import {
+  ComponentValidation, FormComponent, isDisplayComponent, Locale,
+  resolveLabel,
+} from './schema';
+import {
+  evaluateCondition, evaluateExpression, isEmptyValue,
+} from './expression';
+
+// Validation cấu hình (validations[]) + required, dùng chung cho Form.Item
+// rules, wizard step, validationPanel và kiểm tra trước action trên page.
+// Thuần hàm, không React/antd.
+
+export interface FieldValidationError {
+  variable?: string;
+  componentId?: string;
+  label: string;
+  message: string;
+}
+
+const MESSAGES = {
+  vi: {
+    required: (label: string) => `${label} là bắt buộc.`,
+    pattern: (label: string) => `${label} không đúng định dạng.`,
+    min: (label: string, value: number) => `${label} phải >= ${value}.`,
+    max: (label: string, value: number) => `${label} phải <= ${value}.`,
+    minLength: (label: string, value: number) =>
+      `${label} phải có ít nhất ${value} ký tự.`,
+    maxLength: (label: string, value: number) =>
+      `${label} không được quá ${value} ký tự.`,
+    email: (label: string) => `${label} phải là email hợp lệ.`,
+    url: (label: string) => `${label} phải là URL hợp lệ.`,
+    custom: (label: string) => `${label} không hợp lệ.`,
+  },
+  en: {
+    required: (label: string) => `${label} is required.`,
+    pattern: (label: string) => `${label} has an invalid format.`,
+    min: (label: string, value: number) => `${label} must be >= ${value}.`,
+    max: (label: string, value: number) => `${label} must be <= ${value}.`,
+    minLength: (label: string, value: number) =>
+      `${label} must be at least ${value} characters.`,
+    maxLength: (label: string, value: number) =>
+      `${label} must be at most ${value} characters.`,
+    email: (label: string) => `${label} must be a valid email.`,
+    url: (label: string) => `${label} must be a valid URL.`,
+    custom: (label: string) => `${label} is invalid.`,
+  },
+} as const;
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_PATTERN_LENGTH = 500;
+
+/** Regex cấu hình: chặn quá dài / không compile được (rule bị bỏ qua
+ *  thay vì làm vỡ form; backend validate lúc deploy). Full-match như
+ *  HTML pattern và backend (Matcher.matches). */
+export function compilePattern(pattern: string | undefined): RegExp | null {
+  if (!pattern || pattern.length > MAX_PATTERN_LENGTH) return null;
+  try {
+    return new RegExp(`^(?:${pattern})$`);
+  } catch {
+    return null;
+  }
+}
+
+function isValidUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function ruleMessage(
+  rule: ComponentValidation, label: string, locale: Locale,
+): string {
+  const custom = resolveLabel(rule.message, locale);
+  if (custom) return custom;
+  const msg = MESSAGES[locale];
+  switch (rule.type) {
+    case 'pattern': return msg.pattern(label);
+    case 'min': return msg.min(label, rule.value ?? 0);
+    case 'max': return msg.max(label, rule.value ?? 0);
+    case 'minLength': return msg.minLength(label, rule.value ?? 0);
+    case 'maxLength': return msg.maxLength(label, rule.value ?? 0);
+    case 'email': return msg.email(label);
+    case 'url': return msg.url(label);
+    default: return msg.custom(label);
+  }
+}
+
+/** Một rule trên giá trị không rỗng; true = hợp lệ. */
+export function checkValidationRule(
+  rule: ComponentValidation,
+  value: unknown,
+  values: Record<string, unknown>,
+): boolean {
+  switch (rule.type) {
+    case 'pattern': {
+      const regex = compilePattern(rule.pattern);
+      return regex ? regex.test(String(value)) : true;
+    }
+    case 'min': {
+      const num = Number(value);
+      return Number.isFinite(num) && num >= (rule.value ?? 0);
+    }
+    case 'max': {
+      const num = Number(value);
+      return Number.isFinite(num) && num <= (rule.value ?? 0);
+    }
+    case 'minLength':
+      return String(value).length >= (rule.value ?? 0);
+    case 'maxLength':
+      return String(value).length <= (rule.value ?? 0);
+    case 'email':
+      return EMAIL_RE.test(String(value).trim());
+    case 'url':
+      return isValidUrl(String(value).trim());
+    case 'custom': {
+      if (rule.condition === undefined) return true;
+      const scope = { ...values, value };
+      if (typeof rule.condition === 'string') {
+        try {
+          return Boolean(evaluateExpression(rule.condition, scope));
+        } catch {
+          return true;
+        }
+      }
+      return evaluateCondition(rule.condition, scope, true);
+    }
+    default:
+      return true;
+  }
+}
+
+export interface ValidateValueOptions {
+  /** required hiệu dụng (required + requiredWhen) do caller tính;
+   *  mặc định đọc component.required. */
+  required?: boolean;
+  /** Bỏ qua required (chỉ kiểm validations). */
+  skipRequired?: boolean;
+  /** Nhãn dùng trong message (vd kèm tiền tố dòng subform). */
+  label?: string;
+}
+
+/**
+ * Lỗi của một field: required trước, rồi từng rule trong validations.
+ * Giá trị rỗng + không bắt buộc thì bỏ qua mọi rule (như antd).
+ * Checkbox/switch bắt buộc = phải true; richText rỗng HTML = rỗng.
+ */
+export function validateValue(
+  component: FormComponent,
+  value: unknown,
+  values: Record<string, unknown> = {},
+  locale: Locale = 'vi',
+  options: ValidateValueOptions = {},
+): string[] {
+  const label = options.label
+    || resolveLabel(component.label, locale)
+    || component.variable || component.id;
+  const required = !options.skipRequired
+    && (options.required ?? Boolean(component.required));
+  const empty = isEmptyValue(value)
+    || ((component.type === 'checkbox' || component.type === 'switch')
+      && value !== true)
+    || (component.type === 'richText' && typeof value === 'string'
+      && value.replace(/<[^>]*>/g, '').trim() === '');
+  if (empty) {
+    return required ? [MESSAGES[locale].required(label)] : [];
+  }
+  const errors: string[] = [];
+  for (const rule of component.validations ?? []) {
+    if (!checkValidationRule(rule, value, values)) {
+      errors.push(ruleMessage(rule, label, locale));
+    }
+  }
+  return errors;
+}
+
+export function hasValidations(component: FormComponent): boolean {
+  return Boolean(component.validations?.length);
+}
+
+/**
+ * Validate mọi field phẳng (panel/tabs/wizard/accordion/modal đệ quy,
+ * subform theo dòng) có required/requiredWhen/validations, tôn trọng
+ * visibleWhen/enabledWhen/disabled/ignored. Dùng trước action trên page
+ * và cho validationPanel.
+ */
+export function validateComponents(
+  components: FormComponent[],
+  values: Record<string, unknown>,
+  locale: Locale = 'vi',
+): FieldValidationError[] {
+  const errors: FieldValidationError[] = [];
+  const walk = (
+    list: FormComponent[], scope: Record<string, unknown>, prefix: string,
+  ): void => {
+    for (const component of list) {
+      if (!evaluateCondition(component.visibleWhen, scope, true)) continue;
+      if (component.disabled
+        || !evaluateCondition(component.enabledWhen, scope, true)) continue;
+      const sections = component.type === 'tabs' ? component.tabs
+        : component.type === 'wizard' ? component.steps
+          : component.type === 'accordion' ? component.sections
+            : undefined;
+      if (sections) {
+        for (const section of sections) walk(section.components, scope, prefix);
+        continue;
+      }
+      if ((component.type === 'panel' || component.type === 'modal')
+        && component.components) {
+        walk(component.components, scope, prefix);
+        continue;
+      }
+      if (isDisplayComponent(component.type) || !component.variable
+        || component.ignored) continue;
+      const label = prefix + (resolveLabel(component.label, locale)
+        || component.variable);
+      const value = scope[component.variable];
+      if (component.type === 'subform') {
+        const rows = component.repeat
+          ? (Array.isArray(value) ? value : [])
+          : [value];
+        rows.forEach((row, index) => {
+          if (row && typeof row === 'object' && !Array.isArray(row)) {
+            walk(component.components ?? [],
+              { ...scope, ...(row as Record<string, unknown>) },
+              `${label} · ${locale === 'vi' ? 'Dòng' : 'Row'} ${index + 1}: `);
+          }
+        });
+        continue;
+      }
+      const required = Boolean(component.required)
+        || evaluateCondition(component.requiredWhen, scope, false);
+      if (!required && !hasValidations(component)) continue;
+      for (const message of validateValue(
+        component, value, scope, locale, { required })) {
+        errors.push({
+          variable: component.variable,
+          componentId: component.id,
+          label,
+          message,
+        });
+      }
+    }
+  };
+  walk(components, values ?? {}, '');
+  return errors;
+}

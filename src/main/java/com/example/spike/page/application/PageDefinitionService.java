@@ -176,6 +176,7 @@ public class PageDefinitionService {
         seedIfAbsent(PageDefaults.SEED_PAGE_KEY, sampleJson());
         seedIfAbsent("operationsDashboard", dashboardJson());
         seedIfAbsent("loanCasePage", casePageJson());
+        seedIfAbsent("validationEventDemoPage", validationEventDemoJson());
     }
 
     private void seedIfAbsent(String key, String json) {
@@ -270,6 +271,94 @@ public class PageDefinitionService {
                          "columns":[
                            {"name":"name","label":{"vi":"Task","en":"Task"}},
                            {"name":"assignee","label":{"vi":"Người xử lý","en":"Assignee"}}]}]}]}]}
+                """;
+    }
+
+
+    /**
+     * Validation/event demo page: regex + email + min/max rules with
+     * custom messages, a server-recomputed total, onChange assign+reload,
+     * and a confirm + permissionGroups + responseMapping button whose
+     * actions[] creates a loan case. Seeded if absent (also on existing
+     * databases); the Workspace App mount only lands on a fresh config.
+     */
+    private String validationEventDemoJson() {
+        return """
+                {"key":"validationEventDemoPage","modelType":"page","schemaVersion":2,
+                 "name":{"vi":"Demo validation & sự kiện","en":"Validation & event demo"},
+                 "favorite":false,"outcomes":[],
+                 "components":[
+                   {"id":"title","type":"heading","span":12,
+                    "label":{"vi":"Tạo khoản vay","en":"Create a loan"}},
+                   {"id":"loanCode","type":"text","span":6,"variable":"loanCode",
+                    "required":true,
+                    "label":{"vi":"Mã khoản vay","en":"Loan code"},
+                    "placeholder":"LN-1234",
+                    "validations":[
+                      {"type":"pattern","pattern":"^LN-[0-9]{4}$",
+                       "message":{"vi":"Mã khoản vay phải có dạng LN-1234",
+                                  "en":"Loan code must look like LN-1234"}}],
+                    "onChange":[
+                      {"kind":"assign","targetVariable":"$temp.loanCodeLabel",
+                       "expression":"'Mã: ' + loanCode"},
+                      {"kind":"reload","targetComponentId":"loanTable"}]},
+                   {"id":"email","type":"text","span":6,"variable":"applicantEmail",
+                    "label":{"vi":"Email người vay","en":"Applicant email"},
+                    "validations":[
+                      {"type":"email",
+                       "message":{"vi":"Email không hợp lệ","en":"Invalid email"}}]},
+                   {"id":"principal","type":"number","span":4,"variable":"principal",
+                    "required":true,"defaultValue":10000000,
+                    "label":{"vi":"Số tiền vay","en":"Principal"},
+                    "validations":[
+                      {"type":"min","value":1000000,
+                       "message":{"vi":"Vay tối thiểu 1.000.000",
+                                  "en":"Minimum principal is 1,000,000"}},
+                      {"type":"max","value":500000000}]},
+                   {"id":"fee","type":"number","span":4,"variable":"fee",
+                    "defaultValue":"{{round(principal * 0.01)}}",
+                    "label":{"vi":"Phí hồ sơ","en":"Processing fee"}},
+                   {"id":"total","type":"number","span":4,"variable":"totalAmount",
+                    "computed":"principal + fee",
+                    "label":{"vi":"Tổng phải trả","en":"Total payable"}},
+                   {"id":"term","type":"number","span":6,"variable":"termMonths",
+                    "defaultValue":12,
+                    "label":{"vi":"Kỳ hạn (tháng)","en":"Term (months)"},
+                    "validations":[
+                      {"type":"min","value":3},{"type":"max","value":60},
+                      {"type":"custom","condition":"value % 3 == 0",
+                       "message":{"vi":"Kỳ hạn phải là bội số của 3 tháng",
+                                  "en":"Term must be a multiple of 3 months"}}],
+                    "onChange":[
+                      {"kind":"assign","targetVariable":"$temp.termLabel",
+                       "expression":"termMonths >= 12 ? 'Dài hạn' : 'Ngắn hạn'"}]},
+                   {"id":"createLoan","type":"button","span":6,"variant":"primary",
+                    "label":{"vi":"Tạo case khoản vay","en":"Create loan case"},
+                    "confirm":{"title":{"vi":"Xác nhận tạo case","en":"Create case?"},
+                               "message":{"vi":"Tạo case cho mã {{loanCode}}?",
+                                          "en":"Create a case for {{loanCode}}?"}},
+                    "permissionGroups":["approvers"],
+                    "responseMapping":{"createdCaseId":"id"},
+                    "actions":[
+                      {"kind":"createInstance","instanceKind":"case",
+                       "definitionKey":"loanCaseSample",
+                       "responseMapping":{"createdCaseId":"id"},
+                       "navigationUrl":"#/loan/validation-event"}]},
+                   {"id":"loanCodeLabel","type":"textDisplay","span":4,
+                    "variable":"loanCodeLabel",
+                    "label":{"vi":"Mã đã nhập","en":"Entered code"}},
+                   {"id":"termLabel","type":"textDisplay","span":4,
+                    "variable":"termLabel",
+                    "label":{"vi":"Loại kỳ hạn","en":"Term type"}},
+                   {"id":"createdCase","type":"textDisplay","span":4,
+                    "variable":"createdCaseId",
+                    "label":{"vi":"Case đã tạo","en":"Created case"}},
+                   {"id":"loanTable","type":"datatable","span":12,
+                    "label":{"vi":"Case khoản vay","en":"Loan cases"},
+                    "pageDatasource":{"type":"cases"},
+                    "columns":[
+                      {"name":"id","label":"ID"},
+                      {"name":"name","label":{"vi":"Tên","en":"Name"}}]}]}
                 """;
     }
 

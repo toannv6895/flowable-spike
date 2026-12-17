@@ -1,0 +1,154 @@
+import { describe, expect, it, vi } from 'vitest';
+import { FormAction, FormComponent } from './schema';
+import {
+  applyDefaultValues, componentActions, computeComputedValues,
+  hasButtonPermission, OnChangeGuard, runActionChain, safeNavigationUrl,
+} from './actions';
+
+describe('componentActions legacy compatibility', () => {
+  it('actions[] wins over legacy action', () => {
+    const c: FormComponent = {
+      id: 'b1', type: 'button', label: 'Go',
+      action: { kind: 'script', script: "x = 'old'" },
+      actions: [{ kind: 'assign', targetVariable: 'x', expression: "'new'" }],
+    };
+    expect(componentActions(c)).toEqual(c.actions);
+  });
+
+  it('synthesizes from legacy fields', () => {
+    expect(componentActions({
+      id: 'b1', type: 'createInstanceButton', label: 'Create',
+      definitionKey: 'loan', instanceKind: 'case', navigationUrl: '#/x',
+      responseMapping: { createdId: 'id' },
+    })).toEqual([{
+      kind: 'createInstance', definitionKey: 'loan', instanceKind: 'case',
+      navigationUrl: '#/x', responseMapping: { createdId: 'id' },
+    }]);
+    expect(componentActions({
+      id: 'b2', type: 'expressionButton', label: 'Expr',
+      expression: "status = 'done'",
+    })).toEqual([{ kind: 'script', script: "status = 'done'" }]);
+    expect(componentActions({
+      id: 'b3', type: 'serviceButton', label: 'Svc',
+      datasource: { type: 'serviceRegistry', serviceKey: 's', operationKey: 'o' },
+    })).toEqual([{ kind: 'service', serviceKey: 's', operationKey: 'o',
+      parameters: undefined, responseMapping: undefined }]);
+    expect(componentActions({
+      id: 'b4', type: 'actionButton', label: 'Act',
+      action: { kind: 'event', channelKey: 'ch', eventKey: 'ev' },
+    })).toEqual([{ kind: 'event', channelKey: 'ch', eventKey: 'ev' }]);
+    expect(componentActions({ id: 'b5', type: 'button', label: 'Plain' }))
+      .toEqual([]);
+  });
+});
+
+describe('runActionChain', () => {
+  const actions: FormAction[] = [
+    { kind: 'assign', targetVariable: 'a', expression: '1' },
+    { kind: 'service', serviceKey: 's', operationKey: 'o' },
+    { kind: 'navigation', navigationUrl: '#/done' },
+  ];
+
+  it('runs sequentially in order', async () => {
+    const order: string[] = [];
+    const result = await runActionChain(actions, async (action) => {
+      order.push(action.kind);
+      return action.kind;
+    });
+    expect(order).toEqual(['assign', 'service', 'navigation']);
+    expect(result).toEqual({
+      completed: 3, results: ['assign', 'service', 'navigation'],
+    });
+  });
+
+  it('stops on error, later actions do not run', async () => {
+    const execute = vi.fn(async (action: FormAction) => {
+      if (action.kind === 'service') throw new Error('boom');
+      return action.kind;
+    });
+    const result = await runActionChain(actions, execute);
+    expect(result.completed).toBe(1);
+    expect(result.error).toBe('boom');
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('OnChangeGuard', () => {
+  it('blocks self-recursion and caps depth', () => {
+    const guard = new OnChangeGuard(3);
+    expect(guard.tryEnter('a')).toBe(true);
+    expect(guard.tryEnter('a')).toBe(false);
+    expect(guard.tryEnter('b')).toBe(true);
+    expect(guard.tryEnter('c')).toBe(true);
+    expect(guard.tryEnter('d')).toBe(false);
+    guard.exit('c');
+    expect(guard.tryEnter('d')).toBe(true);
+    guard.exit('a');
+    guard.exit('b');
+    guard.exit('d');
+    expect(guard.currentDepth).toBe(0);
+    expect(guard.tryEnter('a')).toBe(true);
+  });
+});
+
+describe('permission / navigation safety', () => {
+  it('permissionGroups', () => {
+    const c: FormComponent = {
+      id: 'b1', type: 'button', label: 'Go', permissionGroups: ['admin'],
+    };
+    expect(hasButtonPermission(c, ['admin', 'user'])).toBe(true);
+    expect(hasButtonPermission(c, ['user'])).toBe(false);
+    expect(hasButtonPermission({ ...c, permissionGroups: [] }, [])).toBe(true);
+    expect(hasButtonPermission({ ...c, permissionGroups: undefined }, []))
+      .toBe(true);
+  });
+
+  it('safeNavigationUrl', () => {
+    expect(safeNavigationUrl('#/work/tasks')).toBe('#/work/tasks');
+    expect(safeNavigationUrl('/work')).toBe('/work');
+    expect(safeNavigationUrl('https://example.com')).toBe('https://example.com');
+    expect(safeNavigationUrl('javascript:alert(1)')).toBeNull();
+    expect(safeNavigationUrl('//evil.example')).toBeNull();
+    expect(safeNavigationUrl('')).toBeNull();
+  });
+});
+
+describe('defaultValue / computed', () => {
+  const components: FormComponent[] = [
+    { id: 'c1', type: 'text', label: 'Channel', variable: 'channel',
+      defaultValue: 'web' },
+    { id: 'c2', type: 'number', label: 'Amount', variable: 'amount',
+      defaultValue: '{{qty * 100}}' },
+    { id: 'c3', type: 'text', label: 'Owner', variable: 'owner',
+      defaultValue: '{{$currentUser.id}}' },
+    { id: 'c4', type: 'number', label: 'Total', variable: 'total',
+      computed: 'amount * qty' },
+    { id: 'c5', type: 'number', label: 'Grand', variable: 'grandTotal',
+      computed: 'total + 10' },
+  ];
+
+  it('defaults only fill missing values, {{expr}} keeps type', () => {
+    const filled = applyDefaultValues(components,
+      { qty: 2, channel: 'branch' },
+      { $currentUser: { id: 'alice', groups: [] } });
+    expect(filled).toEqual({
+      qty: 2, channel: 'branch', amount: 200, owner: 'alice',
+    });
+  });
+
+  it('computed chains converge and only diff is returned', () => {
+    expect(computeComputedValues(components, { amount: 50, qty: 2 }))
+      .toEqual({ total: 100, grandTotal: 110 });
+    expect(computeComputedValues(components,
+      { amount: 50, qty: 2, total: 100, grandTotal: 110 })).toEqual({});
+  });
+
+  it('circular computed terminates', () => {
+    const circular: FormComponent[] = [
+      { id: 'a', type: 'number', label: 'A', variable: 'a', computed: 'b + 1' },
+      { id: 'b', type: 'number', label: 'B', variable: 'b', computed: 'a + 1' },
+    ];
+    const diff = computeComputedValues(circular, { a: 0, b: 0 });
+    expect(typeof diff.a).toBe('number');
+  });
+});

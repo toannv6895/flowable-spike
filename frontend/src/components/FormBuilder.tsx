@@ -80,6 +80,7 @@ import {
   Locale,
   BUTTON_SIZES, BUTTON_VARIANTS, ButtonSize, ButtonVariant,
   ComponentStyle, PickerKind, resolveLabel, STYLE_CLASSES, StyleClass,
+  ComponentValidation, FormAction, FORM_ACTION_KINDS, VALIDATION_TYPES,
 } from '../formspike/schema';
 import {
   componentClassName, componentCssStyle, isButtonComponent,
@@ -938,6 +939,7 @@ export function FormBuilder({
               <PropertyPanel
                 identity={identity}
                 component={selected}
+                components={schema.components}
                 variables={variables.filter((v) => v !== selected.variable)}
                 onPatch={patchSelected}
               />
@@ -1377,9 +1379,10 @@ function StyleEditor({ component, onPatch }: {
   );
 }
 
-function PropertyPanel({ identity, component, variables, onPatch }: {
+function PropertyPanel({ identity, component, components, variables, onPatch }: {
   identity: Identity;
   component: FormComponent;
+  components: FormComponent[];
   variables: string[];
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
@@ -1387,7 +1390,7 @@ function PropertyPanel({ identity, component, variables, onPatch }: {
   const hasPlaceholder = ['text', 'textarea', 'number', 'date', 'select',
     'richText', 'password', 'multiSelect', 'person', 'dataObjectSelect',
     'serviceModelSelect'].includes(component.type);
-  const [propTab, setPropTab] = useState<'basic' | 'advanced' | 'condition' | 'datasource' | 'style'>('basic');
+  const [propTab, setPropTab] = useState<'basic' | 'advanced' | 'condition' | 'datasource' | 'style' | 'validation' | 'event'>('basic');
   const hasDatasource = ['select', 'radio', 'checkboxGroup', 'multiSelect',
     'masterDetail', 'dataObjectSelect', 'serviceModelSelect', 'serviceButton',
     'serviceModelTable', 'list'].includes(component.type);
@@ -1401,7 +1404,8 @@ function PropertyPanel({ identity, component, variables, onPatch }: {
       </p>
       <div className="builder-prop-tabs" role="tablist" aria-label="Nhóm thuộc tính">
         {([['basic', 'Cơ bản'], ['datasource', 'Datasource'],
-          ['condition', 'Điều kiện'], ['style', 'Hiển thị'],
+          ['condition', 'Điều kiện'], ['validation', 'Validation'],
+          ['event', 'Sự kiện'], ['style', 'Hiển thị'],
           ['advanced', 'Nâng cao']] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab"
             aria-selected={propTab === id}
@@ -1739,6 +1743,13 @@ function PropertyPanel({ identity, component, variables, onPatch }: {
         )}
       </div>
       </>)}
+      {propTab === 'validation' && (
+        <ValidationEditor component={component} onPatch={onPatch} />
+      )}
+      {propTab === 'event' && (
+        <EventEditor component={component} components={components}
+          onPatch={onPatch} />
+      )}
       {propTab === 'condition' && (<>
       <ConditionEditor title="Hiện khi" hint="visibleWhen" condition={component.visibleWhen}
         variables={variables}
@@ -2253,7 +2264,7 @@ function ParityPropertyEditor({ component, onPatch }: {
             onChange={(event) => onPatch({
               expression: event.target.value,
             })} />
-          <Hint text="Chỉ gán literal dạng biến = giá trị như actionButton, không eval biểu thức tùy tiện." />
+          <Hint text="Gán biến = biểu thức an toàn như actionButton." />
         </div>
       )}
       {type === 'dataObjectTable' && (
@@ -2555,14 +2566,14 @@ function ActionEditor({ component, onPatch }: {
         </div>
       ) : action.kind === 'script' ? (
         <>
-          <textarea aria-label="Script gán literal" rows={3}
+          <textarea aria-label="Script gán biểu thức" rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
             value={action.script ?? ''}
             placeholder={"status = 'done'; amount = 100"}
             onChange={(event) => setAction({
               kind: 'script', script: event.target.value,
             })} />
-          <Hint text="Chỉ hỗ trợ gán literal dạng biến = giá trị (chuỗi/số/true/false/ null), cách nhau bởi ; — không eval biểu thức tùy tiện. Script ngoài dạng này nút sẽ disabled kèm tooltip." />
+          <Hint text="Gán biến = biểu thức an toàn, cách nhau bởi ; vd total = amount * qty." />
         </>
       ) : (
         <div className="grid-2">
@@ -2600,6 +2611,380 @@ function ActionEditor({ component, onPatch }: {
               }} />
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Tab Validation: rule pattern/min/max/độ dài/email/url/custom. */
+function ValidationEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const rules = component.validations ?? [];
+  const setRules = (next: ComponentValidation[]) => onPatch({
+    validations: next.length ? next : undefined,
+  });
+  const patchRule = (index: number, patch: Partial<ComponentValidation>) =>
+    setRules(rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
+  if (isDisplayComponent(component.type)) {
+    return <p className="muted" style={{ fontSize: 12 }}>Không validation</p>;
+  }
+  return (
+    <div>
+      {rules.map((rule, index) => (
+        <div key={index} style={{ marginBottom: 10 }}>
+          <div className="builder-option">
+            <select aria-label="Loại validation" value={rule.type}
+              onChange={(event) => patchRule(index, {
+                type: event.target.value as ComponentValidation['type'],
+              })}>
+              {VALIDATION_TYPES.map((type) => (
+                <option key={type} value={type}>{type}</option>
+              ))}
+            </select>
+            {rule.type === 'pattern' && (
+              <input aria-label="Pattern" placeholder="^[A-Z]+$"
+                value={rule.pattern ?? ''}
+                onChange={(event) => patchRule(index, {
+                  pattern: event.target.value || undefined,
+                })} />
+            )}
+            {['min', 'max', 'minLength', 'maxLength'].includes(rule.type) && (
+              <input aria-label="Giá trị validation" type="number"
+                value={rule.value ?? ''}
+                onChange={(event) => patchRule(index, {
+                  value: event.target.value
+                    ? Number(event.target.value) : undefined,
+                })} />
+            )}
+            {rule.type === 'custom' && (
+              typeof rule.condition === 'string' || rule.condition === undefined ? (
+                <input aria-label="Điều kiện custom"
+                  placeholder="len(value) >= 3"
+                  value={typeof rule.condition === 'string' ? rule.condition : ''}
+                  onChange={(event) => patchRule(index, {
+                    condition: event.target.value || undefined,
+                  })} />
+              ) : (
+                <span className="muted" style={{ fontSize: 12 }}>
+                  {JSON.stringify(rule.condition)}
+                </span>
+              )
+            )}
+            <IconBtn label="Xoá rule" danger
+              onClick={() => setRules(rules.filter((_, i) => i !== index))}>
+              <DeleteOutlined /></IconBtn>
+          </div>
+          <div className="field" style={{ marginTop: 4 }}>
+            <input aria-label="Thông báo validation" placeholder="Message"
+              value={singleTextValue(rule.message)}
+              onChange={(event) => patchRule(index, {
+                message: event.target.value
+                  ? withSingleText(event.target.value) : undefined,
+              })} />
+          </div>
+        </div>
+      ))}
+      <IconBtn label="Thêm rule" onClick={() => setRules([...rules,
+        { type: 'pattern', pattern: '' }])}><PlusOutlined /></IconBtn>
+    </div>
+  );
+}
+
+function collectComponentIds(components: FormComponent[]): string[] {
+  const ids: string[] = [];
+  const walk = (list: FormComponent[]): void => {
+    for (const component of list) {
+      ids.push(component.id);
+      walk(component.components ?? []);
+      walk(component.detailComponents ?? []);
+      for (const section of [...(component.tabs ?? []),
+        ...(component.steps ?? []), ...(component.sections ?? [])]) {
+        walk(section.components);
+      }
+    }
+  };
+  walk(components);
+  return ids;
+}
+
+const ACTION_KIND_LABELS: Record<FormAction['kind'], string> = {
+  script: 'Script', assign: 'Assign', service: 'Service', event: 'Event',
+  createInstance: 'Create instance', navigation: 'Navigation',
+  reload: 'Reload',
+};
+
+/** Danh sách action dùng chung cho actions[] (nút) và onChange (input). */
+function ActionListEditor({ label, actions, componentIds, onChange }: {
+  label: string;
+  actions: FormAction[];
+  componentIds: string[];
+  onChange: (next: FormAction[]) => void;
+}) {
+  const patchAction = (index: number, patch: Partial<FormAction>) =>
+    onChange(actions.map((action, i) => (i === index
+      ? { ...action, ...patch } : action)));
+  const move = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= actions.length) return;
+    const next = [...actions];
+    [next[index], next[target]] = [next[target], next[index]];
+    onChange(next);
+  };
+  const textField = (
+    index: number, field: keyof FormAction, placeholder: string,
+  ) => (
+    <input aria-label={`${label} ${field}`} placeholder={placeholder}
+      value={String(actions[index][field] ?? '')}
+      onChange={(event) => patchAction(index, {
+        [field]: event.target.value || undefined,
+      })} />
+  );
+  return (
+    <div className="field">
+      <label>{label}</label>
+      {actions.map((action, index) => (
+        <div key={index} style={{ marginBottom: 8 }}>
+          <div className="builder-option">
+            <select aria-label={`${label} kind`} value={action.kind}
+              onChange={(event) => patchAction(index, {
+                kind: event.target.value as FormAction['kind'],
+              })}>
+              {FORM_ACTION_KINDS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {ACTION_KIND_LABELS[kind]}
+                </option>
+              ))}
+            </select>
+            <IconBtn label="Lên" onClick={() => move(index, -1)}>
+              <ArrowUpOutlined /></IconBtn>
+            <IconBtn label="Xuống" onClick={() => move(index, 1)}>
+              <ArrowDownOutlined /></IconBtn>
+            <IconBtn label="Xoá action" danger
+              onClick={() => onChange(actions.filter((_, i) => i !== index))}>
+              <DeleteOutlined /></IconBtn>
+          </div>
+          <div className="grid-2" style={{ marginTop: 4 }}>
+            {action.kind === 'script' && (
+              <textarea aria-label={`${label} script`} rows={2}
+                style={{ fontFamily: 'monospace', fontSize: 12 }}
+                placeholder={"status = 'done'; total = amount * qty"}
+                value={action.script ?? ''}
+                onChange={(event) => patchAction(index, {
+                  script: event.target.value || undefined,
+                })} />
+            )}
+            {action.kind === 'assign' && (<>
+              {textField(index, 'targetVariable', 'targetVariable')}
+              {textField(index, 'expression', 'amount * qty')}
+            </>)}
+            {action.kind === 'service' && (<>
+              {textField(index, 'serviceKey', 'serviceKey')}
+              {textField(index, 'operationKey', 'operationKey')}
+            </>)}
+            {action.kind === 'event' && (<>
+              {textField(index, 'channelKey', 'channelKey')}
+              {textField(index, 'eventKey', 'eventKey')}
+            </>)}
+            {action.kind === 'createInstance' && (<>
+              {textField(index, 'definitionKey', 'definitionKey')}
+              <select aria-label={`${label} instanceKind`}
+                value={action.instanceKind ?? 'process'}
+                onChange={(event) => patchAction(index, {
+                  instanceKind: event.target.value as 'process' | 'case',
+                })}>
+                <option value="process">Process</option>
+                <option value="case">Case</option>
+              </select>
+              {textField(index, 'navigationUrl', '#/work/...')}
+            </>)}
+            {action.kind === 'navigation'
+              && textField(index, 'navigationUrl', '#/work/...')}
+            {action.kind === 'reload' && (
+              <>
+                <input aria-label={`${label} targetComponentId`}
+                  placeholder="targetComponentId" list="builder-component-ids"
+                  value={action.targetComponentId ?? ''}
+                  onChange={(event) => patchAction(index, {
+                    targetComponentId: event.target.value || undefined,
+                  })} />
+                <datalist id="builder-component-ids">
+                  {componentIds.map((id) => <option key={id} value={id} />)}
+                </datalist>
+              </>
+            )}
+          </div>
+        </div>
+      ))}
+      <IconBtn label={`Thêm ${label.toLowerCase()}`}
+        onClick={() => onChange([...actions,
+          { kind: 'assign', targetVariable: '', expression: '' }])}>
+        <PlusOutlined /></IconBtn>
+    </div>
+  );
+}
+
+/** defaultValue nhập text: số/true/false/null/JSON giữ kiểu, còn lại
+ *  chuỗi ({{expr}} là biểu thức). */
+function parseDefaultValueText(text: string): unknown {
+  const trimmed = text.trim();
+  if (trimmed === '') return undefined;
+  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
+  if (trimmed === 'true') return true;
+  if (trimmed === 'false') return false;
+  if (trimmed === 'null') return null;
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    try { return JSON.parse(trimmed) as unknown; } catch { return text; }
+  }
+  return text;
+}
+
+function defaultValueText(value: unknown): string {
+  if (value === undefined) return '';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+const BUTTON_TYPES = [
+  'button', 'actionButton', 'createInstanceButton',
+  'userEventListenerButton', 'expressionButton', 'serviceButton',
+];
+
+/** Tab Sự kiện: default/computed (input), confirm/quyền/mapping/actions
+ *  (nút), onChange (input). */
+function EventEditor({ component, components, onPatch }: {
+  component: FormComponent;
+  components: FormComponent[];
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const isButton = BUTTON_TYPES.includes(component.type);
+  const isInput = !isDisplayComponent(component.type);
+  const componentIds = collectComponentIds(components);
+  const mappingEntries = Object.entries(component.responseMapping ?? {});
+  const setMapping = (entries: [string, string][]) => onPatch({
+    responseMapping: entries.length
+      ? Object.fromEntries(entries) : undefined,
+  });
+  return (
+    <div>
+      {isInput && (
+        <div className="grid-2">
+          <div className="field">
+            <label htmlFor="prop-default-value">Default</label>
+            <input id="prop-default-value"
+              placeholder="{{qty * 100}}"
+              value={defaultValueText(component.defaultValue)}
+              onChange={(event) => onPatch({
+                defaultValue: parseDefaultValueText(event.target.value),
+              })} />
+          </div>
+          <div className="field">
+            <label htmlFor="prop-computed">Computed</label>
+            <input id="prop-computed" placeholder="amount * qty"
+              value={component.computed ?? ''}
+              onChange={(event) => onPatch({
+                computed: event.target.value || undefined,
+              })} />
+          </div>
+        </div>
+      )}
+      {isButton && (<>
+        <label className="builder-check" style={{ marginBottom: 8 }}>
+          <input type="checkbox" checked={Boolean(component.confirm)}
+            onChange={(event) => onPatch({
+              confirm: event.target.checked ? {} : undefined,
+            })} />
+          Confirm
+        </label>
+        {component.confirm && (
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="prop-confirm-title">Tiêu đề</label>
+              <input id="prop-confirm-title"
+                value={singleTextValue(component.confirm.title)}
+                onChange={(event) => onPatch({
+                  confirm: {
+                    ...component.confirm,
+                    title: event.target.value
+                      ? withSingleText(event.target.value) : undefined,
+                  },
+                })} />
+            </div>
+            <div className="field">
+              <label htmlFor="prop-confirm-message">Nội dung</label>
+              <input id="prop-confirm-message"
+                value={singleTextValue(component.confirm.message)}
+                onChange={(event) => onPatch({
+                  confirm: {
+                    ...component.confirm,
+                    message: event.target.value
+                      ? withSingleText(event.target.value) : undefined,
+                  },
+                })} />
+            </div>
+          </div>
+        )}
+        <div className="field">
+          <label htmlFor="prop-permission-groups">Groups</label>
+          <input id="prop-permission-groups" placeholder="admin, manager"
+            value={(component.permissionGroups ?? []).join(', ')}
+            onChange={(event) => {
+              const groups = event.target.value.split(',')
+                .map((group) => group.trim()).filter(Boolean);
+              onPatch({
+                permissionGroups: groups.length ? groups : undefined,
+              });
+            }} />
+        </div>
+        {component.type === 'createInstanceButton' && (
+          <div className="field">
+            <label htmlFor="prop-nav-url">Navigation URL</label>
+            <input id="prop-nav-url" placeholder="#/work/{{$response.id}}"
+              value={component.navigationUrl ?? ''}
+              onChange={(event) => onPatch({
+                navigationUrl: event.target.value || undefined,
+              })} />
+          </div>
+        )}
+        <div className="field">
+          <label>Response mapping</label>
+          {mappingEntries.map(([variable, path], index) => (
+            <div key={index} className="builder-option" style={{ marginTop: 4 }}>
+              <input aria-label="Biến mapping" placeholder="createdId"
+                value={variable}
+                onChange={(event) => setMapping(mappingEntries.map(
+                  (entry, i) => (i === index
+                    ? [event.target.value, entry[1]] : entry)))} />
+              <input aria-label="Đường dẫn mapping"
+                placeholder="data.items[0].id" value={path}
+                onChange={(event) => setMapping(mappingEntries.map(
+                  (entry, i) => (i === index
+                    ? [entry[0], event.target.value] : entry)))} />
+              <IconBtn label="Xoá mapping" danger
+                onClick={() => setMapping(
+                  mappingEntries.filter((_, i) => i !== index))}>
+                <DeleteOutlined /></IconBtn>
+            </div>
+          ))}
+          <IconBtn label="Thêm mapping"
+            onClick={() => setMapping([...mappingEntries, ['', 'id']])}>
+            <PlusOutlined /></IconBtn>
+        </div>
+        <ActionListEditor label="Actions"
+          actions={component.actions ?? []} componentIds={componentIds}
+          onChange={(next) => onPatch({
+            actions: next.length ? next : undefined,
+          })} />
+      </>)}
+      {isInput && (
+        <ActionListEditor label="onChange"
+          actions={component.onChange ?? []} componentIds={componentIds}
+          onChange={(next) => onPatch({
+            onChange: next.length ? next : undefined,
+          })} />
+      )}
+      {!isButton && !isInput && (
+        <p className="muted" style={{ fontSize: 12 }}>Không sự kiện</p>
       )}
     </div>
   );

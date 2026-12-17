@@ -257,7 +257,9 @@ public class WorkspaceAppConfigService {
                 new WorkspaceAppPageMount("slaDefinitionsPage", "sla",
                         "SLA", "SLA", 20, List.of()),
                 new WorkspaceAppPageMount("loanCasePage", "loan-case",
-                        "Case khoản vay", "Loan case", 30, List.of()));
+                        "Case khoản vay", "Loan case", 30, List.of()),
+                new WorkspaceAppPageMount("validationEventDemoPage", "validation-event",
+                        "Demo validation", "Validation demo", 40, List.of()));
         configs.save(new WorkspaceAppConfigEntity(tenant, WorkspaceAppDefaults.SEED_WORKSPACE_KEY,
                 WorkspaceAppDefaults.SEED_APP_KEY, true, WorkspaceAppDefaults.SEED_URL_SEGMENT,
                 WorkspaceAppDefaults.SEED_ICON, WorkspaceAppDefaults.DEFAULT_THEME,

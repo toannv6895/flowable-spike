@@ -13,6 +13,7 @@ import java.util.Map;
 import com.example.spike.form.domain.ComponentTypes;
 import com.example.spike.form.domain.FormFields;
 import com.example.spike.form.domain.ProblemIds;
+import com.example.spike.form.domain.ValidationActionTypes;
 import com.example.spike.form.domain.ValidationProblem;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -47,6 +48,18 @@ import org.springframework.stereotype.Component;
  * {@code ignoreValidation} skips required/type checks (hidden/ignored/
  * unknown variables are still dropped, richText is still sanitized).
  * Numeric/boolean strings are coerced.
+ *
+ * <p>Configured {@code validations[]} rules (pattern/min/max/minLength/
+ * maxLength/email/url/custom) are enforced here on the coerced value, with
+ * the rule's custom {@code message} when present; empty values skip the
+ * rules ({@code required} governs emptiness) and pattern matching is a
+ * full match with the input capped at
+ * {@link ValidationActionTypes#MAX_PATTERN_INPUT_LENGTH} characters.
+ * {@code computed} components are always recomputed server-side with
+ * {@link SafeExpressionEvaluator} and override whatever the client sent
+ * (the client value is never trusted); a computation failure is a
+ * {@code computedFailed} problem (422), except under
+ * {@code ignoreValidation}, where the variable is dropped instead.
  */
 @Component
 public class FormSubmissionValidator {
@@ -57,6 +70,7 @@ public class FormSubmissionValidator {
 
     private final ConditionEvaluator conditionEvaluator;
     private final RichTextSanitizer richTextSanitizer;
+    private final SafeExpressionEvaluator safeExpressions = new SafeExpressionEvaluator();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormSubmissionValidator(ConditionEvaluator conditionEvaluator,
@@ -178,6 +192,31 @@ public class FormSubmissionValidator {
                         suppressRequired || !enabled, required, path, actor);
                 continue;
             }
+            String computed = text(component, FormFields.COMPUTED);
+            if (computed != null && !computed.isBlank()) {
+                // Computed: the server value always wins over the client's.
+                JsonNode computedValue = computeValue(component, computed, context,
+                        cleaned, path, problems, ignoreValidation, actor);
+                if (computedValue == null) {
+                    if (required && problems.stream().noneMatch(problem ->
+                            ProblemIds.COMPUTED_FAILED.equals(problem.problemId())
+                                    && path.equals(problem.variable()))) {
+                        problems.add(ValidationProblem.ofVariable(ProblemIds.REQUIRED,
+                                path, "Variable " + path + " is required"));
+                    }
+                    continue;
+                }
+                JsonNode coerced = ignoreValidation ? computedValue
+                        : checkType(component, type, computedValue, path, problems);
+                if (coerced != null) {
+                    cleaned.set(variable, sanitizeIfRichText(type, coerced));
+                    if (!ignoreValidation) {
+                        applyValidationRules(component, coerced, context, path,
+                                problems, actor);
+                    }
+                }
+                continue;
+            }
             if (isEmptyValue(value)) {
                 if (required) {
                     problems.add(ValidationProblem.ofVariable(ProblemIds.REQUIRED, path,
@@ -195,6 +234,10 @@ public class FormSubmissionValidator {
                     : checkType(component, type, value, path, problems);
             if (coerced != null) {
                 cleaned.set(variable, sanitizeIfRichText(type, coerced));
+                if (!ignoreValidation) {
+                    applyValidationRules(component, coerced, context, path,
+                            problems, actor);
+                }
             }
         }
     }
@@ -290,6 +333,9 @@ public class FormSubmissionValidator {
                         suppressRequired, path + "[" + i + "].", actor));
             }
             cleaned.set(variable, rows);
+            if (!ignoreValidation) {
+                applyValidationRules(component, rows, context, path, problems, actor);
+            }
         } else {
             if (!value.isObject()) {
                 if (!ignoreValidation) {
@@ -300,8 +346,12 @@ public class FormSubmissionValidator {
                 }
                 return;
             }
-            cleaned.set(variable, cleanRow(nested, value, context, problems, ignoreValidation,
-                    suppressRequired, path + ".", actor));
+            ObjectNode row = cleanRow(nested, value, context, problems, ignoreValidation,
+                    suppressRequired, path + ".", actor);
+            cleaned.set(variable, row);
+            if (!ignoreValidation) {
+                applyValidationRules(component, row, context, path, problems, actor);
+            }
         }
     }
 
@@ -321,6 +371,270 @@ public class FormSubmissionValidator {
         cleanComponents(nested, (ObjectNode) row, context, cleanedRow, problems, ignoreValidation,
                 suppressRequired, pathPrefix, actor);
         return cleanedRow;
+    }
+
+
+    /**
+     * Recomputes a {@code computed} component server-side. The context is
+     * the submitted variables overlaid with the already-cleaned values, so
+     * a computed field sees fresh values of earlier computed fields (in
+     * definition order) instead of stale client-sent ones. Returns the
+     * computed JSON value, or null when the result is null/empty or the
+     * computation failed (recorded as a computedFailed problem unless
+     * ignoreValidation, where the variable is silently dropped).
+     */
+    private JsonNode computeValue(JsonNode component, String computed,
+                                  Map<String, Object> context, ObjectNode cleaned,
+                                  String path, List<ValidationProblem> problems,
+                                  boolean ignoreValidation, String actor) {
+        Map<String, Object> effective = new LinkedHashMap<>(context);
+        cleaned.properties().forEach(entry ->
+                effective.put(entry.getKey(), ConditionEvaluator.toJava(entry.getValue())));
+        Object result;
+        try {
+            result = safeExpressions.evaluate(computed, effective, actor);
+        } catch (SafeExpressionEvaluator.ExpressionException e) {
+            if (!ignoreValidation) {
+                problems.add(ValidationProblem.ofVariable(ProblemIds.COMPUTED_FAILED,
+                        path, "Variable " + path + " could not be computed: "
+                                + e.getMessage()));
+            }
+            return null;
+        }
+        if (result == null || "".equals(result)) {
+            return null;
+        }
+        return objectMapper.valueToTree(result);
+    }
+
+    /**
+     * Enforces the component's configured {@code validations[]} rules on
+     * the coerced value. The value stays in the cleaned variables when a
+     * rule fails (the submission is rejected on the recorded problems);
+     * the rule's custom message (vi first, then en) wins over the default
+     * description. Definitions deployed before this contract have no
+     * rules and are unaffected; malformed rules in stored definitions are
+     * skipped defensively instead of failing the submit.
+     */
+    private void applyValidationRules(JsonNode component, JsonNode value,
+                                      Map<String, Object> context, String path,
+                                      List<ValidationProblem> problems, String actor) {
+        JsonNode rules = component.get(FormFields.VALIDATIONS);
+        if (rules == null || !rules.isArray() || isEmptyValue(value)) {
+            return;
+        }
+        for (JsonNode rule : rules) {
+            if (rule == null || !rule.isObject()) {
+                continue;
+            }
+            String type = text(rule, FormFields.TYPE);
+            if (type == null) {
+                continue;
+            }
+            String failure = ruleFailure(rule, type, value, component, context, actor);
+            if (failure != null) {
+                String message = customMessage(rule.get(FormFields.MESSAGE));
+                problems.add(ValidationProblem.ofVariable(ruleProblemId(type), path,
+                        message != null ? message
+                                : "Variable " + path + " " + failure));
+            }
+        }
+    }
+
+    /** Failure description suffix, or null when the rule passes. */
+    private String ruleFailure(JsonNode rule, String type, JsonNode value,
+                               JsonNode component, Map<String, Object> context,
+                               String actor) {
+        return switch (type) {
+            case ValidationActionTypes.RULE_PATTERN -> patternFailure(rule, value);
+            case ValidationActionTypes.RULE_MIN -> {
+                Double threshold = ruleThreshold(rule);
+                Double actual = numericValue(value);
+                yield threshold == null ? null
+                        : actual == null ? "must be a number"
+                        : actual < threshold ? "must be at least " + trimNumber(threshold)
+                        : null;
+            }
+            case ValidationActionTypes.RULE_MAX -> {
+                Double threshold = ruleThreshold(rule);
+                Double actual = numericValue(value);
+                yield threshold == null ? null
+                        : actual == null ? "must be a number"
+                        : actual > threshold ? "must be at most " + trimNumber(threshold)
+                        : null;
+            }
+            case ValidationActionTypes.RULE_MIN_LENGTH -> {
+                Double threshold = ruleThreshold(rule);
+                Integer length = lengthValue(value);
+                yield threshold == null ? null
+                        : length == null ? "must be a string or an array"
+                        : length < threshold
+                                ? "must be at least " + threshold.longValue() + " long"
+                                : null;
+            }
+            case ValidationActionTypes.RULE_MAX_LENGTH -> {
+                Double threshold = ruleThreshold(rule);
+                Integer length = lengthValue(value);
+                yield threshold == null ? null
+                        : length == null ? "must be a string or an array"
+                        : length > threshold
+                                ? "must be at most " + threshold.longValue() + " long"
+                                : null;
+            }
+            case ValidationActionTypes.RULE_EMAIL ->
+                    isEmail(stringValue(value)) ? null : "must be a valid email address";
+            case ValidationActionTypes.RULE_URL ->
+                    isUrl(stringValue(value)) ? null : "must be a valid http/https URL";
+            case ValidationActionTypes.RULE_CUSTOM ->
+                    customFailure(rule, value, component, context, actor);
+            default -> null; // unknown rule type in a stored definition: skip
+        };
+    }
+
+    private String patternFailure(JsonNode rule, JsonNode value) {
+        String pattern = text(rule, FormFields.PATTERN);
+        if (pattern == null || pattern.isBlank()
+                || ComponentContractValidator.patternError(pattern) != null) {
+            return null; // malformed stored rule: deploy validation owns this
+        }
+        String actual = stringValue(value);
+        if (actual == null) {
+            return "must be a string";
+        }
+        if (actual.length() > ValidationActionTypes.MAX_PATTERN_INPUT_LENGTH) {
+            return "exceeds " + ValidationActionTypes.MAX_PATTERN_INPUT_LENGTH
+                    + " characters";
+        }
+        // Full match, like the HTML pattern attribute; anchor-free patterns
+        // must still cover the whole value.
+        return java.util.regex.Pattern.compile(pattern).matcher(actual).matches()
+                ? null : "does not match pattern " + pattern;
+    }
+
+    private String customFailure(JsonNode rule, JsonNode value, JsonNode component,
+                                 Map<String, Object> context, String actor) {
+        JsonNode condition = rule.get(FormFields.CONDITION);
+        if (condition == null || condition.isNull()) {
+            return null;
+        }
+        Map<String, Object> effective = new LinkedHashMap<>(context);
+        Object javaValue = ConditionEvaluator.toJava(value);
+        effective.put("value", javaValue);
+        String variable = text(component, FormFields.VARIABLE);
+        if (variable != null) {
+            effective.put(variable, javaValue);
+        }
+        boolean ok;
+        if (condition.isString()) {
+            try {
+                ok = SafeExpressionEvaluator.truthy(
+                        safeExpressions.evaluate(condition.asString(), effective, actor));
+            } catch (SafeExpressionEvaluator.ExpressionException e) {
+                return "could not be validated: " + e.getMessage();
+            }
+        } else if (condition.isObject()) {
+            ok = conditionEvaluator.evaluate(condition, effective, actor);
+        } else {
+            return null;
+        }
+        return ok ? null : "does not satisfy the custom validation";
+    }
+
+    private String ruleProblemId(String type) {
+        return switch (type) {
+            case ValidationActionTypes.RULE_PATTERN -> ProblemIds.PATTERN_MISMATCH;
+            case ValidationActionTypes.RULE_MIN -> ProblemIds.BELOW_MIN;
+            case ValidationActionTypes.RULE_MAX -> ProblemIds.ABOVE_MAX;
+            case ValidationActionTypes.RULE_MIN_LENGTH -> ProblemIds.TOO_SHORT;
+            case ValidationActionTypes.RULE_MAX_LENGTH -> ProblemIds.TOO_LONG;
+            case ValidationActionTypes.RULE_EMAIL -> ProblemIds.INVALID_EMAIL;
+            case ValidationActionTypes.RULE_URL -> ProblemIds.INVALID_URL;
+            default -> ProblemIds.CUSTOM_VALIDATION_FAILED;
+        };
+    }
+
+    private Double ruleThreshold(JsonNode rule) {
+        JsonNode value = rule.get(FormFields.VALUE);
+        return value != null && value.isNumber() ? value.asDouble() : null;
+    }
+
+    private Double numericValue(JsonNode value) {
+        if (value.isNumber()) {
+            return value.asDouble();
+        }
+        if (value.isString()) {
+            try {
+                return new BigDecimal(value.asString().trim()).doubleValue();
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private Integer lengthValue(JsonNode value) {
+        if (value.isString()) {
+            return value.asString().length();
+        }
+        if (value.isArray()) {
+            return value.size();
+        }
+        return null;
+    }
+
+    /** String form for pattern/email/url; scalars stringify, others null. */
+    private String stringValue(JsonNode value) {
+        if (value.isString()) {
+            return value.asString();
+        }
+        if (value.isNumber() || value.isBoolean()) {
+            return value.asString();
+        }
+        return null;
+    }
+
+    private boolean isEmail(String value) {
+        return value != null && value.length() <= 254
+                && value.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    }
+
+    private boolean isUrl(String value) {
+        if (value == null || value.length() > 2048) {
+            return false;
+        }
+        try {
+            java.net.URI uri = new java.net.URI(value.trim());
+            String scheme = uri.getScheme();
+            return ("http".equalsIgnoreCase(scheme)
+                    || "https".equalsIgnoreCase(scheme))
+                    && uri.getHost() != null;
+        } catch (java.net.URISyntaxException e) {
+            return false;
+        }
+    }
+
+    /** Custom rule message: plain string, or LocalizedText vi-first. */
+    private String customMessage(JsonNode message) {
+        if (message == null || message.isNull()) {
+            return null;
+        }
+        if (message.isString()) {
+            return message.asString().isBlank() ? null : message.asString();
+        }
+        if (message.isObject()) {
+            String vi = text(message, "vi");
+            if (vi != null && !vi.isBlank()) {
+                return vi;
+            }
+            String en = text(message, "en");
+            return en == null || en.isBlank() ? null : en;
+        }
+        return null;
+    }
+
+    private String trimNumber(double value) {
+        return value == Math.rint(value) && Double.isFinite(value)
+                ? String.valueOf((long) value) : String.valueOf(value);
     }
 
     /** Returns the (possibly coerced) value, or null after recording a problem. */

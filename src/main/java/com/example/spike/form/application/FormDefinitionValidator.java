@@ -28,6 +28,23 @@ import org.springframework.stereotype.Component;
 public class FormDefinitionValidator {
 
     private final FlwExpressionEvaluator flwEvaluator = new FlwExpressionEvaluator();
+    private final SafeExpressionEvaluator safeExpressions = new SafeExpressionEvaluator();
+    private final ComponentContractValidator contractValidator =
+            new ComponentContractValidator(safeExpressions, condition -> {
+                List<ValidationProblem> nested = new ArrayList<>();
+                validateCondition(condition, nested, 0);
+                return nested.stream()
+                        .map(problem -> new ComponentContractValidator.ContractProblem(
+                                problem.problemId(), problem.description()))
+                        .toList();
+            });
+
+    /** Condition-tree validation shared with the Page validator (custom rules). */
+    public List<ValidationProblem> validateConditionNode(JsonNode condition) {
+        List<ValidationProblem> problems = new ArrayList<>();
+        validateCondition(condition, problems, 0);
+        return problems;
+    }
 
     private static final int MAX_COMPONENT_DEPTH = 5;
     private static final int MAX_CONDITION_DEPTH = 20;
@@ -153,6 +170,12 @@ public class FormDefinitionValidator {
         }
         validateLayout(component, problems);
         validateBaseProps(component, problems);
+        // Validation/event contract fields (validations, computed,
+        // defaultValue, confirm, permissionGroups, responseMapping,
+        // actions, onChange); absent fields keep old definitions valid.
+        contractValidator.validateComponent(component).forEach(problem ->
+                problems.add(ValidationProblem.of(
+                        problem.problemId(), problem.description())));
         ComponentStyling.problems(component, type).forEach(message ->
                 problems.add(ValidationProblem.of(
                         ProblemIds.INVALID_COMPONENT_PROPS, message)));
@@ -734,9 +757,21 @@ public class FormDefinitionValidator {
             return;
         }
         String kind = text(action, FormFields.KIND);
-        if (isBlank(kind) || !ComponentTypes.ACTION_KINDS.contains(kind)) {
+        if (isBlank(kind)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
-                    "Action kind must be one of script, service, event"));
+                    "Action kind must be one of script, service, event, assign, "
+                            + "createInstance, navigation, reload"));
+            return;
+        }
+        if (!ComponentTypes.ACTION_KINDS.contains(kind)) {
+            // Expanded FormAction kinds in the singular action field follow
+            // the actions[] contract. Legacy script/service/event keep the
+            // historical checks below (a legacy free-form script such as
+            // "return 1;" still deploys; only actions[]/onChange[] scripts
+            // must be safe assignments).
+            contractValidator.validateAction(action, false, "Action").forEach(problem ->
+                    problems.add(ValidationProblem.of(
+                            problem.problemId(), problem.description())));
             return;
         }
         if ("script".equals(kind)) {

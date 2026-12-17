@@ -62,3 +62,6 @@
 - Theme chưa đổi màu antd primary của component bên trong page, chỉ
   menu/header/accent của Workspace App shell.
 - Chưa có publish riêng cho config/theme (sửa là sống ngay, như trước).
+
+Validation/event batch tiếp nối 17/12/2026:
+`docs/validation-event-status.md`.

@@ -3,8 +3,10 @@ package com.example.spike.form.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.example.spike.form.application.ComponentPermissionService;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.application.FormActionService;
+import com.example.spike.form.domain.FormFields;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,11 +37,26 @@ public class FormActionController {
 
     private final FormActionService actionService;
     private final FormAccessControl accessControl;
+    private final ComponentPermissionService componentPermissions;
 
     public FormActionController(FormActionService actionService,
-                                FormAccessControl accessControl) {
+                                FormAccessControl accessControl,
+                                ComponentPermissionService componentPermissions) {
         this.actionService = actionService;
         this.accessControl = accessControl;
+        this.componentPermissions = componentPermissions;
+    }
+
+    /**
+     * Optional componentRef {definitionKey, modelType, componentId} in the
+     * body: when present, the referenced component's permissionGroups are
+     * enforced server-side (403 when the caller is in none of them).
+     */
+    private void requireComponentPermission(FormAccessControl.Identity identity,
+                                            JsonNode body) {
+        componentPermissions.require(identity.effectiveTenant(), identity.groups(),
+                identity.isSystem(),
+                body == null ? null : body.get(FormFields.COMPONENT_REF));
     }
 
     @PostMapping(ApiPaths.ACTION_CREATE_INSTANCE)
@@ -50,6 +67,7 @@ public class FormActionController {
             @RequestBody(required = false) JsonNode body) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessForms(identity);
+        requireComponentPermission(identity, body);
         var created = actionService.createInstance(identity.effectiveTenant(),
                 identity.userId(), body);
         Map<String, Object> view = new LinkedHashMap<>();
@@ -71,6 +89,7 @@ public class FormActionController {
             @RequestBody(required = false) JsonNode body) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessForms(identity);
+        requireComponentPermission(identity, body);
         var triggered = actionService.triggerUserEvent(identity.effectiveTenant(),
                 identity.userId(), body);
         Map<String, Object> view = new LinkedHashMap<>();
