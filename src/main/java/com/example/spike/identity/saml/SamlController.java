@@ -63,6 +63,16 @@ public class SamlController {
     private final SamlLogoutParser logoutParser;
     private final BffSessionService bffSessions;
     private final UnifiedAuditService audit;
+    private org.springframework.beans.factory.ObjectProvider<
+            com.example.spike.org.infrastructure.persistence
+                    .UserProfileRepository> profiles;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setProfiles(org.springframework.beans.factory.ObjectProvider<
+            com.example.spike.org.infrastructure.persistence
+                    .UserProfileRepository> profiles) {
+        this.profiles = profiles;
+    }
 
     public SamlController(SamlProperties properties,
                           SamlMetadataService metadataService,
@@ -126,6 +136,7 @@ public class SamlController {
                     required = false) String relayState) {
         requireEnabled();
         SamlIdentity identity = responseValidator.validate(samlResponse);
+        jitProvision(identity);
         BffSessionService.CreatedSession created = bffSessions.create(
                 identity.userId(), identity.tenantId(), identity.groups(),
                 identity.name(), identity.email(), identity.sessionIndex(),
@@ -144,6 +155,41 @@ public class SamlController {
                 "groups=" + identity.groups().size());
         String target = safeLocalPath(relayState, properties.getPostLoginUrl());
         return redirect(target, bffSessions.sessionCookieHeader(created));
+    }
+
+    /**
+     * JIT provisioning (optional, spike.identity.saml.jit-enabled):
+     * create/update the org UserProfile from the assertion. When JIT
+     * is off, unknown/inactive users are rejected at ACS.
+     */
+    private void jitProvision(SamlIdentity identity) {
+        if (profiles == null) return;
+        var repo = profiles.getIfAvailable();
+        if (repo == null) return;
+        var existing = repo.findByTenantIdAndUserId(
+                identity.tenantId(), identity.userId());
+        if (!properties.isJitEnabled()) {
+            if (existing.isEmpty() || !existing.get().isActive()) {
+                throw new SamlException(SamlConstants.ERR_MALFORMED, 403,
+                        "SAML JIT is disabled and user is not provisioned: "
+                        + identity.userId());
+            }
+            return;
+        }
+        var profile = existing.orElseGet(
+                com.example.spike.org.infrastructure.persistence
+                        .UserProfile::new);
+        profile.setTenantId(identity.tenantId());
+        profile.setUserId(identity.userId());
+        profile.setDisplayName(identity.name() != null
+                ? identity.name() : identity.userId());
+        if (identity.email() != null) profile.setEmail(identity.email());
+        profile.setExternalId(identity.nameId());
+        profile.setSource("saml");
+        profile.setActive(true);
+        profile.setLastSyncAt(java.time.Instant.now());
+        profile.touch();
+        repo.save(profile);
     }
 
     @GetMapping("/logout")

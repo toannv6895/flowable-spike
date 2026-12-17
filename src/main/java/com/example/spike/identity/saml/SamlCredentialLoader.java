@@ -97,7 +97,12 @@ public class SamlCredentialLoader {
 
     /** One X.509 certificate (PEM or DER) behind the reference. */
     public X509Certificate loadCertificate(String reference, String configKey) {
-        byte[] bytes = loadBytes(reference, configKey);
+        // Inline PEM allowed for public certificates only (metadata
+        // import); private keys still require secret:// or file.
+        byte[] bytes = reference != null
+                && reference.trim().startsWith("-----BEGIN CERTIFICATE-----")
+                ? reference.trim().getBytes(StandardCharsets.UTF_8)
+                : loadBytes(reference, configKey);
         try {
             CertificateFactory factory = CertificateFactory.getInstance("X.509");
             byte[] der = pemToDer(bytes, "CERTIFICATE");

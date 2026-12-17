@@ -18,6 +18,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/identity/admin/provider")
 public class IdentityAdminController {
     private final IdentityAdminService service;
+    private com.example.spike.identity.access.StepUpGuard stepUp;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setStepUp(com.example.spike.identity.access.StepUpGuard stepUp) {
+        this.stepUp = stepUp;
+    }
+
+    public record DryRunRequest(IdentityProviderSettings settings,
+            java.util.Map<String, Object> sampleClaims) {}
 
     public IdentityAdminController(IdentityAdminService service) {
         this.service = service;
@@ -67,9 +76,37 @@ public class IdentityAdminController {
             String user,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups,
+            @RequestBody IdentityProviderSettings settings,
+            jakarta.servlet.http.HttpServletRequest request) {
+        service.requireAdmin(parse(groups));
+        if (stepUp != null) {
+            stepUp.require(tenant, "identity-config", request);
+        }
+        return service.activate(tenant, user, settings);
+    }
+
+    /** Dry-run login / claim preview, no session, no config change. */
+    @PostMapping("/dry-run")
+    public Map<String, Object> dryRun(
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody DryRunRequest body) {
+        service.requireAdmin(parse(groups));
+        return service.dryRun(tenant, body.settings(), body.sampleClaims());
+    }
+
+    /** Config diff candidate vs active/env. */
+    @PostMapping("/diff")
+    public Map<String, Object> diff(
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
             @RequestBody IdentityProviderSettings settings) {
         service.requireAdmin(parse(groups));
-        return service.activate(tenant, user, settings);
+        return Map.of("changes", service.diff(tenant, settings));
     }
 
     @PostMapping("/rollback")

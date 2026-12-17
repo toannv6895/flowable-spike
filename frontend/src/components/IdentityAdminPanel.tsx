@@ -9,6 +9,7 @@ import { Identity } from '../api/types';
 import { csrfHeaders } from '../api/identitySession';
 import { IconBtn, toastError, toastSuccess, toastWarning } from './ui';
 import { AuditPanel } from './AuditPanel';
+import { AccessPanel } from './AccessPanel';
 
 type Settings = Record<string, string | boolean | null>;
 interface Check { name: string; ok: boolean; detail?: string }
@@ -143,6 +144,9 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [mappings, setMappings] = useState<GroupMapping[]>([]);
   const [mappingDraft, setMappingDraft] = useState<Record<number, string>>({});
+  const [dryClaims, setDryClaims] = useState(
+    '{"sub":"u1","preferred_username":"u1","groups":["admin"],"tenant_id":"default","acr":"mfa","amr":["mfa"]}');
+  const [dryResult, setDryResult] = useState<Record<string, unknown> | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -375,6 +379,34 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                 </p>
               ))}
           </div>
+          <div className="card" aria-label="Dry-run login">
+            <h3><ApiOutlined aria-hidden /> Dry-run</h3>
+            <textarea aria-label="Sample claims" rows={3} value={dryClaims}
+              onChange={(e) => setDryClaims(e.target.value)}
+              style={{ width: '100%' }} />
+            <button type="button" disabled={busy}
+              onClick={() => void run('Dry-run xong', async () => {
+                setDryResult(await call<Record<string, unknown>>(
+                  identity, '/dry-run', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      settings: form,
+                      sampleClaims: JSON.parse(dryClaims),
+                    }),
+                  }));
+              })}><ApiOutlined aria-hidden /> Preview</button>
+            {dryResult && (
+              <pre className="access-pre">{JSON.stringify(
+                dryResult.identity ?? dryResult, null, 1)}</pre>
+            )}
+            {Array.isArray(dryResult?.diff)
+              && (dryResult.diff as unknown[]).length > 0 && (
+              <p className="muted" title={JSON.stringify(dryResult.diff)}>
+                Δ {(dryResult.diff as { field: string }[])
+                  .map((d) => d.field).join(', ')}
+              </p>
+            )}
+          </div>
           <div className="card">
             <AuditPanel identity={identity} />
           </div>
@@ -506,6 +538,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               ))}
           </div>
         </div>
+        <AccessPanel identity={identity} mode="admin" />
       </div>
     </section>
   );

@@ -40,6 +40,12 @@ public class DesignController {
     private final SecurityPolicyService securityPolicies;
     private final SequenceService sequences;
     private final ModelingAccessControl accessControl;
+    private com.example.spike.identity.access.StepUpGuard stepUp;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setStepUp(com.example.spike.identity.access.StepUpGuard stepUp) {
+        this.stepUp = stepUp;
+    }
 
     public DesignController(DesignRegistryService registry,
                             AppPackageService packages,
@@ -147,8 +153,12 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
-            @RequestBody(required = false) JsonNode body) {
+            @RequestBody(required = false) JsonNode body,
+            jakarta.servlet.http.HttpServletRequest request) {
         ModelingAccessControl.Identity identity = write(user, tenant, groups);
+        if (stepUp != null) {
+            stepUp.require(identity.effectiveTenant(), "deploy", request);
+        }
         return packages.deploy(identity.effectiveTenant(), appKey,
                 text(body, "workspaceKey"), identity.effectiveUser());
     }

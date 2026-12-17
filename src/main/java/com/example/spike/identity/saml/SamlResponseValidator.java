@@ -29,6 +29,12 @@ public class SamlResponseValidator {
     private final SamlAttributeMapper attributeMapper;
     private final SamlReplayCache replayCache;
     private final Clock clock;
+    private SamlAssertionDecryptor decryptor;
+
+    @Autowired(required = false)
+    void setDecryptor(SamlAssertionDecryptor decryptor) {
+        this.decryptor = decryptor;
+    }
 
     @Autowired
     public SamlResponseValidator(SamlProperties properties,
@@ -81,20 +87,39 @@ public class SamlResponseValidator {
         String inResponseTo = SamlXml.attr(response, "InResponseTo");
         checkInResponseTo(inResponseTo, now);
 
-        if (!SamlXml.descendants(response, SamlConstants.NS_ASSERTION,
-                "EncryptedAssertion").isEmpty()) {
-            throw new SamlException(
-                    SamlConstants.ERR_ENCRYPTED_UNSUPPORTED, 400,
-                    "Encrypted SAML assertions are not supported; disable "
-                            + "assertion encryption at the IdP for this SP");
-        }
+        List<Element> encrypted = SamlXml.children(response,
+                SamlConstants.NS_ASSERTION, "EncryptedAssertion");
         List<Element> assertions = SamlXml.children(response,
                 SamlConstants.NS_ASSERTION, "Assertion");
-        if (assertions.size() != 1) {
-            throw malformed("Expected exactly one Assertion, got "
-                    + assertions.size());
+        Element assertion;
+        boolean wasEncrypted = false;
+        if (!encrypted.isEmpty()) {
+            if (encrypted.size() != 1 || !assertions.isEmpty()) {
+                throw malformed("Expected exactly one EncryptedAssertion");
+            }
+            SamlAssertionDecryptor dec = decryptor != null ? decryptor
+                    : new SamlAssertionDecryptor(properties, credentialLoader);
+            byte[] plain = dec.decrypt(encrypted.get(0));
+            Document inner = SamlXml.parse(plain);
+            assertion = inner.getDocumentElement();
+            if (!SamlConstants.NS_ASSERTION.equals(
+                    assertion.getNamespaceURI())
+                    || !"Assertion".equals(assertion.getLocalName())) {
+                throw malformed("Decrypted content is not an Assertion");
+            }
+            wasEncrypted = true;
+        } else {
+            if (properties.isRequireEncryptedAssertion()) {
+                throw new SamlException(
+                        SamlConstants.ERR_ENCRYPTED_UNSUPPORTED, 401,
+                        "Encrypted SAML assertion is required for this SP");
+            }
+            if (assertions.size() != 1) {
+                throw malformed("Expected exactly one Assertion, got "
+                        + assertions.size());
+            }
+            assertion = assertions.get(0);
         }
-        Element assertion = assertions.get(0);
         checkIssuer(assertion, "Assertion");
 
         // Signature: on the Assertion itself, or on the Response covering
@@ -104,6 +129,9 @@ public class SamlResponseValidator {
                 assertion, idpCertificates, now);
         boolean responseSigned = xmlSignature.validateEnveloped(
                 response, idpCertificates, now);
+        // Encrypted assertion: inner signature (sign-then-encrypt) or
+        // outer Response signature (encrypt-then-sign) either suffices,
+        // both verified against configured IdP certs above.
         if (!assertionSigned && !responseSigned) {
             throw new SamlException(SamlConstants.ERR_UNSIGNED, 401,
                     "SAML assertion/response is unsigned; signed assertions "
@@ -236,6 +264,20 @@ public class SamlResponseValidator {
                 subject, SamlConstants.NS_ASSERTION, "NameID");
         String nameId = SamlXml.text(nameIdElement);
         String nameIdFormat = SamlXml.attr(nameIdElement, "Format");
+        if (nameIdFormat != null && !properties
+                .effectiveAllowedNameIdFormats().contains(nameIdFormat)) {
+            throw new SamlException(SamlConstants.ERR_MALFORMED, 401,
+                    "SAML NameID format not allowed: " + nameIdFormat);
+        }
+        if (SamlConstants.NAMEID_TRANSIENT.equals(nameIdFormat)
+                && (properties.getUserAttribute() == null
+                        || properties.getUserAttribute().isBlank())) {
+            // Transient NameID is per-session random: user identity
+            // must come from a mapped attribute, never the NameID.
+            throw new SamlException(SamlConstants.ERR_MALFORMED, 401,
+                    "Transient NameID requires "
+                    + "spike.identity.saml.user-attribute mapping");
+        }
 
         List<Element> confirmations = subject == null ? List.of()
                 : SamlXml.children(subject, SamlConstants.NS_ASSERTION,

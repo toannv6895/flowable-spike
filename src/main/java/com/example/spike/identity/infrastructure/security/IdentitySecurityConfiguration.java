@@ -81,6 +81,8 @@ public class IdentitySecurityConfiguration {
             "/api/identity/callback",
             "/api/identity/logout",
             "/api/identity/back-channel-logout",
+            "/api/identity/front-channel-logout",
+            "/api/identity/step-up",
             "/api/identity/saml/**",
             // SCIM provisioning carries its own provisioner bearer auth.
             "/api/identity/sync/event",
@@ -93,6 +95,11 @@ public class IdentitySecurityConfiguration {
     private final IdentityClaimMapper claimMapper;
     private final CanonicalMembershipService membership;
     private final TenantProviderRegistry registry;
+    private final org.springframework.beans.factory.ObjectProvider<
+            com.example.spike.identity.access.AppAccessService> access;
+    private final org.springframework.beans.factory.ObjectProvider<
+            com.example.spike.serviceregistry.application.CurrentUserContext>
+            userContext;
 
     public IdentitySecurityConfiguration(
             IdentityProperties properties,
@@ -101,7 +108,12 @@ public class IdentitySecurityConfiguration {
             OidcClientService oidcClient,
             IdentityClaimMapper claimMapper,
             CanonicalMembershipService membership,
-            TenantProviderRegistry registry) {
+            TenantProviderRegistry registry,
+            org.springframework.beans.factory.ObjectProvider<
+                    com.example.spike.identity.access.AppAccessService> access,
+            org.springframework.beans.factory.ObjectProvider<
+                    com.example.spike.serviceregistry.application
+                            .CurrentUserContext> userContext) {
         this.properties = properties;
         this.jwtDecoderProvider = jwtDecoderProvider;
         this.sessions = sessions;
@@ -109,6 +121,8 @@ public class IdentitySecurityConfiguration {
         this.claimMapper = claimMapper;
         this.membership = membership;
         this.registry = registry;
+        this.access = access;
+        this.userContext = userContext;
     }
 
     @Bean
@@ -175,12 +189,12 @@ public class IdentitySecurityConfiguration {
                                         403, ErrorCodes.FORBIDDEN,
                                         "Authenticated caller is not allowed")))
                 .addFilterBefore(new OpaqueTokenIntrospectionFilter(
-                                properties, oidcClient, claimMapper, registry),
+                                properties, oidcClient, claimMapper, registry,
+                                access == null ? null : access.getIfAvailable()),
                         BearerTokenAuthenticationFilter.class)
                 .addFilterBefore(sessionFilter(),
                         BearerTokenAuthenticationFilter.class)
-                .addFilterAfter(new JwtIdentityBridgeFilter(properties,
-                                claimMapper),
+                .addFilterAfter(jwtBridgeFilter(),
                         BearerTokenAuthenticationFilter.class)
                 .addFilterAfter(
                         new RuntimeIdentityGuardFilter(properties),
@@ -197,7 +211,19 @@ public class IdentitySecurityConfiguration {
     }
 
     private BffSessionFilter sessionFilter() {
-        return new BffSessionFilter(properties, sessions, oidcClient, claimMapper, membership, registry);
+        var filter = new BffSessionFilter(properties, sessions, oidcClient,
+                claimMapper, membership, registry);
+        filter.setUserContext(userContext == null ? null
+                : userContext.getIfAvailable());
+        return filter;
+    }
+
+    private JwtIdentityBridgeFilter jwtBridgeFilter() {
+        var filter = new JwtIdentityBridgeFilter(properties, claimMapper,
+                registry, access == null ? null : access.getIfAvailable());
+        filter.setUserContext(userContext == null ? null
+                : userContext.getIfAvailable());
+        return filter;
     }
 
     /**

@@ -86,6 +86,12 @@ public class IdentitySyncEngine {
     private final UnifiedAuditService unifiedAudit;
     private final TenantProviderRegistry registry;
     private final TransactionTemplate tx;
+    private com.example.spike.identity.access.AppAccessService access;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAccess(com.example.spike.identity.access.AppAccessService access) {
+        this.access = access;
+    }
 
     public IdentitySyncEngine(DirectoryProperties properties,
                               List<IdentityDirectoryProvider> providers,
@@ -128,10 +134,33 @@ public class IdentitySyncEngine {
     @Scheduled(fixedDelayString = "${spike.identity.directory.sync.interval-ms:900000}",
             initialDelayString = "${spike.identity.directory.sync.interval-ms:900000}")
     public void scheduledSync() {
+        // DB sync schedule (admin UI) wins per tenant when enabled;
+        // env schedule remains the global fallback.
+        boolean ranDb = false;
+        if (access != null) {
+            try {
+                for (var schedule : access.dueSchedules(Instant.now())) {
+                    try {
+                        runTenant(schedule.getTenantId(), TRIGGER_SCHEDULED,
+                                schedule.getMode() == null ? MODE_INCREMENTAL
+                                        : schedule.getMode(), false);
+                    } catch (RuntimeException e) {
+                        log.warn("DB sync schedule tenant={} failed: {}",
+                                schedule.getTenantId(), e.getMessage());
+                    }
+                    access.markScheduleRun(schedule.getId());
+                    ranDb = true;
+                }
+            } catch (RuntimeException ignored) {
+                // schedule table absent in slice tests
+            }
+        }
         if (!properties.getSync().isEnabled()) {
             return;
         }
-        runAllTenants(TRIGGER_SCHEDULED, MODE_INCREMENTAL, false);
+        if (!ranDb) {
+            runAllTenants(TRIGGER_SCHEDULED, MODE_INCREMENTAL, false);
+        }
     }
 
     @Scheduled(cron = "${spike.identity.directory.sync.reconcile-cron:0 30 2 * * *}")
@@ -603,42 +632,127 @@ public class IdentitySyncEngine {
                              List<String> warnings) {
         int revoked = sessions.destroyByUser(tenant, user.id())
                 + sessions.destroyBySidOrSubject(null, user.externalId());
+        // Bearer denylist: subject (externalId + userId) denied so
+        // JWT/opaque tokens die now, not at natural expiry.
+        if (access != null) {
+            try {
+                access.deny(tenant, "SUBJECT", user.id(), null,
+                        "deprovision");
+                if (user.externalId() != null
+                        && !user.externalId().equals(user.id())) {
+                    access.deny(tenant, "SUBJECT", user.externalId(), null,
+                            "deprovision");
+                }
+            } catch (RuntimeException ignored) {
+                // denylist table absent in slice tests
+            }
+        }
+        var policy = access == null
+                ? new com.example.spike.identity.access.AppAccessService
+                        .PolicyView("POOL", "MANAGER", null, List.of(),
+                                false, null)
+                : access.resolvePolicy(tenant, null);
+        String fallback = access == null ? null
+                : access.fallbackAssignee(tenant, user.id(), policy);
         int unassigned = 0;
+        int reassigned = 0;
+        int incidents = 0;
         try {
             var bpmn = taskService.createTaskQuery()
                     .taskAssignee(user.id()).list();
             for (var task : bpmn) {
-                if (tenant.equals(effectiveTenant(task.getTenantId()))) {
-                    taskService.setAssignee(task.getId(), null);
-                    unassigned++;
+                if (!tenant.equals(effectiveTenant(task.getTenantId()))) {
+                    continue;
+                }
+                String appKey = task.getCategory();
+                var taskPolicy = access == null ? policy
+                        : access.resolvePolicy(tenant, appKey);
+                switch (taskPolicy.strategy()) {
+                    case "MANAGER" -> {
+                        String target = fallback != null ? fallback
+                                : access == null ? null : access
+                                        .fallbackAssignee(tenant, user.id(),
+                                                taskPolicy);
+                        taskService.setAssignee(task.getId(), target);
+                        if (target == null) unassigned++; else reassigned++;
+                    }
+                    case "INCIDENT" -> {
+                        // Keep assignee, raise incident for admin triage.
+                        if (access != null) {
+                            access.recordIncident(tenant, user.id(), appKey,
+                                    task.getId(), "bpmn",
+                                    "deprovision policy INCIDENT");
+                        }
+                        incidents++;
+                    }
+                    default -> {
+                        taskService.setAssignee(task.getId(),
+                                fallback != null
+                                        && "DELEGATE".equals(
+                                                taskPolicy.fallbackType())
+                                        ? fallback : null);
+                        if (fallback != null && "DELEGATE".equals(
+                                taskPolicy.fallbackType())) reassigned++;
+                        else unassigned++;
+                    }
                 }
             }
             var cmmn = cmmnTaskService.createTaskQuery()
                     .taskAssignee(user.id()).list();
             for (var task : cmmn) {
-                if (tenant.equals(effectiveTenant(task.getTenantId()))) {
-                    cmmnTaskService.setAssignee(task.getId(), null);
-                    unassigned++;
+                if (!tenant.equals(effectiveTenant(task.getTenantId()))) {
+                    continue;
+                }
+                switch (policy.strategy()) {
+                    case "MANAGER" -> {
+                        cmmnTaskService.setAssignee(task.getId(), fallback);
+                        if (fallback == null) unassigned++; else reassigned++;
+                    }
+                    case "INCIDENT" -> {
+                        if (access != null) {
+                            access.recordIncident(tenant, user.id(), null,
+                                    task.getId(), "cmmn",
+                                    "deprovision policy INCIDENT");
+                        }
+                        incidents++;
+                    }
+                    default -> {
+                        cmmnTaskService.setAssignee(task.getId(), null);
+                        unassigned++;
+                    }
                 }
             }
         } catch (Exception e) {
-            warnings.add("deprovision task unassign failed for " + user.id()
+            warnings.add("deprovision task handling failed for " + user.id()
                     + ": " + e.getMessage());
         }
         long delegateRefs = delegates.findByTenantIdAndDelegatorUserId(tenant, user.id()).size()
                 + delegates.findByTenantIdAndDelegateUserId(tenant, user.id()).size();
         long positionRefs = positions.findByTenantIdAndUserId(tenant, user.id()).size();
+        int notified = access == null ? 0 : access.notifyDeprovision(
+                tenant, user.id(), policy,
+                "strategy=" + policy.strategy() + " unassigned=" + unassigned
+                        + " reassigned=" + reassigned
+                        + " incidents=" + incidents);
         warnings.add("DEPROVISION user=" + user.id() + " sessionsRevoked=" + revoked
+                + " strategy=" + policy.strategy()
                 + " tasksUnassigned=" + unassigned
+                + " tasksReassigned=" + reassigned
+                + " incidents=" + incidents
+                + " fallback=" + fallback
+                + " notified=" + notified
                 + " delegateRefs=" + delegateRefs
                 + " positionRefs=" + positionRefs);
-        log.info("IDENTITY_DEPROVISION tenant={} user={} sessions={} tasks={}",
-                tenant, user.id(), revoked, unassigned);
+        log.info("IDENTITY_DEPROVISION tenant={} user={} sessions={} strategy={}",
+                tenant, user.id(), revoked, policy.strategy());
         unifiedAudit.record(UnifiedAuditService.AuditEvent.async(tenant,
                 AuditDefaults.DEPROVISION, "identity.deprovision", "user",
                 user.id(), AuditDefaults.SUCCESS,
-                "sessionsRevoked=" + revoked + " tasksUnassigned="
-                        + unassigned + " delegateRefs=" + delegateRefs
+                "sessionsRevoked=" + revoked + " strategy=" + policy.strategy()
+                        + " tasksUnassigned=" + unassigned
+                        + " tasksReassigned=" + reassigned
+                        + " incidents=" + incidents
+                        + " delegateRefs=" + delegateRefs
                         + " positionRefs=" + positionRefs));
     }
 

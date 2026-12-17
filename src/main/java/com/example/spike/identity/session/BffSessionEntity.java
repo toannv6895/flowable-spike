@@ -50,6 +50,10 @@ public class BffSessionEntity {
     private Instant createdAt;
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
+    /** MFA step-up context from the ID token (acr/amr/auth_time). */
+    @Column private String acr;
+    @Column(name = "amr_csv") private String amrCsv;
+    @Column(name = "auth_time") private Instant authTime;
 
     public String getIdHash() { return idHash; }
     public void setIdHash(String v) { idHash = v; }
@@ -87,4 +91,10 @@ public class BffSessionEntity {
     public void setCreatedAt(Instant v) { createdAt = v; }
     public Instant getExpiresAt() { return expiresAt; }
     public void setExpiresAt(Instant v) { expiresAt = v; }
+    public String getAcr() { return acr; }
+    public void setAcr(String v) { acr = v; }
+    public String getAmrCsv() { return amrCsv; }
+    public void setAmrCsv(String v) { amrCsv = v; }
+    public Instant getAuthTime() { return authTime; }
+    public void setAuthTime(Instant v) { authTime = v; }
 }

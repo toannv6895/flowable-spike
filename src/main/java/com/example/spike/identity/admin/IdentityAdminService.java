@@ -56,6 +56,17 @@ public class IdentityAdminService {
     private final IdentityProperties.Oidc envOidcBase;
     private volatile String activeTenant;
     private volatile String activeSource = "env";
+    private com.example.spike.identity.application.IdentityClaimMapper claimMapper;
+    private com.example.spike.identity.access.AppAccessService access;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBatch4(com.example.spike.identity.application
+                    .IdentityClaimMapper claimMapper,
+            org.springframework.beans.factory.ObjectProvider<
+                    com.example.spike.identity.access.AppAccessService> access) {
+        this.claimMapper = claimMapper;
+        this.access = access == null ? null : access.getIfAvailable();
+    }
 
     public IdentityAdminService(IdentityProperties properties,
             OidcClientService oidcClient,
@@ -475,5 +486,96 @@ public class IdentityAdminService {
         } catch (Exception e) {
             return Map.of();
         }
+    }
+
+    /**
+     * Dry-run login / claim preview (Batch4): maps sample claims
+     * through the candidate settings without creating a session or
+     * touching active config. Secrets are never echoed (settings
+     * carry secret:// refs only).
+     */
+    public Map<String, Object> dryRun(String tenant,
+            IdentityProviderSettings settings,
+            Map<String, Object> sampleClaims) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("tenantId", tenant(tenant));
+        out.put("validationErrors", validationErrors(settings));
+        out.put("diff", diff(tenant, settings));
+        if (claimMapper == null) {
+            out.put("ok", false);
+            out.put("error", "claim mapper unavailable");
+            return out;
+        }
+        var oidc = settings.toOidc(envOidcBase);
+        out.put("claimNames", claimMapper.claimNames(oidc));
+        try {
+            var mapped = claimMapper.map(
+                    sampleClaims == null ? Map.of() : sampleClaims, oidc);
+            Map<String, Object> identity = new LinkedHashMap<>();
+            identity.put("user", mapped.user());
+            identity.put("subject", mapped.subject());
+            identity.put("tenant", mapped.tenant());
+            identity.put("groups", mapped.groups());
+            identity.put("roles", mapped.roles());
+            identity.put("name", mapped.name());
+            identity.put("email", mapped.email());
+            identity.put("acr", mapped.acr());
+            identity.put("amr", mapped.amr());
+            identity.put("groupsOverage", mapped.groupsOverage());
+            if (access != null) {
+                java.util.Set<String> authorities =
+                        new java.util.LinkedHashSet<>(mapped.groups());
+                authorities.addAll(mapped.roles());
+                identity.put("effectivePermissions",
+                        access.effectivePermissions(mapped.tenant(),
+                                authorities));
+            }
+            out.put("ok", true);
+            out.put("identity", identity);
+            List<String> warnings = new ArrayList<>();
+            if (mapped.groups().isEmpty()) {
+                warnings.add("No groups mapped: user would be unprivileged");
+            }
+            if (mapped.groupsOverage()) {
+                warnings.add("Groups overage: directory lookup required");
+            }
+            if (!tenant(tenant).equals(mapped.tenant())) {
+                warnings.add("Mapped tenant " + mapped.tenant()
+                        + " != admin tenant " + tenant(tenant));
+            }
+            out.put("warnings", warnings);
+        } catch (RuntimeException e) {
+            out.put("ok", false);
+            out.put("error", e.getMessage());
+        }
+        return out;
+    }
+
+    /** Field-level diff candidate vs active (or env) settings. */
+    public List<Map<String, Object>> diff(String tenant,
+            IdentityProviderSettings candidate) {
+        var entity = configs.findByTenantId(tenant(tenant)).orElse(null);
+        IdentityProviderSettings base = entity != null
+                && entity.getActiveJson() != null
+                ? read(entity.getActiveJson()) : envSettings;
+        List<Map<String, Object>> changes = new ArrayList<>();
+        for (var component : IdentityProviderSettings.class
+                .getRecordComponents()) {
+            try {
+                Object before = component.getAccessor().invoke(base);
+                Object after = component.getAccessor().invoke(candidate);
+                if (!java.util.Objects.equals(
+                        String.valueOf(before), String.valueOf(after))) {
+                    Map<String, Object> change = new LinkedHashMap<>();
+                    change.put("field", component.getName());
+                    change.put("from", before);
+                    change.put("to", after);
+                    changes.add(change);
+                }
+            } catch (ReflectiveOperationException ignored) {
+                // record accessor always works
+            }
+        }
+        return changes;
     }
 }

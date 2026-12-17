@@ -64,7 +64,9 @@ public class IdentityClaimMapper {
                                  String name, String email, String sid,
                                  List<String> allowedFeatures,
                                  String userDefinitionKey,
-                                 boolean groupsOverage, String oid) {
+                                 boolean groupsOverage, String oid,
+                                 String acr, List<String> amr,
+                                 java.time.Instant authTime, String jti) {
     }
 
     /** Effective claim names + scopes after preset defaults are applied. */
@@ -241,7 +243,27 @@ public class IdentityClaimMapper {
                 List.copyOf(groups), List.copyOf(roles), name, email,
                 text(claims, "sid"),
                 allowedFeatures(claims, names),
-                userDefinitionKey, overageFlag, oid);
+                userDefinitionKey, overageFlag, oid,
+                text(claims, "acr"), values(claims, "amr"),
+                authTime(claims), text(claims, "jti"));
+    }
+
+    /** auth_time claim (epoch seconds or ISO instant), null absent. */
+    static java.time.Instant authTime(Map<String, Object> claims) {
+        Object v = claims.get("auth_time");
+        if (v instanceof Number n) {
+            return java.time.Instant.ofEpochSecond(n.longValue());
+        }
+        if (v != null && !String.valueOf(v).isBlank()) {
+            try {
+                return java.time.Instant.ofEpochSecond(
+                        Long.parseLong(String.valueOf(v).trim()));
+            } catch (NumberFormatException e) {
+                try { return java.time.Instant.parse(String.valueOf(v).trim()); }
+                catch (RuntimeException ignored) { return null; }
+            }
+        }
+        return null;
     }
 
     private List<String> allowedFeatures(Map<String, Object> claims,

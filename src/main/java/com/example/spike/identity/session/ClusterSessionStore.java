@@ -30,7 +30,19 @@ public class ClusterSessionStore {
                              String csrfToken, String accessToken,
                              String refreshToken, String idToken,
                              Instant accessTokenExpiresAt, Instant createdAt,
-                             Instant expiresAt) {
+                             Instant expiresAt, String acr,
+                             java.util.List<String> amr, Instant authTime) {
+        public SessionRow(String idHash, String userId, String tenantId,
+                List<String> groups, String name, String email, String sid,
+                String subject, String authMethod, String csrfToken,
+                String accessToken, String refreshToken, String idToken,
+                Instant accessTokenExpiresAt, Instant createdAt,
+                Instant expiresAt) {
+            this(idHash, userId, tenantId, groups, name, email, sid, subject,
+                    authMethod, csrfToken, accessToken, refreshToken, idToken,
+                    accessTokenExpiresAt, createdAt, expiresAt, null,
+                    List.of(), null);
+        }
     }
 
     public record PendingRow(String nonce, String codeVerifier,
@@ -116,6 +128,9 @@ public class ClusterSessionStore {
         entity.setAccessTokenExpiresAt(row.accessTokenExpiresAt());
         entity.setCreatedAt(row.createdAt());
         entity.setExpiresAt(row.expiresAt());
+        entity.setAcr(row.acr());
+        entity.setAmrCsv(row.amr() == null ? null : String.join(",", row.amr()));
+        entity.setAuthTime(row.authTime());
         sessions.save(entity);
     }
 
@@ -358,7 +373,10 @@ public class ClusterSessionStore {
                 crypto.decrypt(e.getRefreshToken()),
                 crypto.decrypt(e.getIdToken()),
                 e.getAccessTokenExpiresAt(), e.getCreatedAt(),
-                e.getExpiresAt());
+                e.getExpiresAt(), e.getAcr(),
+                e.getAmrCsv() == null || e.getAmrCsv().isBlank() ? List.of()
+                        : List.of(e.getAmrCsv().split(",")),
+                e.getAuthTime());
     }
 
     private static SessionRow withHash(SessionRow row, String hash) {
@@ -366,7 +384,8 @@ public class ClusterSessionStore {
                 row.name(), row.email(), row.sid(), row.subject(),
                 row.authMethod(), row.csrfToken(), row.accessToken(),
                 row.refreshToken(), row.idToken(),
-                row.accessTokenExpiresAt(), row.createdAt(), row.expiresAt());
+                row.accessTokenExpiresAt(), row.createdAt(), row.expiresAt(),
+                row.acr(), row.amr(), row.authTime());
     }
 
     private static boolean expired(Instant expiresAt, Instant now) {

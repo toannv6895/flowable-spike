@@ -138,6 +138,21 @@ public class FormDatasourceService {
             inputs = objectMapper.convertValue(parameters, new TypeReference<Map<String, Object>>() {
             });
         }
+        // Token propagation override from datasource config:
+        // parameters {_propagationMode,_audience,_scope} configure
+        // OBO/token-exchange for this call and are NOT sent to the
+        // service as inputs. The user token itself never leaves the
+        // server (CurrentUserContext, set by security filters).
+        Object mode = inputs.remove("_propagationMode");
+        Object audience = inputs.remove("_audience");
+        Object scope = inputs.remove("_scope");
+        if (mode != null || audience != null || scope != null) {
+            userContext.setPropagationOverride(
+                    new CurrentUserContext.PropagationOverride(
+                            mode == null ? null : String.valueOf(mode),
+                            audience == null ? null : String.valueOf(audience),
+                            scope == null ? null : String.valueOf(scope)));
+        }
         userContext.set(new CurrentUserContext.Principal(userId, tenantId,
                 groups == null ? Set.of() : groups));
         try {
@@ -146,6 +161,7 @@ public class FormDatasourceService {
             throw new FormException(e.getStatus() == 404 ? ErrorCodes.DATASOURCE_NOT_FOUND
                     : ErrorCodes.DATASOURCE_INVALID, e.getStatus(), e.getMessage());
         } finally {
+            userContext.clearPropagationOverride();
             userContext.clear();
         }
     }

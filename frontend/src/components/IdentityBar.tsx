@@ -6,6 +6,7 @@ import {
   IdentitySession,
   logout,
   startLogin,
+  startSamlLogin,
 } from '../api/identitySession';
 
 interface Props {
@@ -46,6 +47,12 @@ export function IdentityBar({ identity, onChange, session }: Props) {
           onClick={() => startLogin(window.location.pathname, hint)}>
           <LoginOutlined aria-hidden /> Đăng nhập
         </button>
+        {session.samlLogin && (
+          <button type="button" aria-label="Đăng nhập SAML"
+            onClick={() => startSamlLogin(window.location.pathname)}>
+            <LoginOutlined aria-hidden /> SAML
+          </button>
+        )}
       </div>
     );
     return (

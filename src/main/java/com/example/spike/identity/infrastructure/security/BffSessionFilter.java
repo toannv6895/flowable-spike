@@ -61,7 +61,14 @@ public class BffSessionFilter extends OncePerRequestFilter {
     private final IdentityClaimMapper claimMapper;
     private final CanonicalMembershipService membership;
     private final TenantProviderRegistry registry;
+    private com.example.spike.serviceregistry.application
+            .CurrentUserContext userContext;
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
+
+    void setUserContext(com.example.spike.serviceregistry.application
+            .CurrentUserContext userContext) {
+        this.userContext = userContext;
+    }
 
     public BffSessionFilter(IdentityProperties properties,
                             BffSessionService sessions,
@@ -134,11 +141,16 @@ public class BffSessionFilter extends OncePerRequestFilter {
                 .setAuthentication(authentication);
         request.setAttribute(JwtIdentityBridgeFilter.SESSION_ATTRIBUTE,
                 session);
+        if (userContext != null) {
+            // Token propagation context (OBO/exchange); cleared below.
+            userContext.setUserAccessToken(session.getAccessToken());
+        }
         try {
             chain.doFilter(JwtIdentityBridgeFilter.wrap(request,
                     session.getUser(), session.getTenant(),
                     session.getGroups()), response);
         } finally {
+            if (userContext != null) userContext.clearUserAccessToken();
             SecurityContextHolder.clearContext();
         }
     }

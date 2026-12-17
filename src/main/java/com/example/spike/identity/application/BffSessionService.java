@@ -55,6 +55,9 @@ public class BffSessionService {
         private volatile String refreshToken;
         private volatile String idToken;
         private volatile Instant accessTokenExpiresAt;
+        private volatile String acr;
+        private volatile java.util.List<String> amr = java.util.List.of();
+        private volatile Instant authTime;
         private transient Runnable persister;
 
         void setPersister(Runnable persister) { this.persister = persister; }
@@ -100,6 +103,9 @@ public class BffSessionService {
         public Instant getAccessTokenExpiresAt() {
             return accessTokenExpiresAt;
         }
+        public String getAcr() { return acr; }
+        public java.util.List<String> getAmr() { return amr; }
+        public Instant getAuthTime() { return authTime; }
 
         public void setSubject(String subject) {
             this.subject = subject;
@@ -146,7 +152,8 @@ public class BffSessionService {
                 s.getSid(), s.getSubject(), s.getAuthMethod(),
                 s.getCsrfToken(), s.getAccessToken(), s.getRefreshToken(),
                 s.getIdToken(), s.getAccessTokenExpiresAt(),
-                s.getCreatedAt(), s.getExpiresAt());
+                s.getCreatedAt(), s.getExpiresAt(), s.getAcr(), s.getAmr(),
+                s.getAuthTime());
     }
 
     private Session fromRow(String sessionId,
@@ -160,6 +167,9 @@ public class BffSessionService {
         session.refreshToken = row.refreshToken();
         session.idToken = row.idToken();
         session.accessTokenExpiresAt = row.accessTokenExpiresAt();
+        session.acr = row.acr();
+        session.amr = row.amr() == null ? java.util.List.of() : row.amr();
+        session.authTime = row.authTime();
         return attach(session);
     }
 
@@ -262,6 +272,18 @@ public class BffSessionService {
             if (blankToNull(subject) != null) {
                 session.subject = subject.trim();
             }
+            session.persist();
+        });
+    }
+
+    /** Stores MFA step-up context (acr/amr/auth_time) on the session. */
+    public void attachAuthContext(String sessionId, String acr,
+            java.util.List<String> amr, Instant authTime) {
+        find(sessionId).ifPresent(session -> {
+            session.acr = acr;
+            session.amr = amr == null ? java.util.List.of()
+                    : java.util.List.copyOf(amr);
+            session.authTime = authTime;
             session.persist();
         });
     }

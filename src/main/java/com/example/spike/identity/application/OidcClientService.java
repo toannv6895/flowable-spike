@@ -463,6 +463,18 @@ public class OidcClientService {
     public LoginStart startLogin(String returnTo, String tenantId,
                                  IdentityProperties.Oidc oidc,
                                  String loginHint) {
+        return startLogin(returnTo, tenantId, oidc, loginHint, null);
+    }
+
+    /**
+     * Step-up login: acrValues (space separated) are sent as
+     * acr_values with prompt=login and max_age=0 so the IdP forces
+     * fresh MFA instead of silently reusing its SSO session.
+     */
+    public LoginStart startLogin(String returnTo, String tenantId,
+                                 IdentityProperties.Oidc oidc,
+                                 String loginHint,
+                                 java.util.List<String> acrValues) {
         requireBffConfigured(oidc);
         Endpoints endpoints = endpoints(oidc);
         if (isBlank(endpoints.authorizationUri())) {
@@ -487,7 +499,10 @@ public class OidcClientService {
                 + "&state=" + encode(state)
                 + "&nonce=" + encode(nonce)
                 + "&code_challenge=" + encode(codeChallenge(verifier))
-                + "&code_challenge_method=S256";
+                + "&code_challenge_method=S256"
+                + (acrValues == null || acrValues.isEmpty() ? ""
+                        : "&acr_values=" + encode(String.join(" ", acrValues))
+                        + "&prompt=login&max_age=0");
         return new LoginStart(url, state);
     }
 
@@ -656,6 +671,31 @@ public class OidcClientService {
                     "OIDC userinfo endpoint is not configured");
         }
         return toClaimMap(getJson(uri, accessToken, ERR_TOKEN));
+    }
+
+    /**
+     * RFC 7009 token revocation (refresh token preferred, then access).
+     * Best effort: returns false when no revocation endpoint is
+     * published or the IdP rejects; never throws, never logs tokens.
+     */
+    public boolean revokeToken(IdentityProperties.Oidc oidc, String token,
+            String tokenTypeHint) {
+        if (isBlank(token)) return false;
+        try {
+            String uri = endpoints(oidc).revocationUri();
+            if (isBlank(uri)) return false;
+            Map<String, String> body = new LinkedHashMap<>();
+            body.put("token", token);
+            if (!isBlank(tokenTypeHint)) {
+                body.put("token_type_hint", tokenTypeHint);
+            }
+            body.put("client_id", clientId(oidc));
+            postForm(oidc, uri, body, true, ERR_TOKEN);
+            return true;
+        } catch (RuntimeException e) {
+            LOG.warn("OIDC token revocation failed: {}", e.getMessage());
+            return false;
+        }
     }
 
     // --- logout ------------------------------------------------------

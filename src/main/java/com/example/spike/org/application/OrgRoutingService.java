@@ -62,6 +62,13 @@ public class OrgRoutingService {
     private final UserProfileRepository users;
     private final UserPositionRepository userPositions;
     private final DelegateRuleRepository delegates;
+    private com.example.spike.identity.access.UserAvailabilityRepository availability;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAvailability(com.example.spike.identity.access
+            .UserAvailabilityRepository availability) {
+        this.availability = availability;
+    }
 
     public OrgRoutingService(OrgUnitRepository units, PositionRepository positions,
                              UserProfileRepository users, UserPositionRepository userPositions,
@@ -533,6 +540,22 @@ public class OrgRoutingService {
         seen.add(current);
         boolean applied = false;
         for (int hop = 0; hop < 5; hop++) {
+            String oooDelegate = oooDelegate(tenant, current, now);
+            if (oooDelegate != null) {
+                if (!seen.add(oooDelegate)) {
+                    audit.add("OOO delegate cycle at " + oooDelegate);
+                    return new DelegateOutcome(current, applied, true);
+                }
+                if (activeUserId(tenant, oooDelegate) == null) {
+                    audit.add("OOO delegate " + oooDelegate + " of " + current
+                            + " inactive; keeping " + current);
+                    return new DelegateOutcome(current, applied, true);
+                }
+                audit.add(current + " OOO delegates to " + oooDelegate);
+                current = oooDelegate;
+                applied = true;
+                continue;
+            }
             DelegateRule rule = delegates.findByTenantIdAndDelegatorUserId(tenant, current).stream()
                     .filter(r -> r.activeAt(now) && scopeCovers(r.getScope(), scope))
                     .findFirst().orElse(null);
@@ -558,6 +581,25 @@ public class OrgRoutingService {
         return new DelegateOutcome(current, applied, true);
     }
 
+    private String oooDelegate(String tenant, String userId, Instant now) {
+        if (availability == null) return null;
+        try {
+            for (var a : availability
+                    .findByTenantIdAndUserIdOrderByStartsAtAsc(tenant, userId)) {
+                if (Boolean.TRUE.equals(a.getActive())
+                        && Boolean.TRUE.equals(a.getAutoDelegate())
+                        && a.getDelegateUserId() != null
+                        && !now.isBefore(a.getStartsAt())
+                        && !now.isAfter(a.getEndsAt())) {
+                    return a.getDelegateUserId();
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // availability table absent in slice tests: delegate rules only
+        }
+        return null;
+    }
+
     static boolean scopeCovers(String ruleScope, String neededScope) {
         return OrgDefaults.SCOPE_ALL.equals(ruleScope) || ruleScope.equals(neededScope);
     }
@@ -569,7 +611,7 @@ public class OrgRoutingService {
                                  Set<Long> preferredUnitIds) {
         List<UserPosition> assignments = userPositions
                 .findByTenantIdAndPositionCode(tenant, positionCode).stream()
-                .filter(UserPosition::isActive)
+                .filter(a -> a.activeAt(Instant.now()))
                 .filter(a -> excludeUserId == null || !excludeUserId.equals(a.getUserId()))
                 .filter(a -> activeUserId(tenant, a.getUserId()) != null)
                 .sorted(Comparator
@@ -606,7 +648,8 @@ public class OrgRoutingService {
             if (unit == null) {
                 return null;
             }
-            String manager = activeUserId(tenant, unit.getManagerUserId());
+            String manager = unit.activeAt(Instant.now())
+                    ? activeUserId(tenant, unit.getManagerUserId()) : null;
             if (manager != null && !manager.equals(excludeUserId)) {
                 audit.add("manager of unit " + unit.getCode() + " is " + manager);
                 return manager;
@@ -619,7 +662,7 @@ public class OrgRoutingService {
     private BigDecimal limitOf(String tenant, String userId) {
         BigDecimal limit = null;
         for (UserPosition assignment : userPositions.findByTenantIdAndUserId(tenant, userId)) {
-            if (!assignment.isActive()) {
+            if (!assignment.activeAt(Instant.now())) {
                 continue;
             }
             Position position = positions.findByTenantIdAndCode(tenant,
@@ -635,7 +678,7 @@ public class OrgRoutingService {
     private Integer levelOf(String tenant, String userId) {
         Integer level = null;
         for (UserPosition assignment : userPositions.findByTenantIdAndUserId(tenant, userId)) {
-            if (!assignment.isActive()) {
+            if (!assignment.activeAt(Instant.now())) {
                 continue;
             }
             Position position = positions.findByTenantIdAndCode(tenant,

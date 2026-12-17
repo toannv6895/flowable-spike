@@ -19,6 +19,10 @@ export interface IdentitySession {
   csrfToken: string | null;
   loginUrl: string | null;
   logoutUrl: string | null;
+  samlLogin?: boolean;
+  samlLoginUrl?: string | null;
+  acr?: string | null;
+  amr?: string[];
 }
 
 const CONFIG_URL = '/api/identity/config';
@@ -74,6 +78,12 @@ export async function loadIdentitySession(): Promise<IdentitySession> {
     loginUrl: typeof config?.loginUrl === 'string' ? config.loginUrl : null,
     logoutUrl:
       typeof config?.logoutUrl === 'string' ? config.logoutUrl : null,
+    samlLogin: config?.samlLogin === true,
+    samlLoginUrl: typeof config?.samlLoginUrl === 'string'
+      ? config.samlLoginUrl : null,
+    acr: typeof me?.acr === 'string' ? me.acr : null,
+    amr: Array.isArray(me?.amr)
+      ? me.amr.filter((g): g is string => typeof g === 'string') : [],
   };
   return current;
 }
@@ -117,6 +127,14 @@ export function startLogin(
  * Destroys the BFF session (CSRF-protected POST), then follows the
  * RP-initiated IdP logout URL when the backend returns one.
  */
+/** SAML login redirect (when SP enabled). */
+export function startSamlLogin(
+  returnTo = window.location.pathname): void {
+  const url = current?.samlLoginUrl ?? '/api/identity/saml/login';
+  window.location.assign(
+    `${url}?relayState=${encodeURIComponent(returnTo)}`);
+}
+
 export async function logout(): Promise<void> {
   let logoutUrl: string | null = null;
   try {
@@ -126,9 +144,21 @@ export async function logout(): Promise<void> {
       headers: { ...csrfHeaders() },
     });
     if (response.ok) {
-      const body = (await response.json()) as { logoutUrl?: unknown };
+      const body = (await response.json()) as {
+        logoutUrl?: unknown; frontChannelUrls?: unknown;
+      };
       logoutUrl =
         typeof body.logoutUrl === 'string' ? body.logoutUrl : null;
+      // Front-channel logout iframes for other RPs.
+      if (Array.isArray(body.frontChannelUrls)) {
+        for (const url of body.frontChannelUrls) {
+          if (typeof url !== 'string' || url === logoutUrl) continue;
+          const frame = document.createElement('iframe');
+          frame.style.display = 'none';
+          frame.src = url;
+          document.body.appendChild(frame);
+        }
+      }
     }
   } catch {
     // Session may already be gone; still leave the app state clean.

@@ -50,12 +50,29 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
 
     private final IdentityClaimMapper claimMapper;
     private final TenantProviderRegistry registry;
+    private final com.example.spike.identity.access.AppAccessService access;
+    private com.example.spike.serviceregistry.application
+            .CurrentUserContext userContext;
+
+    void setUserContext(com.example.spike.serviceregistry.application
+            .CurrentUserContext userContext) {
+        this.userContext = userContext;
+    }
+
+    public JwtIdentityBridgeFilter(IdentityProperties properties,
+                                   IdentityClaimMapper claimMapper,
+                                   TenantProviderRegistry registry,
+                                   com.example.spike.identity.access
+                                           .AppAccessService access) {
+        this.claimMapper = claimMapper;
+        this.registry = registry;
+        this.access = access;
+    }
 
     public JwtIdentityBridgeFilter(IdentityProperties properties,
                                    IdentityClaimMapper claimMapper,
                                    TenantProviderRegistry registry) {
-        this.claimMapper = claimMapper;
-        this.registry = registry;
+        this(properties, claimMapper, registry, null);
     }
 
     public JwtIdentityBridgeFilter(IdentityProperties properties,
@@ -92,6 +109,12 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
             identity = provider.isPresent()
                     ? claimMapper.map(claims, provider.get().oidc())
                     : claimMapper.map(claims);
+            if (access != null && access.isDenied(identity.jti(),
+                    identity.subject(), token.getToken().getTokenValue())) {
+                throw new IdentityException(
+                        com.example.spike.identity.domain.ErrorCodes.TOKEN_DENIED,
+                        401, "Bearer token is denylisted (deprovisioned/revoked)");
+            }
             if (provider.isPresent() && provider.get().isDb()
                     && !provider.get().tenantId().equals(identity.tenant())) {
                 throw new IdentityException(
@@ -104,8 +127,16 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
             return;
         }
         request.setAttribute(MAPPED_ATTRIBUTE, identity);
-        chain.doFilter(wrap(request, identity.user(), identity.tenant(),
-                identity.groups()), response);
+        if (userContext != null) {
+            userContext.setUserAccessToken(
+                    token.getToken().getTokenValue());
+        }
+        try {
+            chain.doFilter(wrap(request, identity.user(), identity.tenant(),
+                    identity.groups()), response);
+        } finally {
+            if (userContext != null) userContext.clearUserAccessToken();
+        }
     }
 
     /** Request with identity headers replaced by validated values. */
