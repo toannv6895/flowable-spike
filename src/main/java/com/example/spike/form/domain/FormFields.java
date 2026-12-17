@@ -37,6 +37,16 @@ public final class FormFields {
     public static final String OPTIONAL_OUTCOME_FORM_KEY = "optionalOutcomeFormKey";
     public static final String NAVIGATION_URL = "navigationUrl";
     public static final String STYLE_CLASS = "styleClass";
+    // Safe component styling (variant/size/style, see ComponentStyling)
+    public static final String VARIANT = "variant";
+    public static final String SIZE = "size";
+    public static final String STYLE = "style";
+    public static final String BACKGROUND = "background";
+    public static final String BORDER_COLOR = "borderColor";
+    public static final String TEXT_COLOR = "textColor";
+    public static final String BORDER_WIDTH = "borderWidth";
+    public static final String BORDER_RADIUS = "borderRadius";
+    public static final String ALIGN = "align";
     public static final String DATASOURCE = "datasource";
     public static final String KIND = "kind";
     public static final String COLLECTION_KEY = "collectionKey";
@@ -97,6 +107,25 @@ public final class FormFields {
     public static final String CASE_INSTANCE_ID_VARIABLE = "caseInstanceIdVariable";
     public static final String EXPRESSION = "expression";
     public static final String SRCS = "srcs";
+    // Validation / event-action contract fields (validations, computed,
+    // defaultValue, confirm, permissionGroups, responseMapping, actions,
+    // onChange) shared by Form and Page components
+    public static final String DEFAULT_VALUE = "defaultValue";
+    public static final String COMPUTED = "computed";
+    public static final String CONFIRM = "confirm";
+    public static final String TITLE = "title";
+    public static final String MESSAGE = "message";
+    public static final String PATTERN = "pattern";
+    public static final String PERMISSION_GROUPS = "permissionGroups";
+    public static final String RESPONSE_MAPPING = "responseMapping";
+    public static final String ACTIONS = "actions";
+    public static final String ON_CHANGE = "onChange";
+    public static final String TARGET_VARIABLE = "targetVariable";
+    public static final String TARGET_COMPONENT_ID = "targetComponentId";
+    // Component reference sent with button action calls (permission check)
+    public static final String COMPONENT_REF = "componentRef";
+    public static final String MODEL_TYPE = "modelType";
+    public static final String COMPONENT_ID = "componentId";
     // Form action request fields (create-instance / user-event)
     public static final String CASE_INSTANCE_ID = "caseInstanceId";
     // Query-table request fields

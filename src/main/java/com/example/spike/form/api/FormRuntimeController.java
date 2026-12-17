@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.form.application.ComponentPermissionService;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.application.FormDatasourceService;
 import com.example.spike.form.application.FormScopeService;
@@ -61,15 +62,18 @@ public class FormRuntimeController {
     private final FormScopeService scopeService;
     private final FormDatasourceService datasourceService;
     private final FormAccessControl accessControl;
+    private final ComponentPermissionService componentPermissions;
 
     public FormRuntimeController(FormSubmissionService submissionService, FormTaskService taskService,
                                  FormScopeService scopeService,
-                                 FormDatasourceService datasourceService, FormAccessControl accessControl) {
+                                 FormDatasourceService datasourceService, FormAccessControl accessControl,
+                                 ComponentPermissionService componentPermissions) {
         this.submissionService = submissionService;
         this.taskService = taskService;
         this.scopeService = scopeService;
         this.datasourceService = datasourceService;
         this.accessControl = accessControl;
+        this.componentPermissions = componentPermissions;
     }
 
     @PostMapping(ApiPaths.FORM_SUBMIT)
@@ -215,6 +219,11 @@ public class FormRuntimeController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
         var identity = requireAccess(user, tenant, groups);
+        // A service button may name itself via componentRef; its
+        // permissionGroups are then enforced before the operation runs.
+        componentPermissions.require(identity.effectiveTenant(), identity.groups(),
+                identity.isSystem(),
+                body == null ? null : body.get(FormFields.COMPONENT_REF));
         return datasourceService.serviceRegistryItems(identity.userId(), identity.effectiveTenant(),
                 identity.groups(),
                 text(body, FormFields.SERVICE_KEY), text(body, FormFields.OPERATION_KEY),

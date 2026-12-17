@@ -1,12 +1,14 @@
 import {
-  Condition,
-  ConditionNode,
   FormComponent,
   isDisplayComponent,
   Locale,
   resolveLabel,
 } from './schema';
 import { normalizeDatasource } from './antdAdapter';
+import { evaluateCondition, isEmptyValue } from './expression';
+import { validateValue } from './validation';
+
+export { evaluateCondition, isEmptyValue };
 
 // Validation thuần cho từng bước wizard (nút Next): kiểm required /
 // requiredWhen / kiểu giá trị của component trong bước hiện tại theo giá
@@ -17,107 +19,6 @@ export interface StepValidationError {
   variable?: string;
   label: string;
   message: string;
-}
-
-export function isEmptyValue(value: unknown): boolean {
-  return value === null || value === undefined || value === ''
-    || (Array.isArray(value) && value.length === 0);
-}
-
-function compare(op: string, left: unknown, right: unknown): boolean {
-  switch (op) {
-    case 'eq': return left === right
-      || (left !== null && left !== undefined && right !== null
-        && right !== undefined && String(left) === String(right)
-        && typeof left !== 'object' && typeof right !== 'object');
-    case 'ne': return !compare('eq', left, right);
-    case 'gt': return Number(left) > Number(right);
-    case 'gte': return Number(left) >= Number(right);
-    case 'lt': return Number(left) < Number(right);
-    case 'lte': return Number(left) <= Number(right);
-    default: return false;
-  }
-}
-
-function lookupVariable(
-  variable: string, values: Record<string, unknown>,
-): unknown {
-  // $temp.x trên page: values chứa $temp = state page; thiếu thì đọc phẳng.
-  const parts = variable.split('.');
-  let current: unknown = values;
-  if (parts[0] === '$temp' && !('$temp' in values)) parts.shift();
-  for (const part of parts) {
-    if (current === null || typeof current !== 'object') return undefined;
-    current = (current as Record<string, unknown>)[part];
-  }
-  return current;
-}
-
-function evaluateNode(node: ConditionNode, values: Record<string, unknown>): boolean {
-  switch (node.op) {
-    case 'and': return node.conditions.every((c) => evaluateNode(c, values));
-    case 'or': return node.conditions.some((c) => evaluateNode(c, values));
-    case 'not': return !evaluateNode(node.condition, values);
-    case 'empty': return isEmptyValue(lookupVariable(node.variable, values));
-    case 'notEmpty': return !isEmptyValue(lookupVariable(node.variable, values));
-    case 'in': return node.values.some(
-      (v) => compare('eq', lookupVariable(node.variable, values), v));
-    default: return compare(node.op, lookupVariable(node.variable, values), node.value);
-  }
-}
-
-/**
- * Đánh giá điều kiện theo giá trị hiện tại. Cây ConditionNode đánh giá đầy
- * đủ; chuỗi trần chỉ hỗ trợ dạng đơn giản hay gặp (flw.isEmpty(var),
- * flw.isNotEmpty(var), var === 'x' / !== / > / >= / < / <= số|chuỗi|boolean,
- * var trần = truthy). Chuỗi ngoài dạng này trả `fallback` (visibleWhen:
- * true = vẫn hiện; requiredWhen: false = không ép required) thay vì đoán.
- */
-export function evaluateCondition(
-  condition: Condition | undefined,
-  values: Record<string, unknown>,
-  fallback = true,
-): boolean {
-  if (condition === undefined || condition === null || condition === '') {
-    return fallback;
-  }
-  if (typeof condition !== 'string') {
-    return evaluateNode(condition, values);
-  }
-  let text = condition.trim();
-  if (text.startsWith('${') && text.endsWith('}')) {
-    text = text.slice(2, -1).trim();
-  }
-  const flw = /^flw\.(isEmpty|isNotEmpty)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$.]*)\s*\)$/
-    .exec(text);
-  if (flw) {
-    const empty = isEmptyValue(lookupVariable(flw[2], values));
-    return flw[1] === 'isEmpty' ? empty : !empty;
-  }
-  const cmp = /^([A-Za-z_$][A-Za-z0-9_$.]*)\s*(===|!==|==|!=|>=|<=|>|<)\s*(.+)$/
-    .exec(text);
-  if (cmp) {
-    const raw = cmp[3].trim();
-    let right: unknown;
-    if (/^'.*'$/.test(raw) || /^".*"$/.test(raw)) {
-      right = raw.slice(1, -1);
-    } else if (raw === 'true' || raw === 'false') {
-      right = raw === 'true';
-    } else if (raw === 'null') {
-      right = null;
-    } else if (!Number.isNaN(Number(raw))) {
-      right = Number(raw);
-    } else {
-      return fallback;
-    }
-    const op = { '===': 'eq', '==': 'eq', '!==': 'ne', '!=': 'ne',
-      '>': 'gt', '>=': 'gte', '<': 'lt', '<=': 'lte' }[cmp[2]] as string;
-    return compare(op, lookupVariable(cmp[1], values), right);
-  }
-  if (/^[A-Za-z_$][A-Za-z0-9_$.]*$/.test(text)) {
-    return Boolean(lookupVariable(text, values));
-  }
-  return fallback;
 }
 
 const MESSAGES = {
@@ -279,7 +180,7 @@ function validateComponents(
       rows.forEach((row, index) => {
         validateComponents(
           component.components ?? [],
-          row as Record<string, unknown>,
+          { ...values, ...(row as Record<string, unknown>) },
           locale,
           errors,
           component.repeat ? `${label} · ${MESSAGES[locale].row(index)}` : `${label} · `,
@@ -290,6 +191,12 @@ function validateComponents(
     const error = typeError(component, value, locale);
     if (error) {
       errors.push({ variable: component.variable, label, message: error });
+    }
+    // Rule cấu hình (pattern/min/max/độ dài/email/url/custom); required
+    // đã xử lý ở trên nên skipRequired.
+    for (const message of validateValue(component, value, values, locale,
+      { skipRequired: true, label })) {
+      errors.push({ variable: component.variable, label, message });
     }
   }
 }

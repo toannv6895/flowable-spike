@@ -181,7 +181,7 @@ describe('builder: outcomes', () => {
       enabledWhen: { op: 'notEmpty', variable: 'amount' },
       optionalOutcomeFormKey: 'approveExtra',
       navigationUrl: '/work',
-      styleClass: 'btn-approve',
+      styleClass: 'highlight',
       ignorePayload: true,
     });
     expect(next[0].visibleWhen).toEqual({ op: 'gt', variable: 'amount', value: 0 });

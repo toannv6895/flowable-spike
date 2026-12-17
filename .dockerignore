@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+target/
+frontend/
+docs/
+infra/
+data/
+*.log
+*.muse-github-snapshot-sync.json

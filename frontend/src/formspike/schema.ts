@@ -77,6 +77,35 @@ export function isContainerComponent(type: ComponentType): boolean {
 
 export type BadgeLevel = 'info' | 'success' | 'warning' | 'danger';
 
+/** Variant nút (antd Button type/danger). Mặc định 'default' = trắng. */
+export type ButtonVariant = 'primary' | 'default' | 'danger' | 'dashed' | 'link' | 'text';
+export type ButtonSize = 'small' | 'middle' | 'large';
+
+export const BUTTON_VARIANTS: readonly ButtonVariant[] = [
+  'primary', 'default', 'danger', 'dashed', 'link', 'text',
+];
+export const BUTTON_SIZES: readonly ButtonSize[] = ['small', 'middle', 'large'];
+
+/** Style class định sẵn (CSS thật trong styles.css .flw-style-*).
+ *  Không nhận class/CSS tùy ý từ definition. */
+export const STYLE_CLASSES = [
+  'card-shadow', 'muted', 'highlight', 'compact', 'bordered', 'rounded',
+] as const;
+export type StyleClass = (typeof STYLE_CLASSES)[number];
+
+/** Styling an toàn cho component: màu hex (#rgb/#rrggbb/#rrggbbaa),
+ *  align, viền/bo góc giới hạn, style class định sẵn. Backend validate
+ *  cùng contract lúc deploy; renderer bỏ qua giá trị không hợp lệ. */
+export interface ComponentStyle {
+  background?: string;
+  borderColor?: string;
+  textColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  align?: 'left' | 'center' | 'right';
+  styleClass?: StyleClass;
+}
+
 export interface FormTab {
   label: LocalizedText;
   components: FormComponent[];
@@ -88,10 +117,35 @@ export interface FormStepSection {
   components: FormComponent[];
 }
 
-/** Hành động của actionButton: script giới hạn (chỉ gán literal cho biến,
- *  xem adapter.parseScriptAction) hoặc gọi service registry qua backend. */
+/** Một rule validation cấu hình trên component (ngoài required/type-check
+ *  sẵn có). custom: condition (cây điều kiện hoặc chuỗi biểu thức an toàn
+ *  đọc biến + `value`) phải đúng thì mới hợp lệ. */
+export interface ComponentValidation {
+  type: 'pattern' | 'min' | 'max' | 'minLength' | 'maxLength'
+    | 'email' | 'url' | 'custom';
+  /** type pattern: regex (không kèm cờ). */
+  pattern?: string;
+  /** min/max/minLength/maxLength: ngưỡng số. */
+  value?: number;
+  /** type custom: điều kiện phải đúng. */
+  condition?: ConditionNode | string;
+  message?: LocalizedText;
+}
+
+export type ValidationType = ComponentValidation['type'];
+
+export const VALIDATION_TYPES: readonly ValidationType[] = [
+  'pattern', 'min', 'max', 'minLength', 'maxLength', 'email', 'url', 'custom',
+];
+
+/** Hành động của nút/input: script gán biểu thức an toàn (xem
+ *  expression.parseAssignments), assign (targetVariable = expression),
+ *  service/event/createInstance gọi backend, navigation chuyển trang,
+ *  reload tải lại datasource của component đích. Chuỗi actions[] chạy
+ *  tuần tự, dừng khi lỗi. */
 export interface FormAction {
-  kind: 'script' | 'service' | 'event';
+  kind: 'script' | 'service' | 'event' | 'assign' | 'createInstance'
+    | 'navigation' | 'reload';
   script?: string;
   serviceKey?: string;
   operationKey?: string;
@@ -100,7 +154,29 @@ export interface FormAction {
   eventKey?: string;
   /** Tham số tĩnh gửi kèm operation (backend validator đã hỗ trợ). */
   parameters?: Record<string, unknown>;
+  /** assign: biểu thức an toàn; createInstance/navigation cũng dùng
+   *  navigationUrl riêng bên dưới. */
+  expression?: string;
+  /** assign: biến đích (trần hoặc $temp.x). */
+  targetVariable?: string;
+  /** reload: id component đích (datatable/select/list...). */
+  targetComponentId?: string;
+  /** createInstance: key định nghĩa + loại instance. */
+  definitionKey?: string;
+  instanceKind?: 'process' | 'case';
+  /** navigation/createInstance: URL đích ({{...}} bind biến/$response). */
+  navigationUrl?: string;
+  /** service/event/createInstance: biến -> đường dẫn response
+   *  (vd "id", "data.items[0].name"). */
+  responseMapping?: Record<string, string>;
 }
+
+export type FormActionKind = FormAction['kind'];
+
+export const FORM_ACTION_KINDS: readonly FormActionKind[] = [
+  'script', 'assign', 'service', 'event', 'createInstance', 'navigation',
+  'reload',
+];
 
 export interface ChartPoint {
   label: LocalizedText;
@@ -296,6 +372,28 @@ export interface FormComponent {
   scopeFormKey?: string;
   /** createInstanceButton: URL hash điều hướng sau khi tạo ({{...}}). */
   navigationUrl?: string;
+  /** Button types + modal trigger: variant/size nút (mặc định default/middle). */
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  /** Rule validation cấu hình thêm (pattern/min/max/độ dài/email/url/custom). */
+  validations?: ComponentValidation[];
+  /** Giá trị mặc định lúc khởi tạo khi chưa có giá trị; chuỗi chứa
+   *  {{expr}} là biểu thức ({{expr}} đơn lẻ giữ kiểu kết quả). */
+  defaultValue?: unknown;
+  /** Biểu thức an toàn tự tính lại khi biến nguồn đổi; field read-only. */
+  computed?: string;
+  /** Nút: hộp xác nhận trước khi chạy action. */
+  confirm?: { title?: LocalizedText; message?: LocalizedText };
+  /** Nút: chỉ hiện khi user thuộc một trong các group này. */
+  permissionGroups?: string[];
+  /** Nút service/event/createInstance: biến -> đường dẫn response. */
+  responseMapping?: Record<string, string>;
+  /** Chuỗi hành động khi bấm nút (thay action đơn lẻ cũ khi có mặt). */
+  actions?: FormAction[];
+  /** Input: hành động khi giá trị đổi (assign/reload/service/event...). */
+  onChange?: FormAction[];
+  /** Styling an toàn (màu hex/align/style class định sẵn). */
+  style?: ComponentStyle;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render
@@ -331,8 +429,8 @@ export interface FormOutcome {
   optionalOutcomeFormKey?: string;
   /** URL điều hướng sau submit thành công (tương đối hoặc http/https). */
   navigationUrl?: string;
-  /** Class CSS gắn thêm vào nút outcome. */
-  styleClass?: string;
+  /** Style class định sẵn gắn vào nút outcome (xem STYLE_CLASSES). */
+  styleClass?: StyleClass;
   /** true: không gửi/lưu payload biến, chỉ ghi outcome. */
   ignorePayload?: boolean;
 }

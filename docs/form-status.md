@@ -392,3 +392,8 @@ Page dùng chung schema/editor/renderer với Form (palette page 60,
 `modelType:"page"`, `$temp` runtime); chi tiết
 `docs/page-form-unify-status.md`. Sửa bug FieldControl không forward
 value/onChange của Form.Item (onValuesChange/payload/visibleWhen).
+
+Validation regex/custom + event/action cấu hình (confirm, permission
+groups, response mapping, chuỗi actions, onChange, default/computed
+biểu thức an toàn) đã triển khai 17/12/2026; chi tiết
+`docs/validation-event-status.md`.

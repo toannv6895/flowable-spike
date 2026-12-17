@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   firstPage, homepageHash, isSelected, pageHash, pageLabel, parsePageHash,
-  slugify, sortApps,
+  slugify, sortApps, workspaceTheme,
 } from './logic';
 import { WorkspaceAppSummary } from './api';
 
@@ -69,5 +69,15 @@ describe('workspace app menu logic', () => {
   it('slugifies page keys', () => {
     expect(slugify('operationsDashboard')).toBe('operations-dashboard');
     expect(slugify('slaDefinitionsPage')).toBe('sla-definitions-page');
+  });
+});
+
+describe('workspace app theme', () => {
+  it('resolves preset themes and falls back for legacy/unknown values', () => {
+    expect(workspaceTheme('green').accent).toBe('#389e0d');
+    expect(workspaceTheme('dark').menuBg).toBe('#141414');
+    expect(workspaceTheme('light').name).toBe('light');
+    expect(workspaceTheme('whatever').name).toBe('default');
+    expect(workspaceTheme(undefined).name).toBe('default');
   });
 });

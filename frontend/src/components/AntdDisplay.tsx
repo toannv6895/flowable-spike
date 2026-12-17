@@ -1196,6 +1196,8 @@ export function UnifiedPageDataView(props: {
   locale: Locale; parameters: Record<string, string>; keyword?: string;
   handlers?: FormHandlers; scopeId?: string;
   onSelection?: (rows: Row[]) => void;
+  /** Tăng số này để tải lại datasource (action reload/onChange). */
+  reloadKey?: number;
 }) {
   const c = props.component;
   const paramsKey = JSON.stringify(props.parameters);
@@ -1205,7 +1207,7 @@ export function UnifiedPageDataView(props: {
     const timer = window.setTimeout(() => setDebouncedParams(paramsKey), 300);
     return () => window.clearTimeout(timer);
   }, [paramsKey]);
-  useEffect(() => { actionRef.current?.reload(true); }, [debouncedParams, props.keyword]);
+  useEffect(() => { actionRef.current?.reload(true); }, [debouncedParams, props.keyword, props.reloadKey]);
   useEffect(() => {
     if (!c.pollingSeconds || c.pollingSeconds <= 0) return undefined;
     const timer = window.setInterval(
@@ -1244,7 +1246,7 @@ export function UnifiedPageDataView(props: {
       .catch((e) => { if (alive) setError(e instanceof Error ? e.message : String(e)); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedParams, props.keyword, props.identity, props.pageKey, c.id]);
+  }, [debouncedParams, props.keyword, props.identity, props.pageKey, c.id, props.reloadKey]);
 
   if (c.type === 'scopeDetail') {
     return <ScopeDetailView {...props} />;
@@ -1294,7 +1296,7 @@ export function UnifiedPageDataView(props: {
       identity={props.identity} pageKey={props.pageKey} component={c}
       locale={props.locale} parametersJson={debouncedParams}
       keyword={props.keyword} handlers={props.handlers}
-      onSelection={props.onSelection}
+      onSelection={props.onSelection} reloadKey={props.reloadKey}
     />
   );
 }
@@ -1303,6 +1305,7 @@ function RichDataTable(props: {
   identity: Identity; pageKey: string; component: FormComponent;
   locale: Locale; parametersJson: string; keyword?: string;
   handlers?: FormHandlers; onSelection?: (rows: Row[]) => void;
+  reloadKey?: number;
 }) {
   const c = props.component;
   const locale = props.locale;
@@ -1372,7 +1375,7 @@ function RichDataTable(props: {
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.parametersJson, effectiveKeyword, filtersKey, sort, page, pageSize,
-    reloadTick, props.identity, props.pageKey, c.id]);
+    reloadTick, props.identity, props.pageKey, c.id, props.reloadKey]);
 
   useEffect(() => {
     if (!c.pollingSeconds || c.pollingSeconds <= 0) return undefined;

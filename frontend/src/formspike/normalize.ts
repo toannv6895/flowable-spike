@@ -106,11 +106,23 @@ export function normalizeFormDefinition(
   if (!key) {
     return null;
   }
+  // components giữ nguyên object gốc: field mới (validations/actions/
+  // onChange/defaultValue/computed/confirm/permissionGroups/
+  // responseMapping) không bị strip khi đọc definition.
   return {
     key,
     name: asLocalizedText(record.name) ?? key,
     components: record.components as FormComponent[],
     outcomes: Array.isArray(record.outcomes) ? (record.outcomes as FormOutcome[]) : [],
+    ...(record.modelType === 'page' || record.modelType === 'form'
+      ? { modelType: record.modelType } : {}),
+    ...(typeof record.schemaVersion === 'number'
+      ? { schemaVersion: record.schemaVersion } : {}),
+    ...(record.favorite === true ? { favorite: true } : {}),
+    ...(['case', 'process', 'none'].includes(String(record.scopeType))
+      ? { scopeType: record.scopeType as 'case' | 'process' | 'none' } : {}),
+    ...(asString(record.scopeFormKey)
+      ? { scopeFormKey: asString(record.scopeFormKey) } : {}),
   };
 }
 

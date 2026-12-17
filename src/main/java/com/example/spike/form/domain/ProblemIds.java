@@ -44,6 +44,14 @@ public final class ProblemIds {
     public static final String INVALID_LINK = "invalidLink";
     /** Expression button expression/script missing or not literal assignments. */
     public static final String INVALID_EXPRESSION = "invalidExpression";
+    /** Component validations[] rule malformed (type/pattern/value/condition/message). */
+    public static final String INVALID_VALIDATION_RULE = "invalidValidationRule";
+    /** Component confirm {title, message} malformed. */
+    public static final String INVALID_CONFIRM = "invalidConfirm";
+    /** Component permissionGroups malformed. */
+    public static final String INVALID_PERMISSION_GROUPS = "invalidPermissionGroups";
+    /** Component/action responseMapping malformed or unsafe path. */
+    public static final String INVALID_RESPONSE_MAPPING = "invalidResponseMapping";
     // Form action (create-instance / user-event) problems
     public static final String INVALID_CREATE_INSTANCE_REQUEST = "invalidCreateInstanceRequest";
     public static final String CASE_DEFINITION_NOT_FOUND = "caseDefinitionNotFound";
@@ -60,6 +68,20 @@ public final class ProblemIds {
     public static final String UNKNOWN_OUTCOME = "unknownOutcome";
     public static final String OUTCOME_NOT_AVAILABLE = "outcomeNotAvailable";
     public static final String INVALID_VARIABLES = "invalidVariables";
+    // Submission validations[] rule failures (variable set)
+    public static final String PATTERN_MISMATCH = "patternMismatch";
+    public static final String BELOW_MIN = "belowMin";
+    public static final String ABOVE_MAX = "aboveMax";
+    public static final String TOO_SHORT = "tooShort";
+    public static final String TOO_LONG = "tooLong";
+    public static final String INVALID_EMAIL = "invalidEmail";
+    public static final String INVALID_URL = "invalidUrl";
+    public static final String CUSTOM_VALIDATION_FAILED = "customValidationFailed";
+    /** Server-side computed expression failed at submit time. */
+    public static final String COMPUTED_FAILED = "computedFailed";
+    // Button permissionGroups enforcement on action endpoints
+    public static final String COMPONENT_PERMISSION_DENIED = "componentPermissionDenied";
+    public static final String INVALID_COMPONENT_REF = "invalidComponentRef";
     public static final String TASK_NOT_FOUND = "taskNotFound";
     public static final String TASK_HAS_NO_FORM = "taskHasNoForm";
     // Start-form problems

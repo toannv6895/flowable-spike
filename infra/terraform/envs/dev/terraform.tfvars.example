@@ -1,0 +1,21 @@
+# Copy thanh terraform.tfvars (gitignore) roi sua. Khong dien secret vao day.
+region    = "ap-southeast-1"
+image_tag = "latest" # nen doi thanh git SHA khi deploy qua CI
+
+# Backend
+desired_count = 1 # giu 1 den khi kiem chung poller an toan nhieu instance
+
+# Bien moi truong them cho backend, khong chua secret.
+# Secret (OIDC client secret...) dien vao Secrets Manager sau khi apply.
+extra_environment = {
+  # SPIKE_IDENTITY_MODE          = "oidc"
+  # OIDC_PRESET                  = "cognito"
+  # OIDC_ISSUER_URI              = "https://cognito-idp.ap-southeast-1.amazonaws.com/<pool-id>"
+  # OIDC_CLIENT_ID               = "<client-id>"
+  # OIDC_CLIENT_SECRET_REF       = "secret://aws//orchestrate-dev/app#oidc-client-secret"
+  # OIDC_REDIRECT_URI            = "https://<cloudfront-domain>/api/identity/callback"
+  # OIDC_POST_LOGOUT_REDIRECT_URI = "https://<cloudfront-domain>/"
+  # OIDC_SESSION_COOKIE_SECURE   = "true"
+}
+
+# alarm_email = "you@example.com"

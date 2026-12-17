@@ -59,8 +59,9 @@ trong tài liệu parity đối chiếu; tên sản phẩm là **Workspace App**
 
 ## Partial / not done
 
-- Theme mới lưu cấu hình + chọn default/light/dark, chưa áp theme
-  thật lên Work runtime. Icon là bộ icon cố định, chưa upload icon.
+- Theme đã áp thật ở Work runtime (17/12, xem `styling-status.md`):
+  default/light/dark/green/purple/orange, accent/menu/header theo app.
+  Icon là bộ icon cố định, chưa upload icon.
 - Chưa có publish riêng: sửa config là sống ngay (Enterprise publish
   qua app deployment [docs]); app package snapshot/rollback là bước
   gần nhất hiện có.

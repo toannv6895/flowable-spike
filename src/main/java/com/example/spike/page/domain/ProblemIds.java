@@ -19,6 +19,18 @@ public final class ProblemIds {
     public static final String INVALID_PAGE_OPTION = "invalidPageOption";
     public static final String INVALID_LAYOUT = "invalidLayout";
     public static final String INVALID_BLOCK_OPTION = "invalidBlockOption";
+    /** Component validations[] rule malformed (shared Form/Page contract). */
+    public static final String INVALID_VALIDATION_RULE = "invalidValidationRule";
+    /** Safe expression (computed/defaultValue/assign/script/custom) invalid. */
+    public static final String INVALID_EXPRESSION = "invalidExpression";
+    /** Component confirm {title, message} malformed. */
+    public static final String INVALID_CONFIRM = "invalidConfirm";
+    /** Component permissionGroups malformed. */
+    public static final String INVALID_PERMISSION_GROUPS = "invalidPermissionGroups";
+    /** Component/action responseMapping malformed or unsafe path. */
+    public static final String INVALID_RESPONSE_MAPPING = "invalidResponseMapping";
+    /** Component actions[]/onChange[] item malformed. */
+    public static final String INVALID_ACTION = "invalidAction";
     // Data endpoint problems
     public static final String PAGE_NOT_FOUND = "pageNotFound";
     public static final String COMPONENT_NOT_FOUND = "componentNotFound";

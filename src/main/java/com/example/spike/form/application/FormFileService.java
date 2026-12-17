@@ -2,8 +2,6 @@ package com.example.spike.form.application;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,9 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * Real form file storage: bytes on the filesystem under
- * {@code spike.form.files.directory} (default {@code ./data/form-files},
- * git-ignored, never committed), metadata in {@code form_file} with
+ * Real form file storage: bytes via {@link FormFileStorage} (filesystem
+ * under {@code spike.form.files.directory} by default, S3 on AWS),
+ * metadata in {@code form_file} with
  * tenant/actor. Uploads are capped by
  * {@code spike.form.files.max-size-bytes} (default 10 MB) and an extension
  * allowlist ({@code spike.form.files.allowed-extensions}); violations return
@@ -43,25 +41,24 @@ public class FormFileService {
     public record StoredFile(String fileId, String name, long size, String contentType) {
     }
 
-    /** Download payload: metadata plus the resolved on-disk path. */
-    public record DownloadedFile(String name, String contentType, long size, Path path) {
+    /** Download payload: metadata plus the byte stream (caller closes). */
+    public record DownloadedFile(String name, String contentType, long size, InputStream content) {
     }
 
     private final FormFileRepository repository;
-    private final Path directory;
+    private final FormFileStorage storage;
     private final long maxSizeBytes;
     private final Set<String> allowedExtensions;
 
     public FormFileService(FormFileRepository repository,
-                           @Value("${" + FormDefaults.FILE_DIRECTORY_PROPERTY + ":"
-                                   + FormDefaults.DEFAULT_FILE_DIRECTORY + "}") String directory,
+                           FormFileStorage storage,
                            @Value("${" + FormDefaults.FILE_MAX_SIZE_PROPERTY + ":"
                                    + FormDefaults.DEFAULT_FILE_MAX_SIZE_BYTES + "}") long maxSizeBytes,
                            @Value("${" + FormDefaults.FILE_ALLOWED_EXTENSIONS_PROPERTY + ":"
                                    + FormDefaults.DEFAULT_FILE_ALLOWED_EXTENSIONS + "}")
                            String allowedExtensions) {
         this.repository = repository;
-        this.directory = Path.of(directory).toAbsolutePath().normalize();
+        this.storage = storage;
         this.maxSizeBytes = maxSizeBytes;
         this.allowedExtensions = Stream.of(allowedExtensions.split(","))
                 .map(e -> e.trim().toLowerCase(Locale.ROOT).replaceFirst("^\\.", ""))
@@ -89,18 +86,14 @@ public class FormFileService {
         String tenant = tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
         String fileId = UUID.randomUUID().toString();
         String storageName = fileId + "." + extension;
-        Path target = directory.resolve(storageName);
-        try {
-            Files.createDirectories(directory);
-            try (InputStream in = file.getInputStream()) {
-                Files.copy(in, target);
-            }
+        String contentType = file.getContentType() == null || file.getContentType().isBlank()
+                ? "application/octet-stream" : file.getContentType();
+        try (InputStream in = file.getInputStream()) {
+            storage.put(storageName, in, file.getSize(), contentType);
         } catch (IOException e) {
             throw new FormException(ErrorCodes.FILE_INVALID, 500,
                     "File cannot be stored: " + e.getMessage());
         }
-        String contentType = file.getContentType() == null || file.getContentType().isBlank()
-                ? "application/octet-stream" : file.getContentType();
         String effectiveActor = actor == null || actor.isBlank() ? FormDefaults.SYSTEM_ACTOR : actor;
         repository.save(new FormFileEntity(fileId, tenant, originalName, contentType, file.getSize(),
                 storageName, effectiveActor, Instant.now()));
@@ -120,32 +113,35 @@ public class FormFileService {
     /**
      * Delete a file's bytes and metadata. Another tenant's file and an
      * unknown file are both 404. Missing bytes (orphaned metadata) still
-     * delete cleanly; a filesystem failure keeps the metadata so the
+     * delete cleanly; a storage failure keeps the metadata so the
      * delete can be retried.
      */
     @Transactional
     public void delete(String tenantId, String fileId) {
         FormFileEntity entity = required(effectiveTenant(tenantId), fileId);
-        Path path = directory.resolve(entity.getStorageName()).normalize();
-        if (path.startsWith(directory)) {
-            try {
-                Files.deleteIfExists(path);
-            } catch (IOException e) {
-                throw new FormException(ErrorCodes.FILE_INVALID, 500,
-                        "File cannot be deleted: " + e.getMessage());
-            }
+        try {
+            storage.delete(entity.getStorageName());
+        } catch (IOException e) {
+            throw new FormException(ErrorCodes.FILE_INVALID, 500,
+                    "File cannot be deleted: " + e.getMessage());
         }
         repository.delete(entity);
     }
 
     public DownloadedFile download(String tenantId, String fileId) {
         FormFileEntity entity = required(effectiveTenant(tenantId), fileId);
-        Path path = directory.resolve(entity.getStorageName()).normalize();
-        if (!path.startsWith(directory) || !Files.isRegularFile(path)) {
+        InputStream content;
+        try {
+            content = storage.open(entity.getStorageName()).orElse(null);
+        } catch (IOException e) {
+            throw new FormException(ErrorCodes.FILE_INVALID, 500,
+                    "File cannot be read: " + e.getMessage());
+        }
+        if (content == null) {
             throw new FormException(ErrorCodes.FILE_NOT_FOUND, 404, ProblemIds.FILE_NOT_FOUND,
                     "File " + fileId + " not found");
         }
-        return new DownloadedFile(entity.getName(), entity.getContentType(), entity.getSize(), path);
+        return new DownloadedFile(entity.getName(), entity.getContentType(), entity.getSize(), content);
     }
 
     private FormFileEntity required(String tenant, String fileId) {

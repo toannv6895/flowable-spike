@@ -1,0 +1,178 @@
+# Runbook deploy dev lên AWS
+
+Trạng thái: **chưa apply**. Branch nguồn deploy: **`infra`** (chứa code dev
+mới nhất + Terraform + app readiness; xem mục đồng bộ trong
+`docs/platform-aws-status.md`). Không dùng access key dài hạn: người chạy
+tay dùng IAM Identity Center (SSO), CI dùng GitHub Actions OIDC.
+Access key từng gửi qua chat phải deactivate/rotate trước khi deploy.
+
+## 0. Điều kiện trước khi bắt đầu
+
+- [ ] Olivia duyệt chi phí ước lượng (mục 8) và sizing dev.
+- [ ] Chốt IdP đầu tiên (Cognito sẵn có / IdP khác / tạm dev identity chỉ
+      nội bộ) — ảnh hưởng `extra_environment` và redirect URI.
+- [ ] AWS account + quyền admin tạm thời qua SSO cho bootstrap.
+- [ ] Deactivate/rotate access key đã lộ trong chat.
+
+## 1. Bootstrap (một lần)
+
+```bash
+cd infra/terraform/bootstrap
+terraform init
+terraform plan
+terraform apply   # tao S3 state + DynamoDB lock + GitHub OIDC role
+terraform output  # tfstate_bucket, tfstate_lock_table, github_actions_role_arn
+```
+
+Sau bootstrap, chuyển state của chính bootstrap lên S3 (backend block +
+`terraform init -migrate-state`) hoặc lưu file state local an toàn ngoài git.
+Điền 3 output vào GitHub Variables: `AWS_DEPLOY_ROLE_ARN`,
+`TF_STATE_BUCKET`, `TF_STATE_LOCK_TABLE`. Bật required reviewer cho
+GitHub Environment `dev`.
+
+## 2. Chuẩn bị biến dev
+
+```bash
+cd ../envs/dev
+cp backend.hcl.example backend.hcl          # dien bucket/table tu bootstrap
+cp terraform.tfvars.example terraform.tfvars # image_tag, extra_environment
+terraform init -backend-config=backend.hcl
+terraform plan
+```
+
+`backend.hcl` và `terraform.tfvars` đã gitignore, không commit. Secret
+(OIDC client secret, SMTP...) không điền vào tfvars: điền vào Secrets
+Manager sau apply (output `app_secret_arn`), app đọc qua `secret://aws/...`.
+
+## 3. Duyệt plan + chi phí, rồi apply
+
+Đọc kỹ plan: VPC/NAT, RDS PostgreSQL 17 Single-AZ, ECS Fargate
+`desired_count=1`, ALB, S3+CloudFront, ECR, Secrets Manager, CloudWatch
+alarm. Chỉ apply khi Olivia duyệt chi phí:
+
+```bash
+terraform apply
+terraform output app_url   # https://<id>.cloudfront.net
+```
+
+Lần apply đầu, ECS service có thể chưa healthy vì ECR chưa có image —
+đó là trạng thái chờ bước 4, không phải lỗi hạ tầng.
+
+## 4. Build + push image backend
+
+```bash
+ECR_URL=$(terraform output -raw ecr_repository_url)
+aws ecr get-login-password --region ap-southeast-1 \
+  | docker login --username AWS --password-stdin "${ECR_URL%%/*}"
+docker build -t "$ECR_URL:$(git rev-parse --short HEAD)" ../../..
+docker push "$ECR_URL:$(git rev-parse --short HEAD)"
+# Dat image_tag trong terraform.tfvars = tag vua push, roi:
+terraform apply
+aws ecs update-service --cluster "$(terraform output -raw ecs_cluster_name)" \
+  --service "$(terraform output -raw ecs_service_name)" --force-new-deployment
+aws ecs wait services-stable --cluster "$(terraform output -raw ecs_cluster_name)" \
+  --services "$(terraform output -raw ecs_service_name)"
+```
+
+Hoặc dùng workflow `.github/workflows/deploy-dev.yml` (chạy tay,
+`apply=true`, duyệt ở Environment `dev`) làm các bước 3–6 tự động qua OIDC.
+Lưu ý: workflow chưa lên GitHub do GitHub App thiếu quyền `workflows`
+(403 khi push) — cần cấp quyền hoặc commit tay file này trước.
+
+## 5. Frontend
+
+```bash
+cd ../../../frontend && npm ci && npm run build
+cd ../infra/terraform/envs/dev
+aws s3 sync ../../../frontend/dist "s3://$(terraform output -raw frontend_bucket)" \
+  --delete --exclude index.html --cache-control "public,max-age=31536000,immutable"
+aws s3 cp ../../../frontend/dist/index.html \
+  "s3://$(terraform output -raw frontend_bucket)/index.html" --cache-control no-cache
+aws cloudfront create-invalidation \
+  --distribution-id "$(terraform output -raw cloudfront_distribution_id)" --paths "/*"
+```
+
+## 6. Kiểm tra sau deploy
+
+```bash
+APP_URL=$(terraform output -raw app_url)
+curl -fsS "$APP_URL/actuator/health"            # {"status":"UP"}
+curl -fsS "$APP_URL/actuator/health/readiness"
+```
+
+Mở `$APP_URL`: Design/Work load, đăng nhập theo IdP đã chốt, tạo thử
+case, upload file form (kiểm tra S3 form-files), xem CloudWatch Logs của
+ECS task không có lỗi Flyway/validate. Redirect URI ở IdP phải là
+`$APP_URL/api/identity/callback`; tạo lại CloudFront distribution sẽ đổi
+endpoint và phải cập nhật lại redirect URI.
+
+## 7. Rollback / destroy
+
+- Rollback app: đặt `image_tag` về tag cũ + `terraform apply`, hoặc
+  `aws ecs update-service` với task definition revision cũ; frontend sync
+  lại bản build cũ + invalidation. Migration Flyway không tự rollback:
+  chỉ thêm migration mới sửa tiếp, không sửa V1 đã apply.
+- Destroy dev: `terraform destroy` trong `envs/dev` (RDS dev
+  `skip_final_snapshot=true`, deletion protection tắt). Bootstrap
+  (state bucket/lock/OIDC role) giữ lại trừ khi bỏ hẳn AWS.
+
+## 8. Chi phí ước lượng dev
+
+Sizing mặc định trong Terraform: Fargate 1 task 1 vCPU/2 GB,
+RDS `db.t4g.medium` Single-AZ 20 GB gp3, 1 NAT gateway, 1 ALB,
+CloudFront/S3/ECR/CloudWatch/Secrets Manager mức dùng thấp,
+region `ap-southeast-1`, 730 giờ/tháng, on-demand, chưa gồm traffic lớn:
+
+| Khoản | Ước lượng USD/tháng |
+|---|---:|
+| NAT gateway (1) + IPv4 | 42–48 |
+| ALB + LCU thấp | 20–28 |
+| ECS Fargate 1 vCPU/2 GB | 42–48 |
+| RDS db.t4g.medium + 20 GB + backup | 55–75 |
+| CloudFront/S3/ECR/logs/secrets/alarm | 5–15 |
+| **Tổng** | **~165–215** |
+
+Đây là ước lượng thô theo đơn giá on-demand Singapore tham khảo
+2026-12, **phải kiểm chứng bằng AWS Pricing Calculator với account thật
+trước khi apply**. Muốn rẻ hơn: hạ RDS xuống `db.t4g.small` và task
+0.5 vCPU/1 GB có thể giảm khoảng 40–60 USD/tháng, đổi lại hiệu năng dev
+thấp hơn. WAF/SES chưa bật ở dev nên chưa tính.
+
+## 9. Quyết định còn thiếu trước apply
+
+1. IdP đầu tiên: Cognito sẵn có hay IdP khác; redirect URI theo CloudFront
+   endpoint sau apply.
+2. Ngân sách tháng chấp nhận được + sizing (giữ mặc định hay hạ nhỏ).
+3. WAF/SES/SQS-SNS bật ngay dev hay để prod.
+4. `spike.customer-service.base-url` đang trỏ stub local
+   (`http://localhost:18080`): dịch vụ thật ở đâu, hay tắt tính năng phụ
+   thuộc ở dev.
+5. Credential: SSO cho người, OIDC cho CI; deactivate/rotate access key
+   đã gửi qua chat.
+6. Alarm email nhận cảnh báo CloudWatch (`alarm_email`).
+
+## 9. Phục hồi sau khi bị xóa ngoài Terraform (nuke độc lập)
+
+Một service nuke ngoài có thể xóa một phần resource dev lúc ~22h.
+Terraform phục hồi được vì state ở S3 còn nguyên: refresh nhận ra
+resource đã mất và loại khỏi state, apply tạo lại phần thiếu.
+Chạy `infra/recover-dev.sh` (credential qua biến môi trường tiến
+trình, không ghi file). Data không giữ nguyên: RDS/bucket tạo lại
+rỗng, app seed lại; image ECR + frontend phải đẩy/sync lại;
+CloudFront endpoint có thể đổi.
+
+Đã chỉnh để không kẹt khi tạo lại cùng tên: secret app
+`recovery_window_in_days=0` (không chờ 7 ngày), bucket/ECR dev
+`force_destroy/force_delete=true`, RDS dev không deletion
+protection + skip final snapshot.
+
+Giới hạn thật:
+- Bootstrap (bucket state + bảng lock, tag `DoNotNuke=true`) phải
+  được loại khỏi phạm vi nuke. Mất state thì không phục hồi tự
+  động được nữa, chỉ còn import tay từng resource còn sống.
+- Resource bị nuke dở dang (vd CloudFront đang disable, RDS đang
+  deleting) thì apply có thể phải chờ AWS xóa xong rồi chạy lại
+  script; script chạy lại nhiều lần an toàn.
+- Resource nuke bỏ sót (orphan không còn trong state) không tự
+  bị dọn; nếu trùng tên gây xung đột khi tạo lại, xóa tay orphan
+  đó rồi chạy lại script.

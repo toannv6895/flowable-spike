@@ -30,6 +30,8 @@ export function parseFormDefinition(
     if (typeof record.key !== 'string' || !Array.isArray(record.components)) {
       return { schema: null, error: 'Definition thiếu key hoặc components[].' };
     }
+    // Giữ nguyên components (field mới không bị strip) + metadata schema
+    // để JSON toggle round-trip không mất modelType/scope/favorite.
     return {
       schema: {
         key: record.key,
@@ -37,6 +39,16 @@ export function parseFormDefinition(
         components: record.components as FormComponent[],
         outcomes: Array.isArray(record.outcomes)
           ? (record.outcomes as FormSchema['outcomes']) : [],
+        ...(record.modelType === 'page' || record.modelType === 'form'
+          ? { modelType: record.modelType } : {}),
+        ...(typeof record.schemaVersion === 'number'
+          ? { schemaVersion: record.schemaVersion } : {}),
+        ...(record.favorite === true ? { favorite: true } : {}),
+        ...(['case', 'process', 'none'].includes(String(record.scopeType))
+          ? { scopeType: record.scopeType as 'case' | 'process' | 'none' }
+          : {}),
+        ...(typeof record.scopeFormKey === 'string' && record.scopeFormKey
+          ? { scopeFormKey: record.scopeFormKey } : {}),
       },
       error: null,
     };
