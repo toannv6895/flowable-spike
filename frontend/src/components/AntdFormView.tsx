@@ -41,6 +41,9 @@ import {
 import {
   EMPTY_PAGE_CONTEXT, PageContext, resolveExpression, resolveParameters,
 } from '../formspike/pageUnify';
+import {
+  antdButtonProps, componentClassName, componentCssStyle, styleClassName,
+} from '../formspike/styling';
 import { assignmentApi } from './assignment/api';
 import {
   KEY_TARGET_TYPES, parseAssignmentTarget,
@@ -539,7 +542,10 @@ function ActionButtonView(props: {
   return (
     <div>
       <Button
-        className="flw-action-btn" loading={busy} tabIndex={c.tabIndex}
+        {...antdButtonProps(c)}
+        className={componentClassName(c, 'flw-action-btn')}
+        style={componentCssStyle(c.style)}
+        loading={busy} tabIndex={c.tabIndex}
         disabled={unsupported || missingConfig || isDisabled(c, scope)}
         title={tooltip}
         onClick={() => void onClick()}
@@ -604,7 +610,8 @@ function WizardView(props: {
   if (steps.length === 0) return null;
   const current = Math.min(step, steps.length - 1);
   return (
-    <Card size="small" title={resolveLabel(c.label, ctx.locale)}>
+    <Card size="small" title={resolveLabel(c.label, ctx.locale)}
+      className={componentClassName(c)} style={componentCssStyle(c.style)}>
       <Steps
         current={current} size="small" style={{ marginBottom: 16 }}
         items={steps.map((s) => ({ title: resolveLabel(s.label, ctx.locale) }))}
@@ -656,7 +663,9 @@ function ModalView(props: {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button onClick={() => setOpen(true)}>
+      <Button {...antdButtonProps(c)}
+        className={componentClassName(c)} style={componentCssStyle(c.style)}
+        onClick={() => setOpen(true)}>
         {resolveLabel(c.triggerLabel ?? c.label, ctx.locale)}
       </Button>
       <Modal
@@ -793,9 +802,18 @@ function renderComponent(
 
   switch (c.type) {
     case 'heading':
-      return <Typography.Title level={4} style={{ margin: '8px 0' }}>{label}</Typography.Title>;
+      return (
+        <Typography.Title level={4}
+          className={componentClassName(c)}
+          style={{ margin: '8px 0', ...componentCssStyle(c.style) }}>
+          {label}
+        </Typography.Title>
+      );
     case 'label':
-      return <Typography.Paragraph>{label}</Typography.Paragraph>;
+      return (
+        <Typography.Paragraph className={componentClassName(c)}
+          style={componentCssStyle(c.style)}>{label}</Typography.Paragraph>
+      );
     case 'divider':
       return <Divider>{label || undefined}</Divider>;
     case 'blankSpace':
@@ -807,7 +825,8 @@ function renderComponent(
       return (
         <Space>
           {label ? <Typography.Text>{label}</Typography.Text> : null}
-          <Tag color={colors[c.level ?? 'info']}>
+          <Tag color={colors[c.level ?? 'info']}
+            className={componentClassName(c)} style={componentCssStyle(c.style)}>
             {resolveExpression(resolveLabel(c.text ?? c.label, ctx.locale), { ...ctx.pageContext, temp: scope }, scope)}
           </Tag>
         </Space>
@@ -828,6 +847,7 @@ function renderComponent(
       const title = c.text ? label : '';
       return (
         <Alert
+          className={componentClassName(c)} style={componentCssStyle(c.style)}
           type={c.level === 'danger' ? 'error' : (c.level ?? 'info')}
           showIcon message={title && title !== text ? title : text}
           description={title && title !== text ? text : undefined}
@@ -839,7 +859,8 @@ function renderComponent(
         ? String(scope[c.variable])
         : c.text === undefined ? '' : resolveLabel(c.text, ctx.locale);
       return (
-        <div>
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
           {label ? <Typography.Text strong>{label}: </Typography.Text> : null}
           <Typography.Text>{value}</Typography.Text>
         </div>
@@ -874,6 +895,8 @@ function renderComponent(
     case 'kpi':
     case 'scopeDetail':
       return (
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
         <UnifiedPageDataView
           identity={ctx.identity} pageKey={ctx.schema.key} component={c}
           locale={ctx.locale} handlers={ctx.handlers}
@@ -891,6 +914,7 @@ function renderComponent(
             }
           }}
         />
+        </div>
       );
     case 'chart':
       return c.pageDatasource ? (
@@ -999,12 +1023,15 @@ function renderComponent(
       return <MasterDetailView identity={ctx.identity} component={c} locale={ctx.locale} />;
     case 'panel':
       return (
-        <Card size="small" title={label || undefined}>
+        <Card size="small" title={label || undefined}
+          className={componentClassName(c)} style={componentCssStyle(c.style)}>
           {renderList(c.components ?? [], scope)}
         </Card>
       );
     case 'tabs':
       return (
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
         <Tabs
           items={(c.tabs ?? []).map((tab, index) => ({
             key: String(index),
@@ -1013,9 +1040,12 @@ function renderComponent(
             children: renderList(tab.components, scope),
           }))}
         />
+        </div>
       );
     case 'accordion':
       return (
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
         <Collapse
           items={(c.sections ?? []).map((section, index) => ({
             key: String(index),
@@ -1024,6 +1054,7 @@ function renderComponent(
             children: renderList(section.components, scope),
           }))}
         />
+        </div>
       );
     case 'wizard':
       return <WizardView ctx={ctx} component={c} renderList={renderList} />;
@@ -1035,7 +1066,8 @@ function renderComponent(
         const rowScope = isRecord(scope[c.variable])
           ? { ...scope, ...(scope[c.variable] as Values) } : scope;
         return (
-          <Card size="small" title={label || undefined}>
+          <Card size="small" title={label || undefined}
+            className={componentClassName(c)} style={componentCssStyle(c.style)}>
             <Row gutter={[16, 4]}>
               {(c.components ?? []).map((child) => (
                 <Col key={child.id} xs={24} md={layoutSpan(child) * 2}>
@@ -1048,7 +1080,8 @@ function renderComponent(
         );
       }
       return (
-        <Card size="small" title={label || undefined}>
+        <Card size="small" title={label || undefined}
+          className={componentClassName(c)} style={componentCssStyle(c.style)}>
           <Form.List name={c.variable}>
             {(fields, { add, remove }) => (
               <Space orientation="vertical" style={{ width: '100%' }}>
@@ -1296,7 +1329,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
               .map((outcome) => (
               <Button
                 key={outcome.value}
-                className={`flw-outcome-btn${outcome.styleClass ? ` ${outcome.styleClass}` : ''}`}
+                className={['flw-outcome-btn', styleClassName(outcome.styleClass)]
+                  .filter(Boolean).join(' ')}
                 type={outcome.primary ? 'primary' : 'default'}
                 danger={outcome.ignoreValidation}
                 disabled={!evaluateCondition(outcome.enabledWhen, values, true)}

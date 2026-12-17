@@ -83,6 +83,9 @@ public class WorkspaceAppConfigService {
                 WorkspaceAppDefaults.DEFAULT_ICON);
         String theme = orDefault(codec.text(body, WorkspaceAppFields.THEME),
                 WorkspaceAppDefaults.DEFAULT_THEME);
+        if (!WorkspaceAppDefaults.THEMES.contains(theme)) {
+            throw invalid("theme must be one of " + WorkspaceAppDefaults.THEMES);
+        }
         int order = body.path(WorkspaceAppFields.ORDER).asInt(WorkspaceAppDefaults.DEFAULT_ORDER);
         List<String> usersAccess = codec.strings(body.get(WorkspaceAppFields.USERS_ACCESS));
         List<String> groupsAccess = codec.strings(body.get(WorkspaceAppFields.GROUPS_ACCESS));

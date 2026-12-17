@@ -13,6 +13,9 @@ public final class WorkspaceAppDefaults {
     public static final String URL_SEGMENT_PATTERN = "[a-z0-9][a-z0-9-]{0,63}";
     public static final String DEFAULT_ICON = "appstore";
     public static final String DEFAULT_THEME = "default";
+    /** Preset Workspace App themes applied in Work (accent/menu/header). */
+    public static final java.util.Set<String> THEMES = java.util.Set.of(
+            "default", "light", "dark", "green", "purple", "orange");
     public static final int DEFAULT_ORDER = 10;
     public static final int ORDER_STEP = 10;
 

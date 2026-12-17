@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.example.spike.form.domain.ComponentStyling;
 import com.example.spike.form.domain.DatasourceTypes;
 import com.example.spike.page.domain.PageComponentTypes;
 import com.example.spike.page.domain.PageFields;
@@ -101,6 +102,9 @@ public class PageDefinitionValidator {
                 continue;
             }
             validateLayout(component, problems);
+            ComponentStyling.problems(component, type).forEach(message ->
+                    problems.add(ValidationProblem.of(
+                            ProblemIds.INVALID_COMPONENT, message)));
             validateBlockOptions(component, type, problems);
             validateBindings(component, problems);
             JsonNode datasource = component.get(PageFields.PAGE_DATASOURCE);

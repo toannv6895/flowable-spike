@@ -216,7 +216,7 @@ public class PageDefinitionService {
                     "label":{"vi":"Định nghĩa SLA","en":"SLA definitions"},
                     "aggregate":"count","pageDatasource":{"type":"slaDefinitions"},
                     "parameters":{"slaType":"{{$temp.slaType}}"}},
-                   {"id":"createCase","type":"createInstanceButton","span":6,
+                   {"id":"createCase","type":"createInstanceButton","span":6,"variant":"primary",
                     "label":{"vi":"Tạo case khoản vay","en":"Create loan case"},
                     "instanceKind":"case","definitionKey":"loanCaseSample"},
                    {"id":"notes","type":"subform","span":6,"variable":"notes",

@@ -77,6 +77,35 @@ export function isContainerComponent(type: ComponentType): boolean {
 
 export type BadgeLevel = 'info' | 'success' | 'warning' | 'danger';
 
+/** Variant nút (antd Button type/danger). Mặc định 'default' = trắng. */
+export type ButtonVariant = 'primary' | 'default' | 'danger' | 'dashed' | 'link' | 'text';
+export type ButtonSize = 'small' | 'middle' | 'large';
+
+export const BUTTON_VARIANTS: readonly ButtonVariant[] = [
+  'primary', 'default', 'danger', 'dashed', 'link', 'text',
+];
+export const BUTTON_SIZES: readonly ButtonSize[] = ['small', 'middle', 'large'];
+
+/** Style class định sẵn (CSS thật trong styles.css .flw-style-*).
+ *  Không nhận class/CSS tùy ý từ definition. */
+export const STYLE_CLASSES = [
+  'card-shadow', 'muted', 'highlight', 'compact', 'bordered', 'rounded',
+] as const;
+export type StyleClass = (typeof STYLE_CLASSES)[number];
+
+/** Styling an toàn cho component: màu hex (#rgb/#rrggbb/#rrggbbaa),
+ *  align, viền/bo góc giới hạn, style class định sẵn. Backend validate
+ *  cùng contract lúc deploy; renderer bỏ qua giá trị không hợp lệ. */
+export interface ComponentStyle {
+  background?: string;
+  borderColor?: string;
+  textColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  align?: 'left' | 'center' | 'right';
+  styleClass?: StyleClass;
+}
+
 export interface FormTab {
   label: LocalizedText;
   components: FormComponent[];
@@ -296,6 +325,11 @@ export interface FormComponent {
   scopeFormKey?: string;
   /** createInstanceButton: URL hash điều hướng sau khi tạo ({{...}}). */
   navigationUrl?: string;
+  /** Button types + modal trigger: variant/size nút (mặc định default/middle). */
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  /** Styling an toàn (màu hex/align/style class định sẵn). */
+  style?: ComponentStyle;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render
@@ -331,8 +365,8 @@ export interface FormOutcome {
   optionalOutcomeFormKey?: string;
   /** URL điều hướng sau submit thành công (tương đối hoặc http/https). */
   navigationUrl?: string;
-  /** Class CSS gắn thêm vào nút outcome. */
-  styleClass?: string;
+  /** Style class định sẵn gắn vào nút outcome (xem STYLE_CLASSES). */
+  styleClass?: StyleClass;
   /** true: không gửi/lưu payload biến, chỉ ghi outcome. */
   ignorePayload?: boolean;
 }

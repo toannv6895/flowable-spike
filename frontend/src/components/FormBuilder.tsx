@@ -78,9 +78,13 @@ import {
   layoutOffset,
   layoutSpan,
   Locale,
-  PickerKind,
-  resolveLabel,
+  BUTTON_SIZES, BUTTON_VARIANTS, ButtonSize, ButtonVariant,
+  ComponentStyle, PickerKind, resolveLabel, STYLE_CLASSES, StyleClass,
 } from '../formspike/schema';
+import {
+  componentClassName, componentCssStyle, isButtonComponent,
+  mockButtonClass, supportsStyle,
+} from '../formspike/styling';
 import { AntdFormView } from './AntdFormView';
 import { GridOverlay, GridHighlight } from './GridOverlay';
 import { FormProblems } from './FormProblems';
@@ -1052,13 +1056,19 @@ export function FormBuilder({
                   <div className="field">
                     <label>Style
                       <Hint text="Class CSS gắn thêm vào nút outcome." /></label>
-                    <input aria-label="Style class"
-                      value={outcome.styleClass ?? ''} placeholder="vd: btn-approve"
+                    <select aria-label="Style class"
+                      value={outcome.styleClass ?? ''}
                       onChange={(event) => applySchema({
                         ...schema,
                         outcomes: updateOutcome(schema.outcomes, index,
-                          { styleClass: event.target.value || undefined }),
-                      })} />
+                          { styleClass: (event.target.value || undefined) as
+                            StyleClass | undefined }),
+                      })}>
+                      <option value="">—</option>
+                      {STYLE_CLASSES.map((name) => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
+                    </select>
                   </div>
                 </details>
               </div>
@@ -1241,6 +1251,132 @@ function PageDatasourceEditor({ component, onPatch }: {
   );
 }
 
+/** Tab Hiển thị: variant/size nút + styling an toàn (màu hex qua color
+ *  picker, align, style class định sẵn). Không CSS tùy ý. */
+function StyleEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const style = component.style ?? {};
+  const patchStyle = (patch: Partial<ComponentStyle>) => {
+    const next = { ...style, ...patch };
+    (Object.keys(next) as (keyof ComponentStyle)[]).forEach((key) => {
+      if (next[key] === undefined) delete next[key];
+    });
+    onPatch({ style: Object.keys(next).length ? next : undefined });
+  };
+  const colorField = (
+    label: string, field: 'background' | 'borderColor' | 'textColor',
+    fallback: string,
+  ) => (
+    <div className="field">
+      <label>{label}</label>
+      <span className="row">
+        <input type="color" aria-label={label}
+          value={style[field] ?? fallback}
+          onChange={(event) => patchStyle({ [field]: event.target.value })} />
+        {style[field] && (
+          <IconBtn label={`Xóa ${label.toLowerCase()}`}
+            onClick={() => patchStyle({ [field]: undefined })}>
+            <DeleteOutlined />
+          </IconBtn>
+        )}
+      </span>
+    </div>
+  );
+  if (!supportsStyle(component.type)) {
+    return <p className="muted" style={{ fontSize: 12 }}>Không style</p>;
+  }
+  return (
+    <div>
+      {(isButtonComponent(component.type) || component.type === 'modal') && (
+        <div className="grid-2">
+          <div className="field">
+            <label htmlFor="prop-variant">Variant</label>
+            <select id="prop-variant" value={component.variant ?? 'default'}
+              onChange={(event) => onPatch({
+                variant: event.target.value === 'default'
+                  ? undefined : event.target.value as ButtonVariant,
+              })}>
+              {BUTTON_VARIANTS.map((variant) => (
+                <option key={variant} value={variant}>{variant}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="prop-size">Size</label>
+            <select id="prop-size" value={component.size ?? 'middle'}
+              onChange={(event) => onPatch({
+                size: event.target.value === 'middle'
+                  ? undefined : event.target.value as ButtonSize,
+              })}>
+              {BUTTON_SIZES.map((size) => (
+                <option key={size} value={size}>{size}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+      <div className="builder-style-colors">
+        {colorField('Nền', 'background', '#ffffff')}
+        {colorField('Viền', 'borderColor', '#d9d9d9')}
+        {colorField('Chữ', 'textColor', '#1f1f1f')}
+      </div>
+      <div className="grid-3">
+        <div className="field">
+          <label htmlFor="prop-align">Căn</label>
+          <select id="prop-align" value={style.align ?? ''}
+            onChange={(event) => patchStyle({
+              align: (event.target.value || undefined) as ComponentStyle['align'],
+            })}>
+            <option value="">—</option>
+            <option value="left">Trái</option>
+            <option value="center">Giữa</option>
+            <option value="right">Phải</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-border-width">Viền px</label>
+          <input id="prop-border-width" type="number" min={0} max={8}
+            value={style.borderWidth ?? ''}
+            onChange={(event) => patchStyle({
+              borderWidth: event.target.value
+                ? Number(event.target.value) : undefined,
+            })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-border-radius">Bo góc</label>
+          <input id="prop-border-radius" type="number" min={0} max={32}
+            value={style.borderRadius ?? ''}
+            onChange={(event) => patchStyle({
+              borderRadius: event.target.value
+                ? Number(event.target.value) : undefined,
+            })} />
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor="prop-style-class">Style class</label>
+        <select id="prop-style-class" value={style.styleClass ?? ''}
+          onChange={(event) => patchStyle({
+            styleClass: (event.target.value || undefined) as
+              StyleClass | undefined,
+          })}>
+          <option value="">—</option>
+          {STYLE_CLASSES.map((name) => (
+            <option key={name} value={name}>{name}</option>
+          ))}
+        </select>
+      </div>
+      {component.style && (
+        <button type="button" className="btn secondary builder-mini"
+          onClick={() => onPatch({ style: undefined })}>
+          Xóa style
+        </button>
+      )}
+    </div>
+  );
+}
+
 function PropertyPanel({ identity, component, variables, onPatch }: {
   identity: Identity;
   component: FormComponent;
@@ -1251,7 +1387,7 @@ function PropertyPanel({ identity, component, variables, onPatch }: {
   const hasPlaceholder = ['text', 'textarea', 'number', 'date', 'select',
     'richText', 'password', 'multiSelect', 'person', 'dataObjectSelect',
     'serviceModelSelect'].includes(component.type);
-  const [propTab, setPropTab] = useState<'basic' | 'advanced' | 'condition' | 'datasource'>('basic');
+  const [propTab, setPropTab] = useState<'basic' | 'advanced' | 'condition' | 'datasource' | 'style'>('basic');
   const hasDatasource = ['select', 'radio', 'checkboxGroup', 'multiSelect',
     'masterDetail', 'dataObjectSelect', 'serviceModelSelect', 'serviceButton',
     'serviceModelTable', 'list'].includes(component.type);
@@ -1265,7 +1401,8 @@ function PropertyPanel({ identity, component, variables, onPatch }: {
       </p>
       <div className="builder-prop-tabs" role="tablist" aria-label="Nhóm thuộc tính">
         {([['basic', 'Cơ bản'], ['datasource', 'Datasource'],
-          ['condition', 'Điều kiện'], ['advanced', 'Nâng cao']] as const).map(([id, label]) => (
+          ['condition', 'Điều kiện'], ['style', 'Hiển thị'],
+          ['advanced', 'Nâng cao']] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab"
             aria-selected={propTab === id}
             className={`builder-prop-tab${propTab === id ? ' active' : ''}`}
@@ -1541,6 +1678,9 @@ function PropertyPanel({ identity, component, variables, onPatch }: {
         <Hint text="Hoặc kéo cạnh phải của component trên canvas để resize. span + offset không vượt quá 12." />
       </div>
       </>)}
+      {propTab === 'style' && (
+        <StyleEditor component={component} onPatch={onPatch} />
+      )}
       {propTab === 'advanced' && (<>
       <div className="grid-2">
         <div className="field">
@@ -2778,10 +2918,16 @@ function BuilderItem(props: BuilderListProps & {
     <div
       className={`builder-item${component.id === selectedId ? ' selected' : ''}`
         + `${isDropBefore ? ' drop-before' : ''}${isDropAfter ? ' drop-after' : ''}`
-        + `${resizingSpan !== null ? ' resizing' : ''}`}
+        + `${resizingSpan !== null ? ' resizing' : ''}`
+        + `${['panel', 'tabs', 'accordion', 'wizard', 'subform', 'datatable',
+          'kpi', 'chart', 'scopeDetail', 'list'].includes(component.type)
+          ? ` ${componentClassName(component, 'flw-styled') ?? ''}` : ''}`}
       style={{
         flex: `0 0 calc(${(span / 12) * 100}% - ${8 * (1 - span / 12)}px)`,
         marginLeft: offset > 0 ? `${(offset / 12) * 100}%` : undefined,
+        ...(['panel', 'tabs', 'accordion', 'wizard', 'subform', 'datatable',
+          'kpi', 'chart', 'scopeDetail', 'list'].includes(component.type)
+          ? componentCssStyle(component.style) : {}),
       }}
       title={`${resolveLabel(component.label, locale)} · ${component.type}${component.variable ? ` · ${component.variable}` : ''}`}
       draggable={resizingSpan === null}
@@ -2944,8 +3090,16 @@ function CanvasMock({ component, locale }: { component: FormComponent; locale: L
   const label = resolveLabel(component.label, locale);
   const placeholder = resolveLabel(component.placeholder, locale) || label;
   switch (component.type) {
-    case 'heading': return <span className="builder-mock mock-heading">{label}</span>;
-    case 'label': case 'textDisplay': return <span className="builder-mock">{label}</span>;
+    case 'heading':
+      return (
+        <span className={componentClassName(component, 'builder-mock mock-heading')}
+          style={componentCssStyle(component.style)}>{label}</span>
+      );
+    case 'label': case 'textDisplay':
+      return (
+        <span className={componentClassName(component, 'builder-mock')}
+          style={componentCssStyle(component.style)}>{label}</span>
+      );
     case 'divider': return <span className="builder-mock mock-divider" aria-hidden />;
     case 'blankSpace': return <span className="builder-mock muted">(trống)</span>;
     case 'checkbox': case 'switch':
@@ -2965,10 +3119,30 @@ function CanvasMock({ component, locale }: { component: FormComponent; locale: L
       return <span className="builder-mock mock-dashed">{component.type === 'file' ? '⇪ File' : '✎ Ký'}</span>;
     case 'button': case 'actionButton': case 'createInstanceButton':
     case 'userEventListenerButton': case 'expressionButton': case 'serviceButton':
-      return <span className="builder-mock mock-button">{label}</span>;
+    case 'modal':
+      return (
+        <span className={mockButtonClass(component)}
+          style={componentCssStyle(component.style)}>
+          {component.type === 'modal'
+            ? resolveLabel(component.triggerLabel ?? component.label, locale)
+            : label}
+        </span>
+      );
     case 'link': return <span className="builder-mock mock-link">{label} ↗</span>;
-    case 'badge': return <span className="badge info">{resolveLabel(component.text, locale) || label}</span>;
-    case 'alert': return <span className="builder-mock mock-alert">! {resolveLabel(component.text, locale) || label}</span>;
+    case 'badge':
+      return (
+        <span className={componentClassName(component, 'badge info')}
+          style={componentCssStyle(component.style)}>
+          {resolveLabel(component.text, locale) || label}
+        </span>
+      );
+    case 'alert':
+      return (
+        <span className={componentClassName(component, 'builder-mock mock-alert')}
+          style={componentCssStyle(component.style)}>
+          ! {resolveLabel(component.text, locale) || label}
+        </span>
+      );
     case 'progress': return <span className="builder-mock mock-progress"><i style={{ width: `${component.value ?? 40}%` }} /></span>;
     case 'image': case 'imageGallery': case 'documentGallery':
       return <span className="builder-mock mock-dashed">▣ {label}</span>;

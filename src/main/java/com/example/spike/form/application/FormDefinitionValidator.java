@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.example.spike.form.domain.ComponentStyling;
 import com.example.spike.form.domain.ComponentTypes;
 import com.example.spike.form.domain.ConditionTypes;
 import com.example.spike.form.domain.DatasourceTypes;
@@ -152,6 +153,9 @@ public class FormDefinitionValidator {
         }
         validateLayout(component, problems);
         validateBaseProps(component, problems);
+        ComponentStyling.problems(component, type).forEach(message ->
+                problems.add(ValidationProblem.of(
+                        ProblemIds.INVALID_COMPONENT_PROPS, message)));
         for (String field : java.util.List.of(FormFields.CONDITION,
                 FormFields.VISIBLE_WHEN, FormFields.REQUIRED_WHEN, FormFields.ENABLED_WHEN)) {
             JsonNode condition = component.get(field);
@@ -1443,9 +1447,10 @@ public class FormDefinitionValidator {
                         "Outcome navigationUrl must be relative or http(s)"));
             }
             String styleClass = text(outcome, FormFields.STYLE_CLASS);
-            if (styleClass != null && !styleClass.matches("[A-Za-z0-9 _-]+")) {
+            if (styleClass != null
+                    && !ComponentStyling.STYLE_CLASSES.contains(styleClass)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_OUTCOME,
-                        "Outcome styleClass contains invalid characters"));
+                        "Outcome styleClass must be a preset style class"));
             }
         }
         if (primaryCount > 1) {
