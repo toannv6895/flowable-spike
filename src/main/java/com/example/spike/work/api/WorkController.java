@@ -14,6 +14,7 @@ import com.example.spike.work.domain.WorkException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -101,7 +102,7 @@ public class WorkController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return instanceService.processInstances(identity.effectiveTenant());
+        return instanceService.processInstances(identity.effectiveTenant(), identity.userId(), identity.groups());
     }
 
     @GetMapping(ApiPaths.CASE_INSTANCES)
@@ -110,7 +111,62 @@ public class WorkController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return instanceService.caseInstances(identity.effectiveTenant());
+        return instanceService.caseInstances(identity.effectiveTenant(), identity.userId(), identity.groups());
+    }
+
+    @GetMapping(ApiPaths.TASK_COMMENTS)
+    public Map<String, Object> comments(
+            @PathVariable String taskId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return taskService.comments(identity.effectiveTenant(),
+                identity.userId(), identity.groups(), taskId);
+    }
+
+    @PostMapping(ApiPaths.TASK_COMMENTS)
+    public Map<String, Object> addComment(
+            @PathVariable String taskId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) Map<String, Object> body) {
+        var identity = requireAccess(user, tenant, groups);
+        return taskService.addComment(identity.effectiveTenant(),
+                identity.userId(), identity.groups(), taskId,
+                body == null ? null : text(body.get("message")));
+    }
+
+    @GetMapping(ApiPaths.TASK_DOCUMENTS)
+    public Map<String, Object> documents(
+            @PathVariable String taskId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return taskService.documents(identity.effectiveTenant(),
+                identity.userId(), identity.groups(), taskId);
+    }
+
+    @PostMapping(ApiPaths.TASK_DOCUMENTS)
+    public Map<String, Object> addDocument(
+            @PathVariable String taskId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) Map<String, Object> body) {
+        var identity = requireAccess(user, tenant, groups);
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        return taskService.addDocument(identity.effectiveTenant(),
+                identity.userId(), identity.groups(), taskId,
+                text(safe.get("name")), text(safe.get("description")),
+                text(safe.get("url")), text(safe.get("contentBase64")),
+                text(safe.get("contentType")));
+    }
+
+    private static String text(Object value) {
+        return value == null ? null : String.valueOf(value);
     }
 
     @PostMapping(ApiPaths.SAMPLE_PROCESS_DEPLOY)

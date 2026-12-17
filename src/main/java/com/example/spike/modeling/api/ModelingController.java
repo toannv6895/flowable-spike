@@ -210,7 +210,7 @@ public class ModelingController {
         String tenantId = identity.effectiveTenant();
         return bpmnRuntimeService.start(tenantId, key,
                 codec.variables(request == null ? null : request.variables()),
-                identity.groups());
+                identity.groups(), identity.userId());
     }
 
     @PostMapping(ApiPaths.DMN_DEPLOY)
@@ -293,7 +293,7 @@ public class ModelingController {
         String tenantId = identity.effectiveTenant();
         return cmmnRuntimeService.triggerUserEvent(tenantId, caseInstanceId,
                 request == null ? null : request.planItemDefinitionId(),
-                identity.groups());
+                identity.groups(), identity.userId());
     }
 
     /** Plans a discretionary item; returns the refreshed case view. */
@@ -310,7 +310,7 @@ public class ModelingController {
         String tenantId = identity.effectiveTenant();
         return cmmnRuntimeService.planDiscretionary(tenantId, caseInstanceId,
                 request == null ? null : request.planItemDefinitionId(),
-                identity.groups());
+                identity.groups(), identity.userId());
     }
 
     /** Ad-hoc subprocess runtime snapshot of one process instance. */
@@ -412,6 +412,7 @@ public class ModelingController {
         accessControl.requireWrite(identity);
         return bpmnRuntimeService.completeTask(
                 identity.effectiveTenant(), taskId,
-                codec.variables(request == null ? null : request.variables()));
+                codec.variables(request == null ? null : request.variables()),
+                identity.userId(), identity.groups());
     }
 }

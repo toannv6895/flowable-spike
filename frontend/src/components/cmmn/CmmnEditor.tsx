@@ -28,8 +28,18 @@ import {
 import {
   CMMN_NODE_TYPES, CMMN_PALETTE_GROUPS, CMMN_STANDARD_EVENTS, CmmnCaseProps,
   CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType, defaultCmmnGraph,
-  formatDataContract, nodeSize, normalizeCmmnGraph, parseDataContract,
+  formatDataContract, nodeSize, normalizeCmmnGraph, parseCaseRoles,
+  parseDataContract,
 } from './model';
+import {
+  AssignmentTargetPicker, AuthorityFields,
+} from '../assignment/AssignmentTargetPicker';
+import { SecurityPolicyEditor } from '../assignment/SecurityPolicyEditor';
+import { syncSecurityPolicy } from '../assignment/api';
+import {
+  cmmnAssignmentPatch, deriveCmmnAssignmentTarget,
+  parseAssignmentTarget,
+} from '../assignment/assignmentTarget';
 import {
   CmmnDiffItem, cmmnDetailedDiff, cmmnGraphToXml, cmmnLocalProblemItems,
   cmmnWhereUsed, cmmnXmlToGraph,
@@ -40,8 +50,7 @@ import {
 import { CmmnSimState, CmmnSimulation } from './simulation';
 import { LifecycleView } from './LifecycleView';
 import {
-  AssigneeType, LIFECYCLE_AUTOMATION_DELEGATE, expressionAssignee,
-  patchAssigneeRouting, patchLifecycleNode,
+  LIFECYCLE_AUTOMATION_DELEGATE, patchLifecycleNode,
 } from './lifecycle';
 
 const GLYPH: Record<CmmnNodeType, string> = {
@@ -495,13 +504,6 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
       setEpoch((v) => v + 1);
     }
   };
-  const patchRouting = (type: AssigneeType) => {
-    if (!selectedNode) return;
-    const next = patchAssigneeRouting(graphRef.current, selectedNode.id, type);
-    const node = next.nodes.find((n) => n.id === selectedNode.id);
-    if (node) editorRef.current?.updateNode(node.id, node.label, node.props);
-    graphRef.current = next; initialRef.current = next; setGraph(next);
-  };
   const patchCase = (patch: Partial<CmmnCaseProps>) => {
     const caseProps = { ...(graphRef.current.caseProps || {}), ...patch };
     for (const k of Object.keys(caseProps) as (keyof CmmnCaseProps)[]) {
@@ -943,49 +945,30 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               </>}
               {selectedNode.type === 'humanTask' && <>
                 <div className="field">
-                  <label>Assignee type <Hint text="User/Group/Expression/Decision/Initiator." /></label>
-                  <select aria-label="Assignee type"
-                    value={selectedNode.props.assigneeType ?? 'user'}
-                    onChange={(e) => patchRouting(e.target.value as AssigneeType)}>
-                    <option value="user">User</option>
-                    <option value="group">Group</option>
-                    <option value="expression">Expression</option>
-                    <option value="decision">Decision</option>
-                    <option value="initiator">Initiator</option>
-                  </select>
+                  <label>Assignee <Hint text="AssignmentTarget: user/group/role/org unit/position/manager/authority/case role/expression. Diagram/Lifecycle/XML cùng data." /></label>
+                  <AssignmentTargetPicker
+                    identity={identity}
+                    caseRoles={parseCaseRoles(graph.caseProps?.caseRoles)
+                      .map((role) => role.name)}
+                    value={parseAssignmentTarget(
+                      selectedNode.props.assignmentTarget)
+                      ?? deriveCmmnAssignmentTarget(selectedNode.props)}
+                    onChange={(target) =>
+                      patchNode(cmmnAssignmentPatch(target))}
+                  />
+                  <AuthorityFields
+                    value={selectedNode.props}
+                    onChange={(patch) => patchNode(patch)}
+                  />
                 </div>
-                {(selectedNode.props.assigneeType ?? 'user') === 'user'
-                  && field('Assignee', 'CMMN assignee; vd olivia hoặc ${initiator}.',
-                    selectedNode.props.assignee, (v) => patchNode({ assignee: v }))}
-                {selectedNode.props.assigneeType === 'group'
-                  && field('Candidate groups', 'flowable:candidateGroups, cách nhau dấu phẩy.',
-                    selectedNode.props.candidates, (v) => patchNode({ candidates: v }))}
-                {selectedNode.props.assigneeType === 'expression'
-                  && field('Assignee expression',
-                    'Biến/biểu thức xác định assignee; assignee = ${...}.',
-                    selectedNode.props.assigneeExpression,
-                    (v) => patchLifecycle({
-                      assigneeExpression: v || undefined,
-                      assignee: expressionAssignee(v),
-                    }), 'managerId')}
-                {selectedNode.props.assigneeType === 'decision' && <>
-                  {field('Routing decision',
+                {(selectedNode.props.assigneeType === 'decision'
+                  || selectedNode.props.routingDecisionKey) && (
+                  field('Routing decision',
                     'DMN decision key; assignee = ${routingAssignee}.',
                     selectedNode.props.routingDecisionKey,
                     (v) => patchLifecycle({
                       routingDecisionKey: v || undefined,
-                      assignee: '${routingAssignee}',
-                    }), 'routingDecision')}
-                  <p className="lifecycle-note">
-                    Thêm Decision task trước step này để decision gán
-                    routingAssignee.
-                  </p>
-                </>}
-                {selectedNode.props.assigneeType === 'initiator' && (
-                  <p className="lifecycle-note">
-                    Assignee = {'${initiator}'} (người khởi tạo case).
-                  </p>
-                )}
+                    }), 'routingDecision'))}
                 {selectedNode.props.lifecyclePreset !== 'approval'
                   && flag('Approval link', 'Duyệt qua link email/mobile.',
                     selectedNode.props.approvalLinkEnabled,
@@ -1246,6 +1229,20 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               {field('Security policy', 'Security policy key của case.',
                 graph.caseProps?.securityPolicyKey,
                 (v) => patchCase({ securityPolicyKey: v }))}
+              <div className="field">
+                <SecurityPolicyEditor
+                  identity={identity}
+                  value={graph.caseProps?.securityPolicyRules}
+                  caseRoles={parseCaseRoles(graph.caseProps?.caseRoles)
+                    .map((role) => role.name)}
+                  onChange={(securityPolicyRules) => {
+                    patchCase({ securityPolicyRules });
+                    void syncSecurityPolicy(identity,
+                      graph.caseProps?.securityPolicyKey,
+                      securityPolicyRules);
+                  }}
+                />
+              </div>
               {field('Sequence', 'Sequence key đánh số case.',
                 graph.caseProps?.sequenceKey,
                 (v) => patchCase({ sequenceKey: v }))}

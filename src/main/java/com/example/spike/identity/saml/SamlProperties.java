@@ -32,6 +32,14 @@ import org.springframework.stereotype.Component;
 public class SamlProperties {
 
     private boolean enabled;
+    /** IdP preset: generic|adfs|okta|wso2|entra|keycloak (defaults only). */
+    private String preset = "generic";
+    /** JIT provisioning: create/update UserProfile on ACS login. */
+    private boolean jitEnabled = true;
+    /** Allowed NameID formats; empty = email/persistent/unspecified. */
+    private List<String> allowedNameIdFormats = List.of();
+    /** Reject plain assertions when true (encryption required). */
+    private boolean requireEncryptedAssertion;
 
     // --- Service Provider (this application) ---
     /** SP entity ID, registered at the IdP; also the expected audience. */
@@ -203,6 +211,30 @@ public class SamlProperties {
         return value == null ? null : value.trim();
     }
 
+    public String getPreset() { return preset; }
+    public void setPreset(String v) { preset = v; }
+    public boolean isJitEnabled() { return jitEnabled; }
+    public void setJitEnabled(boolean v) { jitEnabled = v; }
+    public List<String> getAllowedNameIdFormats() {
+        return allowedNameIdFormats;
+    }
+    public void setAllowedNameIdFormats(List<String> v) {
+        allowedNameIdFormats = v == null ? List.of() : v;
+    }
+    public boolean isRequireEncryptedAssertion() {
+        return requireEncryptedAssertion;
+    }
+    public void setRequireEncryptedAssertion(boolean v) {
+        requireEncryptedAssertion = v;
+    }
+    /** Effective NameID allowlist (preset-aware defaults). */
+    public List<String> effectiveAllowedNameIdFormats() {
+        if (!allowedNameIdFormats.isEmpty()) return allowedNameIdFormats;
+        return List.of(SamlConstants.NAMEID_EMAIL,
+                SamlConstants.NAMEID_PERSISTENT,
+                SamlConstants.NAMEID_UNSPECIFIED,
+                SamlConstants.NAMEID_TRANSIENT);
+    }
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public String getSpEntityId() { return spEntityId; }

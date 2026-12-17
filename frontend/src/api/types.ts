@@ -11,6 +11,10 @@ export interface AuthProfile {
   clientId?: string | null;
   clientSecretRef?: string | null;
   scope?: string | null;
+  propagationMode?: 'NONE' | 'ON_BEHALF_OF' | 'TOKEN_EXCHANGE'
+    | 'PASSTHROUGH' | null;
+  audience?: string | null;
+  tokenExchangeUrl?: string | null;
 }
 
 export interface ParameterDef {

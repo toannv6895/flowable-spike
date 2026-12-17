@@ -40,6 +40,9 @@ public class ScimGroup {
     @Column(name = "user_id", nullable = false)
     private Set<String> memberUserIds = new LinkedHashSet<>();
 
+    @Column(name = "scim_extension_json", length = 20000)
+    private String scimExtensionJson;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -57,6 +60,8 @@ public class ScimGroup {
     public void setMemberUserIds(Set<String> memberUserIds) {
         this.memberUserIds = memberUserIds == null ? new LinkedHashSet<>() : new LinkedHashSet<>(memberUserIds);
     }
+    public String getScimExtensionJson() { return scimExtensionJson; }
+    public void setScimExtensionJson(String v) { scimExtensionJson = v; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void touch() { this.updatedAt = Instant.now(); }

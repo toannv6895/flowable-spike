@@ -58,9 +58,22 @@ class ScimProvisioningTest {
         DirectoryHttp http = new DirectoryHttp(
                 (m, u, h, b) -> { throw new UnsupportedOperationException(); },
                 new SecretResolver(env));
-        service = new ScimService(props, http,
-                IdentityDirectoryTest.inMemoryProfiles(userStore),
-                inMemoryGroups(groupStore), new DirectoryCache(props));
+        var profileRepo = IdentityDirectoryTest.inMemoryProfiles(userStore);
+        var groupRepo = inMemoryGroups(groupStore);
+        service = new ScimService(props, http, profileRepo, groupRepo,
+                new DirectoryCache(props),
+                new com.example.spike.identity.directory.ScimManagedDirectoryProvider(
+                        profileRepo, groupRepo),
+                new org.springframework.beans.factory.ObjectProvider<>() {
+                    public com.example.spike.identity.sync.IdentitySyncEngine getObject()
+                            throws org.springframework.beans.BeansException { return null; }
+                    public com.example.spike.identity.sync.IdentitySyncEngine getObject(Object... args)
+                            throws org.springframework.beans.BeansException { return null; }
+                    public com.example.spike.identity.sync.IdentitySyncEngine getIfAvailable()
+                            throws org.springframework.beans.BeansException { return null; }
+                    public com.example.spike.identity.sync.IdentitySyncEngine getIfUnique()
+                            throws org.springframework.beans.BeansException { return null; }
+                });
         mockMvc = MockMvcBuilders.standaloneSetup(new ScimController(service)).build();
     }
 

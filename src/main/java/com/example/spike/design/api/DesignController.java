@@ -40,6 +40,12 @@ public class DesignController {
     private final SecurityPolicyService securityPolicies;
     private final SequenceService sequences;
     private final ModelingAccessControl accessControl;
+    private com.example.spike.identity.access.StepUpGuard stepUp;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setStepUp(com.example.spike.identity.access.StepUpGuard stepUp) {
+        this.stepUp = stepUp;
+    }
 
     public DesignController(DesignRegistryService registry,
                             AppPackageService packages,
@@ -147,8 +153,12 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
-            @RequestBody(required = false) JsonNode body) {
+            @RequestBody(required = false) JsonNode body,
+            jakarta.servlet.http.HttpServletRequest request) {
         ModelingAccessControl.Identity identity = write(user, tenant, groups);
+        if (stepUp != null) {
+            stepUp.require(identity.effectiveTenant(), "deploy", request);
+        }
         return packages.deploy(identity.effectiveTenant(), appKey,
                 text(body, "workspaceKey"), identity.effectiveUser());
     }
@@ -209,7 +219,9 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
-        return securityPolicies.save(write(user, tenant, groups).effectiveTenant(), body);
+        var identity = write(user, tenant, groups);
+        return securityPolicies.save(identity.effectiveTenant(), body,
+                identity.effectiveUser());
     }
 
     @GetMapping(ApiPaths.SECURITY_POLICY)
@@ -220,6 +232,36 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         return securityPolicies.getRequired(
                 read(user, tenant, groups).effectiveTenant(), key);
+    }
+
+    /**
+     * ABAC decision preview: {policyKey, action, resource:{owner,
+     * assignee, candidateUsers, candidateGroups, participants, watchers,
+     * initiator, variables}} -> {allowed, policyKey, action, reason}.
+     * Audited like a real decision.
+     */
+    @PostMapping(ApiPaths.SECURITY_POLICY_EVALUATE)
+    public com.example.spike.security.abac.AbacModels.Decision evaluateSecurityPolicy(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        var identity = read(user, tenant, groups);
+        String policyKey = body != null && body.hasNonNull("policyKey")
+                ? body.get("policyKey").asText() : null;
+        String action = body != null && body.hasNonNull("action")
+                ? body.get("action").asText() : "view";
+        JsonNode resourceNode = body == null ? null : body.get("resource");
+        var resource = resourceNode == null || !resourceNode.isObject()
+                ? com.example.spike.security.abac.AbacModels.ResourceContext
+                        .empty("preview", null)
+                : new tools.jackson.databind.ObjectMapper()
+                        .treeToValue(resourceNode,
+                                com.example.spike.security.abac.AbacModels
+                                        .ResourceContext.class);
+        return securityPolicies.evaluate(identity.effectiveTenant(),
+                identity.userId(), identity.groups(), policyKey,
+                action, resource, true);
     }
 
     // --- sequences ---

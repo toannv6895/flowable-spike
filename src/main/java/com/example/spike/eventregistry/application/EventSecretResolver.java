@@ -2,6 +2,8 @@ package com.example.spike.eventregistry.application;
 
 import com.example.spike.eventregistry.domain.EventDefaults;
 import org.springframework.core.env.Environment;
+import com.example.spike.platform.secrets.PlatformSecretResolver;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -15,9 +17,17 @@ import org.springframework.stereotype.Component;
 public class EventSecretResolver {
 
     private final Environment environment;
+    private final PlatformSecretResolver platform;
 
     public EventSecretResolver(Environment environment) {
+        this(environment, null);
+    }
+
+    @Autowired
+    public EventSecretResolver(Environment environment,
+                               PlatformSecretResolver platform) {
         this.environment = environment;
+        this.platform = platform;
     }
 
     /** Returns the secret value, or null when the reference cannot be resolved. */
@@ -32,7 +42,11 @@ public class EventSecretResolver {
         }
         String envName = "EVENT_SECRET_" + name.toUpperCase().replaceAll("[^A-Z0-9]", "_");
         String fromEnv = environment.getProperty(envName);
-        return fromEnv == null || fromEnv.isBlank() ? null : fromEnv;
+        if (fromEnv != null && !fromEnv.isBlank()) {
+            return fromEnv;
+        }
+        // External-store schemes / enabled vault-aws-azure fallback.
+        return platform == null ? null : platform.resolveOrNull(secretRef);
     }
 
     /** Configured SHA-256 hex hash for the secret, or null. */

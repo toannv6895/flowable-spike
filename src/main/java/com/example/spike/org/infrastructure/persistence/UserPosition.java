@@ -39,6 +39,10 @@ public class UserPosition {
     @Column(nullable = false)
     private boolean active = true;
 
+    /** Validity window (Batch4): null bound = open. */
+    @Column(name = "valid_from") private Instant validFrom;
+    @Column(name = "valid_to") private Instant validTo;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -58,6 +62,15 @@ public class UserPosition {
     public void setPrimaryPosition(boolean primaryPosition) { this.primaryPosition = primaryPosition; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+    public Instant getValidFrom() { return validFrom; }
+    public void setValidFrom(Instant v) { validFrom = v; }
+    public Instant getValidTo() { return validTo; }
+    public void setValidTo(Instant v) { validTo = v; }
+    /** Active flag and inside validity window at {@code now}. */
+    public boolean activeAt(Instant now) {
+        return active && (validFrom == null || !now.isBefore(validFrom))
+                && (validTo == null || !now.isAfter(validTo));
+    }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void touch() { this.updatedAt = Instant.now(); }

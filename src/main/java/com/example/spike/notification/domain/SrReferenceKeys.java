@@ -25,6 +25,13 @@ public final class SrReferenceKeys {
     public static final String APPROVAL_LINK_ENABLED = "approvalLinkEnabled";
     public static final String WAIT_FOR_CHILD = "waitForChild";
 
+    // AssignmentTarget + authority enforcement (editor writes these on the
+    // task node; backend reads them at validate/deploy/complete time).
+    public static final String ASSIGNMENT_TARGET = "assignmentTarget";
+    public static final String AUTHORITY_ENFORCE = "authorityEnforce";
+    public static final String AUTHORITY_AMOUNT_VARIABLE = "authorityAmountVariable";
+    public static final String SEGREGATION_OF_DUTIES = "segregationOfDuties";
+
     /** Variables the automation delegate writes back to the execution. */
     public static final String VAR_EMAIL_STATUS = "emailStatus";
     public static final String VAR_EMAIL_QUEUE_ID = "emailQueueId";

@@ -6,6 +6,7 @@ import java.util.Map;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.FormException;
 import com.example.spike.form.domain.ProblemIds;
+import com.example.spike.modeling.domain.ModelingException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -31,6 +32,17 @@ public class FormExceptionHandler {
             body.put("validations", e.getProblems());
             body.put("problems", e.getProblems());
         }
+        int status = e.getStatus() > 0 ? e.getStatus() : 500;
+        return ResponseEntity.status(HttpStatus.valueOf(status)).body(body);
+    }
+
+    /** ABAC/security-policy denials surface with their own status/code. */
+    @ExceptionHandler(ModelingException.class)
+    public ResponseEntity<Map<String, Object>> handleModeling(
+            ModelingException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("errorCode", e.getErrorCode());
+        body.put("message", e.getMessage());
         int status = e.getStatus() > 0 ? e.getStatus() : 500;
         return ResponseEntity.status(HttpStatus.valueOf(status)).body(body);
     }

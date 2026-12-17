@@ -418,8 +418,12 @@ export function identityItemsToOptions(
       return [];
     }
     const label = asString(item.label) ?? asString(item.name) ?? asString(item.displayName) ?? id;
+    const badges = Array.isArray(item.badges)
+      ? item.badges.filter((b): b is string => typeof b === 'string')
+      : [];
+    const badgeText = badges.length ? ` [${badges.join(' · ')}]` : '';
     return [{
-      label: kind === 'group' ? `${label} (group)` : label,
+      label: kind === 'group' ? `${label} (group)` : `${label}${badgeText}`,
       value: kind === 'group' && !id.startsWith('group:') ? `group:${id}` : id,
     }];
   });

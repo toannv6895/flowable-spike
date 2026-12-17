@@ -10,7 +10,9 @@ import java.util.regex.Pattern;
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.assignment.application.AuthorityEnforcementService;
 import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.modeling.domain.ModelingTypes;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.engine.RepositoryService;
@@ -58,10 +60,13 @@ public class BpmnRuntimeService {
     private final AdhocSubProcessCompiler adhocSubProcessCompiler;
     private final HttpTaskCompiler httpTaskCompiler;
     private final SecurityPolicyService securityPolicyService;
+    private final ModelingValidationService validationService;
+    private final AuthorityEnforcementService authorityEnforcement;
     private final RepositoryService repositoryService;
     private final RuntimeService runtimeService;
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
+    private final AbacResourceService abacResources;
 
     public BpmnRuntimeService(ModelingDefinitionService definitionService,
                               LinkEventCompiler linkEventCompiler,
@@ -73,10 +78,13 @@ public class BpmnRuntimeService {
                               AdhocSubProcessCompiler adhocSubProcessCompiler,
                               HttpTaskCompiler httpTaskCompiler,
                               SecurityPolicyService securityPolicyService,
+                              ModelingValidationService validationService,
+                              AuthorityEnforcementService authorityEnforcement,
                               RepositoryService repositoryService,
                               RuntimeService runtimeService,
                               TaskService taskService,
-                              CmmnTaskService cmmnTaskService) {
+                              CmmnTaskService cmmnTaskService,
+                              AbacResourceService abacResources) {
         this.definitionService = definitionService;
         this.linkEventCompiler = linkEventCompiler;
         this.multipleEventCompiler = multipleEventCompiler;
@@ -87,16 +95,20 @@ public class BpmnRuntimeService {
         this.adhocSubProcessCompiler = adhocSubProcessCompiler;
         this.httpTaskCompiler = httpTaskCompiler;
         this.securityPolicyService = securityPolicyService;
+        this.validationService = validationService;
+        this.authorityEnforcement = authorityEnforcement;
         this.repositoryService = repositoryService;
         this.runtimeService = runtimeService;
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
+        this.abacResources = abacResources;
     }
 
     public DeployResult deploy(String tenantId, String key) {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.BPMN, key);
         requireDeployable(definition);
+        validationService.requireAssignmentDeployable(tenantId, definition);
         // Engine-limit compiles for deploy only (stored XML keeps the
         // standard form): conversation overlay -> grouping metadata
         // on the executable process (grouped message exchanges run
@@ -155,10 +167,16 @@ public class BpmnRuntimeService {
      */
     public StartResult start(String tenantId, String key, Map<String, Object> variables,
                              Set<String> callerGroups) {
+        return start(tenantId, key, variables, callerGroups, null);
+    }
+
+    /** As above, plus the caller user for assignment-target policy checks. */
+    public StartResult start(String tenantId, String key, Map<String, Object> variables,
+                             Set<String> callerGroups, String callerUserId) {
         // 404 for another tenant's (or a missing) definition before touching the engine.
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.BPMN, key);
-        List<String> warnings = securityPolicyService.enforce(tenantId,
+        List<String> warnings = securityPolicyService.enforce(tenantId, callerUserId,
                 callerGroups, SecurityPolicyKeys.all(definition),
                 "process start");
         if (latestDeployed(tenantId, key) == null) {
@@ -222,16 +240,48 @@ public class BpmnRuntimeService {
      */
     public CompleteTaskResult completeTask(String tenantId, String taskId,
                                            Map<String, Object> variables) {
+        return completeTask(tenantId, taskId, variables, null);
+    }
+
+    /**
+     * As above with the completer identity: authority-enforced tasks
+     * (srAuthorityEnforce / sr:reference authorityEnforce) check the
+     * completer's limit and segregation of duties before completing.
+     */
+    public CompleteTaskResult completeTask(String tenantId, String taskId,
+                                           Map<String, Object> variables,
+                                           String completer) {
+        return completeTask(tenantId, taskId, variables, completer,
+                java.util.Set.of());
+    }
+
+    public CompleteTaskResult completeTask(String tenantId, String taskId,
+                                           Map<String, Object> variables,
+                                           String completer,
+                                           java.util.Set<String> groups) {
         Map<String, Object> vars = variables == null ? Map.of() : variables;
         var bpmnTask = taskService.createTaskQuery().taskId(taskId).singleResult();
         if (bpmnTask != null) {
             requireTaskTenant(tenantId, bpmnTask.getTenantId(), taskId);
-            taskService.complete(taskId, vars);
+            // The BPMN task service also sees CMMN tasks (shared table).
+            boolean cmmn = bpmnTask.getScopeDefinitionId() != null
+                    && bpmnTask.getProcessDefinitionId() == null;
+            enforceAbacComplete(tenantId, bpmnTask, cmmn, completer, groups);
+            authorityEnforcement.enforceComplete(tenantId, bpmnTask, cmmn,
+                    completer, vars);
+            if (cmmn) {
+                cmmnTaskService.complete(taskId, vars);
+            } else {
+                taskService.complete(taskId, vars);
+            }
             return new CompleteTaskResult(taskId, true);
         }
         var cmmnTask = cmmnTaskService.createTaskQuery().taskId(taskId).singleResult();
         if (cmmnTask != null) {
             requireTaskTenant(tenantId, cmmnTask.getTenantId(), taskId);
+            enforceAbacComplete(tenantId, cmmnTask, true, completer, groups);
+            authorityEnforcement.enforceComplete(tenantId, cmmnTask, true,
+                    completer, vars);
             cmmnTaskService.complete(taskId, vars);
             return new CompleteTaskResult(taskId, true);
         }
@@ -239,11 +289,25 @@ public class BpmnRuntimeService {
                 "No task '" + taskId + "' in this tenant");
     }
 
+    private void enforceAbacComplete(String tenantId,
+                                     org.flowable.task.api.Task task,
+                                     boolean cmmn, String completer,
+                                     java.util.Set<String> groups) {
+        var resource = abacResources.forTask(tenantId, task, cmmn);
+        if (!resource.policyKeys().isEmpty()) {
+            securityPolicyService.enforce(tenantId, completer,
+                    groups == null ? java.util.Set.of() : groups,
+                    resource.policyKeys(), "complete", resource);
+        }
+    }
+
     private void requireTaskTenant(String tenantId, String taskTenantId,
                                    String taskId) {
         String engineTenant = EngineTenant.engineTenantId(tenantId);
+        // CMMN deploys under the explicit "default" tenant while BPMN uses
+        // a blank engine tenant; both read as the default tenant.
         boolean matches = engineTenant == null
-                ? taskTenantId == null || taskTenantId.isBlank()
+                ? EngineTenant.isDefault(taskTenantId)
                 : engineTenant.equals(taskTenantId);
         if (!matches) {
             throw new ModelingException(ErrorCodes.TASK_NOT_FOUND, 404,

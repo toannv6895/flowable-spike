@@ -17,6 +17,14 @@ export type CmmnNodeType =
 
 export interface CmmnNodeProps {
   assignee?: string;
+  /** AssignmentTarget JSON string (picker); compile -> assignee/candidates.
+   *  Diagram/Lifecycle/XML cùng đọc/ghi field này. */
+  assignmentTarget?: string;
+  /** Authority: chặn complete khi approver vượt hạn mức. */
+  authorityEnforce?: boolean;
+  authorityAmountVariable?: string;
+  /** Segregation of duties: initiator không tự duyệt. */
+  segregationOfDuties?: boolean;
   /** Candidate users/groups (text, phân tách dấu phẩy) cho humanTask. */
   candidates?: string;
   formKey?: string;
@@ -179,6 +187,8 @@ export type LifecyclePreset =
 /** Thuộc tính cấp case (panel Case khi không chọn element). */
 export interface CmmnCaseProps {
   securityPolicyKey?: string;
+  /** Security policy rules JSON: [{action, target}] (picker). */
+  securityPolicyRules?: string;
   sequenceKey?: string;
   businessStatus?: string;
   caseViewPageKey?: string;
@@ -241,7 +251,8 @@ export interface CmmnGraph {
 }
 
 export const CMMN_CASE_PROP_FIELDS = [
-  'securityPolicyKey', 'sequenceKey', 'businessStatus', 'caseViewPageKey',
+  'securityPolicyKey', 'securityPolicyRules', 'sequenceKey',
+  'businessStatus', 'caseViewPageKey',
   'initiator', 'candidateStarterGroups', 'caseRoles', 'category',
   'documentation',
 ] as const;
@@ -418,10 +429,12 @@ const PROP_FIELDS = [
   'emailTo', 'emailSubject', 'emailBody', 'assigneeType',
   'assigneeExpression', 'routingDecisionKey', 'automationKind',
   'documentTemplate', 'duplicateKeyFields', 'updateVariables',
+  'assignmentTarget', 'authorityAmountVariable',
 ] as const;
 const PROP_FLAGS = [
   'repeatable', 'required', 'manualActivation', 'discretionary', 'autoComplete',
   'blocking', 'approvalLinkEnabled', 'waitForChild',
+  'authorityEnforce', 'segregationOfDuties',
 ] as const;
 
 /** Chuẩn hoá content đọc từ backend; null nếu không phải graph. */
@@ -618,6 +631,11 @@ export const SR_CMMN_MODDLE = {
       { name: 'duplicateKeyFields', isAttr: true, type: 'String' },
       { name: 'updateVariables', isAttr: true, type: 'String' },
       { name: 'approvalLinkEnabled', isAttr: true, type: 'String' },
+      { name: 'assignmentTarget', isAttr: true, type: 'String' },
+      { name: 'authorityEnforce', isAttr: true, type: 'String' },
+      { name: 'authorityAmountVariable', isAttr: true, type: 'String' },
+      { name: 'segregationOfDuties', isAttr: true, type: 'String' },
+      { name: 'securityPolicyRules', isAttr: true, type: 'String' },
       { name: 'waitForChild', isAttr: true, type: 'String' },
       { name: 'sentryGenerated', isAttr: true, type: 'String' },
     ],

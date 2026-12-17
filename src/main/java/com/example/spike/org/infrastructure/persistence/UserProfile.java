@@ -43,6 +43,17 @@ public class UserProfile {
     @Column(name = "manager_user_id")
     private String managerUserId;
 
+    /**
+     * Local manager override (field ownership: IdP owns managerUserId,
+     * the org overlay may override it until the expiry; sync must not
+     * silently overwrite an active override).
+     */
+    @Column(name = "manager_override_user_id")
+    private String managerOverrideUserId;
+
+    @Column(name = "manager_override_expires_at")
+    private Instant managerOverrideExpiresAt;
+
     @Column(nullable = false)
     private boolean active = true;
 
@@ -64,6 +75,10 @@ public class UserProfile {
     @Column(name = "last_sync_at")
     private Instant lastSyncAt;
 
+    /** SCIM extension attributes JSON (WSO2/custom schemas), round-tripped. */
+    @Column(name = "scim_extension_json", length = 20000)
+    private String scimExtensionJson;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -81,8 +96,21 @@ public class UserProfile {
     public void setEmail(String email) { this.email = email; }
     public Long getOrgUnitId() { return orgUnitId; }
     public void setOrgUnitId(Long orgUnitId) { this.orgUnitId = orgUnitId; }
-    public String getManagerUserId() { return managerUserId; }
+    public String getManagerUserId() {
+        if (managerOverrideUserId != null && !managerOverrideUserId.isBlank()
+                && (managerOverrideExpiresAt == null
+                        || managerOverrideExpiresAt.isAfter(Instant.now()))) {
+            return managerOverrideUserId;
+        }
+        return managerUserId;
+    }
+    /** Raw IdP-owned manager, ignoring any local override. */
+    public String getIdpManagerUserId() { return managerUserId; }
     public void setManagerUserId(String managerUserId) { this.managerUserId = managerUserId; }
+    public String getManagerOverrideUserId() { return managerOverrideUserId; }
+    public void setManagerOverrideUserId(String v) { managerOverrideUserId = v; }
+    public Instant getManagerOverrideExpiresAt() { return managerOverrideExpiresAt; }
+    public void setManagerOverrideExpiresAt(Instant v) { managerOverrideExpiresAt = v; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
     public String getExternalId() { return externalId; }
@@ -95,6 +123,8 @@ public class UserProfile {
     public void setJobTitle(String jobTitle) { this.jobTitle = jobTitle; }
     public Instant getLastSyncAt() { return lastSyncAt; }
     public void setLastSyncAt(Instant lastSyncAt) { this.lastSyncAt = lastSyncAt; }
+    public String getScimExtensionJson() { return scimExtensionJson; }
+    public void setScimExtensionJson(String v) { scimExtensionJson = v; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void touch() { this.updatedAt = Instant.now(); }

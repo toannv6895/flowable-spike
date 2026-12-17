@@ -117,6 +117,8 @@ public class OrgDirectoryService {
         unit.setActive(request.active() == null || request.active());
         unit.setSortOrder(request.sortOrder());
         unit.setDescription(blankToNull(request.description()));
+        unit.setValidFrom(parseInstant(request.validFrom(), false));
+        unit.setValidTo(parseInstant(request.validTo(), true));
         return getUnit(t, String.valueOf(units.save(unit).getId()));
     }
 
@@ -145,6 +147,12 @@ public class OrgDirectoryService {
         }
         if (request.description() != null) {
             unit.setDescription(blankToNull(request.description()));
+        }
+        if (request.validFrom() != null) {
+            unit.setValidFrom(parseInstant(request.validFrom(), false));
+        }
+        if (request.validTo() != null) {
+            unit.setValidTo(parseInstant(request.validTo(), true));
         }
         unit.touch();
         units.save(unit);
@@ -319,7 +327,7 @@ public class OrgDirectoryService {
         user.setManagerUserId(resolveUserManager(t, userId, request.managerUserId()));
         user.setActive(request.active() == null || request.active());
         users.save(user);
-        replacePositions(t, user, requestedPositionCodes(request));
+        replacePositions(t, user, requestedPositionCodes(request), request);
         return getUser(t, userId);
     }
 
@@ -347,7 +355,7 @@ public class OrgDirectoryService {
         users.save(user);
         List<String> codes = requestedPositionCodes(request);
         if (codes != null) {
-            replacePositions(t, user, codes);
+            replacePositions(t, user, codes, request);
         }
         return getUser(t, user.getUserId());
     }
@@ -401,7 +409,8 @@ public class OrgDirectoryService {
     }
 
     /** Replaces the user's position assignments; first code is primary. */
-    private void replacePositions(String tenant, UserProfile user, List<String> codes) {
+    private void replacePositions(String tenant, UserProfile user, List<String> codes,
+            UserRequest request) {
         if (codes == null) {
             return;
         }
@@ -422,6 +431,12 @@ public class OrgDirectoryService {
             assignment.setOrgUnitId(user.getOrgUnitId());
             assignment.setPrimaryPosition(i == 0);
             assignment.setActive(true);
+            if (request != null) {
+                assignment.setValidFrom(parseInstant(
+                        request.positionValidFrom(), false));
+                assignment.setValidTo(parseInstant(
+                        request.positionValidTo(), true));
+            }
             userPositions.save(assignment);
         }
     }
@@ -763,7 +778,10 @@ public class OrgDirectoryService {
         return new UnitView(unit.getId(), unit.getTenantId(), unit.getCode(), unit.getName(),
                 unit.getParentId(), parent == null ? null : parent.getCode(),
                 unit.getManagerUserId(), unit.getType(), unit.isActive(), unit.getSortOrder(),
-                unit.getDescription(), childCount, userCount);
+                unit.getDescription(), childCount, userCount,
+                unit.getValidFrom() == null ? null : unit.getValidFrom().toString(),
+                unit.getValidTo() == null ? null : unit.getValidTo().toString(),
+                unit.activeAt(Instant.now()));
     }
 
     private PositionView positionView(Position position, Map<Long, OrgUnit> byId,
@@ -779,7 +797,8 @@ public class OrgDirectoryService {
                               Map<String, Position> positionByCode,
                               List<UserPosition> assignments) {
         OrgUnit unit = user.getOrgUnitId() == null ? null : byId.get(user.getOrgUnitId());
-        List<UserPosition> active = assignments.stream().filter(UserPosition::isActive).toList();
+        List<UserPosition> active = assignments.stream()
+                .filter(a -> a.activeAt(Instant.now())).toList();
         List<String> codes = active.stream().map(UserPosition::getPositionCode).sorted().toList();
         String primary = active.stream().filter(UserPosition::isPrimaryPosition)
                 .map(UserPosition::getPositionCode).findFirst()

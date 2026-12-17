@@ -7,8 +7,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.example.spike.identity.directory.DirectoryProperties;
 import com.example.spike.identity.domain.ErrorCodes;
 import com.example.spike.identity.domain.IdentityException;
+import com.example.spike.identity.mapping.GroupMappingService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -35,9 +39,12 @@ import org.springframework.stereotype.Component;
  * at all is 403 {@code IDENTITY_TENANT_MISSING}; no user claim is 401
  * {@code IDENTITY_USER_MISSING}. Entra groups overage
  * ({@code _claim_names} naming {@code groups}) sets
- * {@code groupsOverage} and yields no groups — resolving it needs the
- * Graph directory (separate P1), so the caller stays unprivileged
- * rather than silently privileged.
+ * {@code groupsOverage}; resolution unions canonical synced membership
+ * with a Graph transitiveMemberOf lookup through the objectId->groupKey
+ * mapping table ({@link EntraOverageService}). Unresolved overage stays
+ * unprivileged rather than silently privileged. Raw group values that
+ * are Entra objectIds also resolve through that mapping table when no
+ * config {@code group-mappings} entry covers them.
  */
 @Component
 public class IdentityClaimMapper {
@@ -57,7 +64,9 @@ public class IdentityClaimMapper {
                                  String name, String email, String sid,
                                  List<String> allowedFeatures,
                                  String userDefinitionKey,
-                                 boolean groupsOverage) {
+                                 boolean groupsOverage, String oid,
+                                 String acr, List<String> amr,
+                                 java.time.Instant authTime, String jti) {
     }
 
     /** Effective claim names + scopes after preset defaults are applied. */
@@ -68,13 +77,29 @@ public class IdentityClaimMapper {
     }
 
     private final IdentityProperties properties;
+    private final GroupMappingService groupMappings;
+    private final EntraOverageService overage;
+
+    @Autowired
+    public IdentityClaimMapper(IdentityProperties properties,
+                               ObjectProvider<GroupMappingService> groupMappings,
+                               ObjectProvider<EntraOverageService> overage) {
+        this.properties = properties;
+        this.groupMappings = groupMappings == null ? null
+                : groupMappings.getIfAvailable();
+        this.overage = overage == null ? null : overage.getIfAvailable();
+    }
 
     public IdentityClaimMapper(IdentityProperties properties) {
-        this.properties = properties;
+        this(properties, null, null);
     }
 
     public ClaimNames claimNames() {
-        IdentityProperties.Oidc oidc = properties.getOidc();
+        return claimNames(properties.getOidc());
+    }
+
+    /** Claim names for a specific tenant provider's OIDC settings. */
+    public ClaimNames claimNames(IdentityProperties.Oidc oidc) {
         String preset = oidc.getPreset() == null ? ""
                 : oidc.getPreset().trim().toLowerCase();
         // Preset defaults: user/groups/roles/tenant/scopes.
@@ -104,6 +129,17 @@ public class IdentityClaimMapper {
                 scopes = List.of("openid", "profile", "email", "groups",
                         "roles");
             }
+            case IdentityProperties.PRESET_COGNITO -> {
+                // AWS Cognito user pools: groups ride in the ID/access
+                // token as cognito:groups (no groups scope exists);
+                // tenant only via a custom attribute, so deployments
+                // without one must set default-tenant.
+                user = "cognito:username";
+                groups = "cognito:groups";
+                roles = "cognito:roles";
+                tenant = "custom:tenant_id";
+                scopes = List.of("openid", "profile", "email");
+            }
             default -> {
                 // generic: defaults above
             }
@@ -127,8 +163,13 @@ public class IdentityClaimMapper {
     }
 
     public MappedIdentity map(Map<String, Object> claims) {
-        ClaimNames names = claimNames();
-        IdentityProperties.Oidc oidc = properties.getOidc();
+        return map(claims, properties.getOidc());
+    }
+
+    /** Map claims under a specific tenant provider's settings. */
+    public MappedIdentity map(Map<String, Object> claims,
+                              IdentityProperties.Oidc oidc) {
+        ClaimNames names = claimNames(oidc);
         String user = text(claims, names.user());
         if (user == null) {
             // Fall back to the stable subject before failing: several
@@ -145,7 +186,7 @@ public class IdentityClaimMapper {
         String[] tenantFromAuthority = new String[1];
         String[] userDefinition = new String[1];
         for (String raw : values(claims, names.groups())) {
-            addAuthority(groups, raw, tenantFromAuthority, userDefinition,
+            addAuthority(oidc, groups, raw, tenantFromAuthority, userDefinition,
                     false, roles);
         }
         List<String> roleValues = values(claims, names.roles());
@@ -160,7 +201,7 @@ public class IdentityClaimMapper {
             roleValues = values(claims, WSO2_ROLE_CLAIM);
         }
         for (String raw : roleValues) {
-            addAuthority(groups, raw, tenantFromAuthority, userDefinition,
+            addAuthority(oidc, groups, raw, tenantFromAuthority, userDefinition,
                     true, roles);
         }
         String userDefinitionKey = firstNonBlank(
@@ -170,7 +211,7 @@ public class IdentityClaimMapper {
         if (userDefinitionKey != null) {
             groups.add(USER_DEFINITION_GROUP_PREFIX + userDefinitionKey);
         }
-        String tenant = resolveTenant(claims, names, tenantFromAuthority[0]);
+        String tenant = resolveTenant(oidc, claims, names, tenantFromAuthority[0]);
         if (tenant == null) {
             throw new IdentityException(ErrorCodes.TENANT_MISSING, 403,
                     "Token has no '" + names.tenant()
@@ -189,11 +230,40 @@ public class IdentityClaimMapper {
                     text(claims, "preferred_username"));
             email = upn != null && upn.contains("@") ? upn : null;
         }
+        boolean overageFlag = groupsOverage(claims);
+        String oid = text(claims, "oid");
+        if (overageFlag && overage != null) {
+            var resolved = overage.resolve(tenant, user, subject, oid);
+            if (resolved.isPresent()) {
+                groups.addAll(resolved.get());
+                overageFlag = false;
+            }
+        }
         return new MappedIdentity(user, subject, tenant,
                 List.copyOf(groups), List.copyOf(roles), name, email,
                 text(claims, "sid"),
                 allowedFeatures(claims, names),
-                userDefinitionKey, groupsOverage(claims));
+                userDefinitionKey, overageFlag, oid,
+                text(claims, "acr"), values(claims, "amr"),
+                authTime(claims), text(claims, "jti"));
+    }
+
+    /** auth_time claim (epoch seconds or ISO instant), null absent. */
+    static java.time.Instant authTime(Map<String, Object> claims) {
+        Object v = claims.get("auth_time");
+        if (v instanceof Number n) {
+            return java.time.Instant.ofEpochSecond(n.longValue());
+        }
+        if (v != null && !String.valueOf(v).isBlank()) {
+            try {
+                return java.time.Instant.ofEpochSecond(
+                        Long.parseLong(String.valueOf(v).trim()));
+            } catch (NumberFormatException e) {
+                try { return java.time.Instant.parse(String.valueOf(v).trim()); }
+                catch (RuntimeException ignored) { return null; }
+            }
+        }
+        return null;
     }
 
     private List<String> allowedFeatures(Map<String, Object> claims,
@@ -203,9 +273,9 @@ public class IdentityClaimMapper {
                 ? values(claims, "allowedFeatures") : features;
     }
 
-    private String resolveTenant(Map<String, Object> claims,
+    private String resolveTenant(IdentityProperties.Oidc oidc,
+                                 Map<String, Object> claims,
                                  ClaimNames names, String fromAuthority) {
-        IdentityProperties.Oidc oidc = properties.getOidc();
         if (fromAuthority != null) {
             return fromAuthority;
         }
@@ -220,14 +290,21 @@ public class IdentityClaimMapper {
         return fallback != null ? fallback : raw;
     }
 
-    private void addAuthority(Set<String> groups, String rawValue,
+    private void addAuthority(IdentityProperties.Oidc oidc, Set<String> groups,
+                              String rawValue,
                               String[] tenant, String[] userDefinition,
                               boolean fromRoles, Set<String> roles) {
         String raw = blankToNull(rawValue);
         if (raw == null) {
             return;
         }
-        String mapped = properties.getOidc().getGroupMappings().get(raw);
+        String mapped = oidc.getGroupMappings().get(raw);
+        if ((mapped == null || mapped.isBlank()) && groupMappings != null) {
+            // Entra groups claim carries objectIds: resolve via mapping
+            // table (tenant not resolved yet; unique-row lookup).
+            mapped = groupMappings.lookup(oidc.getDefaultTenant(),
+                    DirectoryProperties.TYPE_ENTRA, raw).orElse(null);
+        }
         String value = mapped != null && !mapped.isBlank()
                 ? mapped.trim() : raw;
         if (value.startsWith(TENANT_PREFIX)) {
@@ -250,8 +327,7 @@ public class IdentityClaimMapper {
         if (value == null) {
             return;
         }
-        String remapped = properties.getOidc().getGroupMappings()
-                .get(value);
+        String remapped = oidc.getGroupMappings().get(value);
         if (remapped != null && !remapped.isBlank()) {
             value = remapped.trim();
         }
@@ -261,11 +337,18 @@ public class IdentityClaimMapper {
         }
     }
 
-    /** Entra claim overage: _claim_names maps groups to a Graph source. */
+    /**
+     * Entra claim overage: _claim_names maps groups to a Graph source
+     * (v2 tokens), or hasGroups=true (v1 tokens).
+     */
     static boolean groupsOverage(Map<String, Object> claims) {
         Object claimNames = claims.get("_claim_names");
-        return claimNames instanceof Map<?, ?> map
-                && map.containsKey("groups");
+        if (claimNames instanceof Map<?, ?> map && map.containsKey("groups")) {
+            return true;
+        }
+        Object hasGroups = claims.get("hasGroups");
+        return Boolean.TRUE.equals(hasGroups)
+                || "true".equalsIgnoreCase(String.valueOf(hasGroups));
     }
 
     /** Claim value at a dotted path as text; null when absent/blank. */

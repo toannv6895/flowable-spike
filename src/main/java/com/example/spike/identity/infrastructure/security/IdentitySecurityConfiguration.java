@@ -3,10 +3,12 @@ package com.example.spike.identity.infrastructure.security;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.application.BffSessionService;
 import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
+import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.identity.domain.ErrorCodes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,12 +76,16 @@ public class IdentitySecurityConfiguration {
     /** Identity endpoints reachable before authentication (oidc mode). */
     static final List<String> IDENTITY_PUBLIC_PATHS = List.of(
             "/api/identity/config",
+            "/api/identity/discovery",
             "/api/identity/login",
             "/api/identity/callback",
             "/api/identity/logout",
             "/api/identity/back-channel-logout",
+            "/api/identity/front-channel-logout",
+            "/api/identity/step-up",
             "/api/identity/saml/**",
             // SCIM provisioning carries its own provisioner bearer auth.
+            "/api/identity/sync/event",
             "/scim/v2/**");
 
     private final IdentityProperties properties;
@@ -87,18 +93,36 @@ public class IdentitySecurityConfiguration {
     private final BffSessionService sessions;
     private final OidcClientService oidcClient;
     private final IdentityClaimMapper claimMapper;
+    private final CanonicalMembershipService membership;
+    private final TenantProviderRegistry registry;
+    private final org.springframework.beans.factory.ObjectProvider<
+            com.example.spike.identity.access.AppAccessService> access;
+    private final org.springframework.beans.factory.ObjectProvider<
+            com.example.spike.serviceregistry.application.CurrentUserContext>
+            userContext;
 
     public IdentitySecurityConfiguration(
             IdentityProperties properties,
             ObjectProvider<JwtDecoder> jwtDecoderProvider,
             BffSessionService sessions,
             OidcClientService oidcClient,
-            IdentityClaimMapper claimMapper) {
+            IdentityClaimMapper claimMapper,
+            CanonicalMembershipService membership,
+            TenantProviderRegistry registry,
+            org.springframework.beans.factory.ObjectProvider<
+                    com.example.spike.identity.access.AppAccessService> access,
+            org.springframework.beans.factory.ObjectProvider<
+                    com.example.spike.serviceregistry.application
+                            .CurrentUserContext> userContext) {
         this.properties = properties;
         this.jwtDecoderProvider = jwtDecoderProvider;
         this.sessions = sessions;
         this.oidcClient = oidcClient;
         this.claimMapper = claimMapper;
+        this.membership = membership;
+        this.registry = registry;
+        this.access = access;
+        this.userContext = userContext;
     }
 
     @Bean
@@ -119,6 +143,9 @@ public class IdentitySecurityConfiguration {
             // and enforces CSRF when its cookie is presented.
             http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
                     .addFilterBefore(sessionFilter(),
+                            AuthorizationFilter.class)
+                    .addFilterBefore(
+                            new RuntimeIdentityGuardFilter(properties),
                             AuthorizationFilter.class);
             return http.build();
         }
@@ -130,7 +157,7 @@ public class IdentitySecurityConfiguration {
                             + "secret:// reference, not a plain secret");
         }
         JwtDecoder decoder = jwtDecoderProvider.getIfAvailable(
-                this::buildDecoderFromProperties);
+                () -> new ReloadableJwtDecoder());
         List<String> publicPaths = new ArrayList<>(
                 properties.getOidc().getPublicPaths());
         publicPaths.addAll(IDENTITY_PUBLIC_PATHS);
@@ -162,12 +189,15 @@ public class IdentitySecurityConfiguration {
                                         403, ErrorCodes.FORBIDDEN,
                                         "Authenticated caller is not allowed")))
                 .addFilterBefore(new OpaqueTokenIntrospectionFilter(
-                                properties, oidcClient, claimMapper),
+                                properties, oidcClient, claimMapper, registry,
+                                access == null ? null : access.getIfAvailable()),
                         BearerTokenAuthenticationFilter.class)
                 .addFilterBefore(sessionFilter(),
                         BearerTokenAuthenticationFilter.class)
-                .addFilterAfter(new JwtIdentityBridgeFilter(properties,
-                                claimMapper),
+                .addFilterAfter(jwtBridgeFilter(),
+                        BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(
+                        new RuntimeIdentityGuardFilter(properties),
                         BearerTokenAuthenticationFilter.class);
         LOG.info("spike.identity.mode=oidc — Bearer JWT required "
                 + "(issuer={}, jwkSetUri={}, userClaim={}, groupsClaim={}, "
@@ -181,11 +211,74 @@ public class IdentitySecurityConfiguration {
     }
 
     private BffSessionFilter sessionFilter() {
-        return new BffSessionFilter(properties, sessions, oidcClient);
+        var filter = new BffSessionFilter(properties, sessions, oidcClient,
+                claimMapper, membership, registry);
+        filter.setUserContext(userContext == null ? null
+                : userContext.getIfAvailable());
+        return filter;
     }
 
-    private JwtDecoder buildDecoderFromProperties() {
-        IdentityProperties.Oidc oidc = properties.getOidc();
+    private JwtIdentityBridgeFilter jwtBridgeFilter() {
+        var filter = new JwtIdentityBridgeFilter(properties, claimMapper,
+                registry, access == null ? null : access.getIfAvailable());
+        filter.setUserContext(userContext == null ? null
+                : userContext.getIfAvailable());
+        return filter;
+    }
+
+    /**
+     * Multi-issuer Bearer decoder: the unverified iss claim selects the
+     * tenant provider (registry), whose JWKS/issuer/audience validate
+     * the token. Decoders are cached per provider fingerprint and
+     * rebuilt after runtime reload. Unknown issuer with multiple
+     * tenant providers is rejected; single-provider deployments keep
+     * the env decoder behaviour.
+     */
+    final class ReloadableJwtDecoder implements JwtDecoder {
+        private final java.util.Map<String, JwtDecoder> decoders =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
+        @Override
+        public Jwt decode(String token)
+                throws org.springframework.security.oauth2.jwt.JwtException {
+            String issuer = unverifiedIssuer(token);
+            var provider = registry.forIssuer(issuer);
+            IdentityProperties.Oidc oidc;
+            if (provider.isPresent()) {
+                oidc = provider.get().oidc();
+            } else if (registry.hasMultipleProviders()) {
+                throw new org.springframework.security.oauth2.jwt.JwtException(
+                        "Unknown token issuer for tenant providers");
+            } else {
+                oidc = properties.getOidc();
+            }
+            String fingerprint = oidc.getIssuerUri() + "|"
+                    + oidc.getJwkSetUri() + "|" + oidc.getAudience();
+            JwtDecoder decoder = decoders.computeIfAbsent(fingerprint,
+                    k -> buildDecoder(oidc));
+            return decoder.decode(token);
+        }
+
+        private String unverifiedIssuer(String token) {
+            try {
+                String[] parts = token.split("\\.");
+                if (parts.length < 2) {
+                    return null;
+                }
+                String payload = new String(java.util.Base64.getUrlDecoder()
+                        .decode(parts[1]),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                var matcher = java.util.regex.Pattern
+                        .compile("\"iss\"\s*:\s*\"([^\"]+)\"")
+                        .matcher(payload);
+                return matcher.find() ? matcher.group(1) : null;
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+    }
+
+    private JwtDecoder buildDecoder(IdentityProperties.Oidc oidc) {
         String issuer = blankToNull(oidc.getIssuerUri());
         String jwkSetUri = blankToNull(oidc.getJwkSetUri());
         if (issuer == null && jwkSetUri == null) {

@@ -352,6 +352,61 @@ class OidcBffTest {
         assertThat(okta.claimNames().user())
                 .isEqualTo("preferred_username");
         assertThat(okta.claimNames().scopes()).contains("offline_access");
+
+        // Cognito: cognito:username/groups claims, custom tenant
+        // attribute, no groups/offline_access scope.
+        IdentityProperties cognitoProps = properties("cognito");
+        cognitoProps.getOidc().setDefaultTenant("default");
+        IdentityClaimMapper cognito =
+                new IdentityClaimMapper(cognitoProps);
+        var cognitoIdentity = cognito.map(Map.of(
+                "sub", "cog-1", "cognito:username", "dave@example.com",
+                "cognito:groups", List.of("admin"),
+                "email", "dave@example.com", "name", "Dave"));
+        assertThat(cognitoIdentity.user())
+                .isEqualTo("dave@example.com");
+        assertThat(cognitoIdentity.tenant()).isEqualTo("default");
+        assertThat(cognitoIdentity.groups())
+                .containsExactly("admin");
+        assertThat(cognito.claimNames().scopes())
+                .containsExactly("openid", "profile", "email");
+    }
+
+    @Test
+    void cognitoLogoutUrlUsesClientIdAndLogoutUri() {
+        IdentityProperties props = properties("cognito");
+        props.setMode(IdentityProperties.MODE_OIDC);
+        props.getOidc().setIssuerUri(
+                "https://cognito-idp.ap-southeast-1.amazonaws.com/"
+                        + "ap-southeast-1_test");
+        props.getOidc().setAuthorizationUri(
+                "https://example.auth.ap-southeast-1.amazoncognito.com"
+                        + "/oauth2/authorize");
+        props.getOidc().setTokenUri(
+                "https://example.auth.ap-southeast-1.amazoncognito.com"
+                        + "/oauth2/token");
+        props.getOidc().setUserInfoUri(
+                "https://example.auth.ap-southeast-1.amazoncognito.com"
+                        + "/oauth2/userInfo");
+        props.getOidc().setJwkSetUri(
+                "https://cognito-idp.ap-southeast-1.amazonaws.com/"
+                        + "ap-southeast-1_test/.well-known/jwks.json");
+        props.getOidc().setClientId("cognito-client");
+        props.getOidc().setRedirectUri(
+                "http://localhost:8080/api/identity/callback");
+        props.getOidc().setPostLogoutRedirectUri(
+                "http://localhost:5173/");
+        OidcClientService client = new OidcClientService(props,
+                new IdentityClaimMapper(props),
+                new SecretResolver(new MockEnvironment()));
+        // No end_session_endpoint in Cognito discovery: /logout is
+        // derived from the hosted UI domain, with client_id +
+        // logout_uri instead of id_token_hint.
+        assertThat(client.endSessionUrl("id-token"))
+                .isEqualTo("https://example.auth.ap-southeast-1"
+                        + ".amazoncognito.com/logout"
+                        + "?client_id=cognito-client"
+                        + "&logout_uri=http%3A%2F%2Flocalhost%3A5173%2F");
     }
 
     @Test

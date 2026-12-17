@@ -3,6 +3,7 @@ package com.example.spike.sla.application;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.example.spike.assignment.application.AssignmentTargetService;
 import com.example.spike.org.domain.OrgDefaults;
 import com.example.spike.sla.domain.ActionTypes;
 import com.example.spike.sla.domain.CalendarTypes;
@@ -12,6 +13,7 @@ import com.example.spike.sla.domain.SuspendLimitTypes;
 import com.example.spike.sla.domain.TimeUnits;
 import com.example.spike.sla.domain.ValidationProblem;
 import tools.jackson.databind.JsonNode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -22,7 +24,29 @@ import org.springframework.stereotype.Component;
 @Component
 public class SlaDefinitionValidator {
 
+    private final AssignmentTargetService assignmentTargets;
+
+    /** Structural-only validation (unit tests without a directory). */
+    public SlaDefinitionValidator() {
+        this(null);
+    }
+
+    @Autowired
+    public SlaDefinitionValidator(AssignmentTargetService assignmentTargets) {
+        this.assignmentTargets = assignmentTargets;
+    }
+
     public List<ValidationProblem> validate(JsonNode content) {
+        return validate(null, content);
+    }
+
+    /** Tenant-aware: assignmentTarget keys check the tenant directory. */
+    public List<ValidationProblem> validate(String tenantId, JsonNode content) {
+        return validateInternal(tenantId, content);
+    }
+
+    private List<ValidationProblem> validateInternal(String tenantId,
+                                                     JsonNode content) {
         List<ValidationProblem> problems = new ArrayList<>();
         if (content == null || !content.isObject()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DEFINITION,
@@ -53,10 +77,10 @@ public class SlaDefinitionValidator {
                     "Missing reaction (in-progress start) time configuration", problems);
         }
         validateSuspend(content, problems);
-        validateSteps(content.get("initializationDefinitions"), problems);
-        validateSteps(content.get("assignmentDefinitions"), problems);
-        validateSteps(content.get("completionDefinitions"), problems);
-        validateEscalationSteps(content.get("escalationDefinitions"), problems);
+        validateSteps(tenantId, content.get("initializationDefinitions"), problems);
+        validateSteps(tenantId, content.get("assignmentDefinitions"), problems);
+        validateSteps(tenantId, content.get("completionDefinitions"), problems);
+        validateEscalationSteps(tenantId, content.get("escalationDefinitions"), problems);
         return problems;
     }
 
@@ -219,7 +243,7 @@ public class SlaDefinitionValidator {
         }
     }
 
-    private void validateSteps(JsonNode steps, List<ValidationProblem> problems) {
+    private void validateSteps(String tenantId, JsonNode steps, List<ValidationProblem> problems) {
         if (steps == null || steps.isNull()) {
             return;
         }
@@ -228,11 +252,11 @@ public class SlaDefinitionValidator {
             return;
         }
         for (JsonNode step : steps) {
-            validateStep(step, problems);
+            validateStep(tenantId, step, problems);
         }
     }
 
-    private void validateEscalationSteps(JsonNode steps, List<ValidationProblem> problems) {
+    private void validateEscalationSteps(String tenantId, JsonNode steps, List<ValidationProblem> problems) {
         if (steps == null || steps.isNull()) {
             return;
         }
@@ -275,11 +299,11 @@ public class SlaDefinitionValidator {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_TIME_UNIT,
                         "escalationTimeUnit must be one of second, minute, hour, day"));
             }
-            validateStep(step, problems);
+            validateStep(tenantId, step, problems);
         }
     }
 
-    private void validateStep(JsonNode step, List<ValidationProblem> problems) {
+    private void validateStep(String tenantId, JsonNode step, List<ValidationProblem> problems) {
         if (step == null || !step.isObject()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_STEP_CONFIG, "Step must be an object"));
             return;
@@ -344,12 +368,19 @@ public class SlaDefinitionValidator {
                 } else {
                     for (JsonNode entry : payload) {
                         String type = entry.isObject() ? text(entry, "type") : null;
-                        if (type == null || !ActionTypes.ASSIGNMENT_TYPES.contains(type)) {
+                        boolean hasTarget = entry.isObject()
+                                && (entry.get("assignmentTarget") != null
+                                        && entry.get("assignmentTarget").isObject()
+                                        || entry.get("target") != null
+                                                && entry.get("target").isObject());
+                        if ((type == null && !hasTarget)
+                                || type != null
+                                        && !ActionTypes.ASSIGNMENT_TYPES.contains(type)) {
                             problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_CONFIG,
                                     "Assignment type is invalid"));
                         }
                         if (entry.isObject()) {
-                            validateAssignmentSelection(entry, problems);
+                            validateAssignmentSelection(tenantId, entry, problems);
                         }
                     }
                 }
@@ -363,11 +394,39 @@ public class SlaDefinitionValidator {
      * entry (selection orgRule or targetType org) needs a known rule, a
      * positionCode for the position rule and an amount for authority.
      */
-    private void validateAssignmentSelection(JsonNode entry, List<ValidationProblem> problems) {
+    private void validateAssignmentSelection(String tenantId, JsonNode entry, List<ValidationProblem> problems) {
         String selection = text(entry, "selection");
         if (selection != null && !ActionTypes.SELECTION_TYPES.contains(selection)) {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_CONFIG,
-                    "Assignment selection must be one of static, expression, orgRule"));
+                    "Assignment selection must be one of static, expression, orgRule, "
+                            + "assignmentTarget"));
+            return;
+        }
+        JsonNode targetNode = entry.get("assignmentTarget");
+        if (targetNode == null || !targetNode.isObject()) {
+            targetNode = entry.get("target");
+        }
+        if (ActionTypes.SELECTION_ASSIGNMENT_TARGET.equals(selection)
+                || targetNode != null && targetNode.isObject()) {
+            if (targetNode == null || !targetNode.isObject()) {
+                problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_CONFIG,
+                        "assignmentTarget selection requires an assignmentTarget object"));
+                return;
+            }
+            if (assignmentTargets != null) {
+                var target = assignmentTargets.parseTarget(targetNode);
+                if (target == null) {
+                    problems.add(ValidationProblem.of(ProblemIds.MISSING_ACTION_CONFIG,
+                            "assignmentTarget is malformed"));
+                    return;
+                }
+                assignmentTargets.validate(tenantId, java.util.List.of(target))
+                        .problems().stream()
+                        .filter(problem -> "error".equals(problem.severity()))
+                        .forEach(problem -> problems.add(ValidationProblem.of(
+                                ProblemIds.MISSING_ACTION_CONFIG,
+                                "assignmentTarget: " + problem.message())));
+            }
             return;
         }
         boolean orgTarget = ActionTypes.SELECTION_ORG_RULE.equals(selection)

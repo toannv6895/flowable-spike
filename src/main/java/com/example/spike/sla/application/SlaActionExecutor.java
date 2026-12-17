@@ -6,6 +6,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.assignment.api.AssignmentModels.AssignmentContext;
+import com.example.spike.assignment.api.AssignmentModels.AssignmentTarget;
+import com.example.spike.assignment.application.AssignmentTargetService;
 import com.example.spike.org.application.OrgRoutingService;
 import com.example.spike.org.domain.OrgDefaults;
 import com.example.spike.sla.domain.ActionTypes;
@@ -40,13 +43,15 @@ public class SlaActionExecutor {
     private final SlaNotificationSender notificationSender;
     private final SlaAuditRepository auditRepository;
     private final OrgRoutingService orgRouting;
+    private final AssignmentTargetService assignmentTargets;
 
     public SlaActionExecutor(TaskService taskService, CmmnTaskService cmmnTaskService,
                              RuntimeService runtimeService, CmmnRuntimeService cmmnRuntimeService,
                              SlaExpressionEvaluator expressions,
                              SlaNotificationSender notificationSender,
                              SlaAuditRepository auditRepository,
-                             OrgRoutingService orgRouting) {
+                             OrgRoutingService orgRouting,
+                             AssignmentTargetService assignmentTargets) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.runtimeService = runtimeService;
@@ -55,6 +60,7 @@ public class SlaActionExecutor {
         this.notificationSender = notificationSender;
         this.auditRepository = auditRepository;
         this.orgRouting = orgRouting;
+        this.assignmentTargets = assignmentTargets;
     }
 
     /** Builds the expression context: scope variables + task attributes. */
@@ -161,6 +167,15 @@ public class SlaActionExecutor {
         for (JsonNode entry : payload) {
             String type = text(entry, "type");
             String selection = text(entry, "selection");
+            JsonNode targetNode = entry.get("assignmentTarget");
+            if (targetNode == null || !targetNode.isObject()) {
+                targetNode = entry.get("target");
+            }
+            if (ActionTypes.SELECTION_ASSIGNMENT_TARGET.equals(selection)
+                    || targetNode != null && targetNode.isObject()) {
+                applyAssignmentTarget(instance, entry, targetNode, type, context, actor);
+                continue;
+            }
             String rawValue = text(entry, "value");
             String value;
             if (isOrgTarget(entry, selection)) {
@@ -185,6 +200,103 @@ public class SlaActionExecutor {
                 default -> { /* validated earlier */ }
             }
         }
+    }
+
+    /**
+     * Unified AssignmentTarget entry: resolves through the assignment
+     * module (runtime resolve, audited there) with the SLA context
+     * (initiator/assignee/amount/variables). Without an entry type the
+     * assignee and candidate users/groups all apply; with a type only
+     * that slice applies (queue result + type assignee applies nothing
+     * and is audited). Empty results are audited as ORG_ROUTING_FALLBACK.
+     */
+    private void applyAssignmentTarget(SlaInstanceEntity instance, JsonNode entry,
+                                       JsonNode targetNode, String type,
+                                       Map<String, Object> context, String actor) {
+        AssignmentTarget target = assignmentTargets.parseTarget(targetNode);
+        if (target == null) {
+            auditRepository.save(new SlaAuditEntity(instance.getTenantId(),
+                    instance.getId(), AuditEventTypes.ORG_ROUTING_FALLBACK, actor,
+                    "assignmentTarget is malformed"));
+            return;
+        }
+        Task task = findTask(instance);
+        String initiator = firstNonBlank(stringValue(context.get("initiator")),
+                starter(instance));
+        BigDecimal amount = context.get("amount") instanceof Number number
+                ? new BigDecimal(number.toString()) : null;
+        var resolved = assignmentTargets.resolve(instance.getTenantId(), actor, target,
+                new AssignmentContext(initiator,
+                        task == null ? null : task.getAssignee(), amount,
+                        Map.of(), context), false);
+        String taskId = instance.getTaskId();
+        boolean cmmn = isCmmnTask(instance);
+        if (type == null) {
+            if (resolved.assignee() != null) {
+                if (cmmn) cmmnTaskService.setAssignee(taskId, resolved.assignee());
+                else taskService.setAssignee(taskId, resolved.assignee());
+            }
+            resolved.candidateUsers().forEach(user -> {
+                if (cmmn) cmmnTaskService.addUserIdentityLink(taskId, user, "candidate");
+                else taskService.addCandidateUser(taskId, user);
+            });
+            resolved.candidateGroups().forEach(group -> {
+                if (cmmn) cmmnTaskService.addGroupIdentityLink(taskId, group, "candidate");
+                else taskService.addCandidateGroup(taskId, group);
+            });
+        } else {
+            switch (type) {
+                case "assignee" -> {
+                    if (resolved.assignee() != null) {
+                        if (cmmn) cmmnTaskService.setAssignee(taskId, resolved.assignee());
+                        else taskService.setAssignee(taskId, resolved.assignee());
+                    }
+                }
+                case "owner" -> {
+                    if (resolved.assignee() != null) {
+                        if (cmmn) cmmnTaskService.setOwner(taskId, resolved.assignee());
+                        else taskService.setOwner(taskId, resolved.assignee());
+                    }
+                }
+                case "candidateGroups" -> resolved.candidateGroups().forEach(group -> {
+                    if (cmmn) cmmnTaskService.addGroupIdentityLink(taskId, group, "candidate");
+                    else taskService.addCandidateGroup(taskId, group);
+                });
+                case "candidateUsers" -> resolvedUsers(resolved).forEach(user -> {
+                    if (cmmn) cmmnTaskService.addUserIdentityLink(taskId, user, "candidate");
+                    else taskService.addCandidateUser(taskId, user);
+                });
+                case "participantGroups" -> resolved.candidateGroups()
+                        .forEach(group -> addIdentityLink(instance, group, true, "participant"));
+                case "participantUsers" -> resolvedUsers(resolved)
+                        .forEach(user -> addIdentityLink(instance, user, false, "participant"));
+                case "watcherGroups" -> resolved.candidateGroups()
+                        .forEach(group -> addIdentityLink(instance, group, true, "watcher"));
+                case "watcherUsers" -> resolvedUsers(resolved)
+                        .forEach(user -> addIdentityLink(instance, user, false, "watcher"));
+                default -> { /* validated earlier */ }
+            }
+        }
+        if (resolved.empty()) {
+            auditRepository.save(new SlaAuditEntity(instance.getTenantId(),
+                    instance.getId(), AuditEventTypes.ORG_ROUTING_FALLBACK, actor,
+                    "assignmentTarget " + assignmentTargets.targetJson(target)
+                            + " resolved empty; warnings=" + resolved.warnings()));
+        }
+    }
+
+    /**
+     * Users a resolved target contributes to a user slice: candidate
+     * users, or the personal assignee (resolver puts personal targets
+     * in assignee and leaves candidateUsers empty).
+     */
+    private java.util.List<String> resolvedUsers(
+            com.example.spike.assignment.api.AssignmentModels.ResolveView resolved) {
+        if (!resolved.candidateUsers().isEmpty()) {
+            return resolved.candidateUsers();
+        }
+        return resolved.assignee() == null
+                ? java.util.List.of() : java.util.List.of(resolved.assignee());
     }
 
     private void addIdentityLink(SlaInstanceEntity instance, String value, boolean group, String type) {

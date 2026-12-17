@@ -4,6 +4,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.assignment.application.AuthorityEnforcementService;
+import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.form.domain.FormException;
@@ -45,24 +48,52 @@ public class FormTaskService {
     private final CmmnRepositoryService cmmnRepositoryService;
     private final FormDefinitionService definitionService;
     private final FormSubmissionService submissionService;
+    private final AuthorityEnforcementService authorityEnforcement;
+    private final SecurityPolicyService securityPolicies;
+    private final AbacResourceService abacResources;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormTaskService(TaskService taskService, RepositoryService repositoryService,
                            CmmnTaskService cmmnTaskService, CmmnRepositoryService cmmnRepositoryService,
-                           FormDefinitionService definitionService, FormSubmissionService submissionService) {
+                           FormDefinitionService definitionService, FormSubmissionService submissionService,
+                           AuthorityEnforcementService authorityEnforcement,
+                           SecurityPolicyService securityPolicies,
+                           AbacResourceService abacResources) {
         this.taskService = taskService;
         this.repositoryService = repositoryService;
         this.cmmnTaskService = cmmnTaskService;
         this.cmmnRepositoryService = cmmnRepositoryService;
         this.definitionService = definitionService;
         this.submissionService = submissionService;
+        this.authorityEnforcement = authorityEnforcement;
+        this.securityPolicies = securityPolicies;
+        this.abacResources = abacResources;
+    }
+
+    private void enforceAbac(String tenantId, ResolvedTask resolved,
+                             String actor, java.util.Set<String> groups,
+                             String action) {
+        var resource = abacResources.forTask(tenantId, resolved.task(),
+                resolved.cmmn());
+        if (!resource.policyKeys().isEmpty()) {
+            securityPolicies.enforce(tenantId, actor,
+                    groups == null ? java.util.Set.of() : groups,
+                    resource.policyKeys(), action, resource);
+        }
     }
 
     private record ResolvedTask(Task task, boolean cmmn, FormReference reference, String formKey) {
     }
 
     public Map<String, Object> taskForm(String tenantId, String taskId) {
+        return taskForm(tenantId, taskId, null, java.util.Set.of());
+    }
+
+    public Map<String, Object> taskForm(String tenantId, String taskId,
+                                        String actor,
+                                        java.util.Set<String> groups) {
         ResolvedTask resolved = resolve(tenantId, taskId);
+        enforceAbac(tenantId, resolved, actor, groups, "view");
         JsonNode definition = definition(tenantId, resolved);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("taskId", resolved.task().getId());
@@ -78,8 +109,26 @@ public class FormTaskService {
     @Transactional
     public FormSubmissionService.Submission submitTask(String tenantId, String taskId, String outcome,
                                                        JsonNode variables, String actor) {
+        return submitTask(tenantId, taskId, outcome, variables, actor,
+                java.util.Set.of());
+    }
+
+    @Transactional
+    public FormSubmissionService.Submission submitTask(String tenantId, String taskId, String outcome,
+                                                       JsonNode variables, String actor,
+                                                       java.util.Set<String> groups) {
         ResolvedTask resolved = resolve(tenantId, taskId);
+        enforceAbac(tenantId, resolved, actor, groups, "complete");
         JsonNode definition = definition(tenantId, resolved);
+        // Authority enforcement (opt-in per task): checked before the
+        // submission persists; a denial is a 403 with an audit snapshot.
+        Map<String, Object> submitted = variables == null || !variables.isObject()
+                ? Map.of()
+                : objectMapper.convertValue(variables,
+                        new TypeReference<Map<String, Object>>() {
+                        });
+        authorityEnforcement.enforceComplete(tenantId, resolved.task(),
+                resolved.cmmn(), actor, submitted);
         var submission = submissionService.submitAgainst(tenantId, definition, outcome, variables, actor, taskId);
         Map<String, Object> completionVariables = new LinkedHashMap<>(
                 objectMapper.convertValue(submission.variables(), new TypeReference<Map<String, Object>>() {

@@ -15,6 +15,7 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import com.example.spike.platform.secrets.PlatformSecretResolver;
 import org.springframework.stereotype.Component;
 
 /**
@@ -35,15 +36,23 @@ public class SamlCredentialLoader {
     static final String ENV_PREFIX = "SAML_SECRET_";
 
     private final Environment environment;
+    private final PlatformSecretResolver platform;
 
     @Autowired
-    public SamlCredentialLoader(Environment environment) {
+    public SamlCredentialLoader(Environment environment,
+                                PlatformSecretResolver platform) {
         this.environment = environment;
+        this.platform = platform;
+    }
+
+    public SamlCredentialLoader(Environment environment) {
+        this(environment, null);
     }
 
     /** Test/embedding constructor: secret references resolve from env only. */
     public SamlCredentialLoader() {
         this.environment = null;
+        this.platform = null;
     }
 
     public static boolean isSecretReference(String value) {
@@ -66,6 +75,9 @@ public class SamlCredentialLoader {
                 value = System.getenv(ENV_PREFIX + name.toUpperCase()
                         .replace('-', '_').replace('.', '_'));
             }
+            if ((value == null || value.isBlank()) && platform != null) {
+                value = platform.resolveOrNull(ref);
+            }
             if (value == null || value.isBlank()) {
                 throw new SamlException(SamlConstants.ERR_NOT_CONFIGURED, 503,
                         "No secret configured for reference " + ref
@@ -85,7 +97,12 @@ public class SamlCredentialLoader {
 
     /** One X.509 certificate (PEM or DER) behind the reference. */
     public X509Certificate loadCertificate(String reference, String configKey) {
-        byte[] bytes = loadBytes(reference, configKey);
+        // Inline PEM allowed for public certificates only (metadata
+        // import); private keys still require secret:// or file.
+        byte[] bytes = reference != null
+                && reference.trim().startsWith("-----BEGIN CERTIFICATE-----")
+                ? reference.trim().getBytes(StandardCharsets.UTF_8)
+                : loadBytes(reference, configKey);
         try {
             CertificateFactory factory = CertificateFactory.getInstance("X.509");
             byte[] der = pemToDer(bytes, "CERTIFICATE");

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.domain.IdentityDefaults;
@@ -48,15 +49,40 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
             "spike.identity.mappedIdentity";
 
     private final IdentityClaimMapper claimMapper;
+    private final TenantProviderRegistry registry;
+    private final com.example.spike.identity.access.AppAccessService access;
+    private com.example.spike.serviceregistry.application
+            .CurrentUserContext userContext;
+
+    void setUserContext(com.example.spike.serviceregistry.application
+            .CurrentUserContext userContext) {
+        this.userContext = userContext;
+    }
+
+    public JwtIdentityBridgeFilter(IdentityProperties properties,
+                                   IdentityClaimMapper claimMapper,
+                                   TenantProviderRegistry registry,
+                                   com.example.spike.identity.access
+                                           .AppAccessService access) {
+        this.claimMapper = claimMapper;
+        this.registry = registry;
+        this.access = access;
+    }
+
+    public JwtIdentityBridgeFilter(IdentityProperties properties,
+                                   IdentityClaimMapper claimMapper,
+                                   TenantProviderRegistry registry) {
+        this(properties, claimMapper, registry, null);
+    }
 
     public JwtIdentityBridgeFilter(IdentityProperties properties,
                                    IdentityClaimMapper claimMapper) {
-        this.claimMapper = claimMapper;
+        this(properties, claimMapper, null);
     }
 
     /** Backwards-compatible constructor for tests/wiring. */
     public JwtIdentityBridgeFilter(IdentityProperties properties) {
-        this(properties, new IdentityClaimMapper(properties));
+        this(properties, new IdentityClaimMapper(properties), null);
     }
 
     @Override
@@ -75,15 +101,42 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
         }
         IdentityClaimMapper.MappedIdentity identity;
         try {
-            identity = claimMapper.map(token.getToken().getClaims());
+            Map<String, Object> claims = token.getToken().getClaims();
+            var provider = registry == null ? java.util.Optional
+                    .<TenantProviderRegistry.TenantProvider>empty()
+                    : registry.forIssuer(
+                            IdentityClaimMapper.text(claims, "iss"));
+            identity = provider.isPresent()
+                    ? claimMapper.map(claims, provider.get().oidc())
+                    : claimMapper.map(claims);
+            if (access != null && access.isDenied(identity.jti(),
+                    identity.subject(), token.getToken().getTokenValue())) {
+                throw new IdentityException(
+                        com.example.spike.identity.domain.ErrorCodes.TOKEN_DENIED,
+                        401, "Bearer token is denylisted (deprovisioned/revoked)");
+            }
+            if (provider.isPresent() && provider.get().isDb()
+                    && !provider.get().tenantId().equals(identity.tenant())) {
+                throw new IdentityException(
+                        com.example.spike.identity.domain.ErrorCodes.TENANT_MISSING,
+                        403, "Token tenant does not match provider tenant");
+            }
         } catch (IdentityException e) {
             writeError(response, e.getStatus(), e.getErrorCode(),
                     e.getMessage());
             return;
         }
         request.setAttribute(MAPPED_ATTRIBUTE, identity);
-        chain.doFilter(wrap(request, identity.user(), identity.tenant(),
-                identity.groups()), response);
+        if (userContext != null) {
+            userContext.setUserAccessToken(
+                    token.getToken().getTokenValue());
+        }
+        try {
+            chain.doFilter(wrap(request, identity.user(), identity.tenant(),
+                    identity.groups()), response);
+        } finally {
+            if (userContext != null) userContext.clearUserAccessToken();
+        }
     }
 
     /** Request with identity headers replaced by validated values. */

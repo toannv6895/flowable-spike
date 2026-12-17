@@ -112,3 +112,59 @@ group/manager/disabled, sync upsert+manager resolve+tombstone, fallback
 local, cache TTL; SCIM auth 401, discovery, user CRUD/PATCH active/filter/
 paging/tombstone, group CRUD/PATCH members. Chạy:
 `mvn -o test -Dtest=IdentityDirectoryTest,ScimProvisioningTest`.
+
+## Generic user/group sync hybrid (2026-12-17)
+
+- Canonical read-model: `identity_group_def` (kind GROUP=queue /
+  ROLE=permission bundle, groupKey nghiệp vụ + externalId + source),
+  `identity_group_member` (source-scoped, nested group flatten),
+  `identity_sync_run` (audit), `identity_sync_state` (watermark +
+  DB lock expiry + lastSuccessfulAt). User vẫn là Org `UserProfile`
+  (không bảng user thứ hai); manager override local có hạn
+  (`manager_override_*`) không bị sync ghi đè; department chỉ điền
+  orgUnit khi trống.
+- Engine `identity/sync/IdentitySyncEngine`: staged snapshot →
+  validate (blank/duplicate) → anomaly threshold (active drop >50%
+  mặc định thì abort, force để chấp nhận) → apply 1 transaction →
+  watermark chỉ tiến sau apply thành công. Partial/incremental
+  snapshot không tombstone; complete mới tombstone. Retry/backoff
+  quanh fetch (429/timeout), lock DB chống chạy trùng đa node.
+- Hybrid trigger: cron pull 15 phút (`sync.interval-ms`, bật bằng
+  `sync.enabled=true`) là nền đúng; daily full reconciliation
+  (`sync.reconcile-cron` 02:30); event webhook
+  `POST /api/identity/sync/event` (X-Sync-Token từ `secret://`,
+  payload không tin, chỉ kích hoạt pull); SCIM inbound mutation tự
+  apply canonical ngay (trigger=scim); manual từ admin UI/API.
+- Adapter (`IdentityDirectoryProvider.snapshot`): Entra Graph, WSO2
+  SCIM2 query (scope đúng `internal_user_mgt_list
+  internal_group_mgt_view`, strip prefix `DEFAULT/`), LDAP, SCIM
+  read-model, local — cộng mới Keycloak Admin REST (users/groups/
+  realm roles), Okta API (SSWS, Link pagination), AWS Cognito
+  (SDK v2 ListUsers/ListGroups/ListUsersInGroup, secret:// hoặc
+  default chain). Generic OIDC thuần không có directory API nên chỉ
+  claims.
+- Runtime nối: Work inbox `mine` + claim hợp session/token groups ∪
+  canonical membership; login + refresh token cập nhật session
+  groups (claims remap ∪ membership); picker đọc canonical trước,
+  user item có thêm roles. Đổi group ở IdP thấy sau tối đa 1 chu kỳ
+  sync / SCIM push / refresh, không cần login lại.
+- Deprovision (inactive/biến mất): tombstone, revoke BFF session,
+  unassign task BPMN+CMMN về candidate pool, warning
+  delegate/position refs trong sync run. Bearer JWT không revoke
+  tức thì được (hết hạn tự nhiên, membership không còn resolve).
+- Admin: Design → Identity card Sync (status dot, counts, Sync /
+  Full reconcile, runs + warnings); API
+  `GET /api/identity/admin/sync`, `POST .../run {mode,force}`,
+  `GET .../runs` (admin/access-identity-admin).
+- Test thật 2026-12-17 (credential transient, không lưu): Cognito
+  pool test ListUsers/ListGroups/ListUsersInGroup 200 (1 user,
+  group admin) qua SigV4; Asgardeo org `toan` SCIM Users total 19,
+  Groups total 4 (`DEFAULT/admin`...). Java adapter trong sandbox
+  không gọi thẳng được (TCP chặn) nên wire thật qua script ký
+  request; adapter logic fake-seam test.
+- Partial (cập nhật Batch3, xem `identity-real-idp-matrix.md`): delta
+  từng vendor + Entra objectId→groupKey mapping + overage + per-tenant
+  provider/directory-type + SCIM depth đã làm; còn partial: directory
+  credential global theo vendor, LDAP delta mapping đọc lại, deletion
+  delta WSO2/LDAP/Cognito chờ reconcile, real-IdP re-verify BLOCKED
+  thiếu credential trong context.

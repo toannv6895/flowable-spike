@@ -66,15 +66,29 @@ public class DirectoryHttp {
     }
 
     public JsonNode getJson(String url, String bearerToken) {
-        return send("GET", url, Map.of("Authorization", "Bearer " + bearerToken,
-                "Accept", "application/json"), null);
+        return getJson(url, bearerToken, Map.of());
+    }
+
+    public JsonNode getJson(String url, String bearerToken,
+                            Map<String, String> extraHeaders) {
+        Map<String, String> headers = new java.util.LinkedHashMap<>(extraHeaders);
+        headers.put("Authorization", "Bearer " + bearerToken);
+        headers.put("Accept", "application/json");
+        return send("GET", url, headers, null);
+    }
+
+    /** POST JSON with bearer auth (Graph $batch, SCIM .search style calls). */
+    public JsonNode postJson(String url, String bearerToken, String jsonBody) {
+        return send("POST", url, Map.of("Authorization", "Bearer " + bearerToken,
+                "Accept", "application/json",
+                "Content-Type", "application/json"), jsonBody);
     }
 
     private JsonNode send(String method, String url, Map<String, String> headers, String body) {
         try {
             HttpTransport.Response response = transport.send(method, url, headers, body);
             if (response.status() >= 400) {
-                throw new DirectoryException("Directory HTTP " + response.status() + " for " + stripQuery(url));
+                throw new DirectoryException("Directory HTTP " + response.status() + " for " + stripQuery(url), response.status());
             }
             return mapper.readTree(response.body() == null || response.body().isBlank() ? "{}" : response.body());
         } catch (DirectoryException e) {

@@ -38,6 +38,10 @@ import {
   ImageGalleryView, ListView, MasterDetailView, PdfViewerView,
   QueryTableView, ServiceModelTableView, WorkListView,
 } from './AntdDisplay';
+import { assignmentApi } from './assignment/api';
+import {
+  KEY_TARGET_TYPES, parseAssignmentTarget,
+} from './assignment/assignmentTarget';
 
 export { AntdPageView } from './AntdDisplay';
 
@@ -98,30 +102,92 @@ function datasourceOptions(ctx: Ctx, c: FormComponent) {
 function PickerField(props: {
   ctx: Ctx; kind: string; multiple?: boolean; disabled?: boolean;
   tabIndex?: number;
+  assignmentTarget?: string;
   value?: string | string[]; onChange?: (v: string | string[]) => void;
 }) {
   const { ctx } = props;
-  const options = useOptions(ctx.identity, async () => {
+  const [options, setOptions] = useState<{ label: string; value: string }[]>([]);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [query, setQuery] = useState('');
+  const timer = useRef<number | undefined>(undefined);
+
+  const fetchPage = useCallback(async (q: string, pageNo: number,
+    append: boolean) => {
+    const target = parseAssignmentTarget(props.assignmentTarget);
+    if (target && KEY_TARGET_TYPES.includes(target.type)) {
+      const found = await assignmentApi.options(ctx.identity, target.type)
+        .catch(() => []);
+      const scoped = target.key
+        ? found.filter((option) => option.key === target.key) : found;
+      const list = scoped.length ? scoped
+        : target.key ? [{ key: target.key, label: target.key }] : [];
+      setOptions(list.map((option) => ({
+        label: option.label,
+        value: target.type === 'user' || props.multiple
+          ? option.key : `group:${option.key}`,
+      })));
+      setHasMore(false);
+      return;
+    }
     const kinds: ('user' | 'group')[] = props.kind === 'group' ? ['group']
       : props.kind === 'user' ? ['user'] : ['user', 'group'];
     const all: { label: string; value: string }[] = [];
+    let more = false;
     for (const kind of kinds) {
-      const body = await requestJson<unknown>(
-        ctx.identity, kind === 'user' ? '/api/identity/users' : '/api/identity/groups')
+      const params = new URLSearchParams({
+        q, page: String(pageNo), size: '20',
+        ...(kind === 'user' ? { activeOnly: 'true' } : {}),
+      });
+      const body = await requestJson<{ hasMore?: boolean }>(
+        ctx.identity,
+        `${kind === 'user' ? '/api/identity/users' : '/api/identity/groups'}?${params}`)
         .catch(() => null);
+      if (body?.hasMore) more = true;
       const opts = identityItemsToOptions(body, kind);
-      // groupOfPeople giữ group id trần, userPicker giữ tiền tố group:.
       all.push(...(props.multiple
         ? opts.map((o) => ({ ...o, value: o.value.replace(/^group:/, '') }))
         : opts));
     }
-    return all;
-  }, [ctx.identity, props.kind, props.multiple]);
+    setHasMore(more);
+    setOptions((prev) => {
+      if (!append) return all;
+      const seen = new Set(prev.map((o) => o.value));
+      return [...prev, ...all.filter((o) => !seen.has(o.value))];
+    });
+  }, [ctx.identity, props.kind, props.multiple, props.assignmentTarget]);
+
+  useEffect(() => { void fetchPage('', 0, false); }, [fetchPage]);
+
   return (
     <Select
       showSearch allowClear disabled={props.disabled} tabIndex={props.tabIndex}
       mode={props.multiple ? 'multiple' : undefined}
       options={options} value={props.value} onChange={props.onChange}
+      filterOption={false}
+      onSearch={(value) => {
+        setQuery(value);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => {
+          setPage(0);
+          void fetchPage(value, 0, false);
+        }, 300);
+      }}
+      dropdownRender={(menu) => (
+        <>
+          {menu}
+          {hasMore && (
+            <Button type="link" block onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const next = page + 1;
+                setPage(next);
+                void fetchPage(query, next, true);
+              }}>
+              {t(ctx.locale, 'Tải thêm', 'Load more')}
+            </Button>
+          )}
+        </>
+      )}
       placeholder={t(ctx.locale, 'Vui lòng chọn', 'Please select')}
       data-testid="antd-user-picker"
     />
@@ -636,15 +702,15 @@ function FieldControl(props: {
     case 'file':
       return <FileField ctx={ctx} component={c} disabled={props.disabled} />;
     case 'userPicker':
-      return <PickerField ctx={ctx} kind={c.pickerKind ?? 'userGroup'} disabled={props.disabled} tabIndex={c.tabIndex} />;
+      return <PickerField ctx={ctx} kind={c.pickerKind ?? 'userGroup'} assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} />;
     case 'person':
       // Một user duy nhất; Select hiển thị nhãn của user đã chọn.
-      return <PickerField ctx={ctx} kind="user" disabled={props.disabled} tabIndex={c.tabIndex} />;
+      return <PickerField ctx={ctx} kind="user" assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} />;
     case 'dataObjectSelect':
     case 'serviceModelSelect':
       return <Select {...common} showSearch allowClear options={options} />;
     case 'groupOfPeople':
-      return <PickerField ctx={ctx} kind="group" multiple disabled={props.disabled} tabIndex={c.tabIndex} />;
+      return <PickerField ctx={ctx} kind="group" multiple assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} />;
     case 'richText': return <RichTextField disabled={props.disabled} />;
     case 'signature':
       return <SignatureField disabled={props.disabled} locale={ctx.locale} />;

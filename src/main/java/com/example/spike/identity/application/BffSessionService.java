@@ -4,10 +4,10 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
+import com.example.spike.identity.session.ClusterSessionStore;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -18,10 +18,11 @@ import org.springframework.stereotype.Service;
  * {@link #create(String, String, List, String, String, String, String)}
  * and the security filter bridges it to the identity headers.
  *
- * <p>Storage is in-memory (single-instance monolith): sessions do not
- * survive a restart and are not shared between replicas. That is a
- * recorded P1 partial; the public API is storage-agnostic so a JDBC/
- * Redis store can replace the map without touching callers.
+ * <p>Storage is the cluster session store (JDBC by default, shared
+ * across nodes; memory only when configured / in unit tests), so
+ * logout, back-channel revoke and deprovision take effect on every
+ * node. Session ids are hashed at rest; tokens are encrypted when a
+ * session encryption key is configured.
  */
 @Service
 public class BffSessionService {
@@ -41,7 +42,7 @@ public class BffSessionService {
         private final String id;
         private final String user;
         private final String tenant;
-        private final List<String> groups;
+        private volatile List<String> groups;
         private final String name;
         private final String email;
         private final String sid;
@@ -54,6 +55,17 @@ public class BffSessionService {
         private volatile String refreshToken;
         private volatile String idToken;
         private volatile Instant accessTokenExpiresAt;
+        private volatile String acr;
+        private volatile java.util.List<String> amr = java.util.List.of();
+        private volatile Instant authTime;
+        private transient Runnable persister;
+
+        void setPersister(Runnable persister) { this.persister = persister; }
+        private void persist() {
+            if (persister != null) {
+                persister.run();
+            }
+        }
 
         Session(String id, String user, String tenant, List<String> groups,
                 String name, String email, String sid, String authMethod,
@@ -91,10 +103,21 @@ public class BffSessionService {
         public Instant getAccessTokenExpiresAt() {
             return accessTokenExpiresAt;
         }
+        public String getAcr() { return acr; }
+        public java.util.List<String> getAmr() { return amr; }
+        public Instant getAuthTime() { return authTime; }
 
-        public void setSubject(String subject) { this.subject = subject; }
+        public void setSubject(String subject) {
+            this.subject = subject;
+            persist();
+        }
+        void setGroups(List<String> groups) {
+            this.groups = groups == null ? List.of() : List.copyOf(groups);
+            persist();
+        }
         public void setAccessTokenExpiresAt(Instant expiresAt) {
             this.accessTokenExpiresAt = expiresAt;
+            persist();
         }
 
         boolean expired(Instant now) {
@@ -103,11 +126,51 @@ public class BffSessionService {
     }
 
     private final IdentityProperties properties;
-    private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private final ClusterSessionStore store;
     private final SecureRandom random = new SecureRandom();
 
     public BffSessionService(IdentityProperties properties) {
+        this(properties, new ClusterSessionStore());
+    }
+
+    @Autowired
+    public BffSessionService(IdentityProperties properties,
+                             ClusterSessionStore store) {
         this.properties = properties;
+        this.store = store;
+    }
+
+    private Session attach(Session session) {
+        session.setPersister(() -> store.putSession(session.getId(),
+                toRow(session)));
+        return session;
+    }
+
+    private ClusterSessionStore.SessionRow toRow(Session s) {
+        return new ClusterSessionStore.SessionRow(null, s.getUser(),
+                s.getTenant(), s.getGroups(), s.getName(), s.getEmail(),
+                s.getSid(), s.getSubject(), s.getAuthMethod(),
+                s.getCsrfToken(), s.getAccessToken(), s.getRefreshToken(),
+                s.getIdToken(), s.getAccessTokenExpiresAt(),
+                s.getCreatedAt(), s.getExpiresAt(), s.getAcr(), s.getAmr(),
+                s.getAuthTime());
+    }
+
+    private Session fromRow(String sessionId,
+                            ClusterSessionStore.SessionRow row) {
+        Session session = new Session(sessionId, row.userId(),
+                row.tenantId(), row.groups(), row.name(), row.email(),
+                row.sid(), row.authMethod(), row.csrfToken(),
+                row.createdAt(), row.expiresAt());
+        session.subject = row.subject();
+        session.accessToken = row.accessToken();
+        session.refreshToken = row.refreshToken();
+        session.idToken = row.idToken();
+        session.accessTokenExpiresAt = row.accessTokenExpiresAt();
+        session.acr = row.acr();
+        session.amr = row.amr() == null ? java.util.List.of() : row.amr();
+        session.authTime = row.authTime();
+        return attach(session);
     }
 
     /**
@@ -130,7 +193,8 @@ public class BffSessionService {
                         ? IdentityProperties.AUTH_METHOD_OIDC
                         : authMethod.trim(),
                 randomToken(), now, now.plusSeconds(ttl));
-        sessions.put(session.getId(), session);
+        attach(session);
+        store.putSession(session.getId(), toRow(session));
         return new CreatedSession(session.getId(), session.getCsrfToken());
     }
 
@@ -139,21 +203,13 @@ public class BffSessionService {
         if (sessionId == null || sessionId.isBlank()) {
             return Optional.empty();
         }
-        Session session = sessions.get(sessionId.trim());
-        if (session == null) {
-            return Optional.empty();
-        }
-        if (session.expired(Instant.now())) {
-            sessions.remove(session.getId(), session);
-            return Optional.empty();
-        }
-        return Optional.of(session);
+        return store.findSession(sessionId.trim(), Instant.now())
+                .map(row -> fromRow(sessionId.trim(), row));
     }
 
     /** Destroys one session (logout). True when one existed. */
     public boolean destroy(String sessionId) {
-        return sessionId != null
-                && sessions.remove(sessionId.trim()) != null;
+        return sessionId != null && store.deleteSession(sessionId.trim());
     }
 
     /**
@@ -167,22 +223,25 @@ public class BffSessionService {
         if (wantedSid == null && wantedSubject == null) {
             return 0;
         }
-        int destroyed = 0;
-        for (Session session : sessions.values()) {
-            boolean match = (wantedSid != null
-                    && wantedSid.equals(session.getSid()))
-                    || (wantedSubject != null
-                            && wantedSubject.equals(session.getSubject()));
-            if (match && sessions.remove(session.getId(), session)) {
-                destroyed++;
-            }
-        }
-        return destroyed;
+        return store.deleteBySidOrSubject(wantedSid, wantedSubject);
     }
 
     /** Single-value form: matches sid or subject, whichever it is. */
     public int destroyBySidOrSubject(String sidOrSubject) {
         return destroyBySidOrSubject(sidOrSubject, sidOrSubject);
+    }
+
+    /** Replaces session groups (refresh claims / membership sync). */
+    public void updateGroups(String sessionId, List<String> groups) {
+        find(sessionId).ifPresent(session -> session.setGroups(groups));
+    }
+
+    /** Destroys every session of a user in a tenant (deprovision). */
+    public int destroyByUser(String tenant, String user) {
+        if (user == null || user.isBlank()) {
+            return 0;
+        }
+        return store.deleteByUser(tenant, user);
     }
 
     /** Binds the stable IdP subject (OIDC {@code sub}) to a session. */
@@ -211,8 +270,21 @@ public class BffSessionService {
             }
             session.accessTokenExpiresAt = accessTokenExpiresAt;
             if (blankToNull(subject) != null) {
-                session.setSubject(subject.trim());
+                session.subject = subject.trim();
             }
+            session.persist();
+        });
+    }
+
+    /** Stores MFA step-up context (acr/amr/auth_time) on the session. */
+    public void attachAuthContext(String sessionId, String acr,
+            java.util.List<String> amr, Instant authTime) {
+        find(sessionId).ifPresent(session -> {
+            session.acr = acr;
+            session.amr = amr == null ? java.util.List.of()
+                    : java.util.List.copyOf(amr);
+            session.authTime = authTime;
+            session.persist();
         });
     }
 

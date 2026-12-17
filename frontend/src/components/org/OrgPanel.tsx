@@ -16,12 +16,13 @@ import {
   ApprovalResult, OrgData, OrgResource, OrgTreeNode, ResolveStep,
   RESOLVE_RULES,
 } from './types';
+import { AccessPanel } from '../AccessPanel';
 
 // Organization: cây unit · bảng position/user/delegate · resolve/approval.
 // Gọi API thật trước; API chưa có thì seed fallback (dot vàng) để xem/sửa
 // tại chỗ, mỗi mutation vẫn thử API lại trước khi áp local.
 
-type View = OrgResource | 'resolve';
+type View = OrgResource | 'resolve' | 'access';
 
 const VIEW_TABS: { view: View; label: string; icon: React.ReactNode }[] = [
   { view: 'units', label: 'Units', icon: <ApartmentOutlined aria-hidden /> },
@@ -29,6 +30,7 @@ const VIEW_TABS: { view: View; label: string; icon: React.ReactNode }[] = [
   { view: 'users', label: 'Users', icon: <TeamOutlined aria-hidden /> },
   { view: 'delegates', label: 'Delegates', icon: <SwapOutlined aria-hidden /> },
   { view: 'resolve', label: 'Resolve', icon: <BranchesOutlined aria-hidden /> },
+  { view: 'access', label: 'Groups/Roles', icon: <SafetyCertificateOutlined aria-hidden /> },
 ];
 
 interface FormState {
@@ -446,7 +448,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
     </span>
   );
 
-  const addButton = view !== 'resolve' && (
+  const addButton = view !== 'resolve' && view !== 'access' && (
     <button type="button" className="btn org-add" onClick={() => {
       if (view === 'units') newUnit(selectedUnitId);
       else if (view === 'positions') openForm('positions', null, {
@@ -472,13 +474,13 @@ export function OrgPanel({ identity }: { identity: Identity }) {
               className={`tab${view === tabView ? ' active' : ''}`}
               onClick={() => setView(tabView)}>
               {icon} {label}
-              {tabView !== 'resolve' && (
+              {tabView !== 'resolve' && tabView !== 'access' && (
                 <span className="org-count">{data[tabView].length}</span>
               )}
             </button>
           ))}
         </div>
-        {view !== 'resolve' && (
+        {view !== 'resolve' && view !== 'access' && (
           <span className="org-search">
             <SearchOutlined aria-hidden />
             <input aria-label="Tìm" placeholder="Tìm…" value={query}
@@ -497,6 +499,10 @@ export function OrgPanel({ identity }: { identity: Identity }) {
 
       <div className={`org-layout${form ? ' has-form' : ''}`}>
         <div className="org-main">
+          {view === 'access' && (
+            <AccessPanel identity={identity} mode="org" />
+          )}
+
           {view === 'units' && (
             <div className="org-units">
               <section className="card org-tree-card" aria-label="Org unit tree">

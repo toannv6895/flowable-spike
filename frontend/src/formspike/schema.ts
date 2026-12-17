@@ -179,6 +179,9 @@ export interface FormComponent {
   datasource?: Datasource | LegacyDatasource;
   /** userPicker: mặc định 'userGroup'. */
   pickerKind?: PickerKind;
+  /** userPicker/person/groupOfPeople: AssignmentTarget JSON giới hạn
+   *  nguồn chọn (type/key); pickerKind đồng bộ theo type. */
+  assignmentTarget?: string;
   /** subform/panel: component con. subform repeat=true cho phép nhiều dòng;
    *  panel label là tiêu đề, biến con phẳng. */
   components?: FormComponent[];

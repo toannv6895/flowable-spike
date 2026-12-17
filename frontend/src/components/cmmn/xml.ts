@@ -12,6 +12,10 @@ import {
   SR_CMMN_MODDLE, defaultStandardEvent, formatCaseRoles, formatDataContract,
   isContainer, nodeSize, parseCaseRoles, parseDataContract,
 } from './model';
+import {
+  assignmentTargetProblem, compileAssignmentTarget,
+  parseAssignmentTarget,
+} from '../assignment/assignmentTarget';
 
 type El = ModdleElement; // any (moddle element)
 
@@ -117,6 +121,14 @@ function referenceAttrs(node: CmmnNode): Record<string, string> {
     attrs.approvalLinkEnabled = String(p.approvalLinkEnabled);
   }
   if (p.waitForChild !== undefined) attrs.waitForChild = String(p.waitForChild);
+  put('assignmentTarget', p.assignmentTarget);
+  if (p.authorityEnforce !== undefined) {
+    attrs.authorityEnforce = String(p.authorityEnforce);
+  }
+  put('authorityAmountVariable', p.authorityAmountVariable);
+  if (p.segregationOfDuties !== undefined) {
+    attrs.segregationOfDuties = String(p.segregationOfDuties);
+  }
   // Discretionary trong planFragment bị hoist planningTable của stage;
   // giữ parent gốc để import khôi phục đúng container.
   if (p.discretionary) put('parentId', p.parentId);
@@ -180,8 +192,14 @@ export async function cmmnGraphToXml(
       attrs.sentries = [];
     }
     if (node.type === 'humanTask') {
-      attrs.assignee = p.assignee || undefined;
-      attrs.candidateGroups = p.candidates || undefined;
+      // assignmentTarget compile xuống assignee/candidateGroups;
+      // chưa có target thì giữ legacy assignee/candidates nguyên trạng.
+      const target = parseAssignmentTarget(p.assignmentTarget);
+      const compiled = target ? compileAssignmentTarget(target) : null;
+      attrs.assignee = compiled ? compiled.assignee : p.assignee || undefined;
+      attrs.candidateGroups = compiled
+        ? compiled.candidateGroups : p.candidates || undefined;
+      attrs.candidateUsers = compiled?.candidateUsers;
       attrs.formKey = p.formKey || undefined;
     }
     if (node.type === 'processTask') {
@@ -782,6 +800,15 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
     if (reference.waitForChild != null) {
       props.waitForChild = reference.waitForChild === 'true';
     }
+    props.assignmentTarget = reference.assignmentTarget || undefined;
+    if (reference.authorityEnforce != null) {
+      props.authorityEnforce = reference.authorityEnforce === 'true';
+    }
+    props.authorityAmountVariable =
+      reference.authorityAmountVariable || undefined;
+    if (reference.segregationOfDuties != null) {
+      props.segregationOfDuties = reference.segregationOfDuties === 'true';
+    }
   }
   const formRef = values.find((value) => value.$type === 'form:Reference');
   if (formRef?.key) props.formKey = formRef.key;
@@ -1314,6 +1341,10 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     if (p.assigneeType === 'expression' && !p.assigneeExpression) {
       add(`"${node.label}" routing theo expression nhưng chưa nhập `
         + 'assignee expression.', node.id);
+    }
+    if (node.type === 'humanTask') {
+      const problem = assignmentTargetProblem(p.assignmentTarget);
+      if (problem) add(`"${node.label}": ${problem}.`, node.id);
     }
     checkPeople(`"${node.label}" assignee`, p.assignee, node.id);
     checkPeople(`"${node.label}" candidates`, p.candidates, node.id);

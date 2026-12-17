@@ -1,6 +1,8 @@
 package com.example.spike.notification.infrastructure;
 
 import org.springframework.core.env.Environment;
+import com.example.spike.platform.secrets.PlatformSecretResolver;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -18,9 +20,17 @@ public class NotificationSecretResolver {
     static final String ENV_PREFIX = "NOTIFICATION_SECRET_";
 
     private final Environment environment;
+    private final PlatformSecretResolver platform;
 
     public NotificationSecretResolver(Environment environment) {
+        this(environment, null);
+    }
+
+    @Autowired
+    public NotificationSecretResolver(Environment environment,
+                                      PlatformSecretResolver platform) {
         this.environment = environment;
+        this.platform = platform;
     }
 
     public static boolean isSecretReference(String value) {
@@ -41,6 +51,9 @@ public class NotificationSecretResolver {
         String value = environment.getProperty(CONFIG_PREFIX + name);
         if (value == null) {
             value = System.getenv(ENV_PREFIX + name.toUpperCase().replace('-', '_').replace('.', '_'));
+        }
+        if (value == null && platform != null) {
+            value = platform.resolveOrNull(secretRef);
         }
         if (value == null) {
             throw new IllegalStateException("No secret configured for reference " + secretRef);

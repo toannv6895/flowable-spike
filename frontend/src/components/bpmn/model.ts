@@ -27,6 +27,13 @@ export type BpmnNodeType =
 
 export interface BpmnNodeProps {
   assignee?: string;
+  /** AssignmentTarget JSON string (picker); compile -> assignee/candidates. */
+  assignmentTarget?: string;
+  /** Authority: chặn complete khi approver vượt hạn mức. */
+  authorityEnforce?: boolean;
+  authorityAmountVariable?: string;
+  /** Segregation of duties: initiator không tự duyệt. */
+  segregationOfDuties?: boolean;
   formKey?: string;
   slaKey?: string;
   serviceKey?: string;
@@ -454,6 +461,7 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       'errorCode', 'parentId', 'messageName', 'script', 'scriptFormat',
       'decisionKey', 'decisionMapping', 'resultVariable', 'calledElement',
       'candidateUsers', 'candidateGroups', 'dueDate', 'priority', 'category',
+      'assignmentTarget', 'authorityAmountVariable',
       'documentation', 'listeners', 'multiInstance', 'miCollection',
       'signalName', 'escalationCode', 'conditionExpression', 'linkName',
       'miElementVariable', 'miCompletionCondition', 'adHocOrdering',
@@ -476,7 +484,8 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       flat.isCollection = item.isCollection;
     }
     for (const field of ['adHoc', 'adHocCancelRemainingInstances',
-      'loopTestBefore', 'globalConversation'] as const) {
+      'loopTestBefore', 'globalConversation', 'authorityEnforce',
+      'segregationOfDuties'] as const) {
       if (typeof item[field] === 'boolean') flat[field] = item[field];
     }
     nodes.push({
@@ -644,6 +653,10 @@ export const SR_MODDLE = {
       { name: 'dataObjectKey', isAttr: true, type: 'String' },
       { name: 'decisionKey', isAttr: true, type: 'String' },
       { name: 'decisionMapping', isAttr: true, type: 'String' },
+      { name: 'assignmentTarget', isAttr: true, type: 'String' },
+      { name: 'authorityEnforce', isAttr: true, type: 'String' },
+      { name: 'authorityAmountVariable', isAttr: true, type: 'String' },
+      { name: 'segregationOfDuties', isAttr: true, type: 'String' },
     ],
   }, {
     name: 'Service', superClass: ['Element'],

@@ -190,6 +190,21 @@ export function DefinitionEditor({
           <div className="field"><label>Client ID</label><input value={definition.auth?.clientId ?? ''} onChange={(e) => setAuth({ clientId: e.target.value })} /></div>
           <div className="field"><label>Client secret ref</label><input value={definition.auth?.clientSecretRef ?? ''} onChange={(e) => setAuth({ clientSecretRef: e.target.value })} placeholder="secret://oauth-secret" /></div>
           <div className="field"><label>Scope</label><input value={definition.auth?.scope ?? ''} onChange={(e) => setAuth({ scope: e.target.value })} /></div>
+          <div className="field"><label>Propagation</label>
+            <select aria-label="Token propagation"
+              value={definition.auth?.propagationMode ?? 'NONE'}
+              onChange={(e) => setAuth({
+                propagationMode: e.target.value as
+                  NonNullable<typeof definition.auth>['propagationMode'],
+              })}>
+              <option value="NONE">Client credentials</option>
+              <option value="ON_BEHALF_OF">On-behalf-of</option>
+              <option value="TOKEN_EXCHANGE">Token exchange</option>
+              <option value="PASSTHROUGH">Passthrough</option>
+            </select>
+          </div>
+          <div className="field"><label>Audience</label><input value={definition.auth?.audience ?? ''} onChange={(e) => setAuth({ audience: e.target.value })} placeholder="api://…" /></div>
+          <div className="field"><label>Exchange URL</label><input value={definition.auth?.tokenExchangeUrl ?? ''} onChange={(e) => setAuth({ tokenExchangeUrl: e.target.value })} /></div>
         </div>
       )}
 

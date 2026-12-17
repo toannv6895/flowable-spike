@@ -43,7 +43,17 @@ public record ServiceDefinition(
             String tokenUrl,
             String clientId,
             String clientSecretRef,
-            String scope) {
+            String scope,
+            String propagationMode,
+            String audience,
+            String tokenExchangeUrl) {
+
+        public AuthProfile(String type, String username, String secretRef,
+                String headerName, String tokenUrl, String clientId,
+                String clientSecretRef, String scope) {
+            this(type, username, secretRef, headerName, tokenUrl, clientId,
+                    clientSecretRef, scope, null, null, null);
+        }
 
         public static AuthProfile none() {
             return new AuthProfile(AuthTypes.NONE, null, null, null, null, null, null, null);

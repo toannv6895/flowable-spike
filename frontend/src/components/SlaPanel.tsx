@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { slaApi } from '../api/client';
 import {
   ApiError,
@@ -15,6 +15,14 @@ import {
 } from '@ant-design/icons';
 import { remainingLabel, slaKpiCards } from './slaDashboardLogic';
 import { Hint, IconBtn } from './ui';
+import { Select } from 'antd';
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { AssignmentTargetPicker } from './assignment/AssignmentTargetPicker';
+import type { SlaAssignmentKind } from './assignment/assignmentTarget';
+import {
+  addSlaAssignment, listSlaAssignments, removeSlaAssignment,
+  setSlaAssignment,
+} from './assignment/slaAssignment';
 import { useSaveAllRegistration } from './saveAll';
 
 const SAMPLE_DEFINITION = JSON.stringify(
@@ -110,6 +118,19 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
 
   const parseEditor = (): { key: string } & Record<string, unknown> =>
     JSON.parse(editor) as { key: string } & Record<string, unknown>;
+
+  // Assignment/escalation target picker ghi thẳng vào JSON editor.
+  const editorDoc = useMemo(() => {
+    try {
+      return JSON.parse(editor) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }, [editor]);
+  const slaAssignments = useMemo(
+    () => (editorDoc ? listSlaAssignments(editorDoc) : []), [editorDoc]);
+  const writeDoc = (doc: Record<string, unknown>) =>
+    setEditor(JSON.stringify(doc, null, 2));
 
   const validate = async () => {
     setError(null);
@@ -253,6 +274,58 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
         </ul>
       )}
 
+      {editorDoc && (
+        <section aria-label="SLA assignment" className="sla-assignment">
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+            <strong>Assignment</strong>
+            <button type="button" className="assignment-add-fallback"
+              aria-label="Add SLA assignment"
+              onClick={() => writeDoc(addSlaAssignment(
+                editorDoc, 'assignmentDefinitions'))}>
+              <PlusOutlined aria-hidden /> Assignment
+            </button>
+            <button type="button" className="assignment-add-fallback"
+              aria-label="Add SLA escalation assignment"
+              onClick={() => writeDoc(addSlaAssignment(
+                editorDoc, 'escalationDefinitions'))}>
+              <PlusOutlined aria-hidden /> Escalation
+            </button>
+          </div>
+          {slaAssignments.map((location) => (
+            <div key={`${location.section}-${location.stepIndex}-${location.entryIndex}`}
+              className="sla-assignment-row">
+              <span className="badge">
+                {location.section === 'escalationDefinitions'
+                  ? `escalation${location.stepId ? ` ${location.stepId}` : ''}`
+                  : location.section.replace('Definitions', '')}
+              </span>
+              <Select<SlaAssignmentKind>
+                aria-label="SLA assignment kind"
+                value={location.kind}
+                onChange={(kind) => location.target && writeDoc(
+                  setSlaAssignment(editorDoc, location, kind, location.target))}
+                options={(['assignee', 'owner', 'candidateGroups',
+                  'candidateUsers', 'participantGroups', 'participantUsers',
+                  'watcherGroups', 'watcherUsers'] as SlaAssignmentKind[])
+                  .map((kind) => ({ value: kind, label: kind }))}
+              />
+              <AssignmentTargetPicker
+                identity={identity}
+                value={location.target}
+                allowClear={false}
+                ariaLabel="SLA assignment target"
+                onChange={(target) => target && writeDoc(setSlaAssignment(
+                  editorDoc, location, location.kind, target))}
+              />
+              <button type="button" className="assignment-clear"
+                aria-label="Remove SLA assignment" title="Remove"
+                onClick={() => writeDoc(removeSlaAssignment(editorDoc, location))}>
+                <DeleteOutlined aria-hidden />
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
       <textarea aria-label="SLA JSON" value={editor} onChange={(e) => setEditor(e.target.value)} rows={24} cols={100} />
       <div>
         <button className="btn secondary" onClick={() => void validate()}>Validate</button>{' '}

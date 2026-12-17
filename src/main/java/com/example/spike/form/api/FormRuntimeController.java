@@ -105,7 +105,7 @@ public class FormRuntimeController {
                                         @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                         @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return taskService.taskForm(identity.effectiveTenant(), taskId);
+        return taskService.taskForm(identity.effectiveTenant(), taskId, identity.userId(), identity.groups());
     }
 
     @PostMapping(ApiPaths.TASK_SUBMIT)
@@ -116,7 +116,7 @@ public class FormRuntimeController {
                                           @RequestBody(required = false) JsonNode body) {
         var identity = requireAccess(user, tenant, groups);
         var submission = taskService.submitTask(identity.effectiveTenant(), taskId,
-                outcome(body), variables(body), identity.userId());
+                outcome(body), variables(body), identity.userId(), identity.groups());
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("submissionId", submission.submissionId());
         view.put("outcome", submission.outcome());

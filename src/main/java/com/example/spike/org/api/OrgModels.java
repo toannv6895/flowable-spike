@@ -21,12 +21,14 @@ public final class OrgModels {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record UnitRequest(String code, String name, Long parentId, String parentCode,
                               @JsonAlias("managerId") String managerUserId, String type,
-                              Boolean active, Integer sortOrder, String description) {
+                              Boolean active, Integer sortOrder, String description,
+                              String validFrom, String validTo) {
     }
 
     public record UnitView(Long id, String tenantId, String code, String name, Long parentId,
                            String parentCode, String managerUserId, String type, boolean active,
-                           Integer sortOrder, String description, int childCount, int userCount) {
+                           Integer sortOrder, String description, int childCount, int userCount,
+                           String validFrom, String validTo, boolean activeNow) {
     }
 
     /** Nested tree node: unit plus its users, positions and child units. */
@@ -55,7 +57,8 @@ public final class OrgModels {
                               Long orgUnitId, String orgUnitCode,
                               @JsonAlias("managerId") String managerUserId,
                               List<String> positionCodes, String positionCode,
-                              Boolean active) {
+                              Boolean active, String positionValidFrom,
+                              String positionValidTo) {
     }
 
     public record UserView(Long id, String tenantId, String userId, String displayName, String name,

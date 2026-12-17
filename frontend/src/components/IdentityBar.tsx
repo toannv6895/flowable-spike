@@ -6,6 +6,7 @@ import {
   IdentitySession,
   logout,
   startLogin,
+  startSamlLogin,
 } from '../api/identitySession';
 
 interface Props {
@@ -26,20 +27,50 @@ export function IdentityBar({ identity, onChange, session }: Props) {
   const set = (patch: Partial<Identity>) => onChange({ ...identity, ...patch });
   const oidc = session?.mode === 'oidc';
 
+  const [hint, setHint] = useState('');
   if (oidc && !session.authenticated) {
+    const loginForm = (
+      <div className="identity-popover" aria-label="Đăng nhập">
+        <div className="field">
+          <label htmlFor="login-hint">Email / tổ chức</label>
+          <input id="login-hint" aria-label="Email hoặc tổ chức"
+            placeholder="name@company.com"
+            value={hint} onChange={(e) => setHint(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                startLogin(window.location.pathname, hint);
+              }
+            }} />
+        </div>
+        <button type="button" aria-label="Tiếp tục đăng nhập"
+          disabled={!session.bffLogin}
+          onClick={() => startLogin(window.location.pathname, hint)}>
+          <LoginOutlined aria-hidden /> Đăng nhập
+        </button>
+        {session.samlLogin && (
+          <button type="button" aria-label="Đăng nhập SAML"
+            onClick={() => startSamlLogin(window.location.pathname)}>
+            <LoginOutlined aria-hidden /> SAML
+          </button>
+        )}
+      </div>
+    );
     return (
       <div className="identity">
-        <button
-          type="button"
-          className="identity-avatar"
-          aria-label="Đăng nhập"
-          title="Đăng nhập"
-          disabled={!session.bffLogin}
-          onClick={() => startLogin()}
-        >
-          <LoginOutlined aria-hidden />
-          <span aria-hidden className="status-dot new identity-dot" />
-        </button>
+        <Popover content={loginForm} trigger="click" placement="bottomRight"
+          open={open} onOpenChange={setOpen}>
+          <button
+            type="button"
+            className="identity-avatar"
+            aria-label="Đăng nhập"
+            title="Đăng nhập"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+          >
+            <LoginOutlined aria-hidden />
+            <span aria-hidden className="status-dot new identity-dot" />
+          </button>
+        </Popover>
       </div>
     );
   }
