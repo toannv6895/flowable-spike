@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CmmnGraph, defaultCmmnGraph } from './model';
+import { CmmnGraph, defaultCmmnGraph, normalizeCmmnGraph } from './model';
 import {
-  addLifecycleProcess, addLifecycleSentry, addLifecycleStage,
-  addLifecycleStep, deleteLifecycleNode, deleteLifecycleProcess,
-  moveLifecycleProcess, moveLifecycleStep, moveLifecycleStepToProcess,
+  LIFECYCLE_AUTOMATION_DELEGATE, addLifecyclePreset, addLifecycleProcess,
+  addLifecycleSentry, addLifecycleStage, addLifecycleStep,
+  deleteLifecycleNode, deleteLifecycleProcess, emailVariables,
+  expressionAssignee, insertEmailVariable, moveLifecycleProcess,
+  moveLifecycleStep, moveLifecycleStepToProcess, patchAssigneeRouting,
   patchLifecycleNode, patchLifecycleSentry, projectLifecycle,
   regenerateLifecycleSentries, renameLifecycleNode,
 } from './lifecycle';
@@ -204,6 +206,190 @@ describe('Lifecycle projection', () => {
       .toMatchObject({ assignee: 'olivia', candidates: 'loan-reviewers',
         lifecycleCondition: '${approved}', discretionary: true });
     expect(back.caseProps?.caseRoles).toContain('reviewer');
+  });
+
+  it('preset Người/Tự động sinh node chuẩn + approval wiring + transition', async () => {
+    let g = graph();
+    for (const preset of ['humanForm', 'approval', 'service', 'decision',
+      'email', 'generateDocument', 'searchDuplicate', 'updateVariables',
+      'process', 'case', 'wait'] as const) {
+      const added = addLifecyclePreset(g, 'intake', preset);
+      g = added.graph;
+      expect(g.nodes.find((n) => n.id === added.id)?.props.lifecyclePreset)
+        .toBe(preset);
+    }
+    const approval = g.nodes.find((n) => n.props.lifecyclePreset === 'approval')!;
+    expect(approval.props.approvalApproveStageId).toBe('approveStage');
+    expect(approval.props.approvalRejectStageId).toBe('alt');
+    expect(g.edges.some((e) => e.generated && e.source === approval.id
+      && e.target === 'approveStage'
+      && e.condition === "${outcome == 'approve'}")).toBe(true);
+    expect(g.edges.some((e) => e.generated && e.source === approval.id
+      && e.target === 'alt'
+      && e.condition === "${outcome == 'reject'}")).toBe(true);
+    const email = g.nodes.find((n) => n.props.lifecyclePreset === 'email')!;
+    expect(email.type).toBe('serviceTask');
+    expect(email.props).toMatchObject({
+      automationKind: 'email',
+      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
+    });
+    expect(email.props.script).toBeUndefined();
+    for (const [preset, field] of [
+      ['generateDocument', 'documentTemplate'],
+      ['searchDuplicate', 'duplicateKeyFields'],
+      ['updateVariables', 'updateVariables'],
+    ] as const) {
+      const node = g.nodes.find((n) => n.props.lifecyclePreset === preset)!;
+      expect(node.type).toBe('serviceTask');
+      expect(node.props.automationKind).toBe(preset);
+      expect(node.props.delegateExpression)
+        .toBe(LIFECYCLE_AUTOMATION_DELEGATE);
+      expect(node.props[field]).toBeTruthy();
+    }
+    const caseStep = g.nodes.find((n) => n.props.lifecyclePreset === 'case')!;
+    expect(caseStep.props).toMatchObject({ waitForChild: true, blocking: true });
+    // Sentry tay cùng source/target không bị generated ghi đè.
+    g.edges.push({ id: 'manualApproval', kind: 'entry', source: approval.id,
+      target: 'approveStage', standardEvent: 'complete',
+      condition: '${manualApproved}' });
+    g = regenerateLifecycleSentries(g);
+    expect(g.edges.find((e) => e.id === 'manualApproval')?.condition)
+      .toBe('${manualApproved}');
+    expect(g.edges.some((e) => e.generated && e.source === approval.id
+      && e.target === 'approveStage')).toBe(false);
+    // Transition user sinh user event thật; resolve sinh exit sentry.
+    g = patchLifecycleNode(g, 'approveStage', { lifecycleTransition: 'user' });
+    expect(g.nodes.some((n) => n.id === 'lifecycle_transition_approveStage'
+      && n.type === 'userEventListener')).toBe(true);
+    expect(projectLifecycle(g).primary[0].steps
+      .some((step) => step.node.id.startsWith('lifecycle_transition_'))).toBe(false);
+    g = patchLifecycleNode(g, 'approveStage', { lifecycleTransition: 'resolve' });
+    expect(g.nodes.some((n) => n.id === 'lifecycle_transition_approveStage'))
+      .toBe(false);
+    expect(g.edges.some((e) => e.generated && e.kind === 'exit'
+      && e.source === 'approveStage' && e.target === 'intake')).toBe(true);
+    const xml = await cmmnGraphToXml(g, 'loanCase', 'Loan Case');
+    expect(xml).toContain('lifecyclePreset="approval"');
+    expect(xml).toContain('approvalRejectStageId="alt"');
+    expect(xml).toContain('lifecycleTransition="resolve"');
+    const back = await cmmnXmlToGraph(xml);
+    expect(back.nodes.find((n) => n.id === approval.id)?.props)
+      .toMatchObject({ lifecyclePreset: 'approval',
+        approvalApproveStageId: 'approveStage', approvalRejectStageId: 'alt' });
+  });
+
+
+  it('approval routing user/group/expression/decision/initiator', () => {
+    let g = patchAssigneeRouting(graph(), 'approve', 'user', 'manager');
+    expect(g.nodes.find((n) => n.id === 'approve')?.props)
+      .toMatchObject({ assigneeType: 'user', assignee: 'manager' });
+    g = patchAssigneeRouting(g, 'approve', 'group', 'loan-approvers');
+    expect(g.nodes.find((n) => n.id === 'approve')?.props)
+      .toMatchObject({ assigneeType: 'group', candidates: 'loan-approvers' });
+    expect(g.nodes.find((n) => n.id === 'approve')?.props.assignee)
+      .toBeUndefined();
+    g = patchAssigneeRouting(g, 'approve', 'expression', 'managerId');
+    expect(g.nodes.find((n) => n.id === 'approve')?.props).toMatchObject({
+      assigneeType: 'expression', assigneeExpression: 'managerId',
+      assignee: '${managerId}',
+    });
+    expect(expressionAssignee('${already}')).toBe('${already}');
+    g = patchAssigneeRouting(g, 'approve', 'decision', 'routingDecision');
+    expect(g.nodes.find((n) => n.id === 'approve')?.props).toMatchObject({
+      assigneeType: 'decision', routingDecisionKey: 'routingDecision',
+      assignee: '${routingAssignee}',
+    });
+    g = patchAssigneeRouting(g, 'approve', 'initiator');
+    expect(g.nodes.find((n) => n.id === 'approve')?.props).toMatchObject({
+      assigneeType: 'initiator', assignee: '${initiator}',
+    });
+    expect(g.caseProps?.initiator).toBe('initiator');
+  });
+
+  it('email variables từ data contract + hệ thống, insert ${var}', () => {
+    const g = { ...graph(), variables: [
+      { name: 'customerName' }, { name: 'outcome' }, { name: 'amount' },
+    ] };
+    expect(emailVariables(g)).toEqual([
+      'customerName', 'outcome', 'amount', 'caseInstanceId', 'initiator',
+    ]);
+    expect(insertEmailVariable('', 'amount')).toBe('${amount}');
+    expect(insertEmailVariable('Xin chào', 'customerName'))
+      .toBe('Xin chào ${customerName}');
+    expect(insertEmailVariable('Case ', 'caseInstanceId'))
+      .toBe('Case ${caseInstanceId}');
+  });
+
+  it('waitForChild đồng bộ blocking của case task', () => {
+    let g = addLifecyclePreset(graph(), 'intake', 'case').graph;
+    const caseStep = g.nodes.find((n) => n.props.lifecyclePreset === 'case')!;
+    g = patchLifecycleNode(g, caseStep.id, { waitForChild: false });
+    expect(g.nodes.find((n) => n.id === caseStep.id)?.props.blocking)
+      .toBe(false);
+    g = patchLifecycleNode(g, caseStep.id, { waitForChild: true });
+    expect(g.nodes.find((n) => n.id === caseStep.id)?.props)
+      .toMatchObject({ waitForChild: true, blocking: true });
+  });
+
+  it('XML parity props P2/P3: routing/automation/approval link/wait', async () => {
+    let g = graph();
+    g = patchAssigneeRouting(g, 'approve', 'decision', 'routingDecision');
+    g = patchLifecycleNode(g, 'approve', { approvalLinkEnabled: true });
+    for (const preset of ['email', 'generateDocument', 'searchDuplicate',
+      'updateVariables', 'case'] as const) {
+      g = addLifecyclePreset(g, 'intake', preset).graph;
+    }
+    const email = g.nodes.find((n) => n.props.automationKind === 'email')!;
+    g = patchLifecycleNode(g, email.id, {
+      emailTo: 'customer@example.com', emailSubject: 'Case ${caseInstanceId}',
+      emailBody: 'Xin chào ${customerName}',
+      mappingIn: 'customerId=customerId', mappingOut: 'status=status',
+    });
+    const xml = await cmmnGraphToXml(g, 'loanCase', 'Loan Case');
+    for (const attr of [
+      'assigneeType="decision"', 'routingDecisionKey="routingDecision"',
+      'assignee="${routingAssignee}"', 'approvalLinkEnabled="true"',
+      'automationKind="email"', 'automationKind="generateDocument"',
+      'automationKind="searchDuplicate"', 'automationKind="updateVariables"',
+      'documentTemplate="loanContract"', 'duplicateKeyFields="customerId"',
+      'updateVariables="status=updated"', 'waitForChild="true"',
+      'delegateExpression="${lifecycleAutomationTask}"',
+      'emailTo="customer@example.com"',
+    ]) expect(xml).toContain(attr);
+    const back = await cmmnXmlToGraph(xml);
+    expect(back.nodes.find((n) => n.id === 'approve')?.props).toMatchObject({
+      assigneeType: 'decision', routingDecisionKey: 'routingDecision',
+      assignee: '${routingAssignee}', approvalLinkEnabled: true,
+    });
+    expect(back.nodes.find((n) => n.id === email.id)?.props).toMatchObject({
+      automationKind: 'email',
+      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
+      emailTo: 'customer@example.com',
+      emailBody: 'Xin chào ${customerName}',
+    });
+    expect(back.nodes.find((n) => n.props.lifecyclePreset === 'case')?.props)
+      .toMatchObject({ waitForChild: true });
+    for (const kind of ['generateDocument', 'searchDuplicate',
+      'updateVariables'] as const) {
+      expect(back.nodes.find((n) => n.props.automationKind === kind)?.type)
+        .toBe('serviceTask');
+    }
+  });
+
+  it('normalize migrate email preset cũ scriptTask -> serviceTask automation', () => {
+    const g = normalizeCmmnGraph({ nodes: [
+      { id: 'mail', type: 'scriptTask', label: 'Send email', x: 0, y: 0,
+        props: { lifecyclePreset: 'email', scriptFormat: 'groovy',
+          script: "execution.setVariable('emailQueued', true)",
+          emailSubject: 'Hi' } },
+    ], edges: [] });
+    expect(g?.nodes[0].type).toBe('serviceTask');
+    expect(g?.nodes[0].props).toMatchObject({
+      automationKind: 'email',
+      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
+      emailSubject: 'Hi',
+    });
+    expect(g?.nodes[0].props.script).toBeUndefined();
   });
 
   it('default graph chiếu được một stage', () => {

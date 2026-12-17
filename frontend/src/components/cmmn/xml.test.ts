@@ -139,6 +139,50 @@ describe('cmmnGraphToXml', () => {
     expect(xml).toContain('completionCondition="${reviewed}"');
     expect(xml).toContain('candidateGroups="anna,bob"');
   });
+
+  it('automationKind không delegate vẫn sinh lifecycleAutomationTask + sr props', async () => {
+    const graph: CmmnGraph = {
+      nodes: [
+        { id: 'stage1', type: 'stage', label: 'Stage', x: 0, y: 0,
+          w: 460, h: 320, props: {} },
+        { id: 'doc', type: 'serviceTask', label: 'Generate document',
+          x: 40, y: 70, props: { parentId: 'stage1',
+            automationKind: 'generateDocument',
+            documentTemplate: 'loanContract' } },
+        { id: 'approve', type: 'humanTask', label: 'Approval', x: 40, y: 170,
+          props: { parentId: 'stage1', assigneeType: 'expression',
+            assigneeExpression: 'managerId', assignee: '${managerId}',
+            approvalLinkEnabled: false } },
+      ],
+      edges: [],
+    };
+    const xml = await cmmnGraphToXml(graph, 'loanCase', 'Loan Case');
+    expect(xml).toContain('delegateExpression="${lifecycleAutomationTask}"');
+    expect(xml).toContain('automationKind="generateDocument"');
+    expect(xml).toContain('assigneeType="expression"');
+    expect(xml).toContain('assigneeExpression="managerId"');
+    expect(xml).toContain('approvalLinkEnabled="false"');
+    const back = await cmmnXmlToGraph(xml);
+    expect(back.nodes.find((n) => n.id === 'doc')?.props).toMatchObject({
+      automationKind: 'generateDocument', documentTemplate: 'loanContract',
+      delegateExpression: '${lifecycleAutomationTask}',
+    });
+    expect(back.nodes.find((n) => n.id === 'approve')?.props).toMatchObject({
+      assigneeType: 'expression', assigneeExpression: 'managerId',
+      assignee: '${managerId}', approvalLinkEnabled: false,
+    });
+    // Routing thiếu key/expression bị validate; automation không bị báo thiếu delegate.
+    const bad: CmmnGraph = { nodes: [
+      { id: 'a', type: 'humanTask', label: 'A', x: 0, y: 0,
+        props: { assigneeType: 'decision', assignee: '${routingAssignee}' } },
+      { id: 'b', type: 'serviceTask', label: 'B', x: 0, y: 0,
+        props: { automationKind: 'updateVariables',
+          updateVariables: 'status=updated' } },
+    ], edges: [] };
+    const problems = cmmnLocalProblems(bad).join('\n');
+    expect(problems).toContain('routing decision key');
+    expect(problems).not.toContain('chưa có service/delegate');
+  });
 });
 
 describe('cmmnXmlToGraph', () => {

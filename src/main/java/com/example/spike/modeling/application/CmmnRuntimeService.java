@@ -74,7 +74,9 @@ public class CmmnRuntimeService {
     public record PlanItemView(String id, String elementId, String definitionId,
                                String name, String type, String state,
                                String stageInstanceId, String stageDefinitionId,
-                               String stageName, boolean discretionary) {
+                               String stageName, boolean discretionary,
+                               String lifecycleTransition,
+                               String lifecyclePreset) {
     }
 
     /** Case runtime snapshot returned by the view and by both actions. */
@@ -179,6 +181,18 @@ public class CmmnRuntimeService {
      */
     public StartResult start(String tenantId, String key, Map<String, Object> variables,
                              Set<String> callerGroups) {
+        return start(tenantId, key, variables, callerGroups, null);
+    }
+
+    /**
+     * As {@link #start(String, String, Map, Set)}, plus the caller becomes
+     * the case initiator: the {@code initiator} variable (assigneeType=
+     * initiator routing reads it) and the variable named by
+     * {@code caseProps.initiator} in the editor content, when configured.
+     * Explicit start variables win over the caller identity.
+     */
+    public StartResult start(String tenantId, String key, Map<String, Object> variables,
+                             Set<String> callerGroups, String callerUserId) {
         // 404 for another tenant's (or a missing) definition before touching the engine.
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
@@ -192,9 +206,26 @@ public class CmmnRuntimeService {
                     .ensureRegistered(tenantId, definition));
         }
         try {
+            Map<String, Object> startVariables = new LinkedHashMap<>(
+                    variables == null ? Map.of() : variables);
+            // Approval entry criteria read ${outcome == ...} before the
+            // approval task completes; seed it so the engine can evaluate
+            // the sentry at case start instead of failing on an unknown
+            // variable. The form submission overwrites it on completion.
+            if (definition.content() != null
+                    && definition.content().toString().contains("outcome")) {
+                startVariables.putIfAbsent("outcome", "");
+            }
+            if (callerUserId != null && !callerUserId.isBlank()) {
+                startVariables.putIfAbsent("initiator", callerUserId);
+                String initiatorVariable = initiatorVariable(definition);
+                if (initiatorVariable != null) {
+                    startVariables.putIfAbsent(initiatorVariable, callerUserId);
+                }
+            }
             var builder = cmmnRuntimeService.createCaseInstanceBuilder()
                     .caseDefinitionKey(key)
-                    .variables(variables == null ? Map.of() : variables);
+                    .variables(startVariables);
             builder.tenantId(effectiveTenant(tenantId));
             CaseInstance instance = builder.start();
             return new StartResult(instance.getId(),
@@ -319,7 +350,8 @@ public class CmmnRuntimeService {
                 discretionaryNodes(tenantId, instance);
         boolean discretionary = discretionaryNodes == null
                 ? matches.stream().anyMatch(item -> isFallbackDiscretionary(item))
-                : discretionaryNodes.containsKey(definitionId);
+                : discretionaryNodes.get(definitionId) != null
+                        && discretionaryNodes.get(definitionId).discretionary();
         if (!discretionary) {
             throw new ModelingException(ErrorCodes.PLAN_ITEM_NOT_AVAILABLE, 409,
                     "Plan item '" + definitionId + "' in case '" + caseInstanceId
@@ -526,7 +558,8 @@ public class CmmnRuntimeService {
 
     /** One discretionary node of the saved editor graph. */
     private record GraphNode(String id, String type, String label, String parentId,
-                             String applicabilityRule) {
+                             String applicabilityRule, boolean discretionary,
+                             String lifecycleTransition, String lifecyclePreset) {
     }
 
     /**
@@ -550,13 +583,15 @@ public class CmmnRuntimeService {
                 boolean discretionary = flag(node, "discretionary")
                         || (props != null && flag(props, "discretionary"));
                 String id = JsonNodes.text(node, "id");
-                if (discretionary && id != null) {
+                if (id != null) {
                     String parentId = firstNonBlank(
                             propsText(node, "discretionaryParentId"),
                             propsText(node, "parentId"));
                     nodes.put(id, new GraphNode(id, JsonNodes.text(node, "type"),
                             JsonNodes.text(node, "label"), parentId,
-                            propsText(node, "applicabilityRule")));
+                            propsText(node, "applicabilityRule"), discretionary,
+                            propsText(node, "lifecycleTransition"),
+                            propsText(node, "lifecyclePreset")));
                 }
             }
         }
@@ -587,6 +622,7 @@ public class CmmnRuntimeService {
         Map<String, String> definitionNames = definitionNames(instance);
         List<PlanItemView> result = new ArrayList<>();
         for (GraphNode node : nodes.values()) {
+            if (!node.discretionary()) continue;
             boolean live = items.stream().anyMatch(item ->
                     node.id().equals(item.getPlanItemDefinitionId())
                             && !PlanItemInstanceState.TERMINAL_STATES
@@ -602,7 +638,8 @@ public class CmmnRuntimeService {
                     node.parentId(),
                     stage == null ? null : firstNonBlank(stage.getName(),
                             definitionNames.get(node.parentId())),
-                    true));
+                    true, node.lifecycleTransition(),
+                    node.lifecyclePreset()));
         }
         return result;
     }
@@ -672,7 +709,7 @@ public class CmmnRuntimeService {
             boolean discretionary = discretionaryNodes == null
                     ? PlanItemInstanceState.AVAILABLE.equals(item.getState())
                             && isFallbackDiscretionary(item)
-                    : graphNode != null;
+                    : graphNode != null && graphNode.discretionary();
             views.add(new PlanItemView(item.getId(), item.getElementId(),
                     item.getPlanItemDefinitionId(),
                     firstNonBlank(item.getName(),
@@ -687,7 +724,9 @@ public class CmmnRuntimeService {
                     stage == null ? null : stage.getPlanItemDefinitionId(),
                     stage == null ? null : firstNonBlank(stage.getName(),
                             definitionNames.get(stage.getPlanItemDefinitionId())),
-                    discretionary));
+                    discretionary,
+                    graphNode == null ? null : graphNode.lifecycleTransition(),
+                    graphNode == null ? null : graphNode.lifecyclePreset()));
         }
         views.sort(Comparator
                 .comparing(PlanItemView::definitionId,
@@ -812,6 +851,16 @@ public class CmmnRuntimeService {
                 ? com.example.spike.modeling.domain.ModelingDefaults
                         .DEFAULT_TENANT
                 : tenantId;
+    }
+
+    /** Variable named by caseProps.initiator in the editor content, if valid. */
+    private String initiatorVariable(ModelingDefinition definition) {
+        JsonNode content = definition.content();
+        JsonNode caseProps = content != null && content.hasNonNull("caseProps")
+                ? content.get("caseProps") : null;
+        String variable = JsonNodes.text(caseProps, "initiator");
+        return variable != null && variable.matches("[A-Za-z_]\\w*")
+                ? variable : null;
     }
 
     private String requireXml(ModelingDefinition definition) {

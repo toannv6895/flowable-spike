@@ -149,6 +149,61 @@ Docker: lấy host/port/user/password từ console, đặt password qua env
 `EVENT_SECRET_RABBIT_PASSWORD`, virtual-host theo tài khoản. Không dùng
 broker online cho CI thường xuyên.
 
+## EVT-06/07: SQS/SNS, Email, Camel (File/SQL)
+
+Bật server-side rồi restart, deploy lại channel để trạng thái thành
+`EXTERNAL_RUNTIME` (tắt = `CONFIG_ONLY`, test-connection/poll `BLOCKED`
+kèm property cần bật, outbound audit `FAILED` — không fake SENT):
+
+```bash
+# AWS SQS/SNS (LocalStack: docker compose -f docs/docker-compose.brokers.yml up -d localstack)
+#   --spike.eventregistry.aws.enabled=true
+#   --spike.eventregistry.aws.region=us-east-1
+#   --spike.eventregistry.aws.endpoint=http://localhost:4566   # LocalStack; bỏ khi AWS thật
+# Channel options: region, endpoint (override theo channel),
+#   credentialsSecretRef=secret://aws-... (giá trị accessKeyId:secretAccessKey[:token]
+#   qua spike.eventregistry.secrets.<name> / EVENT_SECRET_<NAME>; trống = IAM role/default chain),
+#   SQS inbound: maxMessages, waitTimeSeconds, visibilityTimeoutSeconds,
+#   deletionPolicy=onSuccess|always|never, pollIntervalMs; FIFO: messageGroupId.
+#   Destination SQS = queue name hoặc queue URL; SNS = topic ARN (outbound only),
+#   options.subject.
+# Poll tay: POST /api/event-registry/runtime/poll {"channelKey":"..."}
+# (inbound SQS/Email cũng tự poll theo pollIntervalMs, mặc định 10s).
+
+# Email (GreenMail local: docker compose ... up -d greenmail, IMAP 3143/SMTP 3025)
+#   --spike.eventregistry.email.enabled=true
+# Channel options: host, port, username, passwordSecretRef=secret://...,
+#   ssl, startTls; outbound destination = to, options.from/subject;
+#   inbound destination = folder (INBOX), onlyUnseen, markSeen,
+#   deleteAfterFetch, maxMessages, pollIntervalMs.
+# Body JSON -> payload event; body text -> payload {subject, body, from}.
+
+# Camel File/SQL (FTP/SFTP/Azure Service Bus = config-only, BLOCKED trung thực)
+#   --spike.eventregistry.camel.enabled=true
+# Channel options.component=file|sql|ftp|sftp|azureServiceBus.
+#   file: destination = thư mục; inbound pollIntervalMs/noop/includePattern,
+#         outbound fileName template {eventKey}/{channelKey}/{timestamp}.
+#   sql:  destination = bảng, jdbcUrl, jdbcUsername,
+#         jdbcPasswordSecretRef=secret://..., inbound sqlQuery + onConsume
+#         + dedupColumn, outbound sqlStatement với :#payloadJson / :#<field>.
+```
+
+Test tự động EVT-06/07:
+
+```bash
+# Validator + fake seam SQS/SNS/Email + Camel File/SQL thật (temp dir/H2)
+# + trạng thái disabled BLOCKED — chạy ngay trong sandbox:
+mvn test -Dtest=ExternalChannelValidatorTest,AwsEmailChannelTest,CamelChannelTest,ExternalChannelDisabledTest
+
+# SQS/SNS dây thật qua LocalStack (cần Docker):
+docker compose -f docs/docker-compose.brokers.yml up -d localstack
+mvn test -Dtest=AwsLocalStackGateTest -Dspike.aws.localstack.test=true
+
+# Rabbit channel qua AMQP 0-9-1 embedded (Qpid Broker-J, KHÔNG phải
+# RabbitMQ; chứng minh adapter/listener/producer AMQP end-to-end):
+mvn test -Dtest=BrokerRabbitQpidEmbeddedTest -Dspike.broker.rabbit.qpid.test=true
+```
+
 ## Postman
 
 Import `docs/flowable-channel-event.postman_collection.json`, biến

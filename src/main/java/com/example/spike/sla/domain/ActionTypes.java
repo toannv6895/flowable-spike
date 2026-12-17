@@ -26,7 +26,20 @@ public final class ActionTypes {
 
     public static final Set<String> ASSIGNMENT_TYPES = Set.of("assignee", "owner", "candidateGroups",
             "candidateUsers", "participantGroups", "participantUsers", "watcherGroups", "watcherUsers");
-    public static final Set<String> SELECTION_TYPES = Set.of("static", "expression");
+    /**
+     * Assignment entry selection: static value, expression, or orgRule —
+     * resolve the target user from the org directory (entry fields rule,
+     * userId, positionCode, amount, fallbackValue; targetType "org" is an
+     * accepted alias for selection orgRule).
+     */
+    public static final String SELECTION_STATIC = "static";
+    public static final String SELECTION_EXPRESSION = "expression";
+    public static final String SELECTION_ORG_RULE = "orgRule";
+    public static final String TARGET_TYPE_ORG = "org";
+    public static final Set<String> SELECTION_TYPES = Set.of(SELECTION_STATIC,
+            SELECTION_EXPRESSION, SELECTION_ORG_RULE);
+    /** Email recipient prefix resolving through the org directory: org:&lt;rule&gt;[:arg]. */
+    public static final String EMAIL_ORG_PREFIX = "org:";
     public static final Set<String> EMAIL_ROLES = Set.of("starter", "owner", "assignee", "candidates",
             "participants", "watchers");
     public static final Set<String> EMAIL_BODY_TYPES = Set.of("text", "html", "template");

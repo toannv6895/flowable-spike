@@ -31,6 +31,9 @@ public final class ProblemIds {
     public static final String PAYLOAD_FIELD_REQUIRED = "payloadFieldRequired";
     public static final String PAYLOAD_FIELD_TYPE_MISMATCH = "payloadFieldTypeMismatch";
     public static final String CORRELATION_VALUE_REQUIRED = "correlationValueRequired";
+    public static final String DIRECTION_NOT_SUPPORTED = "directionNotSupported";
+    public static final String CHANNEL_OPTION_REQUIRED = "channelOptionRequired";
+    public static final String CHANNEL_OPTION_INVALID = "channelOptionInvalid";
 
     private ProblemIds() {
     }

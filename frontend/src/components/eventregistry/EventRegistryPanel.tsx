@@ -5,7 +5,8 @@ import {
 import { Identity } from '../../api/types';
 import { eventApi, EventApiError } from './api';
 import {
-  CHANNEL_TYPES, defaultMappings, DETECTION_MODES, MAPPING_SCOPES, newChannel,
+  CAMEL_COMPONENTS, CHANNEL_TYPES, defaultMappings, DETECTION_MODES, MAPPING_SCOPES,
+  newChannel,
   newEvent, newMapping, PAYLOAD_TYPES, samplePayload, validateChannel,
   validateEvent, validateMapping,
 } from './logic';
@@ -603,6 +604,93 @@ function ChannelEditor(props: SharedProps & {
         {optionField('Subscription', 'subscription')}
       </>);
     }
+    if (draft.type === 'sqs') {
+      return (<>
+        {optionField('Region', 'region', 'eu-west-1')}
+        {optionField('Endpoint', 'endpoint', 'LocalStack http://localhost:4566')}
+        {optionField('Credentials', 'credentialsSecretRef', 'secret://…')}
+        {draft.direction === 'inbound' && (<>
+          {optionField('Max messages', 'maxMessages', '1–10')}
+          {optionField('Wait (s)', 'waitTimeSeconds', '0–20')}
+          {optionField('Visibility (s)', 'visibilityTimeoutSeconds')}
+          {optionField('Deletion', 'deletionPolicy', 'onSuccess/always/never')}
+        </>)}
+        {optionField('FIFO group', 'messageGroupId')}
+        {optionField('Poll (ms)', 'pollIntervalMs')}
+      </>);
+    }
+    if (draft.type === 'sns') {
+      return (<>
+        {optionField('Region', 'region', 'eu-west-1')}
+        {optionField('Endpoint', 'endpoint', 'LocalStack http://localhost:4566')}
+        {optionField('Credentials', 'credentialsSecretRef', 'secret://…')}
+        {optionField('Subject', 'subject')}
+        {optionField('FIFO group', 'messageGroupId')}
+      </>);
+    }
+    if (draft.type === 'email') {
+      return (<>
+        {optionField(draft.direction === 'inbound' ? 'IMAP host' : 'SMTP host', 'host')}
+        {optionField('Port', 'port')}
+        {optionField('Username', 'username')}
+        {optionField('Password', 'passwordSecretRef', 'secret://…')}
+        {optionField('SSL', 'ssl', 'true/false')}
+        {draft.direction === 'outbound'
+          ? (<>
+            {optionField('From', 'from')}
+            {optionField('Subject', 'subject')}
+            {optionField('STARTTLS', 'startTls', 'true/false')}
+          </>)
+          : (<>
+            {optionField('Max messages', 'maxMessages')}
+            {optionField('Only unseen', 'onlyUnseen', 'true/false')}
+            {optionField('Mark seen', 'markSeen', 'true/false')}
+            {optionField('Poll (ms)', 'pollIntervalMs')}
+          </>)}
+      </>);
+    }
+    if (draft.type === 'camel') {
+      const component = parsedOptions().component ?? 'file';
+      return (<>
+        <Col span={8}>
+          <label>Component</label>
+          <Select value={component} style={{ width: '100%' }}
+            aria-label="Camel component"
+            options={CAMEL_COMPONENTS.map((v) => ({ value: v, label: v }))}
+            onChange={(value) => {
+              const next = { ...parsedOptions(), component: value };
+              setOptionsText(JSON.stringify(next, null, 2));
+            }} />
+        </Col>
+        {component === 'file' && (<>
+          {optionField('Poll (ms)', 'pollIntervalMs')}
+          {optionField('Noop', 'noop', 'true/false')}
+          {optionField('Include', 'includePattern', 'regex')}
+          {optionField('File name', 'fileName', '{eventKey}-{timestamp}.json')}
+        </>)}
+        {component === 'sql' && (<>
+          {optionField('JDBC URL', 'jdbcUrl', 'jdbc:…')}
+          {optionField('JDBC user', 'jdbcUsername')}
+          {optionField('JDBC password', 'jdbcPasswordSecretRef', 'secret://…')}
+          {draft.direction === 'inbound'
+            ? (<>
+              {optionField('SQL query', 'sqlQuery', 'select …')}
+              {optionField('On consume', 'onConsume', 'update …')}
+              {optionField('Dedup column', 'dedupColumn')}
+              {optionField('Poll (ms)', 'pollIntervalMs')}
+            </>)
+            : optionField('SQL statement', 'sqlStatement', 'insert … (:#payloadJson)')}
+        </>)}
+        {(component === 'ftp' || component === 'sftp') && (<>
+          {optionField('Host', 'host')}
+          {optionField('Username', 'username')}
+          {optionField('Password', 'passwordSecretRef', 'secret://…')}
+        </>)}
+        {component === 'azureServiceBus' && (
+          optionField('Connection', 'connectionStringSecretRef', 'secret://…')
+        )}
+      </>);
+    }
     return null;
   };
 
@@ -658,7 +746,8 @@ function ChannelEditor(props: SharedProps & {
                 onChange={(eventKey) => setDraft({ ...draft, eventKey })} />
             </Col>
             {textField('Destination', draft.destination,
-              (v) => setDraft({ ...draft, destination: v }), undefined, 'topic/queue')}
+              (v) => setDraft({ ...draft, destination: v }), undefined,
+              'topic/queue/ARN/folder/dir')}
             <Col span={8}>
               <label>Format</label>
               <Select value={draft.format ?? 'json'} style={{ width: '100%' }}

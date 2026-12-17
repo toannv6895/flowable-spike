@@ -13,6 +13,8 @@ import com.example.spike.eventregistry.domain.EventRegistryException;
 import com.example.spike.eventregistry.domain.ValidationProblem;
 import com.example.spike.eventregistry.engine.EngineDeployer;
 import com.example.spike.eventregistry.engine.InternalChannelRegistrar;
+import com.example.spike.eventregistry.external.ChannelLifecycleEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.example.spike.eventregistry.infrastructure.persistence.ChannelDefinitionEntity;
 import com.example.spike.eventregistry.infrastructure.persistence.ChannelDefinitionRepository;
 import tools.jackson.databind.JsonNode;
@@ -33,16 +35,19 @@ public class ChannelDefinitionService {
     private final DefinitionValidators validators;
     private final DefinitionJsonCodec codec;
     private final EngineDeployer engineDeployer;
+    private final ApplicationEventPublisher eventPublisher;
 
     public ChannelDefinitionService(ChannelDefinitionRepository repository,
                                     DefinitionValidators validators,
                                     DefinitionJsonCodec codec,
                                     EngineDeployer engineDeployer,
-                                  InternalChannelRegistrar channelRegistrar) {
+                                  InternalChannelRegistrar channelRegistrar,
+                                  ApplicationEventPublisher eventPublisher) {
         this.repository = repository;
         this.validators = validators;
         this.codec = codec;
         this.engineDeployer = engineDeployer;
+        this.eventPublisher = eventPublisher;
         // Dependency only: internal/rest channel types must be registered
         // with the engine before seed definitions deploy.
         if (channelRegistrar == null) {
@@ -84,6 +89,8 @@ public class ChannelDefinitionService {
                 result.engineStatus(), result.engineDeploymentId());
         repository.save(new ChannelDefinitionEntity(tenant, definition.key(), nextVersion,
                 codec.toJson(deployed), result.engineDeploymentId()));
+        // Inbound external pollers/routes follow the latest version.
+        eventPublisher.publishEvent(ChannelLifecycleEvent.deployed(deployed));
         return deployed;
     }
 
@@ -124,6 +131,7 @@ public class ChannelDefinitionService {
         repository.findByTenantIdAndChannelKeyOrderByVersionDesc(tenant, key)
                 .forEach(e -> engineDeployer.undeploy(e.getEngineDeploymentId()));
         repository.deleteByTenantIdAndChannelKey(tenant, key);
+        eventPublisher.publishEvent(ChannelLifecycleEvent.deleted(tenant, key));
     }
 
     private String effectiveTenant(String tenantId) {

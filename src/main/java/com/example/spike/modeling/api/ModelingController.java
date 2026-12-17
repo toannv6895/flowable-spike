@@ -263,7 +263,7 @@ public class ModelingController {
         String tenantId = identity.effectiveTenant();
         return cmmnRuntimeService.start(tenantId, key,
                 codec.variables(request == null ? null : request.variables()),
-                identity.groups());
+                identity.groups(), identity.userId());
     }
 
     /** Case runtime snapshot; another tenant's case reads as 404. */

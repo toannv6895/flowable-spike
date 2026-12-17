@@ -21,6 +21,7 @@ import com.example.spike.eventregistry.engine.BrokerConnectionTester;
 import com.example.spike.eventregistry.engine.BrokerInboundAuditConsumer;
 import com.example.spike.eventregistry.engine.BrokerProperties;
 import com.example.spike.eventregistry.engine.InternalChannelRegistrar;
+import com.example.spike.eventregistry.external.ExternalChannelService;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditRepository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -72,6 +73,7 @@ public class EventRuntimeService {
     private final InternalChannelRegistrar channelRegistrar;
     private final BrokerProperties brokerProperties;
     private final BrokerConnectionTester brokerConnectionTester;
+    private final ExternalChannelService externalChannelService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public EventRuntimeService(EventDefinitionService eventService,
@@ -83,7 +85,8 @@ public class EventRuntimeService {
                                EventRepositoryService eventRepositoryService,
                                InternalChannelRegistrar channelRegistrar,
                                BrokerProperties brokerProperties,
-                               BrokerConnectionTester brokerConnectionTester) {
+                               BrokerConnectionTester brokerConnectionTester,
+                               ExternalChannelService externalChannelService) {
         this.eventService = eventService;
         this.channelService = channelService;
         this.auditRepository = auditRepository;
@@ -94,6 +97,7 @@ public class EventRuntimeService {
         this.channelRegistrar = channelRegistrar;
         this.brokerProperties = brokerProperties;
         this.brokerConnectionTester = brokerConnectionTester;
+        this.externalChannelService = externalChannelService;
     }
 
     /** Test/internal publish into an inbound channel (management API, permission-checked). */
@@ -171,8 +175,100 @@ public class EventRuntimeService {
             return sendWebhook(tenant, channel, eventKey, effectivePayload, correlation,
                     dedupKey, source);
         }
+        if (ChannelTypes.EXTERNAL.contains(channel.type())) {
+            return sendExternal(tenant, channel, eventKey, effectivePayload, correlation,
+                    dedupKey, source);
+        }
         return sendBroker(tenant, channel, event, eventKey, effectivePayload, correlation,
                 dedupKey, source);
+    }
+
+    /**
+     * Sends through an EVT-06/07 external outbound channel (SQS/SNS/Email/
+     * Camel File/SQL). Audit SENT carries the adapter detail (message id,
+     * file path); disabled/config-only channels audit FAILED with the exact
+     * property/component reason — never a fake SENT.
+     */
+    private PublishResult sendExternal(String tenant, ChannelDefinition channel,
+                                       String eventKey, Map<String, Object> payload,
+                                       Map<String, Object> correlation,
+                                       String dedupKey, String source) {
+        try {
+            String detail = externalChannelService.send(channel, eventKey,
+                    toJson(payload), payload, dedupKey);
+            EventAuditEntity row = audit(tenant, eventKey, channel.key(),
+                    ChannelTypes.OUTBOUND, EventAuditEntity.STATUS_SENT, correlation,
+                    toJson(payload), dedupKey, source, detail);
+            return result(row, false, correlation, null);
+        } catch (RuntimeException e) {
+            EventAuditEntity row = audit(tenant, eventKey, channel.key(),
+                    ChannelTypes.OUTBOUND, EventAuditEntity.STATUS_FAILED, correlation,
+                    toJson(payload), dedupKey, source,
+                    "External send failed: " + e.getMessage());
+            return result(row, false, correlation, row.getErrorMessage());
+        }
+    }
+
+    /**
+     * Inbound message from an external adapter (SQS poll, IMAP fetch, Camel
+     * file): raw JSON/XML body through the same detection + pipeline +
+     * audit/dedup path as a webhook, without webhook auth (the adapter's
+     * own credentials authenticated the source).
+     */
+    public PublishResult receiveExternalRaw(String tenant, ChannelDefinition channel,
+                                            String rawBody, String dedupKey,
+                                            String source) {
+        Map<String, Object> payload = parseRawPayload(channel, rawBody);
+        return receiveExternalMap(tenant, channel, payload, dedupKey, source);
+    }
+
+    /**
+     * Inbound structured payload from an external adapter (Camel SQL row,
+     * non-JSON email). Keys are matched to event fields case-insensitively
+     * so SQL column casing (LOANID) still maps to loanId.
+     */
+    public PublishResult receiveExternalMap(String tenant, ChannelDefinition channel,
+                                            Map<String, Object> payload, String dedupKey,
+                                            String source) {
+        String detectedEventKey = detect(channel.eventKeyDetectionMode(),
+                channel.eventKeyDetectionValue(), payload, channel.eventKey());
+        String detectedTenant = detect(channel.tenantDetectionMode(),
+                channel.tenantDetectionValue(), payload, tenant);
+        if (!tenant.equals(detectedTenant)) {
+            EventAuditEntity row = audit(tenant, detectedEventKey, channel.key(),
+                    ChannelTypes.INBOUND, EventAuditEntity.STATUS_REJECTED, Map.of(),
+                    toJson(payload), dedupKey, source,
+                    "tenant detection mismatch: " + detectedTenant);
+            return result(row, false, Map.of(), row.getErrorMessage());
+        }
+        Map<String, Object> normalized = normalizeFieldCasing(tenant, detectedEventKey,
+                payload);
+        return deliverInbound(tenant, channel, detectedEventKey, normalized, dedupKey,
+                source);
+    }
+
+    private Map<String, Object> normalizeFieldCasing(String tenant, String eventKey,
+                                                     Map<String, Object> payload) {
+        if (eventKey == null || payload == null) {
+            return payload == null ? Map.of() : payload;
+        }
+        EventDefinition event;
+        try {
+            event = eventService.getRequired(tenant, eventKey, null);
+        } catch (RuntimeException e) {
+            return payload; // deliverInbound reports the unknown event honestly
+        }
+        Map<String, Object> normalized = new LinkedHashMap<>(payload);
+        for (PayloadField field : event.safeFields()) {
+            if (!normalized.containsKey(field.name())) {
+                payload.forEach((key, value) -> {
+                    if (key.equalsIgnoreCase(field.name())) {
+                        normalized.put(field.name(), value);
+                    }
+                });
+            }
+        }
+        return normalized;
     }
 
     /**
@@ -284,6 +380,10 @@ public class EventRuntimeService {
                 } else {
                     probeWebhook(channel, result);
                 }
+            }
+            case ChannelTypes.SQS, ChannelTypes.SNS, ChannelTypes.EMAIL,
+                    ChannelTypes.CAMEL -> {
+                return externalChannelService.testConnection(channel);
             }
             default -> {
                 return brokerConnectionTester.test(channel);
@@ -441,6 +541,12 @@ public class EventRuntimeService {
         ChannelEventTenantIdDetection tenantDetection = new ChannelEventTenantIdDetection();
         tenantDetection.setFixedValue(tenant);
         model.setChannelEventTenantIdDetection(tenantDetection);
+        // No deployed internal channel carries this event (typical for
+        // SQS/Email/Camel inbound): build the standard JSON pipeline so
+        // correlation subscriptions still match through the engine.
+        model.setInboundEventProcessingPipeline(
+                channelRegistrar.inboundProcessor().pipelineFor(model,
+                        eventRepositoryService));
         return model;
     }
 

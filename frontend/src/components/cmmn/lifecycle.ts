@@ -5,7 +5,7 @@
 // Thứ tự step sinh sentry entry generated (đánh dấu generated=true) nối
 // step trước -> step sau; sentry tay (không generated) không bị đụng.
 import {
-  CmmnEdge, CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType,
+  CmmnEdge, CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType, LifecyclePreset,
   defaultStandardEvent, isContainer, nextCmmnId,
 } from './model';
 
@@ -83,7 +83,7 @@ export function projectLifecycle(graph: CmmnGraph): LifecycleProjection {
             .filter((inner) => !isContainer(inner.type))
             .map((inner) => stepOf(graph, inner, child.label)),
         });
-      } else if (child.type !== 'stage') {
+      } else if (child.type !== 'stage' && !child.id.startsWith('lifecycle_transition_')) {
         direct.push(stepOf(graph, child, child.props.lifecycleProcess || 'Steps'));
       }
     }
@@ -110,7 +110,7 @@ export function projectLifecycle(graph: CmmnGraph): LifecycleProjection {
   const inStage = new Set([...primary, ...alternate]
     .flatMap((s) => s.steps.map((step) => step.node.id)));
   const orphans = graph.nodes
-    .filter((n) => !isContainer(n.type) && !inStage.has(n.id)
+    .filter((n) => !isContainer(n.type) && !n.id.startsWith('lifecycle_transition_') && !inStage.has(n.id)
       && !(n.props.parentId && stageIds.has(n.props.parentId)))
     .sort(byOrder)
     .map((n) => stepOf(graph, n, n.props.lifecycleProcess || 'Steps'));
@@ -129,29 +129,133 @@ const clone = (graph: CmmnGraph): CmmnGraph => JSON.parse(JSON.stringify(graph))
  */
 export function regenerateLifecycleSentries(graph: CmmnGraph): CmmnGraph {
   const next = clone(graph);
-  next.edges = next.edges.filter((e) => !e.generated);
+  const manual = next.edges.filter((e) => !e.generated);
+  next.edges = [...manual];
+  // User transition cần user event listener thật; node deterministic để
+  // regenerate không nhân bản, bỏ khi transition không còn là user.
+  const primaryStages = next.nodes
+    .filter((n) => n.type === 'stage' && n.props.lifecycleKind !== 'alternate')
+    .sort(byOrder);
+  const wantedListeners = new Set(primaryStages.slice(1)
+    .filter((stage) => stage.props.lifecycleTransition === 'user')
+    .map((stage) => `lifecycle_transition_${stage.id}`));
+  next.nodes = next.nodes.filter((node) => (
+    !node.id.startsWith('lifecycle_transition_') || wantedListeners.has(node.id)));
+  next.edges = next.edges.filter((edge) => (
+    !edge.source.startsWith('lifecycle_transition_')
+    || wantedListeners.has(edge.source)));
+  primaryStages.slice(1).forEach((stage, index) => {
+    if (stage.props.lifecycleTransition !== 'user') return;
+    const id = `lifecycle_transition_${stage.id}`;
+    if (!next.nodes.some((node) => node.id === id)) {
+      const prev = primaryStages[index];
+      next.nodes.push({
+        id, type: 'userEventListener', label: `Chuyển ${stage.label}`,
+        x: prev.x + 40, y: prev.y + prev.h! - 90,
+        props: { parentId: prev.id, lifecycleOrder: 999 },
+      });
+    }
+  });
   const projection = projectLifecycle(next);
+  const pushGenerated = (edge: CmmnEdge) => {
+    // Sentry tay cùng source/target/kind là chủ ý Diagram: không sinh trùng
+    // và không ghi đè condition/standardEvent của người dùng.
+    if (manual.some((e) => e.source === edge.source
+      && e.target === edge.target && e.kind === edge.kind)) return;
+    if (!next.edges.some((e) => e.id === edge.id)) next.edges.push(edge);
+  };
   for (const stage of [...projection.primary, ...projection.alternate]) {
     const chain = stage.steps.filter((s) => !s.node.props.discretionary);
     chain.forEach((step, index) => {
       const condition = step.node.props.lifecycleCondition || undefined;
       if (index === 0 && !condition) return;
       const source = index === 0 ? stage.node : chain[index - 1].node;
-      const edge: CmmnEdge = {
+      pushGenerated({
         id: `lifecycle_${source.id}_${step.node.id}`,
         kind: 'entry', source: source.id, target: step.node.id,
         standardEvent: index === 0 ? 'start' : defaultStandardEvent(source.type),
         condition, label: 'Lifecycle', generated: true,
-      };
-      next.edges.push(edge);
+      });
     });
+  }
+  // Stage transition primary: auto = entry sentry stage trước complete;
+  // user = user event listener occur; resolve xử lý exit ở dưới.
+  projection.primary.slice(1).forEach((stage, index) => {
+    const prev = projection.primary[index];
+    if (stage.node.props.lifecycleTransition === 'user') {
+      pushGenerated({
+        id: `lifecycle_transition_entry_${stage.node.id}`, kind: 'entry',
+        source: `lifecycle_transition_${stage.node.id}`,
+        target: stage.node.id, standardEvent: 'occur',
+        label: 'Stage transition', generated: true,
+      });
+      return;
+    }
+    const approvals = prev.steps.filter((step) => (
+      step.node.props.lifecyclePreset === 'approval'
+      || step.node.props.approvalApproveStageId
+      || step.node.props.approvalRejectStageId));
+    const routed = approvals.flatMap((step) => [
+      step.node.props.approvalApproveStageId === stage.node.id
+        ? { step, outcome: 'approve' } : null,
+      step.node.props.approvalRejectStageId === stage.node.id
+        ? { step, outcome: 'reject' } : null,
+    ]).filter(Boolean) as { step: LifecycleStep; outcome: string }[];
+    if (routed.length > 0) {
+      routed.forEach(({ step, outcome }) => pushGenerated({
+        id: `lifecycle_approval_${outcome}_${step.node.id}_${stage.node.id}`,
+        kind: 'entry', source: step.node.id, target: stage.node.id,
+        standardEvent: 'complete',
+        condition: `\${outcome == '${outcome}'}`,
+        label: outcome === 'approve' ? 'On approve' : 'On reject',
+        generated: true,
+      }));
+    } else if (approvals.length === 0) {
+      pushGenerated({
+        id: `lifecycle_stage_entry_${stage.node.id}`, kind: 'entry',
+        source: prev.node.id, target: stage.node.id,
+        standardEvent: 'complete', label: 'Stage transition', generated: true,
+      });
+    }
+  });
+  // Approval wiring tới alternate/non-next stage.
+  for (const node of next.nodes) {
+    if (node.props.lifecyclePreset !== 'approval'
+      && !node.props.approvalApproveStageId
+      && !node.props.approvalRejectStageId) continue;
+    ([['approve', node.props.approvalApproveStageId],
+      ['reject', node.props.approvalRejectStageId]] as const)
+      .forEach(([outcome, stageId]) => {
+        if (!stageId || !next.nodes.some((n) => n.id === stageId && n.type === 'stage')) return;
+        pushGenerated({
+          id: `lifecycle_approval_${outcome}_${node.id}_${stageId}`,
+          kind: 'entry', source: node.id, target: stageId,
+          standardEvent: 'complete',
+          condition: `\${outcome == '${outcome}'}`,
+          label: outcome === 'approve' ? 'On approve' : 'On reject',
+          generated: true,
+        });
+      });
+  }
+  // Resolve: stage complete thì exit các primary stage còn lại để case kết thúc.
+  for (const stage of projection.primary) {
+    if (stage.node.props.lifecycleTransition !== 'resolve') continue;
+    stage.node.props.autoComplete = true;
+    for (const other of projection.primary) {
+      if (other.node.id === stage.node.id) continue;
+      pushGenerated({
+        id: `lifecycle_resolve_exit_${stage.node.id}_${other.node.id}`,
+        kind: 'exit', source: stage.node.id, target: other.node.id,
+        standardEvent: 'complete', label: 'Resolve', generated: true,
+      });
+    }
   }
   for (const stage of projection.alternate) {
     const entry = stage.node.props.lifecycleEntryCondition;
     const returnId = stage.node.props.lifecycleReturnStageId;
     const returnStage = next.nodes.find((n) => n.id === returnId);
     if (entry && returnStage) {
-      next.edges.push({
+      pushGenerated({
         id: `lifecycle_alt_entry_${stage.node.id}`, kind: 'entry',
         source: returnStage.id, target: stage.node.id,
         standardEvent: 'start', condition: entry,
@@ -210,6 +314,143 @@ export function addLifecycleStep(
   return { graph: regenerateLifecycleSentries(renumber(next)), id };
 }
 
+/** Delegate backend chạy mọi automation preset (email/document/...). */
+export const LIFECYCLE_AUTOMATION_DELEGATE = '${lifecycleAutomationTask}';
+
+export type AssigneeType = NonNullable<CmmnNodeProps['assigneeType']>;
+
+/** "managerId" -> "${managerId}"; đã có ${...} thì giữ nguyên. */
+export function expressionAssignee(expression?: string): string | undefined {
+  const value = (expression || '').trim();
+  if (!value) return undefined;
+  return value.startsWith('${') && value.endsWith('}') ? value : `\${${value}}`;
+}
+
+/**
+ * Đổi cách routing assignee của approval/human task. value là giá trị
+ * nhập kèm theo loại (user/group/expression/routing decision key);
+ * trống thì giữ giá trị cũ tương ứng. Initiator đồng thời đặt
+ * caseProps.initiator='initiator' để engine ghi người khởi tạo.
+ */
+export function patchAssigneeRouting(
+  graph: CmmnGraph, id: string, type: AssigneeType, value?: string,
+): CmmnGraph {
+  const node = graph.nodes.find((n) => n.id === id);
+  if (!node) return graph;
+  const plainAssignee = node.props.assignee
+    && !node.props.assignee.startsWith('${') ? node.props.assignee : undefined;
+  const patch: Partial<CmmnNodeProps> = { assigneeType: type };
+  if (type === 'user') {
+    patch.assignee = value ?? plainAssignee;
+  } else if (type === 'group') {
+    patch.candidates = value ?? node.props.candidates;
+    patch.assignee = undefined;
+  } else if (type === 'expression') {
+    patch.assigneeExpression = value ?? node.props.assigneeExpression;
+    patch.assignee = expressionAssignee(patch.assigneeExpression);
+  } else if (type === 'decision') {
+    patch.routingDecisionKey = value ?? node.props.routingDecisionKey;
+    patch.assignee = '${routingAssignee}';
+  } else {
+    patch.assignee = '${initiator}';
+  }
+  const next = patchLifecycleNode(graph, id, patch);
+  if (type === 'initiator') {
+    next.caseProps = { ...next.caseProps, initiator: 'initiator' };
+  }
+  return next;
+}
+
+/** Biến chèn được vào email: data contract + biến hệ thống, không trùng. */
+export function emailVariables(graph: CmmnGraph): string[] {
+  const names = (graph.variables || []).map((v) => v.name).filter(Boolean);
+  for (const name of ['caseInstanceId', 'initiator', 'outcome']) {
+    if (!names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+/** Chèn ${variable} vào cuối text (giữ khoảng trắng phân cách nếu cần). */
+export function insertEmailVariable(text: string | undefined, variable: string): string {
+  const current = text || '';
+  const token = `\${${variable}}`;
+  if (!current) return token;
+  return /\s$/.test(current) ? `${current}${token}` : `${current} ${token}`;
+}
+
+const LIFECYCLE_PRESETS: Record<LifecyclePreset, {
+  type: CmmnNodeType; label: string; props: Partial<CmmnNodeProps>;
+}> = {
+  humanForm: { type: 'humanTask', label: 'Human task', props: { formKey: 'loanApplication' } },
+  approval: { type: 'humanTask', label: 'Approval', props: { formKey: 'loanApplication', assigneeType: 'user' } },
+  service: { type: 'serviceTask', label: 'Service task', props: { serviceKey: 'customerService' } },
+  decision: { type: 'decisionTask', label: 'Decision task', props: { decisionKey: 'loanDecision' } },
+  email: {
+    type: 'serviceTask', label: 'Send email',
+    props: {
+      automationKind: 'email',
+      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
+      emailSubject: 'Case update', emailBody: 'Case ${caseInstanceId}',
+    },
+  },
+  generateDocument: {
+    type: 'serviceTask', label: 'Generate document',
+    props: {
+      automationKind: 'generateDocument',
+      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
+      documentTemplate: 'loanContract',
+    },
+  },
+  searchDuplicate: {
+    type: 'serviceTask', label: 'Search duplicate',
+    props: {
+      automationKind: 'searchDuplicate',
+      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
+      duplicateKeyFields: 'customerId',
+    },
+  },
+  updateVariables: {
+    type: 'serviceTask', label: 'Update variables',
+    props: {
+      automationKind: 'updateVariables',
+      delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
+      updateVariables: 'status=updated',
+    },
+  },
+  process: { type: 'processTask', label: 'Process task', props: { processKey: 'loanApproval' } },
+  case: { type: 'caseTask', label: 'Case task', props: { caseKey: 'loanCase', waitForChild: true, blocking: true } },
+  wait: { type: 'timerEvent', label: 'Wait', props: { timerDuration: 'PT1H' } },
+};
+
+export function addLifecyclePreset(
+  graph: CmmnGraph, stageId: string, preset: LifecyclePreset,
+): { graph: CmmnGraph; id: string } {
+  const next = clone(graph);
+  const stage = next.nodes.find((n) => n.id === stageId && n.type === 'stage');
+  if (!stage) return { graph, id: '' };
+  const def = LIFECYCLE_PRESETS[preset];
+  const siblings = next.nodes.filter((n) => n.props.parentId === stageId
+    && !n.id.startsWith('lifecycle_transition_'));
+  const id = nextCmmnId(def.type);
+  const stages = next.nodes.filter((n) => n.type === 'stage'
+    && n.props.lifecycleKind !== 'alternate').sort(byOrder);
+  const stageIndex = stages.findIndex((n) => n.id === stageId);
+  next.nodes.push({
+    id, type: def.type, label: def.label,
+    x: stage.x + 40, y: stage.y + 70 + siblings.length * 95,
+    props: {
+      parentId: stageId, lifecycleOrder: siblings.length,
+      lifecyclePreset: preset, ...def.props,
+      ...(preset === 'approval' ? {
+        approvalApproveStageId: stages[stageIndex + 1]?.id,
+        approvalRejectStageId: next.nodes.find((n) => n.type === 'stage'
+          && n.props.lifecycleKind === 'alternate')?.id,
+      } : {}),
+    },
+  });
+  return { graph: regenerateLifecycleSentries(renumber(next)), id };
+}
+
 export function deleteLifecycleNode(graph: CmmnGraph, id: string): CmmnGraph {
   const next = clone(graph);
   const target = next.nodes.find((n) => n.id === id);
@@ -256,6 +497,8 @@ export function patchLifecycleNode(
     node.props.discretionaryParentId = node.props.parentId;
   }
   if (patch.discretionary === false) delete node.props.discretionaryParentId;
+  // Wait for child case chính là blocking của case task.
+  if (patch.waitForChild !== undefined) node.props.blocking = patch.waitForChild;
   return regenerateLifecycleSentries(next);
 }
 

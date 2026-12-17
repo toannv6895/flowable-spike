@@ -4,11 +4,16 @@ import {
   ApiError,
   HolidayCalendar,
   Identity,
+  SlaDashboard,
   SlaDefinition,
   SlaInstance,
   SlaValidationProblem,
 } from '../api/types';
-import { PauseCircleOutlined, PlayCircleOutlined, RedoOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons';
+import {
+  CheckCircleOutlined, ClockCircleOutlined, DashboardOutlined, FireOutlined,
+  PauseCircleOutlined, PlayCircleOutlined, RedoOutlined, ReloadOutlined, WarningOutlined,
+} from '@ant-design/icons';
+import { remainingLabel, slaKpiCards } from './slaDashboardLogic';
 import { Hint, IconBtn } from './ui';
 import { useSaveAllRegistration } from './saveAll';
 
@@ -68,6 +73,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   const [definitions, setDefinitions] = useState<SlaDefinition[]>([]);
   const [calendars, setCalendars] = useState<HolidayCalendar[]>([]);
   const [instances, setInstances] = useState<SlaInstance[]>([]);
+  const [dashboard, setDashboard] = useState<SlaDashboard | null>(null);
   const [editor, setEditor] = useState(SAMPLE_DEFINITION);
   const [baseline, setBaseline] = useState(SAMPLE_DEFINITION);
   const [problems, setProblems] = useState<SlaValidationProblem[]>([]);
@@ -83,14 +89,16 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
     setLoading(true);
     setError(null);
     try {
-      const [defs, cals, insts] = await Promise.all([
+      const [defs, cals, insts, dash] = await Promise.all([
         slaApi.listDefinitions(identity),
         slaApi.listHolidayCalendars(identity),
         slaApi.listInstances(identity),
+        slaApi.dashboard(identity),
       ]);
       setDefinitions(defs);
       setCalendars(cals);
       setInstances(insts);
+      setDashboard(dash);
     } catch (e) {
       setError(`${describe(e)} (cần group "access-slas")`);
     } finally {
@@ -161,12 +169,68 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
     }
   };
 
+
+  const kpiIcon = (key: string) => {
+    switch (key) {
+      case 'active': return <PlayCircleOutlined />;
+      case 'atRisk': return <ClockCircleOutlined />;
+      case 'breached': return <FireOutlined />;
+      case 'completed': return <CheckCircleOutlined />;
+      default: return <DashboardOutlined />;
+    }
+  };
+
   const fmt = (value?: string | null) => (value ? new Date(value).toLocaleString() : '—');
 
   return (
     <div className="panel">
       {error && <div className="alert error">{error}</div>}
       {notice && <div className="alert success">{notice}</div>}
+
+      {dashboard && (
+        <section aria-label="SLA dashboard" className="sla-dashboard">
+          <div className="sla-kpis">
+            {slaKpiCards(dashboard).map((card) => (
+              <div key={card.key} className={`sla-kpi ${card.tone}`} title={card.label}>
+                <span className="sla-kpi-icon">{kpiIcon(card.key)}</span>
+                <span className="sla-kpi-value">{card.value}</span>
+                <span className="sla-kpi-label">{card.label}</span>
+              </div>
+            ))}
+            <div className="sla-kpi neutral" title="Breach rate">
+              <span className="sla-kpi-icon"><WarningOutlined /></span>
+              <span className="sla-kpi-value">{dashboard.kpis.breachRatePercent}%</span>
+              <span className="sla-kpi-label">Breach</span>
+            </div>
+          </div>
+          {dashboard.byDefinition.length > 0 && (
+            <table aria-label="SLA by definition">
+              <thead>
+                <tr><th>SLA</th><th>Total</th><th>Active</th><th>At risk</th><th>Breached</th><th>Done</th></tr>
+              </thead>
+              <tbody>
+                {dashboard.byDefinition.map((row) => (
+                  <tr key={row.definitionKey}>
+                    <td>{row.definitionKey}</td><td>{row.total}</td><td>{row.active}</td>
+                    <td>{row.atRisk}</td><td>{row.breached}</td><td>{row.completed}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {dashboard.atRisk.length > 0 && (
+            <ul className="sla-atrisk" aria-label="At risk">
+              {dashboard.atRisk.map((risk) => (
+                <li key={risk.instanceId}>
+                  <WarningOutlined /> {risk.definitionKey} · {risk.scopeType} {risk.scopeId}
+                  {' '}· {risk.dueKind.toLowerCase()} {fmt(risk.dueAt)}
+                  {' '}<strong>{remainingLabel(risk.minutesRemaining)}</strong>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h2>Definitions<Hint text="Quản trị SLA cần group access-slas." /></h2>
