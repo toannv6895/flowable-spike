@@ -40,6 +40,7 @@ import {
 } from './whereUsed';
 import { modelingApi, ModelingType } from '../api/modeling';
 import { resolveLabel } from '../formspike/schema';
+import { WorkspaceAppSettings } from './workspaceapp/WorkspaceAppSettings';
 
 const TYPE_ICON: Record<string, React.ReactNode> = {
   form: <FormOutlined />, page: <LayoutOutlined />, service: <ApiOutlined />,
@@ -103,6 +104,7 @@ export function DesignShell({ identity }: { identity: Identity }) {
   const [appKey, setAppKey] = useState('');
   // App package của app đang chọn (deploy/rollback toàn app).
   const [packageInfo, setPackageInfo] = useState<AppPackageInfo | null>(null);
+  const [workspaceAppOpen, setWorkspaceAppOpen] = useState(false);
   const [packageBusy, setPackageBusy] = useState(false);
   useEffect(() => {
     if (!appKey) { setPackageInfo(null); return; }
@@ -400,6 +402,15 @@ export function DesignShell({ identity }: { identity: Identity }) {
 
       {utility === 'models' && (
         <>
+        <WorkspaceAppSettings
+          identity={identity}
+          appKey={appKey}
+          appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
+          pageModels={models.filter((m) => m.type === 'page')
+            .map((m) => ({ key: m.key, name: m.name, refKey: m.refKey }))}
+          open={workspaceAppOpen}
+          onClose={() => setWorkspaceAppOpen(false)}
+        />
         <div className="design-breadcrumb" aria-label="Breadcrumb">
           <button type="button" aria-label="Workspaces" title="Workspaces"
             onClick={() => setAppView('overview')}><HomeOutlined aria-hidden /></button>
@@ -463,7 +474,12 @@ export function DesignShell({ identity }: { identity: Identity }) {
         )}
         {appView === 'overview' ? (
           <section className="card">
-            <h2>{apps.find((a) => a.key === appKey)?.name ?? appKey}</h2>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <h2 style={{ margin: 0 }}>{apps.find((a) => a.key === appKey)?.name ?? appKey}</h2>
+              <IconBtn label="Workspace App" disabled={!appKey}
+                onClick={() => setWorkspaceAppOpen(true)}>
+                <LayoutOutlined /></IconBtn>
+            </div>
             <p className="muted">
               {workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey}
               {' · '}{models.length}
@@ -513,6 +529,10 @@ export function DesignShell({ identity }: { identity: Identity }) {
                     && packageInfo.currentVersion == null)}
                 onClick={() => void runPackageAction('rollback')}>
                 <RollbackOutlined /></IconBtn>
+              <IconBtn label="Workspace App"
+                disabled={!appKey}
+                onClick={() => setWorkspaceAppOpen(true)}>
+                <LayoutOutlined /></IconBtn>
               <span className="muted" aria-label="App package version">
                 {packageInfo?.currentVersion != null
                   ? `package v${packageInfo.currentVersion}` : 'package —'}

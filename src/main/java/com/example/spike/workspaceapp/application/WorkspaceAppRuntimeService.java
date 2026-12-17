@@ -1,0 +1,324 @@
+package com.example.spike.workspaceapp.application;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.example.spike.design.infrastructure.persistence.DesignAppRepository;
+import com.example.spike.workspaceapp.domain.ErrorCodes;
+import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
+import com.example.spike.workspaceapp.domain.WorkspaceAppException;
+import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
+import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
+import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigEntity;
+import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigRepository;
+import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppUserPrefEntity;
+import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppUserPrefRepository;
+import com.example.spike.page.application.PageDefinitionService;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Work-side Workspace App runtime: the menu of apps/pages the current user
+ * may see, page resolution by app/page url segment (latest deployed
+ * page definition), per-user favorites and homepage, and the
+ * page-key access check the page data API uses so a Workspace App viewer
+ * does not need the Design-side access-forms permission.
+ *
+ * <p>Unknown or disabled app/page urls are 404; a known url the user
+ * may not see is 403. Everything is tenant-scoped.
+ */
+@Service
+public class WorkspaceAppRuntimeService {
+
+    private final WorkspaceAppConfigRepository configs;
+    private final WorkspaceAppUserPrefRepository prefs;
+    private final DesignAppRepository apps;
+    private final PageDefinitionService pageDefinitions;
+    private final WorkspaceAppConfigCodec codec;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public WorkspaceAppRuntimeService(WorkspaceAppConfigRepository configs,
+                                 WorkspaceAppUserPrefRepository prefs,
+                                 DesignAppRepository apps,
+                                 PageDefinitionService pageDefinitions,
+                                 WorkspaceAppConfigCodec codec) {
+        this.configs = configs;
+        this.prefs = prefs;
+        this.apps = apps;
+        this.pageDefinitions = pageDefinitions;
+        this.codec = codec;
+    }
+
+    /** Visible WorkspaceApps + the user's favorites and homepage in one call. */
+    public Map<String, Object> listForUser(String tenantId, String userId, Set<String> groups) {
+        String tenant = WorkspaceAppConfigService.tenant(tenantId);
+        String user = user(userId);
+        List<Map<String, String>> favorites = favorites(tenant, user);
+        List<Map<String, Object>> visibleApps = new ArrayList<>();
+        for (WorkspaceAppConfigEntity config : configs
+                .findByTenantIdAndEnabledTrueOrderBySortOrderAscUrlSegmentAsc(tenant)) {
+            if (!canSeeApp(config, user, groups)) {
+                continue;
+            }
+            List<WorkspaceAppPageMount> pages = codec.decodePages(config.getPagesJson()).stream()
+                    .filter(mount -> WorkspaceAppAccessPolicy.canSeePage(mount, groups))
+                    .toList();
+            if (pages.isEmpty()) {
+                continue;
+            }
+            Map<String, Object> appView = appView(tenant, config);
+            appView.put(WorkspaceAppFields.PAGES, pages.stream()
+                    .map(mount -> pageView(config, mount, favorites)).toList());
+            visibleApps.add(appView);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put(WorkspaceAppFields.APPS, visibleApps);
+        result.put(WorkspaceAppFields.FAVORITES, favoritesView(tenant, user, groups, favorites));
+        Map<String, String> homepage = homepage(tenant, user);
+        if (homepage != null) {
+            result.put(WorkspaceAppFields.HOMEPAGE, homepage);
+        }
+        return result;
+    }
+
+    /** Resolves one mounted page to its latest deployed definition. */
+    public Map<String, Object> resolvePage(String tenantId, String userId, Set<String> groups,
+                                           String appUrl, String pageUrl) {
+        String tenant = WorkspaceAppConfigService.tenant(tenantId);
+        String user = user(userId);
+        Resolved resolved = requireVisiblePage(tenant, user, groups, appUrl, pageUrl);
+        JsonNode definition = pageDefinitions.getRequired(
+                tenant, resolved.mount().pageKey(), null);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put(WorkspaceAppFields.APP, appView(tenant, resolved.config()));
+        result.put(WorkspaceAppFields.PAGE,
+                pageView(resolved.config(), resolved.mount(), favorites(tenant, user)));
+        result.put(WorkspaceAppFields.DEFINITION, definition);
+        Map<String, String> homepage = homepage(tenant, user);
+        result.put(WorkspaceAppFields.HOMEPAGE, homepage != null
+                && appUrl.equals(homepage.get(WorkspaceAppFields.APP_URL))
+                && pageUrl.equals(homepage.get(WorkspaceAppFields.PAGE_URL)));
+        return result;
+    }
+
+    /**
+     * True when the user may view this page definition through any
+     * enabled Workspace App mounting it. This is the runtime alternative to
+     * the Design-side access-forms permission for page data.
+     */
+    public boolean canViewPageKey(String tenantId, String userId, Set<String> groups,
+                                  String pageKey) {
+        String tenant = WorkspaceAppConfigService.tenant(tenantId);
+        String user = user(userId);
+        for (WorkspaceAppConfigEntity config : configs
+                .findByTenantIdAndEnabledTrueOrderBySortOrderAscUrlSegmentAsc(tenant)) {
+            if (!canSeeApp(config, user, groups)) {
+                continue;
+            }
+            for (WorkspaceAppPageMount mount : codec.decodePages(config.getPagesJson())) {
+                if (mount.pageKey().equals(pageKey)
+                        && WorkspaceAppAccessPolicy.canSeePage(mount, groups)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // --- favorites + homepage ---
+
+    @Transactional
+    public Map<String, Object> setFavorite(String tenantId, String userId, Set<String> groups,
+                                           String appUrl, String pageUrl, Boolean favorite) {
+        String tenant = WorkspaceAppConfigService.tenant(tenantId);
+        String user = user(userId);
+        requireVisiblePage(tenant, user, groups, appUrl, pageUrl);
+        List<Map<String, String>> favorites = new ArrayList<>(favorites(tenant, user));
+        boolean present = favorites.stream().anyMatch(f -> matches(f, appUrl, pageUrl));
+        boolean target = favorite != null ? favorite : !present;
+        favorites.removeIf(f -> matches(f, appUrl, pageUrl));
+        if (target) {
+            favorites.add(pair(appUrl, pageUrl));
+        }
+        saveFavorites(tenant, user, favorites);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put(WorkspaceAppFields.APP_URL, appUrl);
+        result.put(WorkspaceAppFields.PAGE_URL, pageUrl);
+        result.put(WorkspaceAppFields.FAVORITE, target);
+        result.put(WorkspaceAppFields.FAVORITES, favoritesView(tenant, user, groups, favorites));
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> setHomepage(String tenantId, String userId, Set<String> groups,
+                                           String appUrl, String pageUrl) {
+        String tenant = WorkspaceAppConfigService.tenant(tenantId);
+        String user = user(userId);
+        requireVisiblePage(tenant, user, groups, appUrl, pageUrl);
+        WorkspaceAppUserPrefEntity pref = pref(tenant, user);
+        pref.updateHomepage(appUrl, pageUrl, Instant.now());
+        prefs.save(pref);
+        return Map.of(WorkspaceAppFields.HOMEPAGE, pair(appUrl, pageUrl));
+    }
+
+    @Transactional
+    public Map<String, Object> clearHomepage(String tenantId, String userId) {
+        String tenant = WorkspaceAppConfigService.tenant(tenantId);
+        String user = user(userId);
+        prefs.findByTenantIdAndUserId(tenant, user).ifPresent(pref -> {
+            pref.updateHomepage(null, null, Instant.now());
+            prefs.save(pref);
+        });
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put(WorkspaceAppFields.HOMEPAGE, null);
+        return result;
+    }
+
+    // --- internals ---
+
+    private record Resolved(WorkspaceAppConfigEntity config, WorkspaceAppPageMount mount) {
+    }
+
+    private Resolved requireVisiblePage(String tenant, String user, Set<String> groups,
+                                        String appUrl, String pageUrl) {
+        WorkspaceAppConfigEntity config = configs.findByTenantIdAndUrlSegment(tenant, appUrl)
+                .filter(WorkspaceAppConfigEntity::isEnabled)
+                .orElseThrow(() -> new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
+                        "WorkspaceApp '" + appUrl + "' not found"));
+        if (!canSeeApp(config, user, groups)) {
+            throw new WorkspaceAppException(ErrorCodes.FORBIDDEN, 403,
+                    "No access to WorkspaceApp '" + appUrl + "'");
+        }
+        WorkspaceAppPageMount mount = codec.decodePages(config.getPagesJson()).stream()
+                .filter(m -> m.urlSegment().equals(pageUrl))
+                .findFirst()
+                .orElseThrow(() -> new WorkspaceAppException(ErrorCodes.PAGE_NOT_FOUND, 404,
+                        "Page '" + pageUrl + "' not found in WorkspaceApp '" + appUrl + "'"));
+        if (!WorkspaceAppAccessPolicy.canSeePage(mount, groups)) {
+            throw new WorkspaceAppException(ErrorCodes.FORBIDDEN, 403,
+                    "No access to page '" + pageUrl + "' in WorkspaceApp '" + appUrl + "'");
+        }
+        return new Resolved(config, mount);
+    }
+
+    private boolean canSeeApp(WorkspaceAppConfigEntity config, String user, Set<String> groups) {
+        return WorkspaceAppAccessPolicy.canSeeApp(config,
+                codec.decodeStrings(config.getUsersAccessJson()),
+                codec.decodeStrings(config.getGroupsAccessJson()), user, groups);
+    }
+
+    private Map<String, Object> appView(String tenant, WorkspaceAppConfigEntity config) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put(WorkspaceAppFields.APP_KEY, config.getAppKey());
+        view.put(WorkspaceAppFields.APP_NAME, apps
+                .findFirstByTenantIdAndAppKeyOrderByVersionDesc(tenant, config.getAppKey())
+                .map(app -> app.getName()).orElse(config.getAppKey()));
+        view.put(WorkspaceAppFields.URL_SEGMENT, config.getUrlSegment());
+        view.put(WorkspaceAppFields.ICON, config.getIcon());
+        view.put(WorkspaceAppFields.THEME, config.getTheme());
+        view.put(WorkspaceAppFields.ORDER, config.getSortOrder());
+        return view;
+    }
+
+    private Map<String, Object> pageView(WorkspaceAppConfigEntity config, WorkspaceAppPageMount mount,
+                                         List<Map<String, String>> favorites) {
+        Map<String, Object> view = codec.pageView(mount);
+        view.put(WorkspaceAppFields.APP_URL, config.getUrlSegment());
+        view.put(WorkspaceAppFields.PAGE_URL, mount.urlSegment());
+        view.put(WorkspaceAppFields.FAVORITE, favorites.stream()
+                .anyMatch(f -> matches(f, config.getUrlSegment(), mount.urlSegment())));
+        return view;
+    }
+
+    /** Favorite entries enriched with labels; invisible ones are dropped. */
+    private List<Map<String, Object>> favoritesView(String tenant, String user,
+                                                    Set<String> groups,
+                                                    List<Map<String, String>> favorites) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, String> favorite : favorites) {
+            try {
+                Resolved resolved = requireVisiblePage(tenant, user, groups,
+                        favorite.get(WorkspaceAppFields.APP_URL),
+                        favorite.get(WorkspaceAppFields.PAGE_URL));
+                result.add(pageView(resolved.config(), resolved.mount(), favorites));
+            } catch (WorkspaceAppException e) {
+                // Page unmounted or access revoked: hide, keep the pref row.
+            }
+        }
+        return result;
+    }
+
+    private List<Map<String, String>> favorites(String tenant, String user) {
+        return prefs.findByTenantIdAndUserId(tenant, user)
+                .map(pref -> decodePairs(pref.getFavoritesJson()))
+                .orElseGet(List::of);
+    }
+
+    private Map<String, String> homepage(String tenant, String user) {
+        return prefs.findByTenantIdAndUserId(tenant, user)
+                .filter(pref -> pref.getHomepageAppUrl() != null
+                        && pref.getHomepagePageUrl() != null)
+                .map(pref -> pair(pref.getHomepageAppUrl(), pref.getHomepagePageUrl()))
+                .orElse(null);
+    }
+
+    private WorkspaceAppUserPrefEntity pref(String tenant, String user) {
+        return prefs.findByTenantIdAndUserId(tenant, user)
+                .orElseGet(() -> new WorkspaceAppUserPrefEntity(tenant, user, Instant.now()));
+    }
+
+    private void saveFavorites(String tenant, String user, List<Map<String, String>> favorites) {
+        WorkspaceAppUserPrefEntity pref = pref(tenant, user);
+        ArrayNode array = objectMapper.createArrayNode();
+        for (Map<String, String> favorite : favorites) {
+            ObjectNode node = array.addObject();
+            node.put(WorkspaceAppFields.APP_URL, favorite.get(WorkspaceAppFields.APP_URL));
+            node.put(WorkspaceAppFields.PAGE_URL, favorite.get(WorkspaceAppFields.PAGE_URL));
+        }
+        pref.updateFavorites(array.toString(), Instant.now());
+        prefs.save(pref);
+    }
+
+    private List<Map<String, String>> decodePairs(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            List<Map<String, String>> result = new ArrayList<>();
+            for (JsonNode node : objectMapper.readTree(json)) {
+                String appUrl = codec.text(node, WorkspaceAppFields.APP_URL);
+                String pageUrl = codec.text(node, WorkspaceAppFields.PAGE_URL);
+                if (appUrl != null && pageUrl != null) {
+                    result.add(pair(appUrl, pageUrl));
+                }
+            }
+            return result;
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private Map<String, String> pair(String appUrl, String pageUrl) {
+        Map<String, String> pair = new LinkedHashMap<>();
+        pair.put(WorkspaceAppFields.APP_URL, appUrl);
+        pair.put(WorkspaceAppFields.PAGE_URL, pageUrl);
+        return pair;
+    }
+
+    private boolean matches(Map<String, String> pair, String appUrl, String pageUrl) {
+        return appUrl.equals(pair.get(WorkspaceAppFields.APP_URL))
+                && pageUrl.equals(pair.get(WorkspaceAppFields.PAGE_URL));
+    }
+
+    private String user(String userId) {
+        return userId == null || userId.isBlank() ? WorkspaceAppDefaults.SYSTEM_USER : userId;
+    }
+}

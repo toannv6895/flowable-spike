@@ -275,6 +275,8 @@ public class DesignRegistryService {
         seedModel(ModelTypes.FORM, "loanProcessOverview", "Loan Process Overview Form", null);
         seedModel(ModelTypes.FORM, "loanCaseOverview", "Loan Case Overview Form", null);
         seedModel(ModelTypes.PAGE, "slaDefinitionsPage", "SLA Definitions Page", null);
+        seedModel(ModelTypes.PAGE, "operationsDashboard", "Operations Dashboard Page", null);
+        seedModel(ModelTypes.PAGE, "loanCasePage", "Loan Case Page", null);
         seedModel(ModelTypes.SERVICE, "customerService", "Customer Service", null);
         seedModel(ModelTypes.DATA_DICTIONARY, "customerDictionary", "Customer Dictionary", null);
         seedModel(ModelTypes.DATA_OBJECT, "customer", "Customer Data Object", null);

@@ -1,0 +1,13 @@
+package com.example.spike.workspaceapp.domain;
+
+/** Stable error codes returned by the Workspace App API. */
+public final class ErrorCodes {
+    public static final String NOT_FOUND = "WORKSPACE_APP_NOT_FOUND";
+    public static final String PAGE_NOT_FOUND = "WORKSPACE_APP_PAGE_NOT_FOUND";
+    public static final String INVALID = "WORKSPACE_APP_INVALID";
+    public static final String FORBIDDEN = "WORKSPACE_APP_FORBIDDEN";
+    public static final String URL_CONFLICT = "WORKSPACE_APP_URL_CONFLICT";
+
+    private ErrorCodes() {
+    }
+}

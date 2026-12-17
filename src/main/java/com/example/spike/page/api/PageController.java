@@ -3,6 +3,7 @@ package com.example.spike.page.api;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.workspaceapp.application.WorkspaceAppRuntimeService;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.page.application.PageDataService;
 import com.example.spike.page.application.PageDefinitionService;
@@ -49,12 +50,14 @@ public class PageController {
     private final PageDefinitionService definitionService;
     private final PageDataService dataService;
     private final FormAccessControl accessControl;
+    private final WorkspaceAppRuntimeService workspaceApps;
 
     public PageController(PageDefinitionService definitionService, PageDataService dataService,
-                          FormAccessControl accessControl) {
+                          FormAccessControl accessControl, WorkspaceAppRuntimeService workspaceApps) {
         this.definitionService = definitionService;
         this.dataService = dataService;
         this.accessControl = accessControl;
+        this.workspaceApps = workspaceApps;
     }
 
     @GetMapping
@@ -147,7 +150,7 @@ public class PageController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        var identity = requireAccess(user, tenant, groups);
+        var identity = requireDataAccess(key, user, tenant, groups);
         // Raw strings: amis sends empty values for unset sort/filter
         // variables, which PageDataQuery normalizes to defaults instead of
         // failing type conversion. The full parameter map lets a page whose
@@ -176,7 +179,7 @@ public class PageController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        var identity = requireAccess(user, tenant, groups);
+        var identity = requireDataAccess(key, user, tenant, groups);
         PageDataQuery query = PageDataQuery.of(null, null, orderBy, orderDir, keyword,
                 params, sorts);
         String csv = dataService.exportCsv(identity.userId(), identity.effectiveTenant(),
@@ -188,6 +191,25 @@ public class PageController {
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"" + filename + "\"")
                 .body(csv);
+    }
+
+    /**
+     * Page data (and CSV export) is reachable two ways: the Design-side
+     * access-forms permission, or runtime access to the page through an
+     * enabled Workspace App mounting it. Everyone else gets 403; the Design
+     * definition endpoints above keep requiring access-forms.
+     */
+    private FormAccessControl.Identity requireDataAccess(String key, String user,
+                                                         String tenant, String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        if (accessControl.hasAccessForms(identity)
+                || workspaceApps.canViewPageKey(identity.effectiveTenant(), identity.userId(),
+                        identity.groups(), key)) {
+            return identity;
+        }
+        throw new PageException(ErrorCodes.FORBIDDEN, 403,
+                "Permission " + PageDefaults.PERMISSION_ACCESS_FORMS
+                        + " or Workspace App access to page '" + key + "' is required");
     }
 
     private FormAccessControl.Identity requireAccess(String user, String tenant, String groups) {

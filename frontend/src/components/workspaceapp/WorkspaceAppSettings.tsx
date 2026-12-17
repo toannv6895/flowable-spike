@@ -1,0 +1,255 @@
+import { useEffect, useState } from 'react';
+import {
+  ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined, SaveOutlined,
+} from '@ant-design/icons';
+import { Drawer, Switch } from 'antd';
+import { Identity } from '../../api/types';
+import { describeError } from '../../formspike/api';
+import { resolveLabel } from '../../formspike/schema';
+import { IconBtn, toastError, toastSuccess } from '../ui';
+import {
+  workspaceAppApi, WorkspaceAppConfig, WorkspaceAppPageMount,
+} from './api';
+import { slugify, sortPages } from './logic';
+
+// Design-side Workspace App settings for one app: enable, url, icon,
+// theme, order, app access, and the mounted pages (add from page
+// models, edit url/label/order/groups, reorder, remove). Short labels,
+// icon actions with tooltips.
+
+const ICONS = ['appstore', 'dashboard', 'layout', 'home', 'folder', 'team', 'bank', 'file'];
+const THEMES = ['default', 'light', 'dark'];
+
+export interface PageModelOption {
+  key: string;
+  name: string;
+  refKey: string;
+}
+
+function csv(values: string[]): string {
+  return values.join(', ');
+}
+
+function parseCsv(value: string): string[] {
+  return [...new Set(value.split(',').map((v) => v.trim()).filter(Boolean))];
+}
+
+export function WorkspaceAppSettings(props: {
+  identity: Identity;
+  appKey: string;
+  appName: string;
+  pageModels: PageModelOption[];
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { identity, appKey, open } = props;
+  const [config, setConfig] = useState<WorkspaceAppConfig | null>(null);
+  const [usersAccess, setUsersAccess] = useState('');
+  const [groupsAccess, setGroupsAccess] = useState('');
+  const [addKey, setAddKey] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open || !appKey) {
+      return undefined;
+    }
+    let cancelled = false;
+    workspaceAppApi.getConfig(identity, appKey)
+      .then((loaded) => {
+        if (cancelled) return;
+        setConfig({ ...loaded, pages: sortPages(loaded.pages) });
+        setUsersAccess(csv(loaded.usersAccess));
+        setGroupsAccess(csv(loaded.groupsAccess));
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) toastError(describeError(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [identity, appKey, open]);
+
+  const patch = (partial: Partial<WorkspaceAppConfig>) =>
+    setConfig((current) => (current ? { ...current, ...partial } : current));
+
+  const patchPage = (index: number, partial: Partial<WorkspaceAppPageMount>) =>
+    setConfig((current) => {
+      if (!current) return current;
+      const pages = current.pages.map((page, i) =>
+        (i === index ? { ...page, ...partial } : page));
+      return { ...current, pages };
+    });
+
+  const movePage = (index: number, delta: number) =>
+    setConfig((current) => {
+      if (!current) return current;
+      const pages = [...current.pages];
+      const target = index + delta;
+      if (target < 0 || target >= pages.length) return current;
+      [pages[index], pages[target]] = [pages[target], pages[index]];
+      return {
+        ...current,
+        pages: pages.map((page, i) => ({ ...page, order: (i + 1) * 10 })),
+      };
+    });
+
+  const available = props.pageModels.filter(
+    (model) => !config?.pages.some((page) => page.pageKey === (model.refKey || model.key)));
+
+  const addPage = () => {
+    const model = available.find((m) => (m.refKey || m.key) === addKey) ?? available[0];
+    if (!model || !config) return;
+    const pageKey = model.refKey || model.key;
+    patch({
+      pages: [...config.pages, {
+        pageKey,
+        urlSegment: slugify(pageKey),
+        label: { vi: model.name, en: model.name },
+        order: (config.pages.length + 1) * 10,
+        accessPermissions: [],
+      }],
+    });
+    setAddKey('');
+  };
+
+  const save = async () => {
+    if (!config || saving) return;
+    setSaving(true);
+    try {
+      const saved = await workspaceAppApi.saveConfig(identity, appKey, {
+        ...config,
+        usersAccess: parseCsv(usersAccess),
+        groupsAccess: parseCsv(groupsAccess),
+        pages: sortPages(config.pages),
+      });
+      setConfig({ ...saved, pages: sortPages(saved.pages) });
+      toastSuccess('Workspace App ✓');
+    } catch (error) {
+      toastError(describeError(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Drawer
+      title={`Workspace App · ${props.appName}`}
+      open={open}
+      onClose={props.onClose}
+      width={840}
+      extra={(
+        <IconBtn label="Lưu" disabled={!config || saving} onClick={() => void save()}>
+          <SaveOutlined />
+        </IconBtn>
+      )}
+    >
+      {!config && <p className="muted">Loading…</p>}
+      {config && (
+        <div className="workspace-app-settings">
+          <div className="field row" style={{ gap: 10, alignItems: 'center' }}>
+            <Switch
+              aria-label="Bật Workspace App"
+              checked={config.enabled}
+              onChange={(enabled) => patch({ enabled })}
+            />
+            <span>{config.enabled ? 'On' : 'Off'}</span>
+          </div>
+          <div className="props-grid">
+            <div className="field">
+              <label htmlFor="wa-url">URL</label>
+              <input id="wa-url" value={config.urlSegment}
+                onChange={(e) => patch({ urlSegment: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="wa-icon">Icon</label>
+              <select id="wa-icon" value={config.icon}
+                onChange={(e) => patch({ icon: e.target.value })}>
+                {ICONS.map((icon) => <option key={icon} value={icon}>{icon}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="wa-theme">Theme</label>
+              <select id="wa-theme" value={config.theme}
+                onChange={(e) => patch({ theme: e.target.value })}>
+                {THEMES.map((theme) => <option key={theme} value={theme}>{theme}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="wa-order">Order</label>
+              <input id="wa-order" type="number" value={config.order}
+                onChange={(e) => patch({ order: Number(e.target.value) || 0 })} />
+            </div>
+            <div className="field">
+              <label htmlFor="wa-users">Users</label>
+              <input id="wa-users" value={usersAccess} placeholder="user1, user2"
+                onChange={(e) => setUsersAccess(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="wa-groups">Groups</label>
+              <input id="wa-groups" value={groupsAccess} placeholder="managers, approvers"
+                onChange={(e) => setGroupsAccess(e.target.value)} />
+            </div>
+          </div>
+
+          <h3>Pages</h3>
+          {config.pages.map((page, index) => (
+            <div key={page.pageKey} className="workspace-app-page-row">
+              <code title={page.pageKey}>{page.pageKey}</code>
+              <input aria-label={`URL ${page.pageKey}`} title="URL" value={page.urlSegment}
+                onChange={(e) => patchPage(index, { urlSegment: e.target.value })} />
+              <input aria-label={`Label VI ${page.pageKey}`} title="Label VI"
+                value={typeof page.label === 'string' ? page.label : page.label.vi ?? ''}
+                onChange={(e) => patchPage(index, {
+                  label: {
+                    vi: e.target.value,
+                    en: typeof page.label === 'string' ? page.label : page.label.en ?? '',
+                  },
+                })} />
+              <input aria-label={`Label EN ${page.pageKey}`} title="Label EN"
+                value={typeof page.label === 'string' ? page.label : page.label.en ?? ''}
+                onChange={(e) => patchPage(index, {
+                  label: {
+                    vi: typeof page.label === 'string' ? page.label : page.label.vi ?? '',
+                    en: e.target.value,
+                  },
+                })} />
+              <input aria-label={`Order ${page.pageKey}`} title="Order" type="number"
+                value={page.order}
+                onChange={(e) => patchPage(index, { order: Number(e.target.value) || 0 })} />
+              <input aria-label={`Groups ${page.pageKey}`} title="Groups"
+                value={csv(page.accessPermissions)} placeholder="groups"
+                onChange={(e) => patchPage(index, {
+                  accessPermissions: parseCsv(e.target.value),
+                })} />
+              <span className="row">
+                <IconBtn label="Lên" disabled={index === 0}
+                  onClick={() => movePage(index, -1)}><ArrowUpOutlined /></IconBtn>
+                <IconBtn label="Xuống" disabled={index === config.pages.length - 1}
+                  onClick={() => movePage(index, 1)}><ArrowDownOutlined /></IconBtn>
+                <IconBtn label="Gỡ" danger
+                  onClick={() => patch({
+                    pages: config.pages.filter((_, i) => i !== index),
+                  })}><DeleteOutlined /></IconBtn>
+              </span>
+            </div>
+          ))}
+          {available.length > 0 && (
+            <div className="row" style={{ marginTop: 10 }}>
+              <select aria-label="Page" title="Page" value={addKey}
+                onChange={(e) => setAddKey(e.target.value)}>
+                <option value="">{resolveLabel(
+                  { vi: 'Chọn page', en: 'Select page' }, 'vi')}</option>
+                {available.map((model) => (
+                  <option key={model.key} value={model.refKey || model.key}>
+                    {model.name} ({model.refKey || model.key})
+                  </option>
+                ))}
+              </select>
+              <IconBtn label="Thêm page" onClick={addPage}><PlusOutlined /></IconBtn>
+            </div>
+          )}
+        </div>
+      )}
+    </Drawer>
+  );
+}
