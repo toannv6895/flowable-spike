@@ -12,6 +12,7 @@ import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.assignment.application.AuthorityEnforcementService;
 import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.modeling.domain.ModelingTypes;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.engine.RepositoryService;
@@ -65,6 +66,7 @@ public class BpmnRuntimeService {
     private final RuntimeService runtimeService;
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
+    private final AbacResourceService abacResources;
 
     public BpmnRuntimeService(ModelingDefinitionService definitionService,
                               LinkEventCompiler linkEventCompiler,
@@ -81,7 +83,8 @@ public class BpmnRuntimeService {
                               RepositoryService repositoryService,
                               RuntimeService runtimeService,
                               TaskService taskService,
-                              CmmnTaskService cmmnTaskService) {
+                              CmmnTaskService cmmnTaskService,
+                              AbacResourceService abacResources) {
         this.definitionService = definitionService;
         this.linkEventCompiler = linkEventCompiler;
         this.multipleEventCompiler = multipleEventCompiler;
@@ -98,6 +101,7 @@ public class BpmnRuntimeService {
         this.runtimeService = runtimeService;
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
+        this.abacResources = abacResources;
     }
 
     public DeployResult deploy(String tenantId, String key) {
@@ -247,6 +251,14 @@ public class BpmnRuntimeService {
     public CompleteTaskResult completeTask(String tenantId, String taskId,
                                            Map<String, Object> variables,
                                            String completer) {
+        return completeTask(tenantId, taskId, variables, completer,
+                java.util.Set.of());
+    }
+
+    public CompleteTaskResult completeTask(String tenantId, String taskId,
+                                           Map<String, Object> variables,
+                                           String completer,
+                                           java.util.Set<String> groups) {
         Map<String, Object> vars = variables == null ? Map.of() : variables;
         var bpmnTask = taskService.createTaskQuery().taskId(taskId).singleResult();
         if (bpmnTask != null) {
@@ -254,6 +266,7 @@ public class BpmnRuntimeService {
             // The BPMN task service also sees CMMN tasks (shared table).
             boolean cmmn = bpmnTask.getScopeDefinitionId() != null
                     && bpmnTask.getProcessDefinitionId() == null;
+            enforceAbacComplete(tenantId, bpmnTask, cmmn, completer, groups);
             authorityEnforcement.enforceComplete(tenantId, bpmnTask, cmmn,
                     completer, vars);
             if (cmmn) {
@@ -266,6 +279,7 @@ public class BpmnRuntimeService {
         var cmmnTask = cmmnTaskService.createTaskQuery().taskId(taskId).singleResult();
         if (cmmnTask != null) {
             requireTaskTenant(tenantId, cmmnTask.getTenantId(), taskId);
+            enforceAbacComplete(tenantId, cmmnTask, true, completer, groups);
             authorityEnforcement.enforceComplete(tenantId, cmmnTask, true,
                     completer, vars);
             cmmnTaskService.complete(taskId, vars);
@@ -273,6 +287,18 @@ public class BpmnRuntimeService {
         }
         throw new ModelingException(ErrorCodes.TASK_NOT_FOUND, 404,
                 "No task '" + taskId + "' in this tenant");
+    }
+
+    private void enforceAbacComplete(String tenantId,
+                                     org.flowable.task.api.Task task,
+                                     boolean cmmn, String completer,
+                                     java.util.Set<String> groups) {
+        var resource = abacResources.forTask(tenantId, task, cmmn);
+        if (!resource.policyKeys().isEmpty()) {
+            securityPolicyService.enforce(tenantId, completer,
+                    groups == null ? java.util.Set.of() : groups,
+                    resource.policyKeys(), "complete", resource);
+        }
     }
 
     private void requireTaskTenant(String tenantId, String taskTenantId,

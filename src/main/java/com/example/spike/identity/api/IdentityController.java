@@ -13,6 +13,8 @@ import com.example.spike.identity.application.IdentityService;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.ErrorCodes;
 import com.example.spike.identity.sync.CanonicalMembershipService;
+import com.example.spike.platform.audit.AuditDefaults;
+import com.example.spike.platform.audit.UnifiedAuditService;
 import com.example.spike.identity.domain.IdentityDefaults;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.identity.infrastructure.security.JwtIdentityBridgeFilter;
@@ -57,6 +59,7 @@ public class IdentityController {
     private final OidcClientService oidcClient;
     private final IdentityClaimMapper claimMapper;
     private final CanonicalMembershipService membership;
+    private final UnifiedAuditService audit;
 
     public IdentityController(IdentityService identityService,
                               FormAccessControl accessControl,
@@ -64,7 +67,8 @@ public class IdentityController {
                               BffSessionService sessions,
                               OidcClientService oidcClient,
                               IdentityClaimMapper claimMapper,
-                              CanonicalMembershipService membership) {
+                              CanonicalMembershipService membership,
+                              UnifiedAuditService audit) {
         this.identityService = identityService;
         this.accessControl = accessControl;
         this.properties = properties;
@@ -72,6 +76,7 @@ public class IdentityController {
         this.oidcClient = oidcClient;
         this.claimMapper = claimMapper;
         this.membership = membership;
+        this.audit = audit;
     }
 
     /** Public bootstrap for the frontend: mode + where to log in/out. */
@@ -194,6 +199,10 @@ public class IdentityController {
             LOG.info("OIDC BFF login: user={} tenant={} groups={}",
                     identity.user(), identity.tenant(),
                     identity.groups().size());
+            audit.record(identity.tenant(), AuditDefaults.LOGIN,
+                    "oidc.login", identity.user(), "session", null,
+                    AuditDefaults.SUCCESS,
+                    "groups=" + identity.groups().size());
             return ResponseEntity.status(HttpStatus.FOUND)
                     .location(URI.create(login.returnTo()))
                     .header(HttpHeaders.SET_COOKIE,
@@ -202,6 +211,9 @@ public class IdentityController {
         } catch (IdentityException e) {
             LOG.warn("OIDC BFF callback failed: {} {}",
                     e.getErrorCode(), e.getMessage());
+            audit.record(null, AuditDefaults.DENIED, "oidc.login", null,
+                    "session", null, AuditDefaults.DENY,
+                    "errorCode=" + e.getErrorCode());
             return ResponseEntity.status(HttpStatus.FOUND)
                     .location(URI.create("/?identity_error="
                             + e.getErrorCode()))
@@ -257,6 +269,9 @@ public class IdentityController {
         int destroyed = sessions.destroyBySidOrSubject(sid, sub);
         LOG.info("OIDC back-channel logout: destroyed {} session(s)",
                 destroyed);
+        audit.record(UnifiedAuditService.AuditEvent.system(null,
+                AuditDefaults.LOGOUT, "oidc.back-channel-logout", "session",
+                null, AuditDefaults.SUCCESS, "destroyed=" + destroyed));
         return ResponseEntity.ok(Map.of("destroyed", destroyed));
     }
 
@@ -293,6 +308,9 @@ public class IdentityController {
         sessions.destroy(session.getId());
         LOG.info("BFF logout: user={} authMethod={}", session.getUser(),
                 session.getAuthMethod());
+        audit.record(session.getTenant(), AuditDefaults.LOGOUT, "logout",
+                session.getUser(), "session", null, AuditDefaults.SUCCESS,
+                "authMethod=" + session.getAuthMethod());
         return IdentityProperties.AUTH_METHOD_OIDC
                 .equals(session.getAuthMethod())
                 ? oidcClient.endSessionUrl(idToken) : null;

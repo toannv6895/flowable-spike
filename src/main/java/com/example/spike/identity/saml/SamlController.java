@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.example.spike.identity.application.BffSessionService;
+import com.example.spike.platform.audit.AuditDefaults;
+import com.example.spike.platform.audit.UnifiedAuditService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,6 +62,7 @@ public class SamlController {
     private final SamlResponseValidator responseValidator;
     private final SamlLogoutParser logoutParser;
     private final BffSessionService bffSessions;
+    private final UnifiedAuditService audit;
 
     public SamlController(SamlProperties properties,
                           SamlMetadataService metadataService,
@@ -68,6 +71,19 @@ public class SamlController {
                           SamlResponseValidator responseValidator,
                           SamlLogoutParser logoutParser,
                           BffSessionService bffSessions) {
+        this(properties, metadataService, requestFactory, redirectBinding,
+                responseValidator, logoutParser, bffSessions, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public SamlController(SamlProperties properties,
+                          SamlMetadataService metadataService,
+                          SamlRequestFactory requestFactory,
+                          SamlRedirectBinding redirectBinding,
+                          SamlResponseValidator responseValidator,
+                          SamlLogoutParser logoutParser,
+                          BffSessionService bffSessions,
+                          UnifiedAuditService audit) {
         this.properties = properties;
         this.metadataService = metadataService;
         this.requestFactory = requestFactory;
@@ -75,6 +91,7 @@ public class SamlController {
         this.responseValidator = responseValidator;
         this.logoutParser = logoutParser;
         this.bffSessions = bffSessions;
+        this.audit = audit;
     }
 
     @GetMapping(value = "/metadata",
@@ -122,6 +139,9 @@ public class SamlController {
         }
         LOG.info("SAML login: user={} tenant={} groups={}",
                 identity.userId(), identity.tenantId(), identity.groups());
+        if (audit != null) audit.record(identity.tenantId(), AuditDefaults.LOGIN, "saml.login",
+                identity.userId(), "session", null, AuditDefaults.SUCCESS,
+                "groups=" + identity.groups().size());
         String target = safeLocalPath(relayState, properties.getPostLoginUrl());
         return redirect(target, bffSessions.sessionCookieHeader(created));
     }
@@ -148,6 +168,10 @@ public class SamlController {
         }
         if (sessionId != null) {
             bffSessions.destroy(sessionId);
+            if (audit != null) audit.record(session.map(x -> x.getTenant()).orElse(null),
+                    AuditDefaults.LOGOUT, "saml.logout",
+                    session.map(x -> x.getUser()).orElse(null), "session",
+                    null, AuditDefaults.SUCCESS, null);
         }
         String target = safeLocalPath(relayState,
                 properties.getPostLogoutUrl());

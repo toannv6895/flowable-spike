@@ -6,6 +6,8 @@ import java.util.List;
 import com.example.spike.assignment.domain.AssignmentDefaults;
 import com.example.spike.assignment.infrastructure.persistence.AssignmentAuditEntity;
 import com.example.spike.assignment.infrastructure.persistence.AssignmentAuditRepository;
+import com.example.spike.platform.audit.AuditDefaults;
+import com.example.spike.platform.audit.UnifiedAuditService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,9 +21,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class AssignmentAuditService {
 
     private final AssignmentAuditRepository repository;
+    private final UnifiedAuditService unifiedAudit;
 
-    public AssignmentAuditService(AssignmentAuditRepository repository) {
+    public AssignmentAuditService(AssignmentAuditRepository repository,
+                                  UnifiedAuditService unifiedAudit) {
         this.repository = repository;
+        this.unifiedAudit = unifiedAudit;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -39,7 +44,13 @@ public class AssignmentAuditService {
         row.setCandidateGroups(join(candidateGroups));
         row.setWarnings(truncate(join(warnings), 2000));
         row.setEmptyResult(empty);
-        return repository.save(row).getId();
+        Long id = repository.save(row).getId();
+        unifiedAudit.record(tenant, AuditDefaults.RESOLVE,
+                "assignment.resolve", actor, "assignmentTarget", null,
+                empty ? AuditDefaults.FAILURE : AuditDefaults.SUCCESS,
+                "assignee=" + assignee + " candidateGroups="
+                        + join(candidateGroups) + " empty=" + empty);
+        return id;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -58,7 +69,13 @@ public class AssignmentAuditService {
         row.setAllowed(allowed);
         row.setEmptyResult(!allowed);
         row.setReason(truncate(reason, 2000));
-        return repository.save(row).getId();
+        Long id = repository.save(row).getId();
+        unifiedAudit.record(tenant, AuditDefaults.AUTHORITY,
+                "authority.complete-check", completer, "task", taskId,
+                allowed ? AuditDefaults.ALLOW : AuditDefaults.DENY,
+                "initiator=" + initiator + " amount=" + amount
+                        + " limit=" + limit + " " + reason);
+        return id;
     }
 
     private String join(List<String> values) {

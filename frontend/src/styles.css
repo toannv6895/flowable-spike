@@ -1177,3 +1177,10 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .sla-assignment{display:grid;gap:8px;margin:10px 0}
 .sla-assignment-row{display:grid;grid-template-columns:auto 170px 1fr auto;gap:8px;align-items:start}
 @media(max-width:800px){.sla-assignment-row{grid-template-columns:1fr}}
+.audit-panel{display:grid;gap:8px;min-width:0}
+.audit-panel .assignment-row{flex-wrap:wrap}
+.audit-panel .assignment-row .ant-input,.audit-panel .assignment-row .ant-select{min-width:0;flex:1 1 90px}
+.audit-table{display:block;overflow-x:auto;width:100%;border-collapse:collapse;font-size:12px}
+.audit-table th,.audit-table td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--border);white-space:nowrap}
+.security-policy-rule .assignment-row{flex-wrap:wrap}
+.security-policy-rule .assignment-row .ant-select{min-width:0;flex:1 1 80px}

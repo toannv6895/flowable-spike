@@ -500,21 +500,72 @@ export function targetFromSlaEntry(
 
 // ------------------------------------------------------- security policy
 
+export const SECURITY_POLICY_ACTIONS = [
+  'view', 'edit', 'assign', 'document', 'comment', 'complete', 'start',
+] as const;
+export const SECURITY_POLICY_RELATIONS = [
+  'owner', 'assignee', 'candidate', 'participant', 'watcher', 'initiator',
+  'managerChain', 'orgSubtree',
+] as const;
+
 export interface SecurityPolicyRule {
-  /** Hành động được phép: view | edit | approve | assign | ... */
+  /** view | edit | assign | document | comment | complete | start */
   action: string;
-  target: AssignmentTarget;
+  /** Subject AssignmentTarget (optional when relation-only). */
+  target?: AssignmentTarget;
+  effect?: 'allow' | 'deny';
+  relation?: string;
+  orgUnit?: string;
+  position?: string;
+  amountVariable?: string;
+  sod?: boolean;
+  authority?: boolean;
 }
 
-/** Chuẩn hoá rules của security policy editor (JSON trong model). */
+/** Chuẩn hoá rules ABAC (JSON trong model + shape backend {actions,subject}). */
 export function normalizeSecurityPolicyRules(raw: unknown): SecurityPolicyRule[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((item) => {
     if (!isRecord(item)) return [];
-    const target = normalizeAssignmentTarget(item.target ?? item.assignmentTarget);
-    const action = clean(item.action);
-    return target && action ? [{ action, target }] : [];
+    const target = normalizeAssignmentTarget(
+      item.target ?? item.subject ?? item.assignmentTarget) ?? undefined;
+    const actions = Array.isArray(item.actions)
+      ? item.actions.map((a) => clean(a)).filter(Boolean) as string[]
+      : [];
+    const action = clean(item.action) ?? actions[0];
+    const relation = clean(item.relation);
+    if (!action || (!target && !relation && !clean(item.orgUnit)
+      && !clean(item.position) && item.sod !== true
+      && item.authority !== true)) return [];
+    const rule: SecurityPolicyRule = { action };
+    if (target) rule.target = target;
+    if (item.effect === 'deny') rule.effect = 'deny';
+    if (relation) rule.relation = relation;
+    const orgUnit = clean(item.orgUnit);
+    if (orgUnit) rule.orgUnit = orgUnit;
+    const position = clean(item.position);
+    if (position) rule.position = position;
+    const amountVariable = clean(item.amountVariable);
+    if (amountVariable) rule.amountVariable = amountVariable;
+    if (item.sod === true) rule.sod = true;
+    if (item.authority === true) rule.authority = true;
+    return [rule];
   });
+}
+
+/** Rule editor -> backend ABAC rule shape. */
+export function securityPolicyRuleToBackend(rule: SecurityPolicyRule) {
+  return {
+    effect: rule.effect ?? 'allow',
+    actions: [rule.action],
+    ...(rule.target ? { subject: rule.target } : {}),
+    ...(rule.relation ? { relation: rule.relation } : {}),
+    ...(rule.orgUnit ? { orgUnit: rule.orgUnit } : {}),
+    ...(rule.position ? { position: rule.position } : {}),
+    ...(rule.amountVariable ? { amountVariable: rule.amountVariable } : {}),
+    ...(rule.sod ? { sod: true } : {}),
+    ...(rule.authority ? { authority: true } : {}),
+  };
 }
 
 // ------------------------------------------------------------- options

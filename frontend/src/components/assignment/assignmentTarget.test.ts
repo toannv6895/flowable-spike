@@ -5,6 +5,7 @@ import {
   deriveCmmnAssignmentTarget, effectiveAssignmentTarget,
   localAssignmentPreview, normalizeAssignmentOptions,
   normalizeAssignmentPreview, normalizeSecurityPolicyRules,
+  securityPolicyRuleToBackend,
   parseAssignmentTarget, serializeAssignmentTarget, slaEntryFromTarget,
   targetFromSlaEntry,
 } from './assignmentTarget';
@@ -267,6 +268,25 @@ describe('security policy rules', () => {
     ])).toEqual([
       { action: 'approve', target: { type: 'role', key: 'credit' } },
     ]);
+  });
+
+  it('ABAC relation/deny/SoD/authority + backend shape', () => {
+    const rules = normalizeSecurityPolicyRules([
+      { action: 'complete', relation: 'managerChain', sod: true,
+        authority: true, amountVariable: 'loanAmount' },
+      { effect: 'deny', actions: ['view'],
+        subject: { type: 'user', key: 'officer1' } },
+      { action: 'document', orgUnit: 'branch' },
+    ]);
+    expect(rules).toHaveLength(3);
+    expect(securityPolicyRuleToBackend(rules[0])).toEqual({
+      effect: 'allow', actions: ['complete'], relation: 'managerChain',
+      amountVariable: 'loanAmount', sod: true, authority: true,
+    });
+    expect(securityPolicyRuleToBackend(rules[1])).toEqual({
+      effect: 'deny', actions: ['view'],
+      subject: { type: 'user', key: 'officer1' },
+    });
   });
 });
 

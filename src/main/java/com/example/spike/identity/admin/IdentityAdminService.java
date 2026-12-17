@@ -12,6 +12,8 @@ import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.ErrorCodes;
 import com.example.spike.identity.domain.IdentityDefaults;
 import com.example.spike.identity.domain.IdentityException;
+import com.example.spike.platform.audit.AuditDefaults;
+import com.example.spike.platform.audit.UnifiedAuditService;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +48,7 @@ public class IdentityAdminService {
     private final OidcClientService oidcClient;
     private final IdentityProviderConfigRepository configs;
     private final IdentityAdminAuditRepository audits;
+    private final UnifiedAuditService unifiedAudit;
     private final ObjectMapper mapper = new ObjectMapper();
     private final IdentityProviderSettings envSettings;
     private final IdentityProperties.Oidc envOidcBase;
@@ -55,11 +58,13 @@ public class IdentityAdminService {
     public IdentityAdminService(IdentityProperties properties,
             OidcClientService oidcClient,
             IdentityProviderConfigRepository configs,
-            IdentityAdminAuditRepository audits) {
+            IdentityAdminAuditRepository audits,
+            UnifiedAuditService unifiedAudit) {
         this.properties = properties;
         this.oidcClient = oidcClient;
         this.configs = configs;
         this.audits = audits;
+        this.unifiedAudit = unifiedAudit;
         this.envSettings = IdentityProviderSettings.from(properties);
         this.envOidcBase = envSettings.toOidc(properties.getOidc());
     }
@@ -385,6 +390,11 @@ public class IdentityAdminService {
         a.setActor(actor == null || actor.isBlank() ? "system" : actor);
         a.setDetail(detail);
         audits.save(a);
+        unifiedAudit.record(tenant(tenant), AuditDefaults.CONFIG,
+                "identity." + action.toLowerCase(), actor,
+                "identityProvider", tenant(tenant),
+                action.contains("REJECTED") ? AuditDefaults.FAILURE
+                        : AuditDefaults.SUCCESS, detail);
     }
 
     private String tenant(String tenant) {

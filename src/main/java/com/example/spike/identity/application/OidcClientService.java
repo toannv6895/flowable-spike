@@ -14,9 +14,9 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.spike.identity.domain.IdentityException;
+import com.example.spike.identity.session.ClusterSessionStore;
 import com.example.spike.serviceregistry.infrastructure.SecretResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -42,8 +42,9 @@ import org.springframework.stereotype.Service;
  * reference resolved through the platform {@link SecretResolver}; a
  * plain value in configuration is rejected before any IdP call. With
  * no secret reference the client is public and PKCE is the proof.
- * Pending login state (state/nonce/verifier) is in-memory with a
- * 10-minute TTL — same single-instance partial as BFF sessions.
+ * Pending login state (state/nonce/verifier) lives in the cluster
+ * session store (JDBC by default) with a 10-minute TTL, so a callback
+ * landing on another node still completes.
  */
 @Service
 public class OidcClientService {
@@ -109,26 +110,44 @@ public class OidcClientService {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final Transport transport;
     private final SecureRandom random = new SecureRandom();
-    private final Map<String, PendingLogin> pending =
-            new ConcurrentHashMap<>();
+    private final ClusterSessionStore pendingStore;
     private volatile Endpoints discovered;
     private volatile JWKSet jwkSet;
 
     @Autowired
     public OidcClientService(IdentityProperties properties,
                              IdentityClaimMapper claimMapper,
+                             SecretResolver secretResolver,
+                             ClusterSessionStore pendingStore) {
+        this(properties, claimMapper, secretResolver, jdkTransport(),
+                pendingStore);
+    }
+
+    public OidcClientService(IdentityProperties properties,
+                             IdentityClaimMapper claimMapper,
                              SecretResolver secretResolver) {
-        this(properties, claimMapper, secretResolver, jdkTransport());
+        this(properties, claimMapper, secretResolver, jdkTransport(),
+                new ClusterSessionStore());
     }
 
     public OidcClientService(IdentityProperties properties,
                              IdentityClaimMapper claimMapper,
                              SecretResolver secretResolver,
                              Transport transport) {
+        this(properties, claimMapper, secretResolver, transport,
+                new ClusterSessionStore());
+    }
+
+    public OidcClientService(IdentityProperties properties,
+                             IdentityClaimMapper claimMapper,
+                             SecretResolver secretResolver,
+                             Transport transport,
+                             ClusterSessionStore pendingStore) {
         this.properties = properties;
         this.claimMapper = claimMapper;
         this.secretResolver = secretResolver;
         this.transport = transport;
+        this.pendingStore = pendingStore;
     }
 
     private static Transport jdkTransport() {
@@ -267,7 +286,7 @@ public class OidcClientService {
     public void clearCache() {
         discovered = null;
         jwkSet = null;
-        pending.clear();
+        pendingStore.clearPending();
     }
 
     public record ConfigCheck(String name, boolean ok, String detail) {}
@@ -398,8 +417,9 @@ public class OidcClientService {
         String state = randomToken();
         String nonce = randomToken();
         String verifier = randomToken() + randomToken();
-        pending.put(state, new PendingLogin(nonce, verifier,
-                safeReturnTo(returnTo), Instant.now().plus(PENDING_TTL)));
+        pendingStore.putPending(state, new ClusterSessionStore.PendingRow(
+                nonce, verifier, safeReturnTo(returnTo),
+                Instant.now().plus(PENDING_TTL)));
         String url = endpoints.authorizationUri()
                 + (endpoints.authorizationUri().contains("?") ? "&" : "?")
                 + "response_type=code"
@@ -427,8 +447,12 @@ public class OidcClientService {
      */
     public CompletedLogin completeLogin(String code, String state) {
         requireBffConfigured();
-        PendingLogin login = state == null ? null : pending.remove(state);
-        if (login == null || Instant.now().isAfter(login.expiresAt())) {
+        PendingLogin login = pendingStore
+                .consumePending(state, Instant.now())
+                .map(row -> new PendingLogin(row.nonce(), row.codeVerifier(),
+                        row.returnTo(), row.expiresAt()))
+                .orElse(null);
+        if (login == null) {
             throw new IdentityException(ERR_STATE, 400,
                     "Unknown or expired OIDC login state");
         }

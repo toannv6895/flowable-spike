@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.assignment.application.AssignmentTargetService;
+import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.form.application.FormTaskService;
 import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.sla.domain.InstanceStates;
@@ -75,18 +77,32 @@ public class WorkTaskService {
     private final SlaInstanceRepository slaInstanceRepository;
     private final CanonicalMembershipService membership;
     private final AssignmentTargetService assignmentTargets;
+    private final SecurityPolicyService securityPolicies;
+    private final AbacResourceService abacResources;
 
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
                            FormTaskService formTaskService,
                            SlaInstanceRepository slaInstanceRepository,
                            CanonicalMembershipService membership,
-                           AssignmentTargetService assignmentTargets) {
+                           AssignmentTargetService assignmentTargets,
+                           SecurityPolicyService securityPolicies,
+                           AbacResourceService abacResources) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.formTaskService = formTaskService;
         this.slaInstanceRepository = slaInstanceRepository;
         this.membership = membership;
         this.assignmentTargets = assignmentTargets;
+        this.securityPolicies = securityPolicies;
+        this.abacResources = abacResources;
+    }
+
+    /** ABAC resource + policy keys for a task (empty keys = unrestricted). */
+    private com.example.spike.security.abac.AbacModels.ResourceContext
+            resource(String tenant, Task task) {
+        boolean cmmn = task.getScopeDefinitionId() != null
+                && task.getProcessDefinitionId() == null;
+        return abacResources.forTask(tenant, task, cmmn);
     }
 
     /**
@@ -124,6 +140,14 @@ public class WorkTaskService {
             if (mine && !isMine(task, candidates, userId, userGroups)) {
                 continue;
             }
+            // ABAC view: tasks whose definition policy denies view are
+            // hidden from the inbox (no policy = unrestricted).
+            var resource = resource(tenant, task);
+            if (!resource.policyKeys().isEmpty()
+                    && !securityPolicies.allows(tenant, userId, userGroups,
+                            resource.policyKeys(), "view", resource)) {
+                continue;
+            }
             items.add(toView(task, candidates));
         }
         Map<String, Object> view = new LinkedHashMap<>();
@@ -153,6 +177,11 @@ public class WorkTaskService {
                     ProblemIds.TASK_ALREADY_CLAIMED,
                     "Task " + taskId + " is already assigned to " + task.getAssignee());
         }
+        var resource = resource(effectiveTenant(tenantId), task);
+        if (!resource.policyKeys().isEmpty()) {
+            securityPolicies.enforce(effectiveTenant(tenantId), userId,
+                    userGroups, resource.policyKeys(), "assign", resource);
+        }
         if (!resolved.candidates().isEmpty()
                 && !resolved.candidates().contains(userId, userGroups)) {
             throw new WorkException(ErrorCodes.TASK_NOT_CANDIDATE, 403,
@@ -166,6 +195,112 @@ public class WorkTaskService {
         }
         ResolvedTask claimed = resolve(tenantId, taskId);
         return toView(claimed.task(), claimed.candidates());
+    }
+
+    /** Task comments (ABAC view to read, comment to add). */
+    public Map<String, Object> comments(String tenantId, String userId,
+                                        Set<String> userGroups,
+                                        String taskId) {
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        enforce(tenantId, userId, userGroups, resolved.task(), "view");
+        List<Map<String, Object>> items = taskService
+                .getTaskComments(taskId).stream().map(comment -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", comment.getId());
+                    item.put("userId", comment.getUserId());
+                    item.put("message", comment.getFullMessage());
+                    item.put("time", iso(comment.getTime()));
+                    return item;
+                }).toList();
+        return Map.of("items", items);
+    }
+
+    @Transactional
+    public Map<String, Object> addComment(String tenantId, String userId,
+                                          Set<String> userGroups,
+                                          String taskId, String message) {
+        if (message == null || message.isBlank()) {
+            throw new WorkException(ErrorCodes.FORBIDDEN, 400,
+                    "Comment message is required");
+        }
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        enforce(tenantId, userId, userGroups, resolved.task(), "comment");
+        var comment = taskService.addComment(taskId,
+                resolved.task().getProcessInstanceId(), message.trim());
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", comment.getId());
+        item.put("userId", userId);
+        item.put("message", message.trim());
+        item.put("time", iso(comment.getTime()));
+        return item;
+    }
+
+    /** Task documents/attachments (ABAC view to read, document to add). */
+    public Map<String, Object> documents(String tenantId, String userId,
+                                         Set<String> userGroups,
+                                         String taskId) {
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        enforce(tenantId, userId, userGroups, resolved.task(), "view");
+        List<Map<String, Object>> items = taskService
+                .getTaskAttachments(taskId).stream().map(attachment -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", attachment.getId());
+                    item.put("name", attachment.getName());
+                    item.put("description", attachment.getDescription());
+                    item.put("type", attachment.getType());
+                    item.put("url", attachment.getUrl());
+                    item.put("userId", attachment.getUserId());
+                    item.put("time", iso(attachment.getTime()));
+                    return item;
+                }).toList();
+        return Map.of("items", items);
+    }
+
+    @Transactional
+    public Map<String, Object> addDocument(String tenantId, String userId,
+                                           Set<String> userGroups,
+                                           String taskId, String name,
+                                           String description, String url,
+                                           String contentBase64,
+                                           String contentType) {
+        if (name == null || name.isBlank()) {
+            throw new WorkException(ErrorCodes.FORBIDDEN, 400,
+                    "Document name is required");
+        }
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        enforce(tenantId, userId, userGroups, resolved.task(), "document");
+        String type = contentType == null || contentType.isBlank()
+                ? "application/octet-stream" : contentType.trim();
+        var attachment = contentBase64 != null && !contentBase64.isBlank()
+                ? taskService.createAttachment(type, taskId,
+                        resolved.task().getProcessInstanceId(), name.trim(),
+                        description,
+                        new java.io.ByteArrayInputStream(
+                                java.util.Base64.getDecoder()
+                                        .decode(contentBase64.trim())))
+                : taskService.createAttachment(type, taskId,
+                        resolved.task().getProcessInstanceId(), name.trim(),
+                        description, url);
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", attachment.getId());
+        item.put("name", attachment.getName());
+        item.put("description", attachment.getDescription());
+        item.put("type", attachment.getType());
+        item.put("url", attachment.getUrl());
+        item.put("userId", userId);
+        item.put("time", iso(attachment.getTime()));
+        return item;
+    }
+
+    private void enforce(String tenantId, String userId,
+                         Set<String> userGroups, Task task, String action) {
+        String tenant = effectiveTenant(tenantId);
+        Set<String> groups = effectiveGroups(tenant, userId, userGroups);
+        var resource = resource(tenant, task);
+        if (!resource.policyKeys().isEmpty()) {
+            securityPolicies.enforce(tenant, userId, groups,
+                    resource.policyKeys(), action, resource);
+        }
     }
 
     private boolean isMine(Task task, Candidates candidates, String userId, Set<String> userGroups) {

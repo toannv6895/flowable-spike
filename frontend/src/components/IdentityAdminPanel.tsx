@@ -8,6 +8,7 @@ import {
 import { Identity } from '../api/types';
 import { csrfHeaders } from '../api/identitySession';
 import { IconBtn, toastError, toastSuccess, toastWarning } from './ui';
+import { AuditPanel } from './AuditPanel';
 
 type Settings = Record<string, string | boolean | null>;
 interface Check { name: string; ok: boolean; detail?: string }
@@ -17,7 +18,6 @@ interface View {
   version: number; hasPrevious: boolean;
   lastTest?: { ok: boolean; checks: Check[] } | null;
 }
-interface Audit { id: number; action: string; actor: string; detail?: string; createdAt: string }
 interface SyncRun {
   id: number | string; trigger: string; mode: string; status: string;
   startedAt?: string | null; finishedAt?: string | null;
@@ -122,7 +122,6 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
   const [view, setView] = useState<View | null>(null);
   const [form, setForm] = useState<Settings>({});
   const [checks, setChecks] = useState<Check[]>([]);
-  const [audit, setAudit] = useState<Audit[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sync, setSync] = useState<SyncStatus | null>(null);
@@ -137,7 +136,6 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
       setForm({ ...loaded.draft });
       setChecks(loaded.lastTest?.checks ?? []);
       setError(null);
-      setAudit(await call<Audit[]>(identity, '/audit'));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -271,7 +269,6 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               setView(next);
               setForm({ ...next.draft });
               setChecks(next.test?.checks ?? []);
-              setAudit(await call<Audit[]>(identity, '/audit'));
             })}>
             <RocketOutlined aria-hidden /> Activate
           </button>
@@ -280,7 +277,6 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               { method: 'POST' });
             setView(next);
             setForm({ ...next.draft });
-            setAudit(await call<Audit[]>(identity, '/audit'));
           })}><RollbackOutlined /></IconBtn>
         </span>
       </div>
@@ -346,15 +342,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               ))}
           </div>
           <div className="card">
-            <h3>Audit</h3>
-            {audit.length === 0
-              ? <p className="muted">—</p>
-              : audit.slice(0, 8).map((a) => (
-                <p key={a.id} className="identity-admin-audit">
-                  <strong>{a.action}</strong>
-                  <span className="muted">{a.actor} · {a.detail ?? ''}</span>
-                </p>
-              ))}
+            <AuditPanel identity={identity} />
           </div>
           <div className="card identity-sync" aria-label="Directory sync">
             <div className="identity-sync-head">

@@ -12,6 +12,8 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.example.spike.identity.application.BffSessionService;
+import com.example.spike.platform.audit.AuditDefaults;
+import com.example.spike.platform.audit.UnifiedAuditService;
 import com.example.spike.identity.directory.DirectoryCache;
 import com.example.spike.identity.directory.DirectoryException;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
@@ -80,6 +82,7 @@ public class IdentitySyncEngine {
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
     private final DirectoryCache cache;
+    private final UnifiedAuditService unifiedAudit;
     private final TransactionTemplate tx;
 
     public IdentitySyncEngine(DirectoryProperties properties,
@@ -96,7 +99,8 @@ public class IdentitySyncEngine {
                               TaskService taskService,
                               CmmnTaskService cmmnTaskService,
                               DirectoryCache cache,
-                              PlatformTransactionManager transactionManager) {
+                              PlatformTransactionManager transactionManager,
+                              UnifiedAuditService unifiedAudit) {
         this.properties = properties;
         this.providers = providers;
         this.profiles = profiles;
@@ -111,6 +115,7 @@ public class IdentitySyncEngine {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.cache = cache;
+        this.unifiedAudit = unifiedAudit;
         this.tx = new TransactionTemplate(transactionManager);
     }
 
@@ -238,6 +243,14 @@ public class IdentitySyncEngine {
             saved.setWarnings(joinWarnings(warnings));
             saved = runs.save(saved);
         }
+        unifiedAudit.record(UnifiedAuditService.AuditEvent.async(
+                run.getTenantId(), AuditDefaults.SYNC, "identity.sync",
+                "directory", run.getSource(), AuditDefaults.SUCCESS,
+                "trigger=" + run.getTriggerType() + " mode=" + run.getMode()
+                        + " users=" + run.getUsersSeen() + " upserted="
+                        + run.getUpserted() + " tombstoned="
+                        + run.getTombstoned() + " deprovisioned="
+                        + run.getDeprovisioned()));
         log.info("IDENTITY_SYNC source={} trigger={} mode={} users={} groups={} "
                         + "members={} upserted={} tombstoned={} deprovisioned={}",
                 run.getSource(), run.getTriggerType(), run.getMode(),
@@ -504,6 +517,12 @@ public class IdentitySyncEngine {
                 + " positionRefs=" + positionRefs);
         log.info("IDENTITY_DEPROVISION tenant={} user={} sessions={} tasks={}",
                 tenant, user.id(), revoked, unassigned);
+        unifiedAudit.record(UnifiedAuditService.AuditEvent.async(tenant,
+                AuditDefaults.DEPROVISION, "identity.deprovision", "user",
+                user.id(), AuditDefaults.SUCCESS,
+                "sessionsRevoked=" + revoked + " tasksUnassigned="
+                        + unassigned + " delegateRefs=" + delegateRefs
+                        + " positionRefs=" + positionRefs));
     }
 
     // ---- validation / anomaly / retry / lock ---------------------------

@@ -7,6 +7,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.identity.sync.CanonicalMembershipService;
+import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.work.domain.WorkDefaults;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
@@ -31,17 +34,33 @@ public class WorkInstanceService {
     private final RepositoryService repositoryService;
     private final CmmnRuntimeService cmmnRuntimeService;
     private final CmmnRepositoryService cmmnRepositoryService;
+    private final SecurityPolicyService securityPolicies;
+    private final AbacResourceService abacResources;
+    private final CanonicalMembershipService membership;
 
     public WorkInstanceService(RuntimeService runtimeService, RepositoryService repositoryService,
                                CmmnRuntimeService cmmnRuntimeService,
-                               CmmnRepositoryService cmmnRepositoryService) {
+                               CmmnRepositoryService cmmnRepositoryService,
+                               SecurityPolicyService securityPolicies,
+                               AbacResourceService abacResources,
+                               CanonicalMembershipService membership) {
         this.runtimeService = runtimeService;
         this.repositoryService = repositoryService;
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.cmmnRepositoryService = cmmnRepositoryService;
+        this.securityPolicies = securityPolicies;
+        this.abacResources = abacResources;
+        this.membership = membership;
     }
 
     public Map<String, Object> processInstances(String tenantId) {
+        return processInstances(tenantId, null, java.util.Set.of());
+    }
+
+    /** ABAC view-filtered: policy-denied instances are hidden. */
+    public Map<String, Object> processInstances(String tenantId,
+                                                String userId,
+                                                java.util.Set<String> groups) {
         String tenant = effectiveTenant(tenantId);
         Map<String, String> definitionNames = new HashMap<>();
         List<ProcessInstance> instances = runtimeService.createProcessInstanceQuery().list().stream()
@@ -49,7 +68,15 @@ public class WorkInstanceService {
                 .sorted(Comparator.comparing(ProcessInstance::getStartTime,
                         Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
+        java.util.Set<String> effective = effectiveGroups(tenant, userId, groups);
         List<Map<String, Object>> items = instances.stream()
+                .filter(i -> {
+                    var resource = abacResources.forProcess(tenant, i);
+                    return resource.policyKeys().isEmpty()
+                            || securityPolicies.allows(tenant, userId,
+                                    effective, resource.policyKeys(), "view",
+                                    resource);
+                })
                 .map(i -> processView(i, definitionNames)).toList();
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("items", items);
@@ -57,6 +84,11 @@ public class WorkInstanceService {
     }
 
     public Map<String, Object> caseInstances(String tenantId) {
+        return caseInstances(tenantId, null, java.util.Set.of());
+    }
+
+    public Map<String, Object> caseInstances(String tenantId, String userId,
+                                             java.util.Set<String> groups) {
         String tenant = effectiveTenant(tenantId);
         Map<String, String> definitionNames = new HashMap<>();
         List<CaseInstance> instances = cmmnRuntimeService.createCaseInstanceQuery().list().stream()
@@ -64,7 +96,15 @@ public class WorkInstanceService {
                 .sorted(Comparator.comparing(CaseInstance::getStartTime,
                         Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
+        java.util.Set<String> effective = effectiveGroups(tenant, userId, groups);
         List<Map<String, Object>> items = instances.stream()
+                .filter(i -> {
+                    var resource = abacResources.forCase(tenant, i);
+                    return resource.policyKeys().isEmpty()
+                            || securityPolicies.allows(tenant, userId,
+                                    effective, resource.policyKeys(), "view",
+                                    resource);
+                })
                 .map(i -> caseView(i, definitionNames)).toList();
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("items", items);
@@ -109,6 +149,15 @@ public class WorkInstanceService {
                 : cmmnRepositoryService.createCaseDefinitionQuery()
                         .caseDefinitionId(caseDefinitionId).singleResult();
         return definition == null ? null : definition.getName();
+    }
+
+    private java.util.Set<String> effectiveGroups(String tenant,
+                                                  String userId,
+                                                  java.util.Set<String> groups) {
+        java.util.Set<String> effective = new java.util.LinkedHashSet<>(
+                groups == null ? java.util.Set.of() : groups);
+        effective.addAll(membership.authoritiesForUser(tenant, userId));
+        return effective;
     }
 
     private String effectiveTenant(String tenantId) {

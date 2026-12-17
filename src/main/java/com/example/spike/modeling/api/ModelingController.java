@@ -413,6 +413,6 @@ public class ModelingController {
         return bpmnRuntimeService.completeTask(
                 identity.effectiveTenant(), taskId,
                 codec.variables(request == null ? null : request.variables()),
-                identity.userId());
+                identity.userId(), identity.groups());
     }
 }

@@ -33,6 +33,9 @@ public class DesignSecurityPolicyEntity {
     /** JSON array of AssignmentTarget objects; subject must match one. */
     @Column(name = "assignment_targets_json", length = 4000)
     private String assignmentTargetsJson;
+    /** JSON array of ABAC rules (action/subject/relation/...). */
+    @Column(name = "rules_json", length = 12000)
+    private String rulesJson;
     @Column(nullable = false)
     private int version;
     @Column(name = "created_at", nullable = false)
@@ -58,6 +61,8 @@ public class DesignSecurityPolicyEntity {
     public String getAllowedGroups() { return allowedGroups; }
     public String getAssignmentTargetsJson() { return assignmentTargetsJson; }
     public void setAssignmentTargetsJson(String v) { assignmentTargetsJson = v; }
+    public String getRulesJson() { return rulesJson; }
+    public void setRulesJson(String v) { rulesJson = v; }
     public int getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

@@ -1,20 +1,18 @@
-// Security policy editor tối thiểu: rules action -> AssignmentTarget.
-// Chưa có registry/backend riêng cho security policy (chỉ có
-// securityPolicyKey trên case/stage/task) nên rules lưu JSON cạnh key
-// trong model (caseProps.securityPolicyRules, sr:reference round-trip).
-import { Select } from 'antd';
+// ABAC policy editor ít chữ: action + allow/deny + relation + subject
+// AssignmentTarget + SoD/authority. Rules lưu JSON cạnh securityPolicyKey
+// trong model và sync lên registry backend (POST security-policies {rules}).
+import { Checkbox, Input, Select } from 'antd';
 import {
   DeleteOutlined, PlusOutlined, SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import type { Identity } from '../../api/types';
 import { AssignmentTargetPicker } from './AssignmentTargetPicker';
 import {
-  AssignmentTarget, SecurityPolicyRule, normalizeSecurityPolicyRules,
+  AssignmentTarget, SECURITY_POLICY_ACTIONS, SECURITY_POLICY_RELATIONS,
+  SecurityPolicyRule, normalizeSecurityPolicyRules,
 } from './assignmentTarget';
 
-export const SECURITY_POLICY_ACTIONS = [
-  'view', 'edit', 'approve', 'assign', 'start', 'complete', 'admin',
-] as const;
+export { SECURITY_POLICY_ACTIONS };
 
 export function parseSecurityPolicyRules(
   raw: string | undefined,
@@ -54,7 +52,7 @@ export function SecurityPolicyEditor({ identity, value, onChange, caseRoles }: {
         <button type="button" className="assignment-add-fallback"
           aria-label="Add security policy rule"
           onClick={() => update([
-            ...rules, { action: 'view', target: { type: 'group' } },
+            ...rules, { action: 'view', relation: 'candidate' },
           ])}>
           <PlusOutlined aria-hidden />
         </button>
@@ -70,6 +68,17 @@ export function SecurityPolicyEditor({ identity, value, onChange, caseRoles }: {
                 value: action, label: action,
               }))}
             />
+            <Select<string>
+              aria-label={`Security policy effect ${index + 1}`}
+              value={rule.effect ?? 'allow'}
+              onChange={(effect) => patchRule(index, {
+                effect: effect === 'deny' ? 'deny' : undefined,
+              })}
+              options={[
+                { value: 'allow', label: 'allow' },
+                { value: 'deny', label: 'deny' },
+              ]}
+            />
             <button type="button" className="assignment-clear"
               aria-label={`Remove security policy rule ${index + 1}`}
               title="Remove rule"
@@ -77,15 +86,51 @@ export function SecurityPolicyEditor({ identity, value, onChange, caseRoles }: {
               <DeleteOutlined aria-hidden />
             </button>
           </div>
+          <div className="assignment-row">
+            <Select<string>
+              aria-label={`Security policy relation ${index + 1}`}
+              value={rule.relation}
+              allowClear
+              placeholder="relation"
+              onChange={(relation) => patchRule(index, { relation })}
+              options={SECURITY_POLICY_RELATIONS.map((relation) => ({
+                value: relation, label: relation,
+              }))}
+            />
+            <Checkbox
+              aria-label={`Security policy SoD ${index + 1}`}
+              checked={Boolean(rule.sod)}
+              onChange={(e) => patchRule(index, {
+                sod: e.target.checked || undefined,
+              })}
+            >SoD</Checkbox>
+            <Checkbox
+              aria-label={`Security policy authority ${index + 1}`}
+              checked={Boolean(rule.authority)}
+              onChange={(e) => patchRule(index, {
+                authority: e.target.checked || undefined,
+              })}
+            >Authority</Checkbox>
+          </div>
+          {rule.authority && (
+            <Input
+              aria-label={`Security policy amount variable ${index + 1}`}
+              placeholder="amountVariable"
+              value={rule.amountVariable ?? ''}
+              onChange={(e) => patchRule(index, {
+                amountVariable: e.target.value.trim() || undefined,
+              })}
+            />
+          )}
           <AssignmentTargetPicker
             identity={identity}
-            value={rule.target}
+            value={rule.target ?? null}
             caseRoles={caseRoles}
-            allowClear={false}
+            allowClear
+            showPreview={false}
             ariaLabel={`Security policy target ${index + 1}`}
-            onChange={(target: AssignmentTarget | null) => {
-              if (target) patchRule(index, { target });
-            }}
+            onChange={(target: AssignmentTarget | null) =>
+              patchRule(index, { target: target ?? undefined })}
           />
         </div>
       ))}

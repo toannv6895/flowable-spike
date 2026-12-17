@@ -9,6 +9,7 @@ import {
   AssignmentOption, AssignmentPreview, AssignmentTarget,
   AssignmentTargetType, localAssignmentPreview,
   normalizeAssignmentOptions, normalizeAssignmentPreview,
+  normalizeSecurityPolicyRules, securityPolicyRuleToBackend,
 } from './assignmentTarget';
 
 const BASE = '/api/assignment';
@@ -146,11 +147,9 @@ export const assignmentApi = {
 };
 
 /**
- * Đồng bộ rules trong model lên registry backend
- * (POST /api/design/security-policies {key, assignmentTargets}) để
- * runtime enforce theo securityPolicyKey. Backend chưa có chiều
- * action nên targets của mọi rule gộp (dedupe); action giữ trong
- * model. Lỗi mạng/permission bỏ qua (rules vẫn còn trong model).
+ * Đồng bộ rules ABAC trong model lên registry backend
+ * (POST /api/design/security-policies {key, rules}) để runtime enforce
+ * theo action/relation. Lỗi mạng/permission bỏ qua (rules còn trong model).
  */
 export async function syncSecurityPolicy(
   identity: Identity | undefined,
@@ -158,21 +157,16 @@ export async function syncSecurityPolicy(
   rulesJson: string | undefined,
 ): Promise<void> {
   if (!identity || !key?.trim() || !rulesJson?.trim()) return;
-  let targets: unknown[] = [];
+  let rules: ReturnType<typeof securityPolicyRuleToBackend>[] = [];
   try {
-    const rules = JSON.parse(rulesJson) as { target?: unknown }[];
-    const seen = new Set<string>();
-    for (const rule of Array.isArray(rules) ? rules : []) {
-      if (!rule?.target) continue;
-      const id = JSON.stringify(rule.target);
-      if (!seen.has(id)) { seen.add(id); targets.push(rule.target); }
-    }
+    rules = normalizeSecurityPolicyRules(JSON.parse(rulesJson))
+      .map(securityPolicyRuleToBackend);
   } catch {
     return;
   }
-  if (!targets.length) return;
+  if (!rules.length) return;
   await requestJson(identity, '/api/design/security-policies', {
     method: 'POST',
-    body: JSON.stringify({ key: key.trim(), assignmentTargets: targets }),
+    body: JSON.stringify({ key: key.trim(), rules }),
   }).catch(() => null);
 }
