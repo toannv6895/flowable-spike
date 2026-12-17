@@ -137,6 +137,7 @@ public class IdentityProperties {
     public static final String PRESET_KEYCLOAK = "keycloak";
     public static final String PRESET_OKTA = "okta";
     public static final String PRESET_WSO2 = "wso2";
+    public static final String PRESET_COGNITO = "cognito";
 
     /**
      * OIDC settings, used only when mode is {@code oidc}. Resource-server

@@ -1,13 +1,14 @@
 # Identity status
 
-## P1 — OIDC BFF (browser SSO) — implemented, Asgardeo real-IdP tested
+## P1 — OIDC BFF (browser SSO) — implemented, Asgardeo + Cognito real-IdP tested
 
-Generic OIDC, one code path for Entra/Keycloak/Okta/WSO2; presets only
-set claim/scope defaults (research `identity-entra-research.md` §4/6.5).
-Unit tests run against a local fake IdP; a real WSO2 Asgardeo tenant
-was verified end-to-end on 2026-12-17 (details in Partials below).
-Keycloak/WSO2 container and Entra/Okta tenant verification is still
-outstanding.
+Generic OIDC, one code path for Entra/Keycloak/Okta/WSO2/Cognito;
+presets only set claim/scope defaults (research
+`identity-entra-research.md` §4/6.5). Unit tests run against a local
+fake IdP; a real WSO2 Asgardeo tenant and a real AWS Cognito user
+pool were verified end-to-end on 2026-12-17 (details in Partials
+below). Keycloak/WSO2 container and Entra/Okta tenant verification
+is still outstanding.
 
 ### Flow
 
@@ -52,7 +53,7 @@ outstanding.
 
 ### Configuration (`spike.identity.oidc.*`, env in application.properties)
 
-`preset` generic|entra|keycloak|okta|wso2; `issuer-uri` (copy exactly
+`preset` generic|entra|keycloak|okta|wso2|cognito; `issuer-uri` (copy exactly
 from discovery — WSO2 default is `https://<host>:9443/oauth2/token`),
 `discovery-uri` override, per-endpoint overrides
 (`authorization/token/user-info/end-session/introspection/jwk-set-uri`)
@@ -70,7 +71,17 @@ roles=`roles`, scopes +`offline_access`; Keycloak
 user=`preferred_username`, roles=`realm_access.roles`; Okta
 user=`preferred_username`, scopes +`offline_access`; WSO2
 tenant=`org_id`, scopes `openid profile email groups roles`, legacy
-`http://wso2.org/claims/role` accepted as roles fallback. Generic:
+`http://wso2.org/claims/role` accepted as roles fallback. Cognito:
+user=`cognito:username`, groups=`cognito:groups`,
+roles=`cognito:roles`, tenant=`custom:tenant_id` (set
+`default-tenant` when the pool has no such attribute), scopes
+`openid profile email` (no groups/offline_access scope exists;
+refresh token is issued with the code flow). Cognito logout is not
+RP-initiated OIDC: the preset builds
+`<hosted-ui-domain>/logout?client_id=…&logout_uri=…` (logout_uri must
+be a registered sign-out URL), deriving `/logout` from the
+authorization endpoint when discovery/override gives no end-session
+URI. Generic:
 user=`sub`, groups=`groups`, roles=`roles`, tenant=`tenant_id`.
 
 ### Claim mapping (`IdentityClaimMapper`, shared by BFF/Bearer/opaque)
@@ -183,6 +194,6 @@ mapping.
   ACS signature/conditions/audience/recipient/replay validation, attribute
   mapping, SLO; session qua BFF chung. Tắt mặc định. Chi tiết:
   `identity-saml-status.md`.
-- Đã test IdP thật WSO2 Asgardeo (chi tiết ở P1 Partials); Entra/Okta/
-  Keycloak/ADFS/LDAP vẫn fake IdP/seam tests only, cần tenant/container
-  thật của Olivia/CI để chứng minh.
+- Đã test IdP thật WSO2 Asgardeo + AWS Cognito (chi tiết ở P1
+  Partials); Entra/Okta/Keycloak/ADFS/LDAP vẫn fake IdP/seam tests
+  only, cần tenant/container thật của Olivia/CI để chứng minh.

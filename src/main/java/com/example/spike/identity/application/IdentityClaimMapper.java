@@ -104,6 +104,17 @@ public class IdentityClaimMapper {
                 scopes = List.of("openid", "profile", "email", "groups",
                         "roles");
             }
+            case IdentityProperties.PRESET_COGNITO -> {
+                // AWS Cognito user pools: groups ride in the ID/access
+                // token as cognito:groups (no groups scope exists);
+                // tenant only via a custom attribute, so deployments
+                // without one must set default-tenant.
+                user = "cognito:username";
+                groups = "cognito:groups";
+                roles = "cognito:roles";
+                tenant = "custom:tenant_id";
+                scopes = List.of("openid", "profile", "email");
+            }
             default -> {
                 // generic: defaults above
             }

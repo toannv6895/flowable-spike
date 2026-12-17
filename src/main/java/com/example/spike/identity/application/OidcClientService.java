@@ -159,30 +159,66 @@ public class OidcClientService {
     public Endpoints endpoints() {
         IdentityProperties.Oidc oidc = properties.getOidc();
         Endpoints doc = needsDiscovery(oidc) ? discover() : null;
+        String authorizationUri = firstNonBlank(
+                oidc.getAuthorizationUri(),
+                doc == null ? null : doc.authorizationUri());
+        String endSessionUri = firstNonBlank(oidc.getEndSessionUri(),
+                doc == null ? null : doc.endSessionUri());
+        if (isBlank(endSessionUri) && isCognitoPreset()) {
+            // Cognito discovery publishes no end_session_endpoint; the
+            // managed-login logout lives at <hosted-ui-domain>/logout.
+            endSessionUri = cognitoLogoutUri(authorizationUri);
+        }
         return new Endpoints(
                 firstNonBlank(oidc.getIssuerUri(),
                         doc == null ? null : doc.issuer()),
-                firstNonBlank(oidc.getAuthorizationUri(),
-                        doc == null ? null : doc.authorizationUri()),
+                authorizationUri,
                 firstNonBlank(oidc.getTokenUri(),
                         doc == null ? null : doc.tokenUri()),
                 firstNonBlank(oidc.getUserInfoUri(),
                         doc == null ? null : doc.userInfoUri()),
                 firstNonBlank(oidc.getJwkSetUri(),
                         doc == null ? null : doc.jwkSetUri()),
-                firstNonBlank(oidc.getEndSessionUri(),
-                        doc == null ? null : doc.endSessionUri()),
+                endSessionUri,
                 firstNonBlank(oidc.getIntrospectionUri(),
                         doc == null ? null : doc.introspectionUri()),
                 firstNonBlank(oidc.getRevocationUri(),
                         doc == null ? null : doc.revocationUri()));
     }
 
+    private boolean isCognitoPreset() {
+        return IdentityProperties.PRESET_COGNITO.equalsIgnoreCase(
+                String.valueOf(properties.getOidc().getPreset()).trim());
+    }
+
+    /** Hosted UI origin + /logout, or null when not derivable. */
+    private static String cognitoLogoutUri(String authorizationUri) {
+        if (isBlank(authorizationUri)) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(authorizationUri.trim());
+            if (uri.getScheme() == null || uri.getHost() == null) {
+                return null;
+            }
+            StringBuilder origin = new StringBuilder()
+                    .append(uri.getScheme()).append("://")
+                    .append(uri.getHost());
+            if (uri.getPort() > 0) {
+                origin.append(':').append(uri.getPort());
+            }
+            return origin.append("/logout").toString();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     private boolean needsDiscovery(IdentityProperties.Oidc oidc) {
+        // End-session is optional (Cognito publishes none; its logout
+        // is derived in endpoints()), so it never forces discovery.
         return isBlank(oidc.getAuthorizationUri())
                 || isBlank(oidc.getTokenUri())
                 || isBlank(oidc.getJwkSetUri())
-                || isBlank(oidc.getEndSessionUri())
                 || isBlank(oidc.getUserInfoUri())
                 || (oidc.isOpaqueTokenIntrospection()
                         && isBlank(oidc.getIntrospectionUri()));
@@ -411,14 +447,30 @@ public class OidcClientService {
         if (isBlank(uri)) {
             return null;
         }
+        String postLogout = properties.getOidc()
+                .getPostLogoutRedirectUri();
+        if (isCognitoPreset()) {
+            // Cognito managed-login logout is not RP-initiated OIDC:
+            // it takes client_id + logout_uri (must be registered in
+            // the app client's sign-out URLs) and ignores
+            // id_token_hint/post_logout_redirect_uri.
+            StringBuilder url = new StringBuilder(uri)
+                    .append(uri.contains("?") ? "&" : "?")
+                    .append("client_id=").append(encode(
+                            String.valueOf(
+                                    properties.getOidc().getClientId())));
+            if (!isBlank(postLogout)) {
+                url.append("&logout_uri=")
+                        .append(encode(postLogout.trim()));
+            }
+            return url.toString();
+        }
         StringBuilder url = new StringBuilder(uri)
                 .append(uri.contains("?") ? "&" : "?")
                 .append("state=").append(encode(randomToken()));
         if (!isBlank(idTokenHint)) {
             url.append("&id_token_hint=").append(encode(idTokenHint));
         }
-        String postLogout = properties.getOidc()
-                .getPostLogoutRedirectUri();
         if (!isBlank(postLogout)) {
             url.append("&post_logout_redirect_uri=")
                     .append(encode(postLogout.trim()));
