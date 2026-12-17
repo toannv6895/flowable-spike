@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FormComponent } from './schema';
 import {
-  checkValidationRule, validateComponents, validateValue,
+  checkValidationRule, numericBounds, validateComponents, validateValue,
 } from './validation';
 import { validateWizardStep } from './wizard';
 
@@ -171,5 +171,30 @@ describe('definition round-trip keeps new fields', () => {
     expect(parsed.schema?.modelType).toBe('page');
     expect(parsed.schema?.components[0].defaultValue).toBe('{{qty * 2}}');
     expect(parsed.schema?.components[0].computed).toBe('qty + 1');
+  });
+});
+
+describe('numericBounds', () => {
+  const number = (patch: Partial<FormComponent> = {}): FormComponent => ({
+    id: 'n1', type: 'number', label: { vi: 'Phí', en: 'Fee' },
+    variable: 'fee', ...patch,
+  });
+
+  it('lấy min/max từ validation rules (fee/amount min 0)', () => {
+    expect(numericBounds(number({
+      validations: [{ type: 'min', value: 0 }, { type: 'max', value: 100 }],
+    }))).toEqual({ min: 0, max: 100 });
+    expect(numericBounds(number())).toEqual({ min: undefined, max: undefined });
+  });
+
+  it('hợp với min/max trực tiếp, lấy bound chặt nhất, bỏ rule rác', () => {
+    expect(numericBounds(number({
+      min: -10, max: 50,
+      validations: [
+        { type: 'min', value: 0 }, { type: 'min', value: 5 },
+        { type: 'max', value: 80 }, { type: 'pattern', pattern: 'x' },
+        { type: 'min', value: Number.NaN },
+      ],
+    }))).toEqual({ min: 5, max: 50 });
   });
 });

@@ -597,6 +597,10 @@ export const loanForm: FormSchema = {
     {
       id: 'c2', span: 6, type: 'number', label: { vi: 'Số tiền', en: 'Amount' },
       variable: 'amount', required: true,
+      validations: [{
+        type: 'min', value: 0,
+        message: { vi: 'Số tiền không được âm', en: 'Amount must not be negative' },
+      }],
     },
     {
       id: 'c3', span: 6, type: 'select', label: { vi: 'Loại khoản vay', en: 'Loan type' },
@@ -647,6 +651,13 @@ export const loanForm: FormSchema = {
           id: 'c12b', span: 6, type: 'number',
           label: { vi: 'Số tiền bảo lãnh', en: 'Guaranteed amount' },
           variable: 'guaranteedAmount',
+          validations: [{
+            type: 'min', value: 0,
+            message: {
+              vi: 'Số tiền bảo lãnh không được âm',
+              en: 'Guaranteed amount must not be negative',
+            },
+          }],
         },
       ],
     },

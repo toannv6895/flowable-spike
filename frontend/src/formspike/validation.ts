@@ -181,6 +181,28 @@ export function hasValidations(component: FormComponent): boolean {
 }
 
 /**
+ * Bound số chặt nhất cho InputNumber: hợp của min/max cấu hình trực tiếp
+ * trên component và rule validations min/max (vd fee/amount min 0 chặn
+ * nhập âm ngay tại ô, thay vì chỉ báo lỗi lúc submit). Rule không phải
+ * số hữu hạn bị bỏ qua; backend vẫn re-check khi submit.
+ */
+export function numericBounds(
+  component: FormComponent,
+): { min?: number; max?: number } {
+  let min = Number.isFinite(component.min) ? component.min : undefined;
+  let max = Number.isFinite(component.max) ? component.max : undefined;
+  for (const rule of component.validations ?? []) {
+    if (!Number.isFinite(rule.value)) continue;
+    if (rule.type === 'min') {
+      min = min === undefined ? rule.value : Math.max(min, rule.value as number);
+    } else if (rule.type === 'max') {
+      max = max === undefined ? rule.value : Math.min(max, rule.value as number);
+    }
+  }
+  return { min, max };
+}
+
+/**
  * Validate mọi field phẳng (panel/tabs/wizard/accordion/modal đệ quy,
  * subform theo dòng) có required/requiredWhen/validations, tôn trọng
  * visibleWhen/enabledWhen/disabled/ignored. Dùng trước action trên page

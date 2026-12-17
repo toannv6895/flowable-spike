@@ -1354,3 +1354,40 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 @media (max-width: 560px) {
   .design-home-grid { grid-template-columns: 1fr; }
 }
+
+/* Mobile 390px: không tràn ngang. overflow-x clip là lưới an toàn cuối;
+   các rule dưới 560px xử lý gốc tràn (toolbar ProTable, pagination,
+   grid 1fr không co dưới min-content, drawer/popover/modal quá viewport). */
+html, body { overflow-x: clip; }
+@media (max-width: 560px) {
+  .app { padding: 16px 12px 48px; }
+  .identity .field { width: auto; flex: 1 1 120px; min-width: 0; }
+  /* Grid mobile: minmax(0,1fr) để cột co dưới bề rộng min-content. */
+  .layout, .grid-2, .grid-3, .builder-layout, .param-row,
+  .design-recent-models, .design-home-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .props-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .create-type-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* Toolbar ProTable: wrap thay vì đẩy search/nút ra ngoài màn hình. */
+  .ant-pro-table-list-toolbar-container,
+  .ant-pro-table-list-toolbar-left,
+  .ant-pro-table-list-toolbar-right {
+    flex-wrap: wrap; row-gap: 8px; min-width: 0;
+  }
+  .datatable-toolbar-search {
+    flex: 1 1 140px; width: auto !important; min-width: 0;
+  }
+  /* Pagination xs gọn: bỏ total + size changer, item nhỏ lại. */
+  .ant-pagination { flex-wrap: wrap; row-gap: 4px; }
+  .ant-pagination-total-text, .ant-pagination-options { display: none; }
+  .ant-pagination-item, .ant-pagination-prev, .ant-pagination-next {
+    min-width: 28px; height: 28px; line-height: 26px;
+  }
+  /* Overlay không vượt viewport (drawer đã min(440px,100vw) ở component). */
+  .ant-drawer-content-wrapper { max-width: 100vw; }
+  .ant-popover { max-width: calc(100vw - 16px); }
+  .ant-modal { max-width: calc(100vw - 16px); }
+  .ant-table-wrapper, .ant-card { max-width: 100%; min-width: 0; }
+  img, svg { max-width: 100%; }
+}

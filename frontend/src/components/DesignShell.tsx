@@ -28,7 +28,7 @@ import {
   ThunderboltOutlined, UnorderedListOutlined, ApartmentOutlined,
   ImportOutlined,
 } from '@ant-design/icons';
-import { Hint, IconBtn, toastError, toastSuccess } from './ui';
+import { Hint, IconBtn, toastError, toastSuccess, toastWarning } from './ui';
 import {
   hasSaveHandler, saveAllDirty, saveAllDirtyIds, subscribeSaveAll,
 } from './saveAll';
@@ -37,7 +37,7 @@ import {
   fetchAppContents, normalizeVersionRows, VersionRow, whereUsedInApp,
   WhereUsedHit,
 } from './whereUsed';
-import { modelingApi, ModelingType } from '../api/modeling';
+import { isNotFound, modelingApi, ModelingType } from '../api/modeling';
 import { resolveLabel } from '../formspike/schema';
 import { WorkspaceAppSettings } from './workspaceapp/WorkspaceAppSettings';
 
@@ -942,7 +942,15 @@ function PropertiesPanel({ identity, model, models, appName, onOpen }: {
       if (['bpmn', 'cmmn', 'dmn'].includes(model.type)) {
         const list = await modelingApi.listVersions(
           identity, model.type as ModelingType, model.refKey)
-          .catch(() => null);
+          .catch((e: unknown) => {
+            // Không nuốt im lặng: 404 nghĩa là model chưa có definition
+            // trên server (mở editor rồi Save để tạo), lỗi khác báo rõ.
+            toastWarning(isNotFound(e)
+              ? `Chưa có definition ${model.type} '${model.refKey}' trên server (404)`
+                + ' — chưa có version nào. Mở editor và bấm Save để tạo mới.'
+              : `Không tải được danh sách version '${model.refKey}': ${describeError(e)}`);
+            return null;
+          });
         setVersions(normalizeVersionRows(list, model));
       } else {
         // Type khác chưa có versions API ở client: chỉ metadata hiện tại.

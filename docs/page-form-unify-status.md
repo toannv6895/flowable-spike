@@ -106,8 +106,11 @@ cũ không còn là đường chính (PageBuilder.tsx còn trong cây nhưng kh�
   (value trống = đếm). Row instance/task bổ sung status,
   definitionKey, businessKey, startedBy (case/process) và id/status/
   definitionKey/caseInstanceId (task). Seed dashboard thêm chart
-  "Case theo định nghĩa" + "Task theo ngày tạo" (chỉ áp cho DB mới,
-  seedIfAbsent không ghi đè page đã có trên AWS).
+  "Case theo định nghĩa" + "Task theo ngày tạo" (seed sync theo
+  seedHash/seedManaged: bản seed cũ trên DB đã có được nâng version khi
+  seed trong code đổi, bản user đã sửa không bị ghi đè; bản legacy chưa
+  có hash được adopt một lần thành version mới, bản cũ còn trong
+  history).
   Provenance: Enterprise chart báo cáo instance theo thời gian/định
   nghĩa là [observed-demo] trong báo cáo so sánh; bộ chiều cụ thể ở
   đây là [own] mở rộng trên cùng ngữ nghĩa, chưa đối chiếu từng

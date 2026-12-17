@@ -13,6 +13,7 @@ import com.example.spike.page.domain.ProblemIds;
 import com.example.spike.page.domain.ValidationProblem;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionEntity;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
+import com.example.spike.platform.seed.SeedDefinitionSync;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -60,7 +61,7 @@ public class PageDefinitionService {
                 .findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, key)
                 .map(e -> e.getVersion() + 1)
                 .orElse(1);
-        return store(tenant, key, nextVersion, content);
+        return store(tenant, key, nextVersion, content, false);
     }
 
     /**
@@ -124,9 +125,15 @@ public class PageDefinitionService {
         repository.deleteByTenantIdAndPageKey(tenant, key);
     }
 
-    private JsonNode store(String tenant, String key, int version, JsonNode content) {
+    private JsonNode store(String tenant, String key, int version, JsonNode content,
+                           boolean seed) {
         Instant deployedAt = Instant.now();
         ObjectNode stored = ((ObjectNode) content).deepCopy();
+        if (seed) {
+            SeedDefinitionSync.stampSeed(stored);
+        } else {
+            SeedDefinitionSync.markUserOwned(stored);
+        }
         stored.put(PageFields.VERSION, version);
         stored.put(PageFields.TENANT_ID, tenant);
         stored.put(PageFields.DEPLOYED_AT, deployedAt.toString());
@@ -173,18 +180,41 @@ public class PageDefinitionService {
     }
 
     private void seedSample() {
-        seedIfAbsent(PageDefaults.SEED_PAGE_KEY, sampleJson());
-        seedIfAbsent("operationsDashboard", dashboardJson());
-        seedIfAbsent("loanCasePage", casePageJson());
-        seedIfAbsent("validationEventDemoPage", validationEventDemoJson());
+        seedSync(PageDefaults.SEED_PAGE_KEY, sampleJson());
+        seedSync("operationsDashboard", dashboardJson());
+        seedSync("loanCasePage", casePageJson());
+        seedSync("validationEventDemoPage", validationEventDemoJson());
     }
 
-    private void seedIfAbsent(String key, String json) {
-        if (repository.findFirstByTenantIdAndPageKeyOrderByVersionDesc(
-                PageDefaults.DEFAULT_TENANT, key).isPresent()) {
-            return;
+    /**
+     * Inserts the seed, or stores it as a new version when the stored row
+     * is an older seed (or a pre-hash legacy seed), so seed changes reach
+     * existing databases. A user-saved definition is never overwritten;
+     * see {@link SeedDefinitionSync} for the decision and its tradeoff.
+     */
+    private void seedSync(String key, String json) {
+        JsonNode seed = converter.toUnified(fromJson(json));
+        var existing = repository.findFirstByTenantIdAndPageKeyOrderByVersionDesc(
+                PageDefaults.DEFAULT_TENANT, key);
+        SeedDefinitionSync.Decision decision;
+        try {
+            JsonNode existingContent = existing
+                    .map(e -> converter.toUnified(fromJson(e.getDefinitionJson())))
+                    .orElse(null);
+            decision = SeedDefinitionSync.decide(existingContent, seed);
+        } catch (RuntimeException e) {
+            // Corrupt stored seed row: self-heal with the current seed
+            // (new version) instead of failing startup.
+            decision = existing.isPresent()
+                    ? SeedDefinitionSync.Decision.UPDATE
+                    : SeedDefinitionSync.Decision.INSERT;
         }
-        store(PageDefaults.DEFAULT_TENANT, key, 1, fromJson(json));
+        switch (decision) {
+            case INSERT -> store(PageDefaults.DEFAULT_TENANT, key, 1, seed, true);
+            case UPDATE -> store(PageDefaults.DEFAULT_TENANT, key,
+                    existing.orElseThrow().getVersion() + 1, seed, true);
+            case SKIP -> { }
+        }
     }
 
     private String dashboardJson() {
@@ -288,8 +318,9 @@ public class PageDefinitionService {
      * Validation/event demo page: regex + email + min/max rules with
      * custom messages, a server-recomputed total, onChange assign+reload,
      * and a confirm + permissionGroups + responseMapping button whose
-     * actions[] creates a loan case. Seeded if absent (also on existing
-     * databases); the Workspace App mount only lands on a fresh config.
+     * actions[] creates a loan case. Seed-synced on existing databases
+     * too (see seedSync); the Workspace App mount only lands on a fresh
+     * config.
      */
     private String validationEventDemoJson() {
         return """
@@ -326,7 +357,11 @@ public class PageDefinitionService {
                       {"type":"max","value":500000000}]},
                    {"id":"fee","type":"number","span":4,"variable":"fee",
                     "defaultValue":"{{round(principal * 0.01)}}",
-                    "label":{"vi":"Phí hồ sơ","en":"Processing fee"}},
+                    "label":{"vi":"Phí hồ sơ","en":"Processing fee"},
+                    "validations":[
+                      {"type":"min","value":0,
+                       "message":{"vi":"Phí hồ sơ không được âm",
+                                  "en":"Processing fee must not be negative"}}]},
                    {"id":"total","type":"number","span":4,"variable":"totalAmount",
                     "computed":"principal + fee",
                     "label":{"vi":"Tổng phải trả","en":"Total payable"}},

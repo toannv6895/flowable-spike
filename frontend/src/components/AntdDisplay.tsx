@@ -290,6 +290,7 @@ export function WorkListView(props: {
             rowKey={(row) => idOf(row) || JSON.stringify(row)}
             columns={columns} dataSource={rows} loading={loading}
             search={false} options={false} pagination={{ pageSize: 5 }}
+            scroll={{ x: 'max-content' }}
             locale={{ emptyText: props.locale === 'vi' ? 'Không có dữ liệu.' : 'No data.' }}
           />
         )}
@@ -337,8 +338,9 @@ export function QueryTableView(props: {
             rowKey={(_row, index) => String(index)}
             columns={proColumns(derivedColumns(c.columns, rows), props.locale)}
             dataSource={rows} loading={loading} search={false} options={false}
+            scroll={{ x: 'max-content' }}
             pagination={{
-              current: page, pageSize: perPage, total,
+              current: page, pageSize: perPage, total, responsive: true,
               onChange: (next) => setPage(next),
             }}
           />
@@ -386,6 +388,7 @@ export function MasterDetailView(props: {
             ], props.locale)}
             dataSource={rows.slice(0, max)} loading={loading}
             search={false} options={false} pagination={false}
+            scroll={{ x: 'max-content' }}
             onRow={(row) => ({ onClick: () => setSelected(row) })}
           />
           {selected ? (
@@ -631,11 +634,13 @@ export function AntdPageView(props: {
       columns={proColumns(page.columns, locale)}
       search={false}
       options={{ reload: true, density: false, setting: false }}
-      pagination={{ pageSize: 5, showSizeChanger: true }}
+      scroll={{ x: 'max-content' }}
+      pagination={{ pageSize: 5, showSizeChanger: true, responsive: true }}
       toolBarRender={() => [
         <Input.Search
           key="keyword"
           placeholder={locale === 'vi' ? 'Tìm kiếm' : 'Search'}
+          className="datatable-toolbar-search"
           style={{ width: 220 }}
           onSearch={(value) => {
             keywordRef.current = value;
@@ -779,6 +784,7 @@ export function ServiceModelTableView(props: {
             columns={proColumns(derivedColumns(c.columns, rows), props.locale)}
             dataSource={rows.slice(0, max)} loading={loading}
             search={false} options={false} pagination={{ pageSize: 5 }}
+            scroll={{ x: 'max-content' }}
             locale={{
               emptyText: props.locale === 'vi' ? 'Không có dữ liệu.' : 'No data.',
             }}
@@ -1470,7 +1476,7 @@ function RichDataTable(props: {
   const selectable = c.selectable && c.selectable !== 'none';
 
   const columnConfigPanel = (
-    <div style={{ width: 260 }} data-testid={`column-config-${c.id}`}>
+    <div style={{ width: 'min(260px, calc(100vw - 32px))' }} data-testid={`column-config-${c.id}`}>
       {config.order.map((name) => {
         const column = allColumns.find((col) => col.name === name);
         if (!column) return null;
@@ -1503,7 +1509,7 @@ function RichDataTable(props: {
   );
 
   const favoritePanel = (
-    <div style={{ width: 260 }} data-testid={`table-favorites-${c.id}`}>
+    <div style={{ width: 'min(260px, calc(100vw - 32px))' }} data-testid={`table-favorites-${c.id}`}>
       {(preference.favorites ?? []).map((favorite) => (
         <div key={favorite.name} style={{
           display: 'flex', alignItems: 'center', gap: 6, padding: '2px 0',
@@ -1554,6 +1560,7 @@ function RichDataTable(props: {
           current: page, pageSize, total,
           showSizeChanger: true,
           pageSizeOptions: (c.pageSizeOptions ?? [5, 10, 20, 50]).map(String),
+          responsive: true,
           showTotal: c.showTotal
             ? (count) => locale === 'vi' ? `Tổng ${count}` : `Total ${count}`
             : undefined,
@@ -1612,6 +1619,7 @@ function RichDataTable(props: {
           <Input.Search
             key="keyword" aria-label="Tìm trong bảng"
             placeholder={locale === 'vi' ? 'Tìm kiếm' : 'Search'}
+            className="datatable-toolbar-search"
             style={{ width: 200 }} allowClear
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
@@ -1703,7 +1711,7 @@ function RowDetailDrawer(props: {
   const title = props.row
     ? formatCell(props.row.name) || id : '';
   return (
-    <Drawer open={Boolean(props.row)} onClose={props.onClose} width={440}
+    <Drawer open={Boolean(props.row)} onClose={props.onClose} width="min(440px, 100vw)"
       title={title} data-testid="row-detail-drawer" destroyOnClose>
       {props.row && (
         <Descriptions size="small" column={1} bordered

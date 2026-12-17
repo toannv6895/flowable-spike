@@ -8,9 +8,10 @@ import {
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { IconBtn, toastError, toastInfo, toastSuccess, toastWarning } from '../ui';
-import { orgApi, OrgApiError } from './api';
+import { isOrgFallbackError, orgApi, OrgApiError } from './api';
 import {
-  approvalLocal, buildTree, formatAmount, resolveLocal, seedOrgData,
+  approvalLocal, buildOrgPayload, buildTree, formatAmount, positionOf,
+  resolveLocal, seedOrgData,
 } from './logic';
 import {
   ApprovalResult, OrgData, OrgResource, OrgTreeNode, ResolveStep,
@@ -63,13 +64,15 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   const [form, setForm] = useState<FormState | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const [rule, setRule] = useState<string>('escalation');
+  const [rule, setRule] = useState<string>('assigneeManager');
   const [resolveUserId, setResolveUserId] = useState('');
+  const [resolvePositionCode, setResolvePositionCode] = useState('');
+  const [resolveAmount, setResolveAmount] = useState('100000000');
   const [steps, setSteps] = useState<ResolveStep[] | null>(null);
   const [stepsSource, setStepsSource] = useState<'api' | 'seed'>('api');
-  const [approvalUserId, setApprovalUserId] = useState('');
+  const [approverId, setApproverId] = useState('');
+  const [initiatorId, setInitiatorId] = useState('');
   const [amount, setAmount] = useState('100000000');
-  const [currency, setCurrency] = useState('VND');
   const [approval, setApproval] = useState<ApprovalResult | null>(null);
   const [approvalSource, setApprovalSource] = useState<'api' | 'seed'>('api');
 
@@ -108,7 +111,18 @@ export function OrgPanel({ identity }: { identity: Identity }) {
     const fallback = data.users.some((u) => u.id === identity.user)
       ? identity.user : data.users[0]?.id ?? '';
     if (!resolveUserId) setResolveUserId(fallback);
-    if (!approvalUserId) setApprovalUserId(fallback);
+    if (!resolvePositionCode) {
+      setResolvePositionCode(
+        data.positions[0]?.code ?? data.positions[0]?.id ?? '');
+    }
+    if (!initiatorId) setInitiatorId(fallback);
+    if (!approverId) {
+      // Approver mặc định: manager của initiator (khác initiator, tránh SoD).
+      const initiator = data.users.find((u) => u.id === (initiatorId || fallback));
+      setApproverId(initiator?.managerUserId
+        ?? data.users.find((u) => u.id !== (initiatorId || fallback))?.id
+        ?? fallback);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
@@ -118,7 +132,8 @@ export function OrgPanel({ identity }: { identity: Identity }) {
     (id?: string | null) => data?.units.find((u) => u.id === id)?.name ?? '—',
     [data]);
   const positionName = useCallback(
-    (id?: string | null) => data?.positions.find((p) => p.id === id)?.name ?? '—',
+    (code?: string | null) => (data && code
+      ? positionOf(data, code)?.name : undefined) ?? '—',
     [data]);
   const userLabel = useCallback((id?: string | null) => {
     const user = data?.users.find((u) => u.id === id);
@@ -137,47 +152,18 @@ export function OrgPanel({ identity }: { identity: Identity }) {
     values: Record<string, string>) => setForm({ kind, id, values });
 
   const newUnit = (parentId = '') => openForm('units', null, {
-    key: '', name: '', code: '', parentId, managerUserId: '',
+    code: '', name: '', parentId, managerUserId: '',
   });
   const editUnit = (id: string) => {
     const unit = data.units.find((u) => u.id === id);
     if (unit) openForm('units', id, {
-      key: unit.key ?? unit.id, name: unit.name, code: unit.code ?? '',
+      code: unit.code ?? '', name: unit.name,
       parentId: unit.parentId ?? '', managerUserId: unit.managerUserId ?? '',
     });
   };
 
-  const payloadOf = (current: FormState): Record<string, unknown> => {
-    const v = current.values;
-    const orNull = (value: string) => value.trim() || null;
-    const numberOrNull = (value: string) => value.trim() === ''
-      ? null : Number(value);
-    switch (current.kind) {
-      case 'units': return {
-        id: current.id ?? (v.key.trim() || undefined), key: v.key.trim() || undefined,
-        name: v.name.trim(), code: v.code.trim() || undefined,
-        parentId: orNull(v.parentId), managerUserId: orNull(v.managerUserId),
-      };
-      case 'positions': return {
-        id: current.id ?? (v.key.trim() || undefined), key: v.key.trim() || undefined,
-        name: v.name.trim(), title: v.name.trim(), unitId: orNull(v.unitId),
-        level: numberOrNull(v.level), approvalLimit: numberOrNull(v.approvalLimit),
-      };
-      case 'users': return {
-        id: v.id.trim(), userId: v.id.trim(), name: v.name.trim(),
-        displayName: v.name.trim(), email: v.email.trim() || undefined,
-        unitId: orNull(v.unitId), positionId: orNull(v.positionId),
-        managerUserId: orNull(v.managerUserId),
-      };
-      case 'delegates': return {
-        id: current.id ?? undefined, userId: v.userId,
-        delegateUserId: v.delegateUserId, delegateId: v.delegateUserId,
-        fromDate: orNull(v.fromDate), toDate: orNull(v.toDate),
-        startDate: orNull(v.fromDate), endDate: orNull(v.toDate),
-        reason: v.reason.trim() || undefined,
-      };
-    }
-  };
+  const payloadOf = (current: FormState): Record<string, unknown> =>
+    buildOrgPayload(current.kind, current.values, data.units);
 
   /** Áp mutation lên seed khi API chưa có. */
   const applyLocal = (current: FormState) => {
@@ -193,34 +179,35 @@ export function OrgPanel({ identity }: { identity: Identity }) {
           ? rows.map((r, i) => (i === index ? row : r)) : [...rows, row];
       };
       if (current.kind === 'units') {
-        const id = current.id ?? (v.key.trim() || slug(v.name));
+        const id = current.id ?? (slug(v.code) || slug(v.name));
         next.units = upsert(prev.units, {
-          id, key: v.key.trim() || id, name: v.name.trim(),
-          code: v.code.trim() || undefined,
+          id, name: v.name.trim(), code: v.code.trim() || undefined,
           parentId: v.parentId || null, managerUserId: v.managerUserId || null,
         });
         setSelectedUnitId(id);
       } else if (current.kind === 'positions') {
-        const id = current.id ?? (v.key.trim() || slug(v.name));
+        const id = current.id ?? (slug(v.code) || slug(v.name));
         next.positions = upsert(prev.positions, {
-          id, key: v.key.trim() || id, name: v.name.trim(),
+          id, code: v.code.trim() || id, name: v.name.trim(),
           unitId: v.unitId || null,
           level: v.level.trim() === '' ? null : Number(v.level),
-          approvalLimit: v.approvalLimit.trim() === ''
-            ? null : Number(v.approvalLimit),
+          authorityLimit: v.authorityLimit.trim() === ''
+            ? null : Number(v.authorityLimit),
         });
       } else if (current.kind === 'users') {
         next.users = upsert(prev.users, {
           id: v.id.trim(), name: v.name.trim(),
           email: v.email.trim() || undefined, unitId: v.unitId || null,
-          positionId: v.positionId || null,
+          positionCode: v.positionCode || null,
+          positionCodes: v.positionCode ? [v.positionCode] : [],
           managerUserId: v.managerUserId || null, active: true,
         });
       } else {
-        const id = current.id ?? `${v.userId}-${v.delegateUserId}`;
+        const id = current.id ?? `${v.delegatorUserId}-${v.delegateUserId}`;
         next.delegates = upsert(prev.delegates, {
-          id, userId: v.userId, delegateUserId: v.delegateUserId,
-          fromDate: v.fromDate || null, toDate: v.toDate || null,
+          id, delegatorUserId: v.delegatorUserId,
+          delegateUserId: v.delegateUserId, scope: v.scope || 'ALL',
+          startsAt: v.startsAt || null, endsAt: v.endsAt || null,
           reason: v.reason.trim() || undefined, active: true,
         });
       }
@@ -239,7 +226,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
       setForm(null);
       await load();
     } catch (error) {
-      if (source === 'seed') {
+      if (source === 'seed' && isOrgFallbackError(error)) {
         applyLocal(form);
         toastInfo('Đã lưu · seed');
         setForm(null);
@@ -259,7 +246,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
       if (form?.id === id) setForm(null);
       await load();
     } catch (error) {
-      if (source !== 'seed') {
+      if (source !== 'seed' || !isOrgFallbackError(error)) {
         toastError(describe(error));
         return;
       }
@@ -285,12 +272,22 @@ export function OrgPanel({ identity }: { identity: Identity }) {
 
   const runResolve = async () => {
     if (!resolveUserId) return;
+    const options = {
+      positionCode: rule === 'position' ? resolvePositionCode : undefined,
+      amount: rule === 'authority' ? Number(resolveAmount) : undefined,
+    };
     setBusy(true);
     try {
-      setSteps(await orgApi.resolve(identity, rule.trim(), resolveUserId));
+      setSteps(await orgApi.resolve(identity, rule, resolveUserId, options));
       setStepsSource('api');
-    } catch {
-      setSteps(resolveLocal(data, rule, resolveUserId));
+    } catch (error) {
+      if (!isOrgFallbackError(error)) {
+        // 4xx (rule/position/amount sai...): hiện lỗi, không seed che.
+        setSteps(null);
+        toastError(describe(error));
+        return;
+      }
+      setSteps(resolveLocal(data, rule, resolveUserId, options));
       setStepsSource('seed');
     } finally {
       setBusy(false);
@@ -299,14 +296,19 @@ export function OrgPanel({ identity }: { identity: Identity }) {
 
   const runApproval = async () => {
     const value = Number(amount);
-    if (!approvalUserId || !Number.isFinite(value)) return;
+    if (!approverId || !initiatorId || !Number.isFinite(value)) return;
     setBusy(true);
     try {
       setApproval(await orgApi.approvalCheck(
-        identity, approvalUserId, value, currency.trim() || undefined));
+        identity, approverId, initiatorId, value));
       setApprovalSource('api');
-    } catch {
-      setApproval(approvalLocal(data, approvalUserId, value));
+    } catch (error) {
+      if (!isOrgFallbackError(error)) {
+        setApproval(null);
+        toastError(describe(error));
+        return;
+      }
+      setApproval(approvalLocal(data, approverId, initiatorId, value));
       setApprovalSource('seed');
     } finally {
       setBusy(false);
@@ -314,44 +316,48 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   };
 
   const unitOptions = data.units.map((u) => ({
-    value: u.id, label: `${u.name} (${u.id})`,
+    value: u.id, label: `${u.name} (${u.code ?? u.id})`,
   }));
   const userOptions = data.users.map((u) => ({
     value: u.id, label: `${u.name} (${u.id})`,
   }));
   const positionOptions = data.positions.map((p) => ({
-    value: p.id, label: `${p.name} (${p.id})`,
+    value: p.code ?? p.id, label: `${p.name} (${p.code ?? p.id})`,
   }));
 
   const fieldsOf = (current: FormState): FieldDef[] => {
     switch (current.kind) {
       case 'units': return [
-        { name: 'key', label: 'Key', type: 'text' },
+        { name: 'code', label: 'Code', type: 'text', required: true },
         { name: 'name', label: 'Tên', type: 'text', required: true },
-        { name: 'code', label: 'Code', type: 'text' },
         { name: 'parentId', label: 'Parent unit', type: 'select', options: unitOptions },
         { name: 'managerUserId', label: 'Manager', type: 'select', options: userOptions },
       ];
       case 'positions': return [
-        { name: 'key', label: 'Key', type: 'text' },
+        { name: 'code', label: 'Code', type: 'text', required: true },
         { name: 'name', label: 'Tên', type: 'text', required: true },
         { name: 'unitId', label: 'Unit', type: 'select', options: unitOptions },
         { name: 'level', label: 'Level', type: 'number' },
-        { name: 'approvalLimit', label: 'Approval limit', type: 'number' },
+        { name: 'authorityLimit', label: 'Authority limit', type: 'number', required: true },
       ];
       case 'users': return [
         { name: 'id', label: 'User ID', type: 'text', required: true },
         { name: 'name', label: 'Tên', type: 'text', required: true },
         { name: 'email', label: 'Email', type: 'text' },
         { name: 'unitId', label: 'Unit', type: 'select', options: unitOptions },
-        { name: 'positionId', label: 'Position', type: 'select', options: positionOptions },
+        { name: 'positionCode', label: 'Position', type: 'select', options: positionOptions },
         { name: 'managerUserId', label: 'Manager', type: 'select', options: userOptions },
       ];
       case 'delegates': return [
-        { name: 'userId', label: 'User', type: 'select', options: userOptions, required: true },
+        { name: 'delegatorUserId', label: 'User', type: 'select', options: userOptions, required: true },
         { name: 'delegateUserId', label: 'Delegate', type: 'select', options: userOptions, required: true },
-        { name: 'fromDate', label: 'Từ', type: 'date' },
-        { name: 'toDate', label: 'Đến', type: 'date' },
+        { name: 'scope', label: 'Scope', type: 'select', options: [
+          { value: 'ALL', label: 'ALL' },
+          { value: 'APPROVAL', label: 'APPROVAL' },
+          { value: 'ASSIGNMENT', label: 'ASSIGNMENT' },
+        ] },
+        { name: 'startsAt', label: 'Từ', type: 'date' },
+        { name: 'endsAt', label: 'Đến', type: 'date' },
         { name: 'reason', label: 'Lý do', type: 'text' },
       ];
     }
@@ -418,26 +424,37 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   );
 
   const selectedUnit = data.units.find((u) => u.id === selectedUnitId);
-  const chainView = (chain: ResolveStep[]) => chain.length === 0
-    ? <p className="muted">—</p>
-    : (
-      <div className="org-chain">
-        {chain.map((stepRow, index) => (
-          <span key={`${stepRow.userId}-${index}`} className="org-chain-item">
-            {index > 0 && <ArrowRightOutlined aria-hidden className="org-chain-arrow" />}
-            <span className="org-chip" title={stepRow.via ?? ''}>
-              <UserOutlined aria-hidden />
-              <strong>{stepRow.name ?? userLabel(stepRow.userId)}</strong>
-              <span className="muted">
-                {[stepRow.positionName ?? positionName(
-                  data.users.find((u) => u.id === stepRow.userId)?.positionId),
-                stepRow.unitName].filter((part) => part && part !== '—').join(' · ')}
-              </span>
-            </span>
-          </span>
+  const chainView = (chain: ResolveStep[]) => {
+    const targets = chain.filter((stepRow) => stepRow.userId !== '');
+    const audits = chain.map((stepRow) => stepRow.audit).filter(Boolean);
+    return (
+      <>
+        {targets.length === 0
+          ? <p className="muted">—</p>
+          : (
+            <div className="org-chain">
+              {targets.map((stepRow, index) => (
+                <span key={`${stepRow.userId}-${index}`} className="org-chain-item">
+                  {index > 0 && <ArrowRightOutlined aria-hidden className="org-chain-arrow" />}
+                  <span className="org-chip" title={stepRow.via ?? ''}>
+                    <UserOutlined aria-hidden />
+                    <strong>{stepRow.name ?? userLabel(stepRow.userId)}</strong>
+                    <span className="muted">
+                      {[stepRow.positionName ?? positionName(
+                        data.users.find((u) => u.id === stepRow.userId)?.positionCode),
+                      stepRow.unitName].filter((part) => part && part !== '—').join(' · ')}
+                    </span>
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
+        {audits.map((audit, index) => (
+          <p key={index} className="muted org-audit">{audit}</p>
         ))}
-      </div>
+      </>
     );
+  };
 
   const rowActions = (kind: OrgResource, id: string, label: string,
     onEdit: () => void) => (
@@ -452,14 +469,15 @@ export function OrgPanel({ identity }: { identity: Identity }) {
     <button type="button" className="btn org-add" onClick={() => {
       if (view === 'units') newUnit(selectedUnitId);
       else if (view === 'positions') openForm('positions', null, {
-        key: '', name: '', unitId: selectedUnitId, level: '', approvalLimit: '',
+        code: '', name: '', unitId: selectedUnitId, level: '', authorityLimit: '',
       });
       else if (view === 'users') openForm('users', null, {
         id: '', name: '', email: '', unitId: selectedUnitId,
-        positionId: '', managerUserId: '',
+        positionCode: '', managerUserId: '',
       });
       else openForm('delegates', null, {
-        userId: '', delegateUserId: '', fromDate: '', toDate: '', reason: '',
+        delegatorUserId: '', delegateUserId: '', scope: 'ALL',
+        startsAt: '', endsAt: '', reason: '',
       });
     }}><PlusOutlined aria-hidden /> {VIEW_TABS.find((t) => t.view === view)?.label.slice(0, -1)}</button>
   );
@@ -526,7 +544,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                       {data.positions.filter((p) => p.unitId === selectedUnit.id)
                         .map((p) => (
                           <span key={p.id} className="org-chip">{p.name}
-                            <span className="muted">L{p.level ?? '—'} · {formatAmount(p.approvalLimit)}</span>
+                            <span className="muted">L{p.level ?? '—'} · {formatAmount(p.authorityLimit)}</span>
                           </span>
                         ))}
                       {data.positions.every((p) => p.unitId !== selectedUnit.id)
@@ -539,7 +557,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                           .map((u) => (
                             <tr key={u.id}>
                               <td><strong>{u.name}</strong> <code>{u.id}</code></td>
-                              <td>{positionName(u.positionId)}</td>
+                              <td>{positionName(u.positionCode)}</td>
                               <td className="muted">{userLabel(u.managerUserId)}</td>
                             </tr>
                           ))}
@@ -558,24 +576,24 @@ export function OrgPanel({ identity }: { identity: Identity }) {
               <table aria-label="Positions">
                 <thead><tr>
                   <th>Position</th><th>Unit</th><th>Level</th>
-                  <th>Approval limit</th><th aria-label="Actions" />
+                  <th>Authority limit</th><th aria-label="Actions" />
                 </tr></thead>
                 <tbody>
                   {data.positions
-                    .filter((p) => matches(`${p.name} ${p.id} ${unitName(p.unitId)}`))
+                    .filter((p) => matches(`${p.name} ${p.code ?? p.id} ${unitName(p.unitId)}`))
                     .map((p) => (
                       <tr key={p.id}>
-                        <td><strong>{p.name}</strong> <code>{p.id}</code></td>
+                        <td><strong>{p.name}</strong> <code>{p.code ?? p.id}</code></td>
                         <td>{unitName(p.unitId)}</td>
                         <td>{p.level ?? '—'}</td>
-                        <td>{formatAmount(p.approvalLimit)}</td>
+                        <td>{formatAmount(p.authorityLimit)}</td>
                         <td>{rowActions('positions', p.id, p.name, () => openForm(
                           'positions', p.id, {
-                            key: p.key ?? p.id, name: p.name,
+                            code: p.code ?? '', name: p.name,
                             unitId: p.unitId ?? '',
                             level: p.level == null ? '' : String(p.level),
-                            approvalLimit: p.approvalLimit == null
-                              ? '' : String(p.approvalLimit),
+                            authorityLimit: p.authorityLimit == null
+                              ? '' : String(p.authorityLimit),
                           }))}</td>
                       </tr>
                     ))}
@@ -603,12 +621,12 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                         </td>
                         <td className="muted">{u.email ?? '—'}</td>
                         <td>{unitName(u.unitId)}</td>
-                        <td>{positionName(u.positionId)}</td>
+                        <td>{positionName(u.positionCode)}</td>
                         <td>{userLabel(u.managerUserId)}</td>
                         <td>{rowActions('users', u.id, u.name, () => openForm(
                           'users', u.id, {
                             id: u.id, name: u.name, email: u.email ?? '',
-                            unitId: u.unitId ?? '', positionId: u.positionId ?? '',
+                            unitId: u.unitId ?? '', positionCode: u.positionCode ?? '',
                             managerUserId: u.managerUserId ?? '',
                           }))}</td>
                       </tr>
@@ -623,26 +641,29 @@ export function OrgPanel({ identity }: { identity: Identity }) {
               <table aria-label="Delegates">
                 <thead><tr>
                   <th>User</th><th aria-label="Delegate to" /><th>Delegate</th>
-                  <th>Từ</th><th>Đến</th><th>Lý do</th><th aria-label="Actions" />
+                  <th>Scope</th><th>Từ</th><th>Đến</th><th>Lý do</th><th aria-label="Actions" />
                 </tr></thead>
                 <tbody>
                   {data.delegates
                     .filter((d) => matches(
-                      `${userLabel(d.userId)} ${userLabel(d.delegateUserId)}`))
+                      `${userLabel(d.delegatorUserId)} ${userLabel(d.delegateUserId)}`))
                     .map((d) => (
                       <tr key={d.id}>
-                        <td>{userLabel(d.userId)}</td>
+                        <td>{userLabel(d.delegatorUserId)}</td>
                         <td><ArrowRightOutlined aria-hidden className="muted" /></td>
                         <td><strong>{userLabel(d.delegateUserId)}</strong></td>
-                        <td>{d.fromDate?.slice(0, 10) ?? '—'}</td>
-                        <td>{d.toDate?.slice(0, 10) ?? '—'}</td>
+                        <td className="muted">{d.scope ?? 'ALL'}</td>
+                        <td>{d.startsAt?.slice(0, 10) ?? '—'}</td>
+                        <td>{d.endsAt?.slice(0, 10) ?? '—'}</td>
                         <td className="muted">{d.reason ?? '—'}</td>
                         <td>{rowActions('delegates', d.id,
-                          `${d.userId} → ${d.delegateUserId}`, () => openForm(
+                          `${d.delegatorUserId} → ${d.delegateUserId}`, () => openForm(
                             'delegates', d.id, {
-                              userId: d.userId, delegateUserId: d.delegateUserId,
-                              fromDate: d.fromDate?.slice(0, 10) ?? '',
-                              toDate: d.toDate?.slice(0, 10) ?? '',
+                              delegatorUserId: d.delegatorUserId,
+                              delegateUserId: d.delegateUserId,
+                              scope: d.scope ?? 'ALL',
+                              startsAt: d.startsAt?.slice(0, 10) ?? '',
+                              endsAt: d.endsAt?.slice(0, 10) ?? '',
                               reason: d.reason ?? '',
                             }))}</td>
                       </tr>
@@ -662,11 +683,12 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 </h2>
                 <div className="field">
                   <label htmlFor="org-rule">Rule</label>
-                  <input id="org-rule" list="org-rules" value={rule}
-                    onChange={(e) => setRule(e.target.value)} />
-                  <datalist id="org-rules">
-                    {RESOLVE_RULES.map((r) => <option key={r} value={r} />)}
-                  </datalist>
+                  <select id="org-rule" value={rule}
+                    onChange={(e) => setRule(e.target.value)}>
+                    {RESOLVE_RULES.map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
                 </div>
                 <div className="field">
                   <label htmlFor="org-resolve-user">User</label>
@@ -678,7 +700,31 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                     ))}
                   </select>
                 </div>
-                <button type="button" className="btn" disabled={busy || !resolveUserId}
+                {rule === 'position' && (
+                  <div className="field">
+                    <label htmlFor="org-resolve-position">Position</label>
+                    <select id="org-resolve-position" value={resolvePositionCode}
+                      onChange={(e) => setResolvePositionCode(e.target.value)}>
+                      {positionOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {rule === 'authority' && (
+                  <div className="field">
+                    <label htmlFor="org-resolve-amount">Amount</label>
+                    <input id="org-resolve-amount" type="number" min="0"
+                      value={resolveAmount}
+                      onChange={(e) => setResolveAmount(e.target.value)} />
+                  </div>
+                )}
+                <button type="button" className="btn"
+                  disabled={busy || !resolveUserId
+                    || (rule === 'position' && !resolvePositionCode)
+                    || (rule === 'authority' && (resolveAmount.trim() === ''
+                      || !Number.isFinite(Number(resolveAmount))))}
                   onClick={() => void runResolve()}>
                   <BranchesOutlined aria-hidden /> Resolve
                 </button>
@@ -692,28 +738,32 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                     {approvalSource === 'api' ? 'API' : 'seed'}</span>}
                 </h2>
                 <div className="field">
-                  <label htmlFor="org-approval-user">User</label>
-                  <select id="org-approval-user" value={approvalUserId}
-                    onChange={(e) => setApprovalUserId(e.target.value)}>
+                  <label htmlFor="org-approver">Approver</label>
+                  <select id="org-approver" value={approverId}
+                    onChange={(e) => setApproverId(e.target.value)}>
                     {userOptions.map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}</option>
                     ))}
                   </select>
                 </div>
-                <div className="grid-2">
-                  <div className="field">
-                    <label htmlFor="org-amount">Amount</label>
-                    <input id="org-amount" type="number" min="0" value={amount}
-                      onChange={(e) => setAmount(e.target.value)} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="org-currency">Currency</label>
-                    <input id="org-currency" value={currency}
-                      onChange={(e) => setCurrency(e.target.value)} />
-                  </div>
+                <div className="field">
+                  <label htmlFor="org-initiator">Initiator</label>
+                  <select id="org-initiator" value={initiatorId}
+                    onChange={(e) => setInitiatorId(e.target.value)}>
+                    {userOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}</option>
+                    ))}
+                  </select>
                 </div>
-                <button type="button" className="btn" disabled={busy || !approvalUserId}
+                <div className="field">
+                  <label htmlFor="org-amount">Amount</label>
+                  <input id="org-amount" type="number" min="0" value={amount}
+                    onChange={(e) => setAmount(e.target.value)} />
+                </div>
+                <button type="button" className="btn"
+                  disabled={busy || !approverId || !initiatorId || amount.trim() === ''}
                   onClick={() => void runApproval()}>
                   <SafetyCertificateOutlined aria-hidden /> Check
                 </button>
@@ -723,7 +773,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                       {approval.allowed
                         ? <CheckCircleOutlined aria-hidden />
                         : <CloseCircleOutlined aria-hidden />}
-                      <strong>{formatAmount(Number(amount) || 0)} {currency}</strong>
+                      <strong>{formatAmount(Number(amount) || 0)}</strong>
                       {(approval.approverName || approval.approverUserId) && (
                         <span>{approval.approverName
                           ?? userLabel(approval.approverUserId)}</span>
@@ -731,6 +781,21 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                       {approval.requiredLevel != null
                         && <span className="muted">L{approval.requiredLevel}</span>}
                     </p>
+                    {approval.limit != null && (
+                      <p className="org-kv">
+                        <span className="muted">limit</span>
+                        <span>{formatAmount(approval.limit)}</span>
+                      </p>
+                    )}
+                    {approval.suggestedApproverId && (
+                      <p className="org-kv">
+                        <span className="muted">suggested</span>
+                        <span>{userLabel(approval.suggestedApproverId)}</span>
+                      </p>
+                    )}
+                    {approval.reasons.map((reason, index) => (
+                      <p key={index} className="muted org-audit">{reason}</p>
+                    ))}
                     {Object.entries(approval.extra).map(([key, value]) => (
                       <p key={key} className="org-kv">
                         <span className="muted">{key}</span><span>{value}</span>
@@ -773,8 +838,10 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 ) : (
                   <input id={`org-form-${field.name}`} type={field.type}
                     value={form.values[field.name] ?? ''}
-                    disabled={form.kind === 'users' && field.name === 'id'
-                      && form.id != null}
+                    disabled={form.id != null && (
+                      (form.kind === 'users' && field.name === 'id')
+                      || ((form.kind === 'units' || form.kind === 'positions')
+                        && field.name === 'code'))}
                     onChange={(e) => setForm({
                       ...form,
                       values: { ...form.values, [field.name]: e.target.value },

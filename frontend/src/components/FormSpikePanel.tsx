@@ -28,8 +28,8 @@ import { registerSaveHandler } from './saveAll';
 // Outcome gọi POST /api/forms/{key}/submit thật; file upload POST
 // /api/forms/files; user/group picker /api/identity/users|groups;
 // datasource masterData/serviceRegistry resolve qua /api/forms/datasources/*;
-// page datatable tải definition GET /api/pages/slaDefinitionsPage và data
-// GET .../data (lỗi thì fallback definition hardcode, ghi rõ nguồn);
+// mode page tải definition GET /api/pages/{pageKey} (lỗi thì giữ fallback
+// local; riêng page mẫu slaDefinitionsPage có fallback hardcode);
 // builder kéo-thả trên schema riêng (+ JSON nâng cao), validate/deploy /api/forms.
 
 interface Submission {
@@ -55,7 +55,9 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   // section preview phía dưới editor (tránh duplicate layout).
   const initialForm: FormSchema = formKey === LOAN_FORM_KEY ? loanForm
     : { ...loanForm, key: formKey, name: formKey };
-  const initialPage: UnifiedPageSchema = pageKey === SAMPLE_PAGE_KEY
+  // Fallback hardcode slaDefinitionsPage chỉ ở mode page (mở đúng page mẫu);
+  // mode form/run không mang default SLA page theo (residue rò builder).
+  const initialPage: UnifiedPageSchema = mode === 'page' && pageKey === SAMPLE_PAGE_KEY
     ? legacyPageToUnified(slaDefinitionsPage)
     : {
         key: pageKey, name: pageKey, modelType: 'page', schemaVersion: 2,
@@ -104,9 +106,11 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
     return () => { cancelled = true; };
   }, [identity, formKey]);
 
-  // Page definition từ backend /api/pages/{key}; lỗi thì fallback hardcode
-  // (data vẫn từ /api/pages/{key}/data) và ghi rõ nguồn.
+  // Page definition từ backend /api/pages/{key} — chỉ ở mode page, mode
+  // form/run không tải page (trước đây builder form cũng GET page mẫu).
+  // Lỗi thì giữ fallback local trong builder.
   useEffect(() => {
+    if (mode !== 'page') return undefined;
     let cancelled = false;
     workApi.getPageDefinition(identity, pageKey)
       .then((definition) => {
@@ -120,7 +124,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [identity]);
+  }, [identity, mode, pageKey]);
 
   const handleSubmit = useCallback((result: SubmitResult) => {
     if (result.kind !== 'form') return;
