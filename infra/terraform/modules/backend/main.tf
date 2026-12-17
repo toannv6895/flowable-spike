@@ -127,8 +127,7 @@ resource "aws_lb_target_group" "backend" {
   tags = var.tags
 }
 
-# Listener HTTP sau CloudFront. Khi co domain that: them listener HTTPS 443
-# voi cert ACM va doi CloudFront origin sang https-only.
+# Listener HTTP sau CloudFront (ALB chi nhan tu CloudFront, khong domain rieng).
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.this.arn
   port              = 80

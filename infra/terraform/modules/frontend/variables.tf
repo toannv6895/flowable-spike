@@ -12,7 +12,7 @@ variable "alb_dns_name" {
 }
 
 variable "alb_origin_protocol" {
-  description = "http-only khi chua co domain/cert cho ALB; https-only khi da co"
+  description = "ALB sau CloudFront, khong domain rieng nen http-only"
   type        = string
   default     = "http-only"
 
@@ -20,18 +20,6 @@ variable "alb_origin_protocol" {
     condition     = contains(["http-only", "https-only"], var.alb_origin_protocol)
     error_message = "alb_origin_protocol chi nhan http-only hoac https-only."
   }
-}
-
-variable "aliases" {
-  description = "Domain rieng cho CloudFront, de trong neu dung domain mac dinh"
-  type        = list(string)
-  default     = []
-}
-
-variable "acm_certificate_arn" {
-  description = "Cert ACM o us-east-1 cho aliases; de trong neu chua co domain"
-  type        = string
-  default     = ""
 }
 
 variable "web_acl_id" {

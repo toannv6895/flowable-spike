@@ -146,8 +146,6 @@ resource "aws_iam_role_policy" "github_actions" {
           "sns:*",
           "application-autoscaling:*",
           "autoscaling:*",
-          "acm:*",
-          "route53:*",
           "wafv2:*",
           "iam:GetRole", "iam:CreateRole", "iam:DeleteRole",
           "iam:TagRole", "iam:UntagRole",

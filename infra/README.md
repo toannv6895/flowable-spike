@@ -39,13 +39,13 @@ tiên trên branch `infra`, chưa apply lên AWS**.
 | Region | `ap-southeast-1` (Singapore) | Gần Việt Nam nhất, đủ dịch vụ, Cognito test hiện tại cũng ở region này |
 | Compute backend | **ECS Fargate** | 1 monolith, không cần Kubernetes; không tốn phí control plane như EKS, không phải vận hành node, scale theo task, tích hợp sẵn ALB/CloudWatch/IAM role |
 | Load balancer | Application Load Balancer | Health check, rolling deploy, chỉ nhận traffic từ CloudFront |
-| Database | **RDS PostgreSQL 16** | Flowable + JPA chạy tốt trên PostgreSQL; Multi-AZ cho prod, Single-AZ cho dev để tiết kiệm |
+| Database | **RDS PostgreSQL 17** | Flowable + JPA chạy tốt trên PostgreSQL; Multi-AZ cho prod, Single-AZ cho dev để tiết kiệm |
 | Frontend | **S3 (private) + CloudFront (OAC)** | Static hosting rẻ, CDN toàn cầu, HTTPS sẵn; CloudFront route `/api/*` về ALB nên cùng domain |
 | Container registry | ECR | Private, scan image khi push, lifecycle dọn image cũ |
 | Object storage file upload | S3 bucket riêng | Thay filesystem local; versioning + mã hóa, truy cập bằng IAM task role |
 | Secret | Secrets Manager | DB master password do RDS tự quản + rotate; secret app (OIDC client secret, SMTP...) đọc qua `secret://aws/...` sẵn trong code |
 | Mạng | VPC 2 AZ: public (ALB, NAT) / private app (ECS) / private DB (RDS) | Backend và DB không có IP public; security group chỉ mở đúng luồng CloudFront → ALB → ECS → RDS |
-| DNS + TLS | Route 53 + ACM | Khi có domain thật: cert ACM cho CloudFront (us-east-1) và ALB (region chính) |
+| DNS + TLS | Không Route 53/domain riêng | Dùng trực tiếp CloudFront endpoint mặc định (`https://<id>.cloudfront.net`) với cert mặc định của CloudFront |
 | Bảo vệ biên | AWS WAF | Gắn CloudFront (managed rules + rate limit) khi lên prod |
 | Log/metric/alarm | CloudWatch Logs + Container Insights + Alarm → SNS | Đủ cho giai đoạn này; OpenTelemetry/X-Ray để giai đoạn sau |
 | Email thông báo | SES (SMTP) | Module notification đã hỗ trợ SMTP; SES rẻ và không cần server mail |
@@ -88,7 +88,7 @@ CloudFront ──────────────┬─ /* (static) ──�
    │                    RDS PostgreSQL    S3 form-files    Secrets Manager
    │                    (private DB)      (upload)         (secret app + DB)
    ▼
-Route 53 (domain) · ACM (TLS) · WAF (prod) · CloudWatch (log/alarm)
+CloudFront endpoint mặc định (HTTPS) · WAF (prod) · CloudWatch (log/alarm)
 GitHub Actions ──OIDC──► IAM role ──► ECR / Terraform apply / ECS deploy
 ```
 
@@ -114,7 +114,7 @@ Hai môi trường dùng chung module, khác biến số:
 | RDS | Single-AZ, instance nhỏ (Graviton) | Multi-AZ, backup dài hơn, deletion protection |
 | NAT gateway | 1 | 1 mỗi AZ |
 | WAF | tắt | bật |
-| Domain | domain mặc định CloudFront | domain thật + ACM |
+| Endpoint | CloudFront endpoint mặc định | CloudFront endpoint mặc định |
 
 Chi phí **ước lượng thô** (chưa gồm traffic lớn, cần kiểm chứng bằng AWS
 Pricing Calculator trước khi apply): dev khoảng **60–120 USD/tháng**, prod
@@ -138,7 +138,7 @@ infra/
       frontend/              <- S3 + CloudFront + OAC + SPA rewrite function
     envs/
       dev/                   <- ghép module cho môi trường dev
-      (prod/ thêm khi chốt domain + sizing)
+      (prod/ thêm khi chốt sizing)
 Dockerfile                   <- multi-stage build backend (ở gốc repo)
 .dockerignore
 ```
@@ -163,7 +163,8 @@ ngoài Terraform); biến số môi trường nằm ở `envs/<env>/terraform.tf
 5. **Poller nhiều instance**: kiểm chứng SLA poller/identity sync có claim
    an toàn ở DB không; trước khi chắc chắn, giữ `desired_count = 1`.
 6. **Identity prod**: bật `SPIKE_IDENTITY_MODE=oidc`, khai issuer/client,
-   redirect URI theo domain thật, `OIDC_SESSION_COOKIE_SECURE=true`.
+   redirect URI theo CloudFront endpoint, `OIDC_SESSION_COOKIE_SECURE=true`.
+   Lưu ý: tạo lại distribution sẽ đổi endpoint, phải cập nhật redirect URI ở IdP.
    Không dùng `dev-header` ngoài local.
 7. **Cấu hình qua env**: `spike.customer-service.base-url` (stub local),
    broker, SMTP/SES... chuyển hết sang biến môi trường theo môi trường.
@@ -184,7 +185,6 @@ ngoài Terraform); biến số môi trường nằm ở `envs/<env>/terraform.tf
 
 ## 8. Quyết định còn chờ chốt
 
-1. Domain thật cho prod (và dev có cần subdomain riêng không).
-2. IdP cho bản deploy đầu: Cognito sẵn có hay IdP khác.
-3. Sizing prod và ngân sách tháng chấp nhận được.
-4. Có bật WAF/SES/SQS-SNS ngay từ dev không, hay để prod.
+1. IdP cho bản deploy đầu: Cognito sẵn có hay IdP khác.
+2. Sizing prod và ngân sách tháng chấp nhận được.
+3. Có bật WAF/SES/SQS-SNS ngay từ dev không, hay để prod.

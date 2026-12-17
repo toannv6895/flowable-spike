@@ -17,8 +17,9 @@ variable "backend_security_group_id" {
 }
 
 variable "engine_version" {
-  type    = string
-  default = "16.4"
+  description = "Chi khai major version; RDS tu chon minor moi nhat va tu nang minor"
+  type        = string
+  default     = "17"
 }
 
 variable "instance_class" {

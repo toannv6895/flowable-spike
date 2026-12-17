@@ -86,7 +86,6 @@ resource "aws_cloudfront_distribution" "this" {
   comment             = "${var.name} frontend + /api"
   default_root_object = "index.html"
   price_class         = var.price_class
-  aliases             = var.aliases
   web_acl_id          = var.web_acl_id
 
   origin {
@@ -141,11 +140,9 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
+  # Dung truc tiep CloudFront endpoint mac dinh, khong domain rieng/Route 53.
   viewer_certificate {
-    cloudfront_default_certificate = var.acm_certificate_arn == ""
-    acm_certificate_arn            = var.acm_certificate_arn != "" ? var.acm_certificate_arn : null
-    ssl_support_method             = var.acm_certificate_arn != "" ? "sni-only" : null
-    minimum_protocol_version       = var.acm_certificate_arn != "" ? "TLSv1.2_2021" : null
+    cloudfront_default_certificate = true
   }
 
   tags = var.tags

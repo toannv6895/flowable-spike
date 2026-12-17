@@ -33,8 +33,8 @@ resource "aws_security_group" "db" {
 }
 
 resource "aws_db_parameter_group" "this" {
-  name   = "${var.name}-pg16"
-  family = "postgres16"
+  name   = "${var.name}-pg17"
+  family = "postgres17"
 
   parameter {
     name         = "rds.force_ssl"
@@ -74,6 +74,7 @@ resource "aws_db_instance" "this" {
   skip_final_snapshot       = var.skip_final_snapshot
   final_snapshot_identifier = var.skip_final_snapshot ? null : "${var.name}-postgres-final"
 
+  auto_minor_version_upgrade   = true
   performance_insights_enabled = var.performance_insights_enabled
   apply_immediately            = false
 
