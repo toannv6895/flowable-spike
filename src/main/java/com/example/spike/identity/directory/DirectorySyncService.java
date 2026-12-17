@@ -12,7 +12,6 @@ import com.example.spike.org.infrastructure.persistence.UserProfile;
 import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,8 +42,10 @@ public class DirectorySyncService {
 
     public record SyncResult(String source, String tenantId, int seen, int upserted, int tombstoned) {}
 
-    @Scheduled(fixedDelayString = "${spike.identity.directory.sync.interval-ms:3600000}",
-            initialDelayString = "${spike.identity.directory.sync.interval-ms:3600000}")
+    /**
+     * Scheduling moved to IdentitySyncEngine (canonical user/group/role
+     * sync); this legacy user-only path stays for direct callers/tests.
+     */
     public void scheduledSync() {
         if (!properties.getSync().isEnabled()
                 || DirectoryProperties.TYPE_LOCAL.equals(properties.normalizedType())

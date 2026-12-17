@@ -41,7 +41,7 @@ public class BffSessionService {
         private final String id;
         private final String user;
         private final String tenant;
-        private final List<String> groups;
+        private volatile List<String> groups;
         private final String name;
         private final String email;
         private final String sid;
@@ -93,6 +93,9 @@ public class BffSessionService {
         }
 
         public void setSubject(String subject) { this.subject = subject; }
+        void setGroups(List<String> groups) {
+            this.groups = groups == null ? List.of() : List.copyOf(groups);
+        }
         public void setAccessTokenExpiresAt(Instant expiresAt) {
             this.accessTokenExpiresAt = expiresAt;
         }
@@ -183,6 +186,28 @@ public class BffSessionService {
     /** Single-value form: matches sid or subject, whichever it is. */
     public int destroyBySidOrSubject(String sidOrSubject) {
         return destroyBySidOrSubject(sidOrSubject, sidOrSubject);
+    }
+
+    /** Replaces session groups (refresh claims / membership sync). */
+    public void updateGroups(String sessionId, List<String> groups) {
+        find(sessionId).ifPresent(session -> session.setGroups(groups));
+    }
+
+    /** Destroys every session of a user in a tenant (deprovision). */
+    public int destroyByUser(String tenant, String user) {
+        if (user == null || user.isBlank()) {
+            return 0;
+        }
+        int destroyed = 0;
+        for (Session session : sessions.values()) {
+            boolean tenantMatch = tenant == null || tenant.isBlank()
+                    || tenant.equals(session.getTenant());
+            if (tenantMatch && user.equals(session.getUser())
+                    && sessions.remove(session.getId(), session)) {
+                destroyed++;
+            }
+        }
+        return destroyed;
     }
 
     /** Binds the stable IdP subject (OIDC {@code sub}) to a session. */

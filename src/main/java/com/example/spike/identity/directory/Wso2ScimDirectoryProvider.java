@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 /**
  * WSO2 Identity Server directory read via its SCIM2 query API
  * (GET {base}/Users|Groups, startIndex/count paging, Resources envelope).
- * Auth: OAuth2 client credentials with internal_user_mgt_view /
+ * Auth: OAuth2 client credentials with internal_user_mgt_list /
  * internal_group_mgt_view scopes, or a static bearer secret:// token.
  * Tenant form: base-url https://host:9443/t/&lt;tenant-domain&gt;/scim2.
  */
@@ -34,7 +34,8 @@ public class Wso2ScimDirectoryProvider implements IdentityDirectoryProvider {
         String tenant = LocalConfigDirectoryProvider.effective(tenantId);
         List<DirectoryUser> users = new ArrayList<>();
         for (JsonNode node : pageAll(cfg, "/Users", token)) {
-            String userName = EntraGraphDirectoryProvider.text(node, "userName");
+            String userName = stripDomain(
+                    EntraGraphDirectoryProvider.text(node, "userName"));
             if (userName == null) {
                 continue;
             }
@@ -77,7 +78,7 @@ public class Wso2ScimDirectoryProvider implements IdentityDirectoryProvider {
                     members.add(display != null ? display : value);
                 });
             }
-            groups.add(new DirectoryGroup(name,
+            groups.add(new DirectoryGroup(stripDomain(name),
                     firstNonBlank(EntraGraphDirectoryProvider.text(node, "externalId"),
                             EntraGraphDirectoryProvider.text(node, "id")),
                     name, members.stream().filter(m -> m != null).toList(), tenant));
@@ -156,11 +157,22 @@ public class Wso2ScimDirectoryProvider implements IdentityDirectoryProvider {
             groups.forEach(g -> {
                 String display = EntraGraphDirectoryProvider.text(g, "display");
                 if (display != null) {
-                    names.add(display);
+                    names.add(stripDomain(display));
                 }
             });
         }
         return names;
+    }
+
+    /** Asgardeo prefixes the user-store domain: DEFAULT/admin -> admin. */
+    static String stripDomain(String value) {
+        if (value == null) {
+            return null;
+        }
+        int slash = value.indexOf('/');
+        return slash > 0 && value.substring(0, slash)
+                .equals(value.substring(0, slash).toUpperCase())
+                ? value.substring(slash + 1) : value;
     }
 
     private static String firstNonBlank(String a, String b) {

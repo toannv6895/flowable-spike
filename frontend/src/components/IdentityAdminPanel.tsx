@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ApiOutlined, CheckCircleOutlined, CloseCircleOutlined,
-  KeyOutlined, ReloadOutlined, RocketOutlined, RollbackOutlined,
-  SafetyCertificateOutlined, SaveOutlined,
+  ApiOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined,
+  KeyOutlined, LinkOutlined, LoadingOutlined, ReloadOutlined, RetweetOutlined,
+  RocketOutlined, RollbackOutlined, SafetyCertificateOutlined, SaveOutlined,
+  SyncOutlined, TeamOutlined, UserOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../api/types';
 import { csrfHeaders } from '../api/identitySession';
-import { IconBtn, toastError, toastSuccess } from './ui';
+import { IconBtn, toastError, toastSuccess, toastWarning } from './ui';
 
 type Settings = Record<string, string | boolean | null>;
 interface Check { name: string; ok: boolean; detail?: string }
@@ -17,6 +18,47 @@ interface View {
   lastTest?: { ok: boolean; checks: Check[] } | null;
 }
 interface Audit { id: number; action: string; actor: string; detail?: string; createdAt: string }
+interface SyncRun {
+  id: number | string; trigger: string; mode: string; status: string;
+  startedAt?: string | null; finishedAt?: string | null;
+  usersSeen?: number | null; groupsSeen?: number | null;
+  membersSeen?: number | null; upserted?: number | null;
+  tombstoned?: number | null; deprovisioned?: number | null;
+  warnings?: string[] | null; error?: string | null;
+}
+interface SyncStatus {
+  enabled: boolean; source?: string | null; tenantId?: string | null;
+  running: boolean; lastRun: SyncRun | null;
+  lastSuccessfulAt?: string | null; watermark?: string | null;
+  counts?: { users?: number | null; groups?: number | null;
+    roles?: number | null; members?: number | null } | null;
+}
+
+const shortTime = (value?: string | null): string => {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value
+    : date.toLocaleString('vi-VN', {
+      day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+    });
+};
+
+function SyncRunIcon({ status }: { status: string }) {
+  const s = status.toLowerCase();
+  if (['success', 'succeeded', 'completed', 'ok'].includes(s)) {
+    return <CheckCircleOutlined aria-hidden className="identity-sync-ok" />;
+  }
+  if (['failed', 'error'].includes(s)) {
+    return <CloseCircleOutlined aria-hidden className="identity-sync-no" />;
+  }
+  if (s === 'running') {
+    return <LoadingOutlined aria-hidden spin className="identity-sync-warn" />;
+  }
+  if (['partial', 'warning', 'warnings'].includes(s)) {
+    return <WarningOutlined aria-hidden className="identity-sync-warn" />;
+  }
+  return <ClockCircleOutlined aria-hidden className="muted" />;
+}
 
 const PRESETS = ['generic', 'entra', 'keycloak', 'okta', 'wso2', 'cognito'];
 const FIELDS: { key: string; label: string; ph?: string }[] = [
@@ -45,9 +87,9 @@ const CLAIMS: { key: string; label: string }[] = [
   { key: 'emailClaim', label: 'Email' },
 ];
 
-async function call<T>(identity: Identity, path: string,
+async function callBase<T>(identity: Identity, base: string, path: string,
   init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`/api/identity/admin/provider${path}`, {
+  const response = await fetch(`${base}${path}`, {
     ...init,
     credentials: 'same-origin',
     headers: {
@@ -66,6 +108,16 @@ async function call<T>(identity: Identity, path: string,
   return body as T;
 }
 
+function call<T>(identity: Identity, path: string,
+  init: RequestInit = {}): Promise<T> {
+  return callBase<T>(identity, '/api/identity/admin/provider', path, init);
+}
+
+function syncCall<T>(identity: Identity, path: string,
+  init: RequestInit = {}): Promise<T> {
+  return callBase<T>(identity, '/api/identity/admin/sync', path, init);
+}
+
 export function IdentityAdminPanel({ identity }: { identity: Identity }) {
   const [view, setView] = useState<View | null>(null);
   const [form, setForm] = useState<Settings>({});
@@ -73,6 +125,10 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
   const [audit, setAudit] = useState<Audit[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sync, setSync] = useState<SyncStatus | null>(null);
+  const [syncRuns, setSyncRuns] = useState<SyncRun[]>([]);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -89,6 +145,54 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
   }, [identity.tenant, identity.user, identity.groups]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Sync load độc lập: endpoint lỗi không chặn panel provider.
+  const loadSync = useCallback(async () => {
+    const [status, runs] = await Promise.allSettled([
+      syncCall<SyncStatus>(identity, ''),
+      syncCall<SyncRun[]>(identity, '/runs'),
+    ]);
+    if (status.status === 'fulfilled') {
+      setSync(status.value);
+      setSyncError(null);
+    } else {
+      setSyncError(status.reason instanceof Error
+        ? status.reason.message : String(status.reason));
+    }
+    if (runs.status === 'fulfilled') setSyncRuns(runs.value ?? []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity.tenant, identity.user, identity.groups]);
+
+  useEffect(() => { void loadSync(); }, [loadSync]);
+
+  useEffect(() => {
+    if (!sync?.running) return undefined;
+    const timer = window.setInterval(() => { void loadSync(); }, 3000);
+    return () => window.clearInterval(timer);
+  }, [sync?.running, loadSync]);
+
+  const runSync = async (mode: 'incremental' | 'full') => {
+    setSyncBusy(true);
+    try {
+      const result = await syncCall<SyncRun>(identity, '/run', {
+        method: 'POST', body: JSON.stringify({ mode }),
+      });
+      const s = (result.status ?? '').toLowerCase();
+      if (['failed', 'error'].includes(s)) {
+        throw new Error(result.error ?? `Sync ${result.status}`);
+      }
+      if (result.warnings?.length) {
+        toastWarning(`Sync xong · ${result.warnings.length} warning`);
+      } else {
+        toastSuccess('Sync xong');
+      }
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSyncBusy(false);
+      void loadSync();
+    }
+  };
 
   const set = (key: string, value: string | boolean) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -122,6 +226,13 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
 
   const active = view.active ?? view.draft;
   const oidc = form.mode === 'oidc';
+  const syncRunning = Boolean(sync?.running) || syncBusy;
+  const syncDot = !sync?.enabled ? 'identity-sync-dot off'
+    : sync.running ? 'status-dot dirty'
+    : ['failed', 'error'].includes((sync.lastRun?.status ?? '').toLowerCase())
+      ? 'status-dot new' : 'status-dot clean';
+  const syncWarnings = sync?.lastRun?.warnings ?? [];
+  const counts = sync?.counts ?? {};
 
   return (
     <section className="identity-admin" aria-label="Identity provider">
@@ -133,7 +244,8 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
           {' · '}{view.source} v{view.version}
         </span>
         <span className="identity-admin-actions">
-          <IconBtn label="Tải lại" disabled={busy} onClick={() => void load()}>
+          <IconBtn label="Tải lại" disabled={busy}
+            onClick={() => { void load(); void loadSync(); }}>
             <ReloadOutlined spin={busy} />
           </IconBtn>
           <IconBtn label="Lưu draft" disabled={busy} onClick={() => void run('Đã lưu draft', async () => {
@@ -241,6 +353,91 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                 <p key={a.id} className="identity-admin-audit">
                   <strong>{a.action}</strong>
                   <span className="muted">{a.actor} · {a.detail ?? ''}</span>
+                </p>
+              ))}
+          </div>
+          <div className="card identity-sync" aria-label="Directory sync">
+            <div className="identity-sync-head">
+              <h3><SyncOutlined aria-hidden /> Sync</h3>
+              <span className="identity-sync-actions">
+                <button type="button"
+                  disabled={!sync?.enabled || syncRunning}
+                  onClick={() => void runSync('incremental')}>
+                  <SyncOutlined aria-hidden spin={syncRunning} /> Sync
+                </button>
+                <IconBtn label="Full reconcile"
+                  disabled={!sync?.enabled || syncRunning}
+                  onClick={() => void runSync('full')}>
+                  <RetweetOutlined />
+                </IconBtn>
+              </span>
+            </div>
+            <p className="identity-sync-meta"
+              title={sync?.watermark ? `watermark: ${sync.watermark}` : undefined}>
+              <span aria-hidden className={syncDot} />
+              <strong>{sync?.source ?? '—'}</strong>
+              <span className="muted" title={sync?.lastSuccessfulAt ?? undefined}>
+                <CheckCircleOutlined aria-hidden />{' '}
+                {shortTime(sync?.lastSuccessfulAt)}
+              </span>
+            </p>
+            {syncError && (
+              <p className="identity-sync-error" title={syncError}>
+                <CloseCircleOutlined aria-hidden />
+                <span className="identity-sync-msg">{syncError}</span>
+                <IconBtn label="Tải lại sync" onClick={() => void loadSync()}>
+                  <ReloadOutlined />
+                </IconBtn>
+              </p>
+            )}
+            <p className="identity-sync-counts">
+              {[
+                { label: 'Users', icon: <UserOutlined aria-hidden />, value: counts.users },
+                { label: 'Groups', icon: <TeamOutlined aria-hidden />, value: counts.groups },
+                { label: 'Roles', icon: <KeyOutlined aria-hidden />, value: counts.roles },
+                { label: 'Members', icon: <LinkOutlined aria-hidden />, value: counts.members },
+              ].map((c) => (
+                <span key={c.label} className="identity-sync-count"
+                  title={c.label} aria-label={`${c.label}: ${c.value ?? 0}`}>
+                  {c.icon} {c.value ?? 0}
+                </span>
+              ))}
+            </p>
+            {sync?.lastRun?.error && (
+              <p className="identity-sync-error" title={sync.lastRun.error}>
+                <CloseCircleOutlined aria-hidden />
+                <span className="identity-sync-msg">{sync.lastRun.error}</span>
+              </p>
+            )}
+            {syncWarnings.slice(0, 3).map((w, i) => (
+              <p key={`${i}-${w}`} className="identity-sync-warning" title={w}>
+                <WarningOutlined aria-hidden />
+                <span className="identity-sync-msg">{w}</span>
+              </p>
+            ))}
+            {syncWarnings.length > 3 && (
+              <p className="identity-sync-warning muted">
+                +{syncWarnings.length - 3}
+              </p>
+            )}
+            {syncRuns.length === 0
+              ? <p className="muted">—</p>
+              : syncRuns.slice(0, 5).map((r) => (
+                <p key={r.id} className="identity-sync-run"
+                  title={`${r.status}${r.error ? ` · ${r.error}` : ''}`}>
+                  <SyncRunIcon status={r.status} />
+                  <strong>{r.trigger}</strong>
+                  <span className="muted">{r.mode}</span>
+                  <span className="muted" title={r.startedAt ?? undefined}>
+                    {shortTime(r.startedAt)}
+                  </span>
+                  <span className="identity-sync-nums"
+                    title="users/groups/members seen · upserted · tombstoned · deprovisioned">
+                    U{r.usersSeen ?? 0} G{r.groupsSeen ?? 0} M{r.membersSeen ?? 0}
+                    {' '}+{r.upserted ?? 0}
+                    {(r.tombstoned ?? 0) > 0 && ` −${r.tombstoned}`}
+                    {(r.deprovisioned ?? 0) > 0 && ` ⊘${r.deprovisioned}`}
+                  </span>
                 </p>
               ))}
           </div>

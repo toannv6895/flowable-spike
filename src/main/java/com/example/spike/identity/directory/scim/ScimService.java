@@ -16,7 +16,10 @@ import java.util.regex.Pattern;
 import com.example.spike.identity.directory.DirectoryCache;
 import com.example.spike.identity.directory.DirectoryHttp;
 import com.example.spike.identity.directory.DirectoryProperties;
+import com.example.spike.identity.directory.DirectoryModel.DirectorySnapshot;
 import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
+import com.example.spike.identity.directory.ScimManagedDirectoryProvider;
+import com.example.spike.identity.sync.IdentitySyncEngine;
 import com.example.spike.org.infrastructure.persistence.UserProfile;
 import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
 import org.slf4j.Logger;
@@ -54,15 +57,42 @@ public class ScimService {
     private final UserProfileRepository profiles;
     private final ScimGroupRepository groups;
     private final DirectoryCache cache;
+    private final ScimManagedDirectoryProvider readModel;
+    private final org.springframework.beans.factory.ObjectProvider<IdentitySyncEngine> syncEngine;
 
     public ScimService(DirectoryProperties properties, DirectoryHttp http,
                        UserProfileRepository profiles, ScimGroupRepository groups,
-                       DirectoryCache cache) {
+                       DirectoryCache cache,
+                       ScimManagedDirectoryProvider readModel,
+                       org.springframework.beans.factory.ObjectProvider<IdentitySyncEngine> syncEngine) {
         this.properties = properties;
         this.http = http;
         this.profiles = profiles;
         this.groups = groups;
         this.cache = cache;
+        this.readModel = readModel;
+        this.syncEngine = syncEngine;
+    }
+
+    /**
+     * SCIM push lands in the same canonical read-model as pull sync:
+     * re-apply the provisioned snapshot (idempotent) so candidate
+     * matching sees membership immediately, incl. deprovision.
+     */
+    private void syncCanonical() {
+        cache.invalidateAll();
+        IdentitySyncEngine engine = syncEngine.getIfAvailable();
+        if (engine == null) {
+            return;
+        }
+        try {
+            engine.applyExternal(DirectoryProperties.TYPE_SCIM, tenant(),
+                    DirectorySnapshot.full(readModel.listUsers(tenant()),
+                            readModel.listGroups(tenant())),
+                    IdentitySyncEngine.TRIGGER_SCIM);
+        } catch (RuntimeException e) {
+            log.warn("SCIM canonical sync failed: {}", e.getMessage());
+        }
     }
 
     public static class ScimException extends RuntimeException {
@@ -137,7 +167,7 @@ public class ScimService {
         applyUser(profile, body);
         profiles.save(profile);
         audit(existing.isPresent() ? "user.update" : "user.create", tenant(), userName, "ok");
-        cache.invalidateAll();
+        syncCanonical();
         return userView(profile);
     }
 
@@ -146,7 +176,7 @@ public class ScimService {
         applyUser(profile, body);
         profiles.save(profile);
         audit("user.replace", tenant(), profile.getUserId(), "ok");
-        cache.invalidateAll();
+        syncCanonical();
         return userView(profile);
     }
 
@@ -171,7 +201,7 @@ public class ScimService {
         profile.touch();
         profiles.save(profile);
         audit("user.patch", tenant(), profile.getUserId(), "active=" + profile.isActive());
-        cache.invalidateAll();
+        syncCanonical();
         return userView(profile);
     }
 
@@ -183,7 +213,7 @@ public class ScimService {
         profile.touch();
         profiles.save(profile);
         audit("user.delete.tombstone", tenant(), profile.getUserId(), "ok");
-        cache.invalidateAll();
+        syncCanonical();
     }
 
     // ---------------------------------------------------------------- groups
@@ -214,7 +244,7 @@ public class ScimService {
         group.setMemberUserIds(memberIds(body.path("members")));
         groups.save(group);
         audit("group.create", tenant(), displayName, "ok");
-        cache.invalidateAll();
+        syncCanonical();
         return groupView(group);
     }
 
@@ -233,7 +263,7 @@ public class ScimService {
         group.touch();
         groups.save(group);
         audit("group.replace", tenant(), group.getDisplayName(), "ok");
-        cache.invalidateAll();
+        syncCanonical();
         return groupView(group);
     }
 
@@ -269,7 +299,7 @@ public class ScimService {
         groups.save(group);
         audit("group.patch", tenant(), group.getDisplayName(),
                 "members=" + group.getMemberUserIds().size());
-        cache.invalidateAll();
+        syncCanonical();
         return groupView(group);
     }
 
@@ -277,7 +307,7 @@ public class ScimService {
         ScimGroup group = requireGroup(id);
         groups.delete(group);
         audit("group.delete", tenant(), group.getDisplayName(), "ok");
-        cache.invalidateAll();
+        syncCanonical();
     }
 
     // ---------------------------------------------------------------- views

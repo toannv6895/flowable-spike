@@ -12,6 +12,7 @@ import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.IdentityService;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.ErrorCodes;
+import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.identity.domain.IdentityDefaults;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.identity.infrastructure.security.JwtIdentityBridgeFilter;
@@ -55,19 +56,22 @@ public class IdentityController {
     private final BffSessionService sessions;
     private final OidcClientService oidcClient;
     private final IdentityClaimMapper claimMapper;
+    private final CanonicalMembershipService membership;
 
     public IdentityController(IdentityService identityService,
                               FormAccessControl accessControl,
                               IdentityProperties properties,
                               BffSessionService sessions,
                               OidcClientService oidcClient,
-                              IdentityClaimMapper claimMapper) {
+                              IdentityClaimMapper claimMapper,
+                              CanonicalMembershipService membership) {
         this.identityService = identityService;
         this.accessControl = accessControl;
         this.properties = properties;
         this.sessions = sessions;
         this.oidcClient = oidcClient;
         this.claimMapper = claimMapper;
+        this.membership = membership;
     }
 
     /** Public bootstrap for the frontend: mode + where to log in/out. */
@@ -172,8 +176,13 @@ public class IdentityController {
                         + "token, directory lookup required",
                         identity.user());
             }
+            java.util.Set<String> loginGroups = new java.util.LinkedHashSet<>(
+                    identity.groups());
+            loginGroups.addAll(membership.authoritiesForUser(
+                    identity.tenant(), identity.user()));
             BffSessionService.CreatedSession created = sessions.create(
-                    identity.user(), identity.tenant(), identity.groups(),
+                    identity.user(), identity.tenant(),
+                    java.util.List.copyOf(loginGroups),
                     identity.name(), identity.email(), identity.sid(),
                     IdentityProperties.AUTH_METHOD_OIDC);
             sessions.attachTokens(created.sessionId(),

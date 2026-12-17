@@ -1,0 +1,691 @@
+package com.example.spike.identity.sync;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import com.example.spike.identity.application.BffSessionService;
+import com.example.spike.identity.directory.DirectoryCache;
+import com.example.spike.identity.directory.DirectoryException;
+import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
+import com.example.spike.identity.directory.DirectoryModel.DirectoryRole;
+import com.example.spike.identity.directory.DirectoryModel.DirectorySnapshot;
+import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
+import com.example.spike.identity.directory.DirectoryProperties;
+import com.example.spike.identity.directory.IdentityDirectoryProvider;
+import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
+import com.example.spike.org.infrastructure.persistence.DelegateRuleRepository;
+import com.example.spike.org.infrastructure.persistence.OrgUnit;
+import com.example.spike.org.infrastructure.persistence.OrgUnitRepository;
+import com.example.spike.org.infrastructure.persistence.UserPositionRepository;
+import com.example.spike.org.infrastructure.persistence.UserProfile;
+import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
+import org.flowable.cmmn.api.CmmnTaskService;
+import org.flowable.engine.TaskService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Generic one-way IdP -&gt; canonical read-model sync (hybrid):
+ * scheduled pull is the correctness floor, event/SCIM triggers only
+ * accelerate it, daily reconciliation is a full snapshot. Every run is
+ * staged -&gt; validated -&gt; applied in one transaction; a failed or
+ * partial fetch never deletes, an anomalous drop aborts before apply,
+ * the watermark advances only after a successful apply, and a DB lock
+ * with expiry keeps multi-node runs single. Adapters are the existing
+ * directory providers (Entra Graph / WSO2 SCIM2 / LDAP / Keycloak /
+ * Okta / Cognito / SCIM read-model / local) behind
+ * {@link IdentityDirectoryProvider#snapshot}.
+ *
+ * <p>Field ownership: IdP owns displayName/email/department/jobTitle/
+ * active/manager (raw); the org overlay owns orgUnit (department only
+ * fills a blank), position, authority, delegate and the manager
+ * override — sync never overwrites those.
+ */
+@Service
+public class IdentitySyncEngine {
+    private static final Logger log =
+            LoggerFactory.getLogger(IdentitySyncEngine.class);
+
+    public static final String TRIGGER_SCHEDULED = "scheduled";
+    public static final String TRIGGER_MANUAL = "manual";
+    public static final String TRIGGER_EVENT = "event";
+    public static final String TRIGGER_SCIM = "scim";
+    public static final String TRIGGER_RECONCILE = "reconcile";
+    public static final String MODE_INCREMENTAL = "incremental";
+    public static final String MODE_FULL = "full";
+
+    private final DirectoryProperties properties;
+    private final List<IdentityDirectoryProvider> providers;
+    private final UserProfileRepository profiles;
+    private final CanonicalGroupRepository groupDefs;
+    private final GroupMemberRepository members;
+    private final IdentitySyncRunRepository runs;
+    private final IdentitySyncStateRepository states;
+    private final OrgUnitRepository orgUnits;
+    private final DelegateRuleRepository delegates;
+    private final UserPositionRepository positions;
+    private final BffSessionService sessions;
+    private final TaskService taskService;
+    private final CmmnTaskService cmmnTaskService;
+    private final DirectoryCache cache;
+    private final TransactionTemplate tx;
+
+    public IdentitySyncEngine(DirectoryProperties properties,
+                              List<IdentityDirectoryProvider> providers,
+                              UserProfileRepository profiles,
+                              CanonicalGroupRepository groupDefs,
+                              GroupMemberRepository members,
+                              IdentitySyncRunRepository runs,
+                              IdentitySyncStateRepository states,
+                              OrgUnitRepository orgUnits,
+                              DelegateRuleRepository delegates,
+                              UserPositionRepository positions,
+                              BffSessionService sessions,
+                              TaskService taskService,
+                              CmmnTaskService cmmnTaskService,
+                              DirectoryCache cache,
+                              PlatformTransactionManager transactionManager) {
+        this.properties = properties;
+        this.providers = providers;
+        this.profiles = profiles;
+        this.groupDefs = groupDefs;
+        this.members = members;
+        this.runs = runs;
+        this.states = states;
+        this.orgUnits = orgUnits;
+        this.delegates = delegates;
+        this.positions = positions;
+        this.sessions = sessions;
+        this.taskService = taskService;
+        this.cmmnTaskService = cmmnTaskService;
+        this.cache = cache;
+        this.tx = new TransactionTemplate(transactionManager);
+    }
+
+    // ---- scheduling ---------------------------------------------------
+
+    @Scheduled(fixedDelayString = "${spike.identity.directory.sync.interval-ms:900000}",
+            initialDelayString = "${spike.identity.directory.sync.interval-ms:900000}")
+    public void scheduledSync() {
+        if (!syncable()) {
+            return;
+        }
+        run(TRIGGER_SCHEDULED, MODE_INCREMENTAL, false);
+    }
+
+    @Scheduled(cron = "${spike.identity.directory.sync.reconcile-cron:0 30 2 * * *}")
+    public void dailyReconcile() {
+        if (!syncable()) {
+            return;
+        }
+        run(TRIGGER_RECONCILE, MODE_FULL, false);
+    }
+
+    private boolean syncable() {
+        return properties.getSync().isEnabled()
+                && !DirectoryProperties.TYPE_LOCAL.equals(properties.normalizedType())
+                && !DirectoryProperties.TYPE_SCIM.equals(properties.normalizedType());
+    }
+
+    // ---- run ----------------------------------------------------------
+
+    /** Runs the configured provider. Never throws; outcome is the run row. */
+    public IdentitySyncRun run(String trigger, String mode, boolean force) {
+        IdentityDirectoryProvider provider = providerFor(properties.normalizedType());
+        String tenant = LocalConfigDirectoryProvider.effective(properties.getTenantId());
+        return runProvider(provider, tenant, trigger, mode, force);
+    }
+
+    public IdentitySyncRun runProvider(IdentityDirectoryProvider provider, String tenantId,
+                                       String trigger, String mode, boolean force) {
+        String tenant = LocalConfigDirectoryProvider.effective(tenantId);
+        String source = provider.source();
+        IdentitySyncRun run = newRun(tenant, source, trigger, mode);
+        String lockOwner = UUID.randomUUID().toString();
+        if (!acquireLock(tenant, source, lockOwner)) {
+            run.setStatus(IdentitySyncRun.SKIPPED_LOCKED);
+            run.setFinishedAt(Instant.now());
+            return runs.save(run);
+        }
+        try {
+            String watermark = states.findByTenantIdAndSource(tenant, source)
+                    .map(IdentitySyncState::getWatermark).orElse(null);
+            DirectorySnapshot snapshot = fetchWithRetry(provider, tenant,
+                    MODE_FULL.equals(mode) ? null : watermark,
+                    MODE_FULL.equals(mode));
+            return applySnapshot(run, snapshot, force);
+        } catch (Exception e) {
+            run.setStatus(IdentitySyncRun.FAILED);
+            run.setError(truncate(String.valueOf(e.getMessage()), 2000));
+            run.setFinishedAt(Instant.now());
+            log.warn("IDENTITY_SYNC_FAILED source={} trigger={} error={}",
+                    source, trigger, e.getMessage());
+            return runs.save(run);
+        } finally {
+            releaseLock(tenant, source, lockOwner);
+        }
+    }
+
+    /**
+     * Applies an already-staged snapshot (SCIM inbound path). Same
+     * validate/anomaly/apply pipeline as a pulled snapshot.
+     */
+    public IdentitySyncRun applyExternal(String source, String tenantId,
+                                         DirectorySnapshot snapshot,
+                                         String trigger) {
+        String tenant = LocalConfigDirectoryProvider.effective(tenantId);
+        IdentitySyncRun run = newRun(tenant, source, trigger, MODE_FULL);
+        String lockOwner = UUID.randomUUID().toString();
+        if (!acquireLock(tenant, source, lockOwner)) {
+            run.setStatus(IdentitySyncRun.SKIPPED_LOCKED);
+            run.setFinishedAt(Instant.now());
+            return runs.save(run);
+        }
+        try {
+            return applySnapshot(run, snapshot, false);
+        } catch (Exception e) {
+            run.setStatus(IdentitySyncRun.FAILED);
+            run.setError(truncate(String.valueOf(e.getMessage()), 2000));
+            run.setFinishedAt(Instant.now());
+            return runs.save(run);
+        } finally {
+            releaseLock(tenant, source, lockOwner);
+        }
+    }
+
+    private IdentitySyncRun applySnapshot(IdentitySyncRun run,
+                                          DirectorySnapshot snapshot,
+                                          boolean force) {
+        List<String> warnings = new ArrayList<>();
+        validate(snapshot);
+        run.setUsersSeen(snapshot.users().size());
+        run.setGroupsSeen(snapshot.groups().size() + snapshot.roles().size());
+        if (snapshot.complete() && !force && anomaly(run, snapshot, warnings)) {
+            run.setStatus(IdentitySyncRun.ANOMALY_ABORTED);
+            run.setWarnings(joinWarnings(warnings));
+            run.setFinishedAt(Instant.now());
+            log.warn("IDENTITY_SYNC_ANOMALY source={} {}", run.getSource(), warnings);
+            return runs.save(run);
+        }
+        ApplyResult result = tx.execute(status -> apply(run, snapshot, warnings));
+        run.setUpserted(result.upserted());
+        run.setTombstoned(result.tombstoned());
+        run.setMembersSeen(result.members());
+        run.setDeprovisioned(result.deprovisionedUsers().size());
+        run.setWarnings(joinWarnings(warnings));
+        run.setStatus(IdentitySyncRun.SUCCESS);
+        run.setFinishedAt(Instant.now());
+        IdentitySyncRun saved = runs.save(run);
+        markSuccess(run.getTenantId(), run.getSource(), snapshot.watermark(),
+                saved.getId());
+        cache.invalidateAll();
+        // Deprovision side effects after the read-model commit.
+        result.deprovisionedUsers().forEach(user ->
+                deprovision(run.getTenantId(), user, warnings));
+        if (!warnings.isEmpty()) {
+            saved.setWarnings(joinWarnings(warnings));
+            saved = runs.save(saved);
+        }
+        log.info("IDENTITY_SYNC source={} trigger={} mode={} users={} groups={} "
+                        + "members={} upserted={} tombstoned={} deprovisioned={}",
+                run.getSource(), run.getTriggerType(), run.getMode(),
+                run.getUsersSeen(), run.getGroupsSeen(), run.getMembersSeen(),
+                run.getUpserted(), run.getTombstoned(), run.getDeprovisioned());
+        return saved;
+    }
+
+    private record ApplyResult(int upserted, int tombstoned, int members,
+                               List<DirectoryUser> deprovisionedUsers) {
+    }
+
+    private ApplyResult apply(IdentitySyncRun run, DirectorySnapshot snapshot,
+                              List<String> warnings) {
+        String tenant = run.getTenantId();
+        String source = run.getSource();
+        Instant now = Instant.now();
+        Map<String, String> userIdByExternal = new HashMap<>();
+        snapshot.users().forEach(u -> {
+            if (u.externalId() != null) {
+                userIdByExternal.put(u.externalId(), u.id());
+            }
+        });
+        Map<String, Long> orgUnitByName = new HashMap<>();
+        orgUnits.findByTenantIdOrderBySortOrderAscNameAsc(tenant)
+                .forEach(unit -> {
+                    orgUnitByName.put(unit.getName().toLowerCase(), unit.getId());
+                    if (unit.getCode() != null) {
+                        orgUnitByName.put(unit.getCode().toLowerCase(), unit.getId());
+                    }
+                });
+
+        int upserted = 0;
+        int tombstoned = 0;
+        List<DirectoryUser> deprovisioned = new ArrayList<>();
+        Set<String> seenUserIds = new HashSet<>();
+        Set<String> seenExternalIds = new HashSet<>();
+        for (DirectoryUser user : snapshot.users()) {
+            UserProfile profile = findProfile(tenant, user);
+            boolean wasActive = profile != null && profile.isActive();
+            if (profile == null) {
+                profile = new UserProfile();
+                profile.setTenantId(tenant);
+                profile.setUserId(user.id());
+            }
+            // IdP-owned fields only; org overlay (orgUnit/position/
+            // authority/delegate/manager override) is never overwritten.
+            profile.setDisplayName(user.displayName());
+            profile.setEmail(user.email());
+            if (user.externalId() != null) {
+                profile.setExternalId(user.externalId());
+            }
+            profile.setSource(source);
+            profile.setDepartment(user.department());
+            profile.setJobTitle(user.jobTitle());
+            profile.setActive(user.active());
+            profile.setLastSyncAt(now);
+            profile.setManagerUserId(user.managerExternalId() == null ? null
+                    : userIdByExternal.getOrDefault(user.managerExternalId(),
+                            existingUserId(tenant, user.managerExternalId())));
+            if (profile.getOrgUnitId() == null && user.department() != null) {
+                profile.setOrgUnitId(
+                        orgUnitByName.get(user.department().toLowerCase()));
+            }
+            profile.touch();
+            profiles.save(profile);
+            upserted++;
+            seenUserIds.add(user.id());
+            if (user.externalId() != null) {
+                seenExternalIds.add(user.externalId());
+            }
+            if (wasActive && !user.active()) {
+                deprovisioned.add(user);
+            }
+        }
+        if (snapshot.complete()) {
+            for (UserProfile profile : profiles.findByTenantIdAndSource(tenant, source)) {
+                boolean seen = seenUserIds.contains(profile.getUserId())
+                        || (profile.getExternalId() != null
+                                && seenExternalIds.contains(profile.getExternalId()));
+                if (!seen && profile.isActive()) {
+                    profile.setActive(false);
+                    profile.setLastSyncAt(now);
+                    profile.touch();
+                    profiles.save(profile);
+                    tombstoned++;
+                    deprovisioned.add(new DirectoryUser(profile.getUserId(),
+                            profile.getExternalId(), profile.getDisplayName(),
+                            profile.getEmail(), profile.getDepartment(),
+                            profile.getJobTitle(), false, null, List.of(), tenant));
+                }
+            }
+        }
+
+        int memberCount = applyGroups(tenant, source, CanonicalGroup.KIND_GROUP,
+                snapshot.groups().stream()
+                        .map(g -> new GroupInput(g.id(), g.externalId(),
+                                g.displayName(), g.memberIds())).toList(),
+                snapshot, now, snapshot.complete());
+        List<GroupInput> roleInputs = new ArrayList<>(snapshot.roles().stream()
+                .map(r -> new GroupInput(r.id(), r.externalId(),
+                        r.displayName(), r.memberIds())).toList());
+        // Roles carried only on users still get canonical defs.
+        Set<String> knownRoles = new HashSet<>();
+        roleInputs.forEach(r -> knownRoles.add(r.key()));
+        snapshot.users().forEach(u -> u.roles().forEach(role -> {
+            if (knownRoles.add(role)) {
+                roleInputs.add(new GroupInput(role, null, role, List.of()));
+            }
+        }));
+        memberCount += applyGroups(tenant, source, CanonicalGroup.KIND_ROLE,
+                roleInputs, snapshot, now, snapshot.complete());
+        return new ApplyResult(upserted, tombstoned, memberCount, deprovisioned);
+    }
+
+    private record GroupInput(String key, String externalId, String displayName,
+                              List<String> memberIds) {
+    }
+
+    /**
+     * Upserts group/role defs and replaces this source's membership
+     * edges with the staged set (idempotent: re-applying the same
+     * snapshot yields the same rows). Nested groups flatten with a
+     * cycle guard. Complete snapshots tombstone missing defs.
+     */
+    private int applyGroups(String tenant, String source, String kind,
+                            List<GroupInput> inputs, DirectorySnapshot snapshot,
+                            Instant now, boolean complete) {
+        Map<String, GroupInput> byKeyOrExternal = new HashMap<>();
+        inputs.forEach(g -> {
+            byKeyOrExternal.put(g.key(), g);
+            if (g.externalId() != null) {
+                byKeyOrExternal.put(g.externalId(), g);
+            }
+        });
+        Map<String, Set<String>> staged = new LinkedHashMap<>();
+        inputs.forEach(g -> staged.put(g.key(), new LinkedHashSet<>()));
+        for (GroupInput group : inputs) {
+            Set<String> flat = new LinkedHashSet<>();
+            flatten(group, byKeyOrExternal, flat, new HashSet<>());
+            staged.get(group.key()).addAll(flat);
+        }
+        // Membership also arrives on the user side (user.groups/roles).
+        for (DirectoryUser user : snapshot.users()) {
+            List<String> keys = CanonicalGroup.KIND_ROLE.equals(kind)
+                    ? user.roles() : user.groups();
+            for (String key : keys) {
+                staged.computeIfAbsent(key, k -> new LinkedHashSet<>())
+                        .add(user.id());
+                if (inputs.stream().noneMatch(g -> g.key().equals(key))) {
+                    inputs = new ArrayList<>(inputs);
+                    inputs.add(new GroupInput(key, null, key, List.of()));
+                }
+            }
+        }
+        Set<String> seenKeys = new HashSet<>();
+        for (GroupInput group : inputs) {
+            CanonicalGroup def = groupDefs
+                    .findByTenantIdAndKindAndGroupKey(tenant, kind, group.key())
+                    .orElseGet(() -> {
+                        CanonicalGroup created = new CanonicalGroup();
+                        created.setTenantId(tenant);
+                        created.setKind(kind);
+                        created.setGroupKey(group.key());
+                        return created;
+                    });
+            def.setDisplayName(group.displayName());
+            if (group.externalId() != null) {
+                def.setExternalId(group.externalId());
+            }
+            def.setSource(source);
+            def.setActive(true);
+            def.setLastSyncAt(now);
+            def.touch();
+            groupDefs.save(def);
+            seenKeys.add(group.key());
+        }
+        if (complete) {
+            for (CanonicalGroup def : groupDefs.findByTenantIdAndSource(tenant, source)) {
+                if (kind.equals(def.getKind()) && def.isActive()
+                        && !seenKeys.contains(def.getGroupKey())) {
+                    def.setActive(false);
+                    def.setLastSyncAt(now);
+                    def.touch();
+                    groupDefs.save(def);
+                }
+            }
+        }
+        members.deleteByTenantIdAndSourceAndKind(tenant, source, kind);
+        members.flush();
+        int count = 0;
+        for (Map.Entry<String, Set<String>> entry : staged.entrySet()) {
+            for (String userId : entry.getValue()) {
+                GroupMember member = new GroupMember();
+                member.setTenantId(tenant);
+                member.setKind(kind);
+                member.setGroupKey(entry.getKey());
+                member.setUserId(userId);
+                member.setSource(source);
+                member.setLastSyncAt(now);
+                members.save(member);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private void flatten(GroupInput group, Map<String, GroupInput> byKeyOrExternal,
+                         Set<String> out, Set<String> visiting) {
+        if (!visiting.add(group.key())) {
+            return; // nested-group cycle
+        }
+        for (String memberId : group.memberIds()) {
+            GroupInput nested = byKeyOrExternal.get(memberId);
+            if (nested != null && !nested.key().equals(group.key())) {
+                flatten(nested, byKeyOrExternal, out, visiting);
+            } else if (nested == null) {
+                out.add(memberId);
+            }
+        }
+        visiting.remove(group.key());
+    }
+
+    // ---- deprovision ----------------------------------------------------
+
+    /**
+     * User went inactive/disappeared: revoke BFF sessions, unassign open
+     * tasks back to their candidate pool, warn on delegate/position
+     * references. Bearer JWTs cannot be revoked; they expire naturally
+     * and membership no longer resolves.
+     */
+    private void deprovision(String tenant, DirectoryUser user,
+                             List<String> warnings) {
+        int revoked = sessions.destroyByUser(tenant, user.id())
+                + sessions.destroyBySidOrSubject(null, user.externalId());
+        int unassigned = 0;
+        try {
+            var bpmn = taskService.createTaskQuery()
+                    .taskAssignee(user.id()).list();
+            for (var task : bpmn) {
+                if (tenant.equals(effectiveTenant(task.getTenantId()))) {
+                    taskService.setAssignee(task.getId(), null);
+                    unassigned++;
+                }
+            }
+            var cmmn = cmmnTaskService.createTaskQuery()
+                    .taskAssignee(user.id()).list();
+            for (var task : cmmn) {
+                if (tenant.equals(effectiveTenant(task.getTenantId()))) {
+                    cmmnTaskService.setAssignee(task.getId(), null);
+                    unassigned++;
+                }
+            }
+        } catch (Exception e) {
+            warnings.add("deprovision task unassign failed for " + user.id()
+                    + ": " + e.getMessage());
+        }
+        long delegateRefs = delegates.findByTenantIdAndDelegatorUserId(tenant, user.id()).size()
+                + delegates.findByTenantIdAndDelegateUserId(tenant, user.id()).size();
+        long positionRefs = positions.findByTenantIdAndUserId(tenant, user.id()).size();
+        warnings.add("DEPROVISION user=" + user.id() + " sessionsRevoked=" + revoked
+                + " tasksUnassigned=" + unassigned
+                + " delegateRefs=" + delegateRefs
+                + " positionRefs=" + positionRefs);
+        log.info("IDENTITY_DEPROVISION tenant={} user={} sessions={} tasks={}",
+                tenant, user.id(), revoked, unassigned);
+    }
+
+    // ---- validation / anomaly / retry / lock ---------------------------
+
+    private void validate(DirectorySnapshot snapshot) {
+        Set<String> userIds = new HashSet<>();
+        for (DirectoryUser user : snapshot.users()) {
+            if (user.id() == null || user.id().isBlank()) {
+                throw new DirectoryException("Sync snapshot has a user without id");
+            }
+            if (!userIds.add(user.id())) {
+                throw new DirectoryException(
+                        "Sync snapshot has duplicate user id " + user.id());
+            }
+        }
+        Set<String> groupKeys = new HashSet<>();
+        for (DirectoryGroup group : snapshot.groups()) {
+            if (group.id() == null || group.id().isBlank()
+                    || !groupKeys.add(group.id())) {
+                throw new DirectoryException(
+                        "Sync snapshot has blank/duplicate group id " + group.id());
+            }
+        }
+        Set<String> roleKeys = new HashSet<>();
+        for (DirectoryRole role : snapshot.roles()) {
+            if (role.id() == null || role.id().isBlank()
+                    || !roleKeys.add(role.id())) {
+                throw new DirectoryException(
+                        "Sync snapshot has blank/duplicate role id " + role.id());
+            }
+        }
+    }
+
+    private boolean anomaly(IdentitySyncRun run, DirectorySnapshot snapshot,
+                            List<String> warnings) {
+        long existingActive = profiles
+                .findByTenantIdAndSource(run.getTenantId(), run.getSource())
+                .stream().filter(UserProfile::isActive).count();
+        if (existingActive == 0) {
+            return false;
+        }
+        long seenActive = snapshot.users().stream()
+                .filter(DirectoryUser::active).count();
+        int dropPercent = properties.getSync().getAnomalyDropPercent();
+        long floor = existingActive * (100 - Math.max(0, Math.min(100, dropPercent))) / 100;
+        if (seenActive < floor) {
+            warnings.add("ANOMALY active users would drop " + existingActive
+                    + " -> " + seenActive + " (threshold " + dropPercent
+                    + "%); apply aborted, rerun with force to accept");
+            return true;
+        }
+        return false;
+    }
+
+    private DirectorySnapshot fetchWithRetry(IdentityDirectoryProvider provider,
+                                             String tenant, String watermark,
+                                             boolean full) {
+        int attempts = Math.max(1, properties.getSync().getMaxAttempts());
+        long backoff = Math.max(0, properties.getSync().getRetryBackoffMs());
+        RuntimeException last = null;
+        for (int attempt = 1; attempt <= attempts; attempt++) {
+            try {
+                return provider.snapshot(tenant, watermark, full);
+            } catch (RuntimeException e) {
+                last = e;
+                if (attempt < attempts && backoff > 0) {
+                    try {
+                        Thread.sleep(backoff * attempt);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw e;
+                    }
+                }
+            }
+        }
+        throw last;
+    }
+
+    private synchronized boolean acquireLock(String tenant, String source,
+                                             String owner) {
+        IdentitySyncState state = states.findByTenantIdAndSource(tenant, source)
+                .orElseGet(() -> {
+                    IdentitySyncState created = new IdentitySyncState();
+                    created.setTenantId(tenant);
+                    created.setSource(source);
+                    return created;
+                });
+        Instant now = Instant.now();
+        if (state.getLockOwner() != null
+                && !state.getLockOwner().equals(owner)
+                && state.getLockExpiresAt() != null
+                && state.getLockExpiresAt().isAfter(now)) {
+            return false;
+        }
+        state.setLockOwner(owner);
+        state.setLockExpiresAt(now.plusSeconds(
+                Math.max(30, properties.getSync().getLockTtlSeconds())));
+        state.touch();
+        states.save(state);
+        return true;
+    }
+
+    private synchronized void releaseLock(String tenant, String source,
+                                          String owner) {
+        states.findByTenantIdAndSource(tenant, source).ifPresent(state -> {
+            if (owner.equals(state.getLockOwner())) {
+                state.setLockOwner(null);
+                state.setLockExpiresAt(null);
+                state.touch();
+                states.save(state);
+            }
+        });
+    }
+
+    private void markSuccess(String tenant, String source, String watermark,
+                             Long runId) {
+        states.findByTenantIdAndSource(tenant, source).ifPresent(state -> {
+            if (watermark != null) {
+                state.setWatermark(watermark);
+            }
+            state.setLastSuccessfulAt(Instant.now());
+            state.setLastRunId(runId);
+            state.touch();
+            states.save(state);
+        });
+    }
+
+    // ---- helpers --------------------------------------------------------
+
+    public IdentityDirectoryProvider providerFor(String type) {
+        return providers.stream().filter(p -> p.source().equals(type)).findFirst()
+                .orElseThrow(() -> new DirectoryException(
+                        "Unknown directory type: " + type
+                                + " (known: " + properties.knownTypes() + ")"));
+    }
+
+    public boolean isRunning(String tenant, String source) {
+        return states.findByTenantIdAndSource(tenant, source)
+                .map(s -> s.getLockOwner() != null
+                        && s.getLockExpiresAt() != null
+                        && s.getLockExpiresAt().isAfter(Instant.now()))
+                .orElse(false);
+    }
+
+    private IdentitySyncRun newRun(String tenant, String source,
+                                   String trigger, String mode) {
+        IdentitySyncRun run = new IdentitySyncRun();
+        run.setTenantId(tenant);
+        run.setSource(source);
+        run.setTriggerType(trigger == null ? TRIGGER_MANUAL : trigger);
+        run.setMode(MODE_FULL.equals(mode) ? MODE_FULL : MODE_INCREMENTAL);
+        run.setStartedAt(Instant.now());
+        return run;
+    }
+
+    private UserProfile findProfile(String tenant, DirectoryUser user) {
+        if (user.externalId() != null) {
+            var byExternal = profiles.findByTenantIdAndExternalId(tenant,
+                    user.externalId());
+            if (byExternal.isPresent()) {
+                return byExternal.get();
+            }
+        }
+        return profiles.findByTenantIdAndUserId(tenant, user.id()).orElse(null);
+    }
+
+    private String existingUserId(String tenant, String externalId) {
+        return profiles.findByTenantIdAndExternalId(tenant, externalId)
+                .map(UserProfile::getUserId).orElse(null);
+    }
+
+    private String effectiveTenant(String tenantId) {
+        return tenantId == null || tenantId.isBlank() ? "default" : tenantId;
+    }
+
+    private String joinWarnings(List<String> warnings) {
+        return warnings.isEmpty() ? null
+                : truncate(String.join("\n", warnings), 4000);
+    }
+
+    private String truncate(String value, int max) {
+        return value == null || value.length() <= max ? value
+                : value.substring(0, max);
+    }
+}

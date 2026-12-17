@@ -19,6 +19,9 @@ public class DirectoryProperties {
     public static final String TYPE_WSO2 = "wso2-scim";
     public static final String TYPE_LDAP = "ldap";
     public static final String TYPE_SCIM = "scim";
+    public static final String TYPE_KEYCLOAK = "keycloak";
+    public static final String TYPE_OKTA = "okta";
+    public static final String TYPE_COGNITO = "cognito";
 
     /** local (default) | microsoft-graph | wso2-scim | ldap | scim (read synced profiles). */
     private String type = TYPE_LOCAL;
@@ -30,6 +33,9 @@ public class DirectoryProperties {
     private Ldap ldap = new Ldap();
     private Sync sync = new Sync();
     private Scim scim = new Scim();
+    private Keycloak keycloak = new Keycloak();
+    private Okta okta = new Okta();
+    private Cognito cognito = new Cognito();
 
     public static class Entra {
         private String tenantId;                 // Entra tenant (GUID/domain)
@@ -65,7 +71,7 @@ public class DirectoryProperties {
         private String tokenUrl;                 // https://host:9443/oauth2/token
         private String clientId;
         private String clientSecretRef;          // secret://...
-        private String scope = "internal_user_mgt_view internal_group_mgt_view";
+        private String scope = "internal_user_mgt_list internal_group_mgt_view";
         /** Static bearer alternative to client credentials. secret://... */
         private String bearerTokenRef;
         private int pageSize = 100;
@@ -120,11 +126,70 @@ public class DirectoryProperties {
         public boolean isNestedGroups() { return nestedGroups; } public void setNestedGroups(boolean v) { nestedGroups = v; }
     }
 
+    public static class Keycloak {
+        /** e.g. https://host:8443 (no /realms suffix). */
+        private String baseUrl;
+        private String realm = "master";
+        private String clientId;
+        private String clientSecretRef;          // secret://...
+        private String username;
+        private String passwordRef;              // secret://... (password grant fallback)
+        private int pageSize = 100;
+        public String getBaseUrl() { return baseUrl; } public void setBaseUrl(String v) { baseUrl = v; }
+        public String getRealm() { return realm; } public void setRealm(String v) { realm = v; }
+        public String getClientId() { return clientId; } public void setClientId(String v) { clientId = v; }
+        public String getClientSecretRef() { return clientSecretRef; } public void setClientSecretRef(String v) { clientSecretRef = v; }
+        public String getUsername() { return username; } public void setUsername(String v) { username = v; }
+        public String getPasswordRef() { return passwordRef; } public void setPasswordRef(String v) { passwordRef = v; }
+        public int getPageSize() { return pageSize; } public void setPageSize(int v) { pageSize = v; }
+    }
+
+    public static class Okta {
+        /** e.g. https://example.okta.com */
+        private String baseUrl;
+        private String apiTokenRef;              // secret://... SSWS token
+        private int pageSize = 200;
+        public String getBaseUrl() { return baseUrl; } public void setBaseUrl(String v) { baseUrl = v; }
+        public String getApiTokenRef() { return apiTokenRef; } public void setApiTokenRef(String v) { apiTokenRef = v; }
+        public int getPageSize() { return pageSize; } public void setPageSize(int v) { pageSize = v; }
+    }
+
+    public static class Cognito {
+        private String region;
+        private String userPoolId;
+        private String accessKeyRef;             // secret://... (blank = AWS default chain)
+        private String secretKeyRef;             // secret://...
+        private String endpoint;                 // override for tests/localstack
+        private int pageSize = 60;
+        public String getRegion() { return region; } public void setRegion(String v) { region = v; }
+        public String getUserPoolId() { return userPoolId; } public void setUserPoolId(String v) { userPoolId = v; }
+        public String getAccessKeyRef() { return accessKeyRef; } public void setAccessKeyRef(String v) { accessKeyRef = v; }
+        public String getSecretKeyRef() { return secretKeyRef; } public void setSecretKeyRef(String v) { secretKeyRef = v; }
+        public String getEndpoint() { return endpoint; } public void setEndpoint(String v) { endpoint = v; }
+        public int getPageSize() { return pageSize; } public void setPageSize(int v) { pageSize = v; }
+    }
+
     public static class Sync {
         private boolean enabled = false;
-        private long intervalMs = 3_600_000L;
+        /** Pull interval; 15 min default once enabled. */
+        private long intervalMs = 900_000L;
+        /** Daily full reconciliation cron (Spring cron, server zone). */
+        private String reconcileCron = "0 30 2 * * *";
+        private int maxAttempts = 3;
+        private long retryBackoffMs = 1_000L;
+        /** Abort apply when active users would drop by more than this %. */
+        private int anomalyDropPercent = 50;
+        /** Generic event/webhook trigger token: secret://... */
+        private String eventTokenRef;
+        private long lockTtlSeconds = 600;
         public boolean isEnabled() { return enabled; } public void setEnabled(boolean v) { enabled = v; }
         public long getIntervalMs() { return intervalMs; } public void setIntervalMs(long v) { intervalMs = v; }
+        public String getReconcileCron() { return reconcileCron; } public void setReconcileCron(String v) { reconcileCron = v; }
+        public int getMaxAttempts() { return maxAttempts; } public void setMaxAttempts(int v) { maxAttempts = v; }
+        public long getRetryBackoffMs() { return retryBackoffMs; } public void setRetryBackoffMs(long v) { retryBackoffMs = v; }
+        public int getAnomalyDropPercent() { return anomalyDropPercent; } public void setAnomalyDropPercent(int v) { anomalyDropPercent = v; }
+        public String getEventTokenRef() { return eventTokenRef; } public void setEventTokenRef(String v) { eventTokenRef = v; }
+        public long getLockTtlSeconds() { return lockTtlSeconds; } public void setLockTtlSeconds(long v) { lockTtlSeconds = v; }
     }
 
     public static class Scim {
@@ -152,5 +217,8 @@ public class DirectoryProperties {
     public Ldap getLdap() { return ldap; } public void setLdap(Ldap v) { ldap = v == null ? new Ldap() : v; }
     public Sync getSync() { return sync; } public void setSync(Sync v) { sync = v == null ? new Sync() : v; }
     public Scim getScim() { return scim; } public void setScim(Scim v) { scim = v == null ? new Scim() : v; }
-    public List<String> knownTypes() { return List.of(TYPE_LOCAL, TYPE_ENTRA, TYPE_WSO2, TYPE_LDAP, TYPE_SCIM); }
+    public Keycloak getKeycloak() { return keycloak; } public void setKeycloak(Keycloak v) { keycloak = v == null ? new Keycloak() : v; }
+    public Okta getOkta() { return okta; } public void setOkta(Okta v) { okta = v == null ? new Okta() : v; }
+    public Cognito getCognito() { return cognito; } public void setCognito(Cognito v) { cognito = v == null ? new Cognito() : v; }
+    public List<String> knownTypes() { return List.of(TYPE_LOCAL, TYPE_ENTRA, TYPE_WSO2, TYPE_LDAP, TYPE_SCIM, TYPE_KEYCLOAK, TYPE_OKTA, TYPE_COGNITO); }
 }

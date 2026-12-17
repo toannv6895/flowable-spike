@@ -7,6 +7,7 @@ import com.example.spike.identity.application.BffSessionService;
 import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
+import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.identity.domain.ErrorCodes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -80,6 +81,7 @@ public class IdentitySecurityConfiguration {
             "/api/identity/back-channel-logout",
             "/api/identity/saml/**",
             // SCIM provisioning carries its own provisioner bearer auth.
+            "/api/identity/sync/event",
             "/scim/v2/**");
 
     private final IdentityProperties properties;
@@ -87,18 +89,21 @@ public class IdentitySecurityConfiguration {
     private final BffSessionService sessions;
     private final OidcClientService oidcClient;
     private final IdentityClaimMapper claimMapper;
+    private final CanonicalMembershipService membership;
 
     public IdentitySecurityConfiguration(
             IdentityProperties properties,
             ObjectProvider<JwtDecoder> jwtDecoderProvider,
             BffSessionService sessions,
             OidcClientService oidcClient,
-            IdentityClaimMapper claimMapper) {
+            IdentityClaimMapper claimMapper,
+            CanonicalMembershipService membership) {
         this.properties = properties;
         this.jwtDecoderProvider = jwtDecoderProvider;
         this.sessions = sessions;
         this.oidcClient = oidcClient;
         this.claimMapper = claimMapper;
+        this.membership = membership;
     }
 
     @Bean
@@ -187,7 +192,7 @@ public class IdentitySecurityConfiguration {
     }
 
     private BffSessionFilter sessionFilter() {
-        return new BffSessionFilter(properties, sessions, oidcClient);
+        return new BffSessionFilter(properties, sessions, oidcClient, claimMapper, membership);
     }
 
     /**

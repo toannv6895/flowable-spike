@@ -11,6 +11,9 @@ import com.example.spike.identity.directory.DirectoryProperties;
 import com.example.spike.identity.directory.IdentityDirectoryProvider;
 import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
 import com.example.spike.identity.domain.IdentityDefaults;
+import com.example.spike.identity.sync.CanonicalGroup;
+import com.example.spike.identity.sync.CanonicalGroupRepository;
+import com.example.spike.identity.sync.CanonicalMembershipService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -32,15 +35,21 @@ public class IdentityService {
     private final List<IdentityDirectoryProvider> providers;
     private final LocalConfigDirectoryProvider local;
     private final DirectoryCache cache;
+    private final CanonicalGroupRepository canonicalGroups;
+    private final CanonicalMembershipService membership;
 
     public IdentityService(DirectoryProperties directoryProperties,
                            List<IdentityDirectoryProvider> providers,
                            LocalConfigDirectoryProvider local,
-                           DirectoryCache cache) {
+                           DirectoryCache cache,
+                           CanonicalGroupRepository canonicalGroups,
+                           CanonicalMembershipService membership) {
         this.directoryProperties = directoryProperties;
         this.providers = providers;
         this.local = local;
         this.cache = cache;
+        this.canonicalGroups = canonicalGroups;
+        this.membership = membership;
     }
 
     /** {items:[{id, label, email, groups, tenantId, department?, jobTitle?, active, source}]} */
@@ -55,7 +64,12 @@ public class IdentityService {
             if (user.email() != null && !user.email().isBlank()) {
                 item.put("email", user.email());
             }
-            item.put("groups", user.groups());
+            java.util.Set<String> userGroups = new java.util.LinkedHashSet<>(user.groups());
+            var canonicalGroups = membership.groupsForUser(tenant, user.id());
+            if (canonicalGroups != null) userGroups.addAll(canonicalGroups);
+            item.put("groups", List.copyOf(userGroups));
+            var canonicalRoles = membership.rolesForUser(tenant, user.id());
+            item.put("roles", canonicalRoles == null ? List.of() : List.copyOf(canonicalRoles));
             item.put("tenantId", effectiveTenant(user.tenantId()));
             if (user.department() != null) {
                 item.put("department", user.department());
@@ -73,6 +87,21 @@ public class IdentityService {
     /** {items:[{id, label, tenantId}]} of one tenant. */
     public Map<String, Object> groups(String tenantId) {
         String tenant = effectiveTenant(tenantId);
+        // Canonical read-model first once a sync has populated it.
+        var canonical = canonicalGroups
+                .findByTenantIdAndActiveTrueOrderByKindAscGroupKeyAsc(tenant);
+        if (canonical != null && !canonical.isEmpty()) {
+            List<Map<String, Object>> items = canonical.stream().map(group -> {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", group.getGroupKey());
+                item.put("label", group.getDisplayName());
+                item.put("kind", group.getKind());
+                item.put("source", group.getSource());
+                item.put("tenantId", tenant);
+                return item;
+            }).toList();
+            return Map.of("items", items);
+        }
         List<DirectoryGroup> groups = directoryGroups(tenant);
         List<Map<String, Object>> items = groups.stream().map(group -> {
             Map<String, Object> item = new LinkedHashMap<>();

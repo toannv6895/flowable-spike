@@ -192,7 +192,9 @@ class IdentityDirectoryTest {
         };
         LocalConfigDirectoryProvider local = new LocalConfigDirectoryProvider(new IdentityProperties());
         IdentityService service = new IdentityService(props, List.of(broken, local), local,
-                new DirectoryCache(props));
+                new DirectoryCache(props),
+                mock(com.example.spike.identity.sync.CanonicalGroupRepository.class),
+                mock(com.example.spike.identity.sync.CanonicalMembershipService.class));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> items = (List<Map<String, Object>>) service.users("default").get("items");
         assertFalse(items.isEmpty());

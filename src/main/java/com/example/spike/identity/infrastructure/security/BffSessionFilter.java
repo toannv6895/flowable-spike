@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.identity.application.BffSessionService;
+import com.example.spike.identity.application.IdentityClaimMapper;
+import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.ErrorCodes;
@@ -48,20 +50,27 @@ public class BffSessionFilter extends OncePerRequestFilter {
             Set.of("POST", "PUT", "PATCH", "DELETE");
     private static final List<String> CSRF_EXEMPT = List.of(
             "/api/identity/back-channel-logout",
+            "/api/identity/sync/event",
             "/api/identity/saml/**",
             "/scim/v2/**");
 
     private final IdentityProperties properties;
     private final BffSessionService sessions;
     private final OidcClientService oidcClient;
+    private final IdentityClaimMapper claimMapper;
+    private final CanonicalMembershipService membership;
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
 
     public BffSessionFilter(IdentityProperties properties,
                             BffSessionService sessions,
-                            OidcClientService oidcClient) {
+                            OidcClientService oidcClient,
+                            IdentityClaimMapper claimMapper,
+                            CanonicalMembershipService membership) {
         this.properties = properties;
         this.sessions = sessions;
         this.oidcClient = oidcClient;
+        this.claimMapper = claimMapper;
+        this.membership = membership;
     }
 
     @Override
@@ -115,8 +124,9 @@ public class BffSessionFilter extends OncePerRequestFilter {
     /**
      * Refresh-on-expiry for OIDC sessions. Returns false when the
      * session is dead (expired access token, no/failed refresh) and a
-     * 401 has been written. Identity/groups stay as mapped at login;
-     * only tokens (and subject binding) are updated.
+     * 401 has been written. Session groups are remapped from the
+     * refreshed claims and unioned with canonical membership, so an
+     * IdP group change applies at refresh without re-login.
      */
     private boolean refreshIfNeeded(BffSessionService.Session session,
                                     HttpServletResponse response)
@@ -146,6 +156,7 @@ public class BffSessionFilter extends OncePerRequestFilter {
                     tokens.refreshToken(), tokens.idToken(),
                     tokens.accessTokenExpiresAt(Instant.now()),
                     sub == null ? null : String.valueOf(sub));
+            updateSessionGroups(session, claims);
             LOG.debug("Refreshed OIDC access token for session user {}",
                     session.getUser());
             return true;
@@ -154,6 +165,26 @@ public class BffSessionFilter extends OncePerRequestFilter {
                     e.getMessage());
             return expire(session, response,
                     "Session refresh failed; log in again");
+        }
+    }
+
+    private void updateSessionGroups(BffSessionService.Session session,
+                                     Map<String, Object> claims) {
+        java.util.Set<String> groups = new java.util.LinkedHashSet<>(
+                membership.authoritiesForUser(session.getTenant(),
+                        session.getUser()));
+        try {
+            if (claims != null && !claims.isEmpty()) {
+                groups.addAll(claimMapper.map(claims).groups());
+            }
+        } catch (RuntimeException e) {
+            // Partial refreshed claims: keep login groups + membership.
+            groups.addAll(session.getGroups());
+            LOG.debug("Refreshed claims not mappable for {}: {}",
+                    session.getUser(), e.getMessage());
+        }
+        if (!groups.isEmpty()) {
+            sessions.updateGroups(session.getId(), List.copyOf(groups));
         }
     }
 

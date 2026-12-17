@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.form.application.FormTaskService;
+import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.sla.domain.InstanceStates;
 import com.example.spike.sla.domain.ScopeTypes;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
@@ -71,19 +72,35 @@ public class WorkTaskService {
     private final CmmnTaskService cmmnTaskService;
     private final FormTaskService formTaskService;
     private final SlaInstanceRepository slaInstanceRepository;
+    private final CanonicalMembershipService membership;
 
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
                            FormTaskService formTaskService,
-                           SlaInstanceRepository slaInstanceRepository) {
+                           SlaInstanceRepository slaInstanceRepository,
+                           CanonicalMembershipService membership) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.formTaskService = formTaskService;
         this.slaInstanceRepository = slaInstanceRepository;
+        this.membership = membership;
+    }
+
+    /**
+     * Session/token groups union canonical membership read-model: an IdP
+     * group change applies after one sync cycle, no re-login needed.
+     */
+    private Set<String> effectiveGroups(String tenant, String userId,
+                                        Set<String> userGroups) {
+        Set<String> effective = new java.util.LinkedHashSet<>(
+                userGroups == null ? Set.of() : userGroups);
+        effective.addAll(membership.authoritiesForUser(tenant, userId));
+        return effective;
     }
 
     public Map<String, Object> tasks(String tenantId, String assignee, boolean mine,
                                      String userId, Set<String> userGroups) {
         String tenant = effectiveTenant(tenantId);
+        userGroups = effectiveGroups(tenant, userId, userGroups);
         Map<String, Task> byId = new LinkedHashMap<>();
         taskService.createTaskQuery().list().forEach(t -> byId.put(t.getId(), t));
         cmmnTaskService.createTaskQuery().list().forEach(t -> byId.putIfAbsent(t.getId(), t));
@@ -118,6 +135,7 @@ public class WorkTaskService {
             throw new WorkException(ErrorCodes.FORBIDDEN, 403, ProblemIds.MISSING_USER_IDENTITY,
                     "Claiming a task requires a user identity");
         }
+        userGroups = effectiveGroups(effectiveTenant(tenantId), userId, userGroups);
         ResolvedTask resolved = resolve(tenantId, taskId);
         Task task = resolved.task();
         if (userId.equals(task.getAssignee())) {

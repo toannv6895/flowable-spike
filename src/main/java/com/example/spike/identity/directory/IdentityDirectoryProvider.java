@@ -3,6 +3,7 @@ package com.example.spike.identity.directory;
 import java.util.List;
 
 import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
+import com.example.spike.identity.directory.DirectoryModel.DirectorySnapshot;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
 
 /**
@@ -18,4 +19,14 @@ public interface IdentityDirectoryProvider {
     List<DirectoryUser> listUsers(String tenantId);
 
     List<DirectoryGroup> listGroups(String tenantId);
+
+    /**
+     * Staged fetch for the sync engine. Default = full snapshot from
+     * listUsers/listGroups; adapters with delta APIs override and return
+     * {@code complete=false} plus a new watermark for incremental runs.
+     */
+    default DirectorySnapshot snapshot(String tenantId, String watermark,
+                                       boolean fullReconcile) {
+        return DirectorySnapshot.full(listUsers(tenantId), listGroups(tenantId));
+    }
 }
