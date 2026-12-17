@@ -6,9 +6,9 @@ import {
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError, FormApiError } from '../../formspike/api';
-import { normalizePageDefinition } from '../../formspike/normalize';
-import { Locale, PageSchema } from '../../formspike/schema';
-import { AntdPageView } from '../AntdDisplay';
+import { normalizeUnifiedPageDefinition } from '../../formspike/normalize';
+import { Locale, UnifiedPageSchema } from '../../formspike/schema';
+import { AntdFormView } from '../AntdFormView';
 import { IconBtn, LocaleSelect, toastError } from '../ui';
 import {
   ResolvedWorkspacePage, workspaceAppApi, WorkspaceAppList, WorkspaceAppRef,
@@ -44,7 +44,7 @@ export function WorkspaceAppWork(props: {
   const { identity, locale, route } = props;
   const [list, setList] = useState<WorkspaceAppList | null>(null);
   const [resolved, setResolved] = useState<ResolvedWorkspacePage | null>(null);
-  const [page, setPage] = useState<PageSchema | null>(null);
+  const [page, setPage] = useState<UnifiedPageSchema | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [loadingPage, setLoadingPage] = useState(false);
   const homepageChecked = useRef<string>('');
@@ -92,7 +92,7 @@ export function WorkspaceAppWork(props: {
       .then((loaded) => {
         if (cancelled) return;
         setResolved(loaded);
-        setPage(normalizePageDefinition(loaded.definition, loaded.page.pageKey));
+        setPage(normalizeUnifiedPageDefinition(loaded.definition, loaded.page.pageKey));
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -236,13 +236,22 @@ export function WorkspaceAppWork(props: {
             )}
             {page && !pageError && (
               <div style={{ marginTop: 12 }}>
-                <AntdPageView
+                <AntdFormView
                   key={`${route.appUrl}/${route.pageUrl}/${locale}/`
                     + `${identity.tenant}/${identity.user}/${identity.groups}`}
                   identity={identity}
-                  page={page}
+                  schema={page}
                   locale={locale}
                   handlers={{ onApiError: (message) => toastError(message) }}
+                  pageContext={{
+                    temp: {},
+                    currentUser: {
+                      id: identity.user,
+                      groups: identity.groups.split(',')
+                        .map((g) => g.trim()).filter(Boolean),
+                    },
+                    route: { appUrl: route.appUrl, pageUrl: route.pageUrl },
+                  }}
                 />
               </div>
             )}

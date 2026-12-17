@@ -1,0 +1,65 @@
+{
+  "results": [
+    {
+      "name": "work dashboard renders unified page",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "currentUser expression resolved",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "tabs + filter + kpi present",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "subform present",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "create case button present",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "filter radio reload keeps SLA row",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "keyword $temp filters datatable",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "create instance from page",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "design opens page model",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "page palette has datatable/kpi",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "page palette excludes user event",
+      "ok": true,
+      "extra": ""
+    },
+    {
+      "name": "add container from palette",
+      "ok": true,
+      "extra": ""
+    }
+  ],
+  "pageErrors": 0
+}

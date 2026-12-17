@@ -36,8 +36,11 @@ import { evaluateCondition, validateWizardStep } from '../formspike/wizard';
 import {
   AttachmentListView, ChartView, DisplayDescription, DocumentGalleryView,
   ImageGalleryView, ListView, MasterDetailView, PdfViewerView,
-  QueryTableView, ServiceModelTableView, WorkListView,
+  QueryTableView, ServiceModelTableView, UnifiedPageDataView, WorkListView,
 } from './AntdDisplay';
+import {
+  EMPTY_PAGE_CONTEXT, PageContext, resolveExpression, resolveParameters,
+} from '../formspike/pageUnify';
 import { assignmentApi } from './assignment/api';
 import {
   KEY_TARGET_TYPES, parseAssignmentTarget,
@@ -57,6 +60,7 @@ interface Ctx {
   handlers?: FormHandlers;
   errors: { name: string; errors: string[] }[];
   setValues: (updater: (prev: Values) => Values) => void;
+  pageContext: PageContext;
 }
 
 const t = (locale: Locale, vi: string, en: string) => (locale === 'vi' ? vi : en);
@@ -80,7 +84,12 @@ function useOptions(
 }
 
 function datasourceOptions(ctx: Ctx, c: FormComponent) {
-  const ds = effectiveDatasource(c);
+  const rawDs = effectiveDatasource(c);
+  const ds = rawDs && rawDs.type === 'serviceRegistry'
+    ? { ...rawDs, parameters: resolveParameters(
+        { ...(rawDs.parameters ?? {}), ...(c.parameters ?? {}) },
+        { ...ctx.pageContext, temp: ctx.values }) }
+    : rawDs;
   return useOptions(ctx.identity, async () => {
     if (!ds || !isDatasourceComplete(ds)) return [];
     if (ds.type === 'static') return staticOptions(ds, ctx.locale);
@@ -96,7 +105,8 @@ function datasourceOptions(ctx: Ctx, c: FormComponent) {
       label: String(item.label ?? item.value ?? ''),
       value: String(item.value ?? ''),
     }));
-  }, [ctx.identity, ctx.locale, JSON.stringify(c.datasource ?? {})]);
+    }, [ctx.identity, ctx.locale, JSON.stringify(c.datasource ?? {}),
+    JSON.stringify(c.parameters ?? {}), JSON.stringify(ctx.values)]);
 }
 
 function PickerField(props: {
@@ -434,6 +444,14 @@ function ActionButtonView(props: {
             `Đã tạo ${payload.kind === 'case' ? 'case' : 'process'} instance${id ? ` ${String(id)}` : ''}.`,
             `Created ${payload.kind} instance${id ? ` ${String(id)}` : ''}.`),
         });
+        if (c.navigationUrl) {
+          const target = resolveExpression(
+            c.navigationUrl.replace(/\{\{\s*\$response\.(?:id|instanceId|caseInstanceId|processInstanceId)\s*\}\}/g,
+              encodeURIComponent(String(id ?? ''))),
+            { ...ctx.pageContext, temp: currentValues() }, currentValues());
+          if (target.startsWith('#/')) window.location.hash = target.slice(1);
+          else if (/^\/(?!\/)/.test(target)) window.location.assign(target);
+        }
       } catch (error) {
         fail(error);
       } finally {
@@ -543,8 +561,10 @@ function ActionButtonView(props: {
  *  disabled kèm thông báo, không render anchor bấm được. */
 function LinkView(props: { ctx: Ctx; component: FormComponent; scope: Values }) {
   const { ctx, component: c, scope } = props;
-  const href = safeHref(c.href, scope);
-  const label = resolveLabel(c.label, ctx.locale);
+  const href = safeHref(resolveExpression(c.href ?? '',
+    { ...ctx.pageContext, temp: scope }, scope), scope);
+  const label = resolveExpression(resolveLabel(c.label, ctx.locale),
+    { ...ctx.pageContext, temp: scope }, scope);
   const disabled = !href || isDisabled(c, scope);
   return (
     <div>
@@ -654,6 +674,13 @@ function ModalView(props: {
 
 function FieldControl(props: {
   ctx: Ctx; component: FormComponent; disabled: boolean;
+  // Form.Item tiêm value/onChange/id vào child trực tiếp: phải forward
+  // xuống control thật, nếu không onValuesChange không bao giờ bắn và
+  // $temp/visibleWhen/payload đều không thấy giá trị nhập.
+  value?: unknown;
+  checked?: boolean;
+  onChange?: (value: unknown) => void;
+  id?: string;
 }) {
   const { ctx, component: c } = props;
   const options = datasourceOptions(ctx, c);
@@ -664,6 +691,9 @@ function FieldControl(props: {
     placeholder,
     tabIndex: c.tabIndex,
     style: { width: '100%' } as React.CSSProperties,
+    value: props.value as never,
+    onChange: props.onChange as never,
+    id: props.id,
   };
   switch (c.type) {
     case 'text': return <Input {...common} />;
@@ -682,38 +712,40 @@ function FieldControl(props: {
       return <Select {...common} showSearch allowClear options={options} />;
     case 'multiSelect':
       return <Select {...common} mode="multiple" allowClear options={options} />;
-    case 'radio': return <Radio.Group options={options} disabled={props.disabled} />;
+    case 'radio': return <Radio.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
     case 'checkboxGroup':
-      return <Checkbox.Group options={options} disabled={props.disabled} />;
+      return <Checkbox.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
     case 'checkbox':
       return (
-        <Checkbox disabled={props.disabled}>
+        <Checkbox disabled={props.disabled} checked={Boolean(props.checked ?? props.value)} onChange={(e) => props.onChange?.(e.target.checked)}>
           {resolveLabel(c.label, ctx.locale)}
         </Checkbox>
       );
-    case 'switch': return <Switch disabled={props.disabled} />;
+    case 'switch': return <Switch disabled={props.disabled} checked={Boolean(props.checked ?? props.value)} onChange={(v) => props.onChange?.(v)} />;
     case 'slider':
       return (
         <Slider
-          disabled={props.disabled} min={c.min ?? 0} max={c.max ?? 100}
+          disabled={props.disabled} value={props.value as number | undefined}
+          onChange={(v) => props.onChange?.(v)}
+          min={c.min ?? 0} max={c.max ?? 100}
           step={c.step ?? 1} tooltip={{ open: true }}
         />
       );
     case 'file':
-      return <FileField ctx={ctx} component={c} disabled={props.disabled} />;
+      return <FileField ctx={ctx} component={c} disabled={props.disabled} value={props.value} onChange={props.onChange} />;
     case 'userPicker':
-      return <PickerField ctx={ctx} kind={c.pickerKind ?? 'userGroup'} assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} />;
+      return <PickerField ctx={ctx} kind={c.pickerKind ?? 'userGroup'} assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
     case 'person':
       // Một user duy nhất; Select hiển thị nhãn của user đã chọn.
-      return <PickerField ctx={ctx} kind="user" assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} />;
+      return <PickerField ctx={ctx} kind="user" assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
     case 'dataObjectSelect':
     case 'serviceModelSelect':
       return <Select {...common} showSearch allowClear options={options} />;
     case 'groupOfPeople':
-      return <PickerField ctx={ctx} kind="group" multiple assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} />;
-    case 'richText': return <RichTextField disabled={props.disabled} />;
+      return <PickerField ctx={ctx} kind="group" multiple assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
+    case 'richText': return <RichTextField disabled={props.disabled} value={props.value as string | undefined} onChange={props.onChange as never} />;
     case 'signature':
-      return <SignatureField disabled={props.disabled} locale={ctx.locale} />;
+      return <SignatureField disabled={props.disabled} locale={ctx.locale} value={props.value as string | undefined} onChange={props.onChange as never} />;
     default: return <Input {...common} />;
   }
 }
@@ -740,7 +772,8 @@ function renderComponent(
   namePath: (string | number)[] | null,
 ): React.ReactNode {
   if (!isVisible(c, scope, ctx.identity.user)) return null;
-  const label = resolveLabel(c.label, ctx.locale);
+  const label = resolveExpression(resolveLabel(c.label, ctx.locale),
+    { ...ctx.pageContext, temp: scope }, scope);
   const renderList = (list: FormComponent[], childScope: Values) => (
     <Row gutter={[16, 4]}>
       {list.map((child) => (
@@ -775,7 +808,7 @@ function renderComponent(
         <Space>
           {label ? <Typography.Text>{label}</Typography.Text> : null}
           <Tag color={colors[c.level ?? 'info']}>
-            {resolveLabel(c.text ?? c.label, ctx.locale)}
+            {resolveExpression(resolveLabel(c.text ?? c.label, ctx.locale), { ...ctx.pageContext, temp: scope }, scope)}
           </Tag>
         </Space>
       );
@@ -791,7 +824,7 @@ function renderComponent(
       );
     }
     case 'alert': {
-      const text = resolveLabel(c.text ?? c.label, ctx.locale);
+      const text = resolveExpression(resolveLabel(c.text ?? c.label, ctx.locale), { ...ctx.pageContext, temp: scope }, scope);
       const title = c.text ? label : '';
       return (
         <Alert
@@ -837,8 +870,31 @@ function renderComponent(
           'No valid iframe URL configured (http/https).')} />
       );
     }
+    case 'datatable':
+    case 'kpi':
+    case 'scopeDetail':
+      return (
+        <UnifiedPageDataView
+          identity={ctx.identity} pageKey={ctx.schema.key} component={c}
+          locale={ctx.locale} handlers={ctx.handlers}
+          parameters={resolveParameters(
+            { ...(c.pageDatasource?.parameters ?? {}), ...(c.parameters ?? {}) },
+            { ...ctx.pageContext, temp: scope })}
+          keyword={typeof scope.keyword === 'string' ? scope.keyword : undefined}
+          scopeId={typeof scope.scopeId === 'string' ? scope.scopeId : undefined}
+        />
+      );
     case 'chart':
-      return <ChartView component={c} locale={ctx.locale} />;
+      return c.pageDatasource ? (
+        <UnifiedPageDataView
+          identity={ctx.identity} pageKey={ctx.schema.key} component={c}
+          locale={ctx.locale} handlers={ctx.handlers}
+          parameters={resolveParameters(
+            { ...(c.pageDatasource.parameters ?? {}), ...(c.parameters ?? {}) },
+            { ...ctx.pageContext, temp: scope })}
+          keyword={typeof scope.keyword === 'string' ? scope.keyword : undefined}
+        />
+      ) : <ChartView component={c} locale={ctx.locale} />;
     case 'validationPanel': {
       const messages = ctx.errors.flatMap((e) => e.errors);
       return (
@@ -861,6 +917,18 @@ function renderComponent(
     case 'link':
       return <LinkView ctx={ctx} component={c} scope={scope} />;
     case 'list':
+      if (c.pageDatasource) {
+        return (
+          <UnifiedPageDataView
+            identity={ctx.identity} pageKey={ctx.schema.key} component={c}
+            locale={ctx.locale} handlers={ctx.handlers}
+            parameters={resolveParameters(
+              { ...(c.pageDatasource.parameters ?? {}), ...(c.parameters ?? {}) },
+              { ...ctx.pageContext, temp: scope })}
+            keyword={typeof scope.keyword === 'string' ? scope.keyword : undefined}
+          />
+        );
+      }
       return (
         <div title={c.tooltip === undefined
           ? undefined : resolveLabel(c.tooltip, ctx.locale)}
@@ -1071,6 +1139,8 @@ export interface AntdFormViewProps {
   initialData?: Record<string, unknown>;
   handlers?: FormHandlers;
   onDataChange?: (values: Record<string, unknown>) => void;
+  /** Ngữ cảnh page hợp nhất: $temp/$currentUser/$route. */
+  pageContext?: PageContext;
 }
 
 export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps) {
@@ -1106,6 +1176,19 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       onDataChangeRef.current?.(next);
       return next;
     }),
+    pageContext: props.pageContext ?? {
+      ...EMPTY_PAGE_CONTEXT,
+      currentUser: {
+        id: props.identity.user,
+        groups: props.identity.groups.split(',').map((g) => g.trim()).filter(Boolean),
+      },
+    },
+  };
+  const rootScope: Values = {
+    ...values,
+    $temp: values,
+    $currentUser: ctx.pageContext.currentUser,
+    $route: ctx.pageContext.route,
   };
 
   const submit = useCallback(async (outcome: FormOutcome) => {
@@ -1194,11 +1277,11 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
                 ? { marginLeft: `${(layoutOffset(component) / 12) * 100}%` }
                 : undefined}
             >
-              {renderComponent(ctx, component, values, null)}
+              {renderComponent(ctx, component, rootScope, null)}
             </Col>
           ))}
         </Row>
-        {props.schema.outcomes.length > 0 ? (
+        {props.schema.modelType !== 'page' && props.schema.outcomes.length > 0 ? (
           <Space style={{ marginTop: 16 }} wrap>
             {props.schema.outcomes
               .filter((outcome) => evaluateCondition(outcome.visibleWhen, values, true))

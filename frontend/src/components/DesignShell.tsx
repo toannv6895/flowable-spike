@@ -33,7 +33,7 @@ import {
 import {
   hasSaveHandler, saveAllDirty, saveAllDirtyIds, subscribeSaveAll,
 } from './saveAll';
-import { PALETTE } from '../formspike/builder';
+import { paletteFor } from '../formspike/builder';
 import {
   fetchAppContents, normalizeVersionRows, VersionRow, whereUsedInApp,
   WhereUsedHit,
@@ -1143,7 +1143,8 @@ function QuickSearch({ models, activeType, onClose, onOpenModel }: {
       kind: 'Model', label: m.name, hint: `${m.type} · ${m.key}`,
       run: () => onOpenModel(m),
     })),
-    ...(activeType === 'form' ? PALETTE
+    ...((activeType === 'form' || activeType === 'page')
+      ? paletteFor(activeType)
       .filter((item) => match(`${resolveLabel(item.label, 'vi')} ${item.type}`))
       .map((item) => ({
         kind: 'Component', label: resolveLabel(item.label, 'vi'),

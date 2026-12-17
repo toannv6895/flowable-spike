@@ -66,10 +66,10 @@ trong tài liệu parity đối chiếu; tên sản phẩm là **Workspace App**
   gần nhất hiện có.
 - Favorite/homepage chưa có trang quản lý riêng ngoài menu + nút trên
   page. Chưa kéo-thả sắp xếp page trong Design (lên/xuống + order).
-- Page runtime vẫn là block hiển thị 8 loại của Page Builder local:
-  không input/container/action/subform, không bind `$temp`/currentUser
-  vào datasource, detail/scope chưa nối — các gap đó thuộc đợt hợp
-  nhất Page với Form engine, không thuộc mounting này.
+- Page runtime đã hợp nhất với Form engine (17/12, xem
+  `page-form-unify-status.md`): palette page 60 component, container/
+  action/subform, bind `$temp`/`$currentUser`/`$route`. Detail/scope
+  nối một phần (`scopeDetail` + scopeId), datatable depth còn partial.
 - Engage/mobile page: chưa quan sát được trên demo (tenant chỉ Work),
   không tuyên bố parity.
 

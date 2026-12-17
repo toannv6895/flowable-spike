@@ -63,8 +63,10 @@ export function proColumns(
         return <Tag color="blue">{formatCell(value)}</Tag>;
       }
       if (column.cellType === 'link' && column.linkTemplate) {
+        const href = linkFromTemplate(column.linkTemplate, row);
+        const internal = href.startsWith('#/');
         return (
-          <a href={linkFromTemplate(column.linkTemplate, row)} target="_blank" rel="noreferrer">
+          <a href={href} {...(internal ? {} : { target: '_blank', rel: 'noreferrer' })}>
             {formatCell(value)}
           </a>
         );
@@ -1037,5 +1039,219 @@ export function AntdPageBlocksView(props: {
         ))}
       </AntRow>
     </AntdLocale>
+  );
+}
+
+// ---------- Page hợp nhất: datatable/kpi/chart/list qua page data API ----------
+
+function pageDataQuery(
+  component: FormComponent, parameters: Record<string, string>,
+  extra: Record<string, string> = {},
+): string {
+  const query = new URLSearchParams({
+    componentId: component.id, ...extra,
+  });
+  for (const [key, value] of Object.entries(parameters)) {
+    query.set(`p_${key}`, value);
+  }
+  const sorts = pageSortsParam(component.sorts);
+  if (sorts) query.set('sorts', sorts);
+  return query.toString();
+}
+
+export function UnifiedPageDataView(props: {
+  identity: Identity; pageKey: string; component: FormComponent;
+  locale: Locale; parameters: Record<string, string>; keyword?: string;
+  handlers?: FormHandlers; scopeId?: string;
+}) {
+  const c = props.component;
+  const paramsKey = JSON.stringify(props.parameters);
+  const actionRef = useRef<ActionType>(null);
+  const [debouncedParams, setDebouncedParams] = useState(paramsKey);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedParams(paramsKey), 300);
+    return () => window.clearTimeout(timer);
+  }, [paramsKey]);
+  useEffect(() => { actionRef.current?.reload(true); }, [debouncedParams, props.keyword]);
+  useEffect(() => {
+    if (!c.pollingSeconds || c.pollingSeconds <= 0) return undefined;
+    const timer = window.setInterval(
+      () => actionRef.current?.reload(), c.pollingSeconds * 1000);
+    return () => window.clearInterval(timer);
+  }, [c.pollingSeconds]);
+
+  const [aggregate, setAggregate] = useState<{ value?: number; points?: { label: string; value: number }[] }>({});
+  const [listRows, setListRows] = useState<Row[]>([]);
+  const [error, setError] = useState('');
+  const needsAggregate = c.type === 'kpi' || (c.type === 'chart' && Boolean(c.pageDatasource));
+  useEffect(() => {
+    if (!needsAggregate && c.type !== 'list') return undefined;
+    let alive = true;
+    const parameters = JSON.parse(debouncedParams) as Record<string, string>;
+    const query = pageDataQuery(c, parameters, {
+      page: '1', perPage: String(c.maxRows && c.maxRows > 0 ? c.maxRows : 10),
+      ...(needsAggregate ? { aggregate: 'true' } : {}),
+      ...(props.keyword ? { keyword: props.keyword } : {}),
+    });
+    requestJson<Record<string, unknown>>(
+      props.identity, `${pageDataUrl(props.pageKey)}?${query}`)
+      .then((body) => {
+        if (!alive) return;
+        setError('');
+        if (needsAggregate) {
+          setAggregate({
+            value: typeof body.value === 'number' ? body.value : undefined,
+            points: Array.isArray(body.points)
+              ? (body.points as { label: string; value: number }[]) : undefined,
+          });
+        } else {
+          setListRows(rowsFromPayload(body).rows);
+        }
+      })
+      .catch((e) => { if (alive) setError(e instanceof Error ? e.message : String(e)); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedParams, props.keyword, props.identity, props.pageKey, c.id]);
+
+  if (c.type === 'scopeDetail') {
+    return <ScopeDetailView {...props} />;
+  }
+  if (c.type === 'kpi') {
+    return (
+      <Card size="small" data-testid={`page-kpi-${c.id}`}>
+        {error ? <Alert type="error" message={error} /> : (
+          <Statistic title={resolveLabel(c.label, props.locale)}
+            value={aggregate.value ?? 0}
+            precision={c.aggregate === 'avg' ? 2 : 0} />
+        )}
+      </Card>
+    );
+  }
+  if (c.type === 'chart' && c.pageDatasource) {
+    const chartComponent: FormComponent = {
+      ...c,
+      data: (aggregate.points ?? []).map((point) => ({
+        label: point.label, value: point.value,
+      })),
+    };
+    return error
+      ? <Alert type="error" message={error} />
+      : <ChartView component={chartComponent} locale={props.locale} />;
+  }
+  if (c.type === 'list' && c.pageDatasource) {
+    return (
+      <Card size="small" title={resolveLabel(c.label, props.locale)}>
+        {error ? <Alert type="error" message={error} /> : (
+          <List size="small" dataSource={listRows}
+            locale={{ emptyText: props.locale === 'vi' ? 'Chưa có dữ liệu' : 'No data' }}
+            renderItem={(row) => (
+              <List.Item>
+                {(c.columns?.length ? c.columns : [{ name: 'name', label: 'Name' }])
+                  .map((column) => formatCell(row[column.name]))
+                  .filter(Boolean).join(' · ')}
+              </List.Item>
+            )} />
+        )}
+      </Card>
+    );
+  }
+  // datatable
+  const exportCsv = async () => {
+    try {
+      const parameters = JSON.parse(debouncedParams) as Record<string, string>;
+      const query = pageDataQuery(c, parameters,
+        props.keyword ? { keyword: props.keyword } : {});
+      const response = await fetch(
+        `${pageExportCsvUrl(props.pageKey)}?${query}`,
+        { headers: identityHeaders(props.identity) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = `${props.pageKey}.csv`;
+      anchor.click();
+      URL.revokeObjectURL(objectUrl);
+    } catch (e) {
+      props.handlers?.onApiError?.(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <AntdLocale locale={props.locale}>
+      <ProTable<Row>
+        key={`${debouncedParams}|${props.keyword ?? ''}`}
+        actionRef={actionRef}
+        headerTitle={resolveLabel(c.label, props.locale)}
+        rowKey={(_row, index) => String(index)}
+        columns={proColumns(c.columns, props.locale)}
+        search={false}
+        options={{ reload: true, density: false, setting: false }}
+        pagination={{ pageSize: 5, showSizeChanger: true }}
+        toolBarRender={() => (c.exportCsv ? [
+          <Button key="export" onClick={() => void exportCsv()}>
+            {props.locale === 'vi' ? 'Xuất CSV' : 'Export CSV'}
+          </Button>,
+        ] : [])}
+        request={async (params, sort) => {
+          const orderBy = Object.keys(sort ?? {})[0] ?? '';
+          const orderDir = orderBy
+            ? (sort[orderBy] === 'descend' ? 'desc' : 'asc') : 'asc';
+          const parameters = JSON.parse(debouncedParams) as Record<string, string>;
+          const query = pageDataQuery(c, parameters, {
+            page: String(params.current ?? 1),
+            perPage: String(params.pageSize ?? 5),
+            orderBy, orderDir,
+            ...(props.keyword ? { keyword: props.keyword } : {}),
+          });
+          try {
+            const payload = await requestJson<unknown>(
+              props.identity, `${pageDataUrl(props.pageKey)}?${query}`);
+            const result = rowsFromPayload(payload);
+            return { data: result.rows, success: true, total: result.total };
+          } catch (e) {
+            props.handlers?.onApiError?.(
+              e instanceof Error ? e.message : String(e));
+            return { data: [], success: false, total: 0 };
+          }
+        }}
+      />
+    </AntdLocale>
+  );
+}
+
+function ScopeDetailView(props: {
+  identity: Identity; component: FormComponent; locale: Locale;
+  scopeId?: string;
+}) {
+  const c = props.component;
+  const [vars, setVars] = useState<Row | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const scopeType = c.scopeType ?? 'case';
+    if (!props.scopeId || scopeType === 'none') { setVars(null); return; }
+    const url = scopeType === 'case'
+      ? `/api/forms/case-instances/${encodeURIComponent(props.scopeId)}`
+      : `/api/forms/process-instances/${encodeURIComponent(props.scopeId)}`;
+    requestJson<Record<string, unknown>>(props.identity, url)
+      .then((body) => {
+        setVars(isRecord(body.variables) ? body.variables : {});
+        setError('');
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  }, [c.scopeType, props.identity, props.scopeId]);
+  return (
+    <Card size="small" title={resolveLabel(c.label, props.locale)}>
+      {error ? <Alert type="warning" showIcon message={error} />
+        : vars ? (
+          <Descriptions size="small" column={1} bordered
+            items={Object.entries(vars).map(([key, value]) => ({
+              key, label: key, children: formatCell(value),
+            }))} />
+        ) : (
+          <Alert type="info" showIcon message={props.locale === 'vi'
+            ? 'Mở page kèm scopeId để xem biến của case/process.'
+            : 'Open this page with a scopeId to see scope variables.'} />
+        )}
+    </Card>
   );
 }

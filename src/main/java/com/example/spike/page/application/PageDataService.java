@@ -82,10 +82,15 @@ public class PageDataService {
                                     String pageKey, String componentId, PageDataQuery query) {
         JsonNode definition = definitionService.getRequired(tenantId, pageKey, null);
         JsonNode component = resolveComponent(definition, pageKey, componentId);
-        JsonNode datasource = component.get(PageFields.DATASOURCE);
-        ArrayNode rows = resolveRows(userId, tenantId, groups, datasource);
+        ArrayNode rows = resolveRows(userId, tenantId, groups,
+                datasourceOf(component));
         List<JsonNode> rowList = new ArrayList<>();
         rows.forEach(rowList::add);
+        rowList = applyParameters(rowList, query);
+        if ("true".equals(query.params().get("aggregate"))) {
+            return aggregateView(component, rowQuery.filterAndSort(rowList,
+                    filterField(definition, component), query));
+        }
         PageRowQuery.Result result = rowQuery.apply(rowList,
                 filterField(definition, component), query);
         ArrayNode items = objectMapper.createArrayNode();
@@ -116,10 +121,11 @@ public class PageDataService {
                             String pageKey, String componentId, PageDataQuery query) {
         JsonNode definition = definitionService.getRequired(tenantId, pageKey, null);
         JsonNode component = resolveComponent(definition, pageKey, componentId);
-        JsonNode datasource = component.get(PageFields.DATASOURCE);
-        ArrayNode rows = resolveRows(userId, tenantId, groups, datasource);
+        ArrayNode rows = resolveRows(userId, tenantId, groups,
+                datasourceOf(component));
         List<JsonNode> rowList = new ArrayList<>();
         rows.forEach(rowList::add);
+        rowList = applyParameters(rowList, query);
         List<JsonNode> sorted = rowQuery.filterAndSort(rowList,
                 filterField(definition, component), query);
         if (sorted.size() > PageDefaults.EXPORT_MAX_ROWS) {
@@ -254,37 +260,149 @@ public class PageDataService {
         return filterField;
     }
 
+    private JsonNode datasourceOf(JsonNode component) {
+        JsonNode datasource = component == null ? null
+                : component.get(PageFields.PAGE_DATASOURCE);
+        if (datasource == null || datasource.isNull()) {
+            datasource = component == null ? null
+                    : component.get(PageFields.DATASOURCE);
+        }
+        return datasource;
+    }
+
+    /**
+     * Bound parameters arrive as {@code p_<field>=<value>} query params
+     * (already resolved from $temp/$currentUser/$route client-side).
+     * Server-side they are plain equality filters on row fields — never
+     * evaluated, never concatenated into a query. Names/values are
+     * length- and charset-checked; blank values are ignored (an unset
+     * filter means "all").
+     */
+    private List<JsonNode> applyParameters(List<JsonNode> rows, PageDataQuery query) {
+        Map<String, String> filters = new LinkedHashMap<>();
+        query.params().forEach((name, value) -> {
+            if (name.startsWith("p_") && value != null && !value.isBlank()) {
+                String field = name.substring(2);
+                if (field.matches("[A-Za-z_][A-Za-z0-9_.]*")
+                        && field.length() <= 64 && value.length() <= 256) {
+                    filters.put(field, value.trim());
+                }
+            }
+        });
+        if (filters.isEmpty()) {
+            return rows;
+        }
+        List<JsonNode> filtered = new ArrayList<>();
+        for (JsonNode row : rows) {
+            boolean match = true;
+            for (Map.Entry<String, String> filter : filters.entrySet()) {
+                JsonNode cell = path(row, filter.getKey());
+                String cellText = cell == null || cell.isNull() ? ""
+                        : cell.isString() ? cell.asString() : cell.toString();
+                if (!cellText.equalsIgnoreCase(filter.getValue())) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                filtered.add(row);
+            }
+        }
+        return filtered;
+    }
+
+    /**
+     * Server aggregate for KPI/chart over ALL filtered rows (no 200-row
+     * client cap): KPI count/sum/avg of valueField; chart points grouped
+     * by labelField summing valueField (or counting rows).
+     */
+    private Map<String, Object> aggregateView(JsonNode component,
+                                              List<JsonNode> rows) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        String aggregate = text(component, PageFields.AGGREGATE);
+        String valueField = text(component, PageFields.VALUE_FIELD);
+        double sum = 0;
+        int numeric = 0;
+        Map<String, Double> points = new LinkedHashMap<>();
+        String labelField = text(component, PageFields.LABEL_FIELD);
+        for (JsonNode row : rows) {
+            JsonNode valueNode = valueField == null ? null : path(row, valueField);
+            double value = valueNode != null && valueNode.isNumber()
+                    ? valueNode.asDouble() : 0;
+            if (valueNode != null && valueNode.isNumber()) {
+                sum += value;
+                numeric++;
+            }
+            if (labelField != null) {
+                JsonNode labelNode = path(row, labelField);
+                String label = labelNode == null || labelNode.isNull() ? ""
+                        : labelNode.isString() ? labelNode.asString()
+                                : labelNode.toString();
+                points.merge(label, valueField == null ? 1.0 : value, Double::sum);
+            }
+        }
+        double result = "sum".equals(aggregate) ? sum
+                : "avg".equals(aggregate)
+                        ? (numeric == 0 ? 0 : sum / numeric)
+                        : rows.size();
+        view.put("value", result == Math.rint(result)
+                ? (Object) (long) result : result);
+        List<Map<String, Object>> pointList = new ArrayList<>();
+        points.forEach((label, value) -> pointList.add(Map.of(
+                "label", label,
+                "value", value == Math.rint(value) ? (Object) value.longValue() : value)));
+        view.put("points", pointList);
+        view.put(PageFields.TOTAL, rows.size());
+        return view;
+    }
+
     private JsonNode resolveComponent(JsonNode definition, String pageKey, String componentId) {
-        JsonNode components = definition.get(PageFields.COMPONENTS);
+        List<JsonNode> all = new ArrayList<>();
+        collectComponents(definition.get(PageFields.COMPONENTS), all);
         if (componentId != null && !componentId.isBlank()) {
-            if (components != null && components.isArray()) {
-                for (JsonNode component : components) {
-                    if (componentId.equals(text(component, PageFields.ID))) {
-                        if (!hasDatasource(component)) {
-                            throw noDatasource(pageKey);
-                        }
-                        return component;
+            for (JsonNode component : all) {
+                if (componentId.equals(text(component, PageFields.ID))) {
+                    if (!hasDatasource(component)) {
+                        throw noDatasource(pageKey);
                     }
+                    return component;
                 }
             }
             throw new PageException(ErrorCodes.DEFINITION_NOT_FOUND, 404,
                     ProblemIds.COMPONENT_NOT_FOUND,
                     "Component " + componentId + " not found on page " + pageKey);
         }
-        if (components != null && components.isArray()) {
-            for (JsonNode component : components) {
-                if (PageComponentTypes.DATA_VALUES.contains(text(component, PageFields.TYPE))
-                        && hasDatasource(component)) {
-                    return component;
-                }
+        for (JsonNode component : all) {
+            if (PageComponentTypes.DATA_VALUES.contains(text(component, PageFields.TYPE))
+                    && hasDatasource(component)) {
+                return component;
             }
-            for (JsonNode component : components) {
-                if (hasDatasource(component)) {
-                    return component;
-                }
+        }
+        for (JsonNode component : all) {
+            if (hasDatasource(component)) {
+                return component;
             }
         }
         throw noDatasource(pageKey);
+    }
+
+    private void collectComponents(JsonNode components, List<JsonNode> out) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            out.add(component);
+            collectComponents(component.get(PageFields.COMPONENTS), out);
+            collectComponents(component.get("detailComponents"), out);
+            for (String sectionField : new String[] {"tabs", "steps", "sections"}) {
+                JsonNode sections = component.get(sectionField);
+                if (sections != null && sections.isArray()) {
+                    for (JsonNode section : sections) {
+                        collectComponents(section.get(PageFields.COMPONENTS), out);
+                    }
+                }
+            }
+        }
     }
 
     private PageException noDatasource(String pageKey) {
@@ -294,7 +412,7 @@ public class PageDataService {
     }
 
     private boolean hasDatasource(JsonNode component) {
-        JsonNode datasource = component == null ? null : component.get(PageFields.DATASOURCE);
+        JsonNode datasource = datasourceOf(component);
         return datasource != null && datasource.isObject();
     }
 

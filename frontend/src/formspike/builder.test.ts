@@ -41,9 +41,9 @@ describe('builder: createComponent', () => {
       'button', 'link', 'list', 'createInstanceButton',
       'userEventListenerButton', 'expressionButton', 'serviceButton',
       'dataObjectTable', 'serviceModelTable', 'attachmentList',
-      'imageGallery',
+      'imageGallery', 'datatable', 'kpi', 'scopeDetail',
     ]);
-    expect(PALETTE).toHaveLength(58);
+    expect(PALETTE).toHaveLength(61);
   });
 
   it('creates unique id/variable and type defaults', () => {
@@ -542,7 +542,8 @@ describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
     expect(searchPalette('chu ky').map((i) => i.type)).toContain('signature');
     expect(searchPalette('bảng').length).toBeGreaterThan(2);
     expect(searchPalette('wizard').map((i) => i.type)).toEqual(['wizard']);
-    expect(searchPalette('')).toHaveLength(PALETTE.length);
+    expect(searchPalette('')).toHaveLength(58);
+    expect(searchPalette('', 'page')).toHaveLength(60);
     expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
   });
   it('moveSibling lên/xuống, biên giữ nguyên, nested đúng scope', () => {

@@ -6,7 +6,7 @@ import {
   FormOutcome,
   FormSchema,
   isContainerComponent,
-  isDisplayComponent,
+  isDisplayComponent, isPageOnlyComponent,
   Locale,
   LocalizedText,
 } from './schema';
@@ -19,6 +19,8 @@ import {
 export interface PaletteItem {
   type: ComponentType;
   label: { vi: string; en: string };
+  /** Chỉ hiện ở palette Page (hợp nhất Page/Form). */
+  pageOnly?: boolean;
   /** Tiền tố variable mặc định khi tạo mới (display component không có). */
   variableBase?: string;
 }
@@ -82,7 +84,18 @@ export const PALETTE: PaletteItem[] = [
   { type: 'serviceModelTable', label: { vi: 'Bảng service model', en: 'Service model table' } },
   { type: 'attachmentList', label: { vi: 'Danh sách đính kèm', en: 'Attachment list' } },
   { type: 'imageGallery', label: { vi: 'Thư viện ảnh', en: 'Image gallery' } },
+  { type: 'datatable', label: { vi: 'Bảng dữ liệu', en: 'Data table' }, pageOnly: true },
+  { type: 'kpi', label: { vi: 'KPI', en: 'KPI' }, pageOnly: true },
+  { type: 'scopeDetail', label: { vi: 'Chi tiết scope', en: 'Scope detail' }, pageOnly: true },
 ];
+
+/** Palette theo model type: Form trừ pageOnly; Page trừ
+ *  userEventListenerButton (như Enterprise [observed-demo]). */
+export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
+  return PALETTE.filter((item) => modelType === 'page'
+    ? item.type !== 'userEventListenerButton'
+    : !item.pageOnly && !isPageOnlyComponent(item.type));
+}
 
 
 /** Nhóm palette theo mục đích để editor thân thiện (58 type không còn một danh sách dài). */
@@ -93,7 +106,7 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe'] },
   { id: 'container', label: { vi: 'Container', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail'] },
-  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery'] },
+  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton'] },
 ];
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
@@ -134,6 +147,8 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   userEventListenerButton: { vi: 'User event', en: 'User event' },
   expressionButton: { vi: 'Expression', en: 'Expression' },
   serviceButton: { vi: 'Gọi service', en: 'Service call' },
+  datatable: { vi: 'Bảng dữ liệu', en: 'Data table' }, kpi: { vi: 'KPI', en: 'KPI' },
+  scopeDetail: { vi: 'Scope', en: 'Scope' },
 };
 export function shortPaletteLabel(item: PaletteItem, locale: Locale): string {
   return PALETTE_SHORT_LABELS[item.type]?.[locale] ?? item.label[locale];
@@ -145,14 +160,15 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   panel:'▢', tabs:'▤', wizard:'①', accordion:'≣', modal:'▣', subform:'⊞', masterDetail:'◧',
   taskList:'☰', processList:'☰', caseList:'☰', queryTable:'▦', dataObjectTable:'▦', serviceModelTable:'▦', documentGallery:'▦', pdfViewer:'PDF', attachmentList:'⇪', imageGallery:'▦',
   button:'⬭', link:'↗', actionButton:'▶', createInstanceButton:'＋', userEventListenerButton:'⚡', expressionButton:'ƒx', serviceButton:'⇄',
-  dataObjectSelect:'▾', serviceModelSelect:'▾',
+  dataObjectSelect:'▾', serviceModelSelect:'▾', datatable:'▦', kpi:'#', scopeDetail:'◧',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
 /** Tìm palette theo tên vi/en/type, không phân biệt dấu. */
-export function searchPalette(query:string): PaletteItem[] {
-  const q=foldText(query.trim()); if(!q) return PALETTE;
-  return PALETTE.filter(i=>foldText(`${i.label.vi} ${i.label.en} ${i.type}`).includes(q));
+export function searchPalette(query:string, modelType:'form'|'page'='form'): PaletteItem[] {
+  const items=paletteFor(modelType);
+  const q=foldText(query.trim()); if(!q) return items;
+  return items.filter(i=>foldText(`${i.label.vi} ${i.label.en} ${i.type}`).includes(q));
 }
 export function paletteGroupOf(type:ComponentType):PaletteGroupId{
   return PALETTE_GROUPS.find(g=>g.types.includes(type))?.id ?? 'display';
@@ -536,6 +552,22 @@ export function createComponent(
       case 'imageGallery':
         component.fileIds = [];
         component.height = 160;
+        break;
+      case 'datatable':
+        component.pageDatasource = { type: 'tasks' };
+        component.columns = [
+          { name: 'name', label: { vi: 'Tên', en: 'Name' }, sortable: true },
+          { name: 'assignee', label: { vi: 'Người xử lý', en: 'Assignee' } },
+        ];
+        component.exportCsv = true;
+        break;
+      case 'kpi':
+        component.pageDatasource = { type: 'tasks' };
+        component.aggregate = 'count';
+        component.span = 4;
+        break;
+      case 'scopeDetail':
+        component.scopeType = 'case';
         break;
       default:
         break;

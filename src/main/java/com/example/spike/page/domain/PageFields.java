@@ -44,6 +44,12 @@ public final class PageFields {
     public static final String FAVORITE = "favorite";
     public static final String SCOPE_TYPE = "scopeType";
     public static final String SCOPE_FORM_KEY = "scopeFormKey";
+    public static final String MODEL_TYPE = "modelType";
+    public static final String SCHEMA_VERSION = "schemaVersion";
+    public static final String OUTCOMES = "outcomes";
+    public static final String PAGE_DATASOURCE = "pageDatasource";
+    public static final String VARIABLE = "variable";
+    public static final String SORTS = "sorts";
 
     private PageFields() {
     }
