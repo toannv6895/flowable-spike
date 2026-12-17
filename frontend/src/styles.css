@@ -1149,3 +1149,31 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .identity-sync-msg{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .identity-sync-warning{color:var(--warning)}
 .identity-sync-error{color:var(--danger)}
+
+/* AssignmentTarget picker + authority + security policy (ít chữ) */
+.assignment-picker{display:grid;gap:6px}
+.assignment-row{display:flex;gap:6px;align-items:center}
+.assignment-row>.ant-select{flex:0 1 auto;min-width:0}
+.assignment-row>.ant-select:last-of-type{flex:1 1 auto}
+.assignment-type{display:inline-flex;gap:6px;align-items:center}
+.assignment-option{display:inline-flex;gap:6px;align-items:center}
+.assignment-option code{color:var(--muted);font-size:11px}
+.assignment-empty{color:var(--warning)}
+.assignment-clear{border:0;background:transparent;cursor:pointer;color:var(--muted);padding:2px}
+.assignment-clear:hover{color:var(--danger)}
+.assignment-add-fallback{display:inline-flex;gap:4px;align-items:center;border:1px dashed var(--border);background:transparent;border-radius:999px;padding:1px 9px;font-size:12px;color:var(--muted);cursor:pointer;width:fit-content}
+.assignment-add-fallback:hover{color:var(--text)}
+.assignment-fallback{display:grid;gap:4px;border-left:2px solid var(--border);padding-left:8px}
+.assignment-fallback-label{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--muted)}
+.assignment-preview{display:flex;gap:6px;align-items:center;color:var(--muted)}
+.assignment-preview .ant-input{width:110px;flex:0 0 auto}
+.assignment-preview-result{display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center}
+.authority-fields{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.authority-check{display:inline-flex;gap:6px;align-items:center;font-size:13px;cursor:pointer}
+.authority-fields .ant-input{width:130px}
+.security-policy-editor{display:grid;gap:8px}
+.security-policy-head{display:flex;gap:8px;align-items:center;font-size:13px}
+.security-policy-rule{display:grid;gap:6px;border:1px solid var(--border);border-radius:8px;padding:8px}
+.sla-assignment{display:grid;gap:8px;margin:10px 0}
+.sla-assignment-row{display:grid;grid-template-columns:auto 170px 1fr auto;gap:8px;align-items:start}
+@media(max-width:800px){.sla-assignment-row{grid-template-columns:1fr}}

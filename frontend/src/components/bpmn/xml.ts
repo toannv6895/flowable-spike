@@ -14,6 +14,10 @@ import {
   isBoundary, isContainer, isFlowContainer, isSubProcess, nodeSize,
   parseInterfaceOperations, parseIoEntries, poolOf,
 } from './model';
+import {
+  assignmentTargetProblem, compileAssignmentTarget,
+  parseAssignmentTarget,
+} from '../assignment/assignmentTarget';
 
 type El = ModdleElement & Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -69,6 +73,16 @@ function referenceAttrs(node: BpmnNode): Record<string, string> {
   if (p.dataObjectKey) attrs.dataObjectKey = p.dataObjectKey;
   if (p.decisionKey) attrs.decisionKey = p.decisionKey;
   if (p.decisionMapping) attrs.decisionMapping = p.decisionMapping;
+  if (p.assignmentTarget) attrs.assignmentTarget = p.assignmentTarget;
+  if (p.authorityEnforce !== undefined) {
+    attrs.authorityEnforce = String(p.authorityEnforce);
+  }
+  if (p.authorityAmountVariable) {
+    attrs.authorityAmountVariable = p.authorityAmountVariable;
+  }
+  if (p.segregationOfDuties !== undefined) {
+    attrs.segregationOfDuties = String(p.segregationOfDuties);
+  }
   return attrs;
 }
 
@@ -362,17 +376,25 @@ export async function bpmnGraphToXml(
       case 'parallelGateway':
         el = m.create('bpmn:ParallelGateway', { id: node.id, name: node.label });
         break;
-      case 'userTask':
+      case 'userTask': {
+        // assignmentTarget compile xuống assignee/candidateGroups;
+        // chưa có target thì giữ legacy assignee/candidates nguyên trạng.
+        const target = parseAssignmentTarget(p.assignmentTarget);
+        const compiled = target ? compileAssignmentTarget(target) : null;
         el = m.create('bpmn:UserTask', {
-          id: node.id, name: node.label, assignee: p.assignee || undefined,
-          candidateUsers: p.candidateUsers || undefined,
-          candidateGroups: p.candidateGroups || undefined,
+          id: node.id, name: node.label,
+          assignee: compiled ? compiled.assignee : p.assignee || undefined,
+          candidateUsers: compiled
+            ? compiled.candidateUsers : p.candidateUsers || undefined,
+          candidateGroups: compiled
+            ? compiled.candidateGroups : p.candidateGroups || undefined,
           dueDate: p.dueDate || undefined,
           priority: p.priority || undefined,
           category: p.category || undefined,
           formKey: p.formKey || undefined,
         });
         break;
+      }
       case 'serviceTask':
         el = m.create('bpmn:ServiceTask', {
           id: node.id, name: node.label,
@@ -1556,6 +1578,15 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         props.dataObjectKey = reference.dataObjectKey || undefined;
         props.decisionKey = reference.decisionKey || undefined;
         props.decisionMapping = reference.decisionMapping || undefined;
+        props.assignmentTarget = reference.assignmentTarget || undefined;
+        if (reference.authorityEnforce != null) {
+          props.authorityEnforce = reference.authorityEnforce === 'true';
+        }
+        props.authorityAmountVariable =
+          reference.authorityAmountVariable || undefined;
+        if (reference.segregationOfDuties != null) {
+          props.segregationOfDuties = reference.segregationOfDuties === 'true';
+        }
       }
       const formRef = el.extensionElements?.values
         ?.find((value: El) => value.$type === 'form:Reference');
@@ -2192,6 +2223,15 @@ export function bpmnLocalProblemItems(graph: BpmnGraph): BpmnProblemItem[] {
       return { message, nodeId: node?.id };
     });
   for (const node of graph.nodes) {
+    if (node.type === 'userTask') {
+      const problem = assignmentTargetProblem(node.props.assignmentTarget);
+      if (problem) {
+        items.push({
+          message: `User task "${node.label}": ${problem}.`,
+          nodeId: node.id,
+        });
+      }
+    }
     if (node.type === 'userTask' && node.props.assignee
       && (node.props.candidateUsers || node.props.candidateGroups)) {
       items.push({

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.example.spike.assignment.application.AssignmentTargetService;
 import com.example.spike.form.application.FormTaskService;
 import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.sla.domain.InstanceStates;
@@ -73,27 +74,33 @@ public class WorkTaskService {
     private final FormTaskService formTaskService;
     private final SlaInstanceRepository slaInstanceRepository;
     private final CanonicalMembershipService membership;
+    private final AssignmentTargetService assignmentTargets;
 
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
                            FormTaskService formTaskService,
                            SlaInstanceRepository slaInstanceRepository,
-                           CanonicalMembershipService membership) {
+                           CanonicalMembershipService membership,
+                           AssignmentTargetService assignmentTargets) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.formTaskService = formTaskService;
         this.slaInstanceRepository = slaInstanceRepository;
         this.membership = membership;
+        this.assignmentTargets = assignmentTargets;
     }
 
     /**
-     * Session/token groups union canonical membership read-model: an IdP
-     * group change applies after one sync cycle, no re-login needed.
+     * Session/token groups union canonical membership read-model and the
+     * assignment virtual groups (org:unit:/org:position:/role: queues):
+     * an IdP group change applies after one sync cycle, no re-login
+     * needed, and dynamic queue tasks match their current members.
      */
     private Set<String> effectiveGroups(String tenant, String userId,
                                         Set<String> userGroups) {
         Set<String> effective = new java.util.LinkedHashSet<>(
                 userGroups == null ? Set.of() : userGroups);
         effective.addAll(membership.authoritiesForUser(tenant, userId));
+        effective.addAll(assignmentTargets.virtualGroupsForUser(tenant, userId));
         return effective;
     }
 

@@ -41,9 +41,13 @@ public class SlaDefinitionService {
         return validator.validate(content);
     }
 
+    public List<ValidationProblem> validate(String tenantId, JsonNode content) {
+        return validator.validate(tenantId, content);
+    }
+
     @Transactional
     public SlaDefinition deploy(String tenantId, JsonNode content, String actor) {
-        List<ValidationProblem> problems = validator.validate(content);
+        List<ValidationProblem> problems = validator.validate(tenantId, content);
         if (!problems.isEmpty()) {
             throw new SlaException(ErrorCodes.DEFINITION_INVALID, 400,
                     "SLA definition is invalid", problems);

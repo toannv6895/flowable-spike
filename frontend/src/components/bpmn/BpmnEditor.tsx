@@ -38,6 +38,12 @@ import {
 } from './xml';
 import { BpmnCanvasEditor, BpmnSelection, createBpmnEditor } from './diagram';
 import { BpmnSimulation, SimState } from './simulation';
+import {
+  AssignmentTargetPicker, AuthorityFields,
+} from '../assignment/AssignmentTargetPicker';
+import {
+  bpmnAssignmentPatch, effectiveAssignmentTarget,
+} from '../assignment/assignmentTarget';
 
 const PALETTE_GLYPH: Record<BpmnNodeType, string> = {
   startEvent: '○',
@@ -1077,21 +1083,37 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 (label) => patchNode({}, label))}
               {(selectedNode.type === 'userTask') && (
                 <>
-                  {propField('Assignee', 'Người được giao task (flowable:assignee).',
-                    selectedNode.props.assignee,
-                    (assignee) => patchNode({ assignee }), 'vd: olivia')}
+                  <div className="field">
+                    <label>Assignee <Hint text="AssignmentTarget: user/group/role/org unit/position/manager/authority/case role/expression. Compile xuống flowable:assignee/candidateGroups." /></label>
+                    <AssignmentTargetPicker
+                      identity={identity}
+                      value={effectiveAssignmentTarget(
+                        selectedNode.props.assignmentTarget, selectedNode.props)}
+                      onChange={(target) =>
+                        patchNode(bpmnAssignmentPatch(target))}
+                    />
+                    <AuthorityFields
+                      value={selectedNode.props}
+                      onChange={(patch) => patchNode(patch)}
+                    />
+                  </div>
                   {propField('Form key', 'Form mở khi làm task (sr:reference formKey).',
                     selectedNode.props.formKey,
                     (formKey) => patchNode({ formKey }), 'vd: loanApplication')}
                   {propField('SLA key', 'SLA áp cho task (sr:reference slaKey).',
                     selectedNode.props.slaKey,
                     (slaKey) => patchNode({ slaKey }), 'vd: loanApplicationSLA')}
-                  {propField('Candidate users', 'Danh sách user cách nhau dấu phẩy (flowable:candidateUsers).',
-                    selectedNode.props.candidateUsers,
-                    (candidateUsers) => patchNode({ candidateUsers }))}
-                  {propField('Candidate groups', 'Danh sách group cách nhau dấu phẩy.',
-                    selectedNode.props.candidateGroups,
-                    (candidateGroups) => patchNode({ candidateGroups }))}
+                  {!selectedNode.props.assignmentTarget
+                    && !effectiveAssignmentTarget(undefined, selectedNode.props)
+                    && (selectedNode.props.candidateUsers
+                      || selectedNode.props.candidateGroups) && (<>
+                    {propField('Candidate users', 'Legacy: nhiều candidate, cách nhau dấu phẩy.',
+                      selectedNode.props.candidateUsers,
+                      (candidateUsers) => patchNode({ candidateUsers }))}
+                    {propField('Candidate groups', 'Legacy: nhiều candidate, cách nhau dấu phẩy.',
+                      selectedNode.props.candidateGroups,
+                      (candidateGroups) => patchNode({ candidateGroups }))}
+                  </>)}
                   {propField('Due date', 'ISO date hoặc biểu thức, vd ${dueDate}.',
                     selectedNode.props.dueDate,
                     (dueDate) => patchNode({ dueDate }))}

@@ -11,6 +11,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.assignment.application.AuthorityEnforcementService;
 import com.example.spike.notification.domain.ErrorCodes;
 import com.example.spike.notification.domain.NotificationDefaults;
 import com.example.spike.notification.domain.NotificationException;
@@ -59,16 +60,19 @@ public class ApprovalLinkService {
     private final NotificationProperties properties;
     private final CmmnTaskService cmmnTaskService;
     private final TaskService taskService;
+    private final AuthorityEnforcementService authorityEnforcement;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public ApprovalLinkService(ApprovalLinkRepository repository,
                                NotificationProperties properties,
                                CmmnTaskService cmmnTaskService,
-                               TaskService taskService) {
+                               TaskService taskService,
+                               AuthorityEnforcementService authorityEnforcement) {
         this.repository = repository;
         this.properties = properties;
         this.cmmnTaskService = cmmnTaskService;
         this.taskService = taskService;
+        this.authorityEnforcement = authorityEnforcement;
     }
 
     /**
@@ -143,6 +147,18 @@ public class ApprovalLinkService {
         Map<String, Object> variables = Map.of(
                 "outcome", chosen,
                 "approved", OUTCOME_APPROVE.equals(chosen));
+        // Authority-enforced tasks stay enforced on the link path: the
+        // link creator is the completer identity (fail closed, 403).
+        Task linkTask = ENGINE_CMMN.equals(link.getTaskEngine())
+                ? cmmnTaskService.createTaskQuery().taskId(link.getTaskId())
+                        .singleResult()
+                : taskService.createTaskQuery().taskId(link.getTaskId())
+                        .singleResult();
+        if (linkTask != null) {
+            authorityEnforcement.enforceComplete(link.getTenantId(), linkTask,
+                    ENGINE_CMMN.equals(link.getTaskEngine()), link.getCreatedBy(),
+                    variables);
+        }
         try {
             if (ENGINE_CMMN.equals(link.getTaskEngine())) {
                 cmmnTaskService.complete(link.getTaskId(), variables);

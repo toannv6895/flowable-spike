@@ -84,6 +84,11 @@ import { AntdFormView } from './AntdFormView';
 import { GridOverlay, GridHighlight } from './GridOverlay';
 import { FormProblems } from './FormProblems';
 import { PaletteTypeIcon } from './PaletteIcons';
+import { AssignmentTargetPicker } from './assignment/AssignmentTargetPicker';
+import {
+  AssignmentTargetType, parseAssignmentTarget,
+  serializeAssignmentTarget,
+} from './assignment/assignmentTarget';
 
 // Builder kéo-thả tự xây trên schema riêng (KHÔNG editor ngoài: editor đó sửa
 // antd schema, còn nguồn sự thật ở đây là schema của mình). HTML5 drag-drop
@@ -907,6 +912,7 @@ export function FormBuilder({
               onChange={(event) => setPropQuery(event.target.value)} />
             {selected ? (
               <PropertyPanel
+                identity={identity}
                 component={selected}
                 variables={variables.filter((v) => v !== selected.variable)}
                 onPatch={patchSelected}
@@ -1108,7 +1114,8 @@ export function FormBuilder({
   );
 }
 
-function PropertyPanel({ component, variables, onPatch }: {
+function PropertyPanel({ identity, component, variables, onPatch }: {
+  identity: Identity;
   component: FormComponent;
   variables: string[];
   onPatch: (patch: Partial<FormComponent>) => void;
@@ -1302,6 +1309,28 @@ function PropertyPanel({ component, variables, onPatch }: {
             <option value="group">Group</option>
             <option value="userGroup">User + Group</option>
           </select>
+        </div>
+      )}
+      {['userPicker', 'person', 'groupOfPeople'].includes(component.type) && (
+        <div className="field">
+          <label>Assignment <Hint text="AssignmentTarget giới hạn nguồn chọn của picker (user/group/role/org unit/position/manager/authority/case role/expression)." /></label>
+          <AssignmentTargetPicker
+            identity={identity}
+            types={(component.type === 'person'
+              ? ['user', 'managerOf', 'orgUnitManager', 'authority', 'expression']
+              : component.type === 'groupOfPeople'
+                ? ['group', 'role', 'orgUnit', 'position']
+                : undefined) as AssignmentTargetType[] | undefined}
+            value={parseAssignmentTarget(component.assignmentTarget)}
+            onChange={(target) => onPatch({
+              assignmentTarget: serializeAssignmentTarget(target),
+              pickerKind: !target ? component.pickerKind
+                : target.type === 'user' || target.type === 'managerOf'
+                  || target.type === 'orgUnitManager'
+                  || target.type === 'authority'
+                  || target.type === 'expression' ? 'user' : 'group',
+            })}
+          />
         </div>
       )}
       {component.type === 'file' && (

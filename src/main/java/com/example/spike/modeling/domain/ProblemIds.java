@@ -182,6 +182,17 @@ public final class ProblemIds {
     public static final String CMMN_CASE_FILE_NOT_COMPILABLE =
             "CMMN_CASE_FILE_NOT_COMPILABLE";
 
+    /** AssignmentTarget in node props / sr:reference names an unknown key
+     *  or is malformed; deploy blocks. A known-but-empty queue is the
+     *  warning variant (members may arrive before runtime). */
+    public static final String ASSIGNMENT_TARGET_INVALID =
+            "ASSIGNMENT_TARGET_INVALID";
+    public static final String ASSIGNMENT_TARGET_EMPTY =
+            "ASSIGNMENT_TARGET_EMPTY";
+    /** authorityEnforce without authorityAmountVariable (defaults apply). */
+    public static final String AUTHORITY_CONFIG_INCOMPLETE =
+            "AUTHORITY_CONFIG_INCOMPLETE";
+
     private ProblemIds() {
     }
 }

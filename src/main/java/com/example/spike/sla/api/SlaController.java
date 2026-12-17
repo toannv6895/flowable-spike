@@ -137,7 +137,7 @@ public class SlaController {
                                                   @RequestBody(required = false) JsonNode content) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessSlas(identity);
-        List<ValidationProblem> problems = definitionService.validate(content);
+        List<ValidationProblem> problems = definitionService.validate(identity.effectiveTenant(), content);
         return Map.of("validationStatus", problems.isEmpty() ? "valid" : "error",
                 "validations", problems);
     }

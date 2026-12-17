@@ -104,6 +104,7 @@ public class CmmnRuntimeService {
     private final CaseRoleEnforcer caseRoleEnforcer;
     private final GenericEventListenerRegistrar eventListenerRegistrar;
     private final HttpTaskCompiler httpTaskCompiler;
+    private final ModelingValidationService validationService;
 
     public CmmnRuntimeService(ModelingDefinitionService definitionService,
                               CmmnRepositoryService cmmnRepositoryService,
@@ -115,7 +116,8 @@ public class CmmnRuntimeService {
                               CmmnConditionEvaluator conditionEvaluator,
                               CaseRoleEnforcer caseRoleEnforcer,
                               GenericEventListenerRegistrar eventListenerRegistrar,
-                              HttpTaskCompiler httpTaskCompiler) {
+                              HttpTaskCompiler httpTaskCompiler,
+                              ModelingValidationService validationService) {
         this.definitionService = definitionService;
         this.cmmnRepositoryService = cmmnRepositoryService;
         this.cmmnRuntimeService = cmmnRuntimeService;
@@ -127,11 +129,13 @@ public class CmmnRuntimeService {
         this.caseRoleEnforcer = caseRoleEnforcer;
         this.eventListenerRegistrar = eventListenerRegistrar;
         this.httpTaskCompiler = httpTaskCompiler;
+        this.validationService = validationService;
     }
 
     public DeployResult deploy(String tenantId, String key) {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
+        validationService.requireAssignmentDeployable(tenantId, definition);
         String xml = requireXml(definition);
         // OMG case file is not run by the OSS CMMN engine: compile
         // items to case variables + variable-listener sentries +
@@ -197,7 +201,7 @@ public class CmmnRuntimeService {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
         List<String> warnings = new ArrayList<>(
-                securityPolicyService.enforce(tenantId, callerGroups,
+                securityPolicyService.enforce(tenantId, callerUserId, callerGroups,
                         SecurityPolicyKeys.all(definition), "case start"));
         if (latestDeployed(tenantId, key) == null) {
             warnings.addAll(deploy(tenantId, key).warnings());
@@ -292,9 +296,17 @@ public class CmmnRuntimeService {
     public CaseView triggerUserEvent(String tenantId, String caseInstanceId,
                                      String planItemDefinitionId,
                                      Set<String> callerGroups) {
+        return triggerUserEvent(tenantId, caseInstanceId, planItemDefinitionId,
+                callerGroups, null);
+    }
+
+    public CaseView triggerUserEvent(String tenantId, String caseInstanceId,
+                                     String planItemDefinitionId,
+                                     Set<String> callerGroups, String callerUserId) {
         CaseInstance instance = requireCase(tenantId, caseInstanceId);
         List<String> warnings = enforcePolicy(tenantId, instance,
-                planItemDefinitionId, callerGroups, "user event trigger");
+                planItemDefinitionId, callerGroups, callerUserId,
+                "user event trigger");
         String definitionId = requireDefinitionId(planItemDefinitionId);
         List<PlanItemInstance> matches = matches(caseInstanceId, definitionId);
         if (matches.isEmpty() && !definitionKnown(instance, definitionId)) {
@@ -338,9 +350,17 @@ public class CmmnRuntimeService {
     public CaseView planDiscretionary(String tenantId, String caseInstanceId,
                                       String planItemDefinitionId,
                                       Set<String> callerGroups) {
+        return planDiscretionary(tenantId, caseInstanceId, planItemDefinitionId,
+                callerGroups, null);
+    }
+
+    public CaseView planDiscretionary(String tenantId, String caseInstanceId,
+                                      String planItemDefinitionId,
+                                      Set<String> callerGroups, String callerUserId) {
         CaseInstance instance = requireCase(tenantId, caseInstanceId);
         List<String> warnings = enforcePolicy(tenantId, instance,
-                planItemDefinitionId, callerGroups, "discretionary planning");
+                planItemDefinitionId, callerGroups, callerUserId,
+                "discretionary planning");
         String definitionId = requireDefinitionId(planItemDefinitionId);
         List<PlanItemInstance> matches = matches(caseInstanceId, definitionId);
         if (matches.isEmpty() && !definitionKnown(instance, definitionId)) {
@@ -458,7 +478,8 @@ public class CmmnRuntimeService {
      */
     private List<String> enforcePolicy(String tenantId, CaseInstance instance,
                                        String planItemDefinitionId,
-                                       Set<String> callerGroups, String action) {
+                                       Set<String> callerGroups, String callerUserId,
+                                       String action) {
         String key = instance.getCaseDefinitionKey();
         if (key == null || !definitionService.exists(
                 tenantId, ModelingTypes.CMMN, key)) {
@@ -467,7 +488,7 @@ public class CmmnRuntimeService {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
         List<String> warnings = new ArrayList<>(
-                securityPolicyService.enforce(tenantId, callerGroups,
+                securityPolicyService.enforce(tenantId, callerUserId, callerGroups,
                         SecurityPolicyKeys.forNode(definition,
                                 planItemDefinitionId),
                         action));

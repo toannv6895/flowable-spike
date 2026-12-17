@@ -69,6 +69,25 @@ public class CanonicalMembershipService {
                 .map(GroupMember::getUserId).distinct().sorted().toList();
     }
 
+    /** Active canonical group/role definition, or null. */
+    public CanonicalGroup findGroup(String tenantId, String kind, String groupKey) {
+        String tenant = tenantId == null || tenantId.isBlank()
+                ? "default" : tenantId;
+        if (groupKey == null || groupKey.isBlank()) {
+            return null;
+        }
+        return groups.findByTenantIdAndKindAndGroupKey(tenant, kind, groupKey.trim())
+                .filter(CanonicalGroup::isActive).orElse(null);
+    }
+
+    /** All active canonical group/role definitions of the tenant. */
+    public List<CanonicalGroup> listGroups(String tenantId) {
+        String tenant = tenantId == null || tenantId.isBlank()
+                ? "default" : tenantId;
+        var rows = groups.findByTenantIdAndActiveTrueOrderByKindAscGroupKeyAsc(tenant);
+        return rows == null ? List.of() : rows;
+    }
+
     public boolean groupExists(String tenantId, String groupKey) {
         String tenant = tenantId == null || tenantId.isBlank()
                 ? "default" : tenantId;

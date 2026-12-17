@@ -30,6 +30,9 @@ public class DesignSecurityPolicyEntity {
     private String policyKey;
     @Column(name = "allowed_groups", length = 2000)
     private String allowedGroups;
+    /** JSON array of AssignmentTarget objects; subject must match one. */
+    @Column(name = "assignment_targets_json", length = 4000)
+    private String assignmentTargetsJson;
     @Column(nullable = false)
     private int version;
     @Column(name = "created_at", nullable = false)
@@ -53,6 +56,8 @@ public class DesignSecurityPolicyEntity {
     public String getTenantId() { return tenantId; }
     public String getPolicyKey() { return policyKey; }
     public String getAllowedGroups() { return allowedGroups; }
+    public String getAssignmentTargetsJson() { return assignmentTargetsJson; }
+    public void setAssignmentTargetsJson(String v) { assignmentTargetsJson = v; }
     public int getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

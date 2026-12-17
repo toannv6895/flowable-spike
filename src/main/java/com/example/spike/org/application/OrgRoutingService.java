@@ -96,6 +96,31 @@ public class OrgRoutingService {
                 null, null).userId();
     }
 
+    /**
+     * Manager of an org unit by code, walking up parents (delegate
+     * applied), or null. Expression bean for AssignmentTarget
+     * {@code orgUnitManager} with a unit-code key; distinct from
+     * {@link #orgUnitManagerOf(String)} whose argument is a user id.
+     */
+    public String orgUnitManagerOfUnit(String unitCode) {
+        if (unitCode == null || unitCode.isBlank()) {
+            return null;
+        }
+        String tenant = OrgDefaults.DEFAULT_TENANT;
+        OrgUnit unit = units.findByTenantIdAndCode(tenant, unitCode.trim())
+                .orElse(null);
+        if (unit == null) {
+            return null;
+        }
+        List<String> audit = new ArrayList<>();
+        String manager = unitManagerWalkingUp(tenant, unit.getId(), null, audit);
+        if (manager == null) {
+            return null;
+        }
+        return applyDelegation(tenant, manager,
+                OrgDefaults.SCOPE_ASSIGNMENT, audit).userId();
+    }
+
     /** Current holder of a position code (delegate applied), or null. */
     public String positionHolder(String positionCode) {
         return positionHolder(OrgDefaults.DEFAULT_TENANT, positionCode);
@@ -462,6 +487,36 @@ public class OrgRoutingService {
             }
         }
         return limit;
+    }
+
+    // ------------------------------------------- assignment/authority helpers
+
+    /** Final delegate for a user under a scope (the user themself if none). */
+    public String delegatedUser(String tenant, String userId, String scope) {
+        if (userId == null || userId.isBlank()) {
+            return userId;
+        }
+        return applyDelegation(OrgDefaults.normalizeTenant(tenant), userId.trim(),
+                scope, new ArrayList<>()).userId();
+    }
+
+    /** Effective approval limit incl. authority delegated to this user. */
+    public BigDecimal effectiveAuthorityLimit(String tenant, String userId) {
+        if (userId == null || userId.isBlank()) {
+            return null;
+        }
+        return effectiveLimit(OrgDefaults.normalizeTenant(tenant), userId.trim(),
+                new ArrayList<>());
+    }
+
+    /** True when an active org profile exists for the user. */
+    public boolean isActiveUser(String tenant, String userId) {
+        return activeUserId(OrgDefaults.normalizeTenant(tenant), userId) != null;
+    }
+
+    /** Active holders of a position code, primary first. */
+    public List<String> positionHolders(String tenant, String positionCode) {
+        return holders(OrgDefaults.normalizeTenant(tenant), positionCode, null, null);
     }
 
     // ------------------------------------------------------------- delegation

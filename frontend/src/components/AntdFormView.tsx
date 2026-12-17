@@ -38,6 +38,10 @@ import {
   ImageGalleryView, ListView, MasterDetailView, PdfViewerView,
   QueryTableView, ServiceModelTableView, WorkListView,
 } from './AntdDisplay';
+import { assignmentApi } from './assignment/api';
+import {
+  KEY_TARGET_TYPES, parseAssignmentTarget,
+} from './assignment/assignmentTarget';
 
 export { AntdPageView } from './AntdDisplay';
 
@@ -98,10 +102,26 @@ function datasourceOptions(ctx: Ctx, c: FormComponent) {
 function PickerField(props: {
   ctx: Ctx; kind: string; multiple?: boolean; disabled?: boolean;
   tabIndex?: number;
+  /** AssignmentTarget JSON: giới hạn options theo type/key. */
+  assignmentTarget?: string;
   value?: string | string[]; onChange?: (v: string | string[]) => void;
 }) {
   const { ctx } = props;
   const options = useOptions(ctx.identity, async () => {
+    const target = parseAssignmentTarget(props.assignmentTarget);
+    if (target && KEY_TARGET_TYPES.includes(target.type)) {
+      const found = await assignmentApi.options(ctx.identity, target.type)
+        .catch(() => []);
+      const scoped = target.key
+        ? found.filter((option) => option.key === target.key) : found;
+      const list = scoped.length ? scoped
+        : target.key ? [{ key: target.key, label: target.key }] : [];
+      return list.map((option) => ({
+        label: option.label,
+        value: target.type === 'user' || props.multiple
+          ? option.key : `group:${option.key}`,
+      }));
+    }
     const kinds: ('user' | 'group')[] = props.kind === 'group' ? ['group']
       : props.kind === 'user' ? ['user'] : ['user', 'group'];
     const all: { label: string; value: string }[] = [];
@@ -116,7 +136,7 @@ function PickerField(props: {
         : opts));
     }
     return all;
-  }, [ctx.identity, props.kind, props.multiple]);
+  }, [ctx.identity, props.kind, props.multiple, props.assignmentTarget]);
   return (
     <Select
       showSearch allowClear disabled={props.disabled} tabIndex={props.tabIndex}
@@ -636,15 +656,15 @@ function FieldControl(props: {
     case 'file':
       return <FileField ctx={ctx} component={c} disabled={props.disabled} />;
     case 'userPicker':
-      return <PickerField ctx={ctx} kind={c.pickerKind ?? 'userGroup'} disabled={props.disabled} tabIndex={c.tabIndex} />;
+      return <PickerField ctx={ctx} kind={c.pickerKind ?? 'userGroup'} assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} />;
     case 'person':
       // Một user duy nhất; Select hiển thị nhãn của user đã chọn.
-      return <PickerField ctx={ctx} kind="user" disabled={props.disabled} tabIndex={c.tabIndex} />;
+      return <PickerField ctx={ctx} kind="user" assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} />;
     case 'dataObjectSelect':
     case 'serviceModelSelect':
       return <Select {...common} showSearch allowClear options={options} />;
     case 'groupOfPeople':
-      return <PickerField ctx={ctx} kind="group" multiple disabled={props.disabled} tabIndex={c.tabIndex} />;
+      return <PickerField ctx={ctx} kind="group" multiple assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} />;
     case 'richText': return <RichTextField disabled={props.disabled} />;
     case 'signature':
       return <SignatureField disabled={props.disabled} locale={ctx.locale} />;

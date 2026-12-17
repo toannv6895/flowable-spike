@@ -12,15 +12,25 @@ import { describeError, workApi } from '../../formspike/api';
 import { normalizeFormDefinition } from '../../formspike/normalize';
 import type { ComponentType, FormSchema } from '../../formspike/schema';
 import { resolveLabel } from '../../formspike/schema';
-import { CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType, LifecyclePreset } from './model';
 import {
-  AssigneeType, LIFECYCLE_AUTOMATION_DELEGATE, LifecycleStage, LifecycleStep,
+  CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType, LifecyclePreset,
+  parseCaseRoles,
+} from './model';
+import {
+  AssignmentTargetPicker, AuthorityFields,
+} from '../assignment/AssignmentTargetPicker';
+import {
+  assignmentTargetLabel, cmmnAssignmentPatch,
+  deriveCmmnAssignmentTarget, parseAssignmentTarget,
+} from '../assignment/assignmentTarget';
+import {
+  LIFECYCLE_AUTOMATION_DELEGATE, LifecycleStage, LifecycleStep,
   addLifecyclePreset, addLifecycleProcess,
   addLifecycleSentry, addLifecycleStage,
   deleteLifecycleNode, deleteLifecycleSentry, emailVariables,
-  expressionAssignee, insertEmailVariable,
+  insertEmailVariable,
   moveLifecycleStage, moveLifecycleStep,
-  moveLifecycleStepToProcess, patchAssigneeRouting, patchLifecycleNode,
+  moveLifecycleStepToProcess, patchLifecycleNode,
   patchLifecycleSentry, projectLifecycle, renameLifecycleNode,
 } from './lifecycle';
 
@@ -90,9 +100,13 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
         <span>{step.node.label}</span>
       </div>
       <div className="lifecycle-chips">
-        {(step.node.props.assignee || step.node.props.candidates) && (
+        {(step.node.props.assignmentTarget || step.node.props.assignee
+          || step.node.props.candidates) && (
           <span className="lifecycle-chip"><UserOutlined aria-hidden />
-            {step.node.props.assignee || step.node.props.candidates}</span>
+            {step.node.props.assignmentTarget
+              ? assignmentTargetLabel(parseAssignmentTarget(
+                step.node.props.assignmentTarget))
+              : step.node.props.assignee || step.node.props.candidates}</span>
         )}
         {step.node.props.formKey && (
           <span className="lifecycle-chip"><FormOutlined aria-hidden />
@@ -454,55 +468,29 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                 {selected.type === 'humanTask' ? (
                   <>
                     <div className="field">
-                      <label>Assignee type <Hint text="User/Group/Expression/Decision/Initiator." /></label>
-                      <select aria-label="Assignee type"
-                        value={selected.props.assigneeType ?? 'user'}
-                        onChange={(e) => onChange(patchAssigneeRouting(
-                          graph, selected.id, e.target.value as AssigneeType))}>
-                        <option value="user">User</option>
-                        <option value="group">Group</option>
-                        <option value="expression">Expression</option>
-                        <option value="decision">Decision</option>
-                        <option value="initiator">Initiator</option>
-                      </select>
+                      <label>Assignee <Hint text="AssignmentTarget: user/group/role/org unit/position/manager/authority/case role/expression. Lifecycle/Diagram/XML cùng data." /></label>
+                      <AssignmentTargetPicker
+                        identity={identity}
+                        caseRoles={parseCaseRoles(graph.caseProps?.caseRoles)
+                          .map((role) => role.name)}
+                        value={parseAssignmentTarget(
+                          selected.props.assignmentTarget)
+                          ?? deriveCmmnAssignmentTarget(selected.props)}
+                        onChange={(target) =>
+                          patch(cmmnAssignmentPatch(target))}
+                      />
+                      <AuthorityFields
+                        value={selected.props}
+                        onChange={(authorityPatch) => patch(authorityPatch)}
+                      />
                     </div>
-                    {(selected.props.assigneeType ?? 'user') === 'user'
-                      && textField('Assignee', 'CMMN humanTask assignee.',
-                        selected.props.assignee,
-                        (v) => patch({ assignee: v || undefined }), 'vd olivia')}
-                    {selected.props.assigneeType === 'group'
-                      && textField('Candidate groups',
-                        'flowable:candidateGroups, cách nhau dấu phẩy.',
-                        selected.props.candidates,
-                        (v) => patch({ candidates: v || undefined }))}
-                    {selected.props.assigneeType === 'expression'
-                      && textField('Assignee expression',
-                        'Biến/biểu thức xác định assignee; assignee = ${...}.',
-                        selected.props.assigneeExpression,
-                        (v) => patch({
-                          assigneeExpression: v || undefined,
-                          assignee: expressionAssignee(v),
-                        }), 'managerId')}
-                    {selected.props.assigneeType === 'decision' && (
-                      <>
-                        {textField('Routing decision',
-                          'DMN decision key; assignee = ${routingAssignee}.',
-                          selected.props.routingDecisionKey,
-                          (v) => patch({
-                            routingDecisionKey: v || undefined,
-                            assignee: '${routingAssignee}',
-                          }), 'routingDecision')}
-                        <p className="lifecycle-note">
-                          Thêm Decision task trước step này để decision
-                          gán routingAssignee.
-                        </p>
-                      </>
-                    )}
-                    {selected.props.assigneeType === 'initiator' && (
-                      <p className="lifecycle-note">
-                        Assignee = {'${initiator}'} (người khởi tạo case).
-                      </p>
-                    )}
+                    {(selected.props.assigneeType === 'decision'
+                      || selected.props.routingDecisionKey) && (
+                      textField('Routing decision',
+                        'DMN decision key; assignee = ${routingAssignee}.',
+                        selected.props.routingDecisionKey,
+                        (v) => patch({ routingDecisionKey: v || undefined }),
+                        'routingDecision'))}
                   </>
                 ) : (
                   <>

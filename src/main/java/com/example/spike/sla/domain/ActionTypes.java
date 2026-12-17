@@ -36,8 +36,15 @@ public final class ActionTypes {
     public static final String SELECTION_EXPRESSION = "expression";
     public static final String SELECTION_ORG_RULE = "orgRule";
     public static final String TARGET_TYPE_ORG = "org";
+    /**
+     * Unified AssignmentTarget selection: entry carries an
+     * {@code assignmentTarget} object (or a {@code target} object) resolved
+     * by the assignment module; entry {@code type} may be omitted, then
+     * assignee/candidateUsers/candidateGroups all apply.
+     */
+    public static final String SELECTION_ASSIGNMENT_TARGET = "assignmentTarget";
     public static final Set<String> SELECTION_TYPES = Set.of(SELECTION_STATIC,
-            SELECTION_EXPRESSION, SELECTION_ORG_RULE);
+            SELECTION_EXPRESSION, SELECTION_ORG_RULE, SELECTION_ASSIGNMENT_TARGET);
     /** Email recipient prefix resolving through the org directory: org:&lt;rule&gt;[:arg]. */
     public static final String EMAIL_ORG_PREFIX = "org:";
     public static final Set<String> EMAIL_ROLES = Set.of("starter", "owner", "assignee", "candidates",
