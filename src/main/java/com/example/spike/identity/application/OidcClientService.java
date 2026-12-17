@@ -261,6 +261,10 @@ public class OidcClientService {
      * secret when configured), validates the ID token (signature,
      * issuer, audience = client id, expiry, nonce), merges userinfo
      * claims when the IdP exposes them, and returns tokens + claims.
+     * Access-token JWT claims fill gaps only (WSO2/Asgardeo releases
+     * groups/roles/email as access-token attributes while the ID
+     * token and userinfo carry just sub/org); userinfo and the ID
+     * token override them, in that order.
      */
     public CompletedLogin completeLogin(String code, String state) {
         requireBffConfigured();
@@ -278,7 +282,8 @@ public class OidcClientService {
                 "code", code,
                 "redirect_uri", redirectUri(),
                 "code_verifier", login.codeVerifier()));
-        Map<String, Object> claims = new LinkedHashMap<>();
+        Map<String, Object> claims = new LinkedHashMap<>(
+                accessTokenClaims(tokens.accessToken()));
         if (!isBlank(tokens.accessToken())
                 && !isBlank(endpoints().userInfoUri())) {
             try {
@@ -320,10 +325,45 @@ public class OidcClientService {
 
     /** Claims from a refreshed ID token, when the IdP issued one. */
     public Map<String, Object> refreshedClaims(TokenResponse tokens) {
-        if (isBlank(tokens.idToken())) {
+        Map<String, Object> claims = new LinkedHashMap<>(
+                accessTokenClaims(tokens.accessToken()));
+        if (!isBlank(tokens.idToken())) {
+            claims.putAll(validateIdToken(tokens.idToken(), null));
+        }
+        return claims;
+    }
+
+    /**
+     * Claims of a JWT access token received directly from the token
+     * endpoint, signature/expiry verified against the IdP JWKS and
+     * issuer checked when configured. Opaque or unverifiable access
+     * tokens contribute nothing. Audience is not checked: access
+     * tokens are issued for resource servers, not this client.
+     */
+    private Map<String, Object> accessTokenClaims(String accessToken) {
+        if (isBlank(accessToken)
+                || accessToken.chars().filter(c -> c == '.').count()
+                        != 2) {
             return Map.of();
         }
-        return validateIdToken(tokens.idToken(), null);
+        try {
+            Map<String, Object> claims = validateJwt(accessToken);
+            String issuer = endpoints().issuer();
+            String tokenIssuer =
+                    IdentityClaimMapper.text(claims, "iss");
+            if (!isBlank(issuer) && tokenIssuer != null
+                    && !issuer.equals(tokenIssuer)) {
+                LOG.warn("OIDC access token issuer {} does not match "
+                        + "configured issuer; ignoring its claims",
+                        tokenIssuer);
+                return Map.of();
+            }
+            return claims;
+        } catch (RuntimeException e) {
+            LOG.warn("OIDC access token claims not usable: {}",
+                    e.getMessage());
+            return Map.of();
+        }
     }
 
     // --- introspection / userinfo -----------------------------------

@@ -149,6 +149,11 @@ public class IdentityClaimMapper {
                     false, roles);
         }
         List<String> roleValues = values(claims, names.roles());
+        if (roleValues.isEmpty()) {
+            // WSO2/Asgardeo releases application roles under
+            // application_roles when the roles claim is not released.
+            roleValues = values(claims, "application_roles");
+        }
         if (roleValues.isEmpty()
                 && IdentityProperties.PRESET_WSO2.equalsIgnoreCase(
                         String.valueOf(oidc.getPreset()))) {

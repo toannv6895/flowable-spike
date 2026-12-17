@@ -1,11 +1,13 @@
 # Identity status
 
-## P1 — OIDC BFF (browser SSO) — implemented, fake-IdP tested
+## P1 — OIDC BFF (browser SSO) — implemented, Asgardeo real-IdP tested
 
 Generic OIDC, one code path for Entra/Keycloak/Okta/WSO2; presets only
 set claim/scope defaults (research `identity-entra-research.md` §4/6.5).
-Real IdP verification (Keycloak/WSO2 container, Entra/Okta tenant) is
-still outstanding — tests run against a local fake IdP.
+Unit tests run against a local fake IdP; a real WSO2 Asgardeo tenant
+was verified end-to-end on 2026-12-17 (details in Partials below).
+Keycloak/WSO2 container and Entra/Okta tenant verification is still
+outstanding.
 
 ### Flow
 
@@ -73,7 +75,15 @@ user=`sub`, groups=`groups`, roles=`roles`, tenant=`tenant_id`.
 
 ### Claim mapping (`IdentityClaimMapper`, shared by BFF/Bearer/opaque)
 
-Groups + roles merged; `GROUP_x` → group `x`, `TENANT_x` → tenant
+BFF claim sources, lowest priority first: access-token JWT claims
+(signature/expiry verified, issuer checked; opaque tokens contribute
+nothing), userinfo, ID token. WSO2/Asgardeo releases
+groups/roles/email as access-token attributes while its ID token and
+userinfo carry only sub/org, so the access-token fill is what makes
+that shape work; ID-token/userinfo values always win.
+Groups + roles merged (`application_roles` is the roles fallback
+when `roles` is absent, then the WSO2 legacy role claim);
+`GROUP_x` → group `x`, `TENANT_x` → tenant
 `x`, `USER_DEFINITION_KEY_x` → `userDefinitionKey` + group
 `user-definition-key:x`; leading `/` stripped (Keycloak paths);
 `group-mappings` applied to raw and stripped values. Tenant order:
@@ -110,7 +120,8 @@ dev-header identity in localStorage.
 `OidcBffTest` (fake IdP behind the `OidcClientService.Transport`
 seam — sandbox blocks loopback TCP: discovery, authorize, token
 with PKCE + client-secret verification, userinfo, JWKS, introspect):
-login/callback/session/claim mapping, CSRF 403→pass, refresh +
+login/callback/session/claim mapping, access-token-claims gap-fill
+(minimal ID token + sub-only userinfo), CSRF 403→pass, refresh +
 rotation, RP logout URL, back-channel logout by sid (+ invalid token
 400), opaque introspection active/inactive, preset defaults,
 BffSessionService API, plain-secret rejection.
@@ -123,12 +134,35 @@ mapping.
   shared across replicas (storage-agnostic API, JDBC/Redis later).
 - No real IdP test yet (Keycloak/WSO2 container, Entra/Okta tenant);
   Entra groups overage not resolved (Graph directory P1).
-  2026-12-17 Asgardeo (WSO2) attempt: discovery/client/redirect URI
-  verified, unauthenticated frontend guard redirects straight to the
-  IdP login (returnTo kept, identity_error does not loop); user login
-  BLOCKED in sandbox by reCAPTCHA (Google POST 400 via egress proxy),
-  so callback/claims/refresh/logout still need a login on Olivia's
-  machine or reCAPTCHA disabled for the test app/user.
+  2026-12-17 Asgardeo (WSO2) real-IdP test, after Bot Detection was
+  disabled in the console: user login, authorization-code callback,
+  BFF session, `/api/identity/me` (authenticated, tenant `default`
+  via default-tenant) and forced server-side refresh all PASS.
+  First run: claims released were only `sub`, `sid`, `org_id`,
+  `org_handle` (`toan`), `org_name` — no groups/email, Design 403
+  `MODELING_FORBIDDEN`, and IdP logout failed on the unregistered
+  post-logout URI (evidence `142`/`143`).
+  Re-test after Olivia enabled user attributes, created group
+  `admin` + an application role, assigned the user, and registered
+  the post-logout URI: the attributes landed **only in the access
+  token** (`email`, `username`, `groups=[admin]`,
+  `roles=[test, everyone]`; `application_roles` and `name` absent
+  everywhere; ID token still sub/org only, userinfo sub only).
+  BFF now merges access-token JWT claims as gap-fill (above), so
+  `/api/identity/me` returns groups `[admin, everyone, test]` +
+  email, Design workspaces and modeling definitions return 200
+  (evidence `144-asgardeo-claims-login.png`, 0 pageerror), forced
+  server-side refresh PASS (30 refreshes under a 7200 s skew, no
+  failure), manual refresh grant 200, and IdP logout PASS:
+  post-logout redirect accepted, reopening the frontend lands on
+  the Asgardeo Sign In form with no silent re-login (evidence
+  `145`/`146`). Tenant claim for Asgardeo is `org_handle`/`org_id`,
+  not `a_org`; tenant `default` still comes from the
+  default-tenant fallback. Sandbox note: Java outbound TCP is
+  blocked (even to a localhost proxy), so the backend IdP calls ran
+  through a temporary curl transport that was reverted after the
+  test (source diff verified clean, jar rebuilt); the JDK transport
+  itself still needs a run on a machine with direct egress.
 - Refresh keeps login-time groups/tenant; only tokens/subject update.
 - No front-channel logout, no token revocation call on logout, no
   audit log of login/logout/denied beyond INFO logs.
@@ -149,5 +183,6 @@ mapping.
   ACS signature/conditions/audience/recipient/replay validation, attribute
   mapping, SLO; session qua BFF chung. Tắt mặc định. Chi tiết:
   `identity-saml-status.md`.
-- Chưa test IdP thật (Entra/Okta/Keycloak/WSO2/ADFS/LDAP) — fake IdP/seam
-  tests only; cần tenant/container thật của Olivia/CI để chứng minh.
+- Đã test IdP thật WSO2 Asgardeo (chi tiết ở P1 Partials); Entra/Okta/
+  Keycloak/ADFS/LDAP vẫn fake IdP/seam tests only, cần tenant/container
+  thật của Olivia/CI để chứng minh.

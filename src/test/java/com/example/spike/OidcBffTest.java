@@ -129,6 +129,7 @@ class OidcBffTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
                 .apply(springSecurity()).build();
         IDP.codeExpiresIn = 3600;
+        IDP.accessTokenClaimsOnly = false;
     }
 
     @Test
@@ -172,6 +173,25 @@ class OidcBffTest {
         mockMvc.perform(get("/api/identity/users")
                         .header("Cookie", login.cookie()))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void accessTokenClaimsFillGapsWhenIdTokenIsMinimal()
+            throws Exception {
+        // WSO2/Asgardeo shape: groups/roles/email released only as
+        // access-token attributes; ID token + userinfo carry sub only.
+        IDP.accessTokenClaimsOnly = true;
+        Login login = login();
+        mockMvc.perform(get("/api/identity/me")
+                        .header("Cookie", login.cookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value("alice"))
+                .andExpect(jsonPath("$.email")
+                        .value("alice@example.com"))
+                .andExpect(jsonPath("$.groups[?(@=='admin')]")
+                        .isNotEmpty())
+                .andExpect(jsonPath("$.groups[?(@=='approvers')]")
+                        .isNotEmpty());
     }
 
     @Test
@@ -318,6 +338,13 @@ class OidcBffTest {
         assertThat(wso2.claimNames().scopes())
                 .containsExactly("openid", "profile", "email", "groups",
                         "roles");
+        // application_roles is the roles fallback when roles is absent.
+        var wso2AppRoles = wso2.map(Map.of(
+                "sub", "nimal", "org_id", "org-9",
+                "groups", List.of("admin"),
+                "application_roles", List.of("approvers")));
+        assertThat(wso2AppRoles.groups())
+                .containsExactlyInAnyOrder("admin", "approvers");
 
         // Okta: preferred_username + offline_access for refresh.
         IdentityClaimMapper okta =
@@ -407,7 +434,8 @@ class OidcBffTest {
         return props;
     }
 
-    private String sign(JWTClaimsSet.Builder claims) throws Exception {
+    private static String sign(JWTClaimsSet.Builder claims)
+            throws Exception {
         SignedJWT jwt = new SignedJWT(
                 new JWSHeader.Builder(JWSAlgorithm.RS256)
                         .keyID("test-key").build(),
@@ -449,6 +477,7 @@ class OidcBffTest {
         private volatile String codeChallenge;
         private volatile String nonce;
         volatile long codeExpiresIn = 3600;
+        volatile boolean accessTokenClaimsOnly;
         final AtomicInteger refreshCount = new AtomicInteger();
 
         String issuer() {
@@ -483,8 +512,9 @@ class OidcBffTest {
                         + "\"introspection_endpoint\":\"" + issuer()
                         + "/introspect\"}");
                 case "/token" -> token(headers, parseQuery(body));
-                case "/userinfo" -> ok(
-                        "{\"sub\":\"sub-alice\","
+                case "/userinfo" -> ok(accessTokenClaimsOnly
+                        ? "{\"sub\":\"sub-alice\"}"
+                        : "{\"sub\":\"sub-alice\","
                                 + "\"name\":\"Alice Userinfo\","
                                 + "\"email\":\"alice@example.com\"}");
                 case "/jwks" -> ok(jwks());
@@ -545,6 +575,40 @@ class OidcBffTest {
         private String tokenJson(String access, String refresh,
                                  long expiresIn, boolean withNonce)
                 throws Exception {
+            if (accessTokenClaimsOnly) {
+                JWTClaimsSet.Builder idClaims =
+                        new JWTClaimsSet.Builder()
+                                .subject("sub-alice")
+                                .issuer(issuer())
+                                .audience(CLIENT_ID)
+                                .issueTime(new Date())
+                                .expirationTime(Date.from(Instant.now()
+                                        .plusSeconds(3600)))
+                                .claim("org_handle", "toan")
+                                .claim("sid", "sid-1");
+                if (withNonce) {
+                    idClaims.claim("nonce", nonce);
+                }
+                String accessJwt = sign(new JWTClaimsSet.Builder()
+                        .subject("sub-alice")
+                        .issuer(issuer())
+                        .audience(CLIENT_ID)
+                        .issueTime(new Date())
+                        .expirationTime(Date.from(
+                                Instant.now().plusSeconds(3600)))
+                        .claim("preferred_username", "alice")
+                        .claim("username", "alice@example.com")
+                        .claim("email", "alice@example.com")
+                        .claim("groups", List.of("admin"))
+                        .claim("roles", List.of("approvers",
+                                "everyone"))
+                        .claim("tenant_id", "default"));
+                return "{\"access_token\":\"" + accessJwt + "\","
+                        + "\"refresh_token\":\"" + refresh + "\","
+                        + "\"id_token\":\"" + sign(idClaims) + "\","
+                        + "\"token_type\":\"Bearer\",\"expires_in\":"
+                        + expiresIn + "}";
+            }
             JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
                     .subject("sub-alice")
                     .issuer(issuer())
