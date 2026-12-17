@@ -68,6 +68,22 @@ export const pageValidateUrl = (pageKey: string): string =>
   `${pageDefinitionUrl(pageKey)}/validate`;
 export const workTasksUrl = (mine: boolean): string =>
   mine ? `${WORK_TASKS_URL}?mine=true` : WORK_TASKS_URL;
+export const workTasksFilterUrl = (filter: string): string =>
+  `${WORK_TASKS_URL}?filter=${encodeURIComponent(filter)}`;
+export const taskDetailUrl = (taskId: string): string =>
+  `${WORK_TASKS_URL}/${encodeURIComponent(taskId)}`;
+export const taskActionsUrl = (taskId: string): string =>
+  `${taskDetailUrl(taskId)}/actions`;
+export const taskSubtasksUrl = (taskId: string): string =>
+  `${taskDetailUrl(taskId)}/subtasks`;
+export const taskWatchersUrl = (taskId: string): string =>
+  `${taskDetailUrl(taskId)}/watchers`;
+export const taskCommentsUrl = (taskId: string): string =>
+  `${taskDetailUrl(taskId)}/comments`;
+export const taskDocumentsUrl = (taskId: string): string =>
+  `${taskDetailUrl(taskId)}/documents`;
+export const taskDocumentContentUrl = (taskId: string, documentId: string): string =>
+  `${taskDocumentsUrl(taskId)}/${encodeURIComponent(documentId)}/content`;
 export const taskClaimUrl = (taskId: string): string =>
   `${WORK_TASKS_URL}/${encodeURIComponent(taskId)}/claim`;
 export const FILES_URL = FILE_UPLOAD_URL;

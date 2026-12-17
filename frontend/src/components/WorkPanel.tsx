@@ -37,6 +37,8 @@ import {
   type LatestStartedCase,
 } from '../api/modeling';
 import { CaseViewPanel } from './CaseViewPanel';
+import { TaskDetailPanel } from './TaskDetailPanel';
+import { Segmented } from 'antd';
 import { mergeLatestCase } from './caseViewLogic';
 import { Hint, IconBtn, LocaleSelect } from './ui';
 import { WorkspaceAppWork } from './workspaceapp/WorkspaceAppWork';
@@ -143,21 +145,25 @@ export function WorkPanel({ identity }: { identity: Identity }) {
   const [scopeResult, setScopeResult] = useState<Record<string, unknown> | null>(null);
 
   const [uploadedFiles, setUploadedFiles] = useState<FileRef[]>([]);
-  const [mineOnly, setMineOnly] = useState(false);
+  const [taskFilter, setTaskFilter] = useState('open');
+  const [taskCounts, setTaskCounts] = useState<Record<string, number>>({});
+  const [detailTask, setDetailTask] = useState<WorkTask | null>(null);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [filesNonce, setFilesNonce] = useState(0);
 
   const refreshTasks = useCallback(async (clearErrorOnSuccess = true) => {
     setLoadingTasks(true);
     try {
-      setTasks(await workApi.listTasks(identity, mineOnly));
+      const body = await workApi.listTasksFiltered(identity, taskFilter);
+      setTasks(Array.isArray(body.items) ? body.items as WorkTask[] : []);
+      setTaskCounts(isRecord(body.counts) ? body.counts as Record<string, number> : {});
       if (clearErrorOnSuccess) setError(null);
     } catch (loadError) {
       setError(`Task: ${describeError(loadError)}`);
     } finally {
       setLoadingTasks(false);
     }
-  }, [identity, mineOnly]);
+  }, [identity, taskFilter]);
 
   useEffect(() => {
     void refreshTasks();
@@ -485,12 +491,13 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0 }}>Task ({tasks.length})</h2>
-          <label className="builder-check"
-            title={`mine=true · assignee/candidate của ${identity.user}`}>
-            <input type="checkbox" checked={mineOnly}
-              onChange={(event) => setMineOnly(event.target.checked)} />
-            Của tôi
-          </label>
+          <Segmented value={taskFilter} onChange={(v) => setTaskFilter(String(v))}
+            options={[
+              { value: 'forMe', label: `For me (${taskCounts.forMe ?? 0})` },
+              { value: 'createdByMe', label: `Created by me (${taskCounts.createdByMe ?? 0})` },
+              { value: 'open', label: `Open (${taskCounts.open ?? 0})` },
+              { value: 'unassigned', label: `Unassigned (${taskCounts.unassigned ?? 0})` },
+            ]} />
         </div>
         {tasks.length === 0 && !loadingTasks && (
           <p className="muted">Chưa có task.</p>
@@ -515,7 +522,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
                 {tasks.map((task) => (
                   <tr key={task.taskId}>
                     <td>
-                      <div>{task.name}</div>
+                      <button type="button" className="link-btn" onClick={() => setDetailTask(task)}>{task.name}</button>
                       <code className="muted">{task.taskId}</code>
                     </td>
                     <td>{task.assignee ?? '—'}</td>
@@ -574,6 +581,12 @@ export function WorkPanel({ identity }: { identity: Identity }) {
         )}
       </section>
 
+      {detailTask && (
+        <TaskDetailPanel identity={identity} task={detailTask}
+          onClose={() => setDetailTask(null)}
+          onChanged={() => void refreshTasks(false)}
+          onOpenForm={() => void openTask(detailTask)} />
+      )}
       <UploadedFilesPanel identity={identity} refreshNonce={filesNonce} />
 
       <InstanceSection

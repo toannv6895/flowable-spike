@@ -20,7 +20,8 @@ import {
   taskFormUrl,
   WORK_CASE_INSTANCES_URL,
   WORK_PROCESS_INSTANCES_URL,
-  workTasksUrl,
+  workTasksUrl, workTasksFilterUrl, taskDetailUrl, taskActionsUrl,
+  taskSubtasksUrl, taskWatchersUrl, taskCommentsUrl, taskDocumentsUrl,
 } from './constants';
 import {
   extractProblems,
@@ -124,6 +125,30 @@ export const workApi = {
     normalizeWorkTasks(await requestJson<unknown>(identity, workTasksUrl(mine))),
 
   /** Nhận task chưa có assignee; 409 nếu đã có người nhận trước. */
+  listTasksFiltered: (identity: Identity, filter: string) =>
+    requestJson<Record<string, unknown>>(identity, workTasksFilterUrl(filter)),
+  taskDetail: (identity: Identity, taskId: string) =>
+    requestJson<Record<string, unknown>>(identity, taskDetailUrl(taskId)),
+  taskAction: (identity: Identity, taskId: string, body: Record<string, unknown>) =>
+    requestJson<Record<string, unknown>>(identity, taskActionsUrl(taskId), {
+      method: 'POST', body: JSON.stringify(body),
+    }),
+  createSubtask: (identity: Identity, taskId: string, body: Record<string, unknown>) =>
+    requestJson<Record<string, unknown>>(identity, taskSubtasksUrl(taskId), {
+      method: 'POST', body: JSON.stringify(body),
+    }),
+  taskWatcher: (identity: Identity, taskId: string, body: Record<string, unknown>) =>
+    requestJson<Record<string, unknown>>(identity, taskWatchersUrl(taskId), {
+      method: 'POST', body: JSON.stringify(body),
+    }),
+  addTaskComment: (identity: Identity, taskId: string, message: string) =>
+    requestJson<Record<string, unknown>>(identity, taskCommentsUrl(taskId), {
+      method: 'POST', body: JSON.stringify({ message }),
+    }),
+  addTaskDocument: (identity: Identity, taskId: string, body: Record<string, unknown>) =>
+    requestJson<Record<string, unknown>>(identity, taskDocumentsUrl(taskId), {
+      method: 'POST', body: JSON.stringify(body),
+    }),
   claimTask: (identity: Identity, taskId: string) =>
     requestJson<Record<string, unknown>>(identity, taskClaimUrl(taskId), {
       method: 'POST',

@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -77,11 +79,13 @@ public class WorkController {
     public Map<String, Object> tasks(
             @RequestParam(required = false) String assignee,
             @RequestParam(required = false, defaultValue = "false") boolean mine,
+            @RequestParam(required = false) String filter,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return taskService.tasks(identity.effectiveTenant(), assignee, mine,
+        return taskService.tasks(identity.effectiveTenant(), assignee,
+                filter != null ? filter : (mine ? "forMe" : "open"),
                 identity.userId(), identity.groups());
     }
 
@@ -112,6 +116,62 @@ public class WorkController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
         return instanceService.caseInstances(identity.effectiveTenant(), identity.userId(), identity.groups());
+    }
+
+
+    @GetMapping(ApiPaths.TASK_DETAIL)
+    public Map<String, Object> taskDetail(@PathVariable String taskId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return taskService.detail(identity.effectiveTenant(), identity.userId(),
+                identity.groups(), taskId);
+    }
+
+    @PostMapping(ApiPaths.TASK_ACTIONS)
+    public Map<String, Object> taskAction(@PathVariable String taskId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) Map<String, Object> body) {
+        var identity = requireAccess(user, tenant, groups);
+        return taskService.action(identity.effectiveTenant(), identity.userId(),
+                identity.groups(), taskId, body);
+    }
+
+    @PostMapping(ApiPaths.TASK_SUBTASKS)
+    public Map<String, Object> createSubtask(@PathVariable String taskId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) Map<String, Object> body) {
+        var identity = requireAccess(user, tenant, groups);
+        return taskService.createSubtask(identity.effectiveTenant(), identity.userId(),
+                identity.groups(), taskId, body == null ? Map.of() : body);
+    }
+
+    @PostMapping(ApiPaths.TASK_WATCHERS)
+    public Map<String, Object> watcher(@PathVariable String taskId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) Map<String, Object> body) {
+        var identity = requireAccess(user, tenant, groups);
+        return taskService.watcher(identity.effectiveTenant(), identity.userId(),
+                identity.groups(), taskId, body == null ? Map.of() : body);
+    }
+
+    @GetMapping(ApiPaths.TASK_DOCUMENT_CONTENT)
+    public ResponseEntity<byte[]> documentContent(@PathVariable String taskId,
+            @PathVariable String documentId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .body(taskService.documentContent(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(), taskId, documentId));
     }
 
     @GetMapping(ApiPaths.TASK_COMMENTS)
