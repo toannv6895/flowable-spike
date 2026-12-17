@@ -3,6 +3,7 @@ package com.example.spike.identity.infrastructure.security;
 import java.io.IOException;
 import java.util.Map;
 
+import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
@@ -31,13 +32,22 @@ public class OpaqueTokenIntrospectionFilter extends OncePerRequestFilter {
     private final IdentityProperties properties;
     private final OidcClientService oidcClient;
     private final IdentityClaimMapper claimMapper;
+    private final TenantProviderRegistry registry;
+
+    public OpaqueTokenIntrospectionFilter(IdentityProperties properties,
+                                          OidcClientService oidcClient,
+                                          IdentityClaimMapper claimMapper,
+                                          TenantProviderRegistry registry) {
+        this.properties = properties;
+        this.oidcClient = oidcClient;
+        this.claimMapper = claimMapper;
+        this.registry = registry;
+    }
 
     public OpaqueTokenIntrospectionFilter(IdentityProperties properties,
                                           OidcClientService oidcClient,
                                           IdentityClaimMapper claimMapper) {
-        this.properties = properties;
-        this.oidcClient = oidcClient;
-        this.claimMapper = claimMapper;
+        this(properties, oidcClient, claimMapper, null);
     }
 
     @Override
@@ -46,7 +56,10 @@ public class OpaqueTokenIntrospectionFilter extends OncePerRequestFilter {
                                     FilterChain chain)
             throws ServletException, IOException {
         String authorization = request.getHeader("Authorization");
-        if (!properties.getOidc().isOpaqueTokenIntrospection()
+        boolean opaqueEnabled = properties.getOidc().isOpaqueTokenIntrospection()
+                || (registry != null && registry.all().stream().anyMatch(
+                        p -> p.oidc().isOpaqueTokenIntrospection()));
+        if (!opaqueEnabled
                 || authorization == null
                 || !authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
             chain.doFilter(request, response);
@@ -57,16 +70,46 @@ public class OpaqueTokenIntrospectionFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        IdentityClaimMapper.MappedIdentity identity;
+        IdentityClaimMapper.MappedIdentity identity = null;
         try {
-            Map<String, Object> claims = oidcClient.introspect(token);
-            if (!Boolean.TRUE.equals(claims.get("active"))) {
+            // Opaque tokens carry no iss: try each tenant provider that
+            // enabled introspection until one reports active.
+            var providers = registry == null
+                    ? java.util.List.<TenantProviderRegistry.TenantProvider>of()
+                    : registry.all();
+            if (providers.isEmpty()) {
+                Map<String, Object> claims = oidcClient.introspect(token);
+                if (Boolean.TRUE.equals(claims.get("active"))) {
+                    identity = claimMapper.map(claims);
+                }
+            } else {
+                for (var provider : providers) {
+                    if (!provider.oidc().isOpaqueTokenIntrospection()) {
+                        continue;
+                    }
+                    try {
+                        Map<String, Object> claims = oidcClient.introspect(
+                                provider.oidc(), token);
+                        if (Boolean.TRUE.equals(claims.get("active"))) {
+                            identity = claimMapper.map(claims, provider.oidc());
+                            if (provider.isDb() && !provider.tenantId()
+                                    .equals(identity.tenant())) {
+                                identity = null;
+                                continue;
+                            }
+                            break;
+                        }
+                    } catch (IdentityException ignored) {
+                        // try next tenant provider
+                    }
+                }
+            }
+            if (identity == null) {
                 JwtIdentityBridgeFilter.writeError(response, 401,
                         ErrorCodes.UNAUTHENTICATED,
                         "Opaque access token is not active");
                 return;
             }
-            identity = claimMapper.map(claims);
         } catch (IdentityException e) {
             int status = e.getStatus() >= 500 ? e.getStatus() : 401;
             JwtIdentityBridgeFilter.writeError(response, status,

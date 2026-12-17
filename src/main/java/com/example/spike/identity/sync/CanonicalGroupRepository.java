@@ -10,6 +10,8 @@ public interface CanonicalGroupRepository
     Optional<CanonicalGroup> findByTenantIdAndKindAndGroupKey(
             String tenantId, String kind, String groupKey);
     List<CanonicalGroup> findByTenantIdAndSource(String tenantId, String source);
+    List<CanonicalGroup> findByTenantIdAndSourceAndExternalIdIn(
+            String tenantId, String source, java.util.Collection<String> externalIds);
     List<CanonicalGroup> findByTenantIdAndActiveTrueOrderByKindAscGroupKeyAsc(
             String tenantId);
     long countByTenantIdAndKindAndActiveTrue(String tenantId, String kind);

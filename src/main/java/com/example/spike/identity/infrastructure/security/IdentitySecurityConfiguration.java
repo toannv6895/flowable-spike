@@ -3,6 +3,7 @@ package com.example.spike.identity.infrastructure.security;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.application.BffSessionService;
 import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
@@ -75,6 +76,7 @@ public class IdentitySecurityConfiguration {
     /** Identity endpoints reachable before authentication (oidc mode). */
     static final List<String> IDENTITY_PUBLIC_PATHS = List.of(
             "/api/identity/config",
+            "/api/identity/discovery",
             "/api/identity/login",
             "/api/identity/callback",
             "/api/identity/logout",
@@ -90,6 +92,7 @@ public class IdentitySecurityConfiguration {
     private final OidcClientService oidcClient;
     private final IdentityClaimMapper claimMapper;
     private final CanonicalMembershipService membership;
+    private final TenantProviderRegistry registry;
 
     public IdentitySecurityConfiguration(
             IdentityProperties properties,
@@ -97,13 +100,15 @@ public class IdentitySecurityConfiguration {
             BffSessionService sessions,
             OidcClientService oidcClient,
             IdentityClaimMapper claimMapper,
-            CanonicalMembershipService membership) {
+            CanonicalMembershipService membership,
+            TenantProviderRegistry registry) {
         this.properties = properties;
         this.jwtDecoderProvider = jwtDecoderProvider;
         this.sessions = sessions;
         this.oidcClient = oidcClient;
         this.claimMapper = claimMapper;
         this.membership = membership;
+        this.registry = registry;
     }
 
     @Bean
@@ -170,7 +175,7 @@ public class IdentitySecurityConfiguration {
                                         403, ErrorCodes.FORBIDDEN,
                                         "Authenticated caller is not allowed")))
                 .addFilterBefore(new OpaqueTokenIntrospectionFilter(
-                                properties, oidcClient, claimMapper),
+                                properties, oidcClient, claimMapper, registry),
                         BearerTokenAuthenticationFilter.class)
                 .addFilterBefore(sessionFilter(),
                         BearerTokenAuthenticationFilter.class)
@@ -192,38 +197,62 @@ public class IdentitySecurityConfiguration {
     }
 
     private BffSessionFilter sessionFilter() {
-        return new BffSessionFilter(properties, sessions, oidcClient, claimMapper, membership);
+        return new BffSessionFilter(properties, sessions, oidcClient, claimMapper, membership, registry);
     }
 
     /**
-     * Decoder rebuilt when admin reloads issuer/JWKS/audience at
-     * runtime; cached per config fingerprint otherwise.
+     * Multi-issuer Bearer decoder: the unverified iss claim selects the
+     * tenant provider (registry), whose JWKS/issuer/audience validate
+     * the token. Decoders are cached per provider fingerprint and
+     * rebuilt after runtime reload. Unknown issuer with multiple
+     * tenant providers is rejected; single-provider deployments keep
+     * the env decoder behaviour.
      */
     final class ReloadableJwtDecoder implements JwtDecoder {
-        private volatile String fingerprint;
-        private volatile JwtDecoder delegate;
+        private final java.util.Map<String, JwtDecoder> decoders =
+                new java.util.concurrent.ConcurrentHashMap<>();
 
         @Override
         public Jwt decode(String token)
                 throws org.springframework.security.oauth2.jwt.JwtException {
-            IdentityProperties.Oidc oidc = properties.getOidc();
-            String current = oidc.getIssuerUri() + "|"
-                    + oidc.getJwkSetUri() + "|" + oidc.getAudience();
-            if (delegate == null || !current.equals(fingerprint)) {
-                synchronized (this) {
-                    if (delegate == null
-                            || !current.equals(fingerprint)) {
-                        delegate = buildDecoderFromProperties();
-                        fingerprint = current;
-                    }
-                }
+            String issuer = unverifiedIssuer(token);
+            var provider = registry.forIssuer(issuer);
+            IdentityProperties.Oidc oidc;
+            if (provider.isPresent()) {
+                oidc = provider.get().oidc();
+            } else if (registry.hasMultipleProviders()) {
+                throw new org.springframework.security.oauth2.jwt.JwtException(
+                        "Unknown token issuer for tenant providers");
+            } else {
+                oidc = properties.getOidc();
             }
-            return delegate.decode(token);
+            String fingerprint = oidc.getIssuerUri() + "|"
+                    + oidc.getJwkSetUri() + "|" + oidc.getAudience();
+            JwtDecoder decoder = decoders.computeIfAbsent(fingerprint,
+                    k -> buildDecoder(oidc));
+            return decoder.decode(token);
+        }
+
+        private String unverifiedIssuer(String token) {
+            try {
+                String[] parts = token.split("\\.");
+                if (parts.length < 2) {
+                    return null;
+                }
+                String payload = new String(java.util.Base64.getUrlDecoder()
+                        .decode(parts[1]),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                var matcher = java.util.regex.Pattern
+                        .compile("\"iss\"\s*:\s*\"([^\"]+)\"")
+                        .matcher(payload);
+                return matcher.find() ? matcher.group(1) : null;
+            } catch (RuntimeException e) {
+                return null;
+            }
         }
     }
 
-    private JwtDecoder buildDecoderFromProperties() {
-        IdentityProperties.Oidc oidc = properties.getOidc();
+    private JwtDecoder buildDecoder(IdentityProperties.Oidc oidc) {
         String issuer = blankToNull(oidc.getIssuerUri());
         String jwkSetUri = blankToNull(oidc.getJwkSetUri());
         if (issuer == null && jwkSetUri == null) {

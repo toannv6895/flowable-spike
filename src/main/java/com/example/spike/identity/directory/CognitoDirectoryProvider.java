@@ -51,6 +51,7 @@ public class CognitoDirectoryProvider implements IdentityDirectoryProvider {
     private final SecretResolver secrets;
     private final Supplier<CognitoIdentityProviderClient> clientFactory;
     private volatile CognitoIdentityProviderClient client;
+    private volatile String lastWatermark;
 
     @Autowired
     public CognitoDirectoryProvider(DirectoryProperties properties, SecretResolver secrets) {
@@ -96,8 +97,11 @@ public class CognitoDirectoryProvider implements IdentityDirectoryProvider {
                 groupsByUsername.computeIfAbsent(member, k -> new ArrayList<>()).add(group.id());
             }
         }
+        // Cognito has no delta/list-changes API (ListUsers filter does
+        // not cover lastModified): incremental = full snapshot fallback,
+        // watermark records the newest userLastModifiedDate seen.
         return new DirectorySnapshot(fetchUsers(cfg, tenant, groupsByUsername), groups,
-                List.of(), true, null);
+                List.of(), true, lastWatermark);
     }
 
     private List<DirectoryUser> fetchUsers(DirectoryProperties.Cognito cfg, String tenant,
@@ -112,6 +116,13 @@ public class CognitoDirectoryProvider implements IdentityDirectoryProvider {
                         .paginationToken(paginationToken)
                         .build());
                 for (UserType user : response.users()) {
+                    if (user.userLastModifiedDate() != null) {
+                        String modified = user.userLastModifiedDate().toString();
+                        if (lastWatermark == null
+                                || modified.compareTo(lastWatermark) > 0) {
+                            lastWatermark = modified;
+                        }
+                    }
                     String username = user.username();
                     if (username == null || username.isBlank()) {
                         continue;

@@ -25,6 +25,9 @@ public class PendingLoginEntity {
     private String returnTo;
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
+    /** Tenant whose provider started the login (per-tenant routing). */
+    @Column(name = "tenant_id")
+    private String tenantId;
 
     public String getStateHash() { return stateHash; }
     public void setStateHash(String v) { stateHash = v; }
@@ -36,4 +39,6 @@ public class PendingLoginEntity {
     public void setReturnTo(String v) { returnTo = v; }
     public Instant getExpiresAt() { return expiresAt; }
     public void setExpiresAt(Instant v) { expiresAt = v; }
+    public String getTenantId() { return tenantId; }
+    public void setTenantId(String v) { tenantId = v; }
 }

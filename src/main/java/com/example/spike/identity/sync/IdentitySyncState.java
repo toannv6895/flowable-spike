@@ -27,7 +27,7 @@ public class IdentitySyncState {
     private String tenantId;
     @Column(nullable = false)
     private String source;
-    @Column(length = 2000)
+    @Column(length = 8000)
     private String watermark;
     @Column(name = "lock_owner")
     private String lockOwner;

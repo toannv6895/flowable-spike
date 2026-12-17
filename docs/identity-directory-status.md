@@ -162,8 +162,9 @@ paging/tombstone, group CRUD/PATCH members. Chạy:
   Groups total 4 (`DEFAULT/admin`...). Java adapter trong sandbox
   không gọi thẳng được (TCP chặn) nên wire thật qua script ký
   request; adapter logic fake-seam test.
-- Partial: chưa delta query riêng từng vendor (Graph delta/LDAP
-  USN) — snapshot complete/incremental + watermark đã có seam;
-  Entra group key vẫn displayName (chưa map objectId→key);
-  session store in-memory single-node nên revoke chỉ node hiện tại;
-  một directory source/tenant.
+- Partial (cập nhật Batch3, xem `identity-real-idp-matrix.md`): delta
+  từng vendor + Entra objectId→groupKey mapping + overage + per-tenant
+  provider/directory-type + SCIM depth đã làm; còn partial: directory
+  credential global theo vendor, LDAP delta mapping đọc lại, deletion
+  delta WSO2/LDAP/Cognito chờ reconcile, real-IdP re-verify BLOCKED
+  thiếu credential trong context.

@@ -66,7 +66,7 @@ public class IdentitySyncAdminController {
         admin.requireAdmin(parse(groups));
         String effective = LocalConfigDirectoryProvider.effective(
                 tenant == null || tenant.isBlank() ? properties.getTenantId() : tenant);
-        String source = properties.normalizedType();
+        String source = engine.directoryTypeFor(effective);
         var state = states.findByTenantIdAndSource(effective, source).orElse(null);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("enabled", properties.getSync().isEnabled());
@@ -93,12 +93,16 @@ public class IdentitySyncAdminController {
 
     @PostMapping("/admin/sync/run")
     public Map<String, Object> run(
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) Map<String, Object> body) {
         admin.requireAdmin(parse(groups));
         String mode = body == null ? null : String.valueOf(body.getOrDefault("mode", ""));
         boolean force = body != null && Boolean.TRUE.equals(body.get("force"));
-        return runView(engine.run(IdentitySyncEngine.TRIGGER_MANUAL,
+        String effective = LocalConfigDirectoryProvider.effective(
+                tenant == null || tenant.isBlank() ? properties.getTenantId() : tenant);
+        return runView(engine.runTenant(effective,
+                IdentitySyncEngine.TRIGGER_MANUAL,
                 IdentitySyncEngine.MODE_FULL.equals(mode)
                         ? IdentitySyncEngine.MODE_FULL
                         : IdentitySyncEngine.MODE_INCREMENTAL, force));

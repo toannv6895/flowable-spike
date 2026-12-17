@@ -19,6 +19,7 @@ import com.example.spike.identity.directory.DirectoryProperties;
 import com.example.spike.identity.directory.DirectoryModel.DirectorySnapshot;
 import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
 import com.example.spike.identity.directory.ScimManagedDirectoryProvider;
+import com.example.spike.identity.directory.Wso2ScimDirectoryProvider;
 import com.example.spike.identity.sync.IdentitySyncEngine;
 import com.example.spike.org.infrastructure.persistence.UserProfile;
 import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
@@ -29,12 +30,16 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
 /**
- * SCIM 2.0 provisioning subset (RFC 7643/7644): Users + Groups CRUD, PATCH
- * (active/displayName/members), filter (eq/co/sw/pr + and), paging.
- * Users land in Org UserProfile (source=scim); DELETE user tombstones
- * (active=false) so task history survives deprovisioning. Bearer
- * provisioner token comes from secret:// and is compared by SHA-256 hash
- * in constant time. Every mutation writes a SCIM_AUDIT log line.
+ * SCIM 2.0 provisioning (RFC 7643/7644): Users + Groups CRUD, PATCH,
+ * filter (eq/ne/co/sw/ew/gt/lt/ge/le/pr, and/or/not, parentheses,
+ * complex value filters), sorting, attributes/excludedAttributes
+ * projection, ETag/If-Match enforcement, Bulk, .search, and multiple
+ * provisioners each bound to its own tenant. WSO2 extension attributes
+ * (urn:scim:wso2:schema) round-trip. Users land in Org UserProfile
+ * (source=scim); DELETE user tombstones (active=false) so task history
+ * survives deprovisioning. Bearer provisioner tokens come from
+ * secret:// and are compared by SHA-256 hash in constant time. Every
+ * mutation writes a SCIM_AUDIT log line.
  */
 @Service
 @Transactional
@@ -47,10 +52,16 @@ public class ScimService {
     public static final String PATCH_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
     public static final String ENTERPRISE_SCHEMA =
             "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User";
+    public static final String WSO2_SCHEMA = "urn:scim:wso2:schema";
+    public static final String BULK_SCHEMA =
+            "urn:ietf:params:scim:api:messages:2.0:BulkRequest";
+    public static final String BULK_RESPONSE_SCHEMA =
+            "urn:ietf:params:scim:api:messages:2.0:BulkResponse";
+    private static final List<String> EXTENSION_SCHEMAS = List.of(
+            WSO2_SCHEMA,
+            "urn:ietf:params:scim:schemas:extension:custom:2.0:User",
+            "urn:ietf:params:scim:schemas:extension:custom:2.0:Group");
 
-    private static final Pattern FILTER_CLAUSE = Pattern.compile(
-            "([A-Za-z0-9_:.\\[\\]\"= ]+?)\\s+(eq|co|sw|pr)(?:\\s+(\"[^\"]*\"|true|false))?\\s*$",
-            Pattern.CASE_INSENSITIVE);
 
     private final DirectoryProperties properties;
     private final DirectoryHttp http;
@@ -59,6 +70,10 @@ public class ScimService {
     private final DirectoryCache cache;
     private final ScimManagedDirectoryProvider readModel;
     private final org.springframework.beans.factory.ObjectProvider<IdentitySyncEngine> syncEngine;
+    private final tools.jackson.databind.ObjectMapper jsonMapper =
+            new tools.jackson.databind.ObjectMapper();
+    /** Provisioner bound by authorize() for this request thread. */
+    private final ThreadLocal<String[]> context = new ThreadLocal<>();
 
     public ScimService(DirectoryProperties properties, DirectoryHttp http,
                        UserProfileRepository profiles, ScimGroupRepository groups,
@@ -108,37 +123,86 @@ public class ScimService {
     }
 
     public String tenant() {
+        String[] bound = context.get();
+        if (bound != null) {
+            return bound[0];
+        }
         String configured = properties.getScim().getTenantId();
         return LocalConfigDirectoryProvider.effective(
                 configured == null || configured.isBlank() ? properties.getTenantId() : configured);
     }
 
-    /** Throws 404 when disabled, 401 on missing/wrong bearer token. */
+    public int maxBulkOperations() {
+        return properties.getScim().getMaxBulkOperations();
+    }
+
+    public int maxPageSize() {
+        return properties.getScim().getMaxPageSize();
+    }
+
+    public String provisioner() {
+        String[] bound = context.get();
+        return bound == null ? "default" : bound[1];
+    }
+
+    /**
+     * Throws 404 when disabled, 401 on missing/wrong bearer token.
+     * Multiple provisioners: each token binds its own tenant, so one
+     * IdP cannot provision into another tenant.
+     */
     public void authorize(String authorizationHeader) {
+        context.remove();
         if (!properties.getScim().isEnabled()) {
             throw new ScimException(404, null, "SCIM provisioning is not enabled");
         }
-        String ref = properties.getScim().getProvisionerTokenRef();
-        if (ref == null || ref.isBlank()) {
-            throw new ScimException(503, null, "SCIM provisioner token not configured (secret://)");
-        }
-        String expected = http.secret(ref);
         String presented = authorizationHeader != null
                 && authorizationHeader.regionMatches(true, 0, "Bearer ", 0, 7)
                 ? authorizationHeader.substring(7).trim() : "";
-        boolean ok = MessageDigest.isEqual(sha256(expected), sha256(presented));
-        if (!ok) {
-            audit("auth", tenant(), "-", "denied");
-            throw new ScimException(401, null, "Invalid provisioner token");
+        List<String[]> candidates = new ArrayList<>();
+        String legacyRef = properties.getScim().getProvisionerTokenRef();
+        if (legacyRef != null && !legacyRef.isBlank()) {
+            candidates.add(new String[] {legacyRef, tenant(), "default"});
         }
+        for (var provisioner : properties.getScim().getProvisioners()) {
+            if (provisioner.getTokenRef() != null
+                    && !provisioner.getTokenRef().isBlank()) {
+                candidates.add(new String[] {provisioner.getTokenRef(),
+                        LocalConfigDirectoryProvider.effective(
+                                provisioner.getTenantId()),
+                        provisioner.getName() == null ? "provisioner"
+                                : provisioner.getName()});
+            }
+        }
+        if (candidates.isEmpty()) {
+            throw new ScimException(503, null, "SCIM provisioner token not configured (secret://)");
+        }
+        for (String[] candidate : candidates) {
+            String expected = http.secret(candidate[0]);
+            if (MessageDigest.isEqual(sha256(expected), sha256(presented))) {
+                context.set(new String[] {candidate[1], candidate[2]});
+                return;
+            }
+        }
+        audit("auth", tenant(), "-", "denied");
+        throw new ScimException(401, null, "Invalid provisioner token");
     }
 
     // ---------------------------------------------------------------- users
 
     public Map<String, Object> listUsers(String filter, Integer startIndex, Integer count) {
+        return listUsers(filter, startIndex, count, null, null, null, null);
+    }
+
+    public Map<String, Object> listUsers(String filter, Integer startIndex,
+            Integer count, String sortBy, String sortOrder,
+            String attributes, String excludedAttributes) {
         List<UserProfile> all = profiles.findByTenantIdAndSource(tenant(), DirectoryProperties.TYPE_SCIM);
-        List<UserProfile> filtered = all.stream().filter(p -> matches(filter, attr -> userAttr(p, attr))).toList();
-        return listResponse(page(filtered, startIndex, count).stream().map(this::userView).toList(),
+        List<UserProfile> filtered = new ArrayList<>(all.stream()
+                .filter(p -> matches(filter, attr -> userAttrs(p, attr))).toList());
+        sortUsers(filtered, sortBy, sortOrder);
+        return listResponse(page(filtered, startIndex, count).stream()
+                        .map(p -> project(userView(p), attributes, excludedAttributes))
+                        .toList(),
                 filtered.size(), startIndex);
     }
 
@@ -146,8 +210,13 @@ public class ScimService {
         return userView(requireUser(id));
     }
 
+    public Map<String, Object> getUser(String id, String attributes,
+                                       String excludedAttributes) {
+        return project(userView(requireUser(id)), attributes, excludedAttributes);
+    }
+
     public Map<String, Object> createUser(JsonNode body) {
-        String userName = text(body, "userName");
+        String userName = stripDomain(text(body, "userName"));
         if (userName == null) {
             throw new ScimException(400, "invalidValue", "userName is required");
         }
@@ -172,7 +241,12 @@ public class ScimService {
     }
 
     public Map<String, Object> replaceUser(String id, JsonNode body) {
+        return replaceUser(id, body, null);
+    }
+
+    public Map<String, Object> replaceUser(String id, JsonNode body, String ifMatch) {
         UserProfile profile = requireUser(id);
+        requireIfMatch(ifMatch, etag(userView(profile)));
         applyUser(profile, body);
         profiles.save(profile);
         audit("user.replace", tenant(), profile.getUserId(), "ok");
@@ -181,7 +255,12 @@ public class ScimService {
     }
 
     public Map<String, Object> patchUser(String id, JsonNode body) {
+        return patchUser(id, body, null);
+    }
+
+    public Map<String, Object> patchUser(String id, JsonNode body, String ifMatch) {
         UserProfile profile = requireUser(id);
+        requireIfMatch(ifMatch, etag(userView(profile)));
         for (JsonNode op : operations(body)) {
             String operation = lower(text(op, "op"));
             String path = text(op, "path");
@@ -207,7 +286,12 @@ public class ScimService {
 
     /** Deprovision: tombstone, never hard-delete (task history). */
     public void deleteUser(String id) {
+        deleteUser(id, null);
+    }
+
+    public void deleteUser(String id, String ifMatch) {
         UserProfile profile = requireUser(id);
+        requireIfMatch(ifMatch, etag(userView(profile)));
         profile.setActive(false);
         profile.setLastSyncAt(Instant.now());
         profile.touch();
@@ -219,14 +303,29 @@ public class ScimService {
     // ---------------------------------------------------------------- groups
 
     public Map<String, Object> listGroups(String filter, Integer startIndex, Integer count) {
+        return listGroups(filter, startIndex, count, null, null, null, null);
+    }
+
+    public Map<String, Object> listGroups(String filter, Integer startIndex,
+            Integer count, String sortBy, String sortOrder,
+            String attributes, String excludedAttributes) {
         List<ScimGroup> all = groups.findByTenantIdOrderByDisplayNameAsc(tenant());
-        List<ScimGroup> filtered = all.stream().filter(g -> matches(filter, attr -> groupAttr(g, attr))).toList();
-        return listResponse(page(filtered, startIndex, count).stream().map(this::groupView).toList(),
+        List<ScimGroup> filtered = new ArrayList<>(all.stream()
+                .filter(g -> matches(filter, attr -> groupAttrs(g, attr))).toList());
+        sortGroups(filtered, sortBy, sortOrder);
+        return listResponse(page(filtered, startIndex, count).stream()
+                        .map(g -> project(groupView(g), attributes, excludedAttributes))
+                        .toList(),
                 filtered.size(), startIndex);
     }
 
     public Map<String, Object> getGroup(String id) {
         return groupView(requireGroup(id));
+    }
+
+    public Map<String, Object> getGroup(String id, String attributes,
+                                        String excludedAttributes) {
+        return project(groupView(requireGroup(id)), attributes, excludedAttributes);
     }
 
     public Map<String, Object> createGroup(JsonNode body) {
@@ -241,6 +340,7 @@ public class ScimService {
         group.setTenantId(tenant());
         group.setDisplayName(displayName);
         group.setExternalId(text(body, "externalId"));
+        group.setScimExtensionJson(extensionJson(body, group.getScimExtensionJson()));
         group.setMemberUserIds(memberIds(body.path("members")));
         groups.save(group);
         audit("group.create", tenant(), displayName, "ok");
@@ -249,7 +349,12 @@ public class ScimService {
     }
 
     public Map<String, Object> replaceGroup(String id, JsonNode body) {
+        return replaceGroup(id, body, null);
+    }
+
+    public Map<String, Object> replaceGroup(String id, JsonNode body, String ifMatch) {
         ScimGroup group = requireGroup(id);
+        requireIfMatch(ifMatch, etag(groupView(group)));
         String displayName = text(body, "displayName");
         if (displayName != null) {
             group.setDisplayName(displayName);
@@ -260,6 +365,7 @@ public class ScimService {
         if (body.has("members")) {
             group.setMemberUserIds(memberIds(body.path("members")));
         }
+        group.setScimExtensionJson(extensionJson(body, group.getScimExtensionJson()));
         group.touch();
         groups.save(group);
         audit("group.replace", tenant(), group.getDisplayName(), "ok");
@@ -268,7 +374,12 @@ public class ScimService {
     }
 
     public Map<String, Object> patchGroup(String id, JsonNode body) {
+        return patchGroup(id, body, null);
+    }
+
+    public Map<String, Object> patchGroup(String id, JsonNode body, String ifMatch) {
         ScimGroup group = requireGroup(id);
+        requireIfMatch(ifMatch, etag(groupView(group)));
         for (JsonNode op : operations(body)) {
             String operation = lower(text(op, "op"));
             String path = text(op, "path");
@@ -304,7 +415,12 @@ public class ScimService {
     }
 
     public void deleteGroup(String id) {
+        deleteGroup(id, null);
+    }
+
+    public void deleteGroup(String id, String ifMatch) {
         ScimGroup group = requireGroup(id);
+        requireIfMatch(ifMatch, etag(groupView(group)));
         groups.delete(group);
         audit("group.delete", tenant(), group.getDisplayName(), "ok");
         syncCanonical();
@@ -346,8 +462,9 @@ public class ScimService {
                         "display", g.getDisplayName()))
                 .toList();
         view.put("groups", memberOf);
+        putExtensions(view, profile.getScimExtensionJson());
         view.put("meta", meta("User", "/scim/v2/Users/" + profile.getId(),
-                profile.getCreatedAt(), profile.getUpdatedAt()));
+                profile.getCreatedAt(), profile.getUpdatedAt(), view));
         return view;
     }
 
@@ -361,19 +478,77 @@ public class ScimService {
         view.put("displayName", group.getDisplayName());
         view.put("members", group.getMemberUserIds().stream().sorted()
                 .map(member -> Map.<String, Object>of("value", member, "display", member)).toList());
+        putExtensions(view, group.getScimExtensionJson());
         view.put("meta", meta("Group", "/scim/v2/Groups/" + group.getId(),
-                group.getCreatedAt(), group.getUpdatedAt()));
+                group.getCreatedAt(), group.getUpdatedAt(), view));
         return view;
     }
 
-    private Map<String, Object> meta(String resourceType, String location, Instant created, Instant modified) {
+    private Map<String, Object> meta(String resourceType, String location,
+            Instant created, Instant modified, Map<String, Object> view) {
         Map<String, Object> meta = new LinkedHashMap<>();
         meta.put("resourceType", resourceType);
         meta.put("created", String.valueOf(created));
         meta.put("lastModified", String.valueOf(modified));
         meta.put("location", location);
-        meta.put("version", "W/\"" + (modified == null ? 0 : modified.toEpochMilli()) + "\"");
+        meta.put("version", etag(view));
         return meta;
+    }
+
+    /**
+     * Strong-enough ETag: SHA-256 over the canonical resource content
+     * (meta excluded), so If-Match detects any field change even within
+     * the same millisecond.
+     */
+    public String etag(Map<String, Object> view) {
+        Map<String, Object> copy = new java.util.TreeMap<>(view);
+        copy.remove("meta");
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(
+                    jsonMapper.writeValueAsString(copy)
+                            .getBytes(StandardCharsets.UTF_8));
+            return "W/\"" + java.util.HexFormat.of().formatHex(hash, 0, 12) + "\"";
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** If-Match enforcement (412 on mismatch); "*" matches any existing. */
+    public void requireIfMatch(String ifMatch, String currentEtag) {
+        if (ifMatch == null || ifMatch.isBlank()) {
+            return;
+        }
+        for (String candidate : ifMatch.split(",")) {
+            String value = candidate.trim();
+            if ("*".equals(value) || normalizeEtag(value)
+                    .equals(normalizeEtag(currentEtag))) {
+                return;
+            }
+        }
+        throw new ScimException(412, null,
+                "If-Match precondition failed: resource was modified");
+    }
+
+    public boolean ifNoneMatchMatches(String ifNoneMatch, String currentEtag) {
+        if (ifNoneMatch == null || ifNoneMatch.isBlank()) {
+            return false;
+        }
+        for (String candidate : ifNoneMatch.split(",")) {
+            String value = candidate.trim();
+            if ("*".equals(value) || normalizeEtag(value)
+                    .equals(normalizeEtag(currentEtag))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String normalizeEtag(String etag) {
+        String value = etag.trim();
+        if (value.startsWith("W/")) {
+            value = value.substring(2);
+        }
+        return value.replace("\"", "");
     }
 
     private Map<String, Object> listResponse(List<Map<String, Object>> resources, int total, Integer startIndex) {
@@ -425,6 +600,8 @@ public class ScimService {
         if (managerId != null) {
             profile.setManagerUserId(managerId);
         }
+        profile.setScimExtensionJson(
+                extensionJson(body, profile.getScimExtensionJson()));
         profile.setSource(DirectoryProperties.TYPE_SCIM);
         profile.setLastSyncAt(Instant.now());
         profile.touch();
@@ -552,62 +729,376 @@ public class ScimService {
         return all.subList(start, Math.min(all.size(), start + size));
     }
 
-    /** Subset filter: clauses joined by "and", ops eq/co/sw/pr. Unknown attr -> no match. */
-    boolean matches(String filter, Function<String, String> attribute) {
+    boolean matches(String filter,
+                    Function<String, List<String>> attributes) {
         if (filter == null || filter.isBlank()) {
             return true;
         }
-        for (String clause : filter.split("(?i)\\s+and\\s+")) {
-            Matcher matcher = FILTER_CLAUSE.matcher(clause.trim());
-            if (!matcher.matches()) {
-                throw new ScimException(400, "invalidFilter", "Unsupported filter: " + filter);
-            }
-            String attr = matcher.group(1).trim().toLowerCase();
-            int bracket = attr.indexOf('[');
-            if (bracket >= 0) {
-                attr = attr.substring(0, bracket);
-            }
-            String op = matcher.group(2).toLowerCase();
-            String raw = matcher.group(3);
-            String expected = raw == null ? null
-                    : raw.startsWith("\"") ? raw.substring(1, raw.length() - 1) : raw;
-            String actual = attribute.apply(attr);
-            boolean ok = switch (op) {
-                case "pr" -> actual != null && !actual.isBlank();
-                case "eq" -> actual != null && expected != null && actual.equalsIgnoreCase(expected);
-                case "co" -> actual != null && expected != null
-                        && actual.toLowerCase().contains(expected.toLowerCase());
-                case "sw" -> actual != null && expected != null
-                        && actual.toLowerCase().startsWith(expected.toLowerCase());
-                default -> false;
-            };
-            if (!ok) {
-                return false;
-            }
-        }
-        return true;
+        return ScimFilter.parse(filter).test(attributes);
     }
 
-    private String userAttr(UserProfile profile, String attr) {
-        return switch (attr) {
+    private List<String> userAttrs(UserProfile profile, String attr) {
+        String value = switch (attr) {
             case "username" -> profile.getUserId();
             case "externalid" -> profile.getExternalId();
             case "displayname", "name.formatted" -> profile.getDisplayName();
             case "active" -> String.valueOf(profile.isActive());
             case "id" -> String.valueOf(profile.getId());
             case "emails", "emails.value" -> profile.getEmail();
+            case "emails.type" -> profile.getEmail() == null ? null : "work";
             case "title" -> profile.getJobTitle();
-            default -> attr.endsWith("department") ? profile.getDepartment() : null;
+            case "groups", "groups.value", "groups.display" -> null;
+            default -> attr.endsWith("department") ? profile.getDepartment()
+                    : extensionAttr(profile.getScimExtensionJson(), attr);
         };
+        if (attr.startsWith("groups")) {
+            return groups.findByTenantIdOrderByDisplayNameAsc(tenant()).stream()
+                    .filter(g -> g.getMemberUserIds().contains(profile.getUserId()))
+                    .map(g -> "groups.value".equals(attr)
+                            ? String.valueOf(g.getId()) : g.getDisplayName())
+                    .toList();
+        }
+        return value == null ? List.of() : List.of(value);
     }
 
-    private String groupAttr(ScimGroup group, String attr) {
-        return switch (attr) {
+    private List<String> groupAttrs(ScimGroup group, String attr) {
+        if (attr.startsWith("members")) {
+            return group.getMemberUserIds().stream().sorted().toList();
+        }
+        String value = switch (attr) {
             case "displayname" -> group.getDisplayName();
             case "externalid" -> group.getExternalId();
             case "id" -> String.valueOf(group.getId());
-            default -> null;
+            default -> extensionAttr(group.getScimExtensionJson(), attr);
         };
+        return value == null ? List.of() : List.of(value);
+    }
+
+    private String extensionAttr(String extensionJson, String attr) {
+        if (extensionJson == null) {
+            return null;
+        }
+        try {
+            JsonNode root = jsonMapper.readTree(extensionJson);
+            String leaf = attr.substring(attr.lastIndexOf('.') + 1);
+            for (JsonNode schema : root) {
+                JsonNode value = schema.path(leaf);
+                if (!value.isMissingNode() && !value.isNull()
+                        && value.isValueNode()) {
+                    return value.asText();
+                }
+            }
+        } catch (Exception ignored) {
+            // stored extension unreadable: no match
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------ sort/project
+
+    private void sortUsers(List<UserProfile> users, String sortBy, String sortOrder) {
+        if (sortBy == null || sortBy.isBlank()) {
+            users.sort(java.util.Comparator.comparing(UserProfile::getUserId));
+            return;
+        }
+        java.util.Comparator<UserProfile> comparator = switch (sortBy.toLowerCase()) {
+            case "displayname" -> java.util.Comparator.comparing(
+                    UserProfile::getDisplayName,
+                    java.util.Comparator.nullsLast(String::compareToIgnoreCase));
+            case "externalid" -> java.util.Comparator.comparing(
+                    UserProfile::getExternalId,
+                    java.util.Comparator.nullsLast(String::compareToIgnoreCase));
+            case "active" -> java.util.Comparator.comparing(UserProfile::isActive);
+            case "meta.created" -> java.util.Comparator.comparing(
+                    UserProfile::getCreatedAt);
+            case "meta.lastmodified" -> java.util.Comparator.comparing(
+                    UserProfile::getUpdatedAt);
+            default -> java.util.Comparator.comparing(UserProfile::getUserId,
+                    String::compareToIgnoreCase);
+        };
+        if ("descending".equalsIgnoreCase(sortOrder)) {
+            comparator = comparator.reversed();
+        }
+        users.sort(comparator);
+    }
+
+    private void sortGroups(List<ScimGroup> groupList, String sortBy, String sortOrder) {
+        java.util.Comparator<ScimGroup> comparator =
+                sortBy != null && sortBy.equalsIgnoreCase("externalId")
+                        ? java.util.Comparator.comparing(ScimGroup::getExternalId,
+                                java.util.Comparator.nullsLast(String::compareToIgnoreCase))
+                        : java.util.Comparator.comparing(ScimGroup::getDisplayName,
+                                String::compareToIgnoreCase);
+        if ("descending".equalsIgnoreCase(sortOrder)) {
+            comparator = comparator.reversed();
+        }
+        groupList.sort(comparator);
+    }
+
+    /**
+     * attributes / excludedAttributes projection. id, schemas and meta
+     * are always returned (RFC 7644 returned=always).
+     */
+    Map<String, Object> project(Map<String, Object> view, String attributes,
+                                String excludedAttributes) {
+        if ((attributes == null || attributes.isBlank())
+                && (excludedAttributes == null || excludedAttributes.isBlank())) {
+            return view;
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (attributes != null && !attributes.isBlank()) {
+            Set<String> wanted = new LinkedHashSet<>();
+            for (String attr : attributes.split(",")) {
+                wanted.add(attr.trim().toLowerCase());
+            }
+            view.forEach((key, value) -> {
+                String lower = key.toLowerCase();
+                if (wanted.contains(lower) || "id".equals(lower)
+                        || "schemas".equals(lower) || "meta".equals(lower)
+                        || wanted.stream().anyMatch(w -> w.startsWith(lower + ".")
+                                || lower.startsWith(w + "."))) {
+                    result.put(key, value);
+                }
+            });
+            return result;
+        }
+        Set<String> excluded = new LinkedHashSet<>();
+        for (String attr : excludedAttributes.split(",")) {
+            excluded.add(attr.trim().toLowerCase());
+        }
+        view.forEach((key, value) -> {
+            String lower = key.toLowerCase();
+            if (!excluded.contains(lower) && !"id".equals(lower)) {
+                result.put(key, value);
+            } else if ("id".equals(lower) || "schemas".equals(lower)
+                    || "meta".equals(lower)) {
+                result.put(key, value);
+            }
+        });
+        return result;
+    }
+
+    // ------------------------------------------------------------ bulk/search
+
+    /**
+     * Bulk operations (RFC 7644 §3.7): POST/PUT/PATCH/DELETE on
+     * /Users|/Groups[/{id}], bulkId references in member values
+     * (bulkId:xxx), failOnErrors stops at the Nth error.
+     */
+    public Map<String, Object> bulk(JsonNode body) {
+        JsonNode operations = body == null ? null : body.get("Operations");
+        if (operations == null || !operations.isArray()) {
+            throw new ScimException(400, "invalidSyntax",
+                    "Bulk body must contain Operations");
+        }
+        int max = properties.getScim().getMaxBulkOperations();
+        if (operations.size() > max) {
+            throw new ScimException(413, "tooMany",
+                    "Bulk operations exceed maxOperations=" + max);
+        }
+        int failOnErrors = body.path("failOnErrors").asInt(0);
+        Map<String, String> bulkIds = new LinkedHashMap<>();
+        List<Map<String, Object>> results = new ArrayList<>();
+        int errors = 0;
+        for (JsonNode operation : operations) {
+            String method = lower(text(operation, "method"));
+            String path = text(operation, "path");
+            String bulkId = text(operation, "bulkId");
+            Map<String, Object> result = new LinkedHashMap<>();
+            if (bulkId != null) {
+                result.put("bulkId", bulkId);
+            }
+            result.put("method", method == null ? "" : method.toUpperCase());
+            try {
+                JsonNode data = resolveBulkRefs(operation.path("data"), bulkIds);
+                Map<String, Object> response = bulkOne(method, path, data, result);
+                if (bulkId != null && response != null
+                        && response.get("id") != null) {
+                    bulkIds.put(bulkId, String.valueOf(response.get("id")));
+                }
+                if (response != null) {
+                    result.put("response", response);
+                }
+            } catch (ScimException e) {
+                errors++;
+                result.put("status", String.valueOf(e.status()));
+                Map<String, Object> error = new LinkedHashMap<>();
+                error.put("schemas", List.of(ERROR_SCHEMA));
+                if (e.scimType() != null) {
+                    error.put("scimType", e.scimType());
+                }
+                error.put("detail", e.getMessage());
+                error.put("status", String.valueOf(e.status()));
+                result.put("response", error);
+                if (failOnErrors > 0 && errors >= failOnErrors) {
+                    results.add(result);
+                    break;
+                }
+            }
+            results.add(result);
+        }
+        audit("bulk", tenant(), "-", "ops=" + results.size() + " errors=" + errors);
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("schemas", List.of(BULK_RESPONSE_SCHEMA));
+        response.put("Operations", results);
+        return response;
+    }
+
+    private Map<String, Object> bulkOne(String method, String path, JsonNode data,
+                                        Map<String, Object> result) {
+        if (method == null || path == null) {
+            throw new ScimException(400, "invalidSyntax",
+                    "Bulk operation needs method and path");
+        }
+        String normalized = path.startsWith("/scim/v2")
+                ? path.substring("/scim/v2".length()) : path;
+        boolean users = normalized.startsWith("/Users");
+        boolean groupsPath = normalized.startsWith("/Groups");
+        if (!users && !groupsPath) {
+            throw new ScimException(400, "invalidPath", "Unsupported bulk path: " + path);
+        }
+        String id = normalized.length() > 7 && normalized.charAt(6) == '/'
+                ? normalized.substring(7) : null;
+        if (groupsPath) {
+            id = normalized.length() > 8 && normalized.charAt(7) == '/'
+                    ? normalized.substring(8) : null;
+        }
+        Map<String, Object> response = switch (method) {
+            case "post" -> users ? createUser(data) : createGroup(data);
+            case "put" -> users ? replaceUser(requireId(id, path), data)
+                    : replaceGroup(requireId(id, path), data);
+            case "patch" -> users ? patchUser(requireId(id, path), data)
+                    : patchGroup(requireId(id, path), data);
+            case "delete" -> {
+                if (users) {
+                    deleteUser(requireId(id, path));
+                } else {
+                    deleteGroup(requireId(id, path));
+                }
+                yield null;
+            }
+            default -> throw new ScimException(400, "invalidSyntax",
+                    "Unsupported bulk method: " + method);
+        };
+        int status = "post".equals(method) ? 201 : "delete".equals(method) ? 204 : 200;
+        result.put("status", String.valueOf(status));
+        if (response != null && response.get("meta") instanceof Map<?, ?> meta) {
+            result.put("location", meta.get("location"));
+            result.put("version", meta.get("version"));
+        }
+        return response;
+    }
+
+    private String requireId(String id, String path) {
+        if (id == null || id.isBlank()) {
+            throw new ScimException(400, "invalidPath",
+                    "Bulk path needs a resource id: " + path);
+        }
+        return id;
+    }
+
+    private JsonNode resolveBulkRefs(JsonNode data, Map<String, String> bulkIds) {
+        if (data == null || data.isMissingNode() || bulkIds.isEmpty()) {
+            return data;
+        }
+        try {
+            String json = jsonMapper.writeValueAsString(data);
+            for (Map.Entry<String, String> entry : bulkIds.entrySet()) {
+                json = json.replace("bulkId:" + entry.getKey(), entry.getValue());
+            }
+            return jsonMapper.readTree(json);
+        } catch (Exception e) {
+            return data;
+        }
+    }
+
+    /** POST /.search body -> list query (RFC 7644 §3.4.3). */
+    public Map<String, Object> search(boolean users, JsonNode body) {
+        String filter = text(body, "filter");
+        Integer startIndex = body.has("startIndex")
+                ? body.path("startIndex").asInt() : null;
+        Integer count = body.has("count") ? body.path("count").asInt() : null;
+        String sortBy = text(body, "sortBy");
+        String sortOrder = text(body, "sortOrder");
+        String attributes = joinAttrArray(body.path("attributes"));
+        String excluded = joinAttrArray(body.path("excludedAttributes"));
+        return users
+                ? listUsers(filter, startIndex, count, sortBy, sortOrder,
+                        attributes, excluded)
+                : listGroups(filter, startIndex, count, sortBy, sortOrder,
+                        attributes, excluded);
+    }
+
+    private String joinAttrArray(JsonNode node) {
+        if (node == null || !node.isArray() || node.isEmpty()) {
+            return null;
+        }
+        List<String> values = new ArrayList<>();
+        node.forEach(item -> values.add(item.asText()));
+        return String.join(",", values);
+    }
+
+    // ------------------------------------------------------------ extensions
+
+    private String extensionJson(JsonNode body, String existing) {
+        if (body == null || !body.isObject()) {
+            return existing;
+        }
+        Map<String, Object> merged = new LinkedHashMap<>();
+        if (existing != null && !existing.isBlank()) {
+            try {
+                merged.putAll(jsonMapper.readValue(existing, Map.class));
+            } catch (Exception ignored) {
+                // replace unreadable extension blob
+            }
+        }
+        boolean changed = false;
+        for (String schema : EXTENSION_SCHEMAS) {
+            JsonNode node = body.get(schema);
+            if (node != null && node.isObject()) {
+                try {
+                    merged.put(schema, jsonMapper.convertValue(node, Map.class));
+                    changed = true;
+                } catch (Exception ignored) {
+                    // skip unconvertible extension
+                }
+            }
+        }
+        if (!changed) {
+            return existing;
+        }
+        try {
+            return jsonMapper.writeValueAsString(merged);
+        } catch (Exception e) {
+            return existing;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void putExtensions(Map<String, Object> view, String extensionJson) {
+        if (extensionJson == null || extensionJson.isBlank()) {
+            return;
+        }
+        try {
+            Map<String, Object> extensions =
+                    jsonMapper.readValue(extensionJson, Map.class);
+            List<String> schemas = new ArrayList<>(
+                    (List<String>) view.get("schemas"));
+            extensions.forEach((schema, value) -> {
+                view.put(schema, value);
+                if (!schemas.contains(schema)) {
+                    schemas.add(schema);
+                }
+            });
+            view.put("schemas", schemas);
+        } catch (Exception ignored) {
+            // unreadable extension blob: omit
+        }
+    }
+
+    static String stripDomain(String value) {
+        return value == null ? null
+                : Wso2ScimDirectoryProvider.stripDomain(value);
     }
 
     private String emailOf(JsonNode body) {
@@ -645,6 +1136,7 @@ public class ScimService {
     }
 
     private void audit(String action, String tenant, String id, String result) {
-        log.info("SCIM_AUDIT action={} tenant={} id={} result={}", action, tenant, id, result);
+        log.info("SCIM_AUDIT action={} tenant={} provisioner={} id={} result={}",
+                action, tenant, provisioner(), id, result);
     }
 }

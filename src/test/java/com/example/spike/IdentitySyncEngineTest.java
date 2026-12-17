@@ -153,6 +153,73 @@ class IdentitySyncEngineTest {
     }
 
     @Test
+    void deltaPartialKeepsOtherMembershipAndAppliesDeletions() {
+        String tenant = tenant();
+        var snapshot = new AtomicReference<>(new DirectorySnapshot(
+                List.of(user(tenant, "an", true, List.of(), List.of()),
+                        user(tenant, "boss", true, List.of(), List.of()),
+                        user(tenant, "gone", true, List.of(), List.of())),
+                List.of(new DirectoryGroup("approvers", "g1", "Approvers",
+                                List.of("an"), tenant),
+                        new DirectoryGroup("managers", "g2", "Managers",
+                                List.of("boss"), tenant)),
+                List.of(), true, "wm-1"));
+        var provider = fake("fake-idp", snapshot, new AtomicInteger(0));
+        assertEquals(IdentitySyncRun.SUCCESS, engine.runProvider(provider,
+                tenant, "manual", "full", false).getStatus());
+        // Delta: only approvers changed (now empty), gone user + managers
+        // group deleted explicitly. Boss membership in managers must be
+        // removed by the group deletion, an removed from approvers, and
+        // no other state wiped.
+        snapshot.set(new DirectorySnapshot(
+                List.of(user(tenant, "an", true, List.of(), List.of())),
+                List.of(new DirectoryGroup("approvers", "g1", "Approvers",
+                        List.of(), tenant)),
+                List.of(), false, "wm-2",
+                List.of("ext-gone"), List.of("g2")));
+        IdentitySyncRun run = engine.runProvider(provider, tenant,
+                "manual", "incremental", false);
+        assertEquals(IdentitySyncRun.SUCCESS, run.getStatus(), run.getError());
+        assertFalse(profiles.findByTenantIdAndUserId(tenant, "gone")
+                .orElseThrow().isActive());
+        assertTrue(profiles.findByTenantIdAndUserId(tenant, "boss")
+                .orElseThrow().isActive(), "missing in delta stays active");
+        assertFalse(membership.groupsForUser(tenant, "an").contains("approvers"));
+        assertFalse(membership.groupsForUser(tenant, "boss").contains("managers"));
+        assertEquals("wm-2", states.findByTenantIdAndSource(tenant, "fake-idp")
+                .orElseThrow().getWatermark());
+    }
+
+    @Test
+    void deltaUserSideGroupsKeepOtherMembers() {
+        String tenant = tenant();
+        var snapshot = new AtomicReference<>(new DirectorySnapshot(
+                List.of(user(tenant, "an", true, List.of(), List.of()),
+                        user(tenant, "boss", true, List.of(), List.of())),
+                List.of(new DirectoryGroup("approvers", "g1", "Approvers",
+                        List.of("an", "boss"), tenant)),
+                List.of(), true, "wm-1"));
+        var provider = fake("fake-idp", snapshot, new AtomicInteger(0));
+        assertEquals(IdentitySyncRun.SUCCESS, engine.runProvider(provider,
+                tenant, "manual", "full", false).getStatus());
+        // Delta with only a changed user carrying user-side groups and
+        // no group-side input: approvers must keep boss (the delta user
+        // list is not the group's full membership), and the new
+        // user-side group is added additively.
+        snapshot.set(new DirectorySnapshot(
+                List.of(user(tenant, "an", true,
+                        List.of("approvers", "reviewers"), List.of())),
+                List.of(), List.of(), false, "wm-2"));
+        IdentitySyncRun run = engine.runProvider(provider, tenant,
+                "manual", "incremental", false);
+        assertEquals(IdentitySyncRun.SUCCESS, run.getStatus(), run.getError());
+        assertTrue(membership.groupsForUser(tenant, "boss").contains("approvers"),
+                "other member kept on user-side-only delta");
+        assertTrue(membership.groupsForUser(tenant, "an").contains("approvers"));
+        assertTrue(membership.groupsForUser(tenant, "an").contains("reviewers"));
+    }
+
+    @Test
     void deprovisionRevokesSessionAndUnassignsTask() {
         String tenant = tenant();
         var snapshot = new AtomicReference<>(new DirectorySnapshot(

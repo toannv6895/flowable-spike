@@ -65,10 +65,25 @@ public class KeycloakDirectoryProvider implements IdentityDirectoryProvider {
     }
 
     @Override
-    public DirectorySnapshot snapshot(String tenantId, String watermark, boolean fullReconcile) {
+    public DirectorySnapshot snapshot(String tenantId, String watermark,
+                                      boolean fullReconcile) {
         DirectoryProperties.Keycloak cfg = properties.getKeycloak();
         String token = token(cfg);
         String tenant = LocalConfigDirectoryProvider.effective(tenantId);
+        long now = System.currentTimeMillis();
+        boolean incremental = cfg.isDeltaEnabled() && !fullReconcile
+                && watermark != null && watermark.matches("[0-9]+");
+        if (incremental) {
+            try {
+                return incrementalSnapshot(cfg, token, tenant,
+                        Long.parseLong(watermark), now);
+            } catch (DirectoryException e) {
+                if (e.status() != 400 && e.status() != 403 && e.status() != 404) {
+                    throw e;
+                }
+                // Admin events disabled/unavailable: snapshot fallback.
+            }
+        }
         List<DirectoryRole> roles = fetchRoles(cfg, token, tenant);
         Map<String, List<String>> rolesByUser = new HashMap<>();
         for (DirectoryRole role : roles) {
@@ -77,7 +92,109 @@ public class KeycloakDirectoryProvider implements IdentityDirectoryProvider {
             }
         }
         return new DirectorySnapshot(fetchUsers(cfg, token, tenant, rolesByUser),
-                fetchGroups(cfg, token, tenant), roles, true, null);
+                fetchGroups(cfg, token, tenant), roles, true, String.valueOf(now));
+    }
+
+    /**
+     * Incremental via Admin Events (realm must enable admin events):
+     * changed user/group ids from resourcePath, DELETE becomes an
+     * explicit deletion. Roles ride along on changed users only.
+     */
+    private DirectorySnapshot incrementalSnapshot(DirectoryProperties.Keycloak cfg,
+            String token, String tenant, long since, long now) {
+        String dateFrom = java.time.Instant.ofEpochMilli(since).toString();
+        List<JsonNode> events = pageAll(cfg,
+                "/admin-events?dateFrom=" + DirectoryHttp.enc(dateFrom), token);
+        java.util.Set<String> userIds = new java.util.LinkedHashSet<>();
+        java.util.Set<String> groupIds = new java.util.LinkedHashSet<>();
+        List<String> deletedUsers = new ArrayList<>();
+        List<String> deletedGroups = new ArrayList<>();
+        for (JsonNode event : events) {
+            String resourceType = text(event, "resourceType");
+            String operation = text(event, "operationType");
+            String path = text(event, "resourcePath");
+            if (path == null) {
+                continue;
+            }
+            String[] parts = path.split("/");
+            if ("USER".equals(resourceType) && parts.length >= 2) {
+                if ("DELETE".equals(operation)) {
+                    deletedUsers.add(parts[1]);
+                    userIds.remove(parts[1]);
+                } else {
+                    userIds.add(parts[1]);
+                }
+            } else if ("GROUP".equals(resourceType) && parts.length >= 2) {
+                if ("DELETE".equals(operation)) {
+                    deletedGroups.add(parts[1]);
+                    groupIds.remove(parts[1]);
+                } else {
+                    groupIds.add(parts[1]);
+                }
+            }
+        }
+        List<DirectoryUser> users = new ArrayList<>();
+        for (String userId : userIds) {
+            try {
+                JsonNode node = http.getJson(adminBase(cfg) + "/users/"
+                        + pathEnc(userId), token);
+                String username = text(node, "username");
+                if (username == null) {
+                    continue;
+                }
+                users.add(new DirectoryUser(username, text(node, "id"),
+                        displayName(node, username), text(node, "email"),
+                        attribute(node, "department"), attribute(node, "title"),
+                        !node.has("enabled") || node.path("enabled").asBoolean(true),
+                        null, userGroupNames(cfg, token, userId), tenant,
+                        roleNamesForUser(cfg, token, userId)));
+            } catch (DirectoryException e) {
+                if (e.status() == 404) {
+                    deletedUsers.add(userId);
+                } else {
+                    throw e;
+                }
+            }
+        }
+        List<DirectoryGroup> groups = new ArrayList<>();
+        for (String groupId : groupIds) {
+            try {
+                JsonNode node = http.getJson(adminBase(cfg) + "/groups/"
+                        + pathEnc(groupId), token);
+                String name = text(node, "name");
+                if (name != null) {
+                    groups.add(new DirectoryGroup(name, text(node, "id"), name,
+                            memberUsernames(cfg, token,
+                                    "/groups/" + pathEnc(groupId) + "/members"),
+                            tenant));
+                }
+            } catch (DirectoryException e) {
+                if (e.status() == 404) {
+                    deletedGroups.add(groupId);
+                } else {
+                    throw e;
+                }
+            }
+        }
+        return new DirectorySnapshot(users, groups, List.of(), false,
+                String.valueOf(now), deletedUsers, deletedGroups);
+    }
+
+    private List<String> roleNamesForUser(DirectoryProperties.Keycloak cfg,
+                                          String token, String userId) {
+        try {
+            List<String> names = new ArrayList<>();
+            for (JsonNode role : pageAll(cfg,
+                    "/users/" + pathEnc(userId) + "/role-mappings/realm", token)) {
+                String name = text(role, "name");
+                if (name != null && !isBuiltInRole(name)) {
+                    names.add(name);
+                }
+            }
+            return names;
+        } catch (DirectoryException e) {
+            return List.of();
+        }
     }
 
     private List<DirectoryUser> fetchUsers(DirectoryProperties.Keycloak cfg, String token,

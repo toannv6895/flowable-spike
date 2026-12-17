@@ -77,7 +77,15 @@ const FIELDS: { key: string; label: string; ph?: string }[] = [
   { key: 'userInfoUri', label: 'UserInfo URI' },
   { key: 'endSessionUri', label: 'End-session URI' },
   { key: 'introspectionUri', label: 'Introspection URI' },
+  { key: 'emailDomains', label: 'Email domains', ph: 'company.com, corp.vn' },
+  { key: 'orgHandle', label: 'Org handle', ph: 'acme' },
 ];
+const DIRECTORY_TYPES = ['', 'local', 'microsoft-graph', 'wso2-scim', 'ldap',
+  'scim', 'keycloak', 'okta', 'cognito'];
+interface GroupMapping {
+  id: number; source: string; externalId: string; groupKey: string;
+  displayName?: string | null; enabled: boolean; autoCreated: boolean;
+}
 const CLAIMS: { key: string; label: string }[] = [
   { key: 'userClaim', label: 'User' },
   { key: 'groupsClaim', label: 'Groups' },
@@ -118,6 +126,11 @@ function syncCall<T>(identity: Identity, path: string,
   return callBase<T>(identity, '/api/identity/admin/sync', path, init);
 }
 
+function mappingCall<T>(identity: Identity, path: string,
+  init: RequestInit = {}): Promise<T> {
+  return callBase<T>(identity, '/api/identity/admin/group-mappings', path, init);
+}
+
 export function IdentityAdminPanel({ identity }: { identity: Identity }) {
   const [view, setView] = useState<View | null>(null);
   const [form, setForm] = useState<Settings>({});
@@ -128,6 +141,8 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
   const [syncRuns, setSyncRuns] = useState<SyncRun[]>([]);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [mappings, setMappings] = useState<GroupMapping[]>([]);
+  const [mappingDraft, setMappingDraft] = useState<Record<number, string>>({});
 
   const load = useCallback(async () => {
     try {
@@ -162,6 +177,17 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
   }, [identity.tenant, identity.user, identity.groups]);
 
   useEffect(() => { void loadSync(); }, [loadSync]);
+
+  const loadMappings = useCallback(async () => {
+    try {
+      setMappings(await mappingCall<GroupMapping[]>(identity, ''));
+    } catch {
+      setMappings([]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity.tenant, identity.user, identity.groups]);
+
+  useEffect(() => { void loadMappings(); }, [loadMappings]);
 
   useEffect(() => {
     if (!sync?.running) return undefined;
@@ -297,6 +323,14 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                 {PRESETS.map((p) => <option key={p} value={p}>{p}</option>)}
               </select>
             </label>
+            <label>Directory
+              <select aria-label="Directory source"
+                value={String(form.directoryType ?? '')}
+                onChange={(e) => set('directoryType', e.target.value)}>
+                {DIRECTORY_TYPES.map((t) => (
+                  <option key={t} value={t}>{t || 'global'}</option>))}
+              </select>
+            </label>
             <label className="identity-admin-check">
               <input type="checkbox"
                 checked={Boolean(form.opaqueTokenIntrospection)}
@@ -426,6 +460,48 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                     {(r.tombstoned ?? 0) > 0 && ` −${r.tombstoned}`}
                     {(r.deprovisioned ?? 0) > 0 && ` ⊘${r.deprovisioned}`}
                   </span>
+                </p>
+              ))}
+          </div>
+          <div className="card identity-mapping" aria-label="Group mapping">
+            <div className="identity-sync-head">
+              <h3><TeamOutlined aria-hidden /> Group mapping</h3>
+              <IconBtn label="Tải lại mapping" onClick={() => void loadMappings()}>
+                <ReloadOutlined />
+              </IconBtn>
+            </div>
+            {mappings.length === 0
+              ? <p className="muted">—</p>
+              : mappings.slice(0, 12).map((m) => (
+                <p key={m.id} className="identity-mapping-row"
+                  title={`${m.source} · ${m.externalId}`}>
+                  <span className="muted identity-mapping-name">
+                    {m.displayName ?? m.externalId}
+                  </span>
+                  <input aria-label={`Group key ${m.displayName ?? m.externalId}`}
+                    value={mappingDraft[m.id] ?? m.groupKey}
+                    onChange={(e) => setMappingDraft((d) => ({
+                      ...d, [m.id]: e.target.value }))} />
+                  <input type="checkbox" aria-label="Enabled"
+                    checked={m.enabled}
+                    onChange={(e) => void run('Đã lưu mapping', async () => {
+                      await mappingCall(identity, '', {
+                        method: 'PUT',
+                        body: JSON.stringify({ ...m, enabled: e.target.checked }),
+                      });
+                      void loadMappings();
+                    })} />
+                  <IconBtn label="Lưu mapping" onClick={() => void run(
+                    'Đã lưu mapping', async () => {
+                      await mappingCall(identity, '', {
+                        method: 'PUT',
+                        body: JSON.stringify({
+                          ...m,
+                          groupKey: mappingDraft[m.id] ?? m.groupKey,
+                        }),
+                      });
+                      void loadMappings();
+                    })}><SaveOutlined /></IconBtn>
                 </p>
               ))}
           </div>

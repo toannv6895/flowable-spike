@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.directory.DirectoryCache;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
@@ -37,6 +38,24 @@ public class IdentityService {
     private final DirectoryCache cache;
     private final CanonicalGroupRepository canonicalGroups;
     private final CanonicalMembershipService membership;
+    private final TenantProviderRegistry registry;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public IdentityService(DirectoryProperties directoryProperties,
+                           List<IdentityDirectoryProvider> providers,
+                           LocalConfigDirectoryProvider local,
+                           DirectoryCache cache,
+                           CanonicalGroupRepository canonicalGroups,
+                           CanonicalMembershipService membership,
+                           org.springframework.beans.factory.ObjectProvider<TenantProviderRegistry> registry) {
+        this.directoryProperties = directoryProperties;
+        this.providers = providers;
+        this.local = local;
+        this.cache = cache;
+        this.canonicalGroups = canonicalGroups;
+        this.membership = membership;
+        this.registry = registry == null ? null : registry.getIfAvailable();
+    }
 
     public IdentityService(DirectoryProperties directoryProperties,
                            List<IdentityDirectoryProvider> providers,
@@ -44,12 +63,8 @@ public class IdentityService {
                            DirectoryCache cache,
                            CanonicalGroupRepository canonicalGroups,
                            CanonicalMembershipService membership) {
-        this.directoryProperties = directoryProperties;
-        this.providers = providers;
-        this.local = local;
-        this.cache = cache;
-        this.canonicalGroups = canonicalGroups;
-        this.membership = membership;
+        this(directoryProperties, providers, local, cache, canonicalGroups,
+                membership, null);
     }
 
     /** {items:[{id, label, email, groups, tenantId, department?, jobTitle?, active, source}]} */
@@ -152,14 +167,22 @@ public class IdentityService {
     }
 
     private IdentityDirectoryProvider externalProvider(String tenant) {
-        String type = directoryProperties.normalizedType();
+        // Per-tenant directory source wins; global type serves its
+        // configured tenant only.
+        String type = registry == null ? null : registry.directoryTypeFor(tenant);
+        if (type == null || type.isBlank()) {
+            if (!tenant.equals(effectiveTenant(directoryProperties.getTenantId()))) {
+                return null;
+            }
+            type = directoryProperties.normalizedType();
+        } else {
+            type = type.trim().toLowerCase();
+        }
         if (DirectoryProperties.TYPE_LOCAL.equals(type)) {
             return null;
         }
-        if (!tenant.equals(effectiveTenant(directoryProperties.getTenantId()))) {
-            return null; // one external directory serves its configured tenant only
-        }
-        return providers.stream().filter(p -> p.source().equals(type)).findFirst().orElse(null);
+        String wanted = type;
+        return providers.stream().filter(p -> p.source().equals(wanted)).findFirst().orElse(null);
     }
 
     private String effectiveTenant(String tenantId) {

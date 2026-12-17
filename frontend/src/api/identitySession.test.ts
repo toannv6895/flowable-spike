@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IdentitySession, loginRedirectFor } from './identitySession';
+import { IdentitySession, loginRedirectFor, loginUrlFor } from './identitySession';
 
 const base: IdentitySession = {
   mode: 'oidc',
@@ -31,6 +31,12 @@ describe('loginRedirectFor', () => {
       loginRedirectFor({ ...base, mode: 'dev-header' }, { pathname: '/', search: '' }),
     ).toBeNull();
     expect(loginRedirectFor(null, { pathname: '/', search: '' })).toBeNull();
+  });
+
+  it('adds tenant discovery hint to login url', () => {
+    expect(loginUrlFor('/', 'an@acme.com'))
+      .toBe('/api/identity/login?returnTo=%2F&hint=an%40acme.com');
+    expect(loginUrlFor('/')).toBe('/api/identity/login?returnTo=%2F');
   });
 
   it('does not loop after a failed callback', () => {

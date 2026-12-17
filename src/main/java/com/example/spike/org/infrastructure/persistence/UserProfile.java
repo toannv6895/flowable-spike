@@ -75,6 +75,10 @@ public class UserProfile {
     @Column(name = "last_sync_at")
     private Instant lastSyncAt;
 
+    /** SCIM extension attributes JSON (WSO2/custom schemas), round-tripped. */
+    @Column(name = "scim_extension_json", length = 20000)
+    private String scimExtensionJson;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -119,6 +123,8 @@ public class UserProfile {
     public void setJobTitle(String jobTitle) { this.jobTitle = jobTitle; }
     public Instant getLastSyncAt() { return lastSyncAt; }
     public void setLastSyncAt(Instant lastSyncAt) { this.lastSyncAt = lastSyncAt; }
+    public String getScimExtensionJson() { return scimExtensionJson; }
+    public void setScimExtensionJson(String v) { scimExtensionJson = v; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void touch() { this.updatedAt = Instant.now(); }

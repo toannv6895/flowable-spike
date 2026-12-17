@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.application.BffSessionService;
 import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.sync.CanonicalMembershipService;
@@ -59,18 +60,39 @@ public class BffSessionFilter extends OncePerRequestFilter {
     private final OidcClientService oidcClient;
     private final IdentityClaimMapper claimMapper;
     private final CanonicalMembershipService membership;
+    private final TenantProviderRegistry registry;
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
 
     public BffSessionFilter(IdentityProperties properties,
                             BffSessionService sessions,
                             OidcClientService oidcClient,
                             IdentityClaimMapper claimMapper,
-                            CanonicalMembershipService membership) {
+                            CanonicalMembershipService membership,
+                            TenantProviderRegistry registry) {
         this.properties = properties;
         this.sessions = sessions;
         this.oidcClient = oidcClient;
         this.claimMapper = claimMapper;
         this.membership = membership;
+        this.registry = registry;
+    }
+
+    public BffSessionFilter(IdentityProperties properties,
+                            BffSessionService sessions,
+                            OidcClientService oidcClient,
+                            IdentityClaimMapper claimMapper,
+                            CanonicalMembershipService membership) {
+        this(properties, sessions, oidcClient, claimMapper, membership, null);
+    }
+
+    private IdentityProperties.Oidc oidcFor(String tenant) {
+        if (registry != null) {
+            var provider = registry.forTenant(tenant);
+            if (provider.isPresent()) {
+                return provider.get().oidc();
+            }
+        }
+        return properties.getOidc();
     }
 
     @Override
@@ -148,15 +170,16 @@ public class BffSessionFilter extends OncePerRequestFilter {
                             + "is available; log in again");
         }
         try {
+            IdentityProperties.Oidc oidc = oidcFor(session.getTenant());
             OidcClientService.TokenResponse tokens =
-                    oidcClient.refresh(session.getRefreshToken());
-            Map<String, Object> claims = oidcClient.refreshedClaims(tokens);
+                    oidcClient.refresh(oidc, session.getRefreshToken());
+            Map<String, Object> claims = oidcClient.refreshedClaims(oidc, tokens);
             Object sub = claims.get("sub");
             sessions.attachTokens(session.getId(), tokens.accessToken(),
                     tokens.refreshToken(), tokens.idToken(),
                     tokens.accessTokenExpiresAt(Instant.now()),
                     sub == null ? null : String.valueOf(sub));
-            updateSessionGroups(session, claims);
+            updateSessionGroups(session, claims, oidc);
             LOG.debug("Refreshed OIDC access token for session user {}",
                     session.getUser());
             return true;
@@ -169,13 +192,14 @@ public class BffSessionFilter extends OncePerRequestFilter {
     }
 
     private void updateSessionGroups(BffSessionService.Session session,
-                                     Map<String, Object> claims) {
+                                     Map<String, Object> claims,
+                                     IdentityProperties.Oidc oidc) {
         java.util.Set<String> groups = new java.util.LinkedHashSet<>(
                 membership.authoritiesForUser(session.getTenant(),
                         session.getUser()));
         try {
             if (claims != null && !claims.isEmpty()) {
-                groups.addAll(claimMapper.map(claims).groups());
+                groups.addAll(claimMapper.map(claims, oidc).groups());
             }
         } catch (RuntimeException e) {
             // Partial refreshed claims: keep login groups + membership.

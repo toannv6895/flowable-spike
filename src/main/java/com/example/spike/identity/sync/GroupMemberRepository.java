@@ -10,5 +10,11 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, Long> 
             String tenantId, String kind, String groupKey);
     List<GroupMember> findByTenantIdAndSource(String tenantId, String source);
     void deleteByTenantIdAndSourceAndKind(String tenantId, String source, String kind);
+    void deleteByTenantIdAndSourceAndKindAndGroupKeyIn(String tenantId, String source,
+                                                      String kind,
+                                                      java.util.Collection<String> groupKeys);
+    boolean existsByTenantIdAndSourceAndKindAndGroupKeyAndUserId(
+            String tenantId, String source, String kind, String groupKey,
+            String userId);
     long countByTenantId(String tenantId);
 }

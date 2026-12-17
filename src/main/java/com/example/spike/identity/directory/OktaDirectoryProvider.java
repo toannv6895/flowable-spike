@@ -63,9 +63,23 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
     }
 
     @Override
-    public DirectorySnapshot snapshot(String tenantId, String watermark, boolean fullReconcile) {
+    public DirectorySnapshot snapshot(String tenantId, String watermark,
+                                      boolean fullReconcile) {
         DirectoryProperties.Okta cfg = properties.getOkta();
         String tenant = LocalConfigDirectoryProvider.effective(tenantId);
+        String now = java.time.Instant.now().toString();
+        boolean incremental = cfg.isDeltaEnabled() && !fullReconcile
+                && watermark != null && !watermark.isBlank();
+        if (incremental) {
+            try {
+                return incrementalSnapshot(cfg, tenant, watermark, now);
+            } catch (DirectoryException e) {
+                if (e.status() != 400 && e.status() != 403) {
+                    throw e;
+                }
+                // System Log unavailable/retention passed: snapshot fallback.
+            }
+        }
         List<DirectoryGroup> groups = fetchGroups(cfg, tenant);
         Map<String, List<String>> groupsByLogin = new HashMap<>();
         for (DirectoryGroup group : groups) {
@@ -75,7 +89,107 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
         }
         // Roles intentionally empty: Okta groups double as permission bundles.
         return new DirectorySnapshot(fetchUsers(cfg, tenant, groupsByLogin), groups,
-                List.of(), true, null);
+                List.of(), true, now);
+    }
+
+    /**
+     * Incremental via System Log since the watermark: lifecycle/group
+     * events name the changed user/group ids; deletes become explicit
+     * deletions, everything else is re-fetched by id.
+     */
+    private DirectorySnapshot incrementalSnapshot(DirectoryProperties.Okta cfg,
+            String tenant, String since, String now) {
+        String filter = "eventType sw \"user.lifecycle.\" or "
+                + "eventType sw \"group.\" or "
+                + "eventType sw \"user.account.\"";
+        List<JsonNode> events = pageAll(cfg, "/api/v1/logs?since="
+                + DirectoryHttp.enc(since) + "&filter="
+                + DirectoryHttp.enc(filter));
+        java.util.Set<String> userIds = new java.util.LinkedHashSet<>();
+        java.util.Set<String> groupIds = new java.util.LinkedHashSet<>();
+        List<String> deletedUsers = new ArrayList<>();
+        List<String> deletedGroups = new ArrayList<>();
+        for (JsonNode event : events) {
+            String type = text(event, "eventType");
+            if (type == null) {
+                continue;
+            }
+            for (JsonNode target : event.path("target")) {
+                String id = text(target, "id");
+                String targetType = text(target, "type");
+                if (id == null) {
+                    continue;
+                }
+                if ("User".equals(targetType)) {
+                    if (type.contains("delete")) {
+                        deletedUsers.add(id);
+                        userIds.remove(id);
+                    } else {
+                        userIds.add(id);
+                    }
+                } else if ("UserGroup".equals(targetType)) {
+                    if (type.contains("delete")) {
+                        deletedGroups.add(id);
+                        groupIds.remove(id);
+                    } else {
+                        groupIds.add(id);
+                    }
+                }
+            }
+        }
+        List<DirectoryGroup> groups = new ArrayList<>();
+        Map<String, List<String>> groupsByLogin = new HashMap<>();
+        for (String groupId : groupIds) {
+            try {
+                JsonNode node = getOne(cfg, "/api/v1/groups/"
+                        + DirectoryHttp.enc(groupId));
+                String name = text(node.path("profile"), "name");
+                if (name == null || EVERYONE_GROUP.equals(name)) {
+                    continue;
+                }
+                List<String> members = memberLogins(cfg, groupId);
+                groups.add(new DirectoryGroup(name, text(node, "id"), name,
+                        members, tenant));
+                members.forEach(m -> groupsByLogin
+                        .computeIfAbsent(m, k -> new ArrayList<>()).add(name));
+            } catch (DirectoryException e) {
+                if (e.status() == 404) {
+                    deletedGroups.add(groupId);
+                } else {
+                    throw e;
+                }
+            }
+        }
+        List<DirectoryUser> users = new ArrayList<>();
+        for (String userId : userIds) {
+            try {
+                JsonNode node = getOne(cfg, "/api/v1/users/"
+                        + DirectoryHttp.enc(userId));
+                JsonNode profile = node.path("profile");
+                String login = text(profile, "login");
+                if (login == null) {
+                    continue;
+                }
+                users.add(new DirectoryUser(login, text(node, "id"),
+                        displayName(profile, login), text(profile, "email"),
+                        text(profile, "department"), text(profile, "title"),
+                        ACTIVE_STATUS.equals(text(node, "status")), null,
+                        groupsByLogin.getOrDefault(login, List.of()), tenant));
+            } catch (DirectoryException e) {
+                if (e.status() == 404) {
+                    deletedUsers.add(userId);
+                } else {
+                    throw e;
+                }
+            }
+        }
+        return new DirectorySnapshot(users, groups, List.of(), false, now,
+                deletedUsers, deletedGroups);
+    }
+
+    private JsonNode getOne(DirectoryProperties.Okta cfg, String path) {
+        HttpTransport.Response response = get(cfg, base(cfg) + path);
+        return parse(response.body(), path);
     }
 
     private List<DirectoryUser> fetchUsers(DirectoryProperties.Okta cfg, String tenant,
@@ -147,7 +261,8 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
     private List<JsonNode> pageAll(DirectoryProperties.Okta cfg, String path) {
         int limit = pageSize(cfg);
         List<JsonNode> all = new ArrayList<>();
-        String url = base(cfg) + path + "?limit=" + limit;
+        String separator = path.contains("?") ? "&" : "?";
+        String url = base(cfg) + path + separator + "limit=" + limit;
         while (url != null) {
             HttpTransport.Response response = get(cfg, url);
             JsonNode page = parse(response.body(), url);
@@ -164,7 +279,7 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
             if (next != null) {
                 url = next;
             } else if (returned == limit && lastId != null) {
-                url = base(cfg) + path + "?limit=" + limit + "&after=" + DirectoryHttp.enc(lastId);
+                url = base(cfg) + path + separator + "limit=" + limit + "&after=" + DirectoryHttp.enc(lastId);
             } else {
                 url = null;
             }
@@ -179,7 +294,7 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
                             "Accept", "application/json"), null);
             if (response.status() >= 400) {
                 throw new DirectoryException("Okta HTTP " + response.status()
-                        + " for " + stripQuery(url));
+                        + " for " + stripQuery(url), response.status());
             }
             return response;
         } catch (DirectoryException e) {

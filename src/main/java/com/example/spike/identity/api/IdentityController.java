@@ -10,6 +10,7 @@ import com.example.spike.identity.application.BffSessionService;
 import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.IdentityService;
+import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.ErrorCodes;
 import com.example.spike.identity.sync.CanonicalMembershipService;
@@ -60,6 +61,7 @@ public class IdentityController {
     private final IdentityClaimMapper claimMapper;
     private final CanonicalMembershipService membership;
     private final UnifiedAuditService audit;
+    private final TenantProviderRegistry registry;
 
     public IdentityController(IdentityService identityService,
                               FormAccessControl accessControl,
@@ -68,7 +70,8 @@ public class IdentityController {
                               OidcClientService oidcClient,
                               IdentityClaimMapper claimMapper,
                               CanonicalMembershipService membership,
-                              UnifiedAuditService audit) {
+                              UnifiedAuditService audit,
+                              TenantProviderRegistry registry) {
         this.identityService = identityService;
         this.accessControl = accessControl;
         this.properties = properties;
@@ -77,6 +80,7 @@ public class IdentityController {
         this.claimMapper = claimMapper;
         this.membership = membership;
         this.audit = audit;
+        this.registry = registry;
     }
 
     /** Public bootstrap for the frontend: mode + where to log in/out. */
@@ -92,6 +96,7 @@ public class IdentityController {
                 ? ApiPaths.BASE + ApiPaths.LOGIN : null);
         body.put("logoutUrl", ApiPaths.BASE + ApiPaths.LOGOUT);
         body.put("csrfHeader", BffSessionService.CSRF_HEADER);
+        body.put("tenantDiscovery", registry.hasMultipleProviders());
         return body;
     }
 
@@ -146,12 +151,59 @@ public class IdentityController {
         return body;
     }
 
-    /** Starts BFF login: 302 to the IdP authorization endpoint. */
+    /**
+     * Tenant discovery: hint = email (domain), org handle or tenant id.
+     * Returns which tenant/provider would handle the login (no secrets).
+     */
+    @GetMapping("/discovery")
+    public ResponseEntity<Map<String, Object>> discovery(
+            @RequestParam(value = "hint", required = false) String hint) {
+        var provider = registry.discover(hint);
+        if (provider.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
+                    "found", false, "errorCode", "IDENTITY_TENANT_NOT_FOUND"));
+        }
+        var p = provider.get();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("found", true);
+        body.put("tenantId", p.tenantId());
+        body.put("preset", p.settings().preset());
+        body.put("mode", p.settings().mode());
+        body.put("loginUrl", ApiPaths.BASE + ApiPaths.LOGIN
+                + "?hint=" + java.net.URLEncoder.encode(
+                        hint == null ? p.tenantId() : hint,
+                        java.nio.charset.StandardCharsets.UTF_8));
+        return ResponseEntity.ok(body);
+    }
+
+    /** Starts BFF login: 302 to the (tenant's) IdP authorization endpoint. */
     @GetMapping(ApiPaths.LOGIN)
     public ResponseEntity<Void> login(
             @RequestParam(value = "returnTo", required = false)
-            String returnTo) {
-        OidcClientService.LoginStart start = oidcClient.startLogin(returnTo);
+            String returnTo,
+            @RequestParam(value = "hint", required = false) String hint,
+            @RequestParam(value = "tenant", required = false) String tenant,
+            @RequestParam(value = "login_hint", required = false)
+            String loginHint) {
+        String effectiveHint = hint != null && !hint.isBlank() ? hint : tenant;
+        var provider = registry.discover(effectiveHint);
+        OidcClientService.LoginStart start;
+        if (provider.isPresent() && provider.get().isDb()) {
+            var p = provider.get();
+            String forwardedHint = loginHint != null ? loginHint
+                    : effectiveHint != null && effectiveHint.contains("@")
+                            ? effectiveHint : null;
+            start = oidcClient.startLogin(returnTo, p.tenantId(), p.oidc(),
+                    forwardedHint);
+        } else if (effectiveHint != null && !effectiveHint.isBlank()
+                && provider.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .location(URI.create("/?identity_error="
+                            + "IDENTITY_TENANT_NOT_FOUND"))
+                    .build();
+        } else {
+            start = oidcClient.startLogin(returnTo);
+        }
         return ResponseEntity.status(HttpStatus.FOUND)
                 .location(URI.create(start.authorizationUrl())).build();
     }
@@ -175,7 +227,13 @@ public class IdentityController {
             OidcClientService.CompletedLogin login =
                     oidcClient.completeLogin(code, state);
             IdentityClaimMapper.MappedIdentity identity =
-                    claimMapper.map(login.claims());
+                    claimMapper.map(login.claims(), login.oidc());
+            if (login.tenantId() != null && !login.tenantId().isBlank()
+                    && !login.tenantId().equals(identity.tenant())) {
+                // Token from tenant A's IdP must not land in tenant B.
+                throw new IdentityException(ErrorCodes.TENANT_MISSING, 403,
+                        "Token tenant does not match login tenant");
+            }
             if (identity.groupsOverage()) {
                 LOG.warn("Entra groups overage for {}: groups not in "
                         + "token, directory lookup required",
@@ -262,8 +320,22 @@ public class IdentityController {
             consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     public ResponseEntity<Map<String, Object>> backChannelLogout(
             @RequestParam("logout_token") String logoutToken) {
-        Map<String, Object> claims =
-                oidcClient.validateLogoutToken(logoutToken);
+        Map<String, Object> claims = null;
+        IdentityException last = null;
+        for (var provider : registry.all()) {
+            try {
+                claims = oidcClient.validateLogoutToken(provider.oidc(),
+                        logoutToken);
+                break;
+            } catch (IdentityException e) {
+                last = e;
+            }
+        }
+        if (claims == null) {
+            throw last != null ? last : new IdentityException(
+                    OidcClientService.ERR_LOGOUT_TOKEN, 400,
+                    "Invalid logout token");
+        }
         String sid = IdentityClaimMapper.text(claims, "sid");
         String sub = IdentityClaimMapper.text(claims, "sub");
         int destroyed = sessions.destroyBySidOrSubject(sid, sub);
@@ -311,9 +383,13 @@ public class IdentityController {
         audit.record(session.getTenant(), AuditDefaults.LOGOUT, "logout",
                 session.getUser(), "session", null, AuditDefaults.SUCCESS,
                 "authMethod=" + session.getAuthMethod());
-        return IdentityProperties.AUTH_METHOD_OIDC
-                .equals(session.getAuthMethod())
-                ? oidcClient.endSessionUrl(idToken) : null;
+        if (!IdentityProperties.AUTH_METHOD_OIDC
+                .equals(session.getAuthMethod())) {
+            return null;
+        }
+        return registry.forTenant(session.getTenant())
+                .map(p -> oidcClient.endSessionUrl(p.oidc(), idToken))
+                .orElseGet(() -> oidcClient.endSessionUrl(idToken));
     }
 
     private BffSessionService.Session session(HttpServletRequest request) {

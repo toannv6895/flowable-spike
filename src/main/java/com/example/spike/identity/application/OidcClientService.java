@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.identity.session.ClusterSessionStore;
 import com.example.spike.serviceregistry.infrastructure.SecretResolver;
@@ -27,6 +28,7 @@ import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.SignedJWT;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -37,6 +39,9 @@ import org.springframework.stereotype.Service;
  * back-channel logout token validation. No vendor branching — Entra/
  * Keycloak/Okta/WSO2 differ only through preset claim/scope defaults
  * in {@link IdentityClaimMapper} and the configured issuer.
+ * Per-tenant providers: every operation takes the tenant's Oidc
+ * settings (discovery/JWKS cached per issuer fingerprint, pending
+ * login carries its tenant); no-arg forms use the env/default config.
  *
  * <p>The client secret is accepted only as a {@code secret://}
  * reference resolved through the platform {@link SecretResolver}; a
@@ -91,7 +96,8 @@ public class OidcClientService {
     }
 
     private record PendingLogin(String nonce, String codeVerifier,
-                                String returnTo, Instant expiresAt) {
+                                String returnTo, Instant expiresAt,
+                                String tenantId) {
     }
 
     /** HTTP seam to the IdP; tests substitute a fake IdP transport. */
@@ -111,23 +117,27 @@ public class OidcClientService {
     private final Transport transport;
     private final SecureRandom random = new SecureRandom();
     private final ClusterSessionStore pendingStore;
-    private volatile Endpoints discovered;
-    private volatile JWKSet jwkSet;
+    private final ObjectProvider<TenantProviderRegistry> registry;
+    private final Map<String, Endpoints> discoveredByFingerprint =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, JWKSet> jwkSetByFingerprint =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     @Autowired
     public OidcClientService(IdentityProperties properties,
                              IdentityClaimMapper claimMapper,
                              SecretResolver secretResolver,
-                             ClusterSessionStore pendingStore) {
+                             ClusterSessionStore pendingStore,
+                             ObjectProvider<TenantProviderRegistry> registry) {
         this(properties, claimMapper, secretResolver, jdkTransport(),
-                pendingStore);
+                pendingStore, registry);
     }
 
     public OidcClientService(IdentityProperties properties,
                              IdentityClaimMapper claimMapper,
                              SecretResolver secretResolver) {
         this(properties, claimMapper, secretResolver, jdkTransport(),
-                new ClusterSessionStore());
+                new ClusterSessionStore(), null);
     }
 
     public OidcClientService(IdentityProperties properties,
@@ -135,7 +145,7 @@ public class OidcClientService {
                              SecretResolver secretResolver,
                              Transport transport) {
         this(properties, claimMapper, secretResolver, transport,
-                new ClusterSessionStore());
+                new ClusterSessionStore(), null);
     }
 
     public OidcClientService(IdentityProperties properties,
@@ -143,11 +153,41 @@ public class OidcClientService {
                              SecretResolver secretResolver,
                              Transport transport,
                              ClusterSessionStore pendingStore) {
+        this(properties, claimMapper, secretResolver, transport,
+                pendingStore, null);
+    }
+
+    public OidcClientService(IdentityProperties properties,
+                             IdentityClaimMapper claimMapper,
+                             SecretResolver secretResolver,
+                             Transport transport,
+                             ClusterSessionStore pendingStore,
+                             ObjectProvider<TenantProviderRegistry> registry) {
         this.properties = properties;
         this.claimMapper = claimMapper;
         this.secretResolver = secretResolver;
         this.transport = transport;
         this.pendingStore = pendingStore;
+        this.registry = registry;
+    }
+
+    private IdentityProperties.Oidc oidcForTenant(String tenantId) {
+        if (registry != null && tenantId != null && !tenantId.isBlank()) {
+            TenantProviderRegistry reg = registry.getIfAvailable();
+            if (reg != null) {
+                var provider = reg.forTenant(tenantId);
+                if (provider.isPresent()) {
+                    return provider.get().oidc();
+                }
+            }
+        }
+        return properties.getOidc();
+    }
+
+    private static String fingerprint(IdentityProperties.Oidc oidc) {
+        return String.valueOf(oidc.getIssuerUri()) + "|"
+                + oidc.getDiscoveryUri() + "|" + oidc.getJwkSetUri() + "|"
+                + oidc.getClientId();
     }
 
     private static Transport jdkTransport() {
@@ -174,16 +214,19 @@ public class OidcClientService {
 
     // --- discovery -------------------------------------------------
 
-    /** Endpoints from overrides, falling back to the discovery doc. */
     public Endpoints endpoints() {
-        IdentityProperties.Oidc oidc = properties.getOidc();
-        Endpoints doc = needsDiscovery(oidc) ? discover() : null;
+        return endpoints(properties.getOidc());
+    }
+
+    /** Endpoints from overrides, falling back to the discovery doc. */
+    public Endpoints endpoints(IdentityProperties.Oidc oidc) {
+        Endpoints doc = needsDiscovery(oidc) ? discover(oidc) : null;
         String authorizationUri = firstNonBlank(
                 oidc.getAuthorizationUri(),
                 doc == null ? null : doc.authorizationUri());
         String endSessionUri = firstNonBlank(oidc.getEndSessionUri(),
                 doc == null ? null : doc.endSessionUri());
-        if (isBlank(endSessionUri) && isCognitoPreset()) {
+        if (isBlank(endSessionUri) && isCognitoPreset(oidc)) {
             // Cognito discovery publishes no end_session_endpoint; the
             // managed-login logout lives at <hosted-ui-domain>/logout.
             endSessionUri = cognitoLogoutUri(authorizationUri);
@@ -205,9 +248,9 @@ public class OidcClientService {
                         doc == null ? null : doc.revocationUri()));
     }
 
-    private boolean isCognitoPreset() {
+    private boolean isCognitoPreset(IdentityProperties.Oidc oidc) {
         return IdentityProperties.PRESET_COGNITO.equalsIgnoreCase(
-                String.valueOf(properties.getOidc().getPreset()).trim());
+                String.valueOf(oidc.getPreset()).trim());
     }
 
     /** Hosted UI origin + /logout, or null when not derivable. */
@@ -243,16 +286,17 @@ public class OidcClientService {
                         && isBlank(oidc.getIntrospectionUri()));
     }
 
-    private Endpoints discover() {
-        Endpoints cached = discovered;
+    private Endpoints discover(IdentityProperties.Oidc oidc) {
+        String key = fingerprint(oidc);
+        Endpoints cached = discoveredByFingerprint.get(key);
         if (cached != null) {
             return cached;
         }
         synchronized (this) {
-            if (discovered != null) {
-                return discovered;
+            cached = discoveredByFingerprint.get(key);
+            if (cached != null) {
+                return cached;
             }
-            IdentityProperties.Oidc oidc = properties.getOidc();
             String url = firstNonBlank(oidc.getDiscoveryUri(), null);
             if (url == null) {
                 String issuer = firstNonBlank(oidc.getIssuerUri(), null);
@@ -266,7 +310,7 @@ public class OidcClientService {
                         + "/.well-known/openid-configuration";
             }
             JsonNode doc = getJson(url, null, ERR_DISCOVERY);
-            discovered = new Endpoints(
+            Endpoints discovered = new Endpoints(
                     text(doc, "issuer"),
                     text(doc, "authorization_endpoint"),
                     text(doc, "token_endpoint"),
@@ -275,6 +319,7 @@ public class OidcClientService {
                     text(doc, "end_session_endpoint"),
                     text(doc, "introspection_endpoint"),
                     text(doc, "revocation_endpoint"));
+            discoveredByFingerprint.put(key, discovered);
             LOG.info("OIDC discovery loaded from {} (issuer={})", url,
                     discovered.issuer());
             return discovered;
@@ -284,8 +329,8 @@ public class OidcClientService {
 
     /** Drop cached discovery/JWKS after runtime config reload. */
     public void clearCache() {
-        discovered = null;
-        jwkSet = null;
+        discoveredByFingerprint.clear();
+        jwkSetByFingerprint.clear();
         pendingStore.clearPending();
     }
 
@@ -406,10 +451,20 @@ public class OidcClientService {
 
     // --- login (Authorization Code + PKCE) --------------------------
 
-    /** Starts a login: stores state/nonce/verifier, builds the URL. */
     public LoginStart startLogin(String returnTo) {
-        requireBffConfigured();
-        Endpoints endpoints = endpoints();
+        return startLogin(returnTo, null, properties.getOidc(), null);
+    }
+
+    /**
+     * Starts a login for one tenant provider: stores state/nonce/
+     * verifier/tenant, builds the URL (login_hint forwarded when the
+     * discovery hint was an email).
+     */
+    public LoginStart startLogin(String returnTo, String tenantId,
+                                 IdentityProperties.Oidc oidc,
+                                 String loginHint) {
+        requireBffConfigured(oidc);
+        Endpoints endpoints = endpoints(oidc);
         if (isBlank(endpoints.authorizationUri())) {
             throw new IdentityException(ERR_NOT_CONFIGURED, 503,
                     "OIDC authorization endpoint is not configured");
@@ -419,14 +474,16 @@ public class OidcClientService {
         String verifier = randomToken() + randomToken();
         pendingStore.putPending(state, new ClusterSessionStore.PendingRow(
                 nonce, verifier, safeReturnTo(returnTo),
-                Instant.now().plus(PENDING_TTL)));
+                Instant.now().plus(PENDING_TTL), tenantId));
         String url = endpoints.authorizationUri()
                 + (endpoints.authorizationUri().contains("?") ? "&" : "?")
                 + "response_type=code"
-                + "&client_id=" + encode(clientId())
-                + "&redirect_uri=" + encode(redirectUri())
+                + "&client_id=" + encode(clientId(oidc))
+                + "&redirect_uri=" + encode(redirectUri(oidc))
                 + "&scope=" + encode(String.join(" ",
-                        claimMapper.claimNames().scopes()))
+                        claimMapper.claimNames(oidc).scopes()))
+                + (isBlank(loginHint) ? ""
+                        : "&login_hint=" + encode(loginHint.trim()))
                 + "&state=" + encode(state)
                 + "&nonce=" + encode(nonce)
                 + "&code_challenge=" + encode(codeChallenge(verifier))
@@ -446,11 +503,10 @@ public class OidcClientService {
      * token override them, in that order.
      */
     public CompletedLogin completeLogin(String code, String state) {
-        requireBffConfigured();
         PendingLogin login = pendingStore
                 .consumePending(state, Instant.now())
                 .map(row -> new PendingLogin(row.nonce(), row.codeVerifier(),
-                        row.returnTo(), row.expiresAt()))
+                        row.returnTo(), row.expiresAt(), row.tenantId()))
                 .orElse(null);
         if (login == null) {
             throw new IdentityException(ERR_STATE, 400,
@@ -460,17 +516,19 @@ public class OidcClientService {
             throw new IdentityException(ERR_STATE, 400,
                     "OIDC callback has no code");
         }
-        TokenResponse tokens = tokenRequest(Map.of(
+        IdentityProperties.Oidc oidc = oidcForTenant(login.tenantId());
+        requireBffConfigured(oidc);
+        TokenResponse tokens = tokenRequest(oidc, Map.of(
                 "grant_type", "authorization_code",
                 "code", code,
-                "redirect_uri", redirectUri(),
+                "redirect_uri", redirectUri(oidc),
                 "code_verifier", login.codeVerifier()));
         Map<String, Object> claims = new LinkedHashMap<>(
-                accessTokenClaims(tokens.accessToken()));
+                accessTokenClaims(oidc, tokens.accessToken()));
         if (!isBlank(tokens.accessToken())
-                && !isBlank(endpoints().userInfoUri())) {
+                && !isBlank(endpoints(oidc).userInfoUri())) {
             try {
-                claims.putAll(userInfo(tokens.accessToken()));
+                claims.putAll(userInfo(oidc, tokens.accessToken()));
             } catch (IdentityException e) {
                 // Userinfo is enrichment; the ID token is authoritative.
                 LOG.warn("OIDC userinfo failed, continuing with ID "
@@ -482,7 +540,7 @@ public class OidcClientService {
                     "Token response has no id_token (openid scope?)");
         }
         Map<String, Object> idClaims =
-                validateIdToken(tokens.idToken(), login.nonce());
+                validateIdToken(oidc, tokens.idToken(), login.nonce());
         String userinfoSub = IdentityClaimMapper.text(claims, "sub");
         String idSub = IdentityClaimMapper.text(idClaims, "sub");
         if (userinfoSub != null && idSub != null
@@ -491,27 +549,39 @@ public class OidcClientService {
                     "Userinfo subject does not match ID token subject");
         }
         claims.putAll(idClaims);
-        return new CompletedLogin(tokens, claims, login.returnTo());
+        return new CompletedLogin(tokens, claims, login.returnTo(),
+                login.tenantId(), oidc);
     }
 
     public record CompletedLogin(TokenResponse tokens,
                                  Map<String, Object> claims,
-                                 String returnTo) {
+                                 String returnTo, String tenantId,
+                                 IdentityProperties.Oidc oidc) {
     }
 
     /** Refresh-token grant; returns the (possibly rotated) tokens. */
     public TokenResponse refresh(String refreshToken) {
-        return tokenRequest(Map.of(
+        return refresh(properties.getOidc(), refreshToken);
+    }
+
+    public TokenResponse refresh(IdentityProperties.Oidc oidc,
+                                 String refreshToken) {
+        return tokenRequest(oidc, Map.of(
                 "grant_type", "refresh_token",
                 "refresh_token", refreshToken));
     }
 
     /** Claims from a refreshed ID token, when the IdP issued one. */
     public Map<String, Object> refreshedClaims(TokenResponse tokens) {
+        return refreshedClaims(properties.getOidc(), tokens);
+    }
+
+    public Map<String, Object> refreshedClaims(IdentityProperties.Oidc oidc,
+                                               TokenResponse tokens) {
         Map<String, Object> claims = new LinkedHashMap<>(
-                accessTokenClaims(tokens.accessToken()));
+                accessTokenClaims(oidc, tokens.accessToken()));
         if (!isBlank(tokens.idToken())) {
-            claims.putAll(validateIdToken(tokens.idToken(), null));
+            claims.putAll(validateIdToken(oidc, tokens.idToken(), null));
         }
         return claims;
     }
@@ -523,15 +593,16 @@ public class OidcClientService {
      * tokens contribute nothing. Audience is not checked: access
      * tokens are issued for resource servers, not this client.
      */
-    private Map<String, Object> accessTokenClaims(String accessToken) {
+    private Map<String, Object> accessTokenClaims(IdentityProperties.Oidc oidc,
+                                                  String accessToken) {
         if (isBlank(accessToken)
                 || accessToken.chars().filter(c -> c == '.').count()
                         != 2) {
             return Map.of();
         }
         try {
-            Map<String, Object> claims = validateJwt(accessToken);
-            String issuer = endpoints().issuer();
+            Map<String, Object> claims = validateJwt(oidc, accessToken);
+            String issuer = endpoints(oidc).issuer();
             String tokenIssuer =
                     IdentityClaimMapper.text(claims, "iss");
             if (!isBlank(issuer) && tokenIssuer != null
@@ -557,19 +628,29 @@ public class OidcClientService {
      * caller to reject.
      */
     public Map<String, Object> introspect(String token) {
-        String uri = endpoints().introspectionUri();
+        return introspect(properties.getOidc(), token);
+    }
+
+    public Map<String, Object> introspect(IdentityProperties.Oidc oidc,
+                                          String token) {
+        String uri = endpoints(oidc).introspectionUri();
         if (isBlank(uri)) {
             throw new IdentityException(ERR_NOT_CONFIGURED, 503,
                     "OIDC introspection endpoint is not configured");
         }
-        JsonNode node = postForm(uri,
+        JsonNode node = postForm(oidc, uri,
                 Map.of("token", token, "token_type_hint", "access_token"),
                 true, ERR_TOKEN);
         return toClaimMap(node);
     }
 
     public Map<String, Object> userInfo(String accessToken) {
-        String uri = endpoints().userInfoUri();
+        return userInfo(properties.getOidc(), accessToken);
+    }
+
+    public Map<String, Object> userInfo(IdentityProperties.Oidc oidc,
+                                        String accessToken) {
+        String uri = endpoints(oidc).userInfoUri();
         if (isBlank(uri)) {
             throw new IdentityException(ERR_NOT_CONFIGURED, 503,
                     "OIDC userinfo endpoint is not configured");
@@ -584,9 +665,14 @@ public class OidcClientService {
      * end-session endpoint (local session destruction still applies).
      */
     public String endSessionUrl(String idTokenHint) {
+        return endSessionUrl(properties.getOidc(), idTokenHint);
+    }
+
+    public String endSessionUrl(IdentityProperties.Oidc oidc,
+                                String idTokenHint) {
         String uri;
         try {
-            uri = endpoints().endSessionUri();
+            uri = endpoints(oidc).endSessionUri();
         } catch (IdentityException e) {
             LOG.warn("OIDC end-session lookup failed: {}", e.getMessage());
             return null;
@@ -594,9 +680,8 @@ public class OidcClientService {
         if (isBlank(uri)) {
             return null;
         }
-        String postLogout = properties.getOidc()
-                .getPostLogoutRedirectUri();
-        if (isCognitoPreset()) {
+        String postLogout = oidc.getPostLogoutRedirectUri();
+        if (isCognitoPreset(oidc)) {
             // Cognito managed-login logout is not RP-initiated OIDC:
             // it takes client_id + logout_uri (must be registered in
             // the app client's sign-out URLs) and ignores
@@ -605,7 +690,7 @@ public class OidcClientService {
                     .append(uri.contains("?") ? "&" : "?")
                     .append("client_id=").append(encode(
                             String.valueOf(
-                                    properties.getOidc().getClientId())));
+                                    oidc.getClientId())));
             if (!isBlank(postLogout)) {
                 url.append("&logout_uri=")
                         .append(encode(postLogout.trim()));
@@ -632,14 +717,19 @@ public class OidcClientService {
      * returns its claims.
      */
     public Map<String, Object> validateLogoutToken(String logoutToken) {
+        return validateLogoutToken(properties.getOidc(), logoutToken);
+    }
+
+    public Map<String, Object> validateLogoutToken(
+            IdentityProperties.Oidc oidc, String logoutToken) {
         Map<String, Object> claims;
         try {
-            claims = validateJwt(logoutToken);
+            claims = validateJwt(oidc, logoutToken);
         } catch (IdentityException e) {
             throw new IdentityException(ERR_LOGOUT_TOKEN, 400,
                     "Invalid logout token: " + e.getMessage());
         }
-        checkIssuerAndAudience(claims, ERR_LOGOUT_TOKEN);
+        checkIssuerAndAudience(oidc, claims, ERR_LOGOUT_TOKEN);
         Object events = claims.get("events");
         boolean backchannel = events instanceof Map<?, ?> map
                 && map.containsKey(BACKCHANNEL_LOGOUT_EVENT);
@@ -659,14 +749,20 @@ public class OidcClientService {
     /** Validates an ID token and returns its claims. */
     public Map<String, Object> validateIdToken(String idToken,
                                                String expectedNonce) {
+        return validateIdToken(properties.getOidc(), idToken, expectedNonce);
+    }
+
+    public Map<String, Object> validateIdToken(IdentityProperties.Oidc oidc,
+                                               String idToken,
+                                               String expectedNonce) {
         Map<String, Object> claims;
         try {
-            claims = validateJwt(idToken);
+            claims = validateJwt(oidc, idToken);
         } catch (IdentityException e) {
             throw new IdentityException(ERR_ID_TOKEN, 401,
                     "Invalid ID token: " + e.getMessage());
         }
-        checkIssuerAndAudience(claims, ERR_ID_TOKEN);
+        checkIssuerAndAudience(oidc, claims, ERR_ID_TOKEN);
         if (expectedNonce != null && !expectedNonce.equals(
                 IdentityClaimMapper.text(claims, "nonce"))) {
             throw new IdentityException(ERR_ID_TOKEN, 401,
@@ -675,9 +771,10 @@ public class OidcClientService {
         return claims;
     }
 
-    private void checkIssuerAndAudience(Map<String, Object> claims,
+    private void checkIssuerAndAudience(IdentityProperties.Oidc oidc,
+                                        Map<String, Object> claims,
                                         String errorCode) {
-        String issuer = endpoints().issuer();
+        String issuer = endpoints(oidc).issuer();
         String tokenIssuer = IdentityClaimMapper.text(claims, "iss");
         if (!isBlank(issuer) && tokenIssuer != null
                 && !issuer.equals(tokenIssuer)) {
@@ -686,7 +783,7 @@ public class OidcClientService {
         }
         List<String> audience =
                 IdentityClaimMapper.values(claims, "aud");
-        if (!audience.isEmpty() && !audience.contains(clientId())) {
+        if (!audience.isEmpty() && !audience.contains(clientId(oidc))) {
             throw new IdentityException(errorCode, 401,
                     "Token audience does not contain the client id");
         }
@@ -697,7 +794,8 @@ public class OidcClientService {
      * transport as every other IdP call) + exp/nbf validation.
      * Unknown kid triggers one JWKS refresh (key rotation).
      */
-    private Map<String, Object> validateJwt(String token) {
+    private Map<String, Object> validateJwt(IdentityProperties.Oidc oidc,
+                                            String token) {
         SignedJWT jwt;
         try {
             jwt = SignedJWT.parse(token);
@@ -706,7 +804,7 @@ public class OidcClientService {
                     "Unparseable JWT");
         }
         String kid = jwt.getHeader().getKeyID();
-        if (!verify(jwt, kid, false) && !verify(jwt, kid, true)) {
+        if (!verify(oidc, jwt, kid, false) && !verify(oidc, jwt, kid, true)) {
             throw new IdentityException(ERR_ID_TOKEN, 401,
                     "JWT signature verification failed");
         }
@@ -732,8 +830,9 @@ public class OidcClientService {
         return claims;
     }
 
-    private boolean verify(SignedJWT jwt, String kid, boolean refresh) {
-        JWKSet keys = jwkSet(refresh);
+    private boolean verify(IdentityProperties.Oidc oidc, SignedJWT jwt,
+                           String kid, boolean refresh) {
+        JWKSet keys = jwkSet(oidc, refresh);
         JWK key = kid == null ? null : keys.getKeyByKeyId(kid);
         if (key == null && keys.getKeys().size() == 1) {
             key = keys.getKeys().get(0);
@@ -749,44 +848,48 @@ public class OidcClientService {
         }
     }
 
-    private JWKSet jwkSet(boolean refresh) {
-        JWKSet cached = jwkSet;
+    private JWKSet jwkSet(IdentityProperties.Oidc oidc, boolean refresh) {
+        String key = fingerprint(oidc);
+        JWKSet cached = jwkSetByFingerprint.get(key);
         if (cached != null && !refresh) {
             return cached;
         }
         synchronized (this) {
-            if (jwkSet != null && !refresh) {
-                return jwkSet;
+            cached = jwkSetByFingerprint.get(key);
+            if (cached != null && !refresh) {
+                return cached;
             }
-            String uri = endpoints().jwkSetUri();
+            String uri = endpoints(oidc).jwkSetUri();
             if (isBlank(uri)) {
                 throw new IdentityException(ERR_NOT_CONFIGURED, 503,
                         "OIDC JWKS URI is not configured");
             }
             try {
-                jwkSet = JWKSet.parse(
+                JWKSet parsed = JWKSet.parse(
                         getJson(uri, null, ERR_DISCOVERY).toString());
+                jwkSetByFingerprint.put(key, parsed);
+                return parsed;
             } catch (IdentityException e) {
                 throw e;
             } catch (Exception e) {
                 throw new IdentityException(ERR_DISCOVERY, 502,
                         "Cannot parse IdP JWKS: " + e.getMessage());
             }
-            return jwkSet;
         }
     }
 
     // --- HTTP plumbing ------------------------------------------------
 
-    private TokenResponse tokenRequest(Map<String, String> form) {
-        String uri = endpoints().tokenUri();
+    private TokenResponse tokenRequest(IdentityProperties.Oidc oidc,
+                                       Map<String, String> form) {
+        String uri = endpoints(oidc).tokenUri();
         if (isBlank(uri)) {
             throw new IdentityException(ERR_NOT_CONFIGURED, 503,
                     "OIDC token endpoint is not configured");
         }
         Map<String, String> body = new LinkedHashMap<>(form);
-        body.put("client_id", clientId());
-        JsonNode node = postForm(uri, body, true, ERR_TOKEN);
+        body.put("client_id", clientId(oidc));
+        JsonNode node = postForm(oidc, uri, body, true, ERR_TOKEN);
         String access = text(node, "access_token");
         if (isBlank(access)) {
             throw new IdentityException(ERR_TOKEN, 502,
@@ -799,7 +902,8 @@ public class OidcClientService {
                 text(node, "token_type"), text(node, "scope"));
     }
 
-    private JsonNode postForm(String uri, Map<String, String> form,
+    private JsonNode postForm(IdentityProperties.Oidc oidc, String uri,
+                              Map<String, String> form,
                               boolean clientAuth, String errorCode) {
         StringBuilder body = new StringBuilder();
         form.forEach((key, value) -> {
@@ -812,10 +916,10 @@ public class OidcClientService {
         headers.put("Content-Type", "application/x-www-form-urlencoded");
         headers.put("Accept", "application/json");
         if (clientAuth) {
-            String secret = clientSecret();
+            String secret = clientSecret(oidc);
             if (secret != null) {
                 String basic = Base64.getEncoder().encodeToString(
-                        (encode(clientId()) + ":" + encode(secret))
+                        (encode(clientId(oidc)) + ":" + encode(secret))
                                 .getBytes(StandardCharsets.UTF_8));
                 headers.put("Authorization", "Basic " + basic);
             }
@@ -868,13 +972,14 @@ public class OidcClientService {
 
     // --- configuration helpers ----------------------------------------
 
-    private void requireBffConfigured() {
-        if (!properties.isBffLoginConfigured()) {
+    private void requireBffConfigured(IdentityProperties.Oidc oidc) {
+        if (!properties.isOidcMode() || isBlank(oidc.getClientId())
+                || isBlank(oidc.getRedirectUri())) {
             throw new IdentityException(ERR_NOT_CONFIGURED, 503,
                     "OIDC BFF login needs spike.identity.mode=oidc, "
                             + "oidc.client-id and oidc.redirect-uri");
         }
-        clientSecret(); // fail fast on a non-secret:// reference
+        clientSecret(oidc); // fail fast on a non-secret:// reference
     }
 
     /**
@@ -882,7 +987,11 @@ public class OidcClientService {
      * {@code secret://} references are accepted.
      */
     String clientSecret() {
-        String ref = properties.getOidc().getClientSecretRef();
+        return clientSecret(properties.getOidc());
+    }
+
+    String clientSecret(IdentityProperties.Oidc oidc) {
+        String ref = oidc.getClientSecretRef();
         if (isBlank(ref)) {
             return null;
         }
@@ -894,13 +1003,12 @@ public class OidcClientService {
         return secretResolver.resolve(ref.trim());
     }
 
-    private String clientId() {
-        return properties.getOidc().getClientId() == null ? ""
-                : properties.getOidc().getClientId().trim();
+    private String clientId(IdentityProperties.Oidc oidc) {
+        return oidc.getClientId() == null ? "" : oidc.getClientId().trim();
     }
 
-    private String redirectUri() {
-        return properties.getOidc().getRedirectUri().trim();
+    private String redirectUri(IdentityProperties.Oidc oidc) {
+        return oidc.getRedirectUri().trim();
     }
 
     /** Only same-site relative return paths are honoured. */

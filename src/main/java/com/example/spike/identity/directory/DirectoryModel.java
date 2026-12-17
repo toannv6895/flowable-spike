@@ -46,11 +46,22 @@ public final class DirectoryModel {
      */
     public record DirectorySnapshot(List<DirectoryUser> users, List<DirectoryGroup> groups,
                                     List<DirectoryRole> roles, boolean complete,
-                                    String watermark) {
+                                    String watermark,
+                                    List<String> deletedUserExternalIds,
+                                    List<String> deletedGroupExternalIds) {
         public DirectorySnapshot {
             users = users == null ? List.of() : List.copyOf(users);
             groups = groups == null ? List.of() : List.copyOf(groups);
             roles = roles == null ? List.of() : List.copyOf(roles);
+            deletedUserExternalIds = deletedUserExternalIds == null
+                    ? List.of() : List.copyOf(deletedUserExternalIds);
+            deletedGroupExternalIds = deletedGroupExternalIds == null
+                    ? List.of() : List.copyOf(deletedGroupExternalIds);
+        }
+        public DirectorySnapshot(List<DirectoryUser> users, List<DirectoryGroup> groups,
+                                 List<DirectoryRole> roles, boolean complete,
+                                 String watermark) {
+            this(users, groups, roles, complete, watermark, List.of(), List.of());
         }
         public static DirectorySnapshot full(List<DirectoryUser> users,
                                              List<DirectoryGroup> groups) {

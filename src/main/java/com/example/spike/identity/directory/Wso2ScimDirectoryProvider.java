@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
+import com.example.spike.identity.directory.DirectoryModel.DirectorySnapshot;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
@@ -29,11 +30,15 @@ public class Wso2ScimDirectoryProvider implements IdentityDirectoryProvider {
 
     @Override
     public List<DirectoryUser> listUsers(String tenantId) {
+        return fetchUsers(tenantId, null);
+    }
+
+    private List<DirectoryUser> fetchUsers(String tenantId, String filter) {
         DirectoryProperties.Wso2 cfg = properties.getWso2();
         String token = token(cfg);
         String tenant = LocalConfigDirectoryProvider.effective(tenantId);
         List<DirectoryUser> users = new ArrayList<>();
-        for (JsonNode node : pageAll(cfg, "/Users", token)) {
+        for (JsonNode node : pageAll(cfg, "/Users", token, filter)) {
             String userName = stripDomain(
                     EntraGraphDirectoryProvider.text(node, "userName"));
             if (userName == null) {
@@ -60,11 +65,15 @@ public class Wso2ScimDirectoryProvider implements IdentityDirectoryProvider {
 
     @Override
     public List<DirectoryGroup> listGroups(String tenantId) {
+        return fetchGroups(tenantId, null);
+    }
+
+    private List<DirectoryGroup> fetchGroups(String tenantId, String filter) {
         DirectoryProperties.Wso2 cfg = properties.getWso2();
         String token = token(cfg);
         String tenant = LocalConfigDirectoryProvider.effective(tenantId);
         List<DirectoryGroup> groups = new ArrayList<>();
-        for (JsonNode node : pageAll(cfg, "/Groups", token)) {
+        for (JsonNode node : pageAll(cfg, "/Groups", token, filter)) {
             String name = EntraGraphDirectoryProvider.text(node, "displayName");
             if (name == null) {
                 continue;
@@ -86,7 +95,37 @@ public class Wso2ScimDirectoryProvider implements IdentityDirectoryProvider {
         return groups;
     }
 
-    private List<JsonNode> pageAll(DirectoryProperties.Wso2 cfg, String path, String token) {
+    /**
+     * Incremental via SCIM filter on meta.lastModified when the server
+     * supports it; unsupported filter (400) falls back to a full
+     * snapshot. Deletions are not visible via lastModified — daily
+     * full reconcile tombstones them.
+     */
+    @Override
+    public DirectorySnapshot snapshot(String tenantId, String watermark,
+                                      boolean fullReconcile) {
+        DirectoryProperties.Wso2 cfg = properties.getWso2();
+        String now = java.time.Instant.now().toString();
+        if (!cfg.isDeltaEnabled() || fullReconcile
+                || watermark == null || watermark.isBlank()) {
+            return new DirectorySnapshot(listUsers(tenantId),
+                    listGroups(tenantId), List.of(), true, now);
+        }
+        String filter = "meta.lastModified gt \"" + watermark + "\"";
+        try {
+            return new DirectorySnapshot(fetchUsers(tenantId, filter),
+                    fetchGroups(tenantId, filter), List.of(), false, now);
+        } catch (DirectoryException e) {
+            if (e.status() == 400) {
+                return new DirectorySnapshot(listUsers(tenantId),
+                        listGroups(tenantId), List.of(), true, now);
+            }
+            throw e;
+        }
+    }
+
+    private List<JsonNode> pageAll(DirectoryProperties.Wso2 cfg, String path,
+                                   String token, String filter) {
         if (cfg.getBaseUrl() == null || cfg.getBaseUrl().isBlank()) {
             throw new DirectoryException("WSO2 directory not configured (base-url)");
         }
@@ -96,7 +135,9 @@ public class Wso2ScimDirectoryProvider implements IdentityDirectoryProvider {
         List<JsonNode> all = new ArrayList<>();
         int startIndex = 1;
         while (true) {
-            JsonNode page = http.getJson(base + path + "?startIndex=" + startIndex + "&count=" + pageSize, token);
+            String url = base + path + "?startIndex=" + startIndex + "&count=" + pageSize
+                    + (filter == null ? "" : "&filter=" + DirectoryHttp.enc(filter));
+            JsonNode page = http.getJson(url, token);
             JsonNode resources = page.path("Resources");
             int returned = 0;
             if (resources.isArray()) {
@@ -165,7 +206,7 @@ public class Wso2ScimDirectoryProvider implements IdentityDirectoryProvider {
     }
 
     /** Asgardeo prefixes the user-store domain: DEFAULT/admin -> admin. */
-    static String stripDomain(String value) {
+    public static String stripDomain(String value) {
         if (value == null) {
             return null;
         }

@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.application.BffSessionService;
 import com.example.spike.platform.audit.AuditDefaults;
 import com.example.spike.platform.audit.UnifiedAuditService;
@@ -83,6 +84,7 @@ public class IdentitySyncEngine {
     private final CmmnTaskService cmmnTaskService;
     private final DirectoryCache cache;
     private final UnifiedAuditService unifiedAudit;
+    private final TenantProviderRegistry registry;
     private final TransactionTemplate tx;
 
     public IdentitySyncEngine(DirectoryProperties properties,
@@ -100,7 +102,8 @@ public class IdentitySyncEngine {
                               CmmnTaskService cmmnTaskService,
                               DirectoryCache cache,
                               PlatformTransactionManager transactionManager,
-                              UnifiedAuditService unifiedAudit) {
+                              UnifiedAuditService unifiedAudit,
+                              org.springframework.beans.factory.ObjectProvider<TenantProviderRegistry> registry) {
         this.properties = properties;
         this.providers = providers;
         this.profiles = profiles;
@@ -116,6 +119,7 @@ public class IdentitySyncEngine {
         this.cmmnTaskService = cmmnTaskService;
         this.cache = cache;
         this.unifiedAudit = unifiedAudit;
+        this.registry = registry == null ? null : registry.getIfAvailable();
         this.tx = new TransactionTemplate(transactionManager);
     }
 
@@ -124,24 +128,82 @@ public class IdentitySyncEngine {
     @Scheduled(fixedDelayString = "${spike.identity.directory.sync.interval-ms:900000}",
             initialDelayString = "${spike.identity.directory.sync.interval-ms:900000}")
     public void scheduledSync() {
-        if (!syncable()) {
+        if (!properties.getSync().isEnabled()) {
             return;
         }
-        run(TRIGGER_SCHEDULED, MODE_INCREMENTAL, false);
+        runAllTenants(TRIGGER_SCHEDULED, MODE_INCREMENTAL, false);
     }
 
     @Scheduled(cron = "${spike.identity.directory.sync.reconcile-cron:0 30 2 * * *}")
     public void dailyReconcile() {
-        if (!syncable()) {
+        if (!properties.getSync().isEnabled()) {
             return;
         }
-        run(TRIGGER_RECONCILE, MODE_FULL, false);
+        runAllTenants(TRIGGER_RECONCILE, MODE_FULL, false);
     }
 
-    private boolean syncable() {
-        return properties.getSync().isEnabled()
+    /**
+     * Directory source per tenant: each tenant provider may name its own
+     * directoryType; tenants without one use the global type for the
+     * configured directory tenant only.
+     */
+    public List<IdentitySyncRun> runAllTenants(String trigger, String mode,
+                                               boolean force) {
+        List<IdentitySyncRun> runs = new ArrayList<>();
+        Set<String> done = new HashSet<>();
+        if (registry != null) {
+            for (var provider : registry.all()) {
+                String type = provider.settings().directoryType();
+                if (type == null || type.isBlank()) {
+                    continue;
+                }
+                type = type.trim().toLowerCase();
+                if (DirectoryProperties.TYPE_LOCAL.equals(type)
+                        || DirectoryProperties.TYPE_SCIM.equals(type)) {
+                    continue;
+                }
+                runs.add(runProvider(providerFor(type), provider.tenantId(),
+                        trigger, mode, force));
+                done.add(provider.tenantId());
+            }
+        }
+        String globalTenant = LocalConfigDirectoryProvider.effective(
+                properties.getTenantId());
+        if (!done.contains(globalTenant)
                 && !DirectoryProperties.TYPE_LOCAL.equals(properties.normalizedType())
-                && !DirectoryProperties.TYPE_SCIM.equals(properties.normalizedType());
+                && !DirectoryProperties.TYPE_SCIM.equals(properties.normalizedType())) {
+            runs.add(run(trigger, mode, force));
+        }
+        return runs;
+    }
+
+    /** Run one tenant's configured directory source (admin manual run). */
+    public IdentitySyncRun runTenant(String tenantId, String trigger,
+                                     String mode, boolean force) {
+        String tenant = LocalConfigDirectoryProvider.effective(tenantId);
+        String type = registry == null ? null : registry.directoryTypeFor(tenant);
+        if (type == null || type.isBlank()) {
+            if (tenant.equals(LocalConfigDirectoryProvider.effective(
+                    properties.getTenantId()))) {
+                return run(trigger, mode, force);
+            }
+            throw new DirectoryException(
+                    "No directory source configured for tenant " + tenant);
+        }
+        return runProvider(providerFor(type.trim().toLowerCase()), tenant,
+                trigger, mode, force);
+    }
+
+    /** Effective directory type for a tenant (admin status). */
+    public String directoryTypeFor(String tenantId) {
+        String tenant = LocalConfigDirectoryProvider.effective(tenantId);
+        String type = registry == null ? null : registry.directoryTypeFor(tenant);
+        if (type != null && !type.isBlank()) {
+            return type.trim().toLowerCase();
+        }
+        return tenant.equals(LocalConfigDirectoryProvider.effective(
+                properties.getTenantId())) ? properties.normalizedType()
+                : DirectoryProperties.TYPE_LOCAL;
     }
 
     // ---- run ----------------------------------------------------------
@@ -345,6 +407,37 @@ public class IdentitySyncEngine {
             }
         }
 
+        // Explicit delta deletions (Graph @removed, Okta/Keycloak delete
+        // events): tombstone even on partial snapshots.
+        for (String externalId : snapshot.deletedUserExternalIds()) {
+            profiles.findByTenantIdAndExternalId(tenant, externalId)
+                    .filter(profile -> source.equals(profile.getSource()))
+                    .ifPresent(profile -> {
+                        if (profile.isActive()) {
+                            profile.setActive(false);
+                            profile.setLastSyncAt(now);
+                            profile.touch();
+                            profiles.save(profile);
+                            deprovisioned.add(new DirectoryUser(
+                                    profile.getUserId(), externalId,
+                                    profile.getDisplayName(), profile.getEmail(),
+                                    profile.getDepartment(), profile.getJobTitle(),
+                                    false, null, List.of(), tenant));
+                        }
+                    });
+        }
+        if (!snapshot.deletedGroupExternalIds().isEmpty()) {
+            for (CanonicalGroup def : groupDefs
+                    .findByTenantIdAndSourceAndExternalIdIn(tenant, source,
+                            snapshot.deletedGroupExternalIds())) {
+                def.setActive(false);
+                def.setLastSyncAt(now);
+                def.touch();
+                groupDefs.save(def);
+                members.deleteByTenantIdAndSourceAndKindAndGroupKeyIn(tenant,
+                        source, def.getKind(), List.of(def.getGroupKey()));
+            }
+        }
         int memberCount = applyGroups(tenant, source, CanonicalGroup.KIND_GROUP,
                 snapshot.groups().stream()
                         .map(g -> new GroupInput(g.id(), g.externalId(),
@@ -379,6 +472,14 @@ public class IdentitySyncEngine {
     private int applyGroups(String tenant, String source, String kind,
                             List<GroupInput> inputs, DirectorySnapshot snapshot,
                             Instant now, boolean complete) {
+        // Groups explicitly present group-side in this snapshot. In a
+        // partial/delta snapshot only these get their membership
+        // replaced; a group that only appears on the user side
+        // (user.groups) must not lose its other members, because delta
+        // user lists are not the group's full membership (and for some
+        // vendors user.groups itself is only the changed subset).
+        Set<String> groupInputKeys = new HashSet<>();
+        inputs.forEach(g -> groupInputKeys.add(g.key()));
         Map<String, GroupInput> byKeyOrExternal = new HashMap<>();
         inputs.forEach(g -> {
             byKeyOrExternal.put(g.key(), g);
@@ -439,11 +540,27 @@ public class IdentitySyncEngine {
                 }
             }
         }
-        members.deleteByTenantIdAndSourceAndKind(tenant, source, kind);
+        if (complete) {
+            members.deleteByTenantIdAndSourceAndKind(tenant, source, kind);
+        } else if (!groupInputKeys.isEmpty()) {
+            // Delta/partial: replace membership only for groups present
+            // group-side; other groups keep their edges and user-side
+            // membership below is additive-only (removal is reflected
+            // when the group itself appears in a delta or on the next
+            // full reconcile).
+            members.deleteByTenantIdAndSourceAndKindAndGroupKeyIn(tenant,
+                    source, kind, groupInputKeys);
+        }
         members.flush();
         int count = 0;
         for (Map.Entry<String, Set<String>> entry : staged.entrySet()) {
+            boolean replace = complete || groupInputKeys.contains(entry.getKey());
             for (String userId : entry.getValue()) {
+                if (!replace && members
+                        .existsByTenantIdAndSourceAndKindAndGroupKeyAndUserId(
+                                tenant, source, kind, entry.getKey(), userId)) {
+                    continue;
+                }
                 GroupMember member = new GroupMember();
                 member.setTenantId(tenant);
                 member.setKind(kind);

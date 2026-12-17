@@ -27,9 +27,10 @@ import tools.jackson.databind.ObjectMapper;
  * reload without restart, previous-active rollback and audit.
  * Client secret is only ever a {@code secret://} reference.
  *
- * <p>Runtime note: one active provider drives login for the node
- * (the tenant that activated last / default tenant on startup);
- * per-tenant login routing is not claimed.
+ * <p>Runtime: per-tenant providers live in {@link TenantProviderRegistry}
+ * (login discovery by email domain/org handle/tenant, Bearer by issuer,
+ * refresh by session tenant). The global properties still mirror the
+ * default tenant's active config for env-fallback paths.
  */
 @Service
 public class IdentityAdminService {
@@ -49,6 +50,7 @@ public class IdentityAdminService {
     private final IdentityProviderConfigRepository configs;
     private final IdentityAdminAuditRepository audits;
     private final UnifiedAuditService unifiedAudit;
+    private final TenantProviderRegistry registry;
     private final ObjectMapper mapper = new ObjectMapper();
     private final IdentityProviderSettings envSettings;
     private final IdentityProperties.Oidc envOidcBase;
@@ -59,23 +61,26 @@ public class IdentityAdminService {
             OidcClientService oidcClient,
             IdentityProviderConfigRepository configs,
             IdentityAdminAuditRepository audits,
-            UnifiedAuditService unifiedAudit) {
+            UnifiedAuditService unifiedAudit,
+            TenantProviderRegistry registry) {
         this.properties = properties;
         this.oidcClient = oidcClient;
         this.configs = configs;
         this.audits = audits;
         this.unifiedAudit = unifiedAudit;
+        this.registry = registry;
         this.envSettings = IdentityProviderSettings.from(properties);
         this.envOidcBase = envSettings.toOidc(properties.getOidc());
     }
 
     @PostConstruct
     void loadActiveOnStartup() {
+        registry.reload();
         try {
             configs.findByTenantId(IdentityDefaults.DEFAULT_TENANT)
                     .filter(e -> e.getActiveJson() != null)
                     .ifPresent(e -> {
-                        apply(read(e.getActiveJson()));
+                        apply(IdentityDefaults.DEFAULT_TENANT, read(e.getActiveJson()));
                         activeTenant = e.getTenantId();
                         activeSource = "db";
                         LOG.info("Identity provider loaded from DB "
@@ -140,6 +145,10 @@ public class IdentityAdminService {
                 || entity.getLastTestJson() == null ? null
                 : readMap(entity.getLastTestJson()));
         body.put("presets", PRESETS.stream().sorted().toList());
+        body.put("tenants", registry.all().stream().map(p -> Map.of(
+                "tenantId", p.tenantId(), "source", p.source(),
+                "preset", String.valueOf(p.settings().preset()),
+                "issuer", p.issuer() == null ? "" : p.issuer())).toList());
         return body;
     }
 
@@ -214,7 +223,8 @@ public class IdentityAdminService {
         entity.setUpdatedBy(actor);
         entity.touch();
         configs.save(entity);
-        apply(settings);
+        apply(tenant(tenant), settings);
+        registry.reload();
         activeTenant = tenant(tenant);
         activeSource = "db";
         audit(tenant, "ACTIVATE", actor, "preset=" + settings.preset()
@@ -239,7 +249,8 @@ public class IdentityAdminService {
             entity.setUpdatedBy(actor);
             entity.touch();
             configs.save(entity);
-            apply(envSettings);
+            apply(tenant(tenant), envSettings);
+            registry.reload();
             activeTenant = null;
             activeSource = "env";
             audit(tenant, "ROLLBACK_ENV", actor, "env fallback");
@@ -262,7 +273,8 @@ public class IdentityAdminService {
         entity.setUpdatedBy(actor);
         entity.touch();
         configs.save(entity);
-        apply(previous);
+        apply(tenant(tenant), previous);
+        registry.reload();
         activeTenant = tenant(tenant);
         activeSource = "db";
         audit(tenant, "ROLLBACK", actor,
@@ -284,11 +296,18 @@ public class IdentityAdminService {
         }).toList();
     }
 
-    private void apply(IdentityProviderSettings settings) {
-        properties.setMode(settings.mode() == null
-                ? IdentityProperties.MODE_DEV_HEADER
-                : settings.mode().trim());
-        properties.setOidc(settings.toOidc(envOidcBase));
+    /**
+     * Global properties mirror only the default tenant (env-fallback
+     * paths); other tenants route through the registry, so activating
+     * tenant A never changes tenant B's login/Bearer behaviour.
+     */
+    private void apply(String tenant, IdentityProviderSettings settings) {
+        if (IdentityDefaults.DEFAULT_TENANT.equals(tenant)) {
+            properties.setMode(settings.mode() == null
+                    ? IdentityProperties.MODE_DEV_HEADER
+                    : settings.mode().trim());
+            properties.setOidc(settings.toOidc(envOidcBase));
+        }
         oidcClient.clearCache();
     }
 
@@ -344,6 +363,23 @@ public class IdentityAdminService {
                     .split("[\\s,]+")).contains("openid")) {
                 errors.add("scopes must include openid");
             }
+        }
+        if (!blank(s.directoryType()) && !List.of("local", "microsoft-graph",
+                "wso2-scim", "ldap", "scim", "keycloak", "okta", "cognito")
+                .contains(s.directoryType().trim().toLowerCase())) {
+            errors.add("directoryType must be a known directory source");
+        }
+        if (!blank(s.emailDomains())) {
+            for (String domain : s.emailDomains().split("[,\\s]+")) {
+                String d = domain.trim().replaceFirst("^@", "");
+                if (!d.matches("[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")) {
+                    errors.add("emailDomains contains invalid domain: " + domain);
+                }
+            }
+        }
+        if (!blank(s.orgHandle()) && !s.orgHandle().trim()
+                .matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+            errors.add("orgHandle must be a slug");
         }
         return errors;
     }

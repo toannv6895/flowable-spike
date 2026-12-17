@@ -52,6 +52,12 @@ public class DirectoryProperties {
         /** user id attribute: userPrincipalName (default) or id. */
         private String userIdAttribute = "userPrincipalName";
         private int pageSize = 100;
+        /** Graph delta query for incremental sync (users+groups deltaLink). */
+        private boolean deltaEnabled = true;
+        /** Manager lookup via Graph $batch (20/request) instead of N+1. */
+        private boolean managerBatch = true;
+        public boolean isDeltaEnabled() { return deltaEnabled; } public void setDeltaEnabled(boolean v) { deltaEnabled = v; }
+        public boolean isManagerBatch() { return managerBatch; } public void setManagerBatch(boolean v) { managerBatch = v; }
         public String getTenantId() { return tenantId; } public void setTenantId(String v) { tenantId = v; }
         public String getClientId() { return clientId; } public void setClientId(String v) { clientId = v; }
         public String getClientSecretRef() { return clientSecretRef; } public void setClientSecretRef(String v) { clientSecretRef = v; }
@@ -75,6 +81,9 @@ public class DirectoryProperties {
         /** Static bearer alternative to client credentials. secret://... */
         private String bearerTokenRef;
         private int pageSize = 100;
+        /** Incremental via SCIM filter meta.lastModified gt watermark. */
+        private boolean deltaEnabled = true;
+        public boolean isDeltaEnabled() { return deltaEnabled; } public void setDeltaEnabled(boolean v) { deltaEnabled = v; }
         public String getBaseUrl() { return baseUrl; } public void setBaseUrl(String v) { baseUrl = v; }
         public String getTokenUrl() { return tokenUrl; } public void setTokenUrl(String v) { tokenUrl = v; }
         public String getClientId() { return clientId; } public void setClientId(String v) { clientId = v; }
@@ -105,6 +114,14 @@ public class DirectoryProperties {
         /** AD userAccountControl bit 2 = disabled; blank disables the check. */
         private String accountControlAttribute = "userAccountControl";
         private boolean nestedGroups = true;
+        /** RFC 2696 simple paged results page size (0 = no paging control). */
+        private int pageSize = 500;
+        /** AD uSNChanged delta seam; blank disables incremental filter. */
+        private String usnAttribute = "uSNChanged";
+        private boolean deltaEnabled = true;
+        public int getPageSize() { return pageSize; } public void setPageSize(int v) { pageSize = v; }
+        public String getUsnAttribute() { return usnAttribute; } public void setUsnAttribute(String v) { usnAttribute = v; }
+        public boolean isDeltaEnabled() { return deltaEnabled; } public void setDeltaEnabled(boolean v) { deltaEnabled = v; }
         public String getUrl() { return url; } public void setUrl(String v) { url = v; }
         public boolean isAllowPlain() { return allowPlain; } public void setAllowPlain(boolean v) { allowPlain = v; }
         public String getBindDn() { return bindDn; } public void setBindDn(String v) { bindDn = v; }
@@ -135,6 +152,9 @@ public class DirectoryProperties {
         private String username;
         private String passwordRef;              // secret://... (password grant fallback)
         private int pageSize = 100;
+        /** Incremental via Admin Events API when enabled at the realm. */
+        private boolean deltaEnabled = true;
+        public boolean isDeltaEnabled() { return deltaEnabled; } public void setDeltaEnabled(boolean v) { deltaEnabled = v; }
         public String getBaseUrl() { return baseUrl; } public void setBaseUrl(String v) { baseUrl = v; }
         public String getRealm() { return realm; } public void setRealm(String v) { realm = v; }
         public String getClientId() { return clientId; } public void setClientId(String v) { clientId = v; }
@@ -149,6 +169,9 @@ public class DirectoryProperties {
         private String baseUrl;
         private String apiTokenRef;              // secret://... SSWS token
         private int pageSize = 200;
+        /** Incremental via System Log API since watermark. */
+        private boolean deltaEnabled = true;
+        public boolean isDeltaEnabled() { return deltaEnabled; } public void setDeltaEnabled(boolean v) { deltaEnabled = v; }
         public String getBaseUrl() { return baseUrl; } public void setBaseUrl(String v) { baseUrl = v; }
         public String getApiTokenRef() { return apiTokenRef; } public void setApiTokenRef(String v) { apiTokenRef = v; }
         public int getPageSize() { return pageSize; } public void setPageSize(int v) { pageSize = v; }
@@ -199,10 +222,29 @@ public class DirectoryProperties {
         /** Tenant this provisioner is bound to; blank = directory.tenantId. */
         private String tenantId;
         private int maxPageSize = 200;
+        private int maxBulkOperations = 100;
+        /** Additional provisioners, each bound to its own tenant. */
+        private List<Provisioner> provisioners = List.of();
         public boolean isEnabled() { return enabled; } public void setEnabled(boolean v) { enabled = v; }
         public String getProvisionerTokenRef() { return provisionerTokenRef; } public void setProvisionerTokenRef(String v) { provisionerTokenRef = v; }
         public String getTenantId() { return tenantId; } public void setTenantId(String v) { tenantId = v; }
         public int getMaxPageSize() { return maxPageSize; } public void setMaxPageSize(int v) { maxPageSize = v; }
+        public int getMaxBulkOperations() { return maxBulkOperations; } public void setMaxBulkOperations(int v) { maxBulkOperations = v; }
+        public List<Provisioner> getProvisioners() { return provisioners; }
+        public void setProvisioners(List<Provisioner> v) { provisioners = v == null ? List.of() : v; }
+
+        public static class Provisioner {
+            private String name;
+            private String tokenRef;   // secret://...
+            private String tenantId;
+            public Provisioner() {}
+            public Provisioner(String name, String tokenRef, String tenantId) {
+                this.name = name; this.tokenRef = tokenRef; this.tenantId = tenantId;
+            }
+            public String getName() { return name; } public void setName(String v) { name = v; }
+            public String getTokenRef() { return tokenRef; } public void setTokenRef(String v) { tokenRef = v; }
+            public String getTenantId() { return tenantId; } public void setTenantId(String v) { tenantId = v; }
+        }
     }
 
     public String getType() { return type; }

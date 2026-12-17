@@ -34,7 +34,12 @@ public class ClusterSessionStore {
     }
 
     public record PendingRow(String nonce, String codeVerifier,
-                             String returnTo, Instant expiresAt) {
+                             String returnTo, Instant expiresAt,
+                             String tenantId) {
+        public PendingRow(String nonce, String codeVerifier,
+                          String returnTo, Instant expiresAt) {
+            this(nonce, codeVerifier, returnTo, expiresAt, null);
+        }
     }
 
     private final boolean jdbc;
@@ -199,6 +204,7 @@ public class ClusterSessionStore {
         entity.setCodeVerifier(crypto.encrypt(row.codeVerifier()));
         entity.setReturnTo(row.returnTo());
         entity.setExpiresAt(row.expiresAt());
+        entity.setTenantId(row.tenantId());
         pending.save(entity);
     }
 
@@ -225,7 +231,8 @@ public class ClusterSessionStore {
         }
         return Optional.of(new PendingRow(crypto.decrypt(entity.getNonce()),
                 crypto.decrypt(entity.getCodeVerifier()),
-                entity.getReturnTo(), entity.getExpiresAt()));
+                entity.getReturnTo(), entity.getExpiresAt(),
+                entity.getTenantId()));
     }
 
     @Transactional

@@ -99,12 +99,18 @@ export function loginRedirectFor(
   return `${loginUrl}?returnTo=${encodeURIComponent(returnTo)}`;
 }
 
-/** Redirects the browser to the IdP via the BFF login endpoint. */
-export function startLogin(returnTo = window.location.pathname): void {
+/** Login URL with optional tenant-discovery hint (email/org/tenant). */
+export function loginUrlFor(returnTo: string, hint?: string): string {
   const loginUrl = current?.loginUrl ?? '/api/identity/login';
-  window.location.assign(
-    `${loginUrl}?returnTo=${encodeURIComponent(returnTo)}`,
-  );
+  const base = `${loginUrl}?returnTo=${encodeURIComponent(returnTo)}`;
+  return hint && hint.trim()
+    ? `${base}&hint=${encodeURIComponent(hint.trim())}` : base;
+}
+
+/** Redirects the browser to the IdP via the BFF login endpoint. */
+export function startLogin(
+  returnTo = window.location.pathname, hint?: string): void {
+  window.location.assign(loginUrlFor(returnTo, hint));
 }
 
 /**

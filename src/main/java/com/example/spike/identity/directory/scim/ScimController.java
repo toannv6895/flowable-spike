@@ -47,10 +47,13 @@ public class ScimController {
         Map<String, Object> config = new LinkedHashMap<>();
         config.put("schemas", List.of("urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"));
         config.put("patch", Map.of("supported", true));
-        config.put("bulk", Map.of("supported", false, "maxOperations", 0, "maxPayloadSize", 0));
-        config.put("filter", Map.of("supported", true, "maxResults", 200));
+        config.put("bulk", Map.of("supported", true,
+                "maxOperations", service.maxBulkOperations(),
+                "maxPayloadSize", 1048576));
+        config.put("filter", Map.of("supported", true,
+                "maxResults", service.maxPageSize()));
         config.put("changePassword", Map.of("supported", false));
-        config.put("sort", Map.of("supported", false));
+        config.put("sort", Map.of("supported", true));
         config.put("etag", Map.of("supported", true));
         config.put("authenticationSchemes", List.of(Map.of(
                 "type", "oauthbearertoken", "name", "Bearer provisioner token",
@@ -111,9 +114,14 @@ public class ScimController {
             @RequestHeader(value = "Authorization", required = false) String auth,
             @RequestParam(required = false) String filter,
             @RequestParam(required = false) Integer startIndex,
-            @RequestParam(required = false) Integer count) {
+            @RequestParam(required = false) Integer count,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(required = false) String sortOrder,
+            @RequestParam(required = false) String attributes,
+            @RequestParam(required = false) String excludedAttributes) {
         service.authorize(auth);
-        return service.listUsers(filter, startIndex, count);
+        return service.listUsers(filter, startIndex, count, sortBy, sortOrder,
+                attributes, excludedAttributes);
     }
 
     @PostMapping(value = "/Users", produces = SCIM_JSON)
@@ -126,35 +134,42 @@ public class ScimController {
     }
 
     @GetMapping(value = "/Users/{id}", produces = SCIM_JSON)
-    public Map<String, Object> getUser(
+    public ResponseEntity<Map<String, Object>> getUser(
             @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch,
+            @RequestParam(required = false) String attributes,
+            @RequestParam(required = false) String excludedAttributes,
             @PathVariable String id) {
         service.authorize(auth);
-        return service.getUser(id);
+        return withEtag(service.getUser(id, attributes, excludedAttributes),
+                ifNoneMatch);
     }
 
     @PutMapping(value = "/Users/{id}", produces = SCIM_JSON)
-    public Map<String, Object> replaceUser(
+    public ResponseEntity<Map<String, Object>> replaceUser(
             @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @PathVariable String id, @RequestBody JsonNode body) {
         service.authorize(auth);
-        return service.replaceUser(id, body);
+        return withEtag(service.replaceUser(id, body, ifMatch), null);
     }
 
     @PatchMapping(value = "/Users/{id}", produces = SCIM_JSON)
-    public Map<String, Object> patchUser(
+    public ResponseEntity<Map<String, Object>> patchUser(
             @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @PathVariable String id, @RequestBody JsonNode body) {
         service.authorize(auth);
-        return service.patchUser(id, body);
+        return withEtag(service.patchUser(id, body, ifMatch), null);
     }
 
     @DeleteMapping("/Users/{id}")
     public ResponseEntity<Void> deleteUser(
             @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @PathVariable String id) {
         service.authorize(auth);
-        service.deleteUser(id);
+        service.deleteUser(id, ifMatch);
         return ResponseEntity.noContent().build();
     }
 
@@ -165,9 +180,14 @@ public class ScimController {
             @RequestHeader(value = "Authorization", required = false) String auth,
             @RequestParam(required = false) String filter,
             @RequestParam(required = false) Integer startIndex,
-            @RequestParam(required = false) Integer count) {
+            @RequestParam(required = false) Integer count,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(required = false) String sortOrder,
+            @RequestParam(required = false) String attributes,
+            @RequestParam(required = false) String excludedAttributes) {
         service.authorize(auth);
-        return service.listGroups(filter, startIndex, count);
+        return service.listGroups(filter, startIndex, count, sortBy, sortOrder,
+                attributes, excludedAttributes);
     }
 
     @PostMapping(value = "/Groups", produces = SCIM_JSON)
@@ -180,36 +200,85 @@ public class ScimController {
     }
 
     @GetMapping(value = "/Groups/{id}", produces = SCIM_JSON)
-    public Map<String, Object> getGroup(
+    public ResponseEntity<Map<String, Object>> getGroup(
             @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch,
+            @RequestParam(required = false) String attributes,
+            @RequestParam(required = false) String excludedAttributes,
             @PathVariable String id) {
         service.authorize(auth);
-        return service.getGroup(id);
+        return withEtag(service.getGroup(id, attributes, excludedAttributes),
+                ifNoneMatch);
     }
 
     @PutMapping(value = "/Groups/{id}", produces = SCIM_JSON)
-    public Map<String, Object> replaceGroup(
+    public ResponseEntity<Map<String, Object>> replaceGroup(
             @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @PathVariable String id, @RequestBody JsonNode body) {
         service.authorize(auth);
-        return service.replaceGroup(id, body);
+        return withEtag(service.replaceGroup(id, body, ifMatch), null);
     }
 
     @PatchMapping(value = "/Groups/{id}", produces = SCIM_JSON)
-    public Map<String, Object> patchGroup(
+    public ResponseEntity<Map<String, Object>> patchGroup(
             @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @PathVariable String id, @RequestBody JsonNode body) {
         service.authorize(auth);
-        return service.patchGroup(id, body);
+        return withEtag(service.patchGroup(id, body, ifMatch), null);
     }
 
     @DeleteMapping("/Groups/{id}")
     public ResponseEntity<Void> deleteGroup(
             @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @PathVariable String id) {
         service.authorize(auth);
-        service.deleteGroup(id);
+        service.deleteGroup(id, ifMatch);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(value = "/Bulk", produces = SCIM_JSON)
+    public Map<String, Object> bulk(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestBody JsonNode body) {
+        service.authorize(auth);
+        return service.bulk(body);
+    }
+
+    @PostMapping(value = "/Users/.search", produces = SCIM_JSON)
+    public Map<String, Object> searchUsers(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestBody JsonNode body) {
+        service.authorize(auth);
+        return service.search(true, body);
+    }
+
+    @PostMapping(value = "/Groups/.search", produces = SCIM_JSON)
+    public Map<String, Object> searchGroups(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestBody JsonNode body) {
+        service.authorize(auth);
+        return service.search(false, body);
+    }
+
+    private ResponseEntity<Map<String, Object>> withEtag(
+            Map<String, Object> body, String ifNoneMatch) {
+        // Prefer meta.version (ETag of the full resource): with attribute
+        // projection the body is a subset, and hashing it would produce a
+        // header ETag that If-Match (checked against the full view)
+        // rejects with 412.
+        String etag = body.get("meta") instanceof Map<?, ?> meta
+                && meta.get("version") instanceof String version
+                ? version : service.etag(body);
+        if (service.ifNoneMatchMatches(ifNoneMatch, etag)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                    .header("ETag", etag).build();
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(SCIM_JSON))
+                .header("ETag", etag).body(body);
     }
 
     @ExceptionHandler(ScimService.ScimException.class)
@@ -243,8 +312,9 @@ public class ScimController {
         type.put("endpoint", endpoint);
         type.put("schema", schema);
         if ("User".equals(name)) {
-            type.put("schemaExtensions", List.of(Map.of("schema", ScimService.ENTERPRISE_SCHEMA,
-                    "required", false)));
+            type.put("schemaExtensions", List.of(
+                    Map.of("schema", ScimService.ENTERPRISE_SCHEMA, "required", false),
+                    Map.of("schema", ScimService.WSO2_SCHEMA, "required", false)));
         }
         type.put("meta", Map.of("resourceType", "ResourceType",
                 "location", "/scim/v2/ResourceTypes/" + name));

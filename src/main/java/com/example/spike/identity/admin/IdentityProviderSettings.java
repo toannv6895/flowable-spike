@@ -11,7 +11,8 @@ public record IdentityProviderSettings(
         String redirectUri, String postLogoutRedirectUri, String scopes,
         String userClaim, String groupsClaim, String rolesClaim,
         String tenantClaim, String nameClaim, String emailClaim,
-        String defaultTenant, boolean opaqueTokenIntrospection) {
+        String defaultTenant, boolean opaqueTokenIntrospection,
+        String emailDomains, String orgHandle, String directoryType) {
 
     public static IdentityProviderSettings from(IdentityProperties properties) {
         IdentityProperties.Oidc o = properties.getOidc();
@@ -23,7 +24,7 @@ public record IdentityProviderSettings(
                 o.getPostLogoutRedirectUri(), o.getScopes(), o.getUserClaim(),
                 o.getGroupsClaim(), o.getRolesClaim(), o.getTenantClaim(),
                 o.getNameClaim(), o.getEmailClaim(), o.getDefaultTenant(),
-                o.isOpaqueTokenIntrospection());
+                o.isOpaqueTokenIntrospection(), null, null, null);
     }
 
     public IdentityProperties.Oidc toOidc(IdentityProperties.Oidc base) {
