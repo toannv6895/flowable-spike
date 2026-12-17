@@ -9,6 +9,7 @@ import {
   startLogin,
 } from './api/identitySession';
 import { AppstoreOutlined, InboxOutlined, PartitionOutlined } from '@ant-design/icons';
+import { parsePageHash } from './components/workspaceapp/logic';
 
 const WorkPanel = lazy(() =>
   import('./components/WorkPanel').then((m) => ({ default: m.WorkPanel })),
@@ -51,7 +52,18 @@ function loadIdentity(): Identity {
 
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(loadIdentity);
-  const [area, setArea] = useState<Area>('design');
+  // Deep-link #/<appUrl>/<pageUrl> opens straight into Work.
+  const [area, setArea] = useState<Area>(
+    () => (parsePageHash(window.location.hash) ? 'work' : 'design'));
+  useEffect(() => {
+    const onHashChange = () => {
+      if (parsePageHash(window.location.hash)) {
+        setArea('work');
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
   const [session, setSession] = useState<IdentitySession | null>(null);
 
   // BFF session (oidc mode): current user from /api/identity/me

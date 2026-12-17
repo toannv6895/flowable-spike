@@ -10,7 +10,9 @@ import {
   PageDatasource,
   PageSchema,
   PageSort,
+  UnifiedPageSchema,
 } from './schema';
+import { legacyPageToUnified } from './pageUnify';
 
 // Chuẩn hóa payload backend (definition bọc trong content/definition,
 // cột page dạng field/title, file variable dạng string/object...) về
@@ -141,17 +143,32 @@ function normalizePageColumn(raw: unknown): PageColumn | null {
   if (!name) {
     return null;
   }
+  const cellTypes = ['text', 'badge', 'link', 'userId', 'localDate',
+    'number', 'currency', 'boolean', 'custom'];
   return {
     name,
     label: asLocalizedText(raw.label) ?? asLocalizedText(raw.title)
       ?? asLocalizedText(raw.header) ?? name,
     sortable: raw.sortable === true,
-    ...(raw.cellType === 'badge' || raw.cellType === 'link'
-      ? { cellType: raw.cellType }
+    ...(cellTypes.includes(raw.cellType as string)
+      ? { cellType: raw.cellType as PageColumn['cellType'] }
       : {}),
     ...(asString(raw.linkTemplate)
       ? { linkTemplate: asString(raw.linkTemplate) }
       : {}),
+    ...(raw.hidden === true ? { hidden: true } : {}),
+    ...(typeof raw.width === 'number' ? { width: raw.width } : {}),
+    ...(typeof raw.minWidth === 'number' ? { minWidth: raw.minWidth } : {}),
+    ...(typeof raw.maxWidth === 'number' ? { maxWidth: raw.maxWidth } : {}),
+    ...(raw.align === 'left' || raw.align === 'center' || raw.align === 'right'
+      ? { align: raw.align } : {}),
+    ...(raw.filterable === true ? { filterable: true } : {}),
+    ...(asString(raw.format) ? { format: asString(raw.format) } : {}),
+    ...(isRecord(raw.badgeColors)
+      ? { badgeColors: Object.fromEntries(Object.entries(raw.badgeColors)
+          .filter(([, v]) => typeof v === 'string')) as Record<string, string> }
+      : {}),
+    ...(asString(raw.template) ? { template: asString(raw.template) } : {}),
   };
 }
 
@@ -655,4 +672,84 @@ export function normalizeFormDefinitionList(
       version: typeof item.version === 'number' ? item.version : undefined,
     }];
   });
+}
+
+const LEGACY_BLOCK_TYPES = new Set([
+  'datatable', 'chart', 'kpi', 'list', 'detail', 'filterBar', 'heading', 'text',
+]);
+
+function normalizeUnifiedComponent(raw: unknown): FormComponent | null {
+  if (!isRecord(raw) || typeof raw.type !== 'string') return null;
+  const component = { ...raw } as unknown as FormComponent & Record<string, unknown>;
+  if (Array.isArray(raw.columns)) {
+    component.columns = raw.columns
+      .map(normalizePageColumn)
+      .filter((c): c is PageColumn => c !== null);
+  }
+  // Datasource page cũ nằm ở `datasource`; hợp nhất chuyển sang pageDatasource
+  // cho component dữ liệu (select/radio giữ datasource form).
+  if (isRecord(raw.datasource) && !component.pageDatasource
+      && ['datatable', 'kpi', 'chart', 'list', 'scopeDetail'].includes(raw.type)) {
+    component.pageDatasource = normalizePageDatasource(
+      raw.datasource, pageDataUrl(''));
+  }
+  if (raw.type === 'detail') component.type = 'scopeDetail';
+  if (Array.isArray(raw.components)) {
+    component.components = raw.components
+      .map(normalizeUnifiedComponent)
+      .filter((c): c is FormComponent => c !== null);
+  }
+  for (const key of ['tabs', 'steps', 'sections'] as const) {
+    if (Array.isArray(raw[key])) {
+      (component as Record<string, unknown>)[key] = (raw[key] as unknown[])
+        .filter(isRecord)
+        .map((section) => ({
+          label: asLocalizedText(section.label) ?? '',
+          components: (Array.isArray(section.components) ? section.components : [])
+            .map(normalizeUnifiedComponent)
+            .filter((c): c is FormComponent => c !== null),
+        }));
+    }
+  }
+  if (Array.isArray(raw.detailComponents)) {
+    component.detailComponents = raw.detailComponents
+      .map(normalizeUnifiedComponent)
+      .filter((c): c is FormComponent => c !== null);
+  }
+  return component;
+}
+
+/**
+ * Page hợp nhất từ backend: format mới (modelType=page hoặc component
+ * ngoài 8 block cũ) đọc thẳng cây component; format cũ qua converter.
+ */
+export function normalizeUnifiedPageDefinition(
+  payload: unknown, fallbackKey: string,
+): UnifiedPageSchema | null {
+  const record = unwrapDefinition(payload);
+  if (!record) return null;
+  const components = Array.isArray(record.components) ? record.components : [];
+  const unified = record.modelType === 'page'
+    || components.some((c) => isRecord(c)
+      && typeof c.type === 'string' && !LEGACY_BLOCK_TYPES.has(c.type));
+  if (!unified) {
+    const legacy = normalizePageDefinition(payload, fallbackKey);
+    return legacy ? legacyPageToUnified(legacy) : null;
+  }
+  const key = asString(record.key) ?? fallbackKey;
+  return {
+    key,
+    name: asLocalizedText(record.name) ?? key,
+    modelType: 'page',
+    schemaVersion: 2,
+    components: components
+      .map(normalizeUnifiedComponent)
+      .filter((c): c is FormComponent => c !== null),
+    outcomes: [],
+    ...(record.favorite === true ? { favorite: true } : {}),
+    ...(['case', 'process', 'none'].includes(String(record.scopeType))
+      ? { scopeType: record.scopeType as 'case' | 'process' | 'none' } : {}),
+    ...(asString(record.scopeFormKey)
+      ? { scopeFormKey: asString(record.scopeFormKey) } : {}),
+  };
 }

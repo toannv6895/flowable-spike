@@ -48,7 +48,7 @@ public class PageDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
                     "components is required and must be a non-empty array"));
         } else {
-            validateComponents(components, problems);
+            validateComponents(components, problems, new HashSet<>(), 0);
         }
         // PageSchema-level options/columns (the flat frontend shape) are
         // validated wherever they appear, top level or on a datatable.
@@ -67,8 +67,14 @@ public class PageDefinitionValidator {
         return problems;
     }
 
-    private void validateComponents(JsonNode components, List<ValidationProblem> problems) {
-        Set<String> componentIds = new HashSet<>();
+    private void validateComponents(JsonNode components,
+                                    List<ValidationProblem> problems,
+                                    Set<String> componentIds, int depth) {
+        if (depth > 6) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
+                    "components are nested too deeply"));
+            return;
+        }
         for (JsonNode component : components) {
             if (component == null || !component.isObject()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
@@ -96,16 +102,111 @@ public class PageDefinitionValidator {
             }
             validateLayout(component, problems);
             validateBlockOptions(component, type, problems);
-            JsonNode datasource = component.get(PageFields.DATASOURCE);
-            if (PageComponentTypes.DATA_VALUES.contains(type)
+            validateBindings(component, problems);
+            JsonNode datasource = component.get(PageFields.PAGE_DATASOURCE);
+            if (datasource == null || datasource.isNull()) {
+                datasource = component.get(PageFields.DATASOURCE);
+            }
+            boolean requiresDatasource = PageComponentTypes.DATATABLE.equals(type)
+                    || PageComponentTypes.KPI.equals(type);
+            if (requiresDatasource
                     && (datasource == null || datasource.isNull())) {
                 problems.add(ValidationProblem.of(ProblemIds.MISSING_DATASOURCE,
                         "Component " + id + " requires a datasource"));
-            } else if (datasource != null && !datasource.isNull()) {
+            } else if (datasource != null && !datasource.isNull()
+                    && PageComponentTypes.DATA_VALUES.contains(type)) {
                 validateDatasource(datasource, problems);
             }
             validateColumns(component.get(PageFields.COLUMNS), problems);
             validatePageOptions(component, problems);
+            validateDatatableOptions(component, problems);
+            // Containers: children share the id space.
+            for (String childField : new String[] {
+                    PageFields.COMPONENTS, "detailComponents"}) {
+                JsonNode children = component.get(childField);
+                if (children != null && children.isArray()) {
+                    validateComponents(children, problems, componentIds, depth + 1);
+                }
+            }
+            for (String sectionField : new String[] {"tabs", "steps", "sections"}) {
+                JsonNode sections = component.get(sectionField);
+                if (sections != null && sections.isArray()) {
+                    for (JsonNode section : sections) {
+                        JsonNode children = section == null ? null
+                                : section.get(PageFields.COMPONENTS);
+                        if (children != null && children.isArray()) {
+                            validateComponents(children, problems,
+                                    componentIds, depth + 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Binding syntax in parameters/href: only {{path}} with a safe dotted
+     * path rooted at $temp/$currentUser/$route or a plain variable; no
+     * calls, operators or script. Values are resolved client-side and
+     * re-validated server-side as plain equality parameters.
+     */
+    private void validateBindings(JsonNode component,
+                                  List<ValidationProblem> problems) {
+        JsonNode parameters = component.get(PageFields.PARAMETERS);
+        if (parameters != null && !parameters.isNull()) {
+            if (!parameters.isObject()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                        "parameters must be a JSON object"));
+            } else {
+                parameters.properties().forEach(entry -> {
+                    if (!entry.getKey().matches("[A-Za-z_][A-Za-z0-9_.]*")) {
+                        problems.add(ValidationProblem.of(
+                                ProblemIds.INVALID_DATASOURCE,
+                                "Invalid parameter name " + entry.getKey()));
+                    }
+                    validateBindingValue(entry.getValue(), problems);
+                });
+            }
+        }
+        JsonNode pageDatasource = component.get(PageFields.PAGE_DATASOURCE);
+        if (pageDatasource != null && pageDatasource.isObject()) {
+            JsonNode dsParameters = pageDatasource.get(PageFields.PARAMETERS);
+            if (dsParameters != null && dsParameters.isObject()) {
+                dsParameters.properties().forEach(entry ->
+                        validateBindingValue(entry.getValue(), problems));
+            }
+        }
+        JsonNode href = component.get("href");
+        if (href != null && href.isString()) {
+            validateBindingText(href.asString(), problems);
+        }
+    }
+
+    private void validateBindingValue(JsonNode value,
+                                      List<ValidationProblem> problems) {
+        if (value != null && value.isString()) {
+            validateBindingText(value.asString(), problems);
+        } else if (value != null && !value.isNull() && !value.isNumber()
+                && !value.isBoolean()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    "parameter values must be scalar"));
+        }
+    }
+
+    private void validateBindingText(String text,
+                                     List<ValidationProblem> problems) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("\\{\\{\\s*([^{}]+?)\\s*\\}\\}").matcher(text);
+        while (matcher.find()) {
+            String path = matcher.group(1).trim();
+            boolean responsePath = path.matches(
+                    "\\$response\\.(id|instanceId|caseInstanceId|processInstanceId)");
+            if (!responsePath && !path.matches(
+                    "\\$?(temp|currentUser|route)(\\.[A-Za-z_][A-Za-z0-9_]*)*"
+                            + "|[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*")) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                        "Invalid binding expression {{" + path + "}}"));
+            }
         }
     }
 
@@ -272,10 +373,12 @@ public class PageDefinitionValidator {
             JsonNode cellType = column.get(PageFields.CELL_TYPE);
             String cellTypeValue = cellType != null && cellType.isString()
                     ? cellType.asString() : null;
+            Set<String> cellTypes = Set.of("text", "badge", "link", "userId",
+                    "localDate", "number", "currency", "boolean", "custom");
             if (cellType != null && !cellType.isNull()
-                    && !"badge".equals(cellTypeValue) && !"link".equals(cellTypeValue)) {
+                    && !cellTypes.contains(cellTypeValue)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
-                        "Column cellType must be one of badge, link"));
+                        "Column cellType must be one of " + cellTypes));
             }
             JsonNode linkTemplate = column.get(PageFields.LINK_TEMPLATE);
             if ("link".equals(cellTypeValue) && isBlank(text(column, PageFields.LINK_TEMPLATE))) {
@@ -284,6 +387,91 @@ public class PageDefinitionValidator {
             } else if (linkTemplate != null && !linkTemplate.isNull() && !linkTemplate.isString()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
                         "Column linkTemplate must be a string"));
+            }
+            String align = text(column, "align");
+            if (align != null && !Set.of("left", "center", "right").contains(align)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "Column align must be left, center or right"));
+            }
+            for (String sizeField : new String[] {"width", "minWidth", "maxWidth"}) {
+                JsonNode size = column.get(sizeField);
+                if (size != null && !size.isNull()
+                        && (!size.isNumber() || size.asDouble() < 24
+                                || size.asDouble() > 2000)) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                            "Column " + sizeField + " must be 24..2000"));
+                }
+            }
+            String template = text(column, "template");
+            if ("custom".equals(cellTypeValue) && isBlank(template)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "Custom cell requires a template"));
+            }
+            if (template != null && (template.contains("<")
+                    || template.length() > 500)) {
+                // Custom cells are plain-text templates, never raw HTML.
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "Custom cell template must be plain text {{ $item.field }}"));
+            }
+            JsonNode badgeColors = column.get("badgeColors");
+            if (badgeColors != null && !badgeColors.isNull()
+                    && !badgeColors.isObject()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "badgeColors must be an object value -> color"));
+            }
+        }
+    }
+
+    /** Datatable depth options: group/selectable/expandable/rules. */
+    private void validateDatatableOptions(JsonNode component,
+                                          List<ValidationProblem> problems) {
+        String groupBy = text(component, "groupBy");
+        if (groupBy != null && !groupBy.matches("[A-Za-z_][A-Za-z0-9_.]*")) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                    "groupBy must be a field name"));
+        }
+        String selectable = text(component, "selectable");
+        if (selectable != null
+                && !Set.of("none", "single", "multiple").contains(selectable)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                    "selectable must be none, single or multiple"));
+        }
+        JsonNode pageSize = component.get("pageSize");
+        if (pageSize != null && !pageSize.isNull()
+                && (!pageSize.isIntegralNumber() || pageSize.asInt() < 1
+                        || pageSize.asInt() > 200)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                    "pageSize must be 1..200"));
+        }
+        JsonNode rules = component.get("conditionalRules");
+        if (rules != null && !rules.isNull()) {
+            if (!rules.isArray() || rules.size() > 50) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "conditionalRules must be an array of at most 50"));
+            } else {
+                Set<String> operators = Set.of("eq", "neq", "contains",
+                        "gt", "lt", "empty", "notEmpty");
+                for (JsonNode rule : rules) {
+                    String field = rule == null ? null : text(rule, "field");
+                    String operator = rule == null ? null : text(rule, "operator");
+                    if (field == null
+                            || !field.matches("[A-Za-z_][A-Za-z0-9_.]*")
+                            || operator == null || !operators.contains(operator)) {
+                        problems.add(ValidationProblem.of(
+                                ProblemIds.INVALID_COLUMNS,
+                                "Conditional rule requires field + valid operator"));
+                    }
+                    for (String styleField : new String[] {
+                            "color", "background", "badgeColor"}) {
+                        String style = rule == null ? null : text(rule, styleField);
+                        if (style != null && !style.matches(
+                                "[A-Za-z0-9#(),. %]{1,40}")) {
+                            problems.add(ValidationProblem.of(
+                                    ProblemIds.INVALID_COLUMNS,
+                                    "Conditional rule style is invalid"));
+                        }
+                    }
+                }
             }
         }
     }

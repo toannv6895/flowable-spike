@@ -1,0 +1,335 @@
+package com.example.spike;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.UUID;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+/**
+ * Workspace App mounting over HTTP: Design config validation, Work
+ * runtime visibility/permission/tenant rules, page data access for
+ * runtime viewers without access-forms, favorites/homepage, the seed
+ * mounting, and app-package snapshot/rollback of the config.
+ */
+@SpringBootTest
+class WorkspaceAppHttpTest {
+
+    private static final String ADMIN = "access-modeling-write,access-forms";
+    private static final String VIEWER = "viewers";
+
+    @Autowired private WebApplicationContext context;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+    }
+
+    private <B extends AbstractMockHttpServletRequestBuilder<B>> B as(
+            B builder, String user, String tenant, String groups) {
+        return builder.header("X-User", user).header("X-Tenant", tenant)
+                .header("X-Groups", groups);
+    }
+
+    private String tenant() {
+        return "wa-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    /** Workspace + app + two static pages in a fresh tenant. */
+    private String fixture() throws Exception {
+        String tenant = tenant();
+        mockMvc.perform(as(post("/api/design/workspaces"), "admin", tenant, ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"ws\",\"name\":\"WS\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(post("/api/design/apps"), "admin", tenant, ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"appOne\",\"name\":\"App One\","
+                                + "\"workspaceKey\":\"ws\"}"))
+                .andExpect(status().isOk());
+        deployPage(tenant, "pageOne");
+        deployPage(tenant, "pageTwo");
+        return tenant;
+    }
+
+    private void deployPage(String tenant, String key) throws Exception {
+        mockMvc.perform(as(post("/api/pages"), "admin", tenant, ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"" + key + "\",\"name\":\"" + key + "\","
+                                + "\"components\":[{\"id\":\"t\",\"type\":\"datatable\","
+                                + "\"label\":\"T\",\"datasource\":{\"type\":\"static\","
+                                + "\"options\":[{\"name\":\"row-a\"}]},"
+                                + "\"columns\":[{\"field\":\"name\",\"label\":\"Name\"}]}]}"))
+                .andExpect(status().isOk());
+    }
+
+    private JsonNode putConfig(String tenant, String appKey, String body, int expected)
+            throws Exception {
+        String response = mockMvc.perform(as(
+                        put("/api/design/apps/" + appKey + "/workspace-app"),
+                        "admin", tenant, ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().is(expected))
+                .andReturn().getResponse().getContentAsString();
+        return response.isBlank() ? null : objectMapper.readTree(response);
+    }
+
+    private String configJson(String url, String extraAppFields, String pages) {
+        return "{\"enabled\":true,\"urlSegment\":\"" + url + "\",\"icon\":\"appstore\","
+                + "\"theme\":\"default\",\"order\":10" + extraAppFields
+                + ",\"pages\":" + pages + "}";
+    }
+
+    private static final String TWO_PAGES = "["
+            + "{\"pageKey\":\"pageTwo\",\"urlSegment\":\"two\","
+            + "\"label\":{\"vi\":\"Hai\",\"en\":\"Two\"},\"order\":20},"
+            + "{\"pageKey\":\"pageOne\",\"urlSegment\":\"one\","
+            + "\"label\":{\"vi\":\"Một\",\"en\":\"One\"},\"order\":10}]";
+
+    @Test
+    void seedMountingVisibleInWork() throws Exception {
+        String body = mockMvc.perform(as(get("/api/workspace-apps"),
+                        "someone", "default", VIEWER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apps[0].urlSegment").value("loan"))
+                .andExpect(jsonPath("$.apps[0].pages.length()").value(3))
+                .andExpect(jsonPath("$.apps[0].pages[0].urlSegment").value("dashboard"))
+                .andExpect(jsonPath("$.apps[0].pages[1].urlSegment").value("sla"))
+                .andExpect(jsonPath("$.apps[0].pages[2].urlSegment").value("loan-case"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(objectMapper.readTree(body).path("apps").size()).isGreaterThanOrEqualTo(1);
+
+        mockMvc.perform(as(get("/api/workspace-apps/loan/pages/dashboard"),
+                        "someone", "default", VIEWER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.definition.key").value("operationsDashboard"))
+                .andExpect(jsonPath("$.page.pageKey").value("operationsDashboard"));
+    }
+
+    @Test
+    void configValidationAndOrdering() throws Exception {
+        String tenant = fixture();
+        JsonNode saved = putConfig(tenant, "appOne",
+                configJson("app-one", "", TWO_PAGES), 200);
+        // Pages come back in menu order regardless of input order.
+        assertThat(saved.path("pages").get(0).path("urlSegment").asText()).isEqualTo("one");
+        assertThat(saved.path("pages").get(1).path("urlSegment").asText()).isEqualTo("two");
+        assertThat(saved.path("pages").get(0).path("label").path("en").asText())
+                .isEqualTo("One");
+
+        // Bad url grammar, unknown page, duplicate page url.
+        putConfig(tenant, "appOne", configJson("Bad Url", "", TWO_PAGES), 400);
+        putConfig(tenant, "appOne", configJson("app-one", "",
+                "[{\"pageKey\":\"nope\",\"urlSegment\":\"x\"}]"), 400);
+        putConfig(tenant, "appOne", configJson("app-one", "",
+                "[{\"pageKey\":\"pageOne\",\"urlSegment\":\"same\"},"
+                        + "{\"pageKey\":\"pageTwo\",\"urlSegment\":\"same\"}]"), 409);
+
+        // App url unique across the tenant.
+        mockMvc.perform(as(post("/api/design/apps"), "admin", tenant, ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"appTwo\",\"name\":\"App Two\","
+                                + "\"workspaceKey\":\"ws\"}"))
+                .andExpect(status().isOk());
+        putConfig(tenant, "appTwo", configJson("app-one", "", "[]"), 409);
+
+        // Config read for an unknown app / other tenant is 404.
+        mockMvc.perform(as(get("/api/design/apps/ghost/workspace-app"),
+                        "admin", tenant, ADMIN))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(as(get("/api/design/apps/appOne/workspace-app"),
+                        "admin", tenant(), ADMIN))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void runtimePermissionAndTenantRules() throws Exception {
+        String tenant = fixture();
+        putConfig(tenant, "appOne", configJson("app-one",
+                ",\"groupsAccess\":[\"managers\"]",
+                "[{\"pageKey\":\"pageOne\",\"urlSegment\":\"one\",\"order\":10},"
+                        + "{\"pageKey\":\"pageTwo\",\"urlSegment\":\"two\",\"order\":20,"
+                        + "\"accessPermissions\":[\"approvers\"]}]"), 200);
+
+        // Viewer outside app groups: menu hides it, direct url is 403.
+        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apps.length()").value(0));
+        mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/one"),
+                        "vic", tenant, VIEWER))
+                .andExpect(status().isForbidden());
+
+        // Manager sees only the unrestricted page; restricted page 403.
+        mockMvc.perform(as(get("/api/workspace-apps"), "mia", tenant, "managers"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apps[0].pages.length()").value(1))
+                .andExpect(jsonPath("$.apps[0].pages[0].urlSegment").value("one"));
+        mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/two"),
+                        "mia", tenant, "managers"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/two"),
+                        "amy", tenant, "managers,approvers"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.definition.key").value("pageTwo"));
+
+        // Unknown urls and other tenants are 404, not 403.
+        mockMvc.perform(as(get("/api/workspace-apps/ghost/pages/one"),
+                        "mia", tenant, "managers"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/ghost"),
+                        "mia", tenant, "managers"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/one"),
+                        "mia", tenant(), "managers"))
+                .andExpect(status().isNotFound());
+
+        // Named user access passes without the group.
+        putConfig(tenant, "appOne", configJson("app-one",
+                ",\"usersAccess\":[\"vic\"]", TWO_PAGES), 200);
+        mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/one"),
+                        "vic", tenant, VIEWER))
+                .andExpect(status().isOk());
+
+        // Disabled mounting disappears from runtime entirely.
+        putConfig(tenant, "appOne",
+                configJson("app-one", "", TWO_PAGES).replace("\"enabled\":true",
+                        "\"enabled\":false"), 200);
+        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER))
+                .andExpect(jsonPath("$.apps.length()").value(0));
+        mockMvc.perform(as(get("/api/workspace-apps/app-one/pages/one"),
+                        "vic", tenant, VIEWER))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void pageDataForRuntimeViewerWithoutAccessForms() throws Exception {
+        String tenant = fixture();
+        putConfig(tenant, "appOne", configJson("app-one", "", TWO_PAGES), 200);
+
+        // Runtime viewer (no access-forms) can read page data + export…
+        mockMvc.perform(as(get("/api/pages/pageOne/data"), "vic", tenant, VIEWER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1));
+        mockMvc.perform(as(get("/api/pages/pageOne/data/export.csv"),
+                        "vic", tenant, VIEWER))
+                .andExpect(status().isOk());
+        // …but not the Design definition, and not an unmounted page.
+        mockMvc.perform(as(get("/api/pages/pageOne"), "vic", tenant, VIEWER))
+                .andExpect(status().isForbidden());
+        deployPage(tenant, "pageHidden");
+        mockMvc.perform(as(get("/api/pages/pageHidden/data"), "vic", tenant, VIEWER))
+                .andExpect(status().isForbidden());
+        // A user outside the page restriction is blocked from data too.
+        putConfig(tenant, "appOne", configJson("app-one", "",
+                "[{\"pageKey\":\"pageOne\",\"urlSegment\":\"one\","
+                        + "\"accessPermissions\":[\"approvers\"]}]"), 200);
+        mockMvc.perform(as(get("/api/pages/pageOne/data"), "vic", tenant, VIEWER))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(as(get("/api/pages/pageOne/data"), "amy", tenant, "approvers"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void favoritesAndHomepagePerUser() throws Exception {
+        String tenant = fixture();
+        putConfig(tenant, "appOne", configJson("app-one", "", TWO_PAGES), 200);
+
+        mockMvc.perform(as(post("/api/workspace-apps/app-one/pages/one/favorite"),
+                        "vic", tenant, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"favorite\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.favorite").value(true))
+                .andExpect(jsonPath("$.favorites.length()").value(1));
+        mockMvc.perform(as(put("/api/workspace-apps/homepage"), "vic", tenant, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"appUrl\":\"app-one\",\"pageUrl\":\"two\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.homepage.pageUrl").value("two"));
+
+        // Another user has neither favorite nor homepage.
+        mockMvc.perform(as(get("/api/workspace-apps"), "bob", tenant, VIEWER))
+                .andExpect(jsonPath("$.favorites.length()").value(0))
+                .andExpect(jsonPath("$.homepage").doesNotExist());
+        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER))
+                .andExpect(jsonPath("$.favorites[0].pageUrl").value("one"))
+                .andExpect(jsonPath("$.homepage.appUrl").value("app-one"))
+                .andExpect(jsonPath("$.apps[0].pages[0].favorite").value(true));
+
+        // Toggle off + clear homepage.
+        mockMvc.perform(as(post("/api/workspace-apps/app-one/pages/one/favorite"),
+                        "vic", tenant, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(jsonPath("$.favorite").value(false));
+        mockMvc.perform(as(delete("/api/workspace-apps/homepage"), "vic", tenant, VIEWER))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(get("/api/workspace-apps"), "vic", tenant, VIEWER))
+                .andExpect(jsonPath("$.favorites.length()").value(0))
+                .andExpect(jsonPath("$.homepage").doesNotExist());
+
+        // Favorite/homepage on a page the user cannot see is rejected.
+        putConfig(tenant, "appOne", configJson("app-one",
+                ",\"groupsAccess\":[\"managers\"]", TWO_PAGES), 200);
+        mockMvc.perform(as(post("/api/workspace-apps/app-one/pages/one/favorite"),
+                        "vic", tenant, VIEWER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"favorite\":true}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void appPackageSnapshotsAndRollsBackConfig() throws Exception {
+        String tenant = fixture();
+        mockMvc.perform(as(post("/api/design/models"), "admin", tenant, ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"pageOne\",\"name\":\"Page One\",\"type\":\"page\","
+                                + "\"workspaceKey\":\"ws\",\"appKey\":\"appOne\","
+                                + "\"refKey\":\"pageOne\"}"))
+                .andExpect(status().isOk());
+        putConfig(tenant, "appOne", configJson("first-url", "", TWO_PAGES), 200);
+        deployPackage(tenant);
+        putConfig(tenant, "appOne", configJson("second-url", "", TWO_PAGES), 200);
+        deployPackage(tenant);
+
+        mockMvc.perform(as(post("/api/design/apps/appOne/package/rollback"),
+                        "admin", tenant, ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"workspaceKey\":\"ws\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(get("/api/design/apps/appOne/workspace-app"),
+                        "admin", tenant, ADMIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.urlSegment").value("first-url"));
+        mockMvc.perform(as(get("/api/workspace-apps/first-url/pages/one"),
+                        "vic", tenant, VIEWER))
+                .andExpect(status().isOk());
+    }
+
+    private void deployPackage(String tenant) throws Exception {
+        mockMvc.perform(as(post("/api/design/apps/appOne/package/deploy"),
+                        "admin", tenant, ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"workspaceKey\":\"ws\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DEPLOYED"));
+    }
+}

@@ -377,3 +377,18 @@ Form Settings, tree node/root, click cây đồng bộ + Field Settings, tìm
 kiếm cây, toggle expand/collapse, giấy Mobile 390, Chưa lưu khi sửa, undo
 top bar, đóng editor, 0 pageerror), screenshot `docs/evidence-antd/29–33`
 (PNG local). Không đụng backend. Stack đã dừng, port sạch.
+
+## Cập nhật 17/12/2026 — Page trong Work qua Workspace App
+
+- Page mount vào Work qua Workspace App (menu/hash route/quyền theo
+  app+page/favorite/homepage); page data mở cho runtime viewer không
+  cần `access-forms`. Page Builder vẫn 8 block hiển thị, chưa hợp
+  nhất Form engine. Chi tiết: `docs/workspace-app-status.md`.
+
+
+## Cập nhật 17/12/2026 — hợp nhất Page/Form
+
+Page dùng chung schema/editor/renderer với Form (palette page 60,
+`modelType:"page"`, `$temp` runtime); chi tiết
+`docs/page-form-unify-status.md`. Sửa bug FieldControl không forward
+value/onChange của Form.Item (onValuesChange/payload/visibleWhen).

@@ -36,8 +36,8 @@ import {
   WorkInstance,
   WorkTask,
 } from './normalize';
-import { FormSchema, PageSchema } from './schema';
-import { pageDefinitionPayload } from './pageBuilder';
+import { FormSchema, PageSchema, UnifiedPageSchema } from './schema';
+import { legacyPageToUnified } from './pageUnify';
 
 // Client HTTP cho Form/Work/Page/Identity: gắn identity header như api
 // client hiện tại (X-Tenant/X-User/X-Groups), lỗi mang theo problems 422
@@ -159,17 +159,19 @@ export const workApi = {
     normalizePageDefinitionList(
       await requestJson<unknown>(identity, PAGE_DEFINITIONS_URL)),
 
-  validatePageDefinition: (identity: Identity, page: PageSchema) =>
-    requestJson<unknown>(identity, pageValidateUrl(page.key), {
-      method: 'POST',
-      body: JSON.stringify(pageDefinitionPayload(page)),
-    }),
+  validatePageDefinition: (
+    identity: Identity, page: PageSchema | UnifiedPageSchema,
+  ) => requestJson<unknown>(identity, pageValidateUrl(page.key), {
+    method: 'POST',
+    body: JSON.stringify(unifiedPagePayload(page)),
+  }),
 
-  deployPageDefinition: (identity: Identity, page: PageSchema) =>
-    requestJson<unknown>(identity, pageDefinitionUrl(page.key), {
-      method: 'PUT',
-      body: JSON.stringify(pageDefinitionPayload(page)),
-    }),
+  deployPageDefinition: (
+    identity: Identity, page: PageSchema | UnifiedPageSchema,
+  ) => requestJson<unknown>(identity, pageDefinitionUrl(page.key), {
+    method: 'PUT',
+    body: JSON.stringify(unifiedPagePayload(page)),
+  }),
 
   // Builder: danh sách definition, validate, deploy version mới (PUT).
   listFormDefinitions: async (identity: Identity): Promise<FormDefinitionSummary[]> =>
@@ -235,4 +237,13 @@ export async function downloadFile(identity: Identity, file: FileRef): Promise<v
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(objectUrl);
+}
+
+/** Payload deploy page luôn là format hợp nhất (schemaVersion 2). */
+export function unifiedPagePayload(
+  page: PageSchema | UnifiedPageSchema,
+): UnifiedPageSchema {
+  return 'modelType' in page && page.modelType === 'page'
+    ? { ...page, outcomes: [] }
+    : legacyPageToUnified(page as PageSchema);
 }

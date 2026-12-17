@@ -39,6 +39,9 @@ import {
 import { CaseViewPanel } from './CaseViewPanel';
 import { mergeLatestCase } from './caseViewLogic';
 import { Hint, IconBtn, LocaleSelect } from './ui';
+import { WorkspaceAppWork } from './workspaceapp/WorkspaceAppWork';
+import { parsePageHash } from './workspaceapp/logic';
+import { WorkspaceAppRef } from './workspaceapp/api';
 
 // Work UI: deploy + start process mẫu qua start form, danh sách task thật
 // (GET /api/work/tasks) kèm dueDate/SLA, mở form từ task; form scope theo
@@ -83,6 +86,21 @@ function extractCaseInstanceId(body: unknown): string | null {
 
 export function WorkPanel({ identity }: { identity: Identity }) {
   const [locale, setLocale] = useState<Locale>('vi');
+  // Workspace App hash route #/<appUrl>/<pageUrl>; null = inbox.
+  const [pageRoute, setPageRoute] = useState<WorkspaceAppRef | null>(
+    () => parsePageHash(window.location.hash));
+  useEffect(() => {
+    const onHashChange = () => setPageRoute(parsePageHash(window.location.hash));
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  const navigateHash = useCallback((hash: string) => {
+    if (window.location.hash === hash) {
+      setPageRoute(parsePageHash(hash));
+    } else {
+      window.location.hash = hash;
+    }
+  }, []);
   const [tasks, setTasks] = useState<WorkTask[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -388,6 +406,13 @@ export function WorkPanel({ identity }: { identity: Identity }) {
   };
 
   return (
+    <WorkspaceAppWork
+      identity={identity}
+      locale={locale}
+      onLocaleChange={setLocale}
+      route={pageRoute}
+      onNavigate={navigateHash}
+    >
     <div>
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -691,6 +716,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
         </section>
       )}
     </div>
+    </WorkspaceAppWork>
   );
 }
 

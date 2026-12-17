@@ -114,7 +114,8 @@ class PageBlockTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.favorite").value(true))
                 .andExpect(jsonPath("$.components[?(@.type=='kpi')]").isNotEmpty())
-                .andExpect(jsonPath("$.components[?(@.type=='chart')]").isNotEmpty());
+                .andExpect(jsonPath("$.components[?(@.type=='tabs')]").isNotEmpty())
+                .andExpect(jsonPath("$.modelType").value("page"));
         mockMvc.perform(get("/api/pages/loanCasePage")
                         .header("X-User", "olivia")
                         .header("X-Tenant", "default")

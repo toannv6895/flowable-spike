@@ -1,0 +1,57 @@
+{
+ "results": [
+  {
+   "name": "dashboard + group header completion",
+   "ok": true
+  },
+  {
+   "name": "badge + total",
+   "ok": true
+  },
+  {
+   "name": "hidden column timezone not shown",
+   "ok": true
+  },
+  {
+   "name": "column config enables hidden column",
+   "ok": true
+  },
+  {
+   "name": "column config persists after reload",
+   "ok": true
+  },
+  {
+   "name": "favorite saved listed",
+   "ok": true
+  },
+  {
+   "name": "selectable checkbox exists",
+   "ok": true
+  },
+  {
+   "name": "expandable button exists",
+   "ok": true
+  },
+  {
+   "name": "expandable detail shows fields",
+   "ok": true
+  },
+  {
+   "name": "design page editor opens",
+   "ok": true
+  },
+  {
+   "name": "canvas no horizontal overflow",
+   "ok": true
+  },
+  {
+   "name": "datatable settings group/selectable/rules",
+   "ok": true
+  },
+  {
+   "name": "pageerror 0",
+   "ok": true
+  }
+ ],
+ "pageErrors": 0
+}

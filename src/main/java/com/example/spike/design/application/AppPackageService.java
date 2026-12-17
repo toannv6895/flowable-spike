@@ -23,6 +23,7 @@ import com.example.spike.design.infrastructure.persistence.DesignModelRepository
 import com.example.spike.design.infrastructure.persistence.DesignPackageEntity;
 import com.example.spike.design.infrastructure.persistence.DesignPackageRepository;
 import com.example.spike.eventregistry.application.ChannelDefinitionService;
+import com.example.spike.workspaceapp.application.WorkspaceAppConfigService;
 import com.example.spike.eventregistry.application.EventDefinitionService;
 import com.example.spike.eventregistry.domain.ChannelDefinition;
 import com.example.spike.eventregistry.domain.EventDefinition;
@@ -116,6 +117,7 @@ public class AppPackageService {
     private final SlaDefinitionService slaDefinitions;
     private final EventDefinitionService eventDefinitions;
     private final ChannelDefinitionService channelDefinitions;
+    private final WorkspaceAppConfigService workspaceAppConfigs;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public AppPackageService(DesignAppRepository apps,
@@ -133,7 +135,8 @@ public class AppPackageService {
                              MasterDataService masterData,
                              SlaDefinitionService slaDefinitions,
                              EventDefinitionService eventDefinitions,
-                             ChannelDefinitionService channelDefinitions) {
+                             ChannelDefinitionService channelDefinitions,
+                             WorkspaceAppConfigService workspaceAppConfigs) {
         this.apps = apps;
         this.models = models;
         this.packages = packages;
@@ -150,6 +153,7 @@ public class AppPackageService {
         this.slaDefinitions = slaDefinitions;
         this.eventDefinitions = eventDefinitions;
         this.channelDefinitions = channelDefinitions;
+        this.workspaceAppConfigs = workspaceAppConfigs;
     }
 
     /** Deploys the app's current models as a new package version. */
@@ -187,7 +191,10 @@ public class AppPackageService {
                 prepared.add(new Prepared(entry, model.getModelType(),
                         refKey(model), snapshot));
             }
-            return execute(tenant, app, "DEPLOY", null, prepared, actor);
+            Map<String, Object> workspaceAppSnapshot = workspaceAppConfigs.snapshot(tenant, appKey);
+            JsonNode workspaceApp = workspaceAppSnapshot == null ? null
+                    : objectMapper.valueToTree(workspaceAppSnapshot);
+            return execute(tenant, app, "DEPLOY", null, prepared, actor, workspaceApp);
         }
     }
 
@@ -242,7 +249,9 @@ public class AppPackageService {
                 }
                 prepared.add(new Prepared(entry, type, refKey, copy));
             }
-            return execute(tenant, app, "ROLLBACK", target, prepared, actor);
+            JsonNode workspaceApp = manifest.get("workspaceApp");
+            return execute(tenant, app, "ROLLBACK", target, prepared, actor,
+                    workspaceApp == null || workspaceApp.isNull() ? null : workspaceApp.deepCopy());
         }
     }
 
@@ -258,7 +267,7 @@ public class AppPackageService {
     private Map<String, Object> execute(String tenant, DesignAppEntity app,
                                         String action, Integer sourceVersion,
                                         List<Prepared> prepared,
-                                        String actor) {
+                                        String actor, JsonNode workspaceApp) {
         Baseline baseline = baseline(tenant, app);
         ArrayNode entries = objectMapper.createArrayNode();
         prepared.forEach(p -> entries.add(p.entry()));
@@ -277,7 +286,7 @@ public class AppPackageService {
                     STATUS_FAILED,
                     "Snapshot phase failed; no model was deployed"
                             + baselineNote(baseline),
-                    baseline.version(), actor);
+                    baseline.version(), actor, workspaceApp);
         }
 
         List<Prepared> attempted = new ArrayList<>();
@@ -294,8 +303,20 @@ public class AppPackageService {
             }
         }
         if (failed == null) {
+            // Models deployed: apply the package's Workspace App mounting
+            // (deploy = current config snapshot, rollback = source
+            // package snapshot; null removes the mounting).
+            try {
+                workspaceAppConfigs.restoreSnapshot(tenant, app.getAppKey(), workspaceApp);
+            } catch (RuntimeException e) {
+                return storePackage(tenant, app, action, sourceVersion, entries,
+                        STATUS_FAILED,
+                        "Models deployed but Workspace App config restore failed: "
+                                + e.getMessage(),
+                        baseline.version(), actor, workspaceApp);
+            }
             return storePackage(tenant, app, action, sourceVersion, entries,
-                    STATUS_DEPLOYED, null, baseline.version(), actor);
+                    STATUS_DEPLOYED, null, baseline.version(), actor, workspaceApp);
         }
         for (Prepared p : prepared) {
             if (!attempted.contains(p)) {
@@ -315,7 +336,7 @@ public class AppPackageService {
                         + baselineNote(baseline)
                         + "; see per-model compensation";
         return storePackage(tenant, app, action, sourceVersion, entries,
-                status, message, baseline.version(), actor);
+                status, message, baseline.version(), actor, workspaceApp);
     }
 
     /**
@@ -578,7 +599,7 @@ public class AppPackageService {
                                              ArrayNode entries,
                                              String status, String message,
                                              Integer baselineVersion,
-                                             String actor) {
+                                             String actor, JsonNode workspaceApp) {
         int version = packages
                 .findFirstByTenantIdAndWorkspaceKeyAndAppKeyOrderByVersionDesc(
                         tenant, app.getWorkspaceKey(), app.getAppKey())
@@ -602,6 +623,9 @@ public class AppPackageService {
         manifest.put("actor", actor);
         manifest.put("deployedAt", Instant.now().toString());
         manifest.set("models", entries);
+        if (workspaceApp != null) {
+            manifest.set("workspaceApp", workspaceApp);
+        }
         DesignPackageEntity saved = packages.save(new DesignPackageEntity(
                 tenant, app.getWorkspaceKey(), app.getAppKey(), version, status,
                 writeJson(manifest), Instant.now()));
@@ -669,6 +693,10 @@ public class AppPackageService {
             modelViews.add(model);
         }
         view.put("models", modelViews);
+        if (manifest.hasNonNull("workspaceApp")) {
+            view.put("workspaceApp", objectMapper.convertValue(
+                    manifest.get("workspaceApp"), Map.class));
+        }
         return view;
     }
 

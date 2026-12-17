@@ -39,15 +39,30 @@ function compare(op: string, left: unknown, right: unknown): boolean {
   }
 }
 
+function lookupVariable(
+  variable: string, values: Record<string, unknown>,
+): unknown {
+  // $temp.x trên page: values chứa $temp = state page; thiếu thì đọc phẳng.
+  const parts = variable.split('.');
+  let current: unknown = values;
+  if (parts[0] === '$temp' && !('$temp' in values)) parts.shift();
+  for (const part of parts) {
+    if (current === null || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[part];
+  }
+  return current;
+}
+
 function evaluateNode(node: ConditionNode, values: Record<string, unknown>): boolean {
   switch (node.op) {
     case 'and': return node.conditions.every((c) => evaluateNode(c, values));
     case 'or': return node.conditions.some((c) => evaluateNode(c, values));
     case 'not': return !evaluateNode(node.condition, values);
-    case 'empty': return isEmptyValue(values[node.variable]);
-    case 'notEmpty': return !isEmptyValue(values[node.variable]);
-    case 'in': return node.values.some((v) => compare('eq', values[node.variable], v));
-    default: return compare(node.op, values[node.variable], node.value);
+    case 'empty': return isEmptyValue(lookupVariable(node.variable, values));
+    case 'notEmpty': return !isEmptyValue(lookupVariable(node.variable, values));
+    case 'in': return node.values.some(
+      (v) => compare('eq', lookupVariable(node.variable, values), v));
+    default: return compare(node.op, lookupVariable(node.variable, values), node.value);
   }
 }
 
@@ -73,13 +88,13 @@ export function evaluateCondition(
   if (text.startsWith('${') && text.endsWith('}')) {
     text = text.slice(2, -1).trim();
   }
-  const flw = /^flw\.(isEmpty|isNotEmpty)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)$/
+  const flw = /^flw\.(isEmpty|isNotEmpty)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$.]*)\s*\)$/
     .exec(text);
   if (flw) {
-    const empty = isEmptyValue(values[flw[2]]);
+    const empty = isEmptyValue(lookupVariable(flw[2], values));
     return flw[1] === 'isEmpty' ? empty : !empty;
   }
-  const cmp = /^([A-Za-z_$][A-Za-z0-9_$]*)\s*(===|!==|==|!=|>=|<=|>|<)\s*(.+)$/
+  const cmp = /^([A-Za-z_$][A-Za-z0-9_$.]*)\s*(===|!==|==|!=|>=|<=|>|<)\s*(.+)$/
     .exec(text);
   if (cmp) {
     const raw = cmp[3].trim();
@@ -97,10 +112,10 @@ export function evaluateCondition(
     }
     const op = { '===': 'eq', '==': 'eq', '!==': 'ne', '!=': 'ne',
       '>': 'gt', '>=': 'gte', '<': 'lt', '<=': 'lte' }[cmp[2]] as string;
-    return compare(op, values[cmp[1]], right);
+    return compare(op, lookupVariable(cmp[1], values), right);
   }
-  if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(text)) {
-    return Boolean(values[text]);
+  if (/^[A-Za-z_$][A-Za-z0-9_$.]*$/.test(text)) {
+    return Boolean(lookupVariable(text, values));
   }
   return fallback;
 }

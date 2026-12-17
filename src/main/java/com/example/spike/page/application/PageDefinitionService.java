@@ -32,6 +32,7 @@ public class PageDefinitionService {
 
     private final PageDefinitionRepository repository;
     private final PageDefinitionValidator validator;
+    private final PageDefinitionConverter converter = new PageDefinitionConverter();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public PageDefinitionService(PageDefinitionRepository repository,
@@ -54,6 +55,7 @@ public class PageDefinitionService {
         }
         String tenant = effectiveTenant(tenantId);
         String key = content.get(PageFields.KEY).asString();
+        content = converter.toUnified(content);
         int nextVersion = repository
                 .findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, key)
                 .map(e -> e.getVersion() + 1)
@@ -133,7 +135,8 @@ public class PageDefinitionService {
     }
 
     private JsonNode toView(PageDefinitionEntity entity) {
-        JsonNode node = fromJson(entity.getDefinitionJson());
+        // Legacy stored versions read back as the unified schema.
+        JsonNode node = converter.toUnified(fromJson(entity.getDefinitionJson()));
         if (node instanceof ObjectNode object) {
             object.put(PageFields.VERSION, entity.getVersion());
             object.put(PageFields.TENANT_ID, entity.getTenantId());
@@ -184,39 +187,89 @@ public class PageDefinitionService {
     }
 
     private String dashboardJson() {
+        // Unified Page/Form seed: filter inputs write $temp, tabs, a
+        // datatable bound to the filter, KPI/chart server aggregate, a
+        // create-instance button and a repeat subform.
         return """
-                {"key":"operationsDashboard",
+                {"key":"operationsDashboard","modelType":"page","schemaVersion":2,
                  "name":{"vi":"Bảng điều hành vận hành","en":"Operations dashboard"},
-                 "favorite":true,
+                 "favorite":true,"outcomes":[],
                  "components":[
                    {"id":"title","type":"heading","span":12,
-                    "label":{"vi":"Vận hành khoản vay","en":"Loan operations"}},
+                    "label":{"vi":"Vận hành khoản vay — {{$currentUser.id}}",
+                             "en":"Loan operations — {{$currentUser.id}}"}},
+                   {"id":"filterType","type":"radio","span":6,"variable":"slaType",
+                    "label":{"vi":"Loại SLA","en":"SLA type"},
+                    "datasource":{"type":"static","options":[
+                      {"label":{"vi":"Tất cả","en":"All"},"value":""},
+                      {"label":"completion","value":"completion"}]}},
+                   {"id":"filterKeyword","type":"text","span":6,"variable":"keyword",
+                    "label":{"vi":"Tìm kiếm","en":"Search"}},
                    {"id":"kpiTasks","type":"kpi","span":4,
                     "label":{"vi":"Task đang mở","en":"Open tasks"},
-                    "aggregate":"count","datasource":{"type":"tasks"},
+                    "aggregate":"count","pageDatasource":{"type":"tasks"},
                     "pollingSeconds":30},
                    {"id":"kpiCases","type":"kpi","span":4,
                     "label":{"vi":"Case đang chạy","en":"Running cases"},
-                    "aggregate":"count","datasource":{"type":"cases"}},
+                    "aggregate":"count","pageDatasource":{"type":"cases"}},
                    {"id":"kpiSla","type":"kpi","span":4,
                     "label":{"vi":"Định nghĩa SLA","en":"SLA definitions"},
-                    "aggregate":"count","datasource":{"type":"slaDefinitions"}},
-                   {"id":"chartSla","type":"chart","span":6,"chartType":"bar",
-                    "label":{"vi":"SLA theo loại","en":"SLA by type"},
-                    "labelField":"slaType","valueField":"version",
-                    "datasource":{"type":"slaDefinitions"}},
-                   {"id":"taskList","type":"list","span":6,
-                    "label":{"vi":"Task gần đây","en":"Recent tasks"},
-                    "datasource":{"type":"tasks"},
-                    "columns":[{"field":"name","label":{"vi":"Task","en":"Task"}},
-                               {"field":"assignee","label":{"vi":"Người xử lý","en":"Assignee"}}]},
-                   {"id":"slaTable","type":"datatable","span":12,"exportCsv":true,
-                    "label":{"vi":"Định nghĩa SLA","en":"SLA definitions"},
-                    "datasource":{"type":"slaDefinitions"},
-                    "columns":[{"field":"key","label":"Key"},
-                               {"field":"name","label":{"vi":"Tên","en":"Name"}},
-                               {"field":"slaType","label":{"vi":"Loại SLA","en":"SLA type"}},
-                               {"field":"version","label":{"vi":"Phiên bản","en":"Version"}}]}]}
+                    "aggregate":"count","pageDatasource":{"type":"slaDefinitions"},
+                    "parameters":{"slaType":"{{$temp.slaType}}"}},
+                   {"id":"createCase","type":"createInstanceButton","span":6,
+                    "label":{"vi":"Tạo case khoản vay","en":"Create loan case"},
+                    "instanceKind":"case","definitionKey":"loanCaseSample"},
+                   {"id":"notes","type":"subform","span":6,"variable":"notes",
+                    "repeat":true,
+                    "label":{"vi":"Ghi chú nhanh","en":"Quick notes"},
+                    "components":[
+                      {"id":"noteText","type":"text","span":12,"variable":"note",
+                       "label":{"vi":"Ghi chú","en":"Note"}}]},
+                   {"id":"mainTabs","type":"tabs","span":12,
+                    "label":{"vi":"Dữ liệu","en":"Data"},
+                    "tabs":[
+                      {"label":{"vi":"SLA","en":"SLA"},"components":[
+                        {"id":"chartSla","type":"chart","span":6,"chartType":"bar",
+                         "label":{"vi":"SLA theo loại","en":"SLA by type"},
+                         "labelField":"slaType","valueField":"version",
+                         "pageDatasource":{"type":"slaDefinitions"}},
+                        {"id":"slaTable","type":"datatable","span":12,"exportCsv":true,
+                         "label":{"vi":"Định nghĩa SLA","en":"SLA definitions"},
+                         "pageDatasource":{"type":"slaDefinitions"},
+                         "parameters":{"slaType":"{{$temp.slaType}}"},
+                         "groupBy":"slaType","selectable":"multiple",
+                         "selectionVariable":"selectedSla","showTotal":true,
+                         "showRefresh":true,"pageSize":5,
+                         "pageSizeOptions":[5,10,20],
+                         "noDataMessage":{"vi":"Chưa có định nghĩa SLA",
+                                          "en":"No SLA definitions"},
+                         "expandableFields":["key","businessCalendarType",
+                           "timezone","completionDueDateValue",
+                           "completionDueDateTimeUnit"],
+                         "conditionalRules":[
+                           {"field":"slaType","operator":"eq",
+                            "value":"completion","background":"#f6ffed"}],
+                         "columns":[
+                           {"name":"key","label":"Key","sortable":true,
+                            "filterable":true,"width":220},
+                           {"name":"name","label":{"vi":"Tên","en":"Name"},
+                            "filterable":true},
+                           {"name":"slaType","label":{"vi":"Loại SLA","en":"SLA type"},
+                            "cellType":"badge","filterable":true,
+                            "badgeColors":{"completion":"green","response":"gold"}},
+                           {"name":"version","label":{"vi":"Phiên bản","en":"Version"},
+                            "cellType":"number","align":"right","width":110},
+                           {"name":"timezone","label":{"vi":"Múi giờ","en":"Timezone"},
+                            "hidden":true},
+                           {"name":"businessCalendarType",
+                            "label":{"vi":"Lịch","en":"Calendar"},"hidden":true}]}]},
+                      {"label":{"vi":"Task","en":"Tasks"},"components":[
+                        {"id":"taskTable","type":"datatable","span":12,
+                         "label":{"vi":"Task","en":"Tasks"},
+                         "pageDatasource":{"type":"tasks"},
+                         "columns":[
+                           {"name":"name","label":{"vi":"Task","en":"Task"}},
+                           {"name":"assignee","label":{"vi":"Người xử lý","en":"Assignee"}}]}]}]}]}
                 """;
     }
 

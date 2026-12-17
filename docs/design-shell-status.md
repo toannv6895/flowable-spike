@@ -220,3 +220,11 @@ của nhà cung cấp nào).
 - Kiểm chứng: mvn 185 run/182 pass/3 skipped, vitest 100/100, build
   pass, browser thật PASS evidence `docs/evidence-design/46..48`.
   CMMN vẫn placeholder.
+
+## Cập nhật 17/12/2026 — Workspace App mounting
+
+- Design app cấu hình được thành Workspace App (drawer từ nút icon
+  cạnh app package/Overview): enabled/url/icon/theme/order/users/
+  groups + page mount. Work có menu Workspace App → page, hash route,
+  favorite/homepage theo user. Chi tiết + partial:
+  `docs/workspace-app-status.md`.

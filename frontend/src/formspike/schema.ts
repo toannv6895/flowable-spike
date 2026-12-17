@@ -36,7 +36,10 @@ export type ComponentType =
   | 'button' | 'link' | 'list' | 'person' | 'createInstanceButton'
   | 'userEventListenerButton' | 'expressionButton' | 'serviceButton'
   | 'dataObjectSelect' | 'dataObjectTable' | 'serviceModelSelect'
-  | 'serviceModelTable' | 'attachmentList' | 'imageGallery';
+  | 'serviceModelTable' | 'attachmentList' | 'imageGallery'
+  // Page-only (hợp nhất Page/Form): datatable generic + KPI + scope detail,
+  // đăng ký palette dùng chung với cờ pageOnly, không hiện ở Form.
+  | 'datatable' | 'kpi' | 'scopeDetail';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -47,7 +50,16 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'button', 'link', 'list', 'createInstanceButton',
   'userEventListenerButton', 'expressionButton', 'serviceButton',
   'dataObjectTable', 'serviceModelTable', 'attachmentList', 'imageGallery',
+  'datatable', 'kpi', 'scopeDetail',
 ];
+
+export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
+  'datatable', 'kpi', 'scopeDetail',
+];
+
+export function isPageOnlyComponent(type: ComponentType): boolean {
+  return PAGE_ONLY_COMPONENT_TYPES.includes(type);
+}
 
 export function isDisplayComponent(type: ComponentType): boolean {
   return DISPLAY_COMPONENT_TYPES.includes(type);
@@ -201,7 +213,7 @@ export interface FormComponent {
   /** actionButton: hành động khi bấm. */
   action?: FormAction;
   /** chart: loại biểu đồ + dữ liệu tĩnh. */
-  chartType?: 'bar' | 'line';
+  chartType?: 'bar' | 'line' | 'pie';
   data?: ChartPoint[];
   /** image: URL/data URL ảnh; label là alt text. */
   src?: string;
@@ -252,6 +264,38 @@ export interface FormComponent {
   /** expressionButton: script giới hạn chỉ gán literal như actionButton
    *  (xem adapter.parseScriptAction), không eval biểu thức tùy tiện. */
   expression?: string;
+  /** Page datasource (datatable/kpi/chart/list trên page): resolve qua
+   *  GET /api/pages/{key}/data?componentId=. parameters có thể chứa
+   *  biểu thức {{...}} bind $temp/$currentUser/$route. */
+  pageDatasource?: PageDatasource;
+  /** Tham số bind động gửi kèm page data (field -> biểu thức/giá trị). */
+  parameters?: Record<string, unknown>;
+  filterField?: string;
+  exportCsv?: boolean;
+  sorts?: PageSort[];
+  pollingSeconds?: number;
+  /** Datatable depth (dùng chung Form+Page). */
+  groupBy?: string;
+  groupLabels?: Record<string, string>;
+  expandableFields?: string[];
+  /** Điều kiện hiện expand: "field=value" hoặc "field" (có giá trị). */
+  expandableWhen?: string;
+  selectable?: 'none' | 'single' | 'multiple';
+  selectionVariable?: string;
+  showTotal?: boolean;
+  noDataMessage?: LocalizedText;
+  pageSize?: number;
+  pageSizeOptions?: number[];
+  infiniteScroll?: boolean;
+  showRefresh?: boolean;
+  conditionalRules?: ConditionalRule[];
+  aggregate?: 'count' | 'sum' | 'avg';
+  labelField?: string;
+  valueField?: string;
+  scopeType?: 'none' | 'case' | 'process';
+  scopeFormKey?: string;
+  /** createInstanceButton: URL hash điều hướng sau khi tạo ({{...}}). */
+  navigationUrl?: string;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render
@@ -298,26 +342,67 @@ export interface FormSchema {
   name: LocalizedText;
   components: FormComponent[];
   outcomes: FormOutcome[];
+  /** Hợp nhất Page/Form: page dùng cùng cây component, modelType='page'. */
+  modelType?: 'form' | 'page';
+  schemaVersion?: number;
+  favorite?: boolean;
+  scopeType?: 'none' | 'case' | 'process';
+  scopeFormKey?: string;
 }
+
+/** Page hợp nhất: FormSchema + metadata page, outcomes luôn rỗng. */
+export type UnifiedPageSchema = FormSchema & {
+  modelType: 'page';
+  schemaVersion: 2;
+};
+
+export type CellType = 'text' | 'badge' | 'link' | 'userId' | 'localDate'
+  | 'number' | 'currency' | 'boolean' | 'custom';
 
 export interface PageColumn {
   name: string;
   label: LocalizedText;
   sortable?: boolean;
-  /** Cách render ô: badge (tag) hoặc link (anchor theo linkTemplate). */
-  cellType?: 'badge' | 'link';
+  /** Cách render ô (cell definition). Mặc định text. */
+  cellType?: CellType;
   /** Mẫu URL cho cellType link; {field} hoặc ${field} lấy từ dòng. */
   linkTemplate?: string;
+  /** Ẩn mặc định; user bật lại qua cấu hình cột runtime. */
+  hidden?: boolean;
+  width?: number;
+  minWidth?: number;
+  maxWidth?: number;
+  align?: 'left' | 'center' | 'right';
+  /** Lọc theo cột ở runtime (f_<field> contains phía server). */
+  filterable?: boolean;
+  /** localDate: mẫu DD/MM/YYYY HH:mm; number/currency: số thập phân. */
+  format?: string;
+  /** badge/custom: map giá trị -> màu antd (vd completion=green). */
+  badgeColors?: Record<string, string>;
+  /** custom: template an toàn {{ $item.field }} (không HTML/eval). */
+  template?: string;
+}
+
+/** Rule conditional formatting cho datatable (cột hoặc cả dòng). */
+export interface ConditionalRule {
+  field: string;
+  operator: 'eq' | 'neq' | 'contains' | 'gt' | 'lt' | 'empty' | 'notEmpty';
+  value?: string;
+  /** Cột áp style; trống = cả dòng. */
+  column?: string;
+  color?: string;
+  background?: string;
+  badgeColor?: string;
 }
 
 /** Datasource của page: backend resolve tại GET /api/pages/{key}/data.
  *  url là endpoint data suy ra từ key (normalize điền), không deploy lên. */
 export type PageDatasource =
-  | { type: 'slaDefinitions'; url?: string }
-  | { type: 'dataObject'; definitionKey: string; labelField?: string; valueField?: string; url?: string }
-  | { type: 'query'; query: FormQuery; url?: string }
-  | { type: 'tasks' | 'cases' | 'processes'; url?: string }
-  | { type: 'masterData'; collectionKey: string; url?: string }
+  | { type: 'slaDefinitions'; url?: string; parameters?: Record<string, unknown> }
+  | { type: 'dataObject'; definitionKey: string; labelField?: string; valueField?: string; url?: string; parameters?: Record<string, unknown> }
+  | { type: 'query'; query: FormQuery; url?: string; parameters?: Record<string, unknown> }
+  | { type: 'tasks' | 'cases' | 'processes'; url?: string; parameters?: Record<string, unknown> }
+  | { type: 'masterData'; collectionKey: string; url?: string; parameters?: Record<string, unknown> }
   | {
       type: 'serviceRegistry';
       serviceKey: string;
@@ -325,7 +410,7 @@ export type PageDatasource =
       parameters?: Record<string, unknown>;
       url?: string;
     }
-  | { type: 'static'; items: Record<string, unknown>[]; url?: string };
+  | { type: 'static'; items: Record<string, unknown>[]; url?: string; parameters?: Record<string, unknown> };
 
 export type PageDatasourceType = PageDatasource['type'];
 
