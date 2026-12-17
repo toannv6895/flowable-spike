@@ -55,8 +55,9 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [showProblems, setShowProblems] = useState(false);
-  useToastNotice(notice, error);
+  useToastNotice(notice, error, 'success', warning);
   const [problems, setProblems] = useState<ModelingProblem[]>([]);
   const [showEvaluate, setShowEvaluate] = useState(false);
   const [view, setView] = useState<DmnView>('table');
@@ -104,6 +105,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         setSelectedId(primaryDecision(loaded, key).id);
         setSavedSnapshot(JSON.stringify(loaded));
         setVersion(definition.version);
+        setWarning(null);
         setDeployedVersion(null);
       })
       .catch((e: unknown) => {
@@ -114,7 +116,9 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           setSelectedId(primaryDecision(fallback, key).id);
           setSavedSnapshot(null);
           setVersion(null);
-          setNotice('Chưa có definition — Save/Deploy để tạo.');
+          setWarning(`Chưa có definition DMN '${key}' trên server (404)`
+            + ' — đang hiển thị bảng mặc định chưa lưu.'
+            + ' Bấm Save để tạo definition mới.');
         } else {
           setError(describeError(e));
         }
@@ -185,6 +189,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         expectedVersion: versionRef.current ?? 0,
       });
       setSavedSnapshot(JSON.stringify(current));
+      setWarning(null);
       setVersion(saved.version);
       return saved.version;
     } catch (e) {

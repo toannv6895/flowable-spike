@@ -18,6 +18,16 @@ export class OrgApiError extends Error {
   }
 }
 
+/**
+ * Chỉ fallback seed khi không nối được backend (network, status 0)
+ * hoặc lỗi 5xx. Lỗi 4xx (400 rule sai, 403, 404, 409...) phải hiện
+ * cho user, không được seed che mất.
+ */
+export function isOrgFallbackError(error: unknown): boolean {
+  return error instanceof OrgApiError
+    && (error.status === 0 || error.status >= 500);
+}
+
 async function request<T>(
   identity: Identity, path: string, init: RequestInit = {},
 ): Promise<T> {
@@ -92,21 +102,34 @@ export const orgApi = {
     request<void>(identity, `/${resource}/${encodeURIComponent(id)}`,
       { method: 'DELETE' }),
 
+  /**
+   * GET /api/org/resolve — rule phải thuộc RESOLVE_RULES (BE 400 nếu khác).
+   * positionCode chỉ gửi khi rule=position, amount chỉ khi rule=authority.
+   */
   resolve: async (
     identity: Identity, rule: string, userId: string,
-  ): Promise<ResolveStep[]> => normalizeResolve(await request<unknown>(
-    identity,
-    `/resolve?rule=${encodeURIComponent(rule)}&userId=${encodeURIComponent(userId)}`,
-  )),
+    options: { positionCode?: string; amount?: number } = {},
+  ): Promise<ResolveStep[]> => {
+    const params = new URLSearchParams({ rule });
+    if (userId) params.set('userId', userId);
+    if (rule === 'position' && options.positionCode) {
+      params.set('positionCode', options.positionCode);
+    }
+    if (rule === 'authority' && options.amount != null) {
+      params.set('amount', String(options.amount));
+    }
+    return normalizeResolve(await request<unknown>(
+      identity, `/resolve?${params.toString()}`));
+  },
 
+  /** POST /api/org/approval/check — BE ApprovalCheckRequest. */
   approvalCheck: async (
-    identity: Identity, userId: string, amount: number, currency?: string,
+    identity: Identity, approverId: string, initiatorId: string,
+    amount: number,
   ): Promise<ApprovalResult> => normalizeApproval(await request<unknown>(
     identity, '/approval/check', {
       method: 'POST',
-      body: JSON.stringify({
-        userId, amount, ...(currency ? { currency } : {}),
-      }),
+      body: JSON.stringify({ approverId, initiatorId, amount }),
     },
   )),
 };

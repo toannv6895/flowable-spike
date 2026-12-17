@@ -13,6 +13,7 @@ import com.example.spike.form.domain.ProblemIds;
 import com.example.spike.form.domain.ValidationProblem;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionEntity;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
+import com.example.spike.platform.seed.SeedDefinitionSync;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -55,7 +56,7 @@ public class FormDefinitionService {
                 .findFirstByTenantIdAndFormKeyOrderByVersionDesc(tenant, key)
                 .map(e -> e.getVersion() + 1)
                 .orElse(1);
-        return store(tenant, key, nextVersion, content);
+        return store(tenant, key, nextVersion, content, false);
     }
 
     /**
@@ -119,9 +120,15 @@ public class FormDefinitionService {
         repository.deleteByTenantIdAndFormKey(tenant, key);
     }
 
-    private JsonNode store(String tenant, String key, int version, JsonNode content) {
+    private JsonNode store(String tenant, String key, int version, JsonNode content,
+                           boolean seed) {
         Instant deployedAt = Instant.now();
         ObjectNode stored = ((ObjectNode) content).deepCopy();
+        if (seed) {
+            SeedDefinitionSync.stampSeed(stored);
+        } else {
+            SeedDefinitionSync.markUserOwned(stored);
+        }
         if (!stored.hasNonNull(FormFields.OUTCOMES)) {
             stored.set(FormFields.OUTCOMES, objectMapper.createArrayNode());
         }
@@ -170,7 +177,7 @@ public class FormDefinitionService {
     }
 
     private void seedSamples() {
-        seedIfAbsent(FormDefaults.SEED_PROCESS_FORM_KEY, """
+        seedSync(FormDefaults.SEED_PROCESS_FORM_KEY, """
                 {"key":"loanProcessOverview","name":{"vi":"Tổng quan quy trình vay","en":"Loan process overview"},
                  "components":[
                    {"id":"h1","type":"heading","label":{"vi":"Tổng quan quy trình vay","en":"Loan process overview"}},
@@ -185,7 +192,7 @@ public class FormDefinitionService {
                  "outcomes":[
                    {"value":"save","label":{"vi":"Lưu","en":"Save"},"primary":true}]}
                 """);
-        seedIfAbsent(FormDefaults.SEED_CASE_FORM_KEY, """
+        seedSync(FormDefaults.SEED_CASE_FORM_KEY, """
                 {"key":"loanCaseOverview","name":{"vi":"Tổng quan hồ sơ vay","en":"Loan case overview"},
                  "components":[
                    {"id":"h1","type":"heading","label":{"vi":"Tổng quan hồ sơ vay","en":"Loan case overview"}},
@@ -200,13 +207,9 @@ public class FormDefinitionService {
                  "outcomes":[
                    {"value":"save","label":{"vi":"Lưu","en":"Save"},"primary":true}]}
                 """);
-        if (repository.findFirstByTenantIdAndFormKeyOrderByVersionDesc(
-                FormDefaults.DEFAULT_TENANT, FormDefaults.SEED_FORM_KEY).isPresent()) {
-            return;
-        }
         // Seed mirrors frontend schema.ts loanForm: every label/placeholder/
         // outcome carries vi + en LocalizedText.
-        JsonNode sample = fromJson("""
+        seedSync(FormDefaults.SEED_FORM_KEY, """
                 {"key":"loanApplication","name":{"vi":"Đơn vay","en":"Loan application"},
                  "components":[
                    {"id":"c0badge","type":"badge","label":{"vi":"Trạng thái","en":"Status"},
@@ -220,7 +223,11 @@ public class FormDefinitionService {
                     "label":{"vi":"Người vay","en":"Applicant"},"required":true,
                     "placeholder":{"vi":"Họ và tên","en":"Full name"}},
                    {"id":"c2","span":6,"type":"number","variable":"amount",
-                    "label":{"vi":"Số tiền","en":"Amount"},"required":true},
+                    "label":{"vi":"Số tiền","en":"Amount"},"required":true,
+                    "validations":[
+                      {"type":"min","value":0,
+                       "message":{"vi":"Số tiền không được âm",
+                                  "en":"Amount must not be negative"}}]},
                    {"id":"c3","span":6,"type":"select","variable":"loanType",
                     "label":{"vi":"Loại khoản vay","en":"Loan type"},"required":true,
                     "datasource":{"type":"masterData","collectionKey":"businessTypes"}},
@@ -249,7 +256,11 @@ public class FormDefinitionService {
                       {"id":"c12a","span":6,"type":"text","variable":"name",
                        "label":{"vi":"Tên người bảo lãnh","en":"Guarantor name"},"required":true},
                       {"id":"c12b","span":6,"type":"number","variable":"guaranteedAmount",
-                       "label":{"vi":"Số tiền bảo lãnh","en":"Guaranteed amount"}}]},
+                       "label":{"vi":"Số tiền bảo lãnh","en":"Guaranteed amount"},
+                       "validations":[
+                         {"type":"min","value":0,
+                          "message":{"vi":"Số tiền bảo lãnh không được âm",
+                                     "en":"Guaranteed amount must not be negative"}}]}]},
                    {"id":"c13","type":"checkbox","variable":"confirmed",
                     "label":{"vi":"Người vay xác nhận thông tin là đúng",
                              "en":"Applicant confirms information is correct"},"required":true},
@@ -264,13 +275,39 @@ public class FormDefinitionService {
                    {"value":"approve","label":{"vi":"Phê duyệt","en":"Approve"},"primary":true},
                    {"value":"reject","label":{"vi":"Từ chối","en":"Reject"},"ignoreValidation":true}]}
                 """);
-        store(FormDefaults.DEFAULT_TENANT, FormDefaults.SEED_FORM_KEY, 1, sample);
     }
 
-    private void seedIfAbsent(String key, String json) {
-        if (repository.findFirstByTenantIdAndFormKeyOrderByVersionDesc(
-                FormDefaults.DEFAULT_TENANT, key).isEmpty()) {
-            store(FormDefaults.DEFAULT_TENANT, key, 1, fromJson(json));
+    /**
+     * Inserts the seed, or stores it as a new version when the stored row
+     * is an older seed (or a pre-hash legacy seed), so seed changes reach
+     * existing databases. A user-saved definition is never overwritten;
+     * see {@link SeedDefinitionSync} for the decision and its tradeoff.
+     */
+    private void seedSync(String key, String json) {
+        ObjectNode seed = (ObjectNode) fromJson(json);
+        if (!seed.hasNonNull(FormFields.OUTCOMES)) {
+            seed.set(FormFields.OUTCOMES, objectMapper.createArrayNode());
+        }
+        var existing = repository.findFirstByTenantIdAndFormKeyOrderByVersionDesc(
+                FormDefaults.DEFAULT_TENANT, key);
+        SeedDefinitionSync.Decision decision;
+        try {
+            JsonNode existingContent = existing
+                    .map(e -> fromJson(e.getDefinitionJson()))
+                    .orElse(null);
+            decision = SeedDefinitionSync.decide(existingContent, seed);
+        } catch (RuntimeException e) {
+            // Corrupt stored seed row: self-heal with the current seed
+            // (new version) instead of failing startup.
+            decision = existing.isPresent()
+                    ? SeedDefinitionSync.Decision.UPDATE
+                    : SeedDefinitionSync.Decision.INSERT;
+        }
+        switch (decision) {
+            case INSERT -> store(FormDefaults.DEFAULT_TENANT, key, 1, seed, true);
+            case UPDATE -> store(FormDefaults.DEFAULT_TENANT, key,
+                    existing.orElseThrow().getVersion() + 1, seed, true);
+            case SKIP -> { }
         }
     }
 }

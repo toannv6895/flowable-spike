@@ -142,10 +142,9 @@ public class BrokerConfiguration {
             config.put(SaslConfigs.SASL_MECHANISM, kafka.getSaslMechanism());
             String password = secrets.resolve(kafka.getPasswordSecret());
             if (password != null && kafka.getUsername() != null) {
-                config.put(SaslConfigs.SASL_JAAS_CONFIG,
-                        "org.apache.kafka.common.security.plain.PlainLoginModule required "
-                                + "username=\"" + kafka.getUsername()
-                                + "\" password=\"" + password + "\";");
+                // Login module follows the mechanism: PLAIN vs SCRAM (MSK).
+                config.put(SaslConfigs.SASL_JAAS_CONFIG, KafkaSaslJaas.jaasConfig(
+                        kafka.getSaslMechanism(), kafka.getUsername(), password));
             }
         }
         return config;

@@ -957,7 +957,7 @@ export function FormBuilder({
         </div>
       )}
 
-      <Drawer title="Settings" placement="right" width={420}
+      <Drawer title="Settings" placement="right" width="min(420px, 100vw)"
         open={settingsOpen} onClose={() => setSettingsOpen(false)}>
               <div>
                 <div className="field">

@@ -3,9 +3,13 @@ package com.example.spike.modeling.domain;
 /**
  * Seed definitions for the default tenant: the {@code loanDecision} DMN loan
  * decision table, the {@code loanApproval} BPMN process and the
- * {@code loanCase} CMMN case. Content is the editor shape (DMN table /
- * BPMN graph / CMMN plan-item graph); XML is the matching engine document
- * and must deploy/evaluate/start on Flowable OSS as-is.
+ * {@code loanCase} CMMN case, plus the Design-seeded
+ * {@code customerOnboarding} BPMN / {@code customerCase} CMMN /
+ * {@code riskDecision} DMN models whose XML lives in classpath resources
+ * (the same documents the Design registry references). Content is the
+ * editor shape (DMN table / BPMN graph / CMMN plan-item graph) mirroring
+ * that XML; XML is the matching engine document and must
+ * deploy/evaluate/start on Flowable OSS as-is.
  */
 public final class ModelingSeedDefinitions {
 
@@ -15,6 +19,20 @@ public final class ModelingSeedDefinitions {
     public static final String BPMN_NAME = "Loan Approval";
     public static final String CMMN_KEY = "loanCase";
     public static final String CMMN_NAME = "Loan Case";
+
+    // Design-seeded models: XML is read from the classpath resource at seed
+    // time (single source with the Design registry / engine samples), the
+    // content constants below mirror that XML in editor shape.
+    public static final String CUSTOMER_BPMN_KEY = "customerOnboarding";
+    public static final String CUSTOMER_BPMN_NAME = "Customer Onboarding";
+    public static final String CUSTOMER_BPMN_XML_RESOURCE =
+            "processes/customer-onboarding.bpmn20.xml";
+    public static final String CUSTOMER_CMMN_KEY = "customerCase";
+    public static final String CUSTOMER_CMMN_NAME = "Customer Case";
+    public static final String CUSTOMER_CMMN_XML_RESOURCE = "cmmn/customer-case.cmmn";
+    public static final String RISK_DMN_KEY = "riskDecision";
+    public static final String RISK_DMN_NAME = "Risk Decision";
+    public static final String RISK_DMN_XML_RESOURCE = "decisions/risk-decision.dmn.xml";
 
     public static final String DMN_CONTENT = """
             {
@@ -286,6 +304,88 @@ public final class ModelingSeedDefinitions {
                 </casePlanModel>
               </case>
             </definitions>
+            """;
+
+    /** Editor graph mirroring {@code processes/customer-onboarding.bpmn20.xml}. */
+    public static final String CUSTOMER_BPMN_CONTENT = """
+            {
+              "nodes": [
+                {"id": "start", "type": "startEvent", "label": "Start", "x": 80, "y": 162, "props": {}},
+                {"id": "lookupCustomer", "type": "serviceTask",
+                 "label": "Lookup customer (Service Registry)", "x": 220, "y": 140,
+                 "props": {"serviceKey": "customerService", "operationKey": "lookupCustomer",
+                           "mappingIn": "customerId=customerId",
+                           "mappingOut": "name=customerName; risk.tier=riskTier; risk.score=riskScore; nickname=nickname"}},
+                {"id": "customerNotFoundBoundary", "type": "boundaryError",
+                 "label": "Customer not found", "x": 267, "y": 202,
+                 "props": {"hostId": "lookupCustomer", "errorCode": "CUSTOMER_NOT_FOUND"}},
+                {"id": "fixCustomerData", "type": "userTask", "label": "Fix customer data",
+                 "x": 220, "y": 300, "props": {}},
+                {"id": "riskGateway", "type": "exclusiveGateway", "label": "Risk tier?",
+                 "x": 460, "y": 155, "props": {}},
+                {"id": "manualReview", "type": "userTask", "label": "Manual review",
+                 "x": 580, "y": 140, "props": {}},
+                {"id": "endApproved", "type": "endEvent", "label": "Approved",
+                 "x": 760, "y": 162, "props": {}},
+                {"id": "endRejected", "type": "endEvent", "label": "Rejected",
+                 "x": 420, "y": 320, "props": {}}
+              ],
+              "edges": [
+                {"id": "flow1", "source": "start", "target": "lookupCustomer"},
+                {"id": "flowNotFound", "source": "customerNotFoundBoundary",
+                 "target": "fixCustomerData"},
+                {"id": "flowFixEnd", "source": "fixCustomerData", "target": "endRejected"},
+                {"id": "flow2", "source": "lookupCustomer", "target": "riskGateway"},
+                {"id": "flowManual", "source": "riskGateway", "target": "manualReview",
+                 "condition": "${riskTier == 'HIGH'}"},
+                {"id": "flowAuto", "source": "riskGateway", "target": "endApproved"},
+                {"id": "flowManualEnd", "source": "manualReview", "target": "endApproved"}
+              ]
+            }
+            """;
+
+    /** Editor graph mirroring {@code cmmn/customer-case.cmmn}. */
+    public static final String CUSTOMER_CMMN_CONTENT = """
+            {
+              "nodes": [
+                {"id": "lookupCustomerTask", "type": "serviceTask",
+                 "label": "Lookup customer (Service Registry)", "x": 160, "y": 160,
+                 "props": {"serviceKey": "customerService", "operationKey": "lookupCustomer",
+                           "mappingIn": "customerId=customerId",
+                           "mappingOut": "name=customerName; risk.tier=riskTier"}},
+                {"id": "reviewTask", "type": "humanTask", "label": "Review customer",
+                 "x": 420, "y": 160, "props": {}}
+              ],
+              "edges": [
+                {"id": "edgeLookupReview", "source": "lookupCustomerTask",
+                 "target": "reviewTask", "kind": "entry", "standardEvent": "complete"}
+              ],
+              "sentries": [
+                {"id": "sentryReview", "kind": "entry", "targetId": "reviewTask",
+                 "sourceId": "lookupCustomerTask", "standardEvent": "complete"}
+              ]
+            }
+            """;
+
+    /** Editor table mirroring {@code decisions/risk-decision.dmn.xml}. */
+    public static final String RISK_DMN_CONTENT = """
+            {
+              "hitPolicy": "FIRST",
+              "inputs": [
+                {"id": "inputRiskTier", "label": "Risk Tier", "expression": "riskTier", "typeRef": "string"}
+              ],
+              "outputs": [
+                {"id": "outputDecision", "label": "Decision", "name": "decision", "typeRef": "string"}
+              ],
+              "rules": [
+                {"id": "ruleHigh",
+                 "inputEntries": ["\\"HIGH\\""],
+                 "outputEntries": ["\\"MANUAL_REVIEW\\""]},
+                {"id": "ruleDefault",
+                 "inputEntries": ["-"],
+                 "outputEntries": ["\\"AUTO_APPROVE\\""]}
+              ]
+            }
             """;
 
     private ModelingSeedDefinitions() {

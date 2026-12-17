@@ -340,6 +340,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [problems, setProblems] = useState<ModelingProblem[]>([]);
   const [selection, setSelection] = useState<BpmnSelection | null>(null);
   const [canvasEpoch, setCanvasEpoch] = useState(0);
@@ -379,7 +380,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const whereUsed = useMemo(() => bpmnWhereUsed(graph), [graph]);
   const problemCount = localProblemItems.length + problems.length;
   // Banner thường trực -> toast; lock/conflict có nút hành động trong toast.
-  useToastNotice(notice, error);
+  useToastNotice(notice, error, 'success', warning);
   const lockToastShown = useRef<string | null>(null);
   useEffect(() => {
     if (lockError && lockToastShown.current !== lockError) {
@@ -418,7 +419,11 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
 
   useEffect(() => { versionRef.current = version; }, [version]);
 
-  // Load definition theo refKey; 404 -> graph mặc định chưa lưu.
+  const missingDefinitionWarning = `Chưa có definition BPMN '${key}' trên server (404)`
+    + ' — đang hiển thị graph mặc định chưa lưu. Bấm Save để tạo definition mới.';
+
+  // Load definition theo refKey; 404 -> graph mặc định chưa lưu + warning rõ
+  // (không toast success/graph lặng lẽ), Save vẫn tạo mới được.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -434,6 +439,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         setVersion(definition.version);
         setDeployedVersion(null);
         setDefinitionHasXml(Boolean(definition.xml));
+        setWarning(null);
         setCanvasEpoch((epoch) => epoch + 1);
       })
       .catch((e: unknown) => {
@@ -444,7 +450,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           setGraph(fallback);
           setSavedSnapshot(null);
           setVersion(null);
-          setNotice('Chưa có definition — Save/Deploy để tạo.');
+          setWarning(missingDefinitionWarning);
           setCanvasEpoch((epoch) => epoch + 1);
         } else {
           setError(describeError(e));
@@ -474,7 +480,15 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         setDiffB(numbers[0] ?? null);
         setDiffA(numbers[1] ?? numbers[0] ?? null);
       })
-      .catch(() => { if (!cancelled) setServerVersions([]); });
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setServerVersions([]);
+        // 404 ở versions cùng nghĩa chưa có definition: báo warning thay vì
+        // nuốt im lặng (cùng text với getDefinition nên toast không trùng).
+        setWarning(isNotFound(e)
+          ? missingDefinitionWarning
+          : `Không tải được danh sách version BPMN '${key}': ${describeError(e)}`);
+      });
     return () => {
       cancelled = true;
       // Nhả lock khi đóng tab/unmount nếu mình đang giữ.
@@ -582,6 +596,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         expectedVersion: versionRef.current ?? 0,
       });
       setSavedSnapshot(JSON.stringify(current));
+      setWarning(null);
       setDefinitionHasXml(true);
       setVersion(saved.version);
       setServerVersions((versions) => [...new Set([saved.version, ...versions])]
@@ -636,6 +651,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     setGraph(loaded);
     setSavedSnapshot(JSON.stringify(loaded));
     setVersion(definition.version);
+    setWarning(null);
     setSelection(null);
     setCanvasEpoch((epoch) => epoch + 1);
     setNotice(`Đã tải bản mới nhất v${definition.version} (bỏ sửa local).`);

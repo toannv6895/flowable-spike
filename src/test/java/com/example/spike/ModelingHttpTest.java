@@ -242,6 +242,78 @@ class ModelingHttpTest {
                 .andExpect(jsonPath("$.problems.length()").value(0));
     }
 
+    /**
+     * Design seeds customerOnboarding/customerCase/riskDecision models; the
+     * modeling editors must find matching definitions (previously 404 with
+     * only the loan* seeds present), with XML from the classpath resources
+     * and editor content that validates without errors against that XML
+     * (the customer-case human task has no assignee in the resource XML,
+     * which is a warning, not an error).
+     */
+    @Test
+    void designSeededCustomerAndRiskDefinitionsExistAndValidateWithoutErrors()
+            throws Exception {
+        assertSeededDefinition("bpmn", "customerOnboarding", "Customer Onboarding",
+                "customerOnboarding");
+        assertSeededDefinition("cmmn", "customerCase", "Customer Case", "customerCase");
+        assertSeededDefinition("dmn", "riskDecision", "Risk Decision", "riskDecision");
+
+        // Content shape the editors open on (not an empty/default graph).
+        mockMvc.perform(get(BASE + "/bpmn/customerOnboarding")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.nodes.length()").value(8))
+                .andExpect(jsonPath("$.content.edges.length()").value(7))
+                .andExpect(jsonPath("$.xml").value(containsString("${serviceRegistryTask}")));
+        mockMvc.perform(get(BASE + "/cmmn/customerCase")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.nodes.length()").value(2))
+                .andExpect(jsonPath("$.content.sentries.length()").value(1));
+        mockMvc.perform(get(BASE + "/dmn/riskDecision")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.hitPolicy").value("FIRST"))
+                .andExpect(jsonPath("$.content.inputs.length()").value(1))
+                .andExpect(jsonPath("$.content.outputs.length()").value(1))
+                .andExpect(jsonPath("$.content.rules.length()").value(2));
+    }
+
+    private void assertSeededDefinition(String type, String key, String name,
+                                        String xmlMarker) throws Exception {
+        MvcResult result = mockMvc.perform(get(BASE + "/" + type + "/" + key)
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value(type))
+                .andExpect(jsonPath("$.key").value(key))
+                .andExpect(jsonPath("$.name").value(name))
+                .andExpect(jsonPath("$.version").isNumber())
+                .andExpect(jsonPath("$.xml").value(containsString(xmlMarker)))
+                .andReturn();
+        JsonNode definition = objectMapper.readTree(result.getResponse().getContentAsString());
+        String validateBody = objectMapper.writeValueAsString(java.util.Map.of(
+                "content", definition.path("content"),
+                "xml", definition.path("xml").asString()));
+        MvcResult validated = mockMvc.perform(post(BASE + "/" + type + "/" + key + "/validate")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON).content(validateBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true))
+                .andReturn();
+        JsonNode problems = objectMapper
+                .readTree(validated.getResponse().getContentAsString()).path("problems");
+        for (JsonNode problem : problems) {
+            assertThat(problem.path("severity").asString())
+                    .as("seed %s/%s problem %s", type, key, problem)
+                    .isNotEqualTo("error");
+        }
+        // Versions endpoint must not 404 for a seeded definition either.
+        mockMvc.perform(get(BASE + "/" + type + "/" + key + "/versions")
+                        .header(USER, "olivia").header(TENANT, "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].key").value(key));
+    }
+
     @Test
     void deployAndStartSeedBpmnOnRealEngine() throws Exception {
         mockMvc.perform(post(BASE + "/bpmn/loanApproval/deploy")

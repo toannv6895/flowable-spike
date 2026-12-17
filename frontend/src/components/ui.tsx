@@ -182,16 +182,22 @@ export function toastActionError(
 }
 
 /**
- * Chuyển state notice/error cũ thành toast đúng một lần mỗi giá trị mới,
- * để editor bỏ banner mà không phải sửa mọi chỗ setNotice/setError.
- * StrictMode chạy effect hai lần ở dev: ref chặn toast trùng.
+ * Chuyển state notice/warning/error cũ thành toast đúng một lần mỗi giá
+ * trị mới, để editor bỏ banner mà không phải sửa mọi chỗ
+ * setNotice/setWarning/setError. Warning cho trạng thái cần chú ý nhưng
+ * vẫn thao tác được (vd chưa có definition trên server — Save để tạo mới),
+ * không hiện như toast success. StrictMode chạy effect hai lần ở dev:
+ * ref chặn toast trùng.
  */
 export function useToastNotice(
   notice: string | null, error: string | null,
   noticeKind: 'success' | 'info' = 'success',
+  warning?: string | null,
 ) {
-  const shown = useRef<{ notice: string | null; error: string | null }>({
-    notice: null, error: null,
+  const shown = useRef<{
+    notice: string | null; error: string | null; warning: string | null;
+  }>({
+    notice: null, error: null, warning: null,
   });
   useEffect(() => {
     if (notice && shown.current.notice !== notice) {
@@ -201,6 +207,13 @@ export function useToastNotice(
     }
     if (!notice) shown.current.notice = null;
   }, [notice, noticeKind]);
+  useEffect(() => {
+    if (warning && shown.current.warning !== warning) {
+      shown.current.warning = warning;
+      toastWarning(warning);
+    }
+    if (!warning) shown.current.warning = null;
+  }, [warning]);
   useEffect(() => {
     if (error && shown.current.error !== error) {
       shown.current.error = error;

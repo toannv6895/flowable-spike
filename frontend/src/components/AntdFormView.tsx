@@ -27,7 +27,7 @@ import {
   isValidExpression, parseAssignments, resolveTemplateValue,
 } from '../formspike/expression';
 import {
-  FieldValidationError, validateComponents, validateValue,
+  FieldValidationError, numericBounds, validateComponents, validateValue,
 } from '../formspike/validation';
 import {
   CREATE_INSTANCE_ACTION_URL, DATA_OBJECT_DATASOURCE_URL, EVENT_PUBLISH_URL, FILE_UPLOAD_URL,
@@ -764,7 +764,10 @@ function FieldControl(props: {
     case 'text': return <Input {...common} />;
     case 'password': return <Input.Password {...common} />;
     case 'textarea': return <Input.TextArea {...common} rows={3} />;
-    case 'number': return <InputNumber {...common} />;
+    case 'number': {
+      const bounds = numericBounds(c);
+      return <InputNumber {...common} min={bounds.min} max={bounds.max} />;
+    }
     case 'date':
       return (
         <DatePicker

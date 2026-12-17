@@ -63,7 +63,12 @@ public class PageDefinitionConverter {
             ObjectNode table = objectMapper.createObjectNode();
             table.put(PageFields.ID, "table");
             table.put(PageFields.TYPE, "datatable");
-            table.set(PageFields.LABEL, out.get(PageFields.NAME).deepCopy());
+            // Legacy rows may lack a name; converting them (seed sync and
+            // read-back both do) must not crash startup/requests.
+            copyIfPresent(out, table, PageFields.NAME);
+            if (table.has(PageFields.NAME)) {
+                table.set(PageFields.LABEL, table.remove(PageFields.NAME));
+            }
             copyIfPresent(out, table, PageFields.DATASOURCE);
             copyIfPresent(out, table, PageFields.COLUMNS);
             copyIfPresent(out, table, PageFields.FILTER_FIELD);

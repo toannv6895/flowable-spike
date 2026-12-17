@@ -206,6 +206,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [problems, setProblems] = useState<ModelingProblem[]>([]);
   const [showProblems, setShowProblems] = useState(false);
   const [selection, setSelection] = useState<CmmnSelection | null>(null);
@@ -266,8 +267,11 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
       || Object.values(n.props).some((v) => typeof v === 'string'
         && v.toLowerCase().includes(query))).slice(0, 8);
   }, [graph, search]);
-  useToastNotice(notice, error);
+  useToastNotice(notice, error, 'success', warning);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+
+  const missingDefinitionWarning = `Chưa có definition CMMN '${key}' trên server (404)`
+    + ' — đang hiển thị graph mặc định chưa lưu. Bấm Save để tạo definition mới.';
 
   useEffect(() => {
     let cancelled = false;
@@ -281,6 +285,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
         initialRef.current = loaded; setGraph(loaded);
         setSavedSnapshot(canonical(loaded));
         setVersion(definition.version); setHasXml(Boolean(definition.xml));
+        setWarning(null);
         setEpoch((v) => v + 1);
       })
       .catch((e: unknown) => {
@@ -289,7 +294,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           const fallback = defaultCmmnGraph();
           initialRef.current = fallback; setGraph(fallback);
           setSavedSnapshot(null); setVersion(null);
-          setNotice('Chưa có definition — Save/Deploy để tạo.');
+          setWarning(missingDefinitionWarning);
           setEpoch((v) => v + 1);
         } else setError(describeError(e));
       })
@@ -302,7 +307,15 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
         setDiffB(numbers[0] ?? null);
         setDiffA(numbers[1] ?? numbers[0] ?? null);
       })
-      .catch(() => { if (!cancelled) setServerVersions([]); });
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setServerVersions([]);
+        // 404 ở versions cùng nghĩa chưa có definition: báo warning thay vì
+        // nuốt im lặng (cùng text với getDefinition nên toast không trùng).
+        setWarning(isNotFound(e)
+          ? missingDefinitionWarning
+          : `Không tải được danh sách version CMMN '${key}': ${describeError(e)}`);
+      });
     modelingApi.acquireLock(identityRef.current, 'cmmn', key)
       .then((v) => { if (!cancelled) setLock(v); })
       .catch((e: unknown) => {
@@ -402,6 +415,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
       expectedVersion: versionRef.current ?? 0,
     });
     setSavedSnapshot(canonical(current)); setVersion(saved.version);
+    setWarning(null);
     setHasXml(true);
     setServerVersions((versions) => [...new Set([saved.version, ...versions])]
       .sort((a, b) => b - a));
