@@ -27,11 +27,12 @@ import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
 import { UploadedFilesPanel } from './UploadedFilesPanel';
 import {
-  ApartmentOutlined, CloseOutlined, FormOutlined, MoreOutlined,
-  PlayCircleOutlined, ReloadOutlined, RocketOutlined, TeamOutlined,
-  UserOutlined,
+  ApartmentOutlined, AppstoreOutlined, BarChartOutlined, CheckSquareOutlined,
+  CloseOutlined, DashboardOutlined, FolderOutlined, FormOutlined, HomeOutlined,
+  InboxOutlined, MoreOutlined, PlayCircleOutlined, PlusOutlined,
+  ReloadOutlined, RocketOutlined, SearchOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
-import { Dropdown, Tooltip } from 'antd';
+import { Dropdown, Input, Select, Tooltip } from 'antd';
 import {
   readLatestStartedCase, rememberLatestStartedCase,
   type LatestStartedCase,
@@ -44,7 +45,8 @@ import { Hint, IconBtn, LocaleSelect } from './ui';
 import { WorkspaceAppWork } from './workspaceapp/WorkspaceAppWork';
 import { DashboardsPanel } from './DashboardsPanel';
 import { parsePageHash } from './workspaceapp/logic';
-import { WorkspaceAppRef } from './workspaceapp/api';
+import { WorkspaceAppRef, WorkspaceAppSummary, workspaceAppApi } from './workspaceapp/api';
+import { pageHash } from './workspaceapp/logic';
 
 // Work UI: deploy + start process mẫu qua start form, danh sách task thật
 // (GET /api/work/tasks) kèm dueDate/SLA, mở form từ task; form scope theo
@@ -151,6 +153,11 @@ export function WorkPanel({ identity }: { identity: Identity }) {
   const [detailTask, setDetailTask] = useState<WorkTask | null>(null);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [filesNonce, setFilesNonce] = useState(0);
+  const [section, setSection] = useState<'home'|'work'|'tasks'|'reports'|'dashboards'|'documents'>('work');
+  const [listSearch, setListSearch] = useState('');
+  const [listSort, setListSort] = useState('newest');
+  const [apps, setApps] = useState<WorkspaceAppSummary[]>([]);
+  useEffect(() => { workspaceAppApi.list(identity).then((l) => setApps(l.apps)).catch(() => setApps([])); }, [identity]);
 
   const refreshTasks = useCallback(async (clearErrorOnSuccess = true) => {
     setLoadingTasks(true);
@@ -420,8 +427,72 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       route={pageRoute}
       onNavigate={navigateHash}
     >
-    <div>
-      <DashboardsPanel identity={identity} />
+    <div className="work-shell">
+      <aside className="work-sidebar" aria-label="Work">
+        <Dropdown trigger={['click']} placement="bottomLeft" menu={{ items: [
+          { key: 'case', icon: <PlayCircleOutlined />, label: startingCase ? 'Case…' : 'Case mẫu', disabled: startingCase },
+          { key: 'process', icon: <RocketOutlined />, label: 'Process mẫu', disabled: deploying },
+          { key: 'start-form', icon: <FormOutlined />, label: 'Start form', disabled: startLoading },
+        ], onClick: ({ key }) => { setSection('work');
+          if (key === 'case') void startSampleCase();
+          if (key === 'process') void deployAndStart();
+          if (key === 'start-form') void loadStartForm(); } }}>
+          <button type="button" className="btn work-create"><PlusOutlined aria-hidden /> Create New</button>
+        </Dropdown>
+        <button type="button" className={`work-nav${section === 'home' ? ' active' : ''}`} onClick={() => setSection('home')}><HomeOutlined aria-hidden /> Home</button>
+        {apps.length > 0 && <div className="work-nav-group">APPS</div>}
+        {apps.map((app) => (
+          <button key={app.appKey} type="button" className="work-nav"
+            onClick={() => { const pg = app.pages[0]; if (pg) navigateHash(pageHash(app.urlSegment, pg.urlSegment)); }}>
+            <AppstoreOutlined aria-hidden /> {app.appName}
+          </button>
+        ))}
+        <div className="work-nav-group">GENERAL</div>
+        {([['work', <InboxOutlined aria-hidden />, 'Work'],
+           ['tasks', <CheckSquareOutlined aria-hidden />, 'Tasks'],
+           ['reports', <BarChartOutlined aria-hidden />, 'Reports'],
+           ['dashboards', <DashboardOutlined aria-hidden />, 'Dashboards'],
+           ['documents', <FolderOutlined aria-hidden />, 'Documents']] as const).map(([key, icon, label]) => (
+          <button key={key} type="button" className={`work-nav${section === key ? ' active' : ''}`}
+            onClick={() => setSection(key)}>{icon} {label}</button>
+        ))}
+        <div style={{ marginTop: 'auto' }}><LocaleSelect value={locale} onChange={setLocale} /></div>
+      </aside>
+      <div className="work-main">
+      {section === 'dashboards' && <DashboardsPanel identity={identity} />}
+      {section === 'documents' && <UploadedFilesPanel identity={identity} refreshNonce={filesNonce} />}
+      {section === 'reports' && (
+        <section className="card" style={{ marginBottom: 16 }}>
+          <h2>Reports</h2>
+          <div className="work-report-grid">
+            {[
+              ['Case Instance Count', displayedCaseInstances.length],
+              ['Case instances', displayedCaseInstances.length],
+              ['Process Instance Count', processInstances.length],
+              ['Process instances', processInstances.length],
+              ['Tasks', tasks.length],
+              ['Heat map', processInstances.length],
+            ].map(([name, count]) => (
+              <button key={String(name)} type="button" className="work-report-card"
+                onClick={() => setSection(name === 'Tasks' ? 'tasks' : 'work')}>
+                <BarChartOutlined aria-hidden /><span>{name}</span><strong>{count}</strong>
+              </button>
+            ))}
+          </div>
+          <p className="muted">Group by definition · {[...new Set([...displayedCaseInstances, ...processInstances].map((i) => i.definitionKey).filter(Boolean))].join(', ') || '—'}</p>
+        </section>
+      )}
+      {section === 'home' && (
+        <section className="card" style={{ marginBottom: 16 }}>
+          <h2>Home</h2>
+          <div className="work-report-grid">
+            <button type="button" className="work-report-card" onClick={() => setSection('tasks')}><CheckSquareOutlined aria-hidden /><span>Tasks</span><strong>{taskCounts.open ?? tasks.length}</strong></button>
+            <button type="button" className="work-report-card" onClick={() => setSection('work')}><InboxOutlined aria-hidden /><span>Case</span><strong>{displayedCaseInstances.length}</strong></button>
+            <button type="button" className="work-report-card" onClick={() => setSection('work')}><RocketOutlined aria-hidden /><span>Process</span><strong>{processInstances.length}</strong></button>
+          </div>
+        </section>
+      )}
+      {(section === 'work' || section === 'home') && (
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0 }}>Work</h2>
@@ -489,8 +560,60 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           </div>
         )}
       </section>
+      )}
 
-      <section className="card" style={{ marginBottom: 16 }}>
+      {(section === 'work' || section === 'tasks') && (
+      <div className="work-columns">
+      <div className="work-listcol">
+        <div className="row" style={{ gap: 6 }}>
+          <Input allowClear prefix={<SearchOutlined aria-hidden />} placeholder="Search"
+            value={listSearch} onChange={(e) => setListSearch(e.target.value)} />
+          <IconBtn label="Tải lại" onClick={() => { void refreshTasks(false); void refreshInstances(); }}>
+            <ReloadOutlined spin={loadingTasks || loadingInstances} />
+          </IconBtn>
+        </div>
+        <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+          {[['forMe', 'For me'], ['createdByMe', 'Created by me'], ['open', 'Open'], ['unassigned', 'Unassigned']].map(([v, l]) => (
+            <button key={v} type="button" className={`work-chip${taskFilter === v ? ' active' : ''}`}
+              onClick={() => setTaskFilter(v)}>{l} ({taskCounts[v] ?? 0})</button>
+          ))}
+        </div>
+        <Select value={listSort} onChange={setListSort} style={{ width: '100%', marginTop: 8 }}
+          options={[{ value: 'newest', label: 'Sort: Newest' }, { value: 'oldest', label: 'Sort: Oldest' }, { value: 'name', label: 'Sort: Name' }]} />
+        <div className="work-listcards">
+          {section === 'tasks'
+            ? tasks.filter((t) => t.name.toLowerCase().includes(listSearch.toLowerCase()))
+                .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
+                  : listSort === 'oldest' ? String(a.createTime).localeCompare(String(b.createTime))
+                  : String(b.createTime).localeCompare(String(a.createTime)))
+                .map((t) => (
+                  <button key={t.taskId} type="button"
+                    className={`work-listcard${detailTask?.taskId === t.taskId ? ' active' : ''}`}
+                    onClick={() => setDetailTask(t)}>
+                    <strong>{t.name}</strong>
+                    <span>Created: {formatDate(t.createTime)}</span>
+                    <span>Due: {t.dueDate ? formatDate(t.dueDate) : 'No due date'}</span>
+                    <span className="work-open">○ Open</span>
+                  </button>))
+            : [...displayedCaseInstances.map((i) => ({ ...i, kind: 'Case' as const })),
+               ...processInstances.map((i) => ({ ...i, kind: 'Process' as const }))]
+                .filter((i) => `${i.name} ${i.definitionKey}`.toLowerCase().includes(listSearch.toLowerCase()))
+                .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
+                  : listSort === 'oldest' ? String(a.startTime).localeCompare(String(b.startTime))
+                  : String(b.startTime).localeCompare(String(a.startTime)))
+                .map((i) => (
+                  <button key={`${i.kind}-${i.id}`} type="button"
+                    className={`work-listcard${selectedCaseView?.id === i.id ? ' active' : ''}`}
+                    onClick={() => { if (i.kind === 'Case') setSelectedCaseView(i); else void openScopeForm(i); }}>
+                    <strong>{i.name || i.definitionKey}</strong>
+                    <span>Created: {formatDate(i.startTime)}</span>
+                    <span>{i.kind} · {i.definitionKey}</span>
+                    <span className="work-open">○ Open</span>
+                  </button>))}
+        </div>
+      </div>
+      <div className="work-detailcol">
+      <section className="card" style={{ marginBottom: 16, display: section === 'tasks' ? undefined : 'none' }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0 }}>Task ({tasks.length})</h2>
           <Segmented value={taskFilter} onChange={(v) => setTaskFilter(String(v))}
@@ -589,9 +712,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           onChanged={() => void refreshTasks(false)}
           onOpenForm={() => void openTask(detailTask)} />
       )}
-      <UploadedFilesPanel identity={identity} refreshNonce={filesNonce} />
-
-      <InstanceSection
+      <div style={{ display: 'none' }}><InstanceSection
         title={`Process (${processInstances.length})`}
         instances={processInstances}
         loading={loadingInstances}
@@ -616,6 +737,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           + 'GET /api/work/case-instances chưa liệt kê (chỉ nhớ id/key/tenant '
           + 'trên trình duyệt này).'}
       />
+      </div>
       {instanceError && (
         <div className="alert error" style={{ marginBottom: 16 }}>{instanceError}</div>
       )}
@@ -730,6 +852,10 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           )}
         </section>
       )}
+      </div>
+      </div>
+      )}
+      </div>
     </div>
     </WorkspaceAppWork>
   );

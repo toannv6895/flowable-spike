@@ -1391,3 +1391,36 @@ html, body { overflow-x: clip; }
   .ant-table-wrapper, .ant-card { max-width: 100%; min-width: 0; }
   img, svg { max-width: 100%; }
 }
+
+/* Work shell 3 cot: sidebar / danh sach / detail (observed demo layout) */
+.work-shell{display:grid;grid-template-columns:220px minmax(0,1fr);gap:16px;align-items:start}
+.work-sidebar{display:flex;flex-direction:column;gap:4px;position:sticky;top:12px;min-height:60vh}
+.work-create{width:100%;justify-content:center;margin-bottom:12px}
+.work-nav{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:none;border-left:3px solid transparent;padding:9px 10px;border-radius:6px;cursor:pointer;font:inherit;color:inherit}
+.work-nav:hover{background:var(--surface-2,#f3f4f6)}
+.work-nav.active{background:var(--surface-2,#eef2ff);border-left-color:#2563eb;font-weight:600}
+.work-nav-group{font-size:11px;letter-spacing:.08em;color:var(--muted,#6b7280);margin:14px 10px 4px}
+.work-main{min-width:0}
+.work-columns{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;align-items:start}
+.work-listcol{min-width:0}
+.work-detailcol{min-width:0}
+.work-chip{border:1px solid var(--border,#d1d5db);background:#fff;border-radius:999px;padding:4px 12px;cursor:pointer;font:inherit}
+.work-chip.active{border-color:#2563eb;color:#2563eb;font-weight:600}
+.work-listcards{display:flex;flex-direction:column;gap:10px;margin-top:12px;max-height:70vh;overflow-y:auto}
+.work-listcard{display:flex;flex-direction:column;gap:3px;text-align:left;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:12px 14px;cursor:pointer;font:inherit;color:inherit}
+.work-listcard.active{border-color:#2563eb;background:#eff6ff}
+.work-listcard span{color:var(--muted,#6b7280);font-size:13px}
+.work-listcard .work-open{color:#2563eb}
+.work-report-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.work-report-card{display:flex;flex-direction:column;gap:6px;align-items:flex-start;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:16px;cursor:pointer;font:inherit;color:inherit}
+.work-report-card strong{font-size:24px}
+@media (max-width:900px){
+  .work-shell{grid-template-columns:minmax(0,1fr)}
+  .work-sidebar{flex-direction:row;flex-wrap:wrap;position:static;min-height:0}
+  .work-create{width:auto}
+  .work-nav{width:auto}
+  .work-nav-group{width:100%}
+  .work-columns{grid-template-columns:minmax(0,1fr)}
+  .work-listcards{max-height:40vh}
+}
+.workspace-app-layout.no-menu{grid-template-columns:minmax(0,1fr)}

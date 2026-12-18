@@ -42,3 +42,27 @@
 - WorkTasksDepthTest 1/1, vitest 327/327, build OK.
 - Browser Chromium 6/6 PASS pageerror 0, mobile 390 không tràn.
 - Evidence docs/evidence-work-tasks/ (PNG local, snapshot không mang binary).
+
+## Work shell 3 cột (2026-12-18, đối chiếu ảnh + cookie demo)
+- Demo observed: sidebar Create New/Home/APPS/GENERAL (Work/Tasks/
+  Reports/Dashboards/Documents); cột danh sách Search + filter
+  For me/Created by me/Open + Sort; detail case header
+  Assignee/Due/Started, stage stepper, Abandon + More Actions,
+  tab Open tasks/Work form/Comments/People/Sub-items/Documents/
+  Audit trail/History. API: work-definitions 3 case + appKey/appName,
+  work-instances fields assignee/owner/startUserId/dueDate/
+  businessStatus, reports 6 loại, dashboards rỗng; documents/
+  content/tasks/search endpoint đoán đều 404 (BLOCKED, không có
+  endpoint công khai tương ứng qua platform-api).
+- Local bổ sung: shell sidebar Create New (case/process/start form)/
+  Home/APPS Workspace App/GENERAL 5 mục; cột danh sách search +
+  chip filter kèm counts + sort + card instance/task; detail cột
+  phải CaseView (stage chevron, plan items, variables) / task detail
+  tabs / scope form; Reports 6 thẻ đếm thật từ instance/task,
+  Documents kho file đã upload, Dashboards panel riêng, Home tổng quan.
+- Partial: detail case chưa có tab Open tasks/Work form/Sub-items
+  riêng như demo (task nằm trong plan items, form qua scope), Reports
+  chưa date-range/group-by/heat-map thật, Documents chưa kho tập
+  trung theo case, Ctrl+K search toàn cục Work chưa có.
+- Kiểm chứng: vitest 327/327, build OK, browser Chromium 10/10 PASS
+  pageerror 0, mobile 390 không tràn. Evidence docs/evidence-work-shell/.
