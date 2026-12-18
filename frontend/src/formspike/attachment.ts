@@ -39,6 +39,9 @@ export interface AttachmentRef {
   /** autoupload=false: staged locally, uploaded on submit. */
   pending?: boolean;
   localId?: string;
+  /** DOC-08 rendition fields when the value/upload carries them. */
+  thumbnailUrl?: string | null;
+  previewUrl?: string | null;
 }
 
 const PREVIEW_TYPES = new Set(['none', 'icon', 'thumbnail', 'list', 'gallery']);
@@ -165,6 +168,10 @@ export function toAttachmentRef(value: unknown): AttachmentRef | null {
     ...(typeof value.submitted === 'boolean'
       ? { submitted: value.submitted } : {}),
     ...(pending ? { pending: true, localId: asString(value.localId) } : {}),
+    ...(value.thumbnailUrl === null || asString(value.thumbnailUrl)
+      ? { thumbnailUrl: asString(value.thumbnailUrl) ?? null } : {}),
+    ...(value.previewUrl === null || asString(value.previewUrl)
+      ? { previewUrl: asString(value.previewUrl) ?? null } : {}),
   };
 }
 

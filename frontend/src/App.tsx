@@ -15,6 +15,7 @@ import {
 } from '@ant-design/icons';
 import { parsePageHash } from './components/workspaceapp/logic';
 import { LocaleSelect } from './components/ui';
+import type { DocumentItem } from './formspike/api';
 import type { Locale } from './formspike/schema';
 
 const WorkPanel = lazy(() =>
@@ -75,6 +76,9 @@ export default function App() {
   // Menu Design: Models/Organization/Identity/Logs/Import OpenAPI nằm
   // trong dropdown của nút Design, không còn thanh tab riêng.
   const [designView, setDesignView] = useState<UtilityView>('models');
+  // Ctrl+K document hit: Work > Documents opens its drawer.
+  const [pendingDocument, setPendingDocument] =
+    useState<DocumentItem | null>(null);
   const [designMenuOpen, setDesignMenuOpen] = useState(false);
   const designMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -205,11 +209,18 @@ export default function App() {
 
       {area === 'design' && (
         <DesignShell identity={identity} utility={designView}
-          onUtilityChange={setDesignView} />
+          onUtilityChange={setDesignView}
+          onOpenDocument={(item) => {
+            setPendingDocument(item);
+            setArea('work');
+          }} />
       )}
       {area === 'work' && (
         <Suspense fallback={<p className="muted">Loading…</p>}>
-          <WorkPanel identity={identity} locale={locale} onLocaleChange={setLocale} />
+          <WorkPanel identity={identity} locale={locale}
+            onLocaleChange={setLocale}
+            pendingDocument={pendingDocument}
+            onPendingDocumentConsumed={() => setPendingDocument(null)} />
         </Suspense>
       )}
     </div>

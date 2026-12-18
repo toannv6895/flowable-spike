@@ -7,7 +7,9 @@ import java.util.Map;
 
 import tools.jackson.databind.JsonNode;
 import com.example.spike.content.application.ContentDefinitionService;
+import com.example.spike.content.application.ContentSearchService;
 import com.example.spike.content.application.ContentService;
+import com.example.spike.content.application.RenditionService;
 import com.example.spike.content.application.TemplateService;
 import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.content.domain.ContentCaller;
@@ -42,17 +44,23 @@ public class ContentController {
     private final ContentService service;
     private final ContentDefinitionService definitions;
     private final TemplateService templates;
+    private final RenditionService renditions;
+    private final ContentSearchService search;
     private final ContentCallerFactory callers;
     private final ModelingAccessControl designAccess;
 
     public ContentController(ContentService service,
                              ContentDefinitionService definitions,
                              TemplateService templates,
+                             RenditionService renditions,
+                             ContentSearchService search,
                              ContentCallerFactory callers,
                              ModelingAccessControl designAccess) {
         this.service = service;
         this.definitions = definitions;
         this.templates = templates;
+        this.renditions = renditions;
+        this.search = search;
         this.callers = callers;
         this.designAccess = designAccess;
     }
@@ -251,6 +259,45 @@ public class ContentController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         return service.metadata(caller(user, tenant, groups), id);
+    }
+
+    // --- DOC-08 rendition / DOC-10 search --------------------------------
+
+    /** Lazy thumbnail PNG (image resize / PDF first page / docx,text). */
+    @GetMapping(ApiPaths.THUMBNAIL)
+    public ResponseEntity<byte[]> thumbnail(
+            @PathVariable String id,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        RenditionService.RenditionFile file =
+                renditions.thumbnail(caller(user, tenant, groups), id);
+        return download(new ContentService.DownloadedFile(file.name(),
+                file.mimeType(), file.bytes().length, file.bytes()));
+    }
+
+    /** Lazy PDF rendition (docx/text; 404 for a PDF original, observed). */
+    @GetMapping(ApiPaths.PDF_RENDITION)
+    public ResponseEntity<byte[]> pdfRendition(
+            @PathVariable String id,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        RenditionService.RenditionFile file =
+                renditions.pdf(caller(user, tenant, groups), id);
+        return download(new ContentService.DownloadedFile(file.name(),
+                file.mimeType(), file.bytes().length, file.bytes()));
+    }
+
+    /** DOC-10 query: latest files the caller may view, paged + sorted. */
+    @PostMapping(value = ApiPaths.QUERY_CONTENT_ITEMS,
+            consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> queryContentItems(
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return search.query(caller(user, tenant, groups), body);
     }
 
     @GetMapping(ApiPaths.DOCUMENT_DEFINITIONS)

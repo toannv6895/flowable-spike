@@ -24,6 +24,14 @@ public final class ApiPaths {
             PLATFORM_CONTENT_ITEMS + "/{id}/revert/{targetId}";
     public static final String SAVE_METADATA =
             PLATFORM_CONTENT_ITEMS + "/{id}/metadata";
+    /** DOC-08 lazy rendition (own-decision path, observed behaviour). */
+    public static final String THUMBNAIL =
+            PLATFORM_CONTENT_ITEMS + "/{id}/thumbnail";
+    public static final String PDF_RENDITION =
+            PLATFORM_CONTENT_ITEMS + "/{id}/pdf";
+    /** DOC-10 search [docs query API]. */
+    public static final String QUERY_CONTENT_ITEMS =
+            "/api/content-api/query/content-items";
     public static final String DOCUMENT_DEFINITIONS =
             "/api/platform-api/document-definitions";
     public static final String SCOPED_DOCUMENT_DEFINITIONS =

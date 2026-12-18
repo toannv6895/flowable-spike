@@ -39,6 +39,10 @@ export interface FileRef {
   scopeId?: string;
   downloadUrl?: string;
   metadataProperties?: Record<string, string>;
+  /** DOC-08 rendition fields from content item views (gallery). */
+  thumbnailUrl?: string | null;
+  pdfUrl?: string | null;
+  previewUrl?: string | null;
 }
 
 export interface WorkTaskSla {
@@ -502,6 +506,12 @@ export function toFileRef(value: unknown): FileRef | null {
     scopeType: asString(value.scopeType),
     scopeId: asString(value.scopeId),
     downloadUrl: asString(value.downloadUrl),
+    ...(value.thumbnailUrl === null || asString(value.thumbnailUrl)
+      ? { thumbnailUrl: asString(value.thumbnailUrl) ?? null } : {}),
+    ...(value.pdfUrl === null || asString(value.pdfUrl)
+      ? { pdfUrl: asString(value.pdfUrl) ?? null } : {}),
+    ...(value.previewUrl === null || asString(value.previewUrl)
+      ? { previewUrl: asString(value.previewUrl) ?? null } : {}),
     ...(isRecord(value.metadataProperties)
       ? { metadataProperties: Object.fromEntries(
           Object.entries(value.metadataProperties)

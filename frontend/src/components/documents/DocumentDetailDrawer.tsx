@@ -15,16 +15,18 @@ import { validateComponents } from '../../formspike/validation';
 import { AntdFormView } from '../AntdFormView';
 import { DOC_LABELS, DOC_UPLOAD_ACCEPT } from '../../formspike/constants';
 import { IconBtn, toastError, toastSuccess } from '../ui';
-import { saveBlob } from './blob';
+import { cachedBlobUrl, saveBlob } from './blob';
 import {
   canDownload, canEdit, fileKind, formatDocDate, formatSize,
   metadataFormKey, normalizeDefinitions, normalizeMetadata, normalizeVersions,
-  propertiesToRows, rowsToProperties, valuesToProperties, versionLabel,
-  type MetadataRow,
+  previewSource, propertiesToRows, rowsToProperties, valuesToProperties,
+  versionLabel, type MetadataRow,
 } from './logic';
 
-// File detail: inline preview (image/PDF blob), content type + metadata
-// rows, version history with download/revert. Labels stay short.
+// File detail: DOC-08 preview via previewUrl (docx/text embed their PDF
+// rendition, PDF/image the original; icon + download when previewUrl
+// is null or fails), content type + metadata rows, version history
+// with download/revert. Labels stay short.
 
 export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
   identity: Identity;
@@ -33,6 +35,7 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
   onChanged: () => void;
 }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [definitions, setDefinitions] = useState<DocumentDefinition[]>([]);
   const [definitionId, setDefinitionId] = useState<string | undefined>();
   const [attachedId, setAttachedId] = useState<string | undefined>();
@@ -56,6 +59,7 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
     let objectUrl: string | null = null;
     setLoading(true);
     setPreviewUrl(null);
+    setPreviewFailed(false);
     setRows([]);
     setSchema(null);
     setFormValues({});
@@ -63,16 +67,20 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
     setVersions([]);
     setDefinitionId(item.definitionId);
     setAttachedId(item.definitionId);
-    const kind = fileKind(item);
+    const preview = previewSource(item);
     void (async () => {
-      const [defs, metadata, versionList, preview] = await Promise.allSettled([
-        documentsApi.definitions(identity),
-        documentsApi.getMetadata(identity, item.id),
-        documentsApi.versions(identity, item.id),
-        kind === 'pdf' || kind === 'image'
-          ? documentsApi.downloadItem(identity, item.id)
-          : Promise.resolve(null),
-      ]);
+      const [defs, metadata, versionList, previewBlob] =
+        await Promise.allSettled([
+          documentsApi.definitions(identity),
+          documentsApi.getMetadata(identity, item.id),
+          documentsApi.versions(identity, item.id),
+          // previewUrl (rendition/original) when sent; original bytes
+          // for a legacy payload without rendition fields.
+          preview === null ? Promise.resolve(null)
+            : preview.url ? cachedBlobUrl(identity, preview.url)
+              : documentsApi.downloadItem(identity, item.id)
+                .then((blob) => URL.createObjectURL(blob)),
+        ]);
       if (cancelled) return;
       const loadedDefs = defs.status === 'fulfilled'
         ? normalizeDefinitions(defs.value) : [];
@@ -92,9 +100,13 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
       if (versionList.status === 'fulfilled') {
         setVersions(normalizeVersions(versionList.value));
       }
-      if (preview.status === 'fulfilled' && preview.value) {
-        objectUrl = URL.createObjectURL(preview.value);
-        setPreviewUrl(objectUrl);
+      if (previewBlob.status === 'fulfilled' && previewBlob.value) {
+        // Cached rendition URLs stay alive for the session; only the
+        // legacy original-bytes URL is ours to revoke.
+        objectUrl = preview?.url ? null : previewBlob.value;
+        setPreviewUrl(previewBlob.value);
+      } else if (previewBlob.status === 'rejected') {
+        setPreviewFailed(true);
       }
       const failed = [defs, metadata, versionList]
         .find((result) => result.status === 'rejected');
@@ -137,6 +149,7 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
 
   if (!item) return null;
   const kind = fileKind(item);
+  const preview = previewSource(item);
   const editable = canEdit(item);
 
   const download = async (target: DocumentItem) => {
@@ -273,12 +286,27 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
         {item.definitionName && <span>{item.definitionName}</span>}
       </div>
 
-      {previewUrl && kind === 'image' && (
-        <img className="doc-preview" src={previewUrl} alt={item.name} />
+      {previewUrl && preview?.kind === 'image' && !previewFailed && (
+        <img className="doc-preview" src={previewUrl} alt={item.name}
+          onError={() => setPreviewFailed(true)} />
       )}
-      {previewUrl && kind === 'pdf' && (
+      {previewUrl && preview?.kind === 'pdf' && !previewFailed && (
         <iframe className="doc-preview doc-preview-pdf" src={previewUrl}
           title={item.name} />
+      )}
+      {!loading && (!preview || previewFailed) && (
+        <div className="doc-preview-empty">
+          {kind === 'pdf' ? <FilePdfOutlined aria-hidden />
+            : kind === 'image' ? <FileImageOutlined aria-hidden />
+            : <FileOutlined aria-hidden />}
+          <span className="muted">{DOC_LABELS.noPreview}</span>
+          {canDownload(item) && (
+            <Button icon={<DownloadOutlined aria-hidden />}
+              onClick={() => void download(item)}>
+              {DOC_LABELS.download}
+            </Button>
+          )}
+        </div>
       )}
       {loading && <p className="muted">{DOC_LABELS.loading}</p>}
 

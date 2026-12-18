@@ -51,8 +51,19 @@ public final class ContentConstants {
     public static final String MIME_PDF = "application/pdf";
     public static final String MIME_PNG = "image/png";
     public static final String MIME_JPEG = "image/jpeg";
+    public static final String MIME_GIF = "image/gif";
+    public static final String MIME_TEXT_PLAIN = "text/plain";
+    public static final String MIME_DOCX = "application/vnd.openxmlformats"
+            + "-officedocument.wordprocessingml.document";
     public static final String MIME_OCTET_STREAM = "application/octet-stream";
     public static final String MIME_ZIP = "application/zip";
+
+    // DOC-08 rendition kinds (cache key is content item id + kind; every
+    // version is its own row, so a new version regenerates lazily).
+    public static final String RENDITION_THUMBNAIL = "thumbnail";
+    public static final String RENDITION_PDF = "pdf";
+    /** Longest thumbnail edge in pixels (own-decision). */
+    public static final int THUMBNAIL_MAX_DIMENSION = 320;
 
     public static final String TYPE_FOLDER = "folder";
     public static final String TYPE_FILE = "file";
@@ -84,6 +95,8 @@ public final class ContentConstants {
     public static final String PROBLEM_DEFINITION_NOT_FOUND = "definitionNotFound";
     public static final String PROBLEM_SCOPE_NOT_FOUND = "scopeNotFound";
     public static final String PROBLEM_CONTENT_NOT_AVAILABLE = "contentNotAvailable";
+    public static final String PROBLEM_RENDITION_NOT_AVAILABLE =
+            "renditionNotAvailable";
     public static final String PROBLEM_DEFINITION_IN_USE = "definitionInUse";
     public static final String PROBLEM_FORM_NOT_FOUND = "metadataFormNotFound";
     public static final String ERR_CONFLICT = "CONTENT_CONFLICT";

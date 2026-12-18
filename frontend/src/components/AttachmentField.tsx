@@ -9,7 +9,7 @@ import {
 } from '@ant-design/icons';
 import { Identity } from '../api/types';
 import {
-  describeError, documentsApi, downloadFile, fetchBlob, uploadFormFile,
+  describeError, documentsApi, downloadFile, uploadFormFile,
   workApi, type DocumentDefinition,
 } from '../formspike/api';
 import {
@@ -23,9 +23,10 @@ import { normalizeFormDefinition } from '../formspike/normalize';
 import { FormComponent, FormSchema, Locale, resolveLabel }
   from '../formspike/schema';
 import { validateComponents } from '../formspike/validation';
+import { cachedBlobUrl } from './documents/blob';
 import {
-  metadataFormKey, normalizeDefinitions, rowsToProperties,
-  valuesToProperties, type MetadataRow,
+  metadataFormKey, normalizeDefinitions, previewSource, rowsToProperties,
+  thumbnailSource, valuesToProperties, type MetadataRow,
 } from './documents/logic';
 
 // DOC-06 runtime attachment field: multi drag-drop/select/paste,
@@ -83,35 +84,57 @@ function KindIcon({ ref: fileRef, size = 20 }: {
   return <FileOutlined style={style} aria-hidden />;
 }
 
-/** Inline blob preview (image / PDF) fetched with identity headers. */
-function BlobPreview({ identity, fileRef, height }: {
+/**
+ * DOC-08 preview fetched with identity headers. Cards prefer the
+ * thumbnail rendition, then the inline original, then the mime icon;
+ * the large modal embeds previewUrl (docx/text -> PDF rendition).
+ */
+function BlobPreview({ identity, fileRef, height, large = false }: {
   identity: Identity; fileRef: AttachmentRef; height: number;
+  large?: boolean;
 }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
   const kind = fileKindOf(fileRef);
+  const rendition = {
+    id: fileRef.fileId, name: fileRef.name,
+    mimeType: fileRef.contentType,
+    thumbnailUrl: fileRef.thumbnailUrl, previewUrl: fileRef.previewUrl,
+  };
+  const original = fileRef.fileId ? fileDownloadUrl(fileRef.fileId) : null;
+  const candidates: { url: string; kind: 'image' | 'pdf' }[] = [];
+  if (large) {
+    const preview = previewSource(rendition);
+    const url = preview?.url ?? original;
+    if (preview && url) candidates.push({ url, kind: preview.kind });
+  } else {
+    const thumb = thumbnailSource(rendition);
+    if (thumb) candidates.push({ url: thumb, kind: 'image' });
+    if (kind !== 'file' && original) {
+      candidates.push({ url: original, kind });
+    }
+  }
+  const candidatesKey = candidates.map((entry) => entry.url).join('|');
+  const [attempt, setAttempt] = useState(0);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => { setAttempt(0); setUrl(null); }, [candidatesKey]);
+  const candidate = candidates[attempt];
   useEffect(() => {
-    if (kind === 'file' || !fileRef.fileId) return undefined;
+    if (!candidate) return undefined;
     let alive = true;
-    let objectUrl: string | null = null;
-    fetchBlob(identity, fileDownloadUrl(fileRef.fileId))
-      .then((blob) => {
-        if (!alive) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      })
-      .catch(() => { if (alive) setFailed(true); });
-    return () => {
-      alive = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [identity, fileRef.fileId, kind]);
-  if (kind === 'file' || failed) {
+    setUrl(null);
+    cachedBlobUrl(identity, candidate.url)
+      .then((objectUrl) => { if (alive) setUrl(objectUrl); })
+      .catch(() => { if (alive) setAttempt((current) => current + 1); });
+    return () => { alive = false; };
+    // candidatesKey captures the candidate list; attempt picks within it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity, candidatesKey, attempt]);
+  if (!candidate) {
     return <KindIcon ref={fileRef} size={Math.min(40, height / 2)} />;
   }
   if (!url) return <Spin size="small" />;
-  return kind === 'image' ? (
+  return candidate.kind === 'image' ? (
     <img src={url} alt={fileRef.name ?? fileRef.fileId}
+      onError={() => setAttempt((current) => current + 1)}
       style={{
         width: '100%', height, objectFit: 'cover', borderRadius: 6,
         display: 'block',
@@ -578,7 +601,8 @@ export function AttachmentField(props: AttachmentFieldProps) {
         onCancel={() => setOpenRef(null)} width={720}
         style={{ maxWidth: '100vw' }}>
         {openRef ? (
-          <BlobPreview identity={identity} fileRef={openRef} height={480} />
+          <BlobPreview identity={identity} fileRef={openRef} height={480}
+            large />
         ) : null}
       </Modal>
     </div>
