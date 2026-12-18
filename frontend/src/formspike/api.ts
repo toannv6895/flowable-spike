@@ -25,7 +25,7 @@ import {
   contentItemCopyUrl, contentItemDataUrl, contentItemMetadataUrl,
   contentItemNewVersionUrl, contentItemRevertUrl, contentItemUrl,
   contentItemVersionsUrl, DOCUMENT_DEFINITIONS_URL, DOCUMENT_MODELS_URL,
-  documentModelUrl, FOLDER_ITEMS_URL,
+  documentModelUrl, FOLDER_ITEMS_URL, TEMPLATE_MODELS_URL, templateModelUrl,
   FOLDER_MIME_TYPE, folderDataUrl, folderItemUrl,
   platformContentItemMetadataUrl,
   type DocSortField, type DocSortOrder,
@@ -437,6 +437,80 @@ export const documentsApi = {
   deleteModel: (identity: Identity, key: string) =>
     requestJson<unknown>(identity, documentModelUrl(key), { method: 'DELETE' }),
 };
+
+// DOC-09 template model (Design authoring + generate-document config).
+export type TemplateType = 'document' | 'text';
+export type DocumentOutputFormat = 'word' | 'pdf' | 'text';
+
+export interface TemplateVariation {
+  templateFileResourceId?: string;
+  templateResourceType?: string;
+  fileName: string;
+  country?: string | null;
+  language?: string | null;
+}
+
+export interface TemplateModel {
+  id: string;
+  key: string;
+  name: string;
+  version: number;
+  templateType: TemplateType;
+  variationContentType?: 'word' | 'text';
+  variations: TemplateVariation[];
+  usageCount?: number;
+  updatedAt?: string;
+}
+
+export interface TemplateVariationInput {
+  country?: string | null;
+  language?: string | null;
+  fileName: string;
+  /** Nội dung file mới (base64); variation cũ giữ resource qua id. */
+  contentBase64?: string;
+  templateFileResourceId?: string;
+}
+
+export interface TemplateModelInput {
+  name: string;
+  templateType: TemplateType;
+  variations: TemplateVariationInput[];
+}
+
+export const templatesApi = {
+  list: (identity: Identity) =>
+    requestJson<{ items: TemplateModel[] }>(identity, TEMPLATE_MODELS_URL),
+  get: (identity: Identity, key: string) =>
+    requestJson<TemplateModel>(identity, templateModelUrl(key)),
+  deploy: (identity: Identity, key: string, model: TemplateModelInput) =>
+    requestJson<TemplateModel>(identity, templateModelUrl(key), {
+      method: 'PUT', body: JSON.stringify(model),
+    }),
+  delete: (identity: Identity, key: string) =>
+    requestJson<unknown>(identity, templateModelUrl(key),
+      { method: 'DELETE' }),
+};
+
+/**
+ * Template mặc định khi tạo từ Design: backend yêu cầu >= 1 variation
+ * nên seed 1 variation text (templateType 'text'); user đổi sang
+ * document + upload .docx trong editor.
+ */
+export function defaultTemplateModelInput(
+  key: string, name: string,
+): TemplateModelInput {
+  const sample = 'Document ${customerName}\n';
+  return {
+    name,
+    templateType: 'text',
+    variations: [{
+      country: null,
+      language: null,
+      fileName: `${key}.txt`,
+      contentBase64: btoa(sample),
+    }],
+  };
+}
 
 /** Payload deploy page luôn là format hợp nhất (schemaVersion 2). */
 export function unifiedPagePayload(

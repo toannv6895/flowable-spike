@@ -235,7 +235,7 @@ describe('Lifecycle projection', () => {
     });
     expect(email.props.script).toBeUndefined();
     for (const [preset, field] of [
-      ['generateDocument', 'documentTemplate'],
+      ['generateDocument', 'documentTemplateKey'],
       ['searchDuplicate', 'duplicateKeyFields'],
       ['updateVariables', 'updateVariables'],
     ] as const) {
@@ -246,6 +246,12 @@ describe('Lifecycle projection', () => {
         .toBe(LIFECYCLE_AUTOMATION_DELEGATE);
       expect(node.props[field]).toBeTruthy();
     }
+    const generate = g.nodes.find(
+      (n) => n.props.lifecyclePreset === 'generateDocument')!;
+    expect(generate.props).toMatchObject({
+      documentTemplateKey: 'acceptanceLetter', documentOutputFormat: 'word',
+    });
+    expect(generate.props.documentTemplate).toBeUndefined();
     const caseStep = g.nodes.find((n) => n.props.lifecyclePreset === 'case')!;
     expect(caseStep.props).toMatchObject({ waitForChild: true, blocking: true });
     // Sentry tay cùng source/target không bị generated ghi đè.
@@ -351,7 +357,8 @@ describe('Lifecycle projection', () => {
       'assignee="${routingAssignee}"', 'approvalLinkEnabled="true"',
       'automationKind="email"', 'automationKind="generateDocument"',
       'automationKind="searchDuplicate"', 'automationKind="updateVariables"',
-      'documentTemplate="loanContract"', 'duplicateKeyFields="customerId"',
+      'documentTemplateKey="acceptanceLetter"',
+      'documentOutputFormat="word"', 'duplicateKeyFields="customerId"',
       'updateVariables="status=updated"', 'waitForChild="true"',
       'delegateExpression="${lifecycleAutomationTask}"',
       'emailTo="customer@example.com"',

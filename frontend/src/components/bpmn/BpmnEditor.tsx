@@ -44,6 +44,9 @@ import {
 import {
   bpmnAssignmentPatch, effectiveAssignmentTarget,
 } from '../assignment/assignmentTarget';
+import {
+  GenerateDocumentFields,
+} from '../documents/GenerateDocumentFields';
 
 const PALETTE_GLYPH: Record<BpmnNodeType, string> = {
   startEvent: '○',
@@ -1151,6 +1154,15 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   {propField('Operation', 'Operation key trong service (sr:reference operationKey).',
                     selectedNode.props.operationKey,
                     (operationKey) => patchNode({ operationKey }))}
+                  <GenerateDocumentFields identity={identity}
+                    value={selectedNode.props}
+                    onChange={(patch) => patchNode({
+                      ...patch,
+                      automationKind: ('documentTemplateKey' in patch
+                        ? patch.documentTemplateKey
+                        : selectedNode.props.documentTemplateKey)
+                        ? 'generateDocument' : undefined,
+                    })} />
                 </>
               )}
               {(selectedNode.type === 'userTask'

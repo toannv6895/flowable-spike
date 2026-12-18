@@ -148,7 +148,11 @@ describe('cmmnGraphToXml', () => {
         { id: 'doc', type: 'serviceTask', label: 'Generate document',
           x: 40, y: 70, props: { parentId: 'stage1',
             automationKind: 'generateDocument',
-            documentTemplate: 'loanContract' } },
+            documentTemplate: 'loanContract',
+            documentTemplateKey: 'acceptanceLetter',
+            documentOutputFormat: 'pdf',
+            documentOutputVariable: 'documentId',
+            documentName: 'Acceptance ${customerName}' } },
         { id: 'approve', type: 'humanTask', label: 'Approval', x: 40, y: 170,
           props: { parentId: 'stage1', assigneeType: 'expression',
             assigneeExpression: 'managerId', assignee: '${managerId}',
@@ -159,12 +163,20 @@ describe('cmmnGraphToXml', () => {
     const xml = await cmmnGraphToXml(graph, 'loanCase', 'Loan Case');
     expect(xml).toContain('delegateExpression="${lifecycleAutomationTask}"');
     expect(xml).toContain('automationKind="generateDocument"');
+    expect(xml).toContain('documentTemplate="loanContract"');
+    expect(xml).toContain('documentTemplateKey="acceptanceLetter"');
+    expect(xml).toContain('documentOutputFormat="pdf"');
+    expect(xml).toContain('documentOutputVariable="documentId"');
+    expect(xml).toContain('documentName="Acceptance ${customerName}"');
     expect(xml).toContain('assigneeType="expression"');
     expect(xml).toContain('assigneeExpression="managerId"');
     expect(xml).toContain('approvalLinkEnabled="false"');
     const back = await cmmnXmlToGraph(xml);
     expect(back.nodes.find((n) => n.id === 'doc')?.props).toMatchObject({
       automationKind: 'generateDocument', documentTemplate: 'loanContract',
+      documentTemplateKey: 'acceptanceLetter', documentOutputFormat: 'pdf',
+      documentOutputVariable: 'documentId',
+      documentName: 'Acceptance ${customerName}',
       delegateExpression: '${lifecycleAutomationTask}',
     });
     expect(back.nodes.find((n) => n.id === 'approve')?.props).toMatchObject({

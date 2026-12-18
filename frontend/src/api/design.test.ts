@@ -38,6 +38,7 @@ describe('designApi', () => {
     expect(MODEL_TYPES.map((t) => t.type)).toEqual([
       'form', 'page', 'service', 'dataDictionary', 'dataObject',
       'masterData', 'sla', 'bpmn', 'cmmn', 'dmn', 'event', 'channel', 'document',
+      'template',
     ]);
   });
 });

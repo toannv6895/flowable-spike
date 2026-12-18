@@ -10,6 +10,9 @@ import { Hint, IconBtn, toastError, toastSuccess } from '../ui';
 import type { Identity } from '../../api/types';
 import { describeError, workApi } from '../../formspike/api';
 import { normalizeFormDefinition } from '../../formspike/normalize';
+import {
+  GenerateDocumentFields,
+} from '../documents/GenerateDocumentFields';
 import type { ComponentType, FormSchema } from '../../formspike/schema';
 import { resolveLabel } from '../../formspike/schema';
 import {
@@ -614,12 +617,22 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                         <option value="updateVariables">Update variables</option>
                       </select>
                     </div>
-                    {selected.props.automationKind === 'generateDocument'
-                      && textField('Document template',
-                        'Document template key.',
-                        selected.props.documentTemplate,
-                        (v) => patch({ documentTemplate: v || undefined }),
-                        'loanContract')}
+                    {selected.props.automationKind === 'generateDocument' && (
+                      <GenerateDocumentFields identity={identity}
+                        value={{
+                          documentTemplateKey:
+                            selected.props.documentTemplateKey
+                            ?? selected.props.documentTemplate,
+                          documentOutputFormat:
+                            selected.props.documentOutputFormat,
+                          documentOutputVariable:
+                            selected.props.documentOutputVariable,
+                          documentName: selected.props.documentName,
+                        }}
+                        onChange={(patchValue) => patch({
+                          ...patchValue, documentTemplate: undefined,
+                        })} />
+                    )}
                     {selected.props.automationKind === 'searchDuplicate'
                       && textField('Duplicate key fields',
                         'Field khóa tìm trùng, cách nhau dấu phẩy.',

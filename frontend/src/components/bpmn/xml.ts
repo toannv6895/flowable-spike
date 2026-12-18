@@ -83,6 +83,19 @@ function referenceAttrs(node: BpmnNode): Record<string, string> {
   if (p.segregationOfDuties !== undefined) {
     attrs.segregationOfDuties = String(p.segregationOfDuties);
   }
+  if (p.documentTemplateKey) {
+    attrs.automationKind = 'generateDocument';
+    attrs.documentTemplateKey = p.documentTemplateKey;
+  } else if (p.automationKind) {
+    attrs.automationKind = p.automationKind;
+  }
+  if (p.documentOutputFormat) {
+    attrs.documentOutputFormat = p.documentOutputFormat;
+  }
+  if (p.documentOutputVariable) {
+    attrs.documentOutputVariable = p.documentOutputVariable;
+  }
+  if (p.documentName) attrs.documentName = p.documentName;
   return attrs;
 }
 
@@ -398,7 +411,8 @@ export async function bpmnGraphToXml(
       case 'serviceTask':
         el = m.create('bpmn:ServiceTask', {
           id: node.id, name: node.label,
-          delegateExpression: '${serviceRegistryTask}',
+          delegateExpression: p.documentTemplateKey
+            ? '${lifecycleAutomationTask}' : '${serviceRegistryTask}',
         });
         break;
       case 'scriptTask':
@@ -832,7 +846,8 @@ export async function bpmnGraphToXml(
     if (p.slaKey) {
       extensionValues.push(m.create('sla:Reference', { key: p.slaKey }));
     }
-    if (node.type === 'serviceTask' && p.serviceKey) {
+    if (node.type === 'serviceTask' && p.serviceKey
+      && !p.documentTemplateKey) {
       extensionValues.push(m.create('sr:Service', {
         key: p.serviceKey, operation: p.operationKey || undefined,
       }));
@@ -1587,6 +1602,16 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         if (reference.segregationOfDuties != null) {
           props.segregationOfDuties = reference.segregationOfDuties === 'true';
         }
+        props.automationKind = reference.automationKind
+          === 'generateDocument' ? 'generateDocument' : undefined;
+        props.documentTemplateKey =
+          reference.documentTemplateKey || undefined;
+        props.documentOutputFormat = ['word', 'pdf', 'text']
+          .includes(reference.documentOutputFormat)
+          ? reference.documentOutputFormat : undefined;
+        props.documentOutputVariable =
+          reference.documentOutputVariable || undefined;
+        props.documentName = reference.documentName || undefined;
       }
       const formRef = el.extensionElements?.values
         ?.find((value: El) => value.$type === 'form:Reference');
@@ -2267,6 +2292,7 @@ export function bpmnWhereUsed(graph: BpmnGraph): { kind: string; key: string; no
     ['form', 'formKey'], ['sla', 'slaKey'], ['service', 'serviceKey'],
     ['event', 'eventKey'], ['data', 'dataObjectKey'],
     ['decision', 'decisionKey'], ['process', 'calledElement'],
+    ['template', 'documentTemplateKey'],
   ];
   const map = new Map<string, { kind: string; key: string; nodeIds: string[] }>();
   for (const node of graph.nodes) {

@@ -114,6 +114,10 @@ export const DOCUMENT_DEFINITIONS_URL = `${PLATFORM_API_BASE}/document-definitio
 export const DOCUMENT_MODELS_URL = `${PLATFORM_API_BASE}/document-models`;
 export const documentModelUrl = (key: string): string =>
   `${DOCUMENT_MODELS_URL}/${encodeURIComponent(key)}`;
+export const TEMPLATE_MODELS_URL = `${PLATFORM_API_BASE}/template-models`;
+export const templateModelUrl = (key: string): string =>
+  `${TEMPLATE_MODELS_URL}/${encodeURIComponent(key)}`;
+export const TEMPLATE_UPLOAD_ACCEPT = '.docx,.txt';
 export const FOLDER_MIME_TYPE = 'inode/directory';
 export const DOC_UPLOAD_ACCEPT = '.pdf,.png,.jpg,.jpeg';
 
@@ -196,6 +200,24 @@ export const DOC_LABELS = {
   createForm: 'Create form',
   editForm: 'Edit form',
   documentModel: 'Document',
+  templateModel: 'Template',
+  template: 'Template',
+  templateType: 'Type',
+  documentType: 'Document',
+  textType: 'Text',
+  variations: 'Variations',
+  defaultVariation: 'Default',
+  country: 'Country',
+  language: 'Language',
+  file: 'File',
+  uploadFile: 'Upload file',
+  addVariation: 'Add variation',
+  outputFormat: 'Output format',
+  outputVariable: 'Output variable',
+  documentName: 'Document name',
+  word: 'Word',
+  pdf: 'PDF',
+  text: 'Text',
   inUse: 'In use',
   removeTypeTitle: 'Remove content type?',
   removeTypeBody: 'Metadata stays saved.',

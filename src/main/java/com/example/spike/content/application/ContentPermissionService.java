@@ -82,7 +82,13 @@ public class ContentPermissionService {
         if (isWorkRoot(item)) {
             return List.of(ContentConstants.PERM_VIEW);
         }
-        if (ContentConstants.ORIGIN_FORM.equals(item.getOrigin()) && !item.isFolder()) {
+        if ((ContentConstants.ORIGIN_FORM.equals(item.getOrigin())
+                || com.example.spike.content.domain.TemplateConstants
+                        .ORIGIN_GENERATED.equals(item.getOrigin()))
+                && !item.isFolder()) {
+            // Generated files are created by the system identity in a
+            // scope (or Personal fallback) folder; tenant users must be
+            // able to view/download the letter a task produced.
             return creator ? ContentConstants.ALL_PERMISSIONS
                     : List.of(ContentConstants.PERM_VIEW);
         }

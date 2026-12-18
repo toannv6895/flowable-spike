@@ -32,6 +32,10 @@ public final class ApiPaths {
     public static final String DOCUMENT_MODELS =
             "/api/platform-api/document-models";
     public static final String DOCUMENT_MODEL = DOCUMENT_MODELS + "/{key}";
+    /** DOC-09 template model authoring (Design; editor UI inferred). */
+    public static final String TEMPLATE_MODELS =
+            "/api/platform-api/template-models";
+    public static final String TEMPLATE_MODEL = TEMPLATE_MODELS + "/{key}";
 
     private ApiPaths() {
     }

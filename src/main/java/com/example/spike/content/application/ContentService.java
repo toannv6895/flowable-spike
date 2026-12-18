@@ -375,6 +375,42 @@ public class ContentService {
         return item;
     }
 
+    /**
+     * DOC-09 generated file (Generate Document task output). Lands in
+     * the scope folder after the case document config, like an upload,
+     * but the strict upload allowlist does not apply — observed on the
+     * demo, a generated .docx exists in the store although .docx upload
+     * is rejected. {@code metadataJson} records the template reference.
+     */
+    @Transactional
+    public ContentItemEntity createGeneratedFile(ContentCaller caller,
+                                                 String scopeType,
+                                                 String scopeId,
+                                                 String name,
+                                                 String mimeType,
+                                                 String extension,
+                                                 byte[] bytes,
+                                                 String metadataJson) {
+        ContentItemEntity folder = scopeType == null
+                ? ensurePersonalFolder(caller)
+                : uploadFolderForScope(caller, scopeType, scopeId);
+        String cleanName = requiredName(name);
+        requireSize(bytes);
+        ContentItemEntity item = newFile(caller.effectiveTenant(), cleanName,
+                mimeType, bytes.length, folder.getId(), inheritScope(folder),
+                com.example.spike.content.domain.TemplateConstants
+                        .ORIGIN_GENERATED,
+                caller.effectiveUser());
+        if (metadataJson != null) {
+            item.setMetadataJson(metadataJson);
+        }
+        item.setStorageName(storeBytes(item.getId(), extension, bytes,
+                mimeType));
+        item = repository.save(item);
+        audit(caller, "generate", item);
+        return item;
+    }
+
     // --- Item operations ---------------------------------------------------
 
     @Transactional(readOnly = true)

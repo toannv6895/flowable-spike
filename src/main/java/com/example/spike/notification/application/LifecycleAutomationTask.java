@@ -27,8 +27,12 @@ import org.springframework.stereotype.Component;
  *       execution variables, queued via {@link NotificationService}; sets
  *       emailStatus + emailQueueId. A recipient that renders blank fails
  *       the task instead of queueing mail to nobody.</li>
- *   <li>generateDocument: documentTemplate rendered into generatedDocument,
- *       documentName from the documentName prop or the element id.</li>
+ *   <li>generateDocument (DOC-09): documentTemplateKey renders a template
+ *       model into a real content item in the scope folder; the output
+ *       variable (documentOutputVariable, default generatedDocument)
+ *       holds the content item reference. A legacy inline
+ *       documentTemplate text is still rendered and stored as a .txt
+ *       content item.</li>
  *   <li>searchDuplicate: other running instances of the same definition
  *       and tenant sharing every duplicateKeyFields value; sets
  *       duplicateCount / duplicateFound / duplicateIds.</li>
@@ -65,15 +69,25 @@ public class LifecycleAutomationTask implements JavaDelegate, PlanItemJavaDelega
     private final NotificationTemplateRenderer templateRenderer;
     private final org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService;
     private final RuntimeService runtimeService;
+    private final com.example.spike.content.application.GenerateDocumentService
+            generateDocumentService;
+    private final com.example.spike.content.application.TemplateService
+            templateService;
 
     public LifecycleAutomationTask(NotificationService notificationService,
                                    NotificationTemplateRenderer templateRenderer,
                                    org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService,
-                                   RuntimeService runtimeService) {
+                                   RuntimeService runtimeService,
+                                   com.example.spike.content.application
+                                           .GenerateDocumentService generateDocumentService,
+                                   com.example.spike.content.application
+                                           .TemplateService templateService) {
         this.notificationService = notificationService;
         this.templateRenderer = templateRenderer;
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.runtimeService = runtimeService;
+        this.generateDocumentService = generateDocumentService;
+        this.templateService = templateService;
     }
 
     @Override
@@ -135,7 +149,8 @@ public class LifecycleAutomationTask implements JavaDelegate, PlanItemJavaDelega
         if (reference.get(SrReferenceKeys.EMAIL_TO) != null) {
             return AutomationKinds.EMAIL;
         }
-        if (reference.get(SrReferenceKeys.DOCUMENT_TEMPLATE) != null) {
+        if (reference.get(SrReferenceKeys.DOCUMENT_TEMPLATE) != null
+                || reference.get(SrReferenceKeys.DOCUMENT_TEMPLATE_KEY) != null) {
             return AutomationKinds.GENERATE_DOCUMENT;
         }
         if (reference.get(SrReferenceKeys.DUPLICATE_KEY_FIELDS) != null) {
@@ -170,20 +185,73 @@ public class LifecycleAutomationTask implements JavaDelegate, PlanItemJavaDelega
     }
 
     private void generateDocument(SrReference reference, Context context) {
-        String template = reference.get(SrReferenceKeys.DOCUMENT_TEMPLATE);
-        if (template == null) {
-            throw new IllegalStateException("Generate document step '"
-                    + context.elementId() + "' has no documentTemplate");
+        String templateKey = reference.get(
+                SrReferenceKeys.DOCUMENT_TEMPLATE_KEY);
+        String legacyTemplate = reference.get(
+                SrReferenceKeys.DOCUMENT_TEMPLATE);
+        // Pre-DOC-09 models put the template key in documentTemplate;
+        // honour it when it names a real template model.
+        if (templateKey == null && legacyTemplate != null
+                && templateService.findModel(context.tenantId(),
+                        legacyTemplate.trim()) != null) {
+            templateKey = legacyTemplate.trim();
+            legacyTemplate = null;
         }
-        String document = templateRenderer.render(template,
-                context.getVariable());
+        String scopeType = context.cmmn() ? "cmmn" : "bpmn";
+        String scopeId = context.cmmn()
+                ? context.caseInstanceId() : context.processInstanceId();
+        Map<String, Object> variables =
+                new LinkedHashMap<>(context.variables());
+        // Enterprise templates read a context object by default [docs].
+        variables.put("context", new LinkedHashMap<>(context.variables()));
         String nameTemplate = reference.get(SrReferenceKeys.DOCUMENT_NAME);
-        String name = nameTemplate == null
-                ? context.elementId() + ".txt"
-                : templateRenderer.render(nameTemplate, context.getVariable());
-        context.set(SrReferenceKeys.VAR_GENERATED_DOCUMENT,
-                document);
-        context.set(SrReferenceKeys.VAR_DOCUMENT_NAME, name);
+        Map<String, Object> generated;
+        if (templateKey != null) {
+            generated = generateDocumentService.generate(
+                    new com.example.spike.content.application
+                            .GenerateDocumentService.GenerateCommand(
+                            context.tenantId(), templateKey,
+                            reference.get(
+                                    SrReferenceKeys.DOCUMENT_OUTPUT_FORMAT),
+                            nameTemplate,
+                            expressionValue(reference.get(
+                                    SrReferenceKeys.DOCUMENT_COUNTRY), context),
+                            expressionValue(reference.get(
+                                    SrReferenceKeys.DOCUMENT_LANGUAGE), context),
+                            scopeType, scopeId, variables));
+        } else if (legacyTemplate != null) {
+            String name = nameTemplate == null
+                    ? context.elementId() + ".txt"
+                    : templateRenderer.render(nameTemplate,
+                            context.getVariable());
+            generated = generateDocumentService.generateInlineText(
+                    context.tenantId(), legacyTemplate, name,
+                    scopeType, scopeId, variables);
+        } else {
+            throw new IllegalStateException("Generate document step '"
+                    + context.elementId()
+                    + "' has no documentTemplateKey");
+        }
+        String outputVariable = reference.get(
+                SrReferenceKeys.DOCUMENT_OUTPUT_VARIABLE);
+        context.set(outputVariable == null || outputVariable.isBlank()
+                        ? SrReferenceKeys.VAR_GENERATED_DOCUMENT
+                        : outputVariable.trim(),
+                generated);
+        context.set(SrReferenceKeys.VAR_GENERATED_DOCUMENT_ID,
+                generated.get("id"));
+        context.set(SrReferenceKeys.VAR_DOCUMENT_NAME, generated.get("name"));
+    }
+
+    /** Country/language props may be literals or ${variable} expressions. */
+    private String expressionValue(String configured, Context context) {
+        if (configured == null || configured.isBlank()) {
+            return null;
+        }
+        String rendered = templateRenderer.render(configured,
+                context.getVariable());
+        return rendered == null || rendered.isBlank()
+                ? null : rendered.trim();
     }
 
     private void searchDuplicate(SrReference reference, Context context) {
