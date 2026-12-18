@@ -322,7 +322,8 @@ public class PageDefinitionValidator {
         if (isBlank(type) || !DatasourceTypes.PAGE_VALUES.contains(type)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
                     "datasource type must be one of masterData, serviceRegistry, "
-                            + "slaDefinitions, static, dataObject, query, tasks, cases, processes"));
+                            + "slaDefinitions, static, dataObject, query, tasks, cases, "
+                            + "processes, queryModel"));
             return;
         }
         switch (type) {
@@ -363,6 +364,12 @@ public class PageDefinitionValidator {
                         || isBlank(text(query, "source"))) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
                             "query datasource requires query.source"));
+                }
+            }
+            case DatasourceTypes.QUERY_MODEL -> {
+                if (isBlank(text(datasource, "queryKey"))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "queryModel datasource requires queryKey"));
                 }
             }
             default -> {

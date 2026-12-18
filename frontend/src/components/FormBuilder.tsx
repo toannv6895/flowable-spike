@@ -23,6 +23,8 @@ import {
   Hint, IconBtn, StatusDot, useToastNotice,
 } from './ui';
 import { normalizeDatasource, parseFormDefinition } from '../formspike/antdAdapter';
+import { modelTypesApi } from './modeltypes/api';
+import type { ActionContent } from './modeltypes/logic';
 import {
   describeError, documentsApi, FormApiError, workApi,
   type DocumentDefinition,
@@ -1164,6 +1166,43 @@ export function FormBuilder({
 }
 
 
+/** work-action props: chọn action model theo key/tên (datalist). */
+function WorkActionProps({ identity, component, onPatch }: {
+  identity: Identity;
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const [options, setOptions] = useState<{ key: string; name: string }[]>([]);
+  useEffect(() => {
+    modelTypesApi.list<ActionContent>(identity, 'action')
+      .then((body) => setOptions(body.items.map((item) => ({
+        key: item.key, name: item.name,
+      }))))
+      .catch(() => setOptions([]));
+  }, [identity]);
+  const value = component.actionKey
+    ?? component.actiondefinitionkey?.key ?? '';
+  return (
+    <div className="field">
+      <label htmlFor="prop-action-key">Action</label>
+      <input id="prop-action-key" list="work-action-options"
+        value={value} placeholder="actionKey"
+        onChange={(event) => onPatch({
+          actionKey: event.target.value,
+          actiondefinitionkey: event.target.value
+            ? { key: event.target.value } : undefined,
+        })} />
+      <datalist id="work-action-options">
+        {options.map((option) => (
+          <option key={option.key} value={option.key}>
+            {option.name}
+          </option>
+        ))}
+      </datalist>
+    </div>
+  );
+}
+
 /** Datasource page hợp nhất: type + key + parameters bind {{...}} + cột. */
 function PageDatasourceEditor({ component, onPatch }: {
   component: FormComponent;
@@ -1185,7 +1224,7 @@ function PageDatasourceEditor({ component, onPatch }: {
         <select aria-label="Page datasource type" value={ds.type}
           onChange={(event) => patchDs({ type: event.target.value })}>
           {['tasks', 'cases', 'processes', 'slaDefinitions', 'masterData',
-            'dataObject', 'serviceRegistry', 'query', 'static'].map((type) => (
+            'dataObject', 'serviceRegistry', 'query', 'static', 'queryModel'].map((type) => (
             <option key={type} value={type}>{type}</option>
           ))}
         </select>
@@ -1199,6 +1238,22 @@ function PageDatasourceEditor({ component, onPatch }: {
         <div className="field"><label>Definition</label>
           <input value={'definitionKey' in ds ? ds.definitionKey : ''}
             onChange={(e) => patchDs({ definitionKey: e.target.value })} /></div>
+      )}
+      {ds.type === 'queryModel' && (
+        <div className="grid-2">
+          <div className="field"><label>Query key</label>
+            <input aria-label="Query model key"
+              value={'queryKey' in ds ? ds.queryKey : ''}
+              placeholder="loanCaseQuery"
+              onChange={(e) => patchDs({ queryKey: e.target.value })} /></div>
+          <div className="field"><label>Source</label>
+            <select aria-label="Query source index"
+              value={'sourceIndex' in ds ? ds.sourceIndex ?? 'case-instances' : 'case-instances'}
+              onChange={(e) => patchDs({ sourceIndex: e.target.value })}>
+              <option value="case-instances">case-instances</option>
+              <option value="work-instances">work-instances</option>
+            </select></div>
+        </div>
       )}
       {ds.type === 'serviceRegistry' && (
         <div className="grid-2">
@@ -2372,7 +2427,7 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
     && type !== 'createInstanceButton' && type !== 'userEventListenerButton'
     && type !== 'expressionButton' && type !== 'serviceButton'
     && type !== 'attachmentList' && type !== 'imageGallery'
-    && type !== 'list' && type !== 'person'
+    && type !== 'list' && type !== 'person' && type !== 'work-action'
     && type !== 'dataObjectSelect' && type !== 'serviceModelSelect') {
     return null;
   }
@@ -2573,6 +2628,10 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
               })} />
           </div>
         </>
+      )}
+      {type === 'work-action' && (
+        <WorkActionProps identity={identity} component={component}
+          onPatch={onPatch} />
       )}
       {type === 'userEventListenerButton' && (
         <>

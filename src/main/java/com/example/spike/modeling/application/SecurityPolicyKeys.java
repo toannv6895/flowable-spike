@@ -19,7 +19,7 @@ import tools.jackson.databind.JsonNode;
 final class SecurityPolicyKeys {
 
     private static final Pattern XML_ATTRIBUTE = Pattern.compile(
-            "securityPolicyKey\\s*=\\s*\"([^\"]+)\"");
+            "(?:securityPolicyKey|securitypolicy)\\s*=\\s*\"([^\"]+)\"");
 
     private SecurityPolicyKeys() {
     }
@@ -46,6 +46,14 @@ final class SecurityPolicyKeys {
                 JsonNode props = content.get(propsField);
                 if (JsonNodes.isObject(props)) {
                     add(keys, JsonNodes.text(props, "securityPolicyKey"));
+                    // Observed demo shape: securitypolicy:{id,key}.
+                    JsonNode reference = props.get("securitypolicy");
+                    if (reference != null && reference.isObject()) {
+                        add(keys, JsonNodes.text(reference, "key"));
+                    } else if (reference != null
+                            && reference.isString()) {
+                        add(keys, reference.asText());
+                    }
                 }
             }
             JsonNode nodes = JsonNodes.array(content, "nodes");

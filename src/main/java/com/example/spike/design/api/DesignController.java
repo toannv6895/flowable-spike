@@ -237,8 +237,10 @@ public class DesignController {
     /**
      * ABAC decision preview: {policyKey, action, resource:{owner,
      * assignee, candidateUsers, candidateGroups, participants, watchers,
-     * initiator, variables}} -> {allowed, policyKey, action, reason}.
-     * Audited like a real decision.
+     * initiator, variables, parent:{...}}} -> {allowed, policyKey,
+     * action, reason}. With {permission:"task.document.create"} the
+     * fine matrix permission is evaluated instead of the coarse
+     * action. Audited like a real decision.
      */
     @PostMapping(ApiPaths.SECURITY_POLICY_EVALUATE)
     public com.example.spike.security.abac.AbacModels.Decision evaluateSecurityPolicy(
@@ -259,6 +261,14 @@ public class DesignController {
                         .treeToValue(resourceNode,
                                 com.example.spike.security.abac.AbacModels
                                         .ResourceContext.class);
+        String permission = body != null && body.hasNonNull("permission")
+                ? body.get("permission").asText() : null;
+        if (permission != null && !permission.isBlank()) {
+            return securityPolicies.evaluatePermission(
+                    identity.effectiveTenant(), identity.userId(),
+                    identity.groups(), policyKey, permission.trim(),
+                    resource, true);
+        }
         return securityPolicies.evaluate(identity.effectiveTenant(),
                 identity.userId(), identity.groups(), policyKey,
                 action, resource, true);

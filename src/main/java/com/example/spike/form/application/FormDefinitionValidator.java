@@ -379,6 +379,8 @@ public class FormDefinitionValidator {
             case ComponentTypes.EXPRESSION_BUTTON ->
                     validateExpressionButton(component, problems);
             case ComponentTypes.SERVICE_BUTTON -> validateServiceButton(component, problems);
+            case ComponentTypes.WORK_ACTION ->
+                    validateWorkAction(component, problems);
             case ComponentTypes.TASK_LIST, ComponentTypes.PROCESS_LIST,
                     ComponentTypes.CASE_LIST, ComponentTypes.DOCUMENT_GALLERY,
                     ComponentTypes.PDF_VIEWER, ComponentTypes.QUERY_TABLE,
@@ -767,7 +769,8 @@ public class FormDefinitionValidator {
         if (isBlank(kind)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
                     "Action kind must be one of script, service, event, assign, "
-                            + "createInstance, navigation, reload"));
+                            + "createInstance, navigation, reload, action, "
+                            + "work-action"));
             return;
         }
         if (!ComponentTypes.ACTION_KINDS.contains(kind)) {
@@ -800,6 +803,25 @@ public class FormDefinitionValidator {
         if (parameters != null && !parameters.isNull() && !parameters.isObject()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
                     "Action parameters must be an object"));
+        }
+    }
+
+    /**
+     * Work-action component [observed]: executes an action model.
+     * Requires actionKey / actiondefinitionkey:{key}; an optional
+     * action{kind:"action"} follows the FormAction contract.
+     */
+    private void validateWorkAction(JsonNode component,
+                                    List<ValidationProblem> problems) {
+        if (ComponentContractValidator.actionKeyOf(component) == null
+                && component.get(FormFields.ACTION) == null) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
+                    "Work action requires actionKey (or "
+                            + "actiondefinitionkey:{key})"));
+            return;
+        }
+        if (component.hasNonNull(FormFields.ACTION)) {
+            validateAction(component, problems, true);
         }
     }
 

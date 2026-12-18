@@ -75,7 +75,8 @@ public class ComponentContractValidator {
         if (isBlank(kind) || !ValidationActionTypes.ACTION_KINDS.contains(kind)) {
             problems.add(problem(ProblemIds.INVALID_ACTION,
                     label + " kind must be one of script, service, event, assign, "
-                            + "createInstance, navigation, reload"));
+                            + "createInstance, navigation, reload, action, "
+                            + "work-action"));
             return problems;
         }
         switch (kind) {
@@ -116,6 +117,14 @@ public class ComponentContractValidator {
                 }
                 validateNavigationUrl(action, label, false, problems);
             }
+            case ValidationActionTypes.ACTION_ACTION,
+                    ValidationActionTypes.ACTION_WORK_ACTION -> {
+                if (actionKeyOf(action) == null) {
+                    problems.add(problem(ProblemIds.INVALID_ACTION,
+                            label + " action requires actionKey (or "
+                                    + "actiondefinitionkey:{key})"));
+                }
+            }
             case ValidationActionTypes.ACTION_NAVIGATION ->
                     validateNavigationUrl(action, label, true, problems);
             case ValidationActionTypes.ACTION_RELOAD -> {
@@ -137,7 +146,8 @@ public class ComponentContractValidator {
                 && !ValidationActionTypes.ACTION_SCRIPT.equals(kind)) {
             validateExpressionField(action, FormFields.EXPRESSION, label, false, problems);
         }
-        for (String field : List.of(FormFields.TARGET_VARIABLE,
+        for (String field : List.of("actionKey",
+                FormFields.TARGET_VARIABLE,
                 FormFields.TARGET_COMPONENT_ID, FormFields.DEFINITION_KEY,
                 FormFields.SERVICE_KEY, FormFields.OPERATION_KEY,
                 FormFields.CHANNEL_KEY, FormFields.EVENT_KEY)) {
@@ -176,6 +186,39 @@ public class ComponentContractValidator {
                     label + " script must be safe assignments "
                             + "(target = expression, separated by ';'): " + error));
         }
+    }
+
+
+    /**
+     * Action model key of an action/work-action FormAction or
+     * work-action component: {@code actionKey}, observed
+     * {@code actiondefinitionkey:{id,key}}, or {@code definitionKey}.
+     */
+    public static String actionKeyOf(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            return null;
+        }
+        JsonNode direct = node.get("actionKey");
+        if (direct != null && direct.isString()
+                && !direct.asText().isBlank()) {
+            return direct.asText().trim();
+        }
+        JsonNode reference = node.get("actiondefinitionkey");
+        if (reference != null && reference.isObject()) {
+            JsonNode key = reference.get("key");
+            if (key != null && key.isString()
+                    && !key.asText().isBlank()) {
+                return key.asText().trim();
+            }
+        }
+        if (reference != null && reference.isString()
+                && !reference.asText().isBlank()) {
+            return reference.asText().trim();
+        }
+        JsonNode definitionKey = node.get(FormFields.DEFINITION_KEY);
+        return definitionKey != null && definitionKey.isString()
+                && !definitionKey.asText().isBlank()
+                ? definitionKey.asText().trim() : null;
     }
 
     private void validateActionList(JsonNode component, String field, boolean inOnChange,

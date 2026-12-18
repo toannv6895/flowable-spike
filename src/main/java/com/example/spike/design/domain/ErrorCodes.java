@@ -11,6 +11,12 @@ public final class ErrorCodes {
             "DESIGN_SECURITY_POLICY_UNDEFINED";
     public static final String SEQUENCE_NOT_FOUND = "DESIGN_SEQUENCE_NOT_FOUND";
     public static final String SEQUENCE_EXISTS = "DESIGN_SEQUENCE_EXISTS";
+    public static final String SEQUENCE_UNDEFINED =
+            "DESIGN_SEQUENCE_UNDEFINED";
+    public static final String SEQUENCE_EXHAUSTED =
+            "DESIGN_SEQUENCE_EXHAUSTED";
+    /** Model delete blocked while another model references the key. */
+    public static final String MODEL_IN_USE = "DESIGN_MODEL_IN_USE";
 
     private ErrorCodes() {
     }

@@ -34,10 +34,19 @@ public final class ValidationActionTypes {
     public static final String ACTION_CREATE_INSTANCE = "createInstance";
     public static final String ACTION_NAVIGATION = "navigation";
     public static final String ACTION_RELOAD = "reload";
+    /**
+     * Executes an action model (action type đợt 1): requires
+     * {@code actionKey} (or observed {@code actiondefinitionkey:{key}});
+     * posted to {@code POST /api/platform-api/action-models/{key}/execute}.
+     */
+    public static final String ACTION_ACTION = "action";
+    /** Alias matching the observed work-action component name. */
+    public static final String ACTION_WORK_ACTION = "work-action";
 
     public static final Set<String> ACTION_KINDS = Set.of(ACTION_SCRIPT,
             ACTION_SERVICE, ACTION_EVENT, ACTION_ASSIGN,
-            ACTION_CREATE_INSTANCE, ACTION_NAVIGATION, ACTION_RELOAD);
+            ACTION_CREATE_INSTANCE, ACTION_NAVIGATION, ACTION_RELOAD,
+            ACTION_ACTION, ACTION_WORK_ACTION);
 
     /** modelType values of a componentRef sent with button action calls. */
     public static final String MODEL_FORM = "form";

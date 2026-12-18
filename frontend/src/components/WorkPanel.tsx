@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Identity } from '../api/types';
-import { describeError, workApi } from '../formspike/api';
+import { describeError, FormApiError, workApi } from '../formspike/api';
 import {
   caseInstanceSubmitUrl,
   processInstanceSubmitUrl,
@@ -39,6 +39,7 @@ import {
   type LatestStartedCase,
 } from '../api/modeling';
 import { CaseViewPanel } from './CaseViewPanel';
+import { WorkActions } from './modeltypes/WorkActions';
 import { TaskDetailPanel } from './TaskDetailPanel';
 import { Segmented } from 'antd';
 import { mergeLatestCase } from './caseViewLogic';
@@ -150,6 +151,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   const [scopeSchema, setScopeSchema] = useState<FormSchema | null>(null);
   const [scopeVariables, setScopeVariables] = useState<Record<string, unknown>>({});
   const [scopeFormKey, setScopeFormKey] = useState<string | null>(null);
+  // Instance không gắn scope form: empty state trung tính, không phải lỗi.
+  const [scopeNoForm, setScopeNoForm] = useState(false);
   const [scopeLoading, setScopeLoading] = useState(false);
   const [scopeProblems, setScopeProblems] = useState<FormProblem[]>([]);
   const [scopeResult, setScopeResult] = useState<Record<string, unknown> | null>(null);
@@ -303,6 +306,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   const openScopeForm = async (instance: WorkInstance) => {
     setScopeInstance(instance);
     setScopeSchema(null);
+    setScopeFormKey(null);
+    setScopeNoForm(false);
     setScopeProblems([]);
     setScopeResult(null);
     setError(null);
@@ -319,7 +324,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
         schema = normalizeFormDefinition(definition, scope.formKey);
       }
       if (!schema) {
-        setError(`${label} ${instance.name || instance.definitionKey}: chưa gắn form.`);
+        // Backend mới: 200 formKey/definition null. Chưa gắn form là
+        // trạng thái hợp lệ -> empty state trong panel, không banner đỏ.
+        setScopeNoForm(true);
+        setScopeVariables(scope.variables);
         return;
       }
       setScopeSchema(schema);
@@ -327,6 +335,13 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       setScopeFormKey(scope.formKey ?? schema.key);
       setUploadedFiles((current) => mergeFiles(current, extractFileRefs(scope.variables)));
     } catch (loadError) {
+      // Backend cũ (chưa redeploy) còn trả 404 no-form: cùng empty state.
+      if (loadError instanceof FormApiError
+          && (loadError.errorCode === 'FORM_PROCESS_HAS_NO_FORM'
+            || loadError.errorCode === 'FORM_CASE_HAS_NO_FORM')) {
+        setScopeNoForm(true);
+        return;
+      }
       setError(`Form ${label.toLowerCase()} ${instance.name || instance.definitionKey}: ${describeError(loadError)}`);
     } finally {
       setScopeLoading(false);
@@ -637,6 +652,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             <button type="button" className="icon-btn" aria-label="Hành động khác"
               title="Hành động khác"><MoreOutlined aria-hidden /></button>
           </Dropdown>
+          <WorkActions identity={identity} locale={locale}
+            onExecuted={() => { void refreshInstances(); void refreshTasks(false); }} />
         </div>
         {notice && <div className="alert success" style={{ marginTop: 12 }}>{notice}</div>}
         {error && <div className="alert error" style={{ marginTop: 12 }}>{error}</div>}
@@ -749,10 +766,17 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
         <section className="card work-empty-detail"><p className="muted">Chưa có mục nào.</p></section>
       )}
       {section === 'tasks' && detailTask && (
+        <>
+        <div className="row" style={{ marginBottom: 8 }}>
+          <WorkActions identity={identity} locale={locale}
+            scopeType="task" scopeId={detailTask.taskId}
+            onExecuted={() => { void refreshTasks(false); void refreshInstances(); }} />
+        </div>
         <TaskDetailPanel identity={identity} task={detailTask}
           onClose={() => { setDetailTask(null); setTaskAutoSuppressed(true); }}
           onChanged={() => void refreshTasks(false)}
           onOpenForm={() => void openTask(detailTask)} />
+        </>
       )}
       {instanceError && (
         <div className="alert error" style={{ marginBottom: 16 }}>{instanceError}</div>
@@ -783,9 +807,18 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             </h2>
             <IconBtn label="Đóng"
               onClick={() => { setScopeInstance(null); setScopeSchema(null);
+                setScopeFormKey(null); setScopeNoForm(false);
                 setSelectedWorkKey(null); setWorkAutoSuppressed(true); }}>
               <CloseOutlined />
             </IconBtn>
+          </div>
+          <div className="row" style={{ marginTop: 8 }}>
+            <WorkActions identity={identity} locale={locale}
+              scopeType={scopeInstance.scopeType === 'process' ? 'bpmn' : 'cmmn'}
+              scopeId={scopeInstance.id}
+              definitionKey={scopeInstance.definitionKey}
+              state={scopeInstance.status ?? undefined}
+              onExecuted={() => { void refreshInstances(); void refreshTasks(false); }} />
           </div>
           {(scopeInstance.definitionKey || scopeFormKey) && (
             <p className="muted">
@@ -795,6 +828,11 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             </p>
           )}
           {scopeLoading && <p className="muted">Loading…</p>}
+          {!scopeLoading && scopeNoForm && !scopeSchema && (
+            <p className="muted work-empty">
+              {locale === 'en' ? 'No form attached' : 'Chưa gắn form'}
+            </p>
+          )}
           {scopeSchema && (
             <AntdFormView
               key={`scope-${scopeInstance.scopeType}-${scopeInstance.id}-${locale}`

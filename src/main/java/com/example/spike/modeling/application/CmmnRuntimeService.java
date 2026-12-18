@@ -12,6 +12,8 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.design.application.SequenceService;
+import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
@@ -67,7 +69,8 @@ public class CmmnRuntimeService {
     }
 
     public record StartResult(String caseInstanceId, String caseDefinitionKey,
-                              List<String> warnings) {
+                              List<String> warnings,
+                              String sequenceValue, String businessKey) {
     }
 
     /** One plan item instance; stage fields name its parent stage when known. */
@@ -105,6 +108,8 @@ public class CmmnRuntimeService {
     private final GenericEventListenerRegistrar eventListenerRegistrar;
     private final HttpTaskCompiler httpTaskCompiler;
     private final ModelingValidationService validationService;
+    private final SequenceService sequenceService;
+    private final AbacResourceService abacResources;
 
     public CmmnRuntimeService(ModelingDefinitionService definitionService,
                               CmmnRepositoryService cmmnRepositoryService,
@@ -117,7 +122,9 @@ public class CmmnRuntimeService {
                               CaseRoleEnforcer caseRoleEnforcer,
                               GenericEventListenerRegistrar eventListenerRegistrar,
                               HttpTaskCompiler httpTaskCompiler,
-                              ModelingValidationService validationService) {
+                              ModelingValidationService validationService,
+                              SequenceService sequenceService,
+                              AbacResourceService abacResources) {
         this.definitionService = definitionService;
         this.cmmnRepositoryService = cmmnRepositoryService;
         this.cmmnRuntimeService = cmmnRuntimeService;
@@ -130,6 +137,8 @@ public class CmmnRuntimeService {
         this.eventListenerRegistrar = eventListenerRegistrar;
         this.httpTaskCompiler = httpTaskCompiler;
         this.validationService = validationService;
+        this.sequenceService = sequenceService;
+        this.abacResources = abacResources;
     }
 
     public DeployResult deploy(String tenantId, String key) {
@@ -203,6 +212,13 @@ public class CmmnRuntimeService {
         List<String> warnings = new ArrayList<>(
                 securityPolicyService.enforce(tenantId, callerUserId, callerGroups,
                         SecurityPolicyKeys.all(definition), "case start"));
+        // Case sequence [observed casesequence]: fail closed before
+        // any deploy side effect when the referenced sequence has no
+        // definition; the value itself is allocated below.
+        CaseSequence caseSequence = caseSequence(definition);
+        if (caseSequence != null) {
+            sequenceService.requireDefined(tenantId, caseSequence.key());
+        }
         if (latestDeployed(tenantId, key) == null) {
             warnings.addAll(deploy(tenantId, key).warnings());
         } else {
@@ -227,13 +243,35 @@ public class CmmnRuntimeService {
                     startVariables.putIfAbsent(initiatorVariable, callerUserId);
                 }
             }
+            String sequenceValue = null;
+            String businessKey = startVariables.get("businessKey")
+                    instanceof String text && !text.isBlank()
+                    ? text.trim() : null;
+            if (caseSequence != null) {
+                // Allocate the formatted business number, expose it
+                // as the configured variable (observed
+                // casesequencevariablename) and as businessKey when
+                // the caller did not supply one [own-decision].
+                sequenceValue = sequenceService
+                        .nextRequired(tenantId, caseSequence.key())
+                        .formattedValue();
+                startVariables.put(caseSequence.variable(),
+                        sequenceValue);
+                if (businessKey == null) {
+                    businessKey = sequenceValue;
+                }
+            }
             var builder = cmmnRuntimeService.createCaseInstanceBuilder()
                     .caseDefinitionKey(key)
                     .variables(startVariables);
+            if (businessKey != null) {
+                builder.businessKey(businessKey);
+            }
             builder.tenantId(effectiveTenant(tenantId));
             CaseInstance instance = builder.start();
             return new StartResult(instance.getId(),
-                    instance.getCaseDefinitionKey(), warnings);
+                    instance.getCaseDefinitionKey(), warnings,
+                    sequenceValue, instance.getBusinessKey());
         } catch (RuntimeException e) {
             throw new ModelingException(ErrorCodes.START_FAILED, 422,
                     "Case start failed for '" + key + "': " + e.getMessage());
@@ -501,7 +539,8 @@ public class CmmnRuntimeService {
                 securityPolicyService.enforce(tenantId, callerUserId, callerGroups,
                         SecurityPolicyKeys.forNode(definition,
                                 planItemDefinitionId),
-                        action));
+                        action,
+                        abacResources.forCase(tenantId, instance)));
         // Case roles (authorizedRoleRefs/performerRef -> groups) are
         // ignored by the engine; enforce them here for trigger/plan.
         warnings.addAll(caseRoleEnforcer.enforce(definition,
@@ -882,6 +921,85 @@ public class CmmnRuntimeService {
                 ? com.example.spike.modeling.domain.ModelingDefaults
                         .DEFAULT_TENANT
                 : tenantId;
+    }
+
+
+    private record CaseSequence(String key, String variable) {
+    }
+
+    /**
+     * Case sequence reference from the editor content: local
+     * {@code caseProps.sequenceKey} (+ {@code sequenceVariable}) and
+     * the observed demo shape {@code casesequence:{key}} +
+     * {@code casesequencevariablename}; XML attributes of the same
+     * names are the fallback. Default variable {@code sequenceValue}.
+     */
+    private CaseSequence caseSequence(ModelingDefinition definition) {
+        JsonNode content = definition.content();
+        JsonNode caseProps = content != null
+                && content.hasNonNull("caseProps")
+                ? content.get("caseProps") : null;
+        String key = JsonNodes.text(caseProps, "sequenceKey");
+        if (key == null) {
+            key = referenceKey(caseProps, "casesequence");
+        }
+        if (key == null) {
+            key = referenceKey(caseProps, "caseSequence");
+        }
+        if (key == null && content != null) {
+            key = JsonNodes.text(content, "sequenceKey");
+        }
+        String variable = firstText(caseProps, "sequenceVariable",
+                "casesequencevariablename", "caseSequenceVariableName",
+                "sequenceVariableName");
+        if (key == null && definition.xml() != null) {
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("(?:sequenceKey|casesequence)"
+                            + "\\s*=\\s*\"([^\"]+)\"")
+                    .matcher(definition.xml());
+            if (matcher.find()) {
+                key = matcher.group(1);
+            }
+            if (variable == null) {
+                java.util.regex.Matcher variableMatcher =
+                        java.util.regex.Pattern.compile(
+                                "(?:casesequencevariablename"
+                                        + "|sequenceVariable)"
+                                        + "\\s*=\\s*\"([^\"]+)\"")
+                                .matcher(definition.xml());
+                if (variableMatcher.find()) {
+                    variable = variableMatcher.group(1);
+                }
+            }
+        }
+        if (key == null || key.isBlank()) {
+            return null;
+        }
+        if (variable == null || !variable.matches("[A-Za-z_]\\w*")) {
+            variable = "sequenceValue";
+        }
+        return new CaseSequence(key.trim(), variable);
+    }
+
+    private String referenceKey(JsonNode props, String field) {
+        JsonNode node = props == null ? null : props.get(field);
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (node.isString()) {
+            return node.asText().isBlank() ? null : node.asText().trim();
+        }
+        return JsonNodes.text(node, "key");
+    }
+
+    private String firstText(JsonNode node, String... fields) {
+        for (String field : fields) {
+            String value = JsonNodes.text(node, field);
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
     }
 
     /** Variable named by caseProps.initiator in the editor content, if valid. */

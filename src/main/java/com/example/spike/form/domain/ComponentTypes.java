@@ -100,7 +100,7 @@ public final class ComponentTypes {
      * component is display-only: detail children never enter the payload.
      */
     public static final String MASTER_DETAIL = "masterDetail";
-    // --- Action / select / table parity components (59 types in total) ----
+    // --- Action / select / table parity components ----
     /** Display-only plain button; optional {@code action} like actionButton. */
     public static final String BUTTON = "button";
     /** Display-only link: {@code href} http/https/mailto/tel or relative. */
@@ -155,6 +155,13 @@ public final class ComponentTypes {
     public static final String ATTACHMENT_LIST = "attachmentList";
     /** Display-only image gallery: optional {@code fileIds[]} / {@code srcs[]} / {@code items[]}. */
     public static final String IMAGE_GALLERY = "imageGallery";
+    /**
+     * Display-only button executing an action model [observed
+     * work-action component]: {@code actionKey} or
+     * {@code actiondefinitionkey:{id,key}}, with the existing
+     * send/response payload mapping fields; never in the payload.
+     */
+    public static final String WORK_ACTION = "work-action";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
@@ -167,7 +174,7 @@ public final class ComponentTypes {
             BUTTON, LINK, LIST, PERSON, CREATE_INSTANCE_BUTTON,
             USER_EVENT_LISTENER_BUTTON, EXPRESSION_BUTTON, SERVICE_BUTTON,
             DATA_OBJECT_SELECT, DATA_OBJECT_TABLE, SERVICE_MODEL_SELECT,
-            SERVICE_MODEL_TABLE, ATTACHMENT_LIST, IMAGE_GALLERY);
+            SERVICE_MODEL_TABLE, ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION);
 
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
@@ -175,7 +182,7 @@ public final class ComponentTypes {
             QUERY_TABLE, BLANK_SPACE, TEXT_DISPLAY, TEXT_LIST, IFRAME, MASTER_DETAIL,
             BUTTON, LINK, LIST, CREATE_INSTANCE_BUTTON, USER_EVENT_LISTENER_BUTTON,
             EXPRESSION_BUTTON, SERVICE_BUTTON, DATA_OBJECT_TABLE, SERVICE_MODEL_TABLE,
-            ATTACHMENT_LIST, IMAGE_GALLERY);
+            ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION);
 
     /** List/viewer display components that may carry {@code columns[]}. */
     public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,

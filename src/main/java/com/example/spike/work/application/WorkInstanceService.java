@@ -73,8 +73,9 @@ public class WorkInstanceService {
                 .filter(i -> {
                     var resource = abacResources.forProcess(tenant, i);
                     return resource.policyKeys().isEmpty()
-                            || securityPolicies.allows(tenant, userId,
-                                    effective, resource.policyKeys(), "view",
+                            || securityPolicies.allowsPermission(tenant,
+                                    userId, effective,
+                                    resource.policyKeys(), "process.view",
                                     resource);
                 })
                 .map(i -> processView(i, definitionNames)).toList();
@@ -101,8 +102,9 @@ public class WorkInstanceService {
                 .filter(i -> {
                     var resource = abacResources.forCase(tenant, i);
                     return resource.policyKeys().isEmpty()
-                            || securityPolicies.allows(tenant, userId,
-                                    effective, resource.policyKeys(), "view",
+                            || securityPolicies.allowsPermission(tenant,
+                                    userId, effective,
+                                    resource.policyKeys(), "case.view",
                                     resource);
                 })
                 .map(i -> caseView(i, definitionNames)).toList();

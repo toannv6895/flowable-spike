@@ -44,9 +44,12 @@ import org.springframework.transaction.annotation.Transactional;
  * transaction. The shared {@code outcome} variable is deliberately NOT
  * written here: gateways branch on it after a task submit, and a scope
  * submit must not overwrite it. No task is completed. Instances of another
- * tenant, unknown
- * instances and instances whose definition carries no scope form all read
- * as 404 with a distinct problemId.
+ * tenant and unknown instances read as 404 with a distinct problemId. An
+ * existing same-tenant instance whose definition carries no scope form is
+ * a legitimate state (event/system-started processes), so reads return the
+ * same view shape with {@code formKey}/{@code definition} null and empty
+ * outcomes; only submitting to such an instance fails 404
+ * ({@code FORM_PROCESS_HAS_NO_FORM} / {@code FORM_CASE_HAS_NO_FORM}).
  */
 @Service
 public class FormScopeService {
@@ -77,7 +80,7 @@ public class FormScopeService {
     }
 
     public Map<String, Object> processForm(String tenantId, String processInstanceId) {
-        ResolvedScope resolved = resolveProcess(tenantId, processInstanceId);
+        ResolvedScope resolved = resolveProcess(tenantId, processInstanceId, false);
         JsonNode definition = definition(tenantId, resolved);
         Map<String, Object> view = baseView(resolved, definition);
         view.put("processInstanceId", processInstanceId);
@@ -91,7 +94,7 @@ public class FormScopeService {
     public FormSubmissionService.Submission submitProcessForm(String tenantId, String processInstanceId,
                                                               String outcome, JsonNode variables,
                                                               String actor) {
-        ResolvedScope resolved = resolveProcess(tenantId, processInstanceId);
+        ResolvedScope resolved = resolveProcess(tenantId, processInstanceId, true);
         JsonNode definition = definition(tenantId, resolved);
         var submission = submissionService.submitAgainst(tenantId, definition, outcome, variables,
                 actor, null, ScopeTypes.PROCESS, processInstanceId);
@@ -100,7 +103,7 @@ public class FormScopeService {
     }
 
     public Map<String, Object> caseForm(String tenantId, String caseInstanceId) {
-        ResolvedScope resolved = resolveCase(tenantId, caseInstanceId);
+        ResolvedScope resolved = resolveCase(tenantId, caseInstanceId, false);
         JsonNode definition = definition(tenantId, resolved);
         Map<String, Object> view = baseView(resolved, definition);
         view.put("caseInstanceId", caseInstanceId);
@@ -114,7 +117,7 @@ public class FormScopeService {
     public FormSubmissionService.Submission submitCaseForm(String tenantId, String caseInstanceId,
                                                            String outcome, JsonNode variables,
                                                            String actor) {
-        ResolvedScope resolved = resolveCase(tenantId, caseInstanceId);
+        ResolvedScope resolved = resolveCase(tenantId, caseInstanceId, true);
         JsonNode definition = definition(tenantId, resolved);
         var submission = submissionService.submitAgainst(tenantId, definition, outcome, variables,
                 actor, null, ScopeTypes.CASE, caseInstanceId);
@@ -122,7 +125,13 @@ public class FormScopeService {
         return submission;
     }
 
-    private ResolvedScope resolveProcess(String tenantId, String processInstanceId) {
+    /**
+     * @param requireForm true on submit (no scope form fails 404); false on
+     *                    read, where a missing scope form resolves with a
+     *                    null formKey so the caller can return an empty view
+     */
+    private ResolvedScope resolveProcess(String tenantId, String processInstanceId,
+                                         boolean requireForm) {
         ProcessInstance instance = runtimeService.createProcessInstanceQuery()
                 .processInstanceId(processInstanceId).singleResult();
         if (instance == null || !sameTenant(tenantId, instance.getTenantId())) {
@@ -133,16 +142,22 @@ public class FormScopeService {
         FormReference reference = processReference(instance);
         String formKey = reference == null ? null : reference.key();
         if (formKey == null || formKey.isBlank()) {
-            throw new FormException(ErrorCodes.PROCESS_HAS_NO_FORM, 404,
-                    ProblemIds.PROCESS_HAS_NO_FORM,
-                    "Process instance " + processInstanceId + " has no process-scope form attached "
-                            + "(no form:reference on the <process> element)");
+            if (requireForm) {
+                throw new FormException(ErrorCodes.PROCESS_HAS_NO_FORM, 404,
+                        ProblemIds.PROCESS_HAS_NO_FORM,
+                        "Process instance " + processInstanceId
+                                + " has no process-scope form attached "
+                                + "(no form:reference on the <process> element)");
+            }
+            formKey = null;
         }
         return new ResolvedScope(ScopeTypes.PROCESS, processInstanceId,
                 instance.getProcessDefinitionKey(), reference, formKey);
     }
 
-    private ResolvedScope resolveCase(String tenantId, String caseInstanceId) {
+    /** Case twin of {@link #resolveProcess(String, String, boolean)}. */
+    private ResolvedScope resolveCase(String tenantId, String caseInstanceId,
+                                      boolean requireForm) {
         CaseInstance instance = cmmnRuntimeService.createCaseInstanceQuery()
                 .caseInstanceId(caseInstanceId).singleResult();
         if (instance == null || !sameTenant(tenantId, instance.getTenantId())) {
@@ -153,10 +168,13 @@ public class FormScopeService {
         FormReference reference = caseReference(instance);
         String formKey = reference == null ? null : reference.key();
         if (formKey == null || formKey.isBlank()) {
-            throw new FormException(ErrorCodes.CASE_HAS_NO_FORM, 404,
-                    ProblemIds.CASE_HAS_NO_FORM,
-                    "Case instance " + caseInstanceId + " has no case-scope form attached "
-                            + "(no form:reference on the <case> or <casePlanModel> element)");
+            if (requireForm) {
+                throw new FormException(ErrorCodes.CASE_HAS_NO_FORM, 404,
+                        ProblemIds.CASE_HAS_NO_FORM,
+                        "Case instance " + caseInstanceId + " has no case-scope form attached "
+                                + "(no form:reference on the <case> or <casePlanModel> element)");
+            }
+            formKey = null;
         }
         return new ResolvedScope(ScopeTypes.CASE, caseInstanceId,
                 instance.getCaseDefinitionKey(), reference, formKey);
@@ -190,6 +208,11 @@ public class FormScopeService {
     }
 
     private JsonNode definition(String tenantId, ResolvedScope resolved) {
+        if (resolved.formKey() == null) {
+            // Read of an instance with no scope form: empty view, no lookup.
+            // A present-but-unknown form key still fails in getRequired.
+            return null;
+        }
         Integer version = resolved.reference() == null ? null : resolved.reference().version();
         return definitionService.getRequired(tenantId, resolved.formKey(), version);
     }
@@ -228,7 +251,7 @@ public class FormScopeService {
     }
 
     private JsonNode outcomes(JsonNode definition) {
-        JsonNode outcomes = definition.get(FormFields.OUTCOMES);
+        JsonNode outcomes = definition == null ? null : definition.get(FormFields.OUTCOMES);
         return outcomes == null ? objectMapper.createArrayNode() : outcomes;
     }
 

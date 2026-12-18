@@ -10,6 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
+import com.example.spike.security.abac.AbacModels.ParentContext;
 import com.example.spike.security.abac.AbacModels.ResourceContext;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;
@@ -63,6 +64,7 @@ public class AbacResourceService {
         String definitionKey = null;
         String initiator = text(variables, "initiator", "srInitiator");
         String owner = task.getOwner();
+        ParentContext parent = null;
         if (task.getProcessInstanceId() != null) {
             ProcessInstance instance = runtimeService
                     .createProcessInstanceQuery()
@@ -73,8 +75,14 @@ public class AbacResourceService {
                 if (initiator == null) {
                     initiator = instance.getStartUserId();
                 }
-                links = merge(links, runtimeService
-                        .getIdentityLinksForProcessInstance(instance.getId()));
+                List<IdentityLink> processLinks = runtimeService
+                        .getIdentityLinksForProcessInstance(instance.getId());
+                links = merge(links, processLinks);
+                Map<String, Object> parentVariables = safeVariables(
+                        () -> runtimeService.getVariables(instance.getId()));
+                parent = parentContext("process", instance.getId(),
+                        processLinks, instance.getStartUserId(),
+                        parentVariables);
             }
         }
         if (task.getScopeId() != null) {
@@ -86,11 +94,29 @@ public class AbacResourceService {
                 if (initiator == null) {
                     initiator = caseInstance.getStartUserId();
                 }
+                List<IdentityLink> caseLinks = safeLinks(
+                        () -> cmmnRuntimeService
+                                .getIdentityLinksForCaseInstance(
+                                        caseInstance.getId()));
+                links = merge(links, caseLinks);
+                Map<String, Object> parentVariables = safeVariables(
+                        () -> cmmnRuntimeService.getVariables(
+                                caseInstance.getId()));
+                parent = parentContext("case", caseInstance.getId(),
+                        caseLinks, caseInstance.getStartUserId(),
+                        parentVariables);
             }
         }
-        return build(tenant, "task", task.getId(), definitionKey,
-                cmmn ? "cmmn" : "bpmn", owner, task.getAssignee(), links,
-                initiator, variables);
+        ResourceContext resource = build(tenant, "task", task.getId(),
+                definitionKey, cmmn ? "cmmn" : "bpmn", owner,
+                task.getAssignee(), links, initiator, variables);
+        return parent == null ? resource : new ResourceContext(
+                resource.resourceType(), resource.resourceId(),
+                resource.definitionKey(), resource.owner(),
+                resource.assignee(), resource.candidateUsers(),
+                resource.candidateGroups(), resource.participants(),
+                resource.watchers(), resource.initiator(),
+                resource.variables(), resource.policyKeys(), parent);
     }
 
     public ResourceContext forProcess(String tenant,
@@ -103,7 +129,8 @@ public class AbacResourceService {
         }
         return build(tenant, "process", instance.getId(),
                 instance.getProcessDefinitionKey(), "bpmn",
-                text(variables, "owner", "caseOwner"), null,
+                text(variables, "owner", "caseOwner"),
+                text(variables, "assignee", "caseAssignee"),
                 runtimeService.getIdentityLinksForProcessInstance(
                         instance.getId()),
                 initiator, variables);
@@ -118,8 +145,11 @@ public class AbacResourceService {
         }
         return build(tenant, "case", instance.getId(),
                 instance.getCaseDefinitionKey(), "cmmn",
-                text(variables, "owner", "caseOwner"), null,
-                List.of(), initiator, variables);
+                text(variables, "owner", "caseOwner"),
+                text(variables, "assignee", "caseAssignee"),
+                safeLinks(() -> cmmnRuntimeService
+                        .getIdentityLinksForCaseInstance(instance.getId())),
+                initiator, variables);
     }
 
     private ResourceContext build(String tenant, String type, String id,
@@ -175,6 +205,62 @@ public class AbacResourceService {
                 List.copyOf(candidateUsers), List.copyOf(candidateGroups),
                 List.copyOf(participants), List.copyOf(watchers), initiator,
                 variables, policyKeys);
+    }
+
+    /** Parent relations for validate-in-parent checks. */
+    private ParentContext parentContext(String type, String id,
+                                        List<IdentityLink> links,
+                                        String startUserId,
+                                        Map<String, Object> variables) {
+        List<String> candidateUsers = new ArrayList<>();
+        List<String> candidateGroups = new ArrayList<>();
+        List<String> participants = new ArrayList<>();
+        List<String> watchers = new ArrayList<>();
+        String initiator = text(variables, "initiator", "srInitiator");
+        if (initiator == null) {
+            initiator = startUserId;
+        }
+        for (IdentityLink link : links == null ? List.<IdentityLink>of()
+                : links) {
+            switch (link.getType() == null ? "" : link.getType()) {
+                case IdentityLinkType.CANDIDATE -> {
+                    add(candidateUsers, link.getUserId());
+                    add(candidateGroups, link.getGroupId());
+                }
+                case IdentityLinkType.PARTICIPANT -> {
+                    add(participants, link.getUserId());
+                    add(participants, link.getGroupId() == null ? null
+                            : "group:" + link.getGroupId());
+                }
+                case "watcher" -> {
+                    add(watchers, link.getUserId());
+                    add(watchers, link.getGroupId() == null ? null
+                            : "group:" + link.getGroupId());
+                }
+                default -> {
+                }
+            }
+        }
+        addAll(participants, variables.get("participantUsers"));
+        addAll(participants, variables.get("participants"));
+        addAll(watchers, variables.get("watcherUsers"));
+        addAll(watchers, variables.get("watchers"));
+        return new ParentContext(type, id,
+                text(variables, "owner", "caseOwner"),
+                text(variables, "assignee", "caseAssignee"),
+                List.copyOf(candidateUsers), List.copyOf(candidateGroups),
+                List.copyOf(participants), List.copyOf(watchers),
+                initiator);
+    }
+
+    private List<IdentityLink> safeLinks(
+            java.util.function.Supplier<List<IdentityLink>> supplier) {
+        try {
+            List<IdentityLink> links = supplier.get();
+            return links == null ? List.of() : links;
+        } catch (RuntimeException e) {
+            return List.of();
+        }
     }
 
     private Set<String> definitionPolicyKeys(String tenant, String modelType,

@@ -26,12 +26,15 @@ public final class DatasourceTypes {
     public static final String TASKS = "tasks";
     public static final String CASES = "cases";
     public static final String PROCESSES = "processes";
+    /** Query model (model types đợt 1): {type:"queryModel", queryKey,
+     *  sourceIndex?}; frontend POSTs the query endpoint directly. */
+    public static final String QUERY_MODEL = "queryModel";
 
     public static final Set<String> VALUES = Set.of(STATIC, MASTER_DATA, SERVICE_REGISTRY,
             DATA_OBJECT);
     /** Datasource types a page datatable may use (form components use VALUES). */
     public static final Set<String> PAGE_VALUES = Set.of(STATIC, MASTER_DATA, SERVICE_REGISTRY,
-            SLA_DEFINITIONS, DATA_OBJECT, QUERY, TASKS, CASES, PROCESSES);
+            SLA_DEFINITIONS, DATA_OBJECT, QUERY, TASKS, CASES, PROCESSES, QUERY_MODEL);
 
     private DatasourceTypes() {
     }

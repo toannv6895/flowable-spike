@@ -1531,3 +1531,18 @@ html, body { overflow-x: clip; }
 .flw-attach-thumb:disabled{cursor:default}
 .flw-attach-card-foot{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
 .builder-check-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:4px 10px}
+
+/* Model types đợt 1: security matrix / query params / sequence preview */
+.security-matrix-wrap{overflow-x:auto;margin-top:10px;max-width:100%}
+.security-matrix{border-collapse:collapse;min-width:520px;width:100%}
+.security-matrix th,.security-matrix td{padding:4px 8px;text-align:center;border-bottom:1px solid var(--border,#e5e7eb);white-space:nowrap}
+.security-matrix th:first-child,.security-matrix td:first-child{text-align:left;text-transform:capitalize}
+.security-matrix th span{margin-left:6px;font-weight:500}
+.query-params{display:grid;gap:6px;margin:8px 0 12px}
+.query-param-row{gap:8px;flex-wrap:wrap}
+.query-param-row>.ant-input{flex:1 1 140px;min-width:0}
+.code-input{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.sequence-preview{border:1px solid var(--border,#e5e7eb);border-radius:6px;padding:2px 10px}
+.work-actions-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+@media (max-width:640px){.security-matrix{min-width:460px}}
+.doc-model-fields .ant-switch,.doc-model-fields .ant-checkbox-wrapper{justify-self:start}

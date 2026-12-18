@@ -49,6 +49,7 @@ import {
   ImageGalleryView, ListView, MasterDetailView, PdfViewerView,
   QueryTableView, ServiceModelTableView, UnifiedPageDataView, WorkListView,
 } from './AntdDisplay';
+import { WorkActionView } from './modeltypes/WorkActionView';
 import {
   EMPTY_PAGE_CONTEXT, PageContext, resolveExpression, resolveParameters,
 } from '../formspike/pageUnify';
@@ -986,6 +987,11 @@ function renderComponent(
         />
       );
     }
+    case 'work-action':
+      return (
+        <WorkActionView identity={ctx.identity} component={c}
+          locale={ctx.locale} values={scope} />
+      );
     case 'actionButton':
     case 'button':
     case 'createInstanceButton':

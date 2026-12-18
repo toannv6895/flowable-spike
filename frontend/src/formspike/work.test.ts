@@ -167,6 +167,24 @@ describe('work form scope contract (process/case instance)', () => {
     expect(normalizeScopeForm(null).schema).toBeNull();
   });
 
+  it('normalizes no-form scope payload (formKey/definition null) as empty', () => {
+    const scope = normalizeScopeForm({
+      scopeType: 'process',
+      scopeId: 'p-noform',
+      processInstanceId: 'p-noform',
+      processDefinitionKey: 'loanEventProcess',
+      formKey: null,
+      definition: null,
+      variables: { loanId: 'L-1' },
+      outcomes: [],
+    });
+    expect(scope.scopeType).toBe('process');
+    expect(scope.scopeId).toBe('p-noform');
+    expect(scope.formKey).toBeUndefined();
+    expect(scope.schema).toBeNull();
+    expect(scope.variables).toEqual({ loanId: 'L-1' });
+  });
+
   it('normalizes form definition list for the builder picker', () => {
     expect(normalizeFormDefinitionList({
       items: [

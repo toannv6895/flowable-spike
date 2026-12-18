@@ -41,6 +41,7 @@ import {
   normalizeDefinitions, previewSource, thumbnailSource,
 } from './documents/logic';
 import { aggregateRows, chartPoints, effectiveBlocks } from '../formspike/pageBuilder';
+import { modelTypesApi } from './modeltypes/api';
 
 export type Row = Record<string, unknown>;
 
@@ -239,6 +240,11 @@ function rowsFromPayload(payload: unknown): { rows: Row[]; total: number } {
   if (Array.isArray(payload)) {
     const rows = payload.filter(isRecord);
     return { rows, total: rows.length };
+  }
+  if (isRecord(payload) && Array.isArray(payload.data)) {
+    // Query model endpoint: {data,total,page,perPage}.
+    const rows = payload.data.filter(isRecord);
+    return { rows, total: typeof payload.total === 'number' ? payload.total : rows.length };
   }
   if (isRecord(payload) && Array.isArray(payload.items)) {
     const rows = payload.items.filter(isRecord);
@@ -1650,8 +1656,22 @@ function RichDataTable(props: {
       JSON.parse(filtersKey) as Record<string, string>)) {
       if (value) query.set(`f_${field}`, value);
     }
-    requestJson<Record<string, unknown>>(props.identity,
-      `${pageDataUrl(props.pageKey)}?${query.toString()}`)
+    const queryDs = c.pageDatasource?.type === 'queryModel'
+      ? c.pageDatasource : null;
+    const fetchRows: Promise<Record<string, unknown>> = queryDs
+      ? modelTypesApi.runQuery(props.identity, queryDs.queryKey,
+        queryDs.sourceIndex ?? 'case-instances', {
+          parameters: {
+            ...(queryDs.parameters ?? {}), ...parameters,
+            ...(effectiveKeyword ? { keyword: effectiveKeyword } : {}),
+          },
+          page: c.infiniteScroll ? 1 : page,
+          perPage: c.infiniteScroll ? page * pageSize : pageSize,
+          sorts: sort ? [{ field: sort.field, order: sort.dir }] : [],
+        }) as Promise<Record<string, unknown>>
+      : requestJson<Record<string, unknown>>(props.identity,
+        `${pageDataUrl(props.pageKey)}?${query.toString()}`);
+    fetchRows
       .then((body) => {
         if (!alive) return;
         const result = rowsFromPayload(body);

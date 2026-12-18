@@ -39,7 +39,10 @@ export type ComponentType =
   | 'serviceModelTable' | 'attachmentList' | 'imageGallery'
   // Page-only (hợp nhất Page/Form): datatable generic + KPI + scope detail,
   // đăng ký palette dùng chung với cờ pageOnly, không hiện ở Form.
-  | 'datatable' | 'kpi' | 'scopeDetail';
+  | 'datatable' | 'kpi' | 'scopeDetail'
+  // Action model (đợt 1): nút chạy action theo actionKey /
+  // actiondefinitionkey:{key} (shape observed), form + page.
+  | 'work-action';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -50,7 +53,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'button', 'link', 'list', 'createInstanceButton',
   'userEventListenerButton', 'expressionButton', 'serviceButton',
   'dataObjectTable', 'serviceModelTable', 'attachmentList', 'imageGallery',
-  'datatable', 'kpi', 'scopeDetail',
+  'datatable', 'kpi', 'scopeDetail', 'work-action',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -413,6 +416,10 @@ export interface FormComponent {
   /** Datatable: click dòng mở detail scope (case/process/task) trong drawer. */
   rowClickScopeType?: 'case' | 'process' | 'task';
   rowClickIdField?: string;
+  /** work-action: key action model; actiondefinitionkey là shape
+   *  observed {id,key} khi import. */
+  actionKey?: string;
+  actiondefinitionkey?: { id?: string; key: string };
   /** createInstanceButton: URL hash điều hướng sau khi tạo ({{...}}). */
   navigationUrl?: string;
   /** Button types + modal trigger: variant/size nút (mặc định default/middle). */
@@ -551,7 +558,8 @@ export type PageDatasource =
       parameters?: Record<string, unknown>;
       url?: string;
     }
-  | { type: 'static'; items: Record<string, unknown>[]; url?: string; parameters?: Record<string, unknown> };
+  | { type: 'static'; items: Record<string, unknown>[]; url?: string; parameters?: Record<string, unknown> }
+  | { type: 'queryModel'; queryKey: string; sourceIndex?: string; url?: string; parameters?: Record<string, unknown> };
 
 export type PageDatasourceType = PageDatasource['type'];
 

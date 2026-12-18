@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.example.spike.action.application.ActionDefinitionService;
 import com.example.spike.content.application.ContentDefinitionService;
+import com.example.spike.query.application.QueryDefinitionService;
 import com.example.spike.content.application.TemplateService;
 import com.example.spike.datadictionary.application.DataDictionaryService;
 import com.example.spike.datadictionary.domain.DataDictionaryDefinition;
@@ -99,7 +101,12 @@ public class AppPackageService {
     private static final List<String> DEPLOY_ORDER = List.of(
             ModelTypes.DATA_DICTIONARY, ModelTypes.DATA_OBJECT,
             ModelTypes.MASTER_DATA, ModelTypes.SERVICE, ModelTypes.SLA,
-            ModelTypes.EVENT, ModelTypes.CHANNEL, ModelTypes.FORM,
+            ModelTypes.EVENT, ModelTypes.CHANNEL,
+            // Đợt 1: security/sequence before the bpmn/cmmn that
+            // reference them; query/action before the form/page that
+            // reference them.
+            ModelTypes.SECURITY, ModelTypes.SEQUENCE,
+            ModelTypes.QUERY, ModelTypes.ACTION, ModelTypes.FORM,
             ModelTypes.DOCUMENT, ModelTypes.TEMPLATE, ModelTypes.PAGE, ModelTypes.DMN, ModelTypes.BPMN,
             ModelTypes.CMMN);
 
@@ -122,6 +129,10 @@ public class AppPackageService {
     private final WorkspaceAppConfigService workspaceAppConfigs;
     private final ContentDefinitionService contentDefinitions;
     private final TemplateService templateDefinitions;
+    private final ActionDefinitionService actionDefinitions;
+    private final QueryDefinitionService queryDefinitions;
+    private final SecurityPolicyService securityPolicies;
+    private final SequenceService sequenceDefinitions;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public AppPackageService(DesignAppRepository apps,
@@ -142,7 +153,11 @@ public class AppPackageService {
                              ChannelDefinitionService channelDefinitions,
                              WorkspaceAppConfigService workspaceAppConfigs,
                              ContentDefinitionService contentDefinitions,
-                             TemplateService templateDefinitions) {
+                             TemplateService templateDefinitions,
+                             ActionDefinitionService actionDefinitions,
+                             QueryDefinitionService queryDefinitions,
+                             SecurityPolicyService securityPolicies,
+                             SequenceService sequenceDefinitions) {
         this.apps = apps;
         this.models = models;
         this.packages = packages;
@@ -162,6 +177,10 @@ public class AppPackageService {
         this.workspaceAppConfigs = workspaceAppConfigs;
         this.contentDefinitions = contentDefinitions;
         this.templateDefinitions = templateDefinitions;
+        this.actionDefinitions = actionDefinitions;
+        this.queryDefinitions = queryDefinitions;
+        this.securityPolicies = securityPolicies;
+        this.sequenceDefinitions = sequenceDefinitions;
     }
 
     /** Deploys the app's current models as a new package version. */
@@ -476,6 +495,21 @@ public class AppPackageService {
             case ModelTypes.TEMPLATE -> new Snapshot(
                     templateDefinitions.modelSnapshot(tenant, refKey),
                     templateDefinitions.modelVersion(tenant, refKey));
+            case ModelTypes.ACTION -> new Snapshot(
+                    actionDefinitions.modelSnapshot(tenant, refKey),
+                    actionDefinitions.modelVersion(tenant, refKey));
+            case ModelTypes.QUERY -> new Snapshot(
+                    queryDefinitions.modelSnapshot(tenant, refKey),
+                    queryDefinitions.modelVersion(tenant, refKey));
+            case ModelTypes.SECURITY -> new Snapshot(
+                    securityPolicies.modelSnapshot(tenant, refKey),
+                    securityPolicies.modelVersion(tenant, refKey));
+            // Sequence snapshot is the definition only; the counter
+            // is runtime state and never rolls back (see manifest
+            // note in storePackage).
+            case ModelTypes.SEQUENCE -> new Snapshot(
+                    sequenceDefinitions.modelSnapshot(tenant, refKey),
+                    sequenceDefinitions.modelVersion(tenant, refKey));
             case ModelTypes.SERVICE -> {
                 ServiceDefinition definition =
                         serviceDefinitions.getRequired(tenant, refKey);
@@ -578,6 +612,18 @@ public class AppPackageService {
             case ModelTypes.TEMPLATE -> new DeployOutcome(
                     templateDefinitions.deployModel(tenant, refKey,
                             snapshot.deepCopy()).version(), null);
+            case ModelTypes.ACTION -> new DeployOutcome(
+                    actionDefinitions.deployModel(tenant, refKey,
+                            snapshot.deepCopy()).version(), null);
+            case ModelTypes.QUERY -> new DeployOutcome(
+                    queryDefinitions.deployModel(tenant, refKey,
+                            snapshot.deepCopy()).version(), null);
+            case ModelTypes.SECURITY -> new DeployOutcome(
+                    securityPolicies.deployModel(tenant, refKey,
+                            snapshot.deepCopy(), actor).version(), null);
+            case ModelTypes.SEQUENCE -> new DeployOutcome(
+                    sequenceDefinitions.deployModel(tenant, refKey,
+                            snapshot.deepCopy()).version(), null);
             case ModelTypes.SERVICE -> new DeployOutcome(serviceDefinitions
                     .deploy(objectMapper.convertValue(
                             snapshot, ServiceDefinition.class)).version(), null);
@@ -643,6 +689,17 @@ public class AppPackageService {
         manifest.put("actor", actor);
         manifest.put("deployedAt", Instant.now().toString());
         manifest.set("models", entries);
+        for (JsonNode entry : entries) {
+            if (ModelTypes.SEQUENCE.equals(
+                    entry.path("type").asText())) {
+                manifest.putArray("notes").add(
+                        "Sequence counters are runtime state: package "
+                                + "deploy/rollback restores the sequence "
+                                + "definition only and does not rewind "
+                                + "allocated values");
+                break;
+            }
+        }
         if (workspaceApp != null) {
             manifest.set("workspaceApp", workspaceApp);
         }
@@ -713,6 +770,12 @@ public class AppPackageService {
             modelViews.add(model);
         }
         view.put("models", modelViews);
+        if (manifest.hasNonNull("notes")) {
+            List<String> notes = new ArrayList<>();
+            manifest.get("notes").forEach(
+                    note -> notes.add(note.asText()));
+            view.put("notes", notes);
+        }
         if (manifest.hasNonNull("workspaceApp")) {
             view.put("workspaceApp", objectMapper.convertValue(
                     manifest.get("workspaceApp"), Map.class));

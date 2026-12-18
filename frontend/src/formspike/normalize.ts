@@ -690,7 +690,9 @@ export interface ScopeForm {
 }
 
 /** GET /api/forms/process-instances/{id} | case-instances/{id}:
- *  {scopeType,scopeId,formKey,definition,variables,outcomes}. */
+ *  {scopeType,scopeId,formKey,definition,variables,outcomes}.
+ *  Instance chưa gắn scope form: formKey/definition null, outcomes [] ->
+ *  schema null, formKey undefined, variables vẫn giữ. */
 export function normalizeScopeForm(payload: unknown): ScopeForm {
   const record = isRecord(payload) ? payload : {};
   const runtime = normalizeRuntimeForm(payload);

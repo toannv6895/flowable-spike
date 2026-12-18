@@ -14,6 +14,8 @@ import com.example.spike.assignment.application.AssignmentTargetService;
 import com.example.spike.design.domain.DesignDefaults;
 import com.example.spike.design.domain.DesignException;
 import com.example.spike.design.domain.ErrorCodes;
+import com.example.spike.design.domain.ModelTypes;
+import com.example.spike.design.domain.SecurityPermissions;
 import com.example.spike.design.infrastructure.persistence.DesignSecurityPolicyEntity;
 import com.example.spike.design.infrastructure.persistence.DesignSecurityPolicyRepository;
 import com.example.spike.modeling.domain.ModelingDefaults;
@@ -26,6 +28,8 @@ import com.example.spike.security.abac.AbacModels.ResourceContext;
 import com.example.spike.security.abac.AbacModels.Rule;
 import com.example.spike.modeling.domain.ModelingException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +60,22 @@ import org.springframework.transaction.annotation.Transactional;
  * and passes a defined policy with a warning; in oidc mode the bridge
  * always declares groups (sentinel when the token has none), so that
  * allowance cannot trigger there.
+ *
+ * <p>Model type {@code security} [observed-demo shape
+ * {@code {key,name,type:"security",validate*PermissionInParent,
+ * permissionMappings:[{key,definition:{label,permissionValues}}]}}]
+ * wraps this registry: when a policy carries the 61-permission
+ * matrix, fine permissions are decided by the caller's instance
+ * relation (owner/assignee/candidate/participant/watcher) and the
+ * validate-in-parent flags additionally require the corresponding
+ * permission on the parent instance. Precedence: ABAC deny rules,
+ * then the matrix (when present and the action maps to a fine key),
+ * then legacy groups/targets and allow rules — so a legacy policy
+ * without a matrix behaves exactly as before, and adding a matrix
+ * never opens a fine permission the matrix denies. Actions with no
+ * fine key (start/approve/admin) are not matrix-governed. Delete is
+ * soft and blocked (409) while a model references the key; a deleted
+ * policy reads as undefined (422).
  */
 @Service
 public class SecurityPolicyService {
@@ -64,40 +84,138 @@ public class SecurityPolicyService {
                          List<String> allowedGroups,
                          List<AssignmentTarget> assignmentTargets,
                          List<Rule> rules,
-                         String updatedAt) {
+                         String updatedAt,
+                         String name,
+                         JsonNode permissionMappings,
+                         boolean validateReadPermissionInParent,
+                         boolean validateWritePermissionInParent,
+                         boolean validateDeletePermissionInParent,
+                         long usageCount) {
     }
+
+    public static final String SEED_KEY = "defaultSecurityPolicy";
+    public static final String SEED_NAME = "Default Security Policy";
 
     private final DesignSecurityPolicyRepository policies;
     private final AssignmentTargetService assignmentTargets;
     private final AbacEvaluator abacEvaluator;
     private final UnifiedAuditService audit;
+    private final ModelReferenceScanner references;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public SecurityPolicyService(DesignSecurityPolicyRepository policies,
                                  AssignmentTargetService assignmentTargets,
                                  AbacEvaluator abacEvaluator,
-                                 UnifiedAuditService audit) {
+                                 UnifiedAuditService audit,
+                                 ModelReferenceScanner references) {
         this.policies = policies;
         this.assignmentTargets = assignmentTargets;
         this.abacEvaluator = abacEvaluator;
         this.audit = audit;
+        this.references = references;
     }
 
+    @Transactional
     public List<Policy> list(String tenantId) {
+        String tenant = tenant(tenantId);
+        ensureSeed(tenant);
         Map<String, Policy> latest = new LinkedHashMap<>();
         for (DesignSecurityPolicyEntity row : policies
-                .findByTenantIdOrderByPolicyKeyAscVersionDesc(tenant(tenantId))) {
-            latest.putIfAbsent(row.getPolicyKey(), view(row));
+                .findByTenantIdOrderByPolicyKeyAscVersionDesc(tenant)) {
+            latest.putIfAbsent(row.getPolicyKey(),
+                    row.isDeleted() ? null : view(tenant, row));
         }
+        latest.values().removeIf(java.util.Objects::isNull);
         return new ArrayList<>(latest.values());
     }
 
+    @Transactional
     public Policy getRequired(String tenantId, String key) {
+        String tenant = tenant(tenantId);
+        ensureSeed(tenant);
         return policies.findFirstByTenantIdAndPolicyKeyOrderByVersionDesc(
-                        tenant(tenantId), key)
-                .map(this::view)
+                        tenant, key)
+                .filter(row -> !row.isDeleted())
+                .map(row -> view(tenant, row))
                 .orElseThrow(() -> new DesignException(ErrorCodes.NOT_FOUND, 404,
                         "Security policy '" + key + "' not found"));
+    }
+
+    /**
+     * Model deploy (PUT security-models/{key}): same save as the
+     * legacy registry endpoint, with the path key winning.
+     */
+    @Transactional
+    public Policy deployModel(String tenantId, String key, JsonNode body,
+                              String actor) {
+        ObjectNode copy = body != null && body.isObject()
+                ? (ObjectNode) body.deepCopy()
+                : objectMapper.createObjectNode();
+        copy.put("key", key);
+        return save(tenantId, copy, actor);
+    }
+
+    /** Model JSON snapshot for app-package deploy (observed shape). */
+    @Transactional
+    public ObjectNode modelSnapshot(String tenantId, String key) {
+        Policy policy = getRequired(tenantId, key);
+        ObjectNode snapshot = objectMapper.createObjectNode();
+        snapshot.put("key", policy.key());
+        snapshot.put("name", policy.name());
+        snapshot.put("type", ModelTypes.SECURITY);
+        snapshot.put("validateReadPermissionInParent",
+                policy.validateReadPermissionInParent());
+        snapshot.put("validateWritePermissionInParent",
+                policy.validateWritePermissionInParent());
+        snapshot.put("validateDeletePermissionInParent",
+                policy.validateDeletePermissionInParent());
+        if (policy.permissionMappings() != null) {
+            snapshot.set("permissionMappings",
+                    policy.permissionMappings().deepCopy());
+        }
+        if (!policy.allowedGroups().isEmpty()) {
+            ArrayNode groups = snapshot.putArray("allowedGroups");
+            policy.allowedGroups().forEach(groups::add);
+        }
+        if (!policy.assignmentTargets().isEmpty()) {
+            snapshot.set("assignmentTargets",
+                    objectMapper.valueToTree(policy.assignmentTargets()));
+        }
+        if (!policy.rules().isEmpty()) {
+            snapshot.set("rules",
+                    objectMapper.valueToTree(policy.rules()));
+        }
+        return snapshot;
+    }
+
+    public int modelVersion(String tenantId, String key) {
+        return getRequired(tenantId, key).version();
+    }
+
+    /**
+     * Soft delete of the latest version; blocked (409) while a
+     * design/modeling/form/page model references the key. A deleted
+     * policy evaluates as undefined (422 fail-closed).
+     */
+    @Transactional
+    public Map<String, Object> deleteModel(String tenantId, String key) {
+        String tenant = tenant(tenantId);
+        ensureSeed(tenant);
+        DesignSecurityPolicyEntity latest = policies
+                .findFirstByTenantIdAndPolicyKeyOrderByVersionDesc(tenant, key)
+                .filter(row -> !row.isDeleted())
+                .orElseThrow(() -> new DesignException(ErrorCodes.NOT_FOUND,
+                        404, "Security policy '" + key + "' not found"));
+        List<String> refs = references.references(tenant,
+                ModelTypes.SECURITY, key);
+        if (!refs.isEmpty()) {
+            throw new DesignException(ErrorCodes.MODEL_IN_USE, 409,
+                    "Security policy '" + key + "' is referenced by "
+                            + refs);
+        }
+        latest.setDeleted(true);
+        policies.save(latest);
+        return Map.of("key", key, "tenantId", tenant, "deleted", true);
     }
 
     /**
@@ -122,15 +240,39 @@ public class SecurityPolicyService {
                     "Field 'key' is required and must match "
                             + DesignDefaults.KEY_PATTERN);
         }
-        List<String> allowedGroups = parseGroups(body == null ? null
-                : body.get("allowedGroups"));
-        List<AssignmentTarget> targets = parseTargets(body);
-        List<Rule> rules = parseRules(body);
-        if (allowedGroups.isEmpty() && targets.isEmpty() && rules.isEmpty()) {
+        // Absent fields keep the previous version's values, so the
+        // CMMN editor rule sync ({key, rules}) cannot wipe a matrix
+        // authored in the security model editor, and vice versa.
+        // An explicit empty array / null clears a field.
+        var previous = policies
+                .findFirstByTenantIdAndPolicyKeyOrderByVersionDesc(tenant, key)
+                .filter(row -> !row.isDeleted());
+        List<String> allowedGroups = body != null
+                && body.has("allowedGroups")
+                ? parseGroups(body.get("allowedGroups"))
+                : previous.map(row -> parseGroupsText(row.getAllowedGroups()))
+                        .orElse(List.of());
+        List<AssignmentTarget> targets = body != null
+                && (body.has("assignmentTargets")
+                        || body.has("assignmentTarget"))
+                ? parseTargets(body)
+                : previous.map(row -> parseTargetsJson(
+                        row.getAssignmentTargetsJson())).orElse(List.of());
+        List<Rule> rules = body != null && body.has("rules")
+                ? parseRules(body)
+                : previous.map(row -> parseRulesJson(row.getRulesJson()))
+                        .orElse(List.of());
+        JsonNode matrix = body != null && body.has("permissionMappings")
+                ? parseMatrix(body.get("permissionMappings"))
+                : previous.map(row -> readMatrix(
+                        row.getPermissionMappingsJson())).orElse(null);
+        if (allowedGroups.isEmpty() && targets.isEmpty() && rules.isEmpty()
+                && matrix == null) {
             throw new DesignException(ErrorCodes.INVALID, 400,
                     "Field 'allowedGroups' must name at least one group, "
                             + "'assignmentTargets' at least one target, "
-                            + "or 'rules' at least one ABAC rule");
+                            + "'rules' at least one ABAC rule, or "
+                            + "'permissionMappings' the permission matrix");
         }
         validateRules(tenant, rules);
         if (!targets.isEmpty()) {
@@ -148,16 +290,33 @@ public class SecurityPolicyService {
                 .map(e -> e.getVersion() + 1).orElse(1);
         DesignSecurityPolicyEntity entity = new DesignSecurityPolicyEntity(tenant, key,
                 String.join(",", allowedGroups), version, Instant.now());
+        entity.setName(body != null && body.hasNonNull("name")
+                ? body.get("name").asText().trim()
+                : previous.map(DesignSecurityPolicyEntity::getName)
+                        .orElse(null));
         entity.setAssignmentTargetsJson(targets.isEmpty() ? null
                 : objectMapper.writeValueAsString(targets));
         entity.setRulesJson(rules.isEmpty() ? null
                 : objectMapper.writeValueAsString(rules));
-        Policy saved = view(policies.save(entity));
+        entity.setPermissionMappingsJson(matrix == null ? null
+                : matrix.toString());
+        entity.setValidateReadInParent(flag(body, previous,
+                "validateReadPermissionInParent", "validateReadInParent",
+                DesignSecurityPolicyEntity::isValidateReadInParent));
+        entity.setValidateWriteInParent(flag(body, previous,
+                "validateWritePermissionInParent", "validateWriteInParent",
+                DesignSecurityPolicyEntity::isValidateWriteInParent));
+        entity.setValidateDeleteInParent(flag(body, previous,
+                "validateDeletePermissionInParent",
+                "validateDeleteInParent",
+                DesignSecurityPolicyEntity::isValidateDeleteInParent));
+        Policy saved = view(tenant, policies.save(entity));
         audit.record(tenant, AuditDefaults.CONFIG, "security-policy.save",
                 actor, "securityPolicy", key, AuditDefaults.SUCCESS,
                 "version=" + saved.version() + " groups="
                         + allowedGroups.size() + " targets=" + targets.size()
-                        + " rules=" + rules.size());
+                        + " rules=" + rules.size() + " matrix="
+                        + (matrix == null ? 0 : matrix.size()));
         return saved;
     }
 
@@ -228,12 +387,118 @@ public class SecurityPolicyService {
                              Set<String> callerGroups, String policyKey,
                              String action, ResourceContext resource,
                              boolean auditDecision) {
+        return evaluateInternal(tenantId, callerUserId, callerGroups,
+                policyKey, action, null, resource, auditDecision);
+    }
+
+    /**
+     * One fine-permission decision (e.g. {@code task.document.create})
+     * against the policy matrix. Policies without a matrix fall back
+     * to the coarse action the fine key maps from, so legacy policies
+     * keep deciding exactly as before.
+     */
+    public Decision evaluatePermission(String tenantId, String callerUserId,
+                                       Set<String> callerGroups,
+                                       String policyKey,
+                                       String permissionKey,
+                                       ResourceContext resource,
+                                       boolean auditDecision) {
+        if (!SecurityPermissions.isKnown(permissionKey)) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Unknown permission '" + permissionKey + "'");
+        }
+        return evaluateInternal(tenantId, callerUserId, callerGroups,
+                policyKey, coarseOf(permissionKey), permissionKey,
+                resource, auditDecision);
+    }
+
+    /** Enforces one fine permission for every referenced policy. */
+    public List<String> enforcePermission(String tenantId,
+                                          String callerUserId,
+                                          Set<String> callerGroups,
+                                          Set<String> policyKeys,
+                                          String permissionKey,
+                                          ResourceContext resource) {
+        List<String> warnings = new ArrayList<>();
+        if (policyKeys == null || policyKeys.isEmpty()) {
+            return warnings;
+        }
+        for (String policyKey : policyKeys) {
+            Decision decision = evaluatePermission(tenantId, callerUserId,
+                    callerGroups, policyKey, permissionKey, resource, true);
+            if (decision.devBypass()) {
+                warnings.add("Security policy '" + policyKey + "' not "
+                        + "enforced for " + permissionKey
+                        + ": caller declared no groups (dev/system mode)");
+                continue;
+            }
+            if (!decision.allowed()) {
+                throw new ModelingException(
+                        com.example.spike.modeling.domain.ErrorCodes
+                                .SECURITY_POLICY_FORBIDDEN, 403,
+                        "Security policy '" + policyKey + "' does not allow "
+                                + permissionKey + " for user "
+                                + callerUserId + ": " + decision.reason());
+            }
+        }
+        return warnings;
+    }
+
+    /** True when every policy allows the fine permission (no 403). */
+    public boolean allowsPermission(String tenantId, String callerUserId,
+                                    Set<String> callerGroups,
+                                    Set<String> policyKeys,
+                                    String permissionKey,
+                                    ResourceContext resource) {
+        if (policyKeys == null || policyKeys.isEmpty()) {
+            return true;
+        }
+        for (String policyKey : policyKeys) {
+            try {
+                if (!evaluatePermission(tenantId, callerUserId,
+                        callerGroups, policyKey, permissionKey, resource,
+                        false).allowed()) {
+                    return false;
+                }
+            } catch (ModelingException e) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Fine permissions of one scope the caller holds on the resource
+     * (Work detail {@code permissions[]}). No policy = unrestricted
+     * (whole scope catalog); an undefined policy grants nothing.
+     */
+    public List<String> permissionsFor(String tenantId, String callerUserId,
+                                       Set<String> callerGroups,
+                                       Set<String> policyKeys, String scope,
+                                       ResourceContext resource) {
+        List<String> catalog = SecurityPermissions.forScope(scope);
+        if (policyKeys == null || policyKeys.isEmpty()) {
+            return catalog;
+        }
+        return catalog.stream()
+                .filter(key -> allowsPermission(tenantId, callerUserId,
+                        callerGroups, policyKeys, key, resource))
+                .toList();
+    }
+
+    private Decision evaluateInternal(String tenantId, String callerUserId,
+                                      Set<String> callerGroups,
+                                      String policyKey, String action,
+                                      String finePermission,
+                                      ResourceContext resource,
+                                      boolean auditDecision) {
         String tenant = tenant(tenantId);
         String normalized = AbacModels.normalizeAction(action);
         Set<String> groups = callerGroups == null ? Set.of() : callerGroups;
         var policy = policies
                 .findFirstByTenantIdAndPolicyKeyOrderByVersionDesc(tenant,
-                        policyKey);
+                        policyKey)
+                .filter(row -> !row.isDeleted());
         if (policy.isEmpty()) {
             if (auditDecision) {
                 audit.record(tenant, AuditDefaults.DENIED,
@@ -253,7 +518,10 @@ public class SecurityPolicyService {
         List<AssignmentTarget> targets =
                 parseTargetsJson(policy.get().getAssignmentTargetsJson());
         List<Rule> rules = parseRulesJson(policy.get().getRulesJson());
-        boolean hasSubjectRules = !targets.isEmpty() || !rules.isEmpty();
+        Map<String, Map<String, Boolean>> matrix =
+                matrixValues(policy.get().getPermissionMappingsJson());
+        boolean hasSubjectRules = !targets.isEmpty() || !rules.isEmpty()
+                || matrix != null;
         boolean devBypass = groups.isEmpty()
                 && (!hasSubjectRules || callerUserId == null
                         || callerUserId.isBlank());
@@ -271,6 +539,24 @@ public class SecurityPolicyService {
                         resource, false, "deny rule matched",
                         auditDecision);
             }
+        }
+        // Matrix decision: when the policy carries a matrix and the
+        // action maps to a fine key, the matrix decides (admin keeps
+        // the existing bypass; deny rules above still win). Legacy
+        // groups/targets cannot open a permission the matrix denies.
+        String scope = finePermission != null
+                ? SecurityPermissions.scopeOf(finePermission)
+                : ctx.resourceType();
+        String fineKey = finePermission != null ? finePermission
+                : SecurityPermissions.fineKey(scope, normalized);
+        if (matrix != null && fineKey != null
+                && SecurityPermissions.isKnown(fineKey)) {
+            if (groups.contains(ModelingDefaults.PERMISSION_ADMIN)) {
+                return decide(tenant, callerUserId, policyKey, fineKey,
+                        resource, true, "admin bypass", auditDecision);
+            }
+            return decideMatrix(tenant, callerUserId, groups, policyKey,
+                    fineKey, matrix, policy.get(), ctx, auditDecision);
         }
         AssignmentContext assignmentContext = new AssignmentContext(
                 ctx.initiator(), ctx.assignee(), ctx.amount(null),
@@ -346,6 +632,325 @@ public class SecurityPolicyService {
 
     private static String resourceId(ResourceContext resource) {
         return resource == null ? null : resource.resourceId();
+    }
+
+
+    // --- permission matrix ---
+
+    private Decision decideMatrix(String tenant, String callerUserId,
+                                  Set<String> groups, String policyKey,
+                                  String fineKey,
+                                  Map<String, Map<String, Boolean>> matrix,
+                                  DesignSecurityPolicyEntity policy,
+                                  ResourceContext ctx,
+                                  boolean auditDecision) {
+        Set<String> relations = relations(callerUserId, groups,
+                ctx.owner(), ctx.assignee(), ctx.candidateUsers(),
+                ctx.candidateGroups(), ctx.participants(), ctx.watchers(),
+                ctx.initiator());
+        if (!matrixAllows(matrix, fineKey, relations)) {
+            return decide(tenant, callerUserId, policyKey, fineKey, ctx,
+                    false, "matrix denies " + fineKey + " for relations "
+                            + relations, auditDecision);
+        }
+        // Validate-in-parent: the corresponding permission must also
+        // hold on the parent instance [inferred semantics]. No known
+        // parent (standalone task / preview without parent) skips it.
+        String category = SecurityPermissions.categoryOf(fineKey);
+        boolean validateInParent = switch (category) {
+            case "read" -> policy.isValidateReadInParent();
+            case "delete" -> policy.isValidateDeleteInParent();
+            default -> policy.isValidateWriteInParent();
+        };
+        if (validateInParent && ctx.parent() != null) {
+            String parentKey = SecurityPermissions.parentKey(
+                    ctx.parent().resourceType(), fineKey);
+            Set<String> parentRelations = relations(callerUserId, groups,
+                    ctx.parent().owner(), ctx.parent().assignee(),
+                    ctx.parent().candidateUsers(),
+                    ctx.parent().candidateGroups(),
+                    ctx.parent().participants(), ctx.parent().watchers(),
+                    ctx.parent().initiator());
+            if (!matrixAllows(matrix, parentKey, parentRelations)) {
+                return decide(tenant, callerUserId, policyKey, fineKey,
+                        ctx, false, "matrix denies parent permission "
+                                + parentKey + " for relations "
+                                + parentRelations
+                                + " (validate " + category
+                                + " permission in parent)",
+                        auditDecision);
+            }
+        }
+        return decide(tenant, callerUserId, policyKey, fineKey, ctx, true,
+                "matrix allows " + fineKey + " for relations " + relations,
+                auditDecision);
+    }
+
+    private boolean matrixAllows(Map<String, Map<String, Boolean>> matrix,
+                                 String permissionKey,
+                                 Set<String> relations) {
+        Map<String, Boolean> values = matrix.get(permissionKey);
+        if (values == null) {
+            return false;
+        }
+        return relations.stream()
+                .anyMatch(relation -> Boolean.TRUE.equals(
+                        values.get(relation)));
+    }
+
+    /**
+     * Instance relations of the caller. The initiator counts as owner
+     * when no explicit owner is set (case/process owner expression
+     * absent) [own-decision]; candidate/participant/watcher match by
+     * user or by group ("group:x" entries / candidate groups).
+     */
+    static Set<String> relations(String userId, Set<String> groups,
+                                 String owner, String assignee,
+                                 List<String> candidateUsers,
+                                 List<String> candidateGroups,
+                                 List<String> participants,
+                                 List<String> watchers, String initiator) {
+        Set<String> relations = new LinkedHashSet<>();
+        if (userId == null || userId.isBlank()) {
+            return relations;
+        }
+        String effectiveOwner = owner == null || owner.isBlank()
+                ? initiator : owner;
+        if (userId.equals(effectiveOwner)) {
+            relations.add(SecurityPermissions.OWNER);
+        }
+        if (userId.equals(assignee)) {
+            relations.add(SecurityPermissions.ASSIGNEE);
+        }
+        if (containsUserOrGroup(candidateUsers, candidateGroups, userId,
+                groups)) {
+            relations.add(SecurityPermissions.CANDIDATE);
+        }
+        if (containsUserOrGroup(participants, List.of(), userId, groups)) {
+            relations.add(SecurityPermissions.PARTICIPANT);
+        }
+        if (containsUserOrGroup(watchers, List.of(), userId, groups)) {
+            relations.add(SecurityPermissions.WATCHER);
+        }
+        return relations;
+    }
+
+    private static boolean containsUserOrGroup(List<String> users,
+                                               List<String> groupIds,
+                                               String userId,
+                                               Set<String> groups) {
+        if (users != null) {
+            for (String entry : users) {
+                if (userId.equals(entry)) {
+                    return true;
+                }
+                if (entry != null && entry.startsWith("group:")
+                        && groups != null
+                        && groups.contains(entry.substring(6))) {
+                    return true;
+                }
+            }
+        }
+        return groupIds != null && groups != null
+                && groupIds.stream().anyMatch(groups::contains);
+    }
+
+    /** Coarse ABAC action a fine key falls back to on legacy policies. */
+    private static String coarseOf(String permissionKey) {
+        String suffix = SecurityPermissions.suffixOf(permissionKey);
+        if (suffix == null) {
+            return "view";
+        }
+        if (suffix.equals("view") || suffix.endsWith(".view")) {
+            return "view";
+        }
+        if (suffix.startsWith("document.")) {
+            return "document";
+        }
+        if (suffix.startsWith("comment.")) {
+            return "comment";
+        }
+        if (suffix.equals("claim") || suffix.equals("change-assignee")) {
+            return "assign";
+        }
+        if (suffix.equals("complete")) {
+            return "complete";
+        }
+        return "edit";
+    }
+
+    private boolean flag(JsonNode body,
+                         java.util.Optional<DesignSecurityPolicyEntity> previous,
+                         String observedName, String shortName,
+                         java.util.function.Predicate<
+                                 DesignSecurityPolicyEntity> getter) {
+        if (body != null && body.hasNonNull(observedName)) {
+            return body.get(observedName).asBoolean(false);
+        }
+        if (body != null && body.hasNonNull(shortName)) {
+            return body.get(shortName).asBoolean(false);
+        }
+        return previous.map(getter::test).orElse(false);
+    }
+
+    /**
+     * Parses + validates permissionMappings (observed array shape, or
+     * a {key: {relation: bool}} map) into the normalized stored array
+     * in catalog order with all five relations present. Null/empty
+     * clears the matrix. Unknown permission keys or relations are
+     * rejected so a typo cannot silently grant or deny.
+     */
+    private JsonNode parseMatrix(JsonNode node) {
+        if (node == null || node.isNull()
+                || (node.isArray() && node.isEmpty())
+                || (node.isObject() && node.isEmpty())) {
+            return null;
+        }
+        Map<String, Map<String, Boolean>> values = new LinkedHashMap<>();
+        Map<String, String> labels = new LinkedHashMap<>();
+        if (node.isArray()) {
+            for (JsonNode item : node) {
+                String key = text(item, "key");
+                JsonNode definition = item == null ? null
+                        : item.get("definition");
+                JsonNode permissionValues = definition == null ? null
+                        : definition.get("permissionValues");
+                if (permissionValues == null && item != null) {
+                    permissionValues = item.get("permissionValues");
+                }
+                putMatrixEntry(values, labels, key,
+                        definition == null ? null
+                                : text(definition, "label"),
+                        permissionValues);
+            }
+        } else if (node.isObject()) {
+            node.properties().forEach(entry -> putMatrixEntry(values,
+                    labels, entry.getKey(), null, entry.getValue()));
+        } else {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Field 'permissionMappings' must be an array of "
+                            + "{key, definition:{label, permissionValues}}");
+        }
+        ArrayNode normalized = objectMapper.createArrayNode();
+        for (String key : SecurityPermissions.ALL) {
+            Map<String, Boolean> entry = values.get(key);
+            if (entry == null) {
+                continue;
+            }
+            ObjectNode item = normalized.addObject();
+            item.put("key", key);
+            ObjectNode definition = item.putObject("definition");
+            definition.put("label", labels.getOrDefault(key,
+                    SecurityPermissions.labelOf(key)));
+            ObjectNode permissionValues =
+                    definition.putObject("permissionValues");
+            for (String relation : SecurityPermissions.RELATIONS) {
+                permissionValues.put(relation,
+                        Boolean.TRUE.equals(entry.get(relation)));
+            }
+        }
+        return normalized;
+    }
+
+    private void putMatrixEntry(Map<String, Map<String, Boolean>> values,
+                                Map<String, String> labels, String key,
+                                String label, JsonNode permissionValues) {
+        if (!SecurityPermissions.isKnown(key)) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Unknown permission key '" + key
+                            + "' in permissionMappings");
+        }
+        if (values.containsKey(key)) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Duplicate permission key '" + key
+                            + "' in permissionMappings");
+        }
+        if (permissionValues == null || !permissionValues.isObject()) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "permissionMappings entry '" + key
+                            + "' needs permissionValues");
+        }
+        Map<String, Boolean> entry = new LinkedHashMap<>();
+        permissionValues.properties().forEach(field -> {
+            if (!SecurityPermissions.RELATIONS.contains(field.getKey())) {
+                throw new DesignException(ErrorCodes.INVALID, 400,
+                        "Unknown relation '" + field.getKey()
+                                + "' in permissionMappings '" + key + "'");
+            }
+            if (!field.getValue().isBoolean()) {
+                throw new DesignException(ErrorCodes.INVALID, 400,
+                        "permissionValues." + field.getKey() + " of '"
+                                + key + "' must be a boolean");
+            }
+            entry.put(field.getKey(), field.getValue().asBoolean());
+        });
+        values.put(key, entry);
+        if (label != null && !label.isBlank()) {
+            labels.put(key, label);
+        }
+    }
+
+    private JsonNode readMatrix(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readTree(json);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Stored matrix as key -> relation -> granted; null when absent. */
+    private Map<String, Map<String, Boolean>> matrixValues(String json) {
+        JsonNode node = readMatrix(json);
+        if (node == null || !node.isArray() || node.isEmpty()) {
+            return null;
+        }
+        Map<String, Map<String, Boolean>> values = new LinkedHashMap<>();
+        for (JsonNode item : node) {
+            String key = text(item, "key");
+            JsonNode permissionValues = item.path("definition")
+                    .path("permissionValues");
+            if (key == null || !permissionValues.isObject()) {
+                continue;
+            }
+            Map<String, Boolean> entry = new LinkedHashMap<>();
+            for (String relation : SecurityPermissions.RELATIONS) {
+                entry.put(relation,
+                        permissionValues.path(relation).asBoolean(false));
+            }
+            values.put(key, entry);
+        }
+        return values.isEmpty() ? null : values;
+    }
+
+    /**
+     * Clean-room default policy seed: the default matrix (view broad,
+     * edit/delete narrow) with no legacy groups, so referencing it
+     * behaves by instance relation and starting a case is not blocked
+     * (start has no fine key). Seeded once per tenant; the soft-delete
+     * row keeps a deleted seed deleted.
+     */
+    private void ensureSeed(String tenant) {
+        if (policies.findFirstByTenantIdAndPolicyKeyOrderByVersionDesc(
+                tenant, SEED_KEY).isPresent()) {
+            return;
+        }
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("key", SEED_KEY);
+        body.put("name", SEED_NAME);
+        ArrayNode mappings = body.putArray("permissionMappings");
+        SecurityPermissions.defaultMatrix().forEach((key, values) -> {
+            ObjectNode item = mappings.addObject();
+            item.put("key", key);
+            ObjectNode definition = item.putObject("definition");
+            definition.put("label", SecurityPermissions.labelOf(key));
+            ObjectNode permissionValues =
+                    definition.putObject("permissionValues");
+            values.forEach(permissionValues::put);
+        });
+        save(tenant, body, null);
     }
 
     private void validateRules(String tenant, List<Rule> rules) {
@@ -544,12 +1149,19 @@ public class SecurityPolicyService {
         }
     }
 
-    private Policy view(DesignSecurityPolicyEntity e) {
+    private Policy view(String tenant, DesignSecurityPolicyEntity e) {
         return new Policy(e.getPolicyKey(), e.getTenantId(), e.getVersion(),
                 parseGroupsText(e.getAllowedGroups()),
                 parseTargetsJson(e.getAssignmentTargetsJson()),
                 parseRulesJson(e.getRulesJson()),
-                e.getUpdatedAt().toString());
+                e.getUpdatedAt().toString(),
+                e.getName() == null || e.getName().isBlank()
+                        ? e.getPolicyKey() : e.getName(),
+                readMatrix(e.getPermissionMappingsJson()),
+                e.isValidateReadInParent(), e.isValidateWriteInParent(),
+                e.isValidateDeleteInParent(),
+                references.usageCount(tenant, ModelTypes.SECURITY,
+                        e.getPolicyKey()));
     }
 
     private String tenant(String tenantId) {

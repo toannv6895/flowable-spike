@@ -32,7 +32,8 @@ import org.springframework.web.context.WebApplicationContext;
  * Process/case scope forms on real engines: form:reference on the BPMN
  * {@code <process>} element and on the CMMN {@code <case>} element (plus the
  * {@code <casePlanModel>} fallback), submit writing variables back to the
- * scope without completing any task, tenant isolation, no-form 404s,
+ * scope without completing any task, tenant isolation, no-form reads as an
+ * empty 200 view while submit still 404s,
  * display components, and the seeded sample process/case scope forms with
  * the Work instance lists. Scope submits write the namespaced
  * {@code outcome_<formKey>} variable and never overwrite the shared
@@ -275,7 +276,7 @@ class FormScopeTest {
     }
 
     @Test
-    void instanceWithoutScopeForm404() throws Exception {
+    void instanceWithoutScopeFormReadsEmptyAndSubmit404() throws Exception {
         repositoryService.createDeployment().addString("no-scope-form.bpmn20.xml", """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
@@ -291,22 +292,59 @@ class FormScopeTest {
                 </definitions>
                 """).deploy();
         String processInstanceId = runtimeService
-                .startProcessInstanceByKey("noScopeFormProcess").getId();
+                .startProcessInstanceByKey("noScopeFormProcess",
+                        Map.of("loanId", "L-NOFORM-1")).getId();
+        // No scope form is a legitimate state (event/system-started process):
+        // the read returns the usual view shape with null formKey/definition.
         mockMvc.perform(as(get("/api/forms/process-instances/" + processInstanceId),
                         "olivia", "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scopeType").value("process"))
+                .andExpect(jsonPath("$.scopeId").value(processInstanceId))
+                .andExpect(jsonPath("$.processInstanceId").value(processInstanceId))
+                .andExpect(jsonPath("$.processDefinitionKey").value("noScopeFormProcess"))
+                .andExpect(jsonPath("$.formKey").value(
+                        org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.definition").value(
+                        org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.outcomes").isArray())
+                .andExpect(jsonPath("$.outcomes").isEmpty())
+                .andExpect(jsonPath("$.variables.loanId").value("L-NOFORM-1"));
+        // Another tenant still cannot read it (distinct not-found code).
+        mockMvc.perform(as(get("/api/forms/process-instances/" + processInstanceId),
+                        "mallory", "other"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.problemId").value("processHasNoForm"));
+                .andExpect(jsonPath("$.problemId").value("processInstanceNotFound"));
+        // Submitting to a no-form instance still fails 404.
         mockMvc.perform(as(post("/api/forms/process-instances/" + processInstanceId + "/submit"),
                         "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"save\",\"variables\":{}}"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.problemId").value("processHasNoForm"));
+                .andExpect(jsonPath("$.problemId").value("processHasNoForm"))
+                .andExpect(jsonPath("$.errorCode").value("FORM_PROCESS_HAS_NO_FORM"));
 
         String caseInstanceId = startScopeCase("noScopeFormCase", "", "");
         mockMvc.perform(as(get("/api/forms/case-instances/" + caseInstanceId), "olivia", "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scopeType").value("case"))
+                .andExpect(jsonPath("$.scopeId").value(caseInstanceId))
+                .andExpect(jsonPath("$.caseInstanceId").value(caseInstanceId))
+                .andExpect(jsonPath("$.caseDefinitionKey").value("noScopeFormCase"))
+                .andExpect(jsonPath("$.formKey").value(
+                        org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.definition").value(
+                        org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.outcomes").isArray())
+                .andExpect(jsonPath("$.outcomes").isEmpty())
+                .andExpect(jsonPath("$.variables.applicant").value("Olivia"));
+        mockMvc.perform(as(post("/api/forms/case-instances/" + caseInstanceId + "/submit"),
+                        "olivia", "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"outcome\":\"save\",\"variables\":{}}"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.problemId").value("caseHasNoForm"));
+                .andExpect(jsonPath("$.problemId").value("caseHasNoForm"))
+                .andExpect(jsonPath("$.errorCode").value("FORM_CASE_HAS_NO_FORM"));
     }
 
     @Test
