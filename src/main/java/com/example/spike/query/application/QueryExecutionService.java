@@ -4,83 +4,58 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Date;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
-import com.example.spike.design.application.SecurityPolicyService;
-import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
 import com.example.spike.query.application.QueryDefinitionService.Parameter;
 import com.example.spike.query.application.QueryDefinitionService.QueryModel;
 import com.example.spike.query.domain.QueryConstants;
 import com.example.spike.query.domain.QueryException;
-import com.example.spike.security.abac.AbacModels.ResourceContext;
-import com.example.spike.security.abac.AbacResourceService;
+import com.example.spike.search.application.SearchIndexPort;
+import com.example.spike.search.application.SearchIndexingService;
+import com.example.spike.search.application.SearchVisibilityService;
+import com.example.spike.search.domain.SearchConstants;
+import com.example.spike.search.domain.SearchIndexItem;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import org.flowable.cmmn.api.CmmnHistoryService;
-import org.flowable.cmmn.api.CmmnRuntimeService;
-import org.flowable.cmmn.api.history.HistoricCaseInstance;
-import org.flowable.cmmn.api.runtime.CaseInstance;
-import org.flowable.engine.HistoryService;
-import org.flowable.engine.RuntimeService;
-import org.flowable.engine.history.HistoricProcessInstance;
-import org.flowable.engine.runtime.ProcessInstance;
 import org.springframework.stereotype.Service;
 
 /**
  * Query runtime: renders the model's templateFilter through the
- * whitelist renderer and evaluates the bool query over live Work
- * data (running + historic case/process instances of the caller's
- * tenant). There is no search index yet (RPT-01), so rows are
- * scanned in memory up to {@link QueryConstants#MAX_SCAN_ROWS};
- * data is fresher than an index but scale is bounded — recorded as
- * partial. Rows whose security policy denies the fine view
- * permission are filtered out before counting/paging.
+ * whitelist renderer and evaluates the bool query over the search
+ * index (DB read-model behind SearchIndexPort; no external engine
+ * yet). The old in-memory engine scan and its
+ * {@link QueryConstants#MAX_SCAN_ROWS} cap are gone; the bool subset
+ * still evaluates in-app over the tenant's indexed case/process rows
+ * (partial until an external engine evaluates it). Rows whose
+ * security policy denies the fine view permission are filtered out
+ * before matching/counting/paging.
  */
 @Service
 public class QueryExecutionService {
 
-    private static final Pattern POLICY_KEY = Pattern.compile(
-            "securityPolicyKey\"?\\s*[:=]\\s*\"([^\"]+)\"");
-
     private final QueryDefinitionService definitions;
     private final QueryTemplateRenderer renderer;
     private final BoolQueryEvaluator evaluator;
-    private final CmmnRuntimeService cmmnRuntimeService;
-    private final CmmnHistoryService cmmnHistoryService;
-    private final RuntimeService runtimeService;
-    private final HistoryService historyService;
-    private final SecurityPolicyService securityPolicies;
-    private final AbacResourceService abacResources;
-    private final ModelingDefinitionRepository modelingDefinitions;
+    private final SearchIndexPort index;
+    private final SearchIndexingService indexing;
+    private final SearchVisibilityService visibility;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public QueryExecutionService(QueryDefinitionService definitions,
                                  QueryTemplateRenderer renderer,
                                  BoolQueryEvaluator evaluator,
-                                 CmmnRuntimeService cmmnRuntimeService,
-                                 CmmnHistoryService cmmnHistoryService,
-                                 RuntimeService runtimeService,
-                                 HistoryService historyService,
-                                 SecurityPolicyService securityPolicies,
-                                 AbacResourceService abacResources,
-                                 ModelingDefinitionRepository modelingDefinitions) {
+                                 SearchIndexPort index,
+                                 SearchIndexingService indexing,
+                                 SearchVisibilityService visibility) {
         this.definitions = definitions;
         this.renderer = renderer;
         this.evaluator = evaluator;
-        this.cmmnRuntimeService = cmmnRuntimeService;
-        this.cmmnHistoryService = cmmnHistoryService;
-        this.runtimeService = runtimeService;
-        this.historyService = historyService;
-        this.securityPolicies = securityPolicies;
-        this.abacResources = abacResources;
-        this.modelingDefinitions = modelingDefinitions;
+        this.index = index;
+        this.indexing = indexing;
+        this.visibility = visibility;
     }
 
     /**
@@ -119,16 +94,22 @@ public class QueryExecutionService {
                             + e.getMessage());
         }
         evaluator.validate(query);
-        List<Map<String, Object>> rows = rows(tenant, workInstances);
+        indexing.ensureIndexed(tenant);
+        Set<String> types = workInstances
+                ? Set.of(SearchConstants.TYPE_CASE,
+                        SearchConstants.TYPE_PROCESS)
+                : Set.of(SearchConstants.TYPE_CASE);
+        List<SearchIndexItem> candidates = index.query(
+                SearchIndexPort.Criteria.tenant(tenant)
+                        .withTypes(types));
+        List<SearchIndexItem> visible =
+                visibility.visible(tenant, userId, groups, candidates);
         List<Map<String, Object>> matched = new ArrayList<>();
-        for (Map<String, Object> row : rows) {
-            if (!evaluator.matches(query, row)) {
-                continue;
+        for (SearchIndexItem item : visible) {
+            Map<String, Object> row = row(item);
+            if (evaluator.matches(query, row)) {
+                matched.add(row);
             }
-            if (!canView(tenant, userId, groups, row)) {
-                continue;
-            }
-            matched.add(publicRow(row));
         }
         sort(matched, body);
         int page = intField(body, "page", 0);
@@ -269,245 +250,34 @@ public class QueryExecutionService {
 
     // --- rows ---
 
-    private List<Map<String, Object>> rows(String tenant,
-                                           boolean workInstances) {
-        List<Map<String, Object>> rows = new ArrayList<>();
-        Set<String> runningIds = new LinkedHashSet<>();
-        for (CaseInstance instance : cmmnRuntimeService
-                .createCaseInstanceQuery().list()) {
-            if (!tenant.equals(effectiveTenant(instance.getTenantId()))) {
-                continue;
-            }
-            runningIds.add(instance.getId());
-            Map<String, Object> variables = safeVariables(
-                    () -> cmmnRuntimeService.getVariables(
-                            instance.getId()));
-            rows.add(row("case", instance.getId(),
-                    instance.getCaseDefinitionKey(), instance.getName(),
-                    instance.getBusinessKey(),
-                    instance.getBusinessStatus(), instance.getState(),
-                    "running", instance.getStartUserId(),
-                    instance.getStartTime(), null, tenant, variables,
-                    instance));
-            if (rows.size() >= QueryConstants.MAX_SCAN_ROWS) {
-                return rows;
-            }
-        }
-        for (HistoricCaseInstance instance : cmmnHistoryService
-                .createHistoricCaseInstanceQuery().list()) {
-            if (instance.getEndTime() == null
-                    || runningIds.contains(instance.getId())
-                    || !tenant.equals(
-                            effectiveTenant(instance.getTenantId()))) {
-                continue;
-            }
-            Map<String, Object> variables = instance.getCaseVariables();
-            if (variables == null || variables.isEmpty()) {
-                variables = new LinkedHashMap<>();
-                Map<String, Object> collected = variables;
-                cmmnHistoryService.createHistoricVariableInstanceQuery()
-                        .caseInstanceId(instance.getId()).list()
-                        .forEach(variable -> collected.put(
-                                variable.getVariableName(),
-                                variable.getValue()));
-            }
-            rows.add(row("case", instance.getId(),
-                    instance.getCaseDefinitionKey(), instance.getName(),
-                    instance.getBusinessKey(),
-                    instance.getBusinessStatus(),
-                    instance.getState() == null ? "COMPLETED"
-                            : instance.getState(),
-                    "completed", instance.getStartUserId(),
-                    instance.getStartTime(), instance.getEndTime(),
-                    tenant, variables, null));
-            if (rows.size() >= QueryConstants.MAX_SCAN_ROWS) {
-                return rows;
-            }
-        }
-        if (!workInstances) {
-            return rows;
-        }
-        Set<String> runningProcessIds = new LinkedHashSet<>();
-        for (ProcessInstance instance : runtimeService
-                .createProcessInstanceQuery().list()) {
-            if (!tenant.equals(effectiveTenant(instance.getTenantId()))) {
-                continue;
-            }
-            runningProcessIds.add(instance.getId());
-            Map<String, Object> variables = safeVariables(
-                    () -> runtimeService.getVariables(instance.getId()));
-            rows.add(row("process", instance.getId(),
-                    instance.getProcessDefinitionKey(),
-                    instance.getName(), instance.getBusinessKey(),
-                    instance.getBusinessStatus(),
-                    instance.isSuspended() ? "SUSPENDED" : "ACTIVE",
-                    instance.isSuspended() ? "suspended" : "running",
-                    instance.getStartUserId(), instance.getStartTime(),
-                    null, tenant, variables, instance));
-            if (rows.size() >= QueryConstants.MAX_SCAN_ROWS) {
-                return rows;
-            }
-        }
-        for (HistoricProcessInstance instance : historyService
-                .createHistoricProcessInstanceQuery().list()) {
-            if (instance.getEndTime() == null
-                    || runningProcessIds.contains(instance.getId())
-                    || !tenant.equals(
-                            effectiveTenant(instance.getTenantId()))) {
-                continue;
-            }
-            Map<String, Object> variables =
-                    instance.getProcessVariables();
-            if (variables == null || variables.isEmpty()) {
-                variables = new LinkedHashMap<>();
-                Map<String, Object> collected = variables;
-                historyService.createHistoricVariableInstanceQuery()
-                        .processInstanceId(instance.getId()).list()
-                        .forEach(variable -> collected.put(
-                                variable.getVariableName(),
-                                variable.getValue()));
-            }
-            rows.add(row("process", instance.getId(),
-                    instance.getProcessDefinitionKey(),
-                    instance.getName(), instance.getBusinessKey(),
-                    instance.getBusinessStatus(),
-                    instance.getState() == null ? "COMPLETED"
-                            : instance.getState(),
-                    "completed", instance.getStartUserId(),
-                    instance.getStartTime(), instance.getEndTime(),
-                    tenant, variables, null));
-            if (rows.size() >= QueryConstants.MAX_SCAN_ROWS) {
-                return rows;
-            }
-        }
-        return rows;
-    }
-
-    private Map<String, Object> row(String type, String id,
-                                    String definitionKey, String name,
-                                    String businessKey,
-                                    String businessStatus, String state,
-                                    String status, String startUserId,
-                                    Date startTime, Date endTime,
-                                    String tenant,
-                                    Map<String, Object> variables,
-                                    Object runningInstance) {
+    private Map<String, Object> row(SearchIndexItem item) {
         Map<String, Object> row = new LinkedHashMap<>();
-        row.put("id", id);
-        row.put("type", type);
-        row.put("scopeType", "case".equals(type) ? "cmmn" : "bpmn");
-        row.put("definitionKey", definitionKey);
+        row.put("id", item.id());
+        row.put("type", item.type());
+        row.put("scopeType", item.scopeType());
+        row.put("definitionKey", item.definitionKey());
         row.put("caseDefinitionKey",
-                "case".equals(type) ? definitionKey : null);
+                SearchConstants.TYPE_CASE.equals(item.type())
+                        ? item.definitionKey() : null);
         row.put("processDefinitionKey",
-                "process".equals(type) ? definitionKey : null);
-        row.put("name", name);
-        row.put("businessKey", businessKey);
-        row.put("businessStatus", businessStatus);
-        row.put("state", state);
-        row.put("status", status);
-        row.put("startUserId", startUserId);
-        row.put("startedBy", startUserId);
-        row.put("startTime", iso(startTime));
-        row.put("endTime", iso(endTime));
-        row.put("tenantId", tenant);
-        row.put("variables", jsonSafeVariables(variables));
-        // Internal only: stripped before returning.
-        row.put("_running", runningInstance);
+                SearchConstants.TYPE_PROCESS.equals(item.type())
+                        ? item.definitionKey() : null);
+        row.put("name", item.name());
+        row.put("businessKey", item.businessKey());
+        row.put("businessStatus", item.businessStatus());
+        row.put("state", item.state());
+        row.put("status", item.status());
+        row.put("assignee", item.assignee());
+        row.put("owner", item.owner());
+        row.put("startUserId", item.startedBy());
+        row.put("startedBy", item.startedBy());
+        row.put("startTime", item.startTime() == null ? null
+                : item.startTime().toString());
+        row.put("endTime", item.endTime() == null ? null
+                : item.endTime().toString());
+        row.put("tenantId", item.tenantId());
+        row.put("variables", new LinkedHashMap<>(item.variables()));
         return row;
-    }
-
-    private Map<String, Object> publicRow(Map<String, Object> row) {
-        Map<String, Object> copy = new LinkedHashMap<>(row);
-        copy.remove("_running");
-        return copy;
-    }
-
-    private boolean canView(String tenant, String userId,
-                            Set<String> groups,
-                            Map<String, Object> row) {
-        String type = String.valueOf(row.get("type"));
-        Object running = row.get("_running");
-        ResourceContext resource;
-        if (running instanceof CaseInstance caseInstance) {
-            resource = abacResources.forCase(tenant, caseInstance);
-        } else if (running instanceof ProcessInstance processInstance) {
-            resource = abacResources.forProcess(tenant, processInstance);
-        } else {
-            resource = historicResource(tenant, type, row);
-        }
-        if (resource.policyKeys().isEmpty()) {
-            return true;
-        }
-        return securityPolicies.allowsPermission(tenant, userId, groups,
-                resource.policyKeys(), type + ".view", resource);
-    }
-
-    @SuppressWarnings("unchecked")
-    private ResourceContext historicResource(String tenant, String type,
-                                             Map<String, Object> row) {
-        Map<String, Object> variables =
-                (Map<String, Object>) row.get("variables");
-        Set<String> policyKeys = new LinkedHashSet<>();
-        addPolicyKeys(policyKeys, variables.get("securityPolicyKey"));
-        addPolicyKeys(policyKeys, variables.get("securityPolicyKeys"));
-        String definitionKey = String.valueOf(row.get("definitionKey"));
-        modelingDefinitions
-                .findFirstByTenantIdAndModelTypeAndDefinitionKeyOrderByVersionDesc(
-                        tenant, "case".equals(type) ? "cmmn" : "bpmn",
-                        definitionKey)
-                .ifPresent(entity -> {
-                    collectPolicyKeys(policyKeys, entity.getContentJson());
-                    collectPolicyKeys(policyKeys, entity.getXml());
-                });
-        return new ResourceContext(type, String.valueOf(row.get("id")),
-                definitionKey, text(variables, "owner", "caseOwner"),
-                text(variables, "assignee", "caseAssignee"),
-                List.of(), List.of(),
-                stringList(variables.get("participantUsers")),
-                stringList(variables.get("watcherUsers")),
-                String.valueOf(row.get("startUserId")), variables,
-                policyKeys);
-    }
-
-    private void addPolicyKeys(Set<String> keys, Object value) {
-        if (value instanceof Iterable<?> iterable) {
-            iterable.forEach(item -> keys.add(String.valueOf(item)));
-        } else if (value instanceof String text && !text.isBlank()) {
-            for (String part : text.split(",")) {
-                keys.add(part.trim());
-            }
-        }
-    }
-
-    private void collectPolicyKeys(Set<String> keys, String text) {
-        if (text == null) {
-            return;
-        }
-        Matcher matcher = POLICY_KEY.matcher(text);
-        while (matcher.find()) {
-            keys.add(matcher.group(1).trim());
-        }
-    }
-
-    private List<String> stringList(Object value) {
-        if (value instanceof Iterable<?> iterable) {
-            List<String> result = new ArrayList<>();
-            iterable.forEach(item -> result.add(String.valueOf(item)));
-            return result;
-        }
-        return value instanceof String text && !text.isBlank()
-                ? List.of(text.split("\\s*,\\s*")) : List.of();
-    }
-
-    private String text(Map<String, Object> variables, String... names) {
-        for (String name : names) {
-            Object value = variables.get(name);
-            if (value instanceof String text && !text.isBlank()) {
-                return text.trim();
-            }
-        }
-        return null;
     }
 
     // --- sort / misc ---
@@ -556,52 +326,4 @@ public class QueryExecutionService {
         return node != null && node.isNumber() ? node.asInt() : fallback;
     }
 
-    private Map<String, Object> safeVariables(
-            java.util.function.Supplier<Map<String, Object>> supplier) {
-        try {
-            Map<String, Object> variables = supplier.get();
-            return variables == null ? Map.of()
-                    : new LinkedHashMap<>(variables);
-        } catch (RuntimeException e) {
-            return Map.of();
-        }
-    }
-
-    private Map<String, Object> jsonSafeVariables(
-            Map<String, Object> variables) {
-        Map<String, Object> result = new LinkedHashMap<>();
-        if (variables != null) {
-            variables.forEach((name, value) ->
-                    result.put(name, jsonSafe(value)));
-        }
-        return result;
-    }
-
-    private Object jsonSafe(Object value) {
-        if (value == null || value instanceof String
-                || value instanceof Number || value instanceof Boolean) {
-            return value;
-        }
-        if (value instanceof Map<?, ?> map) {
-            Map<String, Object> result = new LinkedHashMap<>();
-            map.forEach((k, v) -> result.put(String.valueOf(k),
-                    jsonSafe(v)));
-            return result;
-        }
-        if (value instanceof Iterable<?> iterable) {
-            List<Object> result = new ArrayList<>();
-            iterable.forEach(item -> result.add(jsonSafe(item)));
-            return result;
-        }
-        return String.valueOf(value);
-    }
-
-    private String iso(Date date) {
-        return date == null ? null : date.toInstant().toString();
-    }
-
-    private String effectiveTenant(String tenantId) {
-        return tenantId == null || tenantId.isBlank()
-                ? QueryConstants.DEFAULT_TENANT : tenantId;
-    }
 }

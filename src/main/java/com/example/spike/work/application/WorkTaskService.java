@@ -20,6 +20,8 @@ import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.form.application.FormTaskService;
 import com.example.spike.identity.sync.CanonicalMembershipService;
+import com.example.spike.search.application.SearchIndexingService;
+import com.example.spike.search.domain.SearchConstants;
 import com.example.spike.sla.domain.InstanceStates;
 import com.example.spike.sla.domain.ScopeTypes;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
@@ -91,6 +93,7 @@ public class WorkTaskService {
     private final CmmnRuntimeService cmmnRuntimeService;
     private final ContentService contentService;
     private final LegacyContentMigrationService migrationService;
+    private final SearchIndexingService searchIndexing;
 
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
                            FormTaskService formTaskService,
@@ -102,7 +105,8 @@ public class WorkTaskService {
                            RuntimeService runtimeService,
                            CmmnRuntimeService cmmnRuntimeService,
                            ContentService contentService,
-                           LegacyContentMigrationService migrationService) {
+                           LegacyContentMigrationService migrationService,
+                           SearchIndexingService searchIndexing) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.formTaskService = formTaskService;
@@ -115,6 +119,7 @@ public class WorkTaskService {
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.contentService = contentService;
         this.migrationService = migrationService;
+        this.searchIndexing = searchIndexing;
     }
 
     /** ABAC resource + policy keys for a task (empty keys = unrestricted). */
@@ -238,6 +243,8 @@ public class WorkTaskService {
         } else {
             taskService.claim(taskId, userId);
         }
+        searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
+                taskId, null);
         ResolvedTask claimed = resolve(tenantId, taskId);
         return toView(claimed.task(), claimed.candidates());
     }
@@ -491,6 +498,9 @@ public class WorkTaskService {
                 } else {
                     svc.complete(taskId, vars);
                 }
+                searchIndexing.markLifecycle(tenantId,
+                        SearchConstants.TYPE_TASK, taskId,
+                        SearchConstants.STATUS_COMPLETED);
                 return Map.of("taskId", taskId, "action", action, "completed", true);
             }
             case "unclaim" -> svc.unclaim(taskId);
@@ -520,11 +530,16 @@ public class WorkTaskService {
                 } else {
                     svc.deleteTask(taskId, reason);
                 }
+                searchIndexing.markLifecycle(tenantId,
+                        SearchConstants.TYPE_TASK, taskId,
+                        SearchConstants.STATUS_DELETED);
                 return Map.of("taskId", taskId, "action", action, "abandoned", true);
             }
             default -> throw new WorkException(ErrorCodes.FORBIDDEN, 400,
                     "Unknown task action " + action);
         }
+        searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
+                taskId, null);
         ResolvedTask updated = resolve(tenantId, taskId);
         return toView(updated.task(), updated.candidates());
     }
@@ -554,6 +569,8 @@ public class WorkTaskService {
             sub.setDueDate(Date.from(Instant.parse(String.valueOf(body.get("dueDate")))));
         }
         svc.saveTask(sub);
+        searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
+                sub.getId(), null);
         return toView(sub, new Candidates(List.of(), List.of()));
     }
 
@@ -570,6 +587,8 @@ public class WorkTaskService {
         } else {
             svc.addUserIdentityLink(taskId, watcher, IdentityLinkType.PARTICIPANT);
         }
+        searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
+                taskId, null);
         return detail(tenantId, userId, userGroups, taskId);
     }
 

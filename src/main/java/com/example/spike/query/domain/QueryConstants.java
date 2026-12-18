@@ -6,10 +6,10 @@ import java.util.Set;
  * Query model vocabulary [observed-demo 2026-12-18]: a template
  * query over the case/work search index —
  * {@code {key,name,type:"template-query",subType:"safe-query",
- * sourceIndex,parameters,sortParameters,templateFilter}}. Locally
- * there is no search index yet (RPT-01), so execution evaluates the
- * rendered bool query over live Work data in memory; schema and API
- * stay the observed ones so the executor can be swapped later.
+ * sourceIndex,parameters,sortParameters,templateFilter}}. Execution
+ * evaluates the rendered bool query over the local DB search index
+ * (SearchIndexPort read-model, own-decision pending an external
+ * engine); schema and API stay the observed ones.
  */
 public final class QueryConstants {
 
@@ -27,7 +27,10 @@ public final class QueryConstants {
     public static final Set<String> PARAMETER_TYPES = Set.of(
             "string", "long", "integer", "double", "boolean", "date");
 
-    /** Row scan cap for the in-memory executor (no index yet). */
+    /**
+     * Former in-memory scan cap, kept only as a documented marker:
+     * the index executor no longer caps rows.
+     */
     public static final int MAX_SCAN_ROWS = 5000;
     public static final int DEFAULT_PAGE_SIZE = 50;
     public static final int MAX_PAGE_SIZE = 200;

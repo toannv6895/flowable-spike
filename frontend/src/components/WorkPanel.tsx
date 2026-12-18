@@ -47,6 +47,9 @@ import { nextAutoSelection } from './workSelectionLogic';
 import { Hint, IconBtn } from './ui';
 import { WorkspaceAppWork } from './workspaceapp/WorkspaceAppWork';
 import { DashboardsPanel } from './DashboardsPanel';
+import { ReportsPanel } from './reports/ReportsPanel';
+import { GlobalSearch } from './reports/GlobalSearch';
+import type { SearchItem } from './reports/api';
 import { parsePageHash } from './workspaceapp/logic';
 import { WorkspaceAppRef, WorkspaceAppSummary, workspaceAppApi } from './workspaceapp/api';
 import { pageHash } from './workspaceapp/logic';
@@ -179,28 +182,52 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   const [taskAutoSuppressed, setTaskAutoSuppressed] = useState(false);
   const [forceWorkSelection, setForceWorkSelection] = useState(true);
   const [forceTaskSelection, setForceTaskSelection] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  // Mở detail từ global search / reports: ghim lựa chọn (kể cả item ngoài
+  // danh sách hiện tại) để auto-select không nhảy về mục đầu tiên.
+  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+  const [extraWorkItem, setExtraWorkItem] =
+    useState<(WorkInstance & { kind: 'Case' | 'Process' }) | null>(null);
+  const [extraTask, setExtraTask] = useState<WorkTask | null>(null);
 
-  const visibleTasks = useMemo(() => tasks
+  // Ctrl+K trong Work: global search (Design giữ Ctrl+K riêng của nó).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const visibleTasks = useMemo(() => (extraTask
+      && !tasks.some((t) => t.taskId === extraTask.taskId)
+      ? [extraTask, ...tasks] : tasks)
     .filter((t) => t.name.toLowerCase().includes(listSearch.toLowerCase()))
     .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
       : listSort === 'oldest' ? String(a.createTime).localeCompare(String(b.createTime))
       : String(b.createTime).localeCompare(String(a.createTime))),
-  [tasks, listSearch, listSort]);
+  [tasks, extraTask, listSearch, listSort]);
   const visibleWorkItems = useMemo(() => [
+    ...(extraWorkItem ? [extraWorkItem] : []),
     ...displayedCaseInstances.map((i) => ({ ...i, kind: 'Case' as const })),
     ...processInstances.map((i) => ({ ...i, kind: 'Process' as const })),
-  ].filter((i) => `${i.name} ${i.definitionKey}`.toLowerCase()
+  ].filter((item, index, all) =>
+      all.findIndex((o) => `${o.kind}-${o.id}` === `${item.kind}-${item.id}`) === index).filter((i) => `${i.name} ${i.definitionKey}`.toLowerCase()
       .includes(listSearch.toLowerCase()))
     .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
       : listSort === 'oldest' ? String(a.startTime).localeCompare(String(b.startTime))
       : String(b.startTime).localeCompare(String(a.startTime))),
-  [displayedCaseInstances, processInstances, listSearch, listSort]);
+  [displayedCaseInstances, processInstances, extraWorkItem, listSearch, listSort]);
 
   // Vào lại Work/Tasks: chọn ngay mục đầu tiên.
   useEffect(() => {
+    if (pinnedKey) return;
     if (section === 'work') { setForceWorkSelection(true); setWorkAutoSuppressed(false); }
     if (section === 'tasks') { setForceTaskSelection(true); setTaskAutoSuppressed(false); }
-  }, [section]);
+  }, [section, pinnedKey]);
   // Đổi filter/search/sort là ngữ cảnh danh sách mới: hết suppressed,
   // nhưng giữ lựa chọn nếu vẫn còn trong danh sách.
   const listContextRef = useRef(`${taskFilter}|${listSearch}|${listSort}`);
@@ -414,6 +441,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   };
 
   const selectWorkItem = useCallback((item: WorkInstance & { kind: 'Case' | 'Process' }) => {
+    setPinnedKey(null);
     setSelectedWorkKey(`${item.kind}-${item.id}`);
     setForceWorkSelection(false);
     setWorkAutoSuppressed(false);
@@ -430,6 +458,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   }, [identity]);
 
   const selectTask = useCallback((task: WorkTask) => {
+    setPinnedKey(null);
     setDetailTask(task);
     setForceTaskSelection(false);
     setTaskAutoSuppressed(false);
@@ -437,6 +466,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
 
   useEffect(() => {
     if (section !== 'work') return;
+    if (pinnedKey && pinnedKey === selectedWorkKey) return;
     const next = nextAutoSelection(visibleWorkItems, selectedWorkKey,
       (item) => `${item.kind}-${item.id}`,
       { forceFirst: forceWorkSelection, suppressed: workAutoSuppressed });
@@ -452,10 +482,11 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     }
     selectWorkItem(next);
   }, [section, visibleWorkItems, selectedWorkKey, forceWorkSelection,
-    workAutoSuppressed, loadingInstances, selectWorkItem]);
+    workAutoSuppressed, loadingInstances, selectWorkItem, pinnedKey]);
 
   useEffect(() => {
     if (section !== 'tasks') return;
+    if (pinnedKey && detailTask && pinnedKey === `Task-${detailTask.taskId}`) return;
     const next = nextAutoSelection(visibleTasks, detailTask?.taskId ?? null,
       (task) => task.taskId,
       { forceFirst: forceTaskSelection, suppressed: taskAutoSuppressed });
@@ -471,7 +502,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     }
     selectTask(next);
   }, [section, visibleTasks, detailTask, forceTaskSelection,
-    taskAutoSuppressed, loadingTasks, selectTask]);
+    taskAutoSuppressed, loadingTasks, selectTask, pinnedKey]);
 
   const handleSubmit = useCallback((result: SubmitResult) => {
     if (result.kind === 'start') {
@@ -512,6 +543,60 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       }
     }
   }, [refreshInstances, refreshTasks, scopeInstance, selectedTask]);
+
+  // Mở detail hiện có từ global search / reports instances.
+  const openSearchItem = useCallback((item: SearchItem) => {
+    setListSearch('');
+    if (item.type === 'task') {
+      const task: WorkTask = {
+        taskId: item.id,
+        name: item.name || item.definitionName || item.definitionKey || 'Task',
+        assignee: item.assignee ?? null,
+        owner: item.owner ?? null,
+        createTime: item.startTime ?? null,
+        dueDate: item.dueDate ?? null,
+        caseInstanceId: item.scopeType === 'cmmn' ? item.parentId ?? null : null,
+        processInstanceId: item.scopeType === 'bpmn' ? item.parentId ?? null : null,
+        candidateUsers: item.candidateUsers ?? [],
+        candidateGroups: item.candidateGroups ?? [],
+      };
+      setExtraTask(task);
+      setDetailTask(task);
+      setPinnedKey(`Task-${item.id}`);
+      setForceTaskSelection(false);
+      setTaskAutoSuppressed(false);
+      setSection('tasks');
+      return;
+    }
+    const kind = item.type === 'case' ? 'Case' as const : 'Process' as const;
+    const instance: WorkInstance & { kind: 'Case' | 'Process' } = {
+      id: item.id,
+      kind,
+      scopeType: item.type,
+      definitionKey: item.definitionKey ?? '',
+      name: item.name || item.definitionName || item.definitionKey || kind,
+      startTime: item.startTime ?? null,
+      startedBy: item.startedBy ?? null,
+      businessKey: item.businessKey ?? null,
+      status: item.status ?? null,
+    };
+    setExtraWorkItem(instance);
+    setSelectedWorkKey(`${kind}-${item.id}`);
+    setPinnedKey(`${kind}-${item.id}`);
+    setForceWorkSelection(false);
+    setWorkAutoSuppressed(false);
+    setSection('work');
+    if (kind === 'Case') {
+      setScopeInstance(null);
+      setScopeSchema(null);
+      setSelectedCaseView(instance);
+    } else {
+      setSelectedCaseView(null);
+      void openScopeForm(instance);
+    }
+    // openScopeForm ổn định theo identity trong thực tế.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity]);
 
   const handlers: FormHandlers = {
     onSubmit: handleSubmit,
@@ -561,7 +646,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           if (key === 'start-form') void loadStartForm(); } }}>
           <button type="button" className="btn work-create"><PlusOutlined aria-hidden /> Create New</button>
         </Dropdown>
-        <button type="button" className={`work-nav${section === 'home' ? ' active' : ''}`} onClick={() => setSection('home')}><HomeOutlined aria-hidden /> Home</button>
+        <button type="button" className="work-nav" onClick={() => setSearchOpen(true)}>
+          <SearchOutlined aria-hidden /> Search <kbd className="work-nav-kbd">Ctrl K</kbd>
+        </button>
+        <button type="button" className={`work-nav${section === 'home' ? ' active' : ''}`} onClick={() => { setPinnedKey(null); setSection('home'); }}><HomeOutlined aria-hidden /> Home</button>
         {apps.length > 0 && <div className="work-nav-group">APPS</div>}
         {apps.map((app) => (
           <button key={app.appKey} type="button" className="work-nav"
@@ -576,7 +664,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
            ['dashboards', <DashboardOutlined aria-hidden />, 'Dashboards'],
            ['documents', <FolderOutlined aria-hidden />, 'Documents']] as const).map(([key, icon, label]) => (
           <button key={key} type="button" className={`work-nav${section === key ? ' active' : ''}`}
-            onClick={() => setSection(key)}>{icon} {label}</button>
+            onClick={() => { setPinnedKey(null); setSection(key); }}>{icon} {label}</button>
         ))}
       </aside>
       <div className="work-main">
@@ -587,26 +675,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           onOpenItemConsumed={onPendingDocumentConsumed} />
       )}
       {section === 'reports' && (
-        <section className="card" style={{ marginBottom: 16 }}>
-          <h2>Reports</h2>
-          <div className="work-report-grid">
-            {[
-              ['Case Instance Count', displayedCaseInstances.length],
-              ['Case instances', displayedCaseInstances.length],
-              ['Process Instance Count', processInstances.length],
-              ['Process instances', processInstances.length],
-              ['Tasks', tasks.length],
-              ['Heat map', processInstances.length],
-            ].map(([name, count]) => (
-              <button key={String(name)} type="button" className="work-report-card"
-                onClick={() => setSection(name === 'Tasks' ? 'tasks' : 'work')}>
-                <BarChartOutlined aria-hidden /><span>{name}</span><strong>{count}</strong>
-              </button>
-            ))}
-          </div>
-          <p className="muted">Group by definition · {[...new Set([...displayedCaseInstances, ...processInstances].map((i) => i.definitionKey).filter(Boolean))].join(', ') || '—'}</p>
-        </section>
+        <ReportsPanel identity={identity} onOpenItem={openSearchItem} />
       )}
+      <GlobalSearch identity={identity} open={searchOpen}
+        onClose={() => setSearchOpen(false)} onOpenItem={openSearchItem} />
       {section === 'home' && (
         <section className="card" style={{ marginBottom: 16 }}>
           <h2>Home</h2>
@@ -773,7 +845,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             onExecuted={() => { void refreshTasks(false); void refreshInstances(); }} />
         </div>
         <TaskDetailPanel identity={identity} task={detailTask}
-          onClose={() => { setDetailTask(null); setTaskAutoSuppressed(true); }}
+          onClose={() => { setDetailTask(null); setPinnedKey(null); setTaskAutoSuppressed(true); }}
           onChanged={() => void refreshTasks(false)}
           onOpenForm={() => void openTask(detailTask)} />
         </>
@@ -790,7 +862,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           tasks={tasks.filter((t) => t.caseInstanceId === selectedCaseView.id)}
           onOpenTask={(task) => selectTask(task)}
           onOpenWorkForm={() => void openScopeForm(selectedCaseView)}
-          onClose={() => { setSelectedCaseView(null); setSelectedWorkKey(null); setWorkAutoSuppressed(true); }}
+          onClose={() => { setSelectedCaseView(null); setSelectedWorkKey(null); setPinnedKey(null); setWorkAutoSuppressed(true); }}
           onChanged={() => {
             void refreshInstances();
             void refreshTasks(false);
@@ -807,7 +879,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             </h2>
             <IconBtn label="Đóng"
               onClick={() => { setScopeInstance(null); setScopeSchema(null);
-                setScopeFormKey(null); setScopeNoForm(false);
+                setScopeFormKey(null); setScopeNoForm(false); setPinnedKey(null);
                 setSelectedWorkKey(null); setWorkAutoSuppressed(true); }}>
               <CloseOutlined />
             </IconBtn>

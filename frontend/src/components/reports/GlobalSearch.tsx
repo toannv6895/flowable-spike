@@ -1,0 +1,114 @@
+import { useEffect, useRef, useState } from 'react';
+import { Input, Modal, Segmented } from 'antd';
+import {
+  CheckSquareOutlined, InboxOutlined, RocketOutlined, SearchOutlined,
+} from '@ant-design/icons';
+import { Identity } from '../../api/types';
+import { describeError } from '../../formspike/api';
+import { SearchItem, searchReportsApi } from './api';
+import { itemSubtitle, itemTitle, statusLabel, typeLabel } from './logic';
+
+// Global Work search: modal Ctrl+K trong Work, gọi /api/search/work,
+// kết quả theo type, chọn mở detail task/case/process hiện có.
+
+const TYPE_ICONS = {
+  case: <InboxOutlined aria-hidden />,
+  process: <RocketOutlined aria-hidden />,
+  task: <CheckSquareOutlined aria-hidden />,
+};
+
+function formatDate(value?: string | null): string {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? ''
+    : date.toLocaleDateString('vi-VN');
+}
+
+export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
+  identity: Identity;
+  open: boolean;
+  onClose: () => void;
+  onOpenItem: (item: SearchItem) => void;
+}) {
+  const [q, setQ] = useState('');
+  const [type, setType] = useState('all');
+  const [items, setItems] = useState<SearchItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const requestSeq = useRef(0);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    const timer = setTimeout(() => {
+      searchReportsApi.searchWork(identity, {
+        q: q.trim() || undefined,
+        type: type === 'all' ? undefined : type,
+        page: 0, perPage: 30,
+      }).then((page) => {
+        if (seq !== requestSeq.current) return;
+        setItems(page.items ?? []);
+        setTotal(page.total ?? 0);
+        setError(null);
+      }).catch((loadError) => {
+        if (seq !== requestSeq.current) return;
+        setError(describeError(loadError));
+        setItems([]);
+        setTotal(0);
+      }).finally(() => {
+        if (seq === requestSeq.current) setLoading(false);
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [identity, open, q, type]);
+
+  const pick = (item: SearchItem) => {
+    onClose();
+    onOpenItem(item);
+  };
+
+  return (
+    <Modal open={open} onCancel={onClose} footer={null} width={640}
+      title={<><SearchOutlined aria-hidden /> Search</>}
+      destroyOnHidden>
+      <div className="gsearch-controls">
+        <Input autoFocus allowClear prefix={<SearchOutlined aria-hidden />}
+          placeholder="Search" aria-label="Search"
+          value={q} onChange={(e) => setQ(e.target.value)}
+          onPressEnter={() => { if (items[0]) pick(items[0]); }} />
+        <Segmented size="small" value={type}
+          options={[{ value: 'all', label: 'All' },
+            { value: 'case', label: 'Case' },
+            { value: 'process', label: 'Process' },
+            { value: 'task', label: 'Task' }]}
+          onChange={(value) => setType(String(value))} />
+      </div>
+      {error && <div className="alert error" style={{ marginTop: 10 }}>{error}</div>}
+      <div className="gsearch-results" role="listbox" aria-label="Kết quả">
+        {items.map((item) => (
+          <button key={`${item.type}-${item.id}`} type="button" role="option"
+            aria-selected={false} className="reports-item"
+            onClick={() => pick(item)}>
+            <span className="gsearch-icon">{TYPE_ICONS[item.type]}</span>
+            <span className="reports-item-main">
+              <strong>{itemTitle(item)}</strong>
+              <span className="muted">{itemSubtitle(item)}</span>
+            </span>
+            <span className="reports-item-meta muted">
+              {statusLabel(item.status)}
+              {formatDate(item.startTime) && ` · ${formatDate(item.startTime)}`}
+            </span>
+          </button>
+        ))}
+        {!loading && !error && items.length === 0 && (
+          <p className="muted">—</p>
+        )}
+      </div>
+      <div className="gsearch-foot muted">
+        {loading ? 'Loading…' : `${total} · ${type === 'all' ? 'Case · Process · Task' : typeLabel(type as SearchItem['type'])}`}
+      </div>
+    </Modal>
+  );
+}
