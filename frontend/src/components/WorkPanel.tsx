@@ -28,7 +28,7 @@ import { FormProblems } from './FormProblems';
 import { UploadedFilesPanel } from './UploadedFilesPanel';
 import {
   ApartmentOutlined, AppstoreOutlined, BarChartOutlined, CheckSquareOutlined,
-  CloseOutlined, DashboardOutlined, EyeOutlined, FolderOutlined, FormOutlined, HomeOutlined,
+  CloseOutlined, DashboardOutlined, DownOutlined, EyeOutlined, FolderOutlined, FormOutlined, HomeOutlined,
   InboxOutlined, MoreOutlined, PlayCircleOutlined, PlusOutlined,
   ReloadOutlined, RocketOutlined, SearchOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
@@ -662,21 +662,35 @@ export function WorkPanel({ identity, locale }: {
       {(section === 'work' || section === 'tasks') && (
       <div className="work-columns">
       <div className="work-listcol">
-        <div className="row" style={{ gap: 6 }}>
+        <div className="work-list-search">
           <Input allowClear prefix={<SearchOutlined aria-hidden />} placeholder="Search"
             value={listSearch} onChange={(e) => setListSearch(e.target.value)} />
           <IconBtn label="Tải lại" onClick={() => { void refreshTasks(false); void refreshInstances(); }}>
             <ReloadOutlined spin={loadingTasks || loadingInstances} />
           </IconBtn>
         </div>
-        <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-          {[['forMe', 'For me'], ['createdByMe', 'Created by me'], ['open', 'Open'], ['unassigned', 'Unassigned']].map(([v, l]) => (
+        <div className="work-list-filters">
+          {[['forMe', 'For me'], ['createdByMe', 'Created by me'], ['open', 'Open']].map(([v, l]) => (
             <button key={v} type="button" className={`work-chip${taskFilter === v ? ' active' : ''}`}
               onClick={() => setTaskFilter(v)}>{l} ({taskCounts[v] ?? 0})</button>
           ))}
+          <Dropdown trigger={['click']} placement="bottomRight" menu={{
+            items: [{ key: 'unassigned', label: `Unassigned (${taskCounts.unassigned ?? 0})` }],
+            onClick: () => setTaskFilter('unassigned'),
+          }}>
+            <button type="button" aria-label="Thêm bộ lọc"
+              className={`work-chip work-chip-more${taskFilter === 'unassigned' ? ' active' : ''}`}>
+              {taskFilter === 'unassigned' ? `Unassigned (${taskCounts.unassigned ?? 0})` : null}
+              <DownOutlined />
+            </button>
+          </Dropdown>
         </div>
-        <Select value={listSort} onChange={setListSort} style={{ width: '100%', marginTop: 8 }}
-          options={[{ value: 'newest', label: 'Sort: Newest' }, { value: 'oldest', label: 'Sort: Oldest' }, { value: 'name', label: 'Sort: Name' }]} />
+        <select value={listSort} onChange={(e) => setListSort(e.target.value)}
+          className="work-list-sort" aria-label="Sắp xếp">
+          <option value="newest">Sort by: Newest</option>
+          <option value="oldest">Sort by: Oldest</option>
+          <option value="name">Sort by: Name</option>
+        </select>
         <div className="work-listcards">
           {section === 'tasks'
             ? visibleTasks.map((t) => (
@@ -687,9 +701,9 @@ export function WorkPanel({ identity, locale }: {
                     <strong>{t.name}</strong>
                     <span>Created: {formatDate(t.createTime)}</span>
                     <span>Due: {t.dueDate ? formatDate(t.dueDate) : 'No due date'}</span>
-                    <span className="row" style={{ justifyContent: 'space-between' }}>
+                    <span className="work-card-foot">
                       <span className="work-open">○ Open</span>
-                      <span className="row" style={{ gap: 2 }}
+                      <span className="work-card-actions"
                         onClick={(e) => e.stopPropagation()}>
                         <IconBtn label="Mở form"
                           disabled={taskLoading && selectedTask?.taskId === t.taskId}
