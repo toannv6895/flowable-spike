@@ -99,3 +99,15 @@ variable "alarm_email" {
   type    = string
   default = ""
 }
+
+variable "enable_channel_test" {
+  description = "Bat SQS/SNS test resources + IAM + app aws.enabled (mac dinh false)"
+  type        = bool
+  default     = false
+}
+
+variable "enable_msk" {
+  description = "Bat MSK 2x kafka.t3.small de test Kafka (~84 USD/thang neu de chay; test xong tat roi apply de destroy)"
+  type        = bool
+  default     = false
+}

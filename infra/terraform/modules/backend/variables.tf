@@ -130,3 +130,21 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "extra_secrets" {
+  description = "ECS secrets them: ten env -> valueFrom (Secrets Manager ARN[:json-key::]), vd EVENT_SECRET_MSK_PASSWORD"
+  type        = map(string)
+  default     = {}
+}
+
+variable "extra_secret_arns" {
+  description = "ARN secret execution role duoc doc them (di kem extra_secrets)"
+  type        = list(string)
+  default     = []
+}
+
+variable "extra_kms_key_arns" {
+  description = "ARN KMS key execution role duoc Decrypt (secret ma hoa bang customer-managed key, vd MSK SCRAM)"
+  type        = list(string)
+  default     = []
+}
