@@ -35,3 +35,19 @@ output "app_secret_arn" {
 output "db_endpoint" {
   value = module.database.endpoint
 }
+
+output "channel_test_sqs_queue_url" {
+  value = module.channel_test.sqs_queue_url
+}
+
+output "channel_test_sqs_dlq_url" {
+  value = module.channel_test.sqs_dlq_url
+}
+
+output "channel_test_sns_topic_arn" {
+  value = module.channel_test.sns_topic_arn
+}
+
+output "channel_test_msk_bootstrap_sasl_scram" {
+  value = module.channel_test.msk_bootstrap_brokers_sasl_scram
+}

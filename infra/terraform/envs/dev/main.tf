@@ -81,7 +81,10 @@ module "backend" {
   desired_count       = var.desired_count
   autoscaling_enabled = var.autoscaling_enabled
   autoscaling_max     = var.autoscaling_max
-  extra_environment   = var.extra_environment
+  extra_environment   = merge(var.extra_environment, module.channel_test.ecs_environment)
+  extra_secrets       = module.channel_test.ecs_secrets
+  extra_secret_arns   = module.channel_test.ecs_secret_arns
+  extra_kms_key_arns  = module.channel_test.ecs_kms_key_arns
   alarm_email         = var.alarm_email
   # Phuc hoi sau khi bi xoa ngoai Terraform (nuke): cho phep don sach
   # bucket/ECR con du lieu de destroy/recreate khong ket.
@@ -97,5 +100,23 @@ module "frontend" {
   account_id            = data.aws_caller_identity.current.account_id
   alb_dns_name          = module.backend.alb_dns_name
   force_destroy_buckets = true
+  tags                  = local.tags
+}
+
+# Channel/Event real-AWS test (SQS/SNS/MSK). Both toggles default false:
+# plan with defaults must show no channel-test resources and no ECS env diff.
+# enable_msk=true costs ~USD 84/month + storage if left running; after the
+# test set it back to false and apply to destroy MSK (see test plan doc).
+module "channel_test" {
+  source = "../../modules/channel-test"
+
+  name                  = local.name
+  enable_channel_test   = var.enable_channel_test
+  enable_msk            = var.enable_msk
+  region                = var.region
+  vpc_id                = module.network.vpc_id
+  private_subnet_ids    = module.network.private_app_subnet_ids
+  ecs_security_group_id = module.backend.ecs_security_group_id
+  task_role_name        = module.backend.task_role_name
   tags                  = local.tags
 }

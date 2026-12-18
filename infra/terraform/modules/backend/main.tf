@@ -214,11 +214,18 @@ resource "aws_iam_role_policy" "execution_secrets" {
   role = aws_iam_role.execution.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["secretsmanager:GetSecretValue"]
-      Resource = [var.db_master_secret_arn, aws_secretsmanager_secret.app.arn]
-    }]
+    Statement = concat(
+      [{
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = concat([var.db_master_secret_arn, aws_secretsmanager_secret.app.arn], var.extra_secret_arns)
+      }],
+      length(var.extra_kms_key_arns) > 0 ? [{
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = var.extra_kms_key_arns
+      }] : []
+    )
   })
 }
 
@@ -319,16 +326,19 @@ resource "aws_ecs_task_definition" "backend" {
 
     environment = [for k, v in local.environment : { name = k, value = v }]
 
-    secrets = [
-      {
-        name      = "SPRING_DATASOURCE_USERNAME"
-        valueFrom = "${var.db_master_secret_arn}:username::"
-      },
-      {
-        name      = "SPRING_DATASOURCE_PASSWORD"
-        valueFrom = "${var.db_master_secret_arn}:password::"
-      },
-    ]
+    secrets = concat(
+      [
+        {
+          name      = "SPRING_DATASOURCE_USERNAME"
+          valueFrom = "${var.db_master_secret_arn}:username::"
+        },
+        {
+          name      = "SPRING_DATASOURCE_PASSWORD"
+          valueFrom = "${var.db_master_secret_arn}:password::"
+        },
+      ],
+      [for k, v in var.extra_secrets : { name = k, valueFrom = v }],
+    )
 
     logConfiguration = {
       logDriver = "awslogs"
