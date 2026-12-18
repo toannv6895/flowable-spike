@@ -10,6 +10,8 @@ public interface ContentItemRepository extends JpaRepository<ContentItemEntity, 
 
     Optional<ContentItemEntity> findByIdAndTenantId(String id, String tenantId);
 
+    List<ContentItemEntity> findByTenantId(String tenantId);
+
     List<ContentItemEntity> findByTenantIdAndParentFolderId(String tenantId,
                                                              String parentFolderId);
 

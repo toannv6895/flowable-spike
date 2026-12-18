@@ -24,6 +24,8 @@ public final class ApiPaths {
     public static final String ACTION_USER_EVENT = "/actions/user-event";
     public static final String FILES = "/files";
     public static final String FILE = "/files/{fileId}";
+    /** DOC-06 Document Gallery content-store query. */
+    public static final String GALLERY = "/gallery";
 
     private ApiPaths() {
     }

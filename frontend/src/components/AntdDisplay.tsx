@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Drawer, Empty, Image, Input, List, Popover, Row as AntRow, Space, Spin, Statistic, Tag, Tooltip, Typography, theme } from 'antd';
+import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Drawer, Empty, Image, Input, List, Modal, Popover, Row as AntRow, Space, Spin, Statistic, Tag, Tooltip, Typography, theme } from 'antd';
 import {
-  ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, ReloadOutlined,
+  ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, FileImageOutlined,
+  FileOutlined, FilePdfOutlined, ReloadOutlined,
   SettingOutlined, StarOutlined,
 } from '@ant-design/icons';
 import viVN from 'antd/locale/vi_VN';
@@ -9,7 +10,7 @@ import enUS from 'antd/locale/en_US';
 import { ProTable } from '@ant-design/pro-components';
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { Identity } from '../api/types';
-import { downloadFile, identityHeaders, requestJson } from '../formspike/api';
+import { documentsApi, downloadFile, identityHeaders, requestJson, workApi } from '../formspike/api';
 import {
   effectiveDatasource, isDatasourceComplete, isDisabled,
   normalizeDatasource, pageSortsParam,
@@ -31,6 +32,11 @@ import { FileRef, isRecord, toFileRef } from '../formspike/normalize';
 import {
   Datasource, FormComponent, Locale, PageBlock, PageColumn, PageSchema, resolveLabel,
 } from '../formspike/schema';
+import {
+  attachmentConfig, formatBytes, hasContentQuery, resolveGalleryQuery,
+  type RuntimeScope,
+} from '../formspike/attachment';
+import { normalizeDefinitions } from './documents/logic';
 import { aggregateRows, chartPoints, effectiveBlocks } from '../formspike/pageBuilder';
 
 export type Row = Record<string, unknown>;
@@ -456,36 +462,251 @@ function fileIdsOf(c: FormComponent, values: Record<string, unknown>): string[] 
   return ids;
 }
 
-function GalleryItem(props: { identity: Identity; fileId: string; locale: Locale }) {
-  const { blobUrl, error } = useBlobUrl(props.identity, fileDownloadUrl(props.fileId));
-  if (error) return <Alert type="error" message={`${props.fileId}: ${error}`} />;
-  if (!blobUrl) return <Spin />;
-  return (
-    <Space orientation="vertical">
-      <Image src={blobUrl} alt={props.fileId} width={160} />
-      <a href={blobUrl} download={props.fileId}>
-        {props.locale === 'vi' ? 'Tải xuống' : 'Download'} {props.fileId}
-      </a>
-    </Space>
+type GalleryKind = 'pdf' | 'image' | 'file';
+
+function galleryKind(ref: FileRef): GalleryKind {
+  const mime = (ref.contentType ?? '').toLowerCase();
+  const name = (ref.name ?? '').toLowerCase();
+  if (mime === 'application/pdf' || name.endsWith('.pdf')) return 'pdf';
+  if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/.test(name)) {
+    return 'image';
+  }
+  return 'file';
+}
+
+function GalleryKindIcon({ fileRef, size = 28 }: {
+  fileRef: FileRef; size?: number;
+}) {
+  const kind = galleryKind(fileRef);
+  const style = { fontSize: size };
+  if (kind === 'pdf') return <FilePdfOutlined style={style} aria-hidden />;
+  if (kind === 'image') return <FileImageOutlined style={style} aria-hidden />;
+  return <FileOutlined style={style} aria-hidden />;
+}
+
+/** Inline preview of a content item (image / PDF blob, else icon). */
+function GalleryPreview(props: {
+  identity: Identity; fileRef: FileRef; height: number;
+}) {
+  const kind = galleryKind(props.fileRef);
+  const { blobUrl, error } = useBlobUrl(
+    props.identity,
+    kind === 'file' ? undefined : fileDownloadUrl(props.fileRef.fileId));
+  if (kind === 'file' || error) {
+    return <GalleryKindIcon fileRef={props.fileRef}
+      size={Math.min(40, props.height / 2)} />;
+  }
+  if (!blobUrl) return <Spin size="small" />;
+  return kind === 'image' ? (
+    <Image src={blobUrl} alt={props.fileRef.name ?? props.fileRef.fileId}
+      preview={false}
+      style={{
+        width: '100%', height: props.height, objectFit: 'cover',
+        borderRadius: 6, display: 'block',
+      }} />
+  ) : (
+    <object data={blobUrl} type="application/pdf"
+      aria-label={props.fileRef.name ?? props.fileRef.fileId}
+      style={{
+        width: '100%', height: props.height, borderRadius: 6,
+        display: 'block', pointerEvents: 'none',
+      }} />
   );
+}
+
+/**
+ * DOC-06 gallery items: contentQuery -> GET /api/forms/gallery with the
+ * runtime scope substituted; otherwise static fileIds + variable refs.
+ * Refetches when the resolved query or bound file ids change (e.g. an
+ * upload in the same form landed in the same scope).
+ */
+function useGalleryItems(
+  identity: Identity,
+  component: FormComponent,
+  values: Record<string, unknown>,
+  runtimeScope?: RuntimeScope,
+): { items: FileRef[]; loading: boolean; error: string } {
+  const queryMode = hasContentQuery(component);
+  const resolved = resolveGalleryQuery(
+    component.contentQuery, runtimeScope ?? {}, values);
+  const queryKey = JSON.stringify(resolved);
+  // Refetch when any file reference in the form values changes (an
+  // upload in the same form may land in the gallery's scope).
+  const valueFileIds: string[] = [];
+  const collectIds = (node: unknown, depth: number): void => {
+    if (depth > 5 || node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach((item) => collectIds(item, depth + 1));
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    if (typeof record.fileId === 'string' && record.fileId) {
+      valueFileIds.push(record.fileId);
+    }
+    Object.values(record).forEach((item) => collectIds(item, depth + 1));
+  };
+  collectIds(values, 0);
+  const staticKey = [...fileIdsOf(component, values), ...valueFileIds]
+    .join(',');
+  const [state, setState] = useState<{
+    items: FileRef[]; loading: boolean; error: string;
+  }>({ items: [], loading: queryMode, error: '' });
+  useEffect(() => {
+    if (!queryMode) {
+      setState({
+        items: fileRefsOf(component, values), loading: false, error: '',
+      });
+      return undefined;
+    }
+    let alive = true;
+    setState((current) => ({ ...current, loading: true, error: '' }));
+    workApi.gallery(identity, {
+      ...JSON.parse(queryKey) as typeof resolved,
+      maxRows: component.maxRows,
+    })
+      .then((items) => {
+        if (alive) setState({ items, loading: false, error: '' });
+      })
+      .catch((e: unknown) => {
+        if (alive) {
+          setState({
+            items: [], loading: false,
+            error: e instanceof Error ? e.message : String(e),
+          });
+        }
+      });
+    return () => { alive = false; };
+    // queryKey/staticKey capture the meaningful inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity, queryMode, queryKey, staticKey, component.maxRows]);
+  return state;
 }
 
 export function DocumentGalleryView(props: {
   identity: Identity; component: FormComponent; locale: Locale;
   values: Record<string, unknown>;
+  runtimeScope?: RuntimeScope;
 }) {
-  const ids = fileIdsOf(props.component, props.values);
+  const c = props.component;
+  const previewType = attachmentConfig(c).previewType;
+  const { items, loading, error } = useGalleryItems(
+    props.identity, c, props.values, props.runtimeScope);
+  const [openRef, setOpenRef] = useState<FileRef | null>(null);
+  const [downloadError, setDownloadError] = useState('');
+  const [definitionNames, setDefinitionNames] = useState<
+    Record<string, string>>({});
+  useEffect(() => {
+    if (!items.some((ref) => ref.definitionKey)) return undefined;
+    let alive = true;
+    documentsApi.definitions(props.identity)
+      .then((raw) => {
+        if (!alive) return;
+        setDefinitionNames(Object.fromEntries(
+          normalizeDefinitions(raw).map((def) => [def.key, def.name])));
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [props.identity, items]);
+  const openDocument = c.openDocument !== false;
+  const download = (ref: FileRef) => {
+    setDownloadError('');
+    downloadFile(props.identity, ref)
+      .catch((e: unknown) => setDownloadError(
+        e instanceof Error ? e.message : String(e)));
+  };
+  const itemMeta = (ref: FileRef) => (
+    <Space size={4} wrap>
+      {ref.size !== undefined ? (
+        <Typography.Text type="secondary">
+          {formatBytes(ref.size)}
+        </Typography.Text>
+      ) : null}
+      {ref.definitionKey ? <Tag>{definitionNames[ref.definitionKey] ?? ref.definitionKey}</Tag> : null}
+    </Space>
+  );
   return (
-    <Card size="small" title={resolveLabel(props.component.label, props.locale)}>
-      {ids.length === 0
-        ? <Empty description={props.locale === 'vi' ? 'Chưa có tài liệu.' : 'No documents.'} />
-        : (
-          <Space wrap>
-            {ids.map((id) => (
-              <GalleryItem key={id} identity={props.identity} fileId={id} locale={props.locale} />
-            ))}
+    <Card size="small" title={resolveLabel(c.label, props.locale)}
+      data-testid="document-gallery">
+      {error || downloadError ? (
+        <Alert type="error" message={error || downloadError}
+          style={{ marginBottom: 8 }} />
+      ) : null}
+      {loading ? <Spin /> : items.length === 0 ? (
+        <Empty description={props.locale === 'vi'
+          ? 'Chưa có tài liệu.' : 'No documents.'} />
+      ) : previewType === 'none' ? (
+        <Space wrap size={[4, 4]}>
+          {items.map((ref) => (
+            <Tag key={ref.fileId} style={{ margin: 0 }}>
+              {ref.name ?? ref.fileId}
+            </Tag>
+          ))}
+        </Space>
+      ) : previewType === 'list' || previewType === 'icon' ? (
+        <List size="small" dataSource={items} renderItem={(ref) => (
+          <List.Item actions={[
+            openDocument ? (
+              <Button key="open" size="small" type="link"
+                onClick={() => setOpenRef(ref)}>
+                {props.locale === 'vi' ? 'Mở' : 'Open'}
+              </Button>
+            ) : null,
+            <Button key="download" size="small" type="link"
+              onClick={() => download(ref)}>
+              {props.locale === 'vi' ? 'Tải xuống' : 'Download'}
+            </Button>,
+          ]}>
+            <List.Item.Meta
+              avatar={<GalleryKindIcon fileRef={ref} size={20} />}
+              title={ref.name ?? ref.fileId}
+              description={previewType === 'list' ? itemMeta(ref) : undefined}
+            />
+          </List.Item>
+        )} />
+      ) : (
+        <div style={{
+          display: 'grid', gap: 8,
+          gridTemplateColumns: previewType === 'gallery'
+            ? 'repeat(auto-fill,minmax(140px,1fr))'
+            : 'repeat(auto-fill,minmax(104px,140px))',
+        }}>
+          {items.map((ref) => (
+            <div key={ref.fileId} className="flw-attach-card">
+              <button type="button" className="flw-attach-thumb"
+                aria-label={ref.name ?? ref.fileId}
+                onClick={() => (openDocument ? setOpenRef(ref) : download(ref))}>
+                <GalleryPreview identity={props.identity} fileRef={ref}
+                  height={c.height ?? (previewType === 'gallery' ? 104 : 80)} />
+              </button>
+              <Typography.Text ellipsis title={ref.name ?? ref.fileId}
+                style={{ display: 'block', fontSize: 12 }}>
+                {ref.name ?? ref.fileId}
+              </Typography.Text>
+              <div className="flw-attach-card-foot">
+                {itemMeta(ref)}
+                <Button size="small" type="link"
+                  onClick={() => download(ref)}>
+                  {props.locale === 'vi' ? 'Tải' : 'Download'}
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <Modal open={openRef !== null} footer={null}
+        title={openRef?.name ?? openRef?.fileId}
+        onCancel={() => setOpenRef(null)} width={760}
+        style={{ maxWidth: '100vw' }}>
+        {openRef ? (
+          <Space orientation="vertical" style={{ width: '100%' }}>
+            <GalleryPreview identity={props.identity} fileRef={openRef}
+              height={500} />
+            <Button onClick={() => download(openRef)}>
+              {props.locale === 'vi' ? 'Tải xuống' : 'Download'}
+            </Button>
           </Space>
-        )}
+        ) : null}
+      </Modal>
     </Card>
   );
 }
@@ -493,16 +714,25 @@ export function DocumentGalleryView(props: {
 export function PdfViewerView(props: {
   identity: Identity; component: FormComponent; locale: Locale;
   values: Record<string, unknown>;
+  runtimeScope?: RuntimeScope;
 }) {
   const c = props.component;
-  const fileId = fileIdsOf(c, props.values)[0];
+  // Content item source: contentQuery (first PDF) or fileIds/variable;
+  // both resolve through the form-file download endpoint, which serves
+  // content items by id.
+  const { items, loading, error: galleryError } = useGalleryItems(
+    props.identity, c, props.values, props.runtimeScope);
+  const fileRef = items.find((ref) => galleryKind(ref) === 'pdf') ?? items[0];
   const { blobUrl, error } = useBlobUrl(
-    props.identity, fileId ? fileDownloadUrl(fileId) : undefined);
+    props.identity,
+    !c.src && fileRef ? fileDownloadUrl(fileRef.fileId) : undefined);
   const src = c.src || blobUrl;
   return (
     <AntdLocale locale={props.locale}>
     <Card size="small" title={resolveLabel(c.label, props.locale)}>
-      {error ? <Alert type="error" message={error} />
+      {error || galleryError ? (
+        <Alert type="error" message={error || galleryError} />
+      ) : loading && !src ? <Spin />
         : src ? (
           <Space orientation="vertical" style={{ width: '100%' }}>
             <object
@@ -510,6 +740,11 @@ export function PdfViewerView(props: {
               style={{ width: '100%', height: c.height ?? 480 }}
               aria-label={resolveLabel(c.label, props.locale)}
             />
+            {fileRef ? (
+              <Typography.Text type="secondary">
+                {fileRef.name ?? fileRef.fileId}
+              </Typography.Text>
+            ) : null}
             <a href={src} target="_blank" rel="noreferrer">
               {props.locale === 'vi' ? 'Mở / tải PDF' : 'Open / download PDF'}
             </a>

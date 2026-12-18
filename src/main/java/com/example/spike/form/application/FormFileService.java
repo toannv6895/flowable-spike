@@ -8,12 +8,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+import com.example.spike.content.application.ContentDefinitionService;
 import com.example.spike.content.application.ContentService;
 import com.example.spike.content.application.LegacyContentMigrationService;
 import com.example.spike.content.domain.ContentCaller;
 import com.example.spike.content.domain.ContentConstants;
 import com.example.spike.content.domain.ContentException;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
+import com.example.spike.form.domain.AttachmentFields;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.form.domain.FormException;
@@ -41,8 +46,33 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class FormFileService {
 
-    /** Upload result returned to the client; fileId goes into form variables. */
-    public record StoredFile(String fileId, String name, long size, String contentType) {
+    /**
+     * Upload result returned to the client; fileId goes into form
+     * variables. DOC-06 adds the attached content type, metadata and
+     * the scope the file landed in.
+     */
+    public record StoredFile(String fileId, String name, long size,
+                             String contentType, String definitionId,
+                             String definitionKey,
+                             Map<String, Object> metadataProperties,
+                             String scopeType, String scopeId) {
+    }
+
+    /**
+     * DOC-06 upload options: work scope, content type by id or key,
+     * metadata properties (JSON object string), and the form field
+     * context ({@code formKey}+{@code componentId}) whose attachment
+     * config the server enforces at upload time.
+     */
+    public record UploadOptions(String scopeType, String scopeId,
+                                String definitionId, String definitionKey,
+                                String metadataProperties,
+                                String formKey, String componentId) {
+
+        public static UploadOptions scope(String scopeType, String scopeId) {
+            return new UploadOptions(scopeType, scopeId, null, null, null,
+                    null, null);
+        }
     }
 
     /** Download payload: metadata plus the byte stream (caller closes). */
@@ -51,11 +81,18 @@ public class FormFileService {
 
     private final ContentService contentService;
     private final LegacyContentMigrationService migrationService;
+    private final ContentDefinitionService definitionService;
+    private final AttachmentComponentResolver componentResolver;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormFileService(ContentService contentService,
-                           LegacyContentMigrationService migrationService) {
+                           LegacyContentMigrationService migrationService,
+                           ContentDefinitionService definitionService,
+                           AttachmentComponentResolver componentResolver) {
         this.contentService = contentService;
         this.migrationService = migrationService;
+        this.definitionService = definitionService;
+        this.componentResolver = componentResolver;
     }
 
     @Transactional
@@ -73,6 +110,21 @@ public class FormFileService {
     @Transactional
     public StoredFile store(String tenantId, MultipartFile file, String actor,
                             boolean system, String scopeType, String scopeId) {
+        return store(tenantId, file, actor, system,
+                UploadOptions.scope(scopeType, scopeId));
+    }
+
+    /**
+     * DOC-06 upload: optional content type + metadata attached right
+     * away (definition validated in the caller's tenant), and when a
+     * form field context is given its validExtensions/maxSize/
+     * allowedContentModels are enforced before anything is stored.
+     * Scope handling is unchanged: task/case scope folder after the
+     * case document config, else the actor's Personal folder.
+     */
+    @Transactional
+    public StoredFile store(String tenantId, MultipartFile file, String actor,
+                            boolean system, UploadOptions options) {
         if (file == null) {
             throw new FormException(ErrorCodes.FILE_INVALID, 400, ProblemIds.FILE_EMPTY,
                     "Uploaded file is empty");
@@ -84,12 +136,27 @@ public class FormFileService {
             throw new FormException(ErrorCodes.FILE_INVALID, 500,
                     "File cannot be read: " + e.getMessage());
         }
-        ContentCaller caller = caller(tenantId, actor, system);
+        String tenant = effectiveTenant(tenantId);
+        ContentCaller caller = caller(tenant, actor, system);
         try {
+            JsonNode component = componentResolver.resolve(tenant,
+                    options.formKey(), options.componentId());
+            AttachmentConfig config = component == null ? null
+                    : AttachmentConfig.parse(component);
+            String definitionId = resolveDefinitionId(tenant, options);
+            String definitionKey = definitionId == null ? null
+                    : definitionService.required(tenant, definitionId)
+                            .getDefinitionKey();
+            if (config != null) {
+                enforceUploadConfig(config, file.getOriginalFilename(),
+                        bytes.length, definitionKey);
+            }
+            String metadataJson = metadataJson(options, definitionId);
             String parentFolderId;
-            if (scopeType != null && scopeId != null && !scopeId.isBlank()) {
-                parentFolderId = contentService
-                        .uploadFolderForScope(caller, scopeType, scopeId).getId();
+            if (options.scopeType() != null && options.scopeId() != null
+                    && !options.scopeId().isBlank()) {
+                parentFolderId = contentService.uploadFolderForScope(caller,
+                        options.scopeType(), options.scopeId()).getId();
             } else {
                 parentFolderId = system ? null
                         : contentService.ensurePersonalFolder(caller).getId();
@@ -98,12 +165,122 @@ public class FormFileService {
                     new ContentService.LegacyFileCommand(parentFolderId,
                             file.getOriginalFilename(), bytes, null,
                             file.getContentType(), ContentConstants.ORIGIN_FORM,
-                            null));
+                            null, definitionId, metadataJson));
             return new StoredFile(item.getId(), item.getName(), item.getSize(),
-                    item.getMimeType());
+                    item.getMimeType(), item.getDefinitionId(), definitionKey,
+                    metadataView(item), item.getScopeType(),
+                    item.getScopeId());
         } catch (ContentException e) {
             throw map(e);
         }
+    }
+
+    /** definitionId and/or definitionKey -> one validated definition id. */
+    private String resolveDefinitionId(String tenant, UploadOptions options) {
+        String byId = blankToNull(options.definitionId());
+        String byKey = blankToNull(options.definitionKey());
+        if (byId == null && byKey == null) {
+            return null;
+        }
+        String fromKey = byKey == null ? null
+                : definitionService.requiredByKey(tenant, byKey).getId();
+        if (byId != null) {
+            definitionService.required(tenant, byId);
+            if (fromKey != null && !fromKey.equals(byId)) {
+                throw new FormException(ErrorCodes.FILE_INVALID, 400,
+                        ContentConstants.PROBLEM_DEFINITION_NOT_FOUND,
+                        "definitionId and definitionKey do not match");
+            }
+            return byId;
+        }
+        return fromKey;
+    }
+
+    /** Field config enforced at upload (submit re-checks everything). */
+    private void enforceUploadConfig(AttachmentConfig config, String name,
+                                     long size, String definitionKey) {
+        if (!config.validExtensions().isEmpty()) {
+            String extension = AttachmentConfig.extensionOf(name);
+            boolean allowed = extension != null
+                    && (config.validExtensions().contains(extension)
+                            || ("jpg".equals(extension)
+                                    && config.validExtensions()
+                                            .contains("jpeg"))
+                            || ("jpeg".equals(extension)
+                                    && config.validExtensions()
+                                            .contains("jpg")));
+            if (!allowed) {
+                throw new FormException(ErrorCodes.FILE_INVALID, 422,
+                        ProblemIds.ATTACHMENT_EXTENSION_NOT_ALLOWED,
+                        "File extension is not allowed for this field (valid: "
+                                + String.join(", ",
+                                        config.validExtensions()) + ")");
+            }
+        }
+        if (config.maxSize() != null && size > config.maxSize()) {
+            throw new FormException(ErrorCodes.FILE_INVALID, 413,
+                    ProblemIds.ATTACHMENT_FILE_TOO_LARGE,
+                    "File is " + size + " bytes, over the "
+                            + config.maxSize() + " byte limit for this field");
+        }
+        if (definitionKey != null && !config.allowedContentModels().isEmpty()
+                && !config.allowedContentModels().contains(definitionKey)) {
+            throw new FormException(ErrorCodes.FILE_INVALID, 422,
+                    ProblemIds.ATTACHMENT_CONTENT_MODEL_NOT_ALLOWED,
+                    "Content type " + definitionKey
+                            + " is not allowed for this field (allowed: "
+                            + String.join(", ",
+                                    config.allowedContentModels()) + ")");
+        }
+    }
+
+    /**
+     * Metadata JSON to store: the client's metadataProperties object
+     * with {@code type} set to the definition id (observed shape), or
+     * just {@code {type}} when only a definition was given.
+     */
+    private String metadataJson(UploadOptions options, String definitionId) {
+        String raw = blankToNull(options.metadataProperties());
+        if (raw == null && definitionId == null) {
+            return null;
+        }
+        ObjectNode properties;
+        if (raw == null) {
+            properties = objectMapper.createObjectNode();
+        } else {
+            JsonNode parsed;
+            try {
+                parsed = objectMapper.readTree(raw);
+            } catch (RuntimeException e) {
+                throw new FormException(ErrorCodes.FILE_INVALID, 400,
+                        "metadataProperties must be a JSON object");
+            }
+            if (parsed == null || !parsed.isObject()) {
+                throw new FormException(ErrorCodes.FILE_INVALID, 400,
+                        "metadataProperties must be a JSON object");
+            }
+            properties = (ObjectNode) parsed;
+        }
+        if (definitionId != null) {
+            properties.put("type", definitionId);
+        }
+        return properties.toString();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> metadataView(ContentItemEntity item) {
+        if (item.getMetadataJson() == null) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(item.getMetadataJson(), Map.class);
+        } catch (RuntimeException e) {
+            return Map.of();
+        }
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     /** Metadata of the tenant's form files, newest first. Bytes stay stored. */
@@ -122,13 +299,52 @@ public class FormFileService {
      */
     @Transactional
     public void delete(String tenantId, String fileId, String actor, boolean system) {
+        delete(tenantId, fileId, actor, system, null, null);
+    }
+
+    /**
+     * DOC-06 delete with the field's allowDelete policy, resolved from
+     * the stored definition named by {@code formKey}+{@code componentId}
+     * (never from a client-sent policy). Without a field context the
+     * default {@code newOnly} applies. Non-creator stays 403, another
+     * tenant's file stays 404.
+     */
+    @Transactional
+    public void delete(String tenantId, String fileId, String actor,
+                       boolean system, String formKey, String componentId) {
         String tenant = effectiveTenant(tenantId);
         migrationService.migrateFormFile(tenant, fileId);
+        JsonNode component = componentResolver.resolve(tenant, formKey,
+                componentId);
+        String policy = component == null
+                ? AttachmentFields.DEFAULT_DELETE_POLICY
+                : AttachmentConfig.deletePolicy(component);
         try {
-            contentService.deleteFormFile(caller(tenant, actor, system), fileId);
+            contentService.deleteFormFile(caller(tenant, actor, system),
+                    fileId, policy);
         } catch (ContentException e) {
             throw map(e);
         }
+    }
+
+    /**
+     * DOC-06 Document Gallery query over the content store (scope /
+     * definition keys / name / mime), view-permission filtered.
+     */
+    @Transactional
+    public Map<String, Object> gallery(String tenantId, String actor,
+                                       boolean system,
+                                       java.util.Set<String> groups,
+                                       String scopeType, String scopeId,
+                                       List<String> definitionKeys,
+                                       String nameLike, String mimeType,
+                                       int maxRows) {
+        String tenant = effectiveTenant(tenantId);
+        migrationService.migrateFormFiles(tenant);
+        ContentCaller caller = new ContentCaller(tenant, actor,
+                groups == null ? java.util.Set.of() : groups, system);
+        return contentService.queryGallery(caller, scopeType, scopeId,
+                definitionKeys, nameLike, mimeType, maxRows);
     }
 
     @Transactional
@@ -154,6 +370,10 @@ public class FormFileService {
         view.put("actor", item.getCreatedBy());
         view.put("tenantId", item.getTenantId());
         view.put("createdAt", item.getCreatedAt().toString());
+        view.put("definitionId", item.getDefinitionId());
+        view.put("scopeType", item.getScopeType());
+        view.put("scopeId", item.getScopeId());
+        view.put("submitted", item.getSubmittedAt() != null);
         return view;
     }
 

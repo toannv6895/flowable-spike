@@ -99,6 +99,30 @@ public final class ProblemIds {
     public static final String FILE_TYPE_NOT_ALLOWED = "fileTypeNotAllowed";
     /** Non-creator tried to delete a form file (403). */
     public static final String FILE_DELETE_FORBIDDEN = "fileDeleteForbidden";
+    // DOC-06 attachment schema (definition) problems
+    /** Attachment/gallery component config malformed (min/max/preview/...). */
+    public static final String INVALID_ATTACHMENT = "invalidAttachment";
+    // DOC-06 attachment submission problems (variable set)
+    /** Fewer files than minFiles (or required) on submit. */
+    public static final String ATTACHMENT_TOO_FEW = "attachmentTooFew";
+    /** More files than maxFiles on submit. */
+    public static final String ATTACHMENT_TOO_MANY = "attachmentTooMany";
+    /** Submitted fileId does not exist in the caller's tenant. */
+    public static final String ATTACHMENT_FILE_NOT_FOUND = "attachmentFileNotFound";
+    /** File belongs to another user and is not in the submit scope. */
+    public static final String ATTACHMENT_FILE_NOT_ACCESSIBLE =
+            "attachmentFileNotAccessible";
+    /** Stored file extension is outside validExtensions/accept. */
+    public static final String ATTACHMENT_EXTENSION_NOT_ALLOWED =
+            "attachmentExtensionNotAllowed";
+    /** Stored file size exceeds the field maxSize. */
+    public static final String ATTACHMENT_FILE_TOO_LARGE = "attachmentFileTooLarge";
+    /** requireContentModel but a file has no content type. */
+    public static final String ATTACHMENT_CONTENT_MODEL_REQUIRED =
+            "attachmentContentModelRequired";
+    /** File content type key is outside allowedContentModels. */
+    public static final String ATTACHMENT_CONTENT_MODEL_NOT_ALLOWED =
+            "attachmentContentModelNotAllowed";
 
     private ProblemIds() {
     }

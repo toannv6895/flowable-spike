@@ -23,7 +23,14 @@ import {
   Hint, IconBtn, StatusDot, useToastNotice,
 } from './ui';
 import { normalizeDatasource, parseFormDefinition } from '../formspike/antdAdapter';
-import { describeError, FormApiError, workApi } from '../formspike/api';
+import {
+  describeError, documentsApi, FormApiError, workApi,
+  type DocumentDefinition,
+} from '../formspike/api';
+import {
+  attachmentConfig, parseExtensionsInput,
+} from '../formspike/attachment';
+import { normalizeDefinitions } from './documents/logic';
 import {
   buildSimpleCondition,
   canInsertInto,
@@ -81,6 +88,8 @@ import {
   BUTTON_SIZES, BUTTON_VARIANTS, ButtonSize, ButtonVariant,
   ComponentStyle, PickerKind, resolveLabel, STYLE_CLASSES, StyleClass,
   ComponentValidation, FormAction, FORM_ACTION_KINDS, VALIDATION_TYPES,
+  ATTACHMENT_ALLOW_DELETE, ATTACHMENT_PREVIEW_TYPES,
+  AttachmentAllowDelete, AttachmentPreviewType, GalleryScopeType,
 } from '../formspike/schema';
 import {
   componentClassName, componentCssStyle, isButtonComponent,
@@ -1572,7 +1581,7 @@ function PropertyPanel({ identity, component, components, variables, onPatch }: 
       {component.type === 'chart' && (
         <ChartEditor component={component} onPatch={onPatch} />
       )}
-      <ParityPropertyEditor component={component} onPatch={onPatch} />
+      <ParityPropertyEditor identity={identity} component={component} onPatch={onPatch} />
       {component.type === 'validationPanel' && (
         <Hint text="Hiển thị lỗi validation hiện tại của form (đọc từ form antd); label là tiêu đề panel." />
       )}
@@ -1633,21 +1642,8 @@ function PropertyPanel({ identity, component, components, variables, onPatch }: 
         </div>
       )}
       {component.type === 'file' && (
-        <div className="grid-2">
-          <div className="field">
-            <label htmlFor="prop-accept">Accept</label>
-            <input id="prop-accept" value={component.accept ?? ''}
-              placeholder=".pdf,.png"
-              onChange={(event) => onPatch({ accept: event.target.value || undefined })} />
-          </div>
-          <div className="field">
-            <label htmlFor="prop-maxsize">Max size <Hint text="Byte." /></label>
-            <input id="prop-maxsize" type="number" value={component.maxSize ?? ''}
-              onChange={(event) => onPatch({
-                maxSize: event.target.value ? Number(event.target.value) : undefined,
-              })} />
-          </div>
-        </div>
+        <AttachmentPropertyEditor identity={identity}
+          component={component} onPatch={onPatch} />
       )}
       </>)}
       {propTab === 'datasource' && (hasPageDatasource ? (
@@ -2079,8 +2075,290 @@ function coerceFilterValue(value: string): unknown {
   return value;
 }
 
+
+/** Document definitions (content types) for attachment/gallery pickers. */
+function useDocumentDefinitions(identity: Identity): DocumentDefinition[] {
+  const [definitions, setDefinitions] = useState<DocumentDefinition[]>([]);
+  useEffect(() => {
+    let alive = true;
+    documentsApi.definitions(identity)
+      .then((raw) => { if (alive) setDefinitions(normalizeDefinitions(raw)); })
+      .catch(() => { if (alive) setDefinitions([]); });
+    return () => { alive = false; };
+  }, [identity]);
+  return definitions;
+}
+
+function DefinitionChecks({ definitions, selected, onChange, label }: {
+  definitions: DocumentDefinition[];
+  selected: string[];
+  onChange: (keys: string[]) => void;
+  label: string;
+}) {
+  if (definitions.length === 0) return null;
+  return (
+    <div className="field">
+      <label>{label}</label>
+      <div className="builder-check-grid">
+        {definitions.map((def) => (
+          <label key={def.key} className="builder-check">
+            <input type="checkbox" checked={selected.includes(def.key)}
+              aria-label={`${label}: ${def.name}`}
+              onChange={(event) => onChange(event.target.checked
+                ? [...selected, def.key]
+                : selected.filter((key) => key !== def.key))} />
+            {def.name}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** DOC-06 file field config: multi/min/max/extensions/size/preview/
+ *  autoupload/delete/content models. Short labels, grouped. */
+function AttachmentPropertyEditor({ identity, component, onPatch }: {
+  identity: Identity;
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const definitions = useDocumentDefinitions(identity);
+  const config = attachmentConfig(component);
+  const [extensionsText, setExtensionsText] = useState(
+    () => config.validExtensions.join(', '));
+  useEffect(() => {
+    setExtensionsText(attachmentConfig(component).validExtensions.join(', '));
+    // Reset only when switching component.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [component.id]);
+  const numberPatch = (field: 'minFiles' | 'maxFiles') =>
+    (event: React.ChangeEvent<HTMLInputElement>) => onPatch({
+      [field]: event.target.value ? Number(event.target.value) : undefined,
+    });
+  return (
+    <div data-testid="attachment-props">
+      <div className="builder-check-grid" style={{ marginBottom: 8 }}>
+        <label className="builder-check">
+          <input type="checkbox" checked={config.multiple}
+            aria-label="Nhiều tệp"
+            onChange={(event) => onPatch({
+              multiple: event.target.checked || undefined,
+              maxFiles: event.target.checked ? component.maxFiles : undefined,
+              minFiles: event.target.checked ? component.minFiles
+                : (component.minFiles && component.minFiles > 1
+                  ? 1 : component.minFiles),
+            })} />
+          Nhiều tệp
+        </label>
+        <label className="builder-check">
+          <input type="checkbox" checked={config.autoupload}
+            aria-label="Tải lên ngay"
+            onChange={(event) => onPatch({
+              autoupload: event.target.checked ? undefined : false,
+            })} />
+          Tải lên ngay
+        </label>
+        <label className="builder-check">
+          <input type="checkbox" checked={config.hasContentModel}
+            aria-label="Loại tài liệu"
+            onChange={(event) => onPatch(event.target.checked
+              ? { hasContentModel: true }
+              : {
+                  hasContentModel: undefined,
+                  requireContentModel: undefined,
+                  allowedContentModels: undefined,
+                })} />
+          Loại tài liệu
+        </label>
+        {config.hasContentModel && (
+          <label className="builder-check">
+            <input type="checkbox" checked={config.requireContentModel}
+              aria-label="Bắt buộc loại"
+              onChange={(event) => onPatch({
+                requireContentModel: event.target.checked || undefined,
+                hasContentModel: true,
+              })} />
+            Bắt buộc loại
+          </label>
+        )}
+      </div>
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor="prop-minfiles">Min</label>
+          <input id="prop-minfiles" type="number" min={0} max={100}
+            value={component.minFiles ?? ''}
+            onChange={numberPatch('minFiles')} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-maxfiles">Max</label>
+          <input id="prop-maxfiles" type="number" min={1} max={100}
+            placeholder={config.multiple ? '∞' : '1'}
+            value={component.maxFiles ?? ''}
+            onChange={numberPatch('maxFiles')} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-extensions">Đuôi tệp</label>
+          <input id="prop-extensions" value={extensionsText}
+            placeholder="pdf, png"
+            onChange={(event) => {
+              setExtensionsText(event.target.value);
+              const extensions = parseExtensionsInput(event.target.value);
+              onPatch({
+                validExtensions: extensions.length > 0 ? extensions : undefined,
+                accept: extensions.length > 0
+                  ? extensions.map((ext) => `.${ext}`).join(',')
+                  : undefined,
+              });
+            }} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-maxsize">Max MB</label>
+          <input id="prop-maxsize" type="number" min={0} step="0.5"
+            value={component.maxSize
+              ? Math.round(component.maxSize / 100000) / 10 : ''}
+            onChange={(event) => onPatch({
+              maxSize: event.target.value
+                ? Math.round(Number(event.target.value) * 1_000_000)
+                : undefined,
+            })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-preview">Preview</label>
+          <select id="prop-preview" value={config.previewType}
+            onChange={(event) => onPatch({
+              previewType: event.target.value as AttachmentPreviewType,
+            })}>
+            {ATTACHMENT_PREVIEW_TYPES.map((type) => (
+              <option key={type} value={type}>{type}</option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-allowdelete">Xoá</label>
+          <select id="prop-allowdelete" value={config.allowDelete}
+            onChange={(event) => onPatch({
+              allowDelete: event.target.value as AttachmentAllowDelete,
+            })}>
+            {ATTACHMENT_ALLOW_DELETE.map((policy) => (
+              <option key={policy} value={policy}>{policy}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {config.hasContentModel && (
+        <DefinitionChecks
+          label="Loại được phép"
+          definitions={definitions}
+          selected={config.allowedContentModels}
+          onChange={(keys) => onPatch({
+            allowedContentModels: keys.length > 0 ? keys : undefined,
+            hasContentModel: true,
+          })} />
+      )}
+    </div>
+  );
+}
+
+/** DOC-06 documentGallery content query + preview + open behaviour. */
+function GalleryPropertyEditor({ identity, component, onPatch }: {
+  identity: Identity;
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const definitions = useDocumentDefinitions(identity);
+  const query = component.contentQuery ?? {};
+  const patchQuery = (patch: Partial<NonNullable<
+    FormComponent['contentQuery']>>) => {
+    const next = { ...query, ...patch };
+    const empty = !next.scopeType && !next.scopeId?.trim()
+      && !next.definitionKeys?.length && !next.nameLike?.trim()
+      && !next.mimeType?.trim();
+    onPatch({ contentQuery: empty ? undefined : next });
+  };
+  return (
+    <div data-testid="gallery-props">
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor="prop-gallery-scope">Scope</label>
+          <select id="prop-gallery-scope" value={query.scopeType ?? ''}
+            onChange={(event) => patchQuery({
+              scopeType: (event.target.value || undefined) as
+                GalleryScopeType | undefined,
+            })}>
+            <option value="">—</option>
+            <option value="task">Task</option>
+            <option value="cmmn">Case</option>
+            <option value="bpmn">Process</option>
+            <option value="user">User</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-gallery-scopeid">Scope ID</label>
+          <input id="prop-gallery-scopeid" value={query.scopeId ?? ''}
+            placeholder="{{caseInstanceId}}"
+            onChange={(event) => patchQuery({
+              scopeId: event.target.value || undefined,
+            })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-gallery-name">Tên chứa</label>
+          <input id="prop-gallery-name" value={query.nameLike ?? ''}
+            onChange={(event) => patchQuery({
+              nameLike: event.target.value || undefined,
+            })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-gallery-mime">MIME</label>
+          <input id="prop-gallery-mime" value={query.mimeType ?? ''}
+            placeholder="application/pdf"
+            onChange={(event) => patchQuery({
+              mimeType: event.target.value || undefined,
+            })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-gallery-preview">Preview</label>
+          <select id="prop-gallery-preview"
+            value={attachmentConfig(component).previewType}
+            onChange={(event) => onPatch({
+              previewType: event.target.value as AttachmentPreviewType,
+            })}>
+            {ATTACHMENT_PREVIEW_TYPES.map((type) => (
+              <option key={type} value={type}>{type}</option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-gallery-maxrows">Max rows</label>
+          <input id="prop-gallery-maxrows" type="number" min={1}
+            value={component.maxRows ?? ''}
+            onChange={(event) => onPatch({
+              maxRows: event.target.value
+                ? Number(event.target.value) : undefined,
+            })} />
+        </div>
+      </div>
+      <label className="builder-check" style={{ marginBottom: 8 }}>
+        <input type="checkbox" checked={component.openDocument !== false}
+          aria-label="Mở tài liệu"
+          onChange={(event) => onPatch({
+            openDocument: event.target.checked ? undefined : false,
+          })} />
+        Mở tài liệu
+      </label>
+      <DefinitionChecks
+        label="Loại tài liệu"
+        definitions={definitions}
+        selected={query.definitionKeys ?? []}
+        onChange={(keys) => patchQuery({
+          definitionKeys: keys.length > 0 ? keys : undefined,
+        })} />
+    </div>
+  );
+}
+
 /** Thuộc tính tối thiểu cho 12 component parity mới. */
-function ParityPropertyEditor({ component, onPatch }: {
+function ParityPropertyEditor({ identity, component, onPatch }: {
+  identity: Identity;
   component: FormComponent;
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
@@ -2193,6 +2471,10 @@ function ParityPropertyEditor({ component, onPatch }: {
               },
             })}><PlusOutlined /></IconBtn>
         </div>
+      )}
+      {type === 'documentGallery' && (
+        <GalleryPropertyEditor identity={identity}
+          component={component} onPatch={onPatch} />
       )}
       {(type === 'documentGallery' || type === 'pdfViewer'
         || type === 'attachmentList' || type === 'imageGallery') && (

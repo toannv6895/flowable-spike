@@ -31,6 +31,14 @@ export interface FileRef {
   contentType?: string;
   uploadedBy?: string;
   createdAt?: string;
+  /** DOC-06: content type + submit state + scope from list/gallery. */
+  definitionId?: string;
+  definitionKey?: string;
+  submitted?: boolean;
+  scopeType?: string;
+  scopeId?: string;
+  downloadUrl?: string;
+  metadataProperties?: Record<string, string>;
 }
 
 export interface WorkTaskSla {
@@ -484,9 +492,21 @@ export function toFileRef(value: unknown): FileRef | null {
     fileId,
     name: asString(value.name),
     size: typeof value.size === 'number' ? value.size : undefined,
-    contentType: asString(value.contentType),
+    contentType: asString(value.contentType) ?? asString(value.mimeType),
     uploadedBy: asString(value.uploadedBy) ?? asString(value.createdBy),
     createdAt: asString(value.createdAt) ?? asString(value.uploadedAt),
+    definitionId: asString(value.definitionId),
+    definitionKey: asString(value.definitionKey),
+    ...(typeof value.submitted === 'boolean'
+      ? { submitted: value.submitted } : {}),
+    scopeType: asString(value.scopeType),
+    scopeId: asString(value.scopeId),
+    downloadUrl: asString(value.downloadUrl),
+    ...(isRecord(value.metadataProperties)
+      ? { metadataProperties: Object.fromEntries(
+          Object.entries(value.metadataProperties)
+            .filter(([, v]) => typeof v === 'string')) as Record<string, string> }
+      : {}),
   };
 }
 
@@ -528,21 +548,31 @@ export function extractFileRefs(value: unknown): FileRef[] {
 
 /** Biến file từ task có thể là fileId trần hoặc metadata object; antd
  *  input-file cần {value,url,name} để hiện tên + click được. */
-export function normalizeFileValue(value: unknown): unknown {
+export function normalizeFileValue(value: unknown, multiple = false): unknown {
+  if (Array.isArray(value)) {
+    const refs = value.map((item) => normalizeFileValue(item))
+      .filter((item) => isRecord(item) && typeof item.fileId === 'string');
+    return multiple ? refs : refs[0];
+  }
   const ref = toFileRef(value);
   if (!ref) {
-    return value;
+    return multiple ? [] : value;
   }
   const base = isRecord(value) ? value : {};
-  return {
+  const normalized = {
     ...base,
     fileId: ref.fileId,
+    id: ref.fileId,
     name: ref.name ?? ref.fileId,
     ...(ref.size !== undefined ? { size: ref.size } : {}),
     ...(ref.contentType ? { contentType: ref.contentType } : {}),
+    ...(ref.definitionId ? { definitionId: ref.definitionId } : {}),
+    ...(ref.definitionKey ? { definitionKey: ref.definitionKey } : {}),
+    ...(ref.submitted !== undefined ? { submitted: ref.submitted } : {}),
     value: ref.fileId,
     url: fileDownloadUrl(ref.fileId),
   };
+  return multiple ? [normalized] : normalized;
 }
 
 export function normalizeInitialVariables(
@@ -573,7 +603,8 @@ export function normalizeInitialVariables(
         continue;
       }
       if (component.type === 'file' && component.variable in target) {
-        target[component.variable] = normalizeFileValue(target[component.variable]);
+        target[component.variable] = normalizeFileValue(
+          target[component.variable], component.multiple === true);
       }
       if (component.type === 'subform' && component.components) {
         const rows = target[component.variable];

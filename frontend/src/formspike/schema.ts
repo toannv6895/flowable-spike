@@ -185,6 +185,29 @@ export interface ChartPoint {
 
 export type LabelPosition = 'top' | 'left';
 
+/** DOC-06 attachment (file) + documentGallery config. Defaults keep
+ *  legacy single-file forms unchanged (see formspike/attachment.ts). */
+export type AttachmentPreviewType =
+  | 'none' | 'icon' | 'thumbnail' | 'list' | 'gallery';
+export const ATTACHMENT_PREVIEW_TYPES: readonly AttachmentPreviewType[] = [
+  'none', 'icon', 'thumbnail', 'list', 'gallery',
+];
+/** newOnly: only files not yet submitted; all: creator any file;
+ *  none: no delete. Boolean legacy form maps true->all, false->none. */
+export type AttachmentAllowDelete = 'newOnly' | 'all' | 'none';
+export const ATTACHMENT_ALLOW_DELETE: readonly AttachmentAllowDelete[] = [
+  'newOnly', 'all', 'none',
+];
+export type GalleryScopeType = 'task' | 'cmmn' | 'bpmn' | 'user';
+export interface ContentQuery {
+  scopeType?: GalleryScopeType;
+  /** Empty / {{variable}} / variable name resolves to runtime scope. */
+  scopeId?: string;
+  definitionKeys?: string[];
+  nameLike?: string;
+  mimeType?: string;
+}
+
 /** Nhãn song ngữ: chuỗi trần (mọi locale) hoặc {vi, en}. */
 export type Locale = 'vi' | 'en';
 export type LocalizedText = string | { vi?: string; en?: string };
@@ -301,6 +324,23 @@ export interface FormComponent {
   /** file: giới hạn dung lượng (byte) và accept. */
   maxSize?: number;
   accept?: string;
+  /** DOC-06 file: multiple files, min/max count (max unset = 1 single,
+   *  unlimited multiple), valid extensions (empty derives from accept),
+   *  preview rendering, autoupload (false = upload on submit), delete
+   *  policy, content-model (document definition) constraint by key. */
+  multiple?: boolean;
+  minFiles?: number;
+  maxFiles?: number;
+  validExtensions?: string[];
+  previewType?: AttachmentPreviewType;
+  autoupload?: boolean;
+  allowDelete?: AttachmentAllowDelete | boolean;
+  hasContentModel?: boolean;
+  requireContentModel?: boolean;
+  allowedContentModels?: string[];
+  /** documentGallery/pdfViewer: content-store query + click opens doc. */
+  contentQuery?: ContentQuery;
+  openDocument?: boolean;
   /** taskList/processList/caseList/queryTable/masterDetail/dataObjectTable/
    *  serviceModelTable: cột bảng. */
   columns?: PageColumn[];

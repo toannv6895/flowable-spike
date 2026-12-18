@@ -167,6 +167,9 @@ public class FormDefinitionValidator {
             if (ComponentTypes.SLIDER.equals(type)) {
                 validateSlider(component, problems);
             }
+            // DOC-06 attachment config (multiple/min/max/extensions/
+            // preview/autoupload/delete policy/content models).
+            AttachmentSchemaValidator.validate(component, type, problems);
         }
         validateLayout(component, problems);
         validateBaseProps(component, problems);
@@ -468,7 +471,11 @@ public class FormDefinitionValidator {
                             "Pdf viewer src must be an http/https URL or a relative path"));
                 }
             }
-            case ComponentTypes.DOCUMENT_GALLERY -> validateFileIds(component, type, problems);
+            case ComponentTypes.DOCUMENT_GALLERY -> {
+                validateFileIds(component, type, problems);
+                // DOC-06 gallery content-store query + preview/openDocument.
+                AttachmentSchemaValidator.validate(component, type, problems);
+            }
             case ComponentTypes.QUERY_TABLE -> {
                 boolean hasQuery = query != null && !query.isNull();
                 boolean hasDatasource = datasource != null && !datasource.isNull();

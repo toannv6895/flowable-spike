@@ -57,10 +57,22 @@ public class ContentService {
     public record ZipDownload(String name, byte[] bytes) {
     }
 
-    /** Legacy adapter write (form file / task document). */
+    /**
+     * Legacy adapter write (form file / task document). DOC-06 adds the
+     * optional content type + metadata attached at upload time;
+     * {@code definitionId} is validated against the caller's tenant.
+     */
     public record LegacyFileCommand(String parentFolderId, String name, byte[] bytes,
                                     String url, String contentTypeHint, String origin,
-                                    String description) {
+                                    String description, String definitionId,
+                                    String metadataJson) {
+
+        public LegacyFileCommand(String parentFolderId, String name, byte[] bytes,
+                                 String url, String contentTypeHint, String origin,
+                                 String description) {
+            this(parentFolderId, name, bytes, url, contentTypeHint, origin,
+                    description, null, null);
+        }
     }
 
     private record ScopeFields(String scopeType, String scopeId, String taskId,
@@ -346,6 +358,9 @@ public class ContentService {
                 : requiredFolder(tenant, command.parentFolderId());
         ScopeFields scope = parent == null
                 ? new ScopeFields(null, null, null, null) : inheritScope(parent);
+        if (command.definitionId() != null) {
+            definitionService.required(tenant, command.definitionId());
+        }
         ContentItemEntity item;
         if (command.bytes() != null) {
             requireSize(command.bytes());
@@ -370,6 +385,15 @@ public class ContentService {
                     "Document content or url is required");
         }
         item.setDescription(command.description());
+        if (command.definitionId() != null) {
+            // DOC-06: content type attached at upload must exist in the
+            // caller's tenant (deleted/other-tenant definitions reject).
+            definitionService.required(tenant, command.definitionId());
+            item.setDefinitionId(command.definitionId());
+        }
+        if (command.metadataJson() != null) {
+            item.setMetadataJson(command.metadataJson());
+        }
         item = repository.save(item);
         audit(caller, "upload", item);
         return item;
@@ -862,6 +886,52 @@ public class ContentService {
         return definitionService.listView(caller.effectiveTenant());
     }
 
+    /**
+     * DOC-06 Document Gallery query: latest-version files of the
+     * caller's tenant filtered by scope, content-model keys, name
+     * substring and mime type, restricted to items the caller may view
+     * (another user's Personal files never appear), newest first.
+     * {@code maxRows} is clamped to 1..200.
+     */
+    @Transactional
+    public Map<String, Object> queryGallery(ContentCaller caller,
+                                            String scopeType, String scopeId,
+                                            List<String> definitionKeys,
+                                            String nameLike, String mimeType,
+                                            int maxRows) {
+        var ctx = permissionService.context(caller);
+        String tenant = caller.effectiveTenant();
+        Set<String> definitionIds = definitionKeys == null
+                || definitionKeys.isEmpty() ? null
+                : new HashSet<>(definitionService.idsForKeys(tenant,
+                        definitionKeys));
+        String nameNeedle = nameLike == null || nameLike.isBlank() ? null
+                : nameLike.toLowerCase(Locale.ROOT);
+        List<ContentItemEntity> files = latestPerChain(
+                repository.findByTenantId(tenant)).stream()
+                .filter(item -> !item.isFolder())
+                .filter(item -> scopeType == null
+                        || scopeType.equals(item.getScopeType()))
+                .filter(item -> scopeId == null
+                        || scopeId.equals(item.getScopeId())
+                        || scopeId.equals(item.getTaskId())
+                        || scopeId.equals(item.getProcessInstanceId()))
+                .filter(item -> definitionIds == null
+                        || definitionIds.contains(item.getDefinitionId()))
+                .filter(item -> nameNeedle == null || item.getName()
+                        .toLowerCase(Locale.ROOT).contains(nameNeedle))
+                .filter(item -> mimeType == null
+                        || mimeType.equals(item.getMimeType()))
+                .filter(item -> permissionService.can(ctx, item,
+                        ContentConstants.PERM_VIEW))
+                .sorted(Comparator.comparing(
+                        ContentItemEntity::getLastModifiedAt).reversed())
+                .limit(Math.max(1, Math.min(200, maxRows)))
+                .toList();
+        return Map.of("items", sortedViews(ctx, caller, files,
+                "lastModified", "desc"));
+    }
+
     // --- Legacy adapter reads ----------------------------------------------
 
     /** Latest form-origin files of the tenant, newest first. */
@@ -885,12 +955,40 @@ public class ContentService {
     /** Only the creator (or system) may delete a form file. */
     @Transactional
     public void deleteFormFile(ContentCaller caller, String fileId) {
+        deleteFormFile(caller, fileId,
+                com.example.spike.form.domain.AttachmentFields
+                        .DEFAULT_DELETE_POLICY);
+    }
+
+    /**
+     * DOC-06 delete policy on top of creator-or-system: {@code none}
+     * blocks every non-system delete, {@code newOnly} blocks deleting a
+     * file a successful submission already referenced, {@code all}
+     * keeps the creator rule only. The policy comes from the form
+     * definition (resolved by the caller), never from the client.
+     */
+    @Transactional
+    public void deleteFormFile(ContentCaller caller, String fileId,
+                               String allowDelete) {
         String tenant = caller.effectiveTenant();
         ContentItemEntity item = requiredFormFile(tenant, fileId);
         if (!caller.system()
                 && !caller.effectiveUser().equals(item.getCreatedBy())) {
             throw ContentException.forbidden(
                     "Only the user who uploaded this file can delete it");
+        }
+        if (!caller.system()) {
+            if (com.example.spike.form.domain.AttachmentFields.DELETE_NONE
+                    .equals(allowDelete)) {
+                throw ContentException.forbidden(
+                        "Deleting files is not allowed for this field");
+            }
+            if (com.example.spike.form.domain.AttachmentFields
+                    .DELETE_NEW_ONLY.equals(allowDelete)
+                    && item.getSubmittedAt() != null) {
+                throw ContentException.forbidden(
+                        "Only newly uploaded files can be deleted");
+            }
         }
         deleteRows(chain(tenant, item));
         audit(caller, "delete", item);
@@ -956,7 +1054,8 @@ public class ContentService {
                                      ContentCaller caller,
                                      ContentItemEntity item) {
         return viewMapper.itemView(ctx, item,
-                definitionService.namesById(caller.effectiveTenant()));
+                definitionService.namesById(caller.effectiveTenant()),
+                definitionService.keysById(caller.effectiveTenant()));
     }
 
     private List<Map<String, Object>> sortedViews(
@@ -978,8 +1077,10 @@ public class ContentService {
                 .thenComparing(ContentItemEntity::getId));
         Map<String, String> names =
                 definitionService.namesById(caller.effectiveTenant());
+        Map<String, String> keys =
+                definitionService.keysById(caller.effectiveTenant());
         return sorted.stream()
-                .map(item -> viewMapper.itemView(ctx, item, names))
+                .map(item -> viewMapper.itemView(ctx, item, names, keys))
                 .toList();
     }
 

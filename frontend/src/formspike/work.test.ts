@@ -96,8 +96,8 @@ describe('normalize backend payloads', () => {
     ]);
     const initial = normalizeInitialVariables(loanForm, { document: 'file-123' });
     expect(initial.document).toEqual({
-      fileId: 'file-123', name: 'file-123', value: 'file-123',
-      url: '/api/forms/files/file-123',
+      fileId: 'file-123', id: 'file-123', name: 'file-123',
+      value: 'file-123', url: '/api/forms/files/file-123',
     });
   });
 });

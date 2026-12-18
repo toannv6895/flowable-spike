@@ -469,6 +469,8 @@ export function createComponent(
         break;
       case 'documentGallery':
         component.fileIds = [];
+        component.previewType = 'gallery';
+        component.openDocument = true;
         break;
       case 'pdfViewer':
         component.src = '';
@@ -606,6 +608,9 @@ export function createComponent(
       break;
     case 'file':
       component.maxSize = 5_000_000;
+      component.previewType = 'thumbnail';
+      component.autoupload = true;
+      component.allowDelete = 'newOnly';
       break;
     case 'subform':
       component.repeat = true;
