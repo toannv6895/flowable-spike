@@ -38,7 +38,8 @@ import org.springframework.web.multipart.MultipartFile;
  *       another tenant's file -&gt; 404 problemId {@code fileNotFound}.</li>
  *   <li>DELETE /api/forms/files/{fileId} -&gt; 204, deletes bytes +
  *       metadata; another tenant's or unknown file -&gt; 404
- *       {@code fileNotFound}.</li>
+ *       {@code fileNotFound}; same-tenant non-creator -&gt; 403
+ *       {@code fileDeleteForbidden} (creator-or-system delete).</li>
  * </ul>
  * Same identity/permission/tenant semantics as the rest of the Form API.
  */
@@ -61,7 +62,8 @@ public class FormFileController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        var stored = fileService.store(identity.effectiveTenant(), file, identity.userId());
+        var stored = fileService.store(identity.effectiveTenant(), file,
+                identity.userId(), identity.isSystem());
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("fileId", stored.fileId());
         view.put("name", stored.name());
@@ -87,7 +89,8 @@ public class FormFileController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        fileService.delete(identity.effectiveTenant(), fileId);
+        fileService.delete(identity.effectiveTenant(), fileId,
+                identity.userId(), identity.isSystem());
     }
 
     @GetMapping(ApiPaths.FILE)

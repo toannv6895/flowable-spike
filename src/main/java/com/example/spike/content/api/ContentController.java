@@ -1,0 +1,295 @@
+package com.example.spike.content.api;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+
+import tools.jackson.databind.JsonNode;
+import com.example.spike.content.application.ContentService;
+import com.example.spike.content.domain.ContentCaller;
+import com.example.spike.content.domain.ContentConstants;
+import com.example.spike.content.domain.ContentException;
+import com.example.spike.serviceregistry.api.ApiHeaders;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+/**
+ * Documents/content API. Local {@code /api} prefix is own-decision; the
+ * remaining paths and field names follow the observed Enterprise
+ * contract (documents research 2026-12-18, section 12) and the frontend
+ * contract for this batch — do not rename fields.
+ */
+@RestController
+public class ContentController {
+
+    private final ContentService service;
+    private final ContentCallerFactory callers;
+
+    public ContentController(ContentService service, ContentCallerFactory callers) {
+        this.service = service;
+        this.callers = callers;
+    }
+
+    @GetMapping(ApiPaths.FOLDER_ITEMS)
+    public Map<String, Object> top(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return service.top(caller(user, tenant, groups));
+    }
+
+    @GetMapping(ApiPaths.FOLDER_ITEM)
+    public Map<String, Object> folder(
+            @PathVariable String folderId,
+            @RequestParam(required = false) Boolean showFolders,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String order,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return service.folder(caller(user, tenant, groups), folderId,
+                showFolders == null || showFolders, sort, order);
+    }
+
+    @GetMapping(ApiPaths.SCOPE_FOLDER)
+    public Map<String, Object> scopeFolder(
+            @PathVariable String scopeType,
+            @PathVariable String scopeId,
+            @RequestParam(required = false) Boolean showFolders,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String order,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return service.scopeFolder(caller(user, tenant, groups), scopeType, scopeId,
+                showFolders == null || showFolders, sort, order);
+    }
+
+    @PostMapping(value = ApiPaths.FOLDER_ITEMS,
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, Object>> upload(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String parentFolderId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups)
+            throws IOException {
+        String effectiveName = name == null || name.isBlank()
+                ? file.getOriginalFilename() : name;
+        Map<String, Object> item = service.upload(caller(user, tenant, groups),
+                parentFolderId, effectiveName, file.getBytes());
+        return ResponseEntity.status(HttpStatus.CREATED).body(item);
+    }
+
+    @PostMapping(value = ApiPaths.FOLDER_ITEMS,
+            consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, Object>> createFolder(
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        Map<String, Object> folder = service.createFolder(
+                caller(user, tenant, groups), text(body, "name"),
+                text(body, "parentFolderId"));
+        return ResponseEntity.status(HttpStatus.CREATED).body(folder);
+    }
+
+    @GetMapping(ApiPaths.CONTENT_ITEM)
+    public Map<String, Object> item(
+            @PathVariable String id,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return service.item(caller(user, tenant, groups), id);
+    }
+
+    @PutMapping(ApiPaths.CONTENT_ITEM)
+    public Map<String, Object> update(
+            @PathVariable String id,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return service.update(caller(user, tenant, groups), id, body);
+    }
+
+    @PostMapping(ApiPaths.CONTENT_ITEM_COPY)
+    public Map<String, Object> copy(
+            @PathVariable String id,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return service.copy(caller(user, tenant, groups), id,
+                text(body, "parentFolderId"));
+    }
+
+    @DeleteMapping(ApiPaths.CONTENT_ITEM)
+    public ResponseEntity<Void> delete(
+            @PathVariable String id,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        service.delete(caller(user, tenant, groups), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping(ApiPaths.CONTENT_ITEM_DATA)
+    public ResponseEntity<byte[]> data(
+            @PathVariable String id,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return download(service.download(caller(user, tenant, groups), id, false));
+    }
+
+    @GetMapping(ApiPaths.CONTENT_ITEM_DATA_LATEST)
+    public ResponseEntity<byte[]> dataLatest(
+            @PathVariable String id,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return download(service.download(caller(user, tenant, groups), id, true));
+    }
+
+    @GetMapping(ApiPaths.FOLDER_DATA)
+    public ResponseEntity<byte[]> folderData(
+            @PathVariable String folderId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        ContentService.ZipDownload zip =
+                service.zip(caller(user, tenant, groups), folderId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(ContentConstants.MIME_ZIP))
+                .contentLength(zip.bytes().length)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition
+                        .attachment()
+                        .filename(zip.name(), StandardCharsets.UTF_8)
+                        .build().toString())
+                .body(zip.bytes());
+    }
+
+    @PostMapping(value = ApiPaths.NEW_VERSION,
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, Object>> newVersion(
+            @PathVariable String id,
+            @RequestParam("fileContent") MultipartFile fileContent,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups)
+            throws IOException {
+        Map<String, Object> item = service.newVersion(
+                caller(user, tenant, groups), id,
+                fileContent.getOriginalFilename(), fileContent.getBytes());
+        return ResponseEntity.status(HttpStatus.CREATED).body(item);
+    }
+
+    @GetMapping(ApiPaths.VERSIONS)
+    public List<Map<String, Object>> versions(
+            @PathVariable String id,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return service.versions(caller(user, tenant, groups), id);
+    }
+
+    @PostMapping(ApiPaths.REVERT)
+    public ResponseEntity<Map<String, Object>> revert(
+            @PathVariable String id,
+            @PathVariable String targetId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        Map<String, Object> item = service.revert(caller(user, tenant, groups),
+                id, targetId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(item);
+    }
+
+    @PostMapping(ApiPaths.SAVE_METADATA)
+    public Map<String, Object> saveMetadata(
+            @PathVariable String id,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return service.saveMetadata(caller(user, tenant, groups), id, body);
+    }
+
+    @GetMapping(ApiPaths.CONTENT_ITEM_METADATA)
+    public Map<String, Object> metadata(
+            @PathVariable String id,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return service.metadata(caller(user, tenant, groups), id);
+    }
+
+    @GetMapping(ApiPaths.DOCUMENT_DEFINITIONS)
+    public Map<String, Object> documentDefinitions(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return service.definitions(caller(user, tenant, groups));
+    }
+
+    @GetMapping(ApiPaths.SCOPED_DOCUMENT_DEFINITIONS)
+    public Map<String, Object> scopedDocumentDefinitions(
+            @PathVariable String kind,
+            @PathVariable String scopeId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return service.scopedDefinitions(caller(user, tenant, groups), kind, scopeId);
+    }
+
+    private ResponseEntity<byte[]> download(ContentService.DownloadedFile file) {
+        MediaType contentType = MediaType.APPLICATION_OCTET_STREAM;
+        try {
+            if (file.mimeType() != null) {
+                contentType = MediaType.parseMediaType(file.mimeType());
+            }
+        } catch (RuntimeException ignored) {
+            // Stored mime came from detection; fall back to octet-stream.
+        }
+        return ResponseEntity.ok()
+                .contentType(contentType)
+                .contentLength(file.bytes().length)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition
+                        .inline()
+                        .filename(file.name(), StandardCharsets.UTF_8)
+                        .build().toString())
+                .body(file.bytes());
+    }
+
+    private ContentCaller caller(String user, String tenant, String groups) {
+        return callers.caller(user, tenant, groups);
+    }
+
+    private String text(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isString()) {
+            throw ContentException.invalid(ContentConstants.ERR_INVALID,
+                    field + " must be a string");
+        }
+        return value.asString();
+    }
+}

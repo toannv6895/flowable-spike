@@ -97,6 +97,8 @@ public final class ProblemIds {
     public static final String FILE_EMPTY = "fileEmpty";
     public static final String FILE_TOO_LARGE = "fileTooLarge";
     public static final String FILE_TYPE_NOT_ALLOWED = "fileTypeNotAllowed";
+    /** Non-creator tried to delete a form file (403). */
+    public static final String FILE_DELETE_FORBIDDEN = "fileDeleteForbidden";
 
     private ProblemIds() {
     }

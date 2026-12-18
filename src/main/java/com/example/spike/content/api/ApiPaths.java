@@ -1,0 +1,34 @@
+package com.example.spike.content.api;
+
+/**
+ * Content API paths. The local {@code /api} prefix is own-decision; the
+ * rest follows the observed Enterprise platform-api/content-api contract.
+ */
+public final class ApiPaths {
+    public static final String FOLDER_ITEMS = "/api/platform-api/folder-items";
+    public static final String FOLDER_ITEM = FOLDER_ITEMS + "/{folderId}";
+    public static final String SCOPE_FOLDER = FOLDER_ITEMS + "/{scopeType}/{scopeId}";
+    public static final String FOLDER_DATA = FOLDER_ITEM + "/data";
+    public static final String CONTENT_ITEMS =
+            "/api/content-api/content-service/content-items";
+    public static final String CONTENT_ITEM = CONTENT_ITEMS + "/{id}";
+    public static final String CONTENT_ITEM_COPY = CONTENT_ITEM + "/copy";
+    public static final String CONTENT_ITEM_DATA = CONTENT_ITEM + "/data";
+    public static final String CONTENT_ITEM_DATA_LATEST = CONTENT_ITEM_DATA + "/latest";
+    public static final String CONTENT_ITEM_METADATA = CONTENT_ITEM + "/metadata";
+    public static final String PLATFORM_CONTENT_ITEMS = "/api/platform-api/content-items";
+    public static final String NEW_VERSION =
+            PLATFORM_CONTENT_ITEMS + "/{id}/new-version";
+    public static final String VERSIONS = PLATFORM_CONTENT_ITEMS + "/{id}/versions";
+    public static final String REVERT =
+            PLATFORM_CONTENT_ITEMS + "/{id}/revert/{targetId}";
+    public static final String SAVE_METADATA =
+            PLATFORM_CONTENT_ITEMS + "/{id}/metadata";
+    public static final String DOCUMENT_DEFINITIONS =
+            "/api/platform-api/document-definitions";
+    public static final String SCOPED_DOCUMENT_DEFINITIONS =
+            "/api/platform-api/{kind}/{scopeId}/document-definitions";
+
+    private ApiPaths() {
+    }
+}

@@ -51,8 +51,8 @@ class PostgresProfileTest {
         long workspacesAfterFirstBoot;
         try (var context = boot()) {
             var jdbc = context.getBean(JdbcTemplate.class);
-            // Flyway applied the baseline exactly once, successfully.
-            assertEquals(1, jdbc.queryForObject(
+            // Flyway applied V1 baseline + V2 dashboard + V3 content_item.
+            assertEquals(3, jdbc.queryForObject(
                     "select count(*) from flyway_schema_history where success",
                     Integer.class));
             // App tables exist (spot-check across modules) and Flowable
@@ -84,7 +84,7 @@ class PostgresProfileTest {
                     "select count(*) from design_workspace"
                             + " where workspace_key = 'pg-restart-marker'",
                     Integer.class));
-            assertEquals(1, jdbc.queryForObject(
+            assertEquals(3, jdbc.queryForObject(
                     "select count(*) from flyway_schema_history where success",
                     Integer.class));
         }

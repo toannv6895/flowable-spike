@@ -22,6 +22,12 @@ import {
   WORK_PROCESS_INSTANCES_URL,
   workTasksUrl, workTasksFilterUrl, taskDetailUrl, taskActionsUrl,
   taskSubtasksUrl, taskWatchersUrl, taskCommentsUrl, taskDocumentsUrl,
+  contentItemCopyUrl, contentItemDataUrl, contentItemMetadataUrl,
+  contentItemNewVersionUrl, contentItemRevertUrl, contentItemUrl,
+  contentItemVersionsUrl, DOCUMENT_DEFINITIONS_URL, FOLDER_ITEMS_URL,
+  FOLDER_MIME_TYPE, folderDataUrl, folderItemUrl,
+  platformContentItemMetadataUrl,
+  type DocSortField, type DocSortOrder,
 } from './constants';
 import {
   extractProblems,
@@ -263,6 +269,146 @@ export async function downloadFile(identity: Identity, file: FileRef): Promise<v
   anchor.remove();
   URL.revokeObjectURL(objectUrl);
 }
+
+// ---------- Work Documents (content service) ----------
+
+export type DocumentPermission =
+  | 'document.view' | 'document.create' | 'document.edit'
+  | 'document.move-or-copy' | 'document.delete';
+
+export interface DocumentItem {
+  id: string;
+  name: string;
+  mimeType?: string;
+  simpleType?: string;
+  size?: number;
+  version?: number;
+  parentFolderId?: string;
+  scopeType?: string;
+  definitionId?: string;
+  definitionName?: string;
+  createdBy?: string;
+  lastModified?: string;
+  readOnly?: boolean;
+  folder?: boolean;
+  special?: boolean;
+  permissions?: DocumentPermission[];
+}
+
+export interface DocumentFolder extends DocumentItem {
+  path?: { id: string; name: string }[];
+  content?: DocumentItem[];
+}
+
+export interface DocumentDefinition {
+  id: string;
+  key: string;
+  name: string;
+}
+
+/** Bytes (file data / folder ZIP) qua fetch để gắn identity header. */
+export async function fetchBlob(identity: Identity, url: string): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      credentials: 'same-origin',
+      headers: identityHeaders(identity),
+    });
+  } catch {
+    throw new FormApiError('NETWORK_ERROR', 'Không kết nối được backend.', 0);
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    const body: unknown = text ? safeParse(text) : null;
+    const record = isRecord(body) ? body : {};
+    throw new FormApiError(
+      typeof record.errorCode === 'string' ? record.errorCode : `HTTP_${response.status}`,
+      typeof record.message === 'string' ? record.message : text || response.statusText,
+      response.status,
+    );
+  }
+  return response.blob();
+}
+
+export const documentsApi = {
+  /** Folder gốc 'top' với content [Personal, Work]. */
+  top: (identity: Identity) =>
+    requestJson<unknown>(identity, FOLDER_ITEMS_URL),
+
+  folder: (
+    identity: Identity, folderId: string,
+    query: { showFolders: boolean; sort: DocSortField; order: DocSortOrder },
+  ) => requestJson<unknown>(identity, folderItemUrl(folderId, query)),
+
+  upload: (identity: Identity, file: File, parentFolderId: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('name', file.name);
+    form.append('parentFolderId', parentFolderId);
+    return requestJson<unknown>(identity, FOLDER_ITEMS_URL, {
+      method: 'POST', body: form,
+    });
+  },
+
+  createFolder: (identity: Identity, name: string, parentFolderId: string) =>
+    requestJson<unknown>(identity, FOLDER_ITEMS_URL, {
+      method: 'POST',
+      body: JSON.stringify({
+        name, parentFolderId, mimeType: FOLDER_MIME_TYPE, type: 'folder',
+      }),
+    }),
+
+  update: (
+    identity: Identity, itemId: string,
+    patch: { name?: string; parentFolderId?: string; definitionId?: string },
+  ) => requestJson<unknown>(identity, contentItemUrl(itemId), {
+    method: 'PUT', body: JSON.stringify(patch),
+  }),
+
+  copy: (identity: Identity, itemId: string, parentFolderId: string) =>
+    requestJson<unknown>(identity, contentItemCopyUrl(itemId), {
+      method: 'POST', body: JSON.stringify({ parentFolderId }),
+    }),
+
+  remove: (identity: Identity, itemId: string) =>
+    requestJson<unknown>(identity, contentItemUrl(itemId), { method: 'DELETE' }),
+
+  downloadItem: (identity: Identity, itemId: string) =>
+    fetchBlob(identity, contentItemDataUrl(itemId)),
+
+  downloadFolderZip: (identity: Identity, folderId: string) =>
+    fetchBlob(identity, folderDataUrl(folderId)),
+
+  newVersion: (identity: Identity, itemId: string, file: File) => {
+    const form = new FormData();
+    form.append('fileContent', file);
+    return requestJson<unknown>(identity, contentItemNewVersionUrl(itemId), {
+      method: 'POST', body: form,
+    });
+  },
+
+  versions: (identity: Identity, itemId: string) =>
+    requestJson<unknown>(identity, contentItemVersionsUrl(itemId)),
+
+  revert: (identity: Identity, itemId: string, targetId: string) =>
+    requestJson<unknown>(identity, contentItemRevertUrl(itemId, targetId), {
+      method: 'POST', body: JSON.stringify({}),
+    }),
+
+  getMetadata: (identity: Identity, itemId: string) =>
+    requestJson<unknown>(identity, contentItemMetadataUrl(itemId)),
+
+  saveMetadata: (
+    identity: Identity, itemId: string,
+    metadataProperties: Record<string, string>,
+  ) => requestJson<unknown>(identity, platformContentItemMetadataUrl(itemId), {
+    method: 'POST',
+    body: JSON.stringify({ attachments: [{ id: itemId, metadataProperties }] }),
+  }),
+
+  definitions: (identity: Identity) =>
+    requestJson<unknown>(identity, DOCUMENT_DEFINITIONS_URL),
+};
 
 /** Payload deploy page luôn là format hợp nhất (schemaVersion 2). */
 export function unifiedPagePayload(

@@ -1,0 +1,90 @@
+package com.example.spike.content.domain;
+
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Content module vocabulary: scopes, origins, permissions, mime types and
+ * problem ids. Strings live here, not scattered through the services.
+ *
+ * <p>Provenance: folder/scope/version behaviour follows the observed
+ * Enterprise contract (documents research 2026-12-18, section 12); the
+ * local {@code /api} prefix and the permission derivation rules are
+ * own-decision (see ContentPermissionService).
+ */
+public final class ContentConstants {
+
+    public static final String DEFAULT_TENANT = "default";
+    public static final String SYSTEM_USER = "system";
+    public static final String ANONYMOUS_USER = "anonymous";
+
+    /** Synthetic root folder id returned by GET folder-items. */
+    public static final String TOP_ID = "top";
+    public static final String TOP_NAME = "Top";
+    public static final String PERSONAL_NAME = "Personal";
+    public static final String WORK_NAME = "Work";
+
+    // Scope types (folder + inherited by children).
+    public static final String SCOPE_USER = "user";
+    public static final String SCOPE_CMMN = "cmmn";
+    public static final String SCOPE_BPMN = "bpmn";
+    public static final String SCOPE_TASK = "task";
+    public static final Set<String> ENGINE_SCOPES =
+            Set.of(SCOPE_CMMN, SCOPE_BPMN, SCOPE_TASK);
+
+    // Origins: which surface created the item.
+    public static final String ORIGIN_LIBRARY = "library";
+    public static final String ORIGIN_FORM = "form";
+    public static final String ORIGIN_TASK = "task";
+    public static final String ORIGIN_LEGACY = "legacy";
+
+    // Document permissions exposed in item views (observed document.*).
+    public static final String PERM_VIEW = "document.view";
+    public static final String PERM_CREATE = "document.create";
+    public static final String PERM_EDIT = "document.edit";
+    public static final String PERM_MOVE_OR_COPY = "document.move-or-copy";
+    public static final String PERM_DELETE = "document.delete";
+    public static final List<String> ALL_PERMISSIONS = List.of(
+            PERM_VIEW, PERM_CREATE, PERM_EDIT, PERM_MOVE_OR_COPY, PERM_DELETE);
+
+    public static final String MIME_FOLDER = "inode/directory";
+    public static final String MIME_PDF = "application/pdf";
+    public static final String MIME_PNG = "image/png";
+    public static final String MIME_JPEG = "image/jpeg";
+    public static final String MIME_OCTET_STREAM = "application/octet-stream";
+    public static final String MIME_ZIP = "application/zip";
+
+    public static final String TYPE_FOLDER = "folder";
+    public static final String TYPE_FILE = "file";
+
+    /** Strict Documents allowlist (observed on the demo): suffix -> mime. */
+    public static final Set<String> STRICT_EXTENSIONS =
+            Set.of("pdf", "png", "jpg", "jpeg");
+
+    /** Default document definitions seeded per tenant (observed defaults). */
+    public record DefaultDefinition(String key, String name) {
+    }
+
+    public static final List<DefaultDefinition> DEFAULT_DEFINITIONS = List.of(
+            new DefaultDefinition("contract", "Contract"),
+            new DefaultDefinition("general", "General Document"),
+            new DefaultDefinition("policy", "Policy"));
+
+    // Error codes / problem ids.
+    public static final String ERR_NOT_FOUND = "CONTENT_NOT_FOUND";
+    public static final String ERR_FORBIDDEN = "CONTENT_FORBIDDEN";
+    public static final String ERR_INVALID = "CONTENT_INVALID";
+    public static final String PROBLEM_NOT_FOUND = "contentItemNotFound";
+    public static final String PROBLEM_FORBIDDEN = "contentForbidden";
+    public static final String PROBLEM_FILE_EMPTY = "fileEmpty";
+    public static final String PROBLEM_FILE_TOO_LARGE = "fileTooLarge";
+    public static final String PROBLEM_FILE_TYPE_NOT_ALLOWED = "fileTypeNotAllowed";
+    public static final String PROBLEM_SPECIAL_FOLDER = "specialFolder";
+    public static final String PROBLEM_READ_ONLY_FOLDER = "readOnlyFolder";
+    public static final String PROBLEM_DEFINITION_NOT_FOUND = "definitionNotFound";
+    public static final String PROBLEM_SCOPE_NOT_FOUND = "scopeNotFound";
+    public static final String PROBLEM_CONTENT_NOT_AVAILABLE = "contentNotAvailable";
+
+    private ContentConstants() {
+    }
+}

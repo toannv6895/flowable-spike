@@ -10,6 +10,12 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.assignment.application.AssignmentTargetService;
+import com.example.spike.content.application.ContentService;
+import com.example.spike.content.application.LegacyContentMigrationService;
+import com.example.spike.content.domain.ContentCaller;
+import com.example.spike.content.domain.ContentConstants;
+import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.form.application.FormTaskService;
@@ -83,6 +89,8 @@ public class WorkTaskService {
     private final AbacResourceService abacResources;
     private final RuntimeService runtimeService;
     private final CmmnRuntimeService cmmnRuntimeService;
+    private final ContentService contentService;
+    private final LegacyContentMigrationService migrationService;
 
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
                            FormTaskService formTaskService,
@@ -92,7 +100,9 @@ public class WorkTaskService {
                            SecurityPolicyService securityPolicies,
                            AbacResourceService abacResources,
                            RuntimeService runtimeService,
-                           CmmnRuntimeService cmmnRuntimeService) {
+                           CmmnRuntimeService cmmnRuntimeService,
+                           ContentService contentService,
+                           LegacyContentMigrationService migrationService) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.formTaskService = formTaskService;
@@ -103,6 +113,8 @@ public class WorkTaskService {
         this.abacResources = abacResources;
         this.runtimeService = runtimeService;
         this.cmmnRuntimeService = cmmnRuntimeService;
+        this.contentService = contentService;
+        this.migrationService = migrationService;
     }
 
     /** ABAC resource + policy keys for a task (empty keys = unrestricted). */
@@ -268,24 +280,24 @@ public class WorkTaskService {
         return item;
     }
 
-    /** Task documents/attachments (ABAC view to read, document to add). */
+    /**
+     * Task documents, backed by the unified content store (scope task).
+     * Legacy engine attachments migrate lazily on first list. Response
+     * shape is the old attachment shape plus a {@code content} item view.
+     * ABAC view/document enforcement is unchanged.
+     */
+    @Transactional
     public Map<String, Object> documents(String tenantId, String userId,
                                          Set<String> userGroups,
                                          String taskId) {
         ResolvedTask resolved = resolve(tenantId, taskId);
         enforce(tenantId, userId, userGroups, resolved.task(), "view");
-        List<Map<String, Object>> items = taskService
-                .getTaskAttachments(taskId).stream().map(attachment -> {
-                    Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("id", attachment.getId());
-                    item.put("name", attachment.getName());
-                    item.put("description", attachment.getDescription());
-                    item.put("type", attachment.getType());
-                    item.put("url", attachment.getUrl());
-                    item.put("userId", attachment.getUserId());
-                    item.put("time", iso(attachment.getTime()));
-                    return item;
-                }).toList();
+        ContentCaller caller = contentCaller(tenantId, userId, userGroups);
+        migrationService.migrateTaskAttachments(caller, taskId);
+        List<Map<String, Object>> items = contentService
+                .listTaskDocuments(caller.effectiveTenant(), taskId).stream()
+                .map(item -> documentView(caller, item))
+                .toList();
         return Map.of("items", items);
     }
 
@@ -302,29 +314,57 @@ public class WorkTaskService {
         }
         ResolvedTask resolved = resolve(tenantId, taskId);
         enforce(tenantId, userId, userGroups, resolved.task(), "document");
-        String type = contentType == null || contentType.isBlank()
-                ? "application/octet-stream" : contentType.trim();
-        var attachment = contentBase64 != null && !contentBase64.isBlank()
-                ? taskService.createAttachment(type, taskId,
-                        resolved.task().getProcessInstanceId(), name.trim(),
-                        description,
-                        new java.io.ByteArrayInputStream(
-                                java.util.Base64.getDecoder()
-                                        .decode(contentBase64.trim())))
-                : taskService.createAttachment(type, taskId,
-                        resolved.task().getProcessInstanceId(), name.trim(),
-                        description, url);
-        Map<String, Object> item = new LinkedHashMap<>();
-        item.put("id", attachment.getId());
-        item.put("name", attachment.getName());
-        item.put("description", attachment.getDescription());
-        item.put("type", attachment.getType());
-        item.put("url", attachment.getUrl());
-        item.put("userId", userId);
-        item.put("time", iso(attachment.getTime()));
-        return item;
+        ContentCaller caller = contentCaller(tenantId, userId, userGroups);
+        byte[] bytes = null;
+        if (contentBase64 != null && !contentBase64.isBlank()) {
+            try {
+                bytes = java.util.Base64.getDecoder()
+                        .decode(contentBase64.trim());
+            } catch (IllegalArgumentException e) {
+                throw new WorkException(ErrorCodes.DOCUMENT_INVALID, 400,
+                        ProblemIds.FILE_EMPTY,
+                        "Document content is not valid base64");
+            }
+        }
+        try {
+            ContentItemEntity folder = contentService.ensureScopeFolder(caller,
+                    ContentConstants.SCOPE_TASK, taskId);
+            ContentItemEntity item = contentService.createLegacyFile(caller,
+                    new ContentService.LegacyFileCommand(folder.getId(),
+                            name.trim(), bytes, url, contentType,
+                            ContentConstants.ORIGIN_TASK, description));
+            return documentView(caller, item);
+        } catch (ContentException e) {
+            throw mapContent(e);
+        }
     }
 
+    private Map<String, Object> documentView(ContentCaller caller,
+                                             ContentItemEntity item) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("id", item.getId());
+        view.put("name", item.getName());
+        view.put("description", item.getDescription());
+        view.put("type", item.getMimeType());
+        view.put("url", item.getUrl());
+        view.put("userId", item.getCreatedBy());
+        view.put("time", iso(item.getCreatedAt()));
+        view.put("content", contentService.itemViewFor(caller, item));
+        return view;
+    }
+
+    private ContentCaller contentCaller(String tenantId, String userId,
+                                        Set<String> userGroups) {
+        boolean system = (userId == null || userId.isBlank())
+                && (userGroups == null || userGroups.isEmpty());
+        return new ContentCaller(effectiveTenant(tenantId), userId,
+                userGroups == null ? Set.of() : userGroups, system);
+    }
+
+    private WorkException mapContent(ContentException e) {
+        return new WorkException(ErrorCodes.DOCUMENT_INVALID, e.getStatus(),
+                e.getProblemId(), e.getMessage());
+    }
 
     private boolean isCreatedBy(Task task, String userId) {
         if (userId == null || userId.isBlank()) return false;
@@ -345,6 +385,7 @@ public class WorkTaskService {
     }
 
     /** Task detail: people, subtasks, comments, documents, history. */
+    @Transactional
     public Map<String, Object> detail(String tenantId, String userId,
                                       Set<String> userGroups, String taskId) {
         ResolvedTask resolved = resolve(tenantId, taskId);
@@ -373,8 +414,16 @@ public class WorkTaskService {
         for (var c : taskService.getTaskComments(taskId)) {
             history.add(event("comment", c.getTime(), c.getUserId(), c.getFullMessage()));
         }
-        for (var a : taskService.getTaskAttachments(taskId)) {
-            history.add(event("document", a.getTime(), a.getUserId(), a.getName()));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> documentItems = (List<Map<String, Object>>)
+                documents(tenantId, userId, userGroups, taskId).get("items");
+        for (Map<String, Object> doc : documentItems) {
+            Map<String, Object> e = new LinkedHashMap<>();
+            e.put("type", "document");
+            e.put("time", doc.get("time"));
+            e.put("userId", doc.get("userId"));
+            e.put("detail", doc.get("name"));
+            history.add(e);
         }
         history.sort(Comparator.comparing(m -> String.valueOf(m.get("time"))));
         Map<String, Object> view = new LinkedHashMap<>();
@@ -382,7 +431,7 @@ public class WorkTaskService {
         view.put("people", people);
         view.put("subtasks", subtasks);
         view.put("comments", comments(tenantId, userId, userGroups, taskId).get("items"));
-        view.put("documents", documents(tenantId, userId, userGroups, taskId).get("items"));
+        view.put("documents", documentItems);
         view.put("history", history);
         view.put("audit", history);
         return view;
@@ -505,21 +554,27 @@ public class WorkTaskService {
         return detail(tenantId, userId, userGroups, taskId);
     }
 
+    @Transactional
     public byte[] documentContent(String tenantId, String userId,
                                   Set<String> userGroups, String taskId,
                                   String documentId) {
         ResolvedTask resolved = resolve(tenantId, taskId);
         enforce(tenantId, userId, userGroups, resolved.task(), "view");
-        boolean belongs = taskService.getTaskAttachments(taskId).stream()
-                .anyMatch(a -> documentId.equals(a.getId()));
-        if (!belongs) {
+        ContentCaller caller = contentCaller(tenantId, userId, userGroups);
+        migrationService.migrateTaskAttachments(caller, taskId);
+        try {
+            return contentService.taskDocumentBytes(
+                    caller.effectiveTenant(), taskId, documentId);
+        } catch (ContentException e) {
+            if (ContentConstants.PROBLEM_CONTENT_NOT_AVAILABLE
+                    .equals(e.getProblemId())) {
+                // Legacy URL attachment: no bytes to download.
+                throw new WorkException(ErrorCodes.TASK_NOT_FOUND, 404,
+                        ProblemIds.DOCUMENT_CONTENT_NOT_AVAILABLE,
+                        "Document has no downloadable content");
+            }
             throw new WorkException(ErrorCodes.TASK_NOT_FOUND, 404,
                     ProblemIds.TASK_NOT_FOUND, "Document not found");
-        }
-        try (var in = taskService.getAttachmentContent(documentId)) {
-            return in == null ? new byte[0] : in.readAllBytes();
-        } catch (java.io.IOException e) {
-            throw new WorkException(ErrorCodes.FORBIDDEN, 500, "Cannot read document");
         }
     }
 
