@@ -127,10 +127,11 @@ mỗi class một trách nhiệm, chuỗi hằng số trong các class constants
   Email lỗi nằm bền vững trong queue chung (`notification_email_queue`,
   status FAILED + audit `EMAIL_FAILED`) nhưng chưa có retry tự động;
   gửi lại là việc của vận hành sau này. Chưa có template email SLA.
-- **Editor 6 tab (SLA-01) chưa có** — UI hiện là editor JSON có validate;
-  editor cấu trúc theo tab thuộc Design module sau này.
-- **Work UI đầy đủ (SLA-05) chưa có** — chưa có inbox indicator/countdown/
-  header overdue vì chưa có Work module; tab SLA là màn quản trị.
+- ~~Editor 6 tab (SLA-01) chưa có~~ — đã làm 18/12/2026, xem mục
+  "SLA bề mặt" cuối file.
+- ~~Work UI đầy đủ (SLA-05) chưa có~~ — indicator/filter/sort đã làm
+  18/12/2026, xem mục "SLA bề mặt" cuối file (header overdue tổng vẫn
+  chưa có).
 - **Dashboard chưa có chart/trend theo thời gian** và aggregation in-memory
   theo tenant; reporting store + biểu đồ thuộc Reporting epic.
 - Timezone cấu hình ở mức definition + mặc định toàn cục, chưa có cấu hình
@@ -212,3 +213,62 @@ base dev `36bf132`, local only):
   SLA dashboard KPI 0 pageerror (evidence 134/135, PNG local).
 - Partial: chưa import CSV/LDAP/SCIM; approval check chưa enforce tự động
   tại complete task; Work chưa badge delegate/position.
+
+## SLA bề mặt (18/12/2026)
+
+### Done
+
+- **Editor cấu trúc 6 tab + JSON phụ** trong Design (thay editor JSON
+  thuần): Definition / Initialization / Assignment / Escalation /
+  Completion / Suspension, tab JSON vẫn sửa/apply trực tiếp.
+  **Provenance:** 5 tab Definition/Initialization/Assignment/
+  Escalation/Completion + field khớp observed demo bundle/docs; tab
+  **Suspension là PRD/own-decision** — demo probe chỉ render 5 tab,
+  "Suspension" trên demo là i18n tồn dư, không tuyên bố demo parity
+  cho tab này. Tab Escalation ẩn khi slaType không track escalation.
+- **Preview due-date**: `POST /api/sla/definitions/{key}/preview`
+  (definition chưa lưu trong body, `startAt` tùy chọn) trả
+  reaction/completion due + calendar/timezone + problems (preview
+  được definition chưa hoàn chỉnh, expression/holiday thiếu báo
+  problem thay vì lỗi cứng); nút Preview trong tab Definition.
+- **Work indicator**: task/case/process trong Work mang `sla`
+  (status `onTrack/atRisk/breached/suspended/completed`,
+  definitionKey/version, reaction/completion/dueAt,
+  minutesRemaining, breached, timezone, suspendedAt/total). Chip
+  icon+màu+thời gian còn/quá trên list card, khối SLA trong detail,
+  filter theo status (gồm `none`) + sort theo SLA due cho cả Tasks
+  lẫn Work items. **Provenance:** docs/own-decision — demo chưa quan
+  sát được inbox nên không tuyên bố observed parity cho indicator.
+- **SLA picker** (chọn definition key từ danh sách thật, thiếu quyền
+  thì nhập tay) trong properties BPMN user task, CMMN human task và
+  Lifecycle step; ghi `slaKey` compile thành `sla:reference`.
+- **BPMN validate warning** khi `slaKey` không tồn tại; **delete
+  definition ghi audit**.
+
+### Partial / not-done còn lại
+
+- Process/case-level SLA picker UI chưa có (picker mới ở task/step;
+  `sla:reference` scope process/case vẫn viết qua XML/JSON).
+- Tooltip chip chưa hiện chi tiết calendar (definition/status/due/
+  suspended đã có).
+- Audit definition (deploy/delete) chưa có API đọc.
+- Flyway không đổi trong batch này (không bảng/cột mới).
+- Header overdue tổng trong Work chưa có.
+
+### Kiểm chứng
+
+- Backend: test mới preview/indicator **8/8**, regression liên quan
+  **69/69** (báo cáo batch; integration verify không sửa code sản
+  phẩm nên không chạy lại toàn bộ).
+- Frontend: vitest **420/420**, `vite build` OK, `tsc` còn 9 lỗi nền
+  cũ (không thuộc batch).
+- Browser Chromium thật (`docs/evidence-sla-surface/
+  sla-surface-check.mjs`, seed qua API thật, báo cáo
+  `bao-cao-test-browser.md` cùng thư mục): **ALL PASS 58 check,
+  pageerror 0**, mobile 390 overflow 0. Gồm: editor 6 tab + JSON,
+  sửa key/completion due 4h→8h/calendar preset standard→extended,
+  preview hiện due, validate + deploy đối chiếu API, Work chip
+  atRisk list + detail, filter atRisk/breached/all + sort SLA due
+  (Tasks và Work items), BPMN SLA picker hiện
+  `loanApplicationSLA`, dọn seed qua API. Screenshot 01–08 giữ local
+  (snapshot push không nhận binary).

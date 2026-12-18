@@ -66,6 +66,15 @@ public class SlaDefinitionValidator {
             slaType = SlaTypes.NONE;
         }
         validateCalendar(content, problems);
+        String timezone = text(content, "timezone");
+        if (!isBlank(timezone)) {
+            try {
+                java.time.ZoneId.of(timezone.trim());
+            } catch (RuntimeException e) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_TIMEZONE,
+                        "timezone must be a valid IANA time zone id: " + timezone));
+            }
+        }
         if (SlaTypes.tracksCompletion(slaType)) {
             validateDueConfig(content, "completionDueDateValue", "completionDueDateExpression",
                     "completionDueDateTimeUnit", ProblemIds.MISSING_COMPLETION_TIME_CONFIG,

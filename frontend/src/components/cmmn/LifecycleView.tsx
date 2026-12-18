@@ -22,6 +22,7 @@ import {
 import {
   AssignmentTargetPicker, AuthorityFields,
 } from '../assignment/AssignmentTargetPicker';
+import { SlaDefinitionPicker } from '../sla/SlaDefinitionPicker';
 import {
   assignmentTargetLabel, cmmnAssignmentPatch,
   deriveCmmnAssignmentTarget, parseAssignmentTarget,
@@ -516,9 +517,12 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                 {textField('Form', 'Form key gắn với step.',
                   selected.props.formKey,
                   (v) => patch({ formKey: v || undefined }), 'loanApplication')}
-                {textField('SLA', 'SLA key gắn với step.',
-                  selected.props.slaKey,
-                  (v) => patch({ slaKey: v || undefined }), 'loanApplicationSLA')}
+                <div className="field">
+                  <label>SLA <Hint text="SLA gắn với step (sla:reference)." /></label>
+                  <SlaDefinitionPicker identity={identity}
+                    value={selected.props.slaKey}
+                    onChange={(slaKey) => patch({ slaKey })} />
+                </div>
                 {selected.props.lifecyclePreset === 'approval' && (
                   <>
                     <div className="field">

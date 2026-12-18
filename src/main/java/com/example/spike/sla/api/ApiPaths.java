@@ -7,6 +7,7 @@ public final class ApiPaths {
     public static final String DEFINITION = "/definitions/{key}";
     public static final String DEFINITION_VERSIONS = "/definitions/{key}/versions";
     public static final String DEFINITION_VALIDATE = "/definitions/{key}/validate";
+    public static final String DEFINITION_PREVIEW = "/definitions/{key}/preview";
     public static final String INSTANCES = "/instances";
     public static final String INSTANCE_START_PROGRESS = "/instances/{id}/start-progress";
     public static final String INSTANCE_SUSPEND = "/instances/{id}/suspend";

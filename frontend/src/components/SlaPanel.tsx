@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { slaApi } from '../api/client';
 import {
   ApiError,
@@ -11,55 +11,46 @@ import {
 } from '../api/types';
 import {
   CheckCircleOutlined, ClockCircleOutlined, DashboardOutlined, FireOutlined,
-  PauseCircleOutlined, PlayCircleOutlined, RedoOutlined, ReloadOutlined, WarningOutlined,
+  PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, RedoOutlined,
+  ReloadOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import { remainingLabel, slaKpiCards } from './slaDashboardLogic';
 import { Hint, IconBtn } from './ui';
-import { Select } from 'antd';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { AssignmentTargetPicker } from './assignment/AssignmentTargetPicker';
-import type { SlaAssignmentKind } from './assignment/assignmentTarget';
-import {
-  addSlaAssignment, listSlaAssignments, removeSlaAssignment,
-  setSlaAssignment,
-} from './assignment/slaAssignment';
 import { useSaveAllRegistration } from './saveAll';
+import { SlaDefinitionEditor } from './sla/SlaDefinitionEditor';
+import { SlaDoc, docString, docToJson } from './sla/slaEditorLogic';
 
-const SAMPLE_DEFINITION = JSON.stringify(
-  {
-    key: 'loanApplicationSLA',
-    name: 'Loan Application SLA',
-    slaType: 'all',
-    businessCalendarType: 'working_week',
-    businessCalendarValue: 'standard',
-    holidayCalendarKey: 'vn-holidays',
-    completionDueDateValue: '4',
-    completionDueDateTimeUnit: 'hour',
-    inProgressStartDueDateValue: '1',
-    inProgressStartDueDateTimeUnit: 'hour',
-    inProgressStartOnClaim: false,
-    suspendAllowed: true,
-    suspendAllowedRoles: ['assignee', 'owner'],
-    suspendTimeLimitConfig: { type: 'relatedToCompletion', value: '2', unit: 'hour' },
-    initializationDefinitions: [],
-    assignmentDefinitions: [],
-    escalationDefinitions: [
-      {
-        stepId: 'esc-1',
-        escalationType: 'completion',
-        escalationRelativeType: 'before',
-        escalationTimeValue: '1',
-        escalationTimeUnit: 'hour',
-        action: 'priority',
-        condition: '',
-        actionConfig: { priorityPayload: { value: 90 } },
-      },
-    ],
-    completionDefinitions: [],
-  },
-  null,
-  2,
-);
+const SAMPLE_DEFINITION: SlaDoc = {
+  key: 'loanApplicationSLA',
+  name: 'Loan Application SLA',
+  slaType: 'all',
+  businessCalendarType: 'working_week',
+  businessCalendarValue: 'standard',
+  holidayCalendarKey: 'vn-holidays',
+  completionDueDateValue: '4',
+  completionDueDateTimeUnit: 'hour',
+  inProgressStartDueDateValue: '1',
+  inProgressStartDueDateTimeUnit: 'hour',
+  inProgressStartOnClaim: false,
+  suspendAllowed: true,
+  suspendAllowedRoles: ['assignee', 'owner'],
+  suspendTimeLimitConfig: { type: 'relatedToCompletion', value: '2', unit: 'hour' },
+  initializationDefinitions: [],
+  assignmentDefinitions: [],
+  escalationDefinitions: [
+    {
+      stepId: 'esc-1',
+      escalationType: 'completion',
+      escalationRelativeType: 'before',
+      escalationTimeValue: '1',
+      escalationTimeUnit: 'hour',
+      action: 'priority',
+      condition: '',
+      actionConfig: { priorityPayload: { value: 90 } },
+    },
+  ],
+  completionDefinitions: [],
+};
 
 const SAMPLE_CSV = [
   'name,month,day,year,recurring,offStart,offEnd',
@@ -68,9 +59,9 @@ const SAMPLE_CSV = [
 ].join('\n');
 
 /**
- * SLA management tab: definitions (JSON editor + validate), holiday
- * calendars (CSV import) and running instances. Management endpoints need
- * the access-slas group in the identity bar.
+ * SLA management tab: definitions (editor 6 tab + JSON phụ + validate/
+ * deploy/preview), holiday calendars (CSV import) and running instances.
+ * Management endpoints need the access-slas group in the identity bar.
  */
 export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   identity: Identity;
@@ -82,8 +73,8 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   const [calendars, setCalendars] = useState<HolidayCalendar[]>([]);
   const [instances, setInstances] = useState<SlaInstance[]>([]);
   const [dashboard, setDashboard] = useState<SlaDashboard | null>(null);
-  const [editor, setEditor] = useState(SAMPLE_DEFINITION);
-  const [baseline, setBaseline] = useState(SAMPLE_DEFINITION);
+  const [doc, setDoc] = useState<SlaDoc>(SAMPLE_DEFINITION);
+  const [baseline, setBaseline] = useState(() => docToJson(SAMPLE_DEFINITION));
   const [problems, setProblems] = useState<SlaValidationProblem[]>([]);
   const [calendarKey, setCalendarKey] = useState('vn-holidays');
   const [csv, setCsv] = useState(SAMPLE_CSV);
@@ -116,27 +107,11 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
 
   useEffect(() => { void load(); }, [load]);
 
-  const parseEditor = (): { key: string } & Record<string, unknown> =>
-    JSON.parse(editor) as { key: string } & Record<string, unknown>;
-
-  // Assignment/escalation target picker ghi thẳng vào JSON editor.
-  const editorDoc = useMemo(() => {
-    try {
-      return JSON.parse(editor) as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-  }, [editor]);
-  const slaAssignments = useMemo(
-    () => (editorDoc ? listSlaAssignments(editorDoc) : []), [editorDoc]);
-  const writeDoc = (doc: Record<string, unknown>) =>
-    setEditor(JSON.stringify(doc, null, 2));
-
   const validate = async () => {
     setError(null);
     try {
-      const definition = parseEditor();
-      const result = await slaApi.validateDefinition(identity, definition.key || 'x', definition);
+      const result = await slaApi.validateDefinition(
+        identity, docString(doc, 'key') || 'x', doc);
       setProblems(result.validations);
       setNotice(result.validationStatus === 'valid' ? 'Hợp lệ.' : null);
     } catch (e) {
@@ -144,17 +119,16 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
     }
   };
 
-  const dirty = editor !== baseline;
+  const dirty = docToJson(doc) !== baseline;
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
-  const editorRef = useRef(editor);
-  editorRef.current = editor;
+  const docRef = useRef(doc);
+  docRef.current = doc;
   const deployCore = async () => {
-    const text = editorRef.current;
-    const deployed = await slaApi.deployDefinition(
-      identity, JSON.parse(text) as { key: string } & Record<string, unknown>);
+    const current = docRef.current;
+    const deployed = await slaApi.deployDefinition(identity, current);
     setNotice(`Đã deploy ${deployed.key} v${deployed.version}.`);
     setProblems([]);
-    setBaseline(text);
+    setBaseline(docToJson(current));
     await load();
   };
   useSaveAllRegistration(saveTabId, saveLabel ?? 'SLA', dirty, deployCore);
@@ -163,8 +137,14 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
     try {
       await deployCore();
     } catch (e) {
-      setError(e instanceof SyntaxError ? 'JSON không hợp lệ: ' + e.message : describe(e));
+      setError(describe(e));
     }
+  };
+
+  const openDefinition = (definition: SlaDoc) => {
+    setDoc(definition);
+    setBaseline(docToJson(definition));
+    setProblems([]);
   };
 
   const importCsv = async () => {
@@ -189,7 +169,6 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
       setError(describe(e));
     }
   };
-
 
   const kpiIcon = (key: string) => {
     switch (key) {
@@ -255,9 +234,14 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
 
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h2>Definitions<Hint text="Quản trị SLA cần group access-slas." /></h2>
-        <IconBtn label="Tải lại" onClick={() => void load()} disabled={loading}>
-          <ReloadOutlined spin={loading} />
-        </IconBtn>
+        <span className="row" style={{ gap: 4 }}>
+          <IconBtn label="SLA mới" onClick={() => openDefinition(SAMPLE_DEFINITION)}>
+            <PlusOutlined />
+          </IconBtn>
+          <IconBtn label="Tải lại" onClick={() => void load()} disabled={loading}>
+            <ReloadOutlined spin={loading} />
+          </IconBtn>
+        </span>
       </div>
       {loading ? <p className="muted">Đang tải…</p> : definitions.length === 0 ? (
         <p className="muted">Chưa có SLA.</p>
@@ -265,7 +249,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
         <ul>
           {definitions.map((d) => (
             <li key={d.key}>
-              <button onClick={() => { const text = JSON.stringify(d, null, 2); setEditor(text); setBaseline(text); }}>{d.key}</button>
+              <button onClick={() => openDefinition(d as SlaDoc)}>{d.key}</button>
               {' '}v{d.version} · {d.slaType} · {d.businessCalendarType}
               {d.businessCalendarValue ? `/${d.businessCalendarValue}` : ''}
               {' '}· {d.completionDueDateValue ?? '—'} {d.completionDueDateTimeUnit ?? ''}
@@ -274,61 +258,10 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
         </ul>
       )}
 
-      {editorDoc && (
-        <section aria-label="SLA assignment" className="sla-assignment">
-          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-            <strong>Assignment</strong>
-            <button type="button" className="assignment-add-fallback"
-              aria-label="Add SLA assignment"
-              onClick={() => writeDoc(addSlaAssignment(
-                editorDoc, 'assignmentDefinitions'))}>
-              <PlusOutlined aria-hidden /> Assignment
-            </button>
-            <button type="button" className="assignment-add-fallback"
-              aria-label="Add SLA escalation assignment"
-              onClick={() => writeDoc(addSlaAssignment(
-                editorDoc, 'escalationDefinitions'))}>
-              <PlusOutlined aria-hidden /> Escalation
-            </button>
-          </div>
-          {slaAssignments.map((location) => (
-            <div key={`${location.section}-${location.stepIndex}-${location.entryIndex}`}
-              className="sla-assignment-row">
-              <span className="badge">
-                {location.section === 'escalationDefinitions'
-                  ? `escalation${location.stepId ? ` ${location.stepId}` : ''}`
-                  : location.section.replace('Definitions', '')}
-              </span>
-              <Select<SlaAssignmentKind>
-                aria-label="SLA assignment kind"
-                value={location.kind}
-                onChange={(kind) => location.target && writeDoc(
-                  setSlaAssignment(editorDoc, location, kind, location.target))}
-                options={(['assignee', 'owner', 'candidateGroups',
-                  'candidateUsers', 'participantGroups', 'participantUsers',
-                  'watcherGroups', 'watcherUsers'] as SlaAssignmentKind[])
-                  .map((kind) => ({ value: kind, label: kind }))}
-              />
-              <AssignmentTargetPicker
-                identity={identity}
-                value={location.target}
-                allowClear={false}
-                ariaLabel="SLA assignment target"
-                onChange={(target) => target && writeDoc(setSlaAssignment(
-                  editorDoc, location, location.kind, target))}
-              />
-              <button type="button" className="assignment-clear"
-                aria-label="Remove SLA assignment" title="Remove"
-                onClick={() => writeDoc(removeSlaAssignment(editorDoc, location))}>
-                <DeleteOutlined aria-hidden />
-              </button>
-            </div>
-          ))}
-        </section>
-      )}
-      <textarea aria-label="SLA JSON" value={editor} onChange={(e) => setEditor(e.target.value)} rows={24} cols={100} />
-      <div>
-        <button className="btn secondary" onClick={() => void validate()}>Validate</button>{' '}
+      <SlaDefinitionEditor identity={identity} doc={doc} onChange={setDoc}
+        holidayCalendars={calendars.map((c) => c.key)} />
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn secondary" onClick={() => void validate()}>Validate</button>
         <button className="btn" onClick={() => void deploy()}>Deploy</button>
       </div>
       {problems.length > 0 && (

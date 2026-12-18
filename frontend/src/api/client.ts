@@ -15,6 +15,7 @@ import {
   SlaDashboard,
   SlaDefinition,
   SlaInstance,
+  SlaPreviewResult,
   SlaValidationResult,
   ValidationResult,
 } from './types';
@@ -188,6 +189,10 @@ export const slaApi = {
   validateDefinition: (identity: Identity, key: string, definition: unknown) =>
     request<SlaValidationResult>(identity, `/definitions/${encodeURIComponent(key)}/validate`,
       { method: 'POST', body: JSON.stringify(definition) }, SLA_BASE),
+  previewDefinition: (identity: Identity, key: string,
+    definition: unknown, startAt?: string) =>
+    request<SlaPreviewResult>(identity, `/definitions/${encodeURIComponent(key)}/preview`,
+      { method: 'POST', body: JSON.stringify({ definition, startAt }) }, SLA_BASE),
   deleteDefinition: (identity: Identity, key: string) =>
     request<void>(identity, `/definitions/${encodeURIComponent(key)}`, { method: 'DELETE' }, SLA_BASE),
   listHolidayCalendars: (identity: Identity) =>

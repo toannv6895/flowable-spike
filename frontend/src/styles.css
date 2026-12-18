@@ -1652,3 +1652,52 @@ button.hub-chip{cursor:pointer}
   .hub-meta-row{grid-template-columns:100px minmax(0,1fr)}
   .hub-cards{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
 }
+
+/* SLA indicator chip + detail (Work list/detail) */
+.sla-chip{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;border:1px solid var(--border,#d1d5db);background:#fff;font-size:12px;font-weight:600;line-height:20px;white-space:nowrap}
+.sla-chip.onTrack{color:#0f766e;border-color:#99d5cc;background:#f0fdf9}
+.sla-chip.atRisk{color:#b45309;border-color:#f0dfba;background:#fffaf0}
+.sla-chip.breached{color:#b42318;border-color:#f3c2c2;background:#fdf2f2}
+.sla-chip.suspended{color:#6b7280;background:var(--surface-2,#f3f4f6)}
+.sla-chip.completed{color:#389e0d;border-color:#b7e4a8;background:#f6ffed}
+.sla-detail{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:8px 0;font-size:13px}
+.work-list-sortrow{display:flex;gap:8px;margin-top:10px}
+.work-list-sortrow .work-list-sort{margin-top:0;flex:1 1 0;min-width:0;width:auto}
+.work-sla-filter{flex:0 1 150px}
+
+/* SLA definition editor */
+.sla-editor-tabs{min-width:0}
+.sla-editor-tabs .ant-tabs-nav{margin-bottom:12px}
+.sla-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.sla-field{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:13px}
+.sla-field>span:first-child{color:var(--muted,#6b7280);font-size:12px}
+.sla-field.wide,.sla-form-grid .wide{grid-column:1/-1}
+.sla-due-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.sla-due-row .ant-input{flex:1 1 90px;min-width:0}
+.sla-week{display:grid;gap:6px}
+.sla-week-day{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.sla-week-label{flex:0 0 34px;font-weight:600;font-size:12.5px}
+.sla-week-interval{display:inline-flex;align-items:center;gap:4px}
+.sla-week-interval .ant-input{width:118px}
+.sla-preview{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--border,#e5e7eb);padding-top:12px}
+.sla-preview-result{display:inline-flex;gap:6px 16px;flex-wrap:wrap;font-size:13px}
+.sla-preview-problems{flex:1 1 100%;margin:0}
+.sla-inline-error{color:#b42318;font-size:13px;overflow-wrap:anywhere}
+.sla-steps{display:grid;gap:10px;justify-items:start}
+.sla-step{width:100%;box-sizing:border-box;border:1px solid var(--border,#e5e7eb);border-radius:8px;padding:10px 12px;display:grid;gap:8px;min-width:0}
+.sla-step-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.sla-step-head .ant-input{flex:1 1 160px;min-width:0}
+.sla-step-esc{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.sla-payload-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.sla-payload-row .ant-input{flex:1 1 140px;min-width:0}
+.sla-payload-col{display:grid;gap:8px;justify-items:start;min-width:0}
+.sla-payload-col>.ant-input,.sla-payload-col>.ant-select{width:100%}
+.sla-param-row{display:flex;gap:6px;flex-wrap:wrap;width:100%;min-width:0}
+.sla-param-row .ant-input{flex:1 1 120px;min-width:0}
+@media(max-width:700px){
+  .sla-form-grid{grid-template-columns:minmax(0,1fr)}
+  .sla-week-interval .ant-input{width:104px}
+  .work-list-sortrow{flex-wrap:wrap}
+}
+.sla-step .sla-assignment-row{grid-template-columns:170px minmax(0,1fr) auto;width:100%}
+@media(max-width:700px){.sla-step .sla-assignment-row{grid-template-columns:minmax(0,1fr)}}
