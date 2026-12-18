@@ -460,7 +460,6 @@ function PlanNode({ node, depth, busy, triggerable, onTrigger }: {
         <span style={{ fontWeight: item.kind === 'stage' ? 700 : 500 }}>
           {item.name}
         </span>
-        <code className="muted">{item.planItemDefinitionId}</code>
         {item.lifecyclePreset === 'email' && (
           <span className="badge">Email</span>
         )}

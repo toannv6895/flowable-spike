@@ -84,7 +84,7 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
   return (
     <section className="card work-detail-card" style={{ marginBottom: 16 }} aria-label="Task detail">
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <h2 style={{ margin: 0 }}>{task.name} <code className="muted">{task.taskId}</code></h2>
+        <h2 style={{ margin: 0 }}>{task.name}</h2>
         <div className="row" style={{ flexWrap: 'wrap' }}>
           <Button icon={<SaveOutlined />} loading={busy}
             onClick={() => void act({ action: 'save', variables: { draftSavedAt: new Date().toISOString() } })}>
@@ -145,7 +145,7 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
               <p><b>Due</b><br />{task.dueDate ? fmt(task.dueDate) : 'No due date'}</p>
               <p><b>Priority</b><br />{text(detailTask.priority ?? task.priority)}</p>
               <p><b>Form</b><br />{text(task.formKey)}</p>
-              <p><b>Instance</b><br />{text(task.caseInstanceId ?? task.processInstanceId)}</p>
+              <p><b>Instance</b><br />{task.caseInstanceId ? 'Case' : task.processInstanceId ? 'Process' : '—'}</p>
             </div>
           </div>) },
         { key: 'comments', label: `Comments (${comments.length})`, children: (
