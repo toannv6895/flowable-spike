@@ -39,7 +39,7 @@ public final class IdentityDefaults {
 
     public static final List<SeedUser> SEED_USERS = List.of(
             new SeedUser("olivia", "Olivia", "olivia@example.com",
-                    List.of("access-forms", "access-slas", "approvers", "managers"),
+                    List.of("access-forms", "access-slas", "access-hub", "approvers", "managers"),
                     DEFAULT_TENANT),
             new SeedUser("reviewer", "Reviewer", "reviewer@example.com",
                     List.of("access-forms", "approvers"), DEFAULT_TENANT),
@@ -52,6 +52,7 @@ public final class IdentityDefaults {
     public static final List<SeedGroup> SEED_GROUPS = List.of(
             new SeedGroup("access-forms", "Access forms", DEFAULT_TENANT),
             new SeedGroup("access-slas", "Access SLAs", DEFAULT_TENANT),
+            new SeedGroup("access-hub", "Access Hub", DEFAULT_TENANT),
             new SeedGroup("approvers", "Approvers", DEFAULT_TENANT),
             new SeedGroup("managers", "Managers", DEFAULT_TENANT),
             new SeedGroup("users", "Users", DEFAULT_TENANT),

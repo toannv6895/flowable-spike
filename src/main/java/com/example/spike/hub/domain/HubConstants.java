@@ -1,0 +1,84 @@
+package com.example.spike.hub.domain;
+
+import java.util.Set;
+
+/**
+ * Hub phase 1 vocabulary. Provenance: Hub areas/actions follow the
+ * Flowable Enterprise Hub documentation 2026.1 [docs]; the local
+ * permission names reuse the existing {@code access-hub}/{@code admin}
+ * groups [own-decision, see docs/hub-status.md]. Demo Hub was 404, so
+ * nothing here is labelled observed-demo.
+ */
+public final class HubConstants {
+
+    public static final String DEFAULT_TENANT = "default";
+    public static final String PERMISSION_HUB = "access-hub";
+    public static final String PERMISSION_ADMIN = "admin";
+    public static final Set<String> PERMISSIONS =
+            Set.of(PERMISSION_HUB, PERMISSION_ADMIN);
+
+    public static final String TYPE_CASE = "case";
+    public static final String TYPE_PROCESS = "process";
+    public static final String TYPE_TASK = "task";
+    public static final Set<String> INSTANCE_TYPES =
+            Set.of(TYPE_CASE, TYPE_PROCESS, TYPE_TASK);
+
+    public static final String ENGINE_BPMN = "bpmn";
+    public static final String ENGINE_CMMN = "cmmn";
+    public static final Set<String> ENGINES =
+            Set.of(ENGINE_BPMN, ENGINE_CMMN);
+
+    public static final String JOB_EXECUTABLE = "executable";
+    public static final String JOB_TIMER = "timer";
+    public static final String JOB_SUSPENDED = "suspended";
+    public static final String JOB_DEADLETTER = "deadletter";
+    public static final String JOB_HISTORY = "history";
+    public static final Set<String> JOB_KINDS = Set.of(JOB_EXECUTABLE,
+            JOB_TIMER, JOB_SUSPENDED, JOB_DEADLETTER, JOB_HISTORY);
+
+    public static final String STATUS_RUNNING = "running";
+    public static final String STATUS_SUSPENDED = "suspended";
+    public static final String STATUS_COMPLETED = "completed";
+    public static final String STATUS_TERMINATED = "terminated";
+    public static final String STATUS_ASSIGNED = "assigned";
+    public static final String STATUS_UNASSIGNED = "unassigned";
+
+    public static final String ACTION_SUSPEND = "suspend";
+    public static final String ACTION_ACTIVATE = "activate";
+    public static final String ACTION_TERMINATE = "terminate";
+    public static final String ACTION_DELETE = "delete";
+    public static final String ACTION_EXECUTE = "execute";
+    public static final String ACTION_RETRY = "retry";
+    public static final String ACTION_MOVE = "move";
+    public static final String ACTION_RESCHEDULE = "reschedule";
+    public static final String ACTION_RETRIES = "retries";
+    public static final String ACTION_REBUILD = "rebuild";
+
+    /** Audit resource types (category HUB). */
+    public static final String RES_INSTANCE = "hubInstance";
+    public static final String RES_JOB = "hubJob";
+    public static final String RES_DEPLOYMENT = "hubDeployment";
+    public static final String RES_DEFINITION = "hubDefinition";
+    public static final String RES_CONTENT = "hubContentItem";
+    public static final String RES_INDEX = "hubIndex";
+
+    public static final int DEFAULT_PAGE_SIZE = 20;
+    public static final int MAX_PAGE_SIZE = 200;
+    /**
+     * Merge cap per engine source for unified lists (case+process+task,
+     * BPMN+CMMN jobs). Phase 1 partial: a tenant beyond the cap sees
+     * the newest rows; narrowing filters is the workaround.
+     */
+    public static final int MERGE_CAP = 2000;
+    public static final int DEFAULT_JOB_RETRIES = 3;
+    public static final int MAX_VARIABLES = 200;
+    public static final int MAX_VARIABLE_TEXT = 2000;
+
+    public static final String ERR_FORBIDDEN = "HUB_FORBIDDEN";
+    public static final String ERR_NOT_FOUND = "HUB_NOT_FOUND";
+    public static final String ERR_INVALID = "HUB_INVALID";
+    public static final String ERR_CONFLICT = "HUB_CONFLICT";
+
+    private HubConstants() {
+    }
+}

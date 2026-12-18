@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Button, Drawer, Input, Select } from 'antd';
+import {
+  DeleteOutlined, DownloadOutlined, FileOutlined, ReloadOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
+import { Identity } from '../../api/types';
+import { describeError } from '../../formspike/api';
+import { IconBtn, toastError, toastSuccess } from '../ui';
+import { cachedBlobUrl, saveBlob } from '../documents/blob';
+import { HubContentItem, hubApi } from './api';
+import { formatBytes, formatDateTime } from './logic';
+import {
+  HubEmpty, HubError, HubPager, MetaRow, confirmWithReason,
+} from './shared';
+
+const PER_PAGE = 20;
+const SCOPE_OPTIONS = [
+  { value: '', label: 'Scope' },
+  { value: 'user', label: 'Personal' },
+  { value: 'cmmn', label: 'Case' },
+  { value: 'bpmn', label: 'Process' },
+  { value: 'task', label: 'Task' },
+];
+
+export function ContentPanel({ identity }: { identity: Identity }) {
+  const [query, setQuery] = useState('');
+  const [scopeType, setScopeType] = useState('');
+  const [mimeType, setMimeType] = useState('');
+  const [page, setPage] = useState(0);
+  const [items, setItems] = useState<HubContentItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<HubContentItem | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const result = await hubApi.listContent(identity, {
+        q: query.trim() || undefined,
+        scopeType: scopeType || undefined,
+        mimeType: mimeType.trim() || undefined,
+        page, perPage: PER_PAGE,
+      });
+      setItems(result.items);
+      setTotal(result.total);
+      setError(null);
+    } catch (loadError) {
+      setError(describeError(loadError));
+    } finally {
+      setLoading(false);
+    }
+  }, [identity, query, scopeType, mimeType, page]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { void load(); }, 250);
+    return () => clearTimeout(timer);
+  }, [load, nonce]);
+
+  const openDetail = async (item: HubContentItem) => {
+    try {
+      const loaded = await hubApi.contentDetail(identity, item.id);
+      setDetail(loaded);
+      setPreviewUrl(null);
+      if (loaded.previewAvailable) {
+        cachedBlobUrl(identity, hubApi.contentPreviewUrl(loaded.id))
+          .then(setPreviewUrl)
+          .catch(() => setPreviewUrl(null));
+      }
+    } catch (detailError) {
+      toastError(describeError(detailError));
+    }
+  };
+
+  const download = async (item: HubContentItem) => {
+    try {
+      saveBlob(await hubApi.contentDownload(identity, item.id), item.name);
+    } catch (downloadError) {
+      toastError(describeError(downloadError));
+    }
+  };
+
+  const deleteItem = (item: HubContentItem) => {
+    confirmWithReason({
+      title: `Delete ${item.name}?`,
+      danger: true,
+      okText: 'Delete',
+      onOk: async (reason) => {
+        try {
+          await hubApi.contentDelete(identity, item.id, reason || undefined);
+          toastSuccess('Delete ✓');
+          setDetail(null);
+          setNonce((n) => n + 1);
+        } catch (actionError) {
+          toastError(describeError(actionError));
+          throw actionError;
+        }
+      },
+    });
+  };
+
+  return (
+    <section className="hub-panel" aria-label="Content">
+      <div className="hub-filters">
+        <Select className="hub-filter" value={scopeType} aria-label="Scope"
+          options={SCOPE_OPTIONS}
+          onChange={(value) => { setScopeType(value); setPage(0); }} />
+        <Input className="hub-filter" placeholder="Type" aria-label="Type"
+          value={mimeType}
+          onChange={(event) => { setMimeType(event.target.value); setPage(0); }} />
+        <Input className="hub-search" placeholder="Search" aria-label="Search"
+          prefix={<SearchOutlined aria-hidden />} value={query}
+          onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
+        <IconBtn label="Reload" onClick={() => setNonce((n) => n + 1)}>
+          <ReloadOutlined aria-hidden />
+        </IconBtn>
+      </div>
+      <HubError error={error} />
+      <div className="hub-list" aria-busy={loading}>
+        {items.map((item) => (
+          <div key={item.id} className="hub-row">
+            <FileOutlined aria-hidden />
+            <button type="button" className="hub-row-main"
+              onClick={() => { void openDetail(item); }}>
+              <strong>{item.name}</strong>
+              <span className="muted">
+                {item.scopeType ?? '—'} · {item.createdBy ?? '—'}
+                {' · v'}{item.version ?? 1}
+              </span>
+            </button>
+            <span className="hub-row-meta muted">
+              {formatBytes(item.size)} · {formatDateTime(item.lastModifiedAt)}
+            </span>
+            <span className="hub-row-actions">
+              <IconBtn label="Download" onClick={() => { void download(item); }}>
+                <DownloadOutlined aria-hidden />
+              </IconBtn>
+              <IconBtn label="Delete" danger onClick={() => deleteItem(item)}>
+                <DeleteOutlined aria-hidden />
+              </IconBtn>
+            </span>
+          </div>
+        ))}
+        {!loading && items.length === 0 && <HubEmpty text="—" />}
+      </div>
+      <HubPager page={page} perPage={PER_PAGE} total={total}
+        onPage={setPage} />
+
+      <Drawer open={detail != null} onClose={() => setDetail(null)}
+        width="min(560px, 100vw)" title={detail?.name ?? ''}>
+        {detail && (
+          <div className="hub-detail">
+            <div className="hub-detail-head">
+              <span className="muted">
+                {detail.mimeType ?? '—'} · {formatBytes(detail.size)}
+              </span>
+              <span className="hub-row-actions">
+                <Button size="small" icon={<DownloadOutlined aria-hidden />}
+                  onClick={() => { void download(detail); }}>
+                  Download
+                </Button>
+                <Button size="small" danger
+                  icon={<DeleteOutlined aria-hidden />}
+                  onClick={() => deleteItem(detail)}>
+                  Delete
+                </Button>
+              </span>
+            </div>
+            {previewUrl && (
+              <img className="doc-preview" src={previewUrl}
+                alt={detail.name} />
+            )}
+            <MetaRow label="Scope">
+              {detail.scopeType ?? '—'}
+              {detail.scopeId ? ` · ${detail.scopeId}` : ''}
+            </MetaRow>
+            <MetaRow label="Created">
+              {formatDateTime(detail.createdAt)}
+              {detail.createdBy ? ` · ${detail.createdBy}` : ''}
+            </MetaRow>
+            {detail.description && (
+              <MetaRow label="Description">{detail.description}</MetaRow>
+            )}
+            <h4>Versions</h4>
+            {(detail.versions ?? []).map((version) => (
+              <div key={version.id} className="hub-mini-row">
+                <span>v{version.version ?? 1}</span>
+                <span className="muted">
+                  {formatBytes(version.size)}
+                  {' · '}{formatDateTime(version.createdAt)}
+                  {version.createdBy ? ` · ${version.createdBy}` : ''}
+                </span>
+              </div>
+            ))}
+            {(detail.renditions?.length ?? 0) > 0 && (
+              <>
+                <h4>Renditions</h4>
+                {detail.renditions!.map((rendition) => (
+                  <div key={rendition.id} className="hub-mini-row">
+                    <span>{rendition.kind}</span>
+                    <span className="muted">
+                      {rendition.mimeType ?? ''} · {formatBytes(rendition.size)}
+                    </span>
+                  </div>
+                ))}
+              </>
+            )}
+            <details className="hub-tech">
+              <summary>Content ID</summary>
+              <code>{detail.id}</code>
+              {detail.definitionId && <code>{detail.definitionId}</code>}
+            </details>
+          </div>
+        )}
+      </Drawer>
+    </section>
+  );
+}
