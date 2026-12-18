@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Input, Modal, Segmented } from 'antd';
+import { Button, Input, Modal, Segmented, Spin } from 'antd';
 import {
   DeleteOutlined, PlusOutlined, ReloadOutlined, SaveOutlined,
-  SnippetsOutlined, UploadOutlined,
+  UploadOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import {
@@ -10,7 +10,8 @@ import {
   type TemplateModel, type TemplateType,
 } from '../../formspike/api';
 import { DOC_LABELS, TEMPLATE_UPLOAD_ACCEPT } from '../../formspike/constants';
-import { IconBtn, toastError, toastSuccess } from '../ui';
+import { IconBtn, InlineError, toastError, toastSuccess } from '../ui';
+import { usePublishEditorVersion } from '../editorVersion';
 import { useSaveAllRegistration } from '../saveAll';
 
 // DOC-09 template model editor (Design): name + templateType + variations
@@ -90,6 +91,8 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
   const [variations, setVariations] = useState<VariationDraft[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  usePublishEditorVersion(saveTabId, model?.version);
   const [error, setError] = useState<string | null>(null);
 
   const onDirtyRef = useRef(onDirtyChange);
@@ -123,12 +126,15 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
 
   const load = useCallback(async () => {
     setError(null);
+    setLoading(true);
     try {
       const raw = await templatesApi.get(identity, modelKey)
         .catch(() => null);
       applyModel(normalizeModel(raw));
     } catch (e) {
       setError(describeError(e));
+    } finally {
+      setLoading(false);
     }
   }, [identity, modelKey, applyModel]);
 
@@ -213,12 +219,10 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
 
   return (
     <section className="card" aria-label={DOC_LABELS.templateModel}>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <span className="row" style={{ gap: 8 }}>
-          <SnippetsOutlined aria-hidden />
-          <strong>{name}</strong>
-          <span className="muted">{modelKey}</span>
-          {model && <span className="badge">v{model.version}</span>}
+      {/* Tên/key/version ở shell header; ở đây chỉ usage + action. */}
+      <div className="editor-action-row">
+        <span className="editor-action-meta">
+          {loading && <Spin size="small" aria-label="Đang tải" />}
           {model && (model.usageCount ?? 0) > 0 && (
             <span className="badge">{DOC_LABELS.inUse} {model.usageCount}</span>
           )}
@@ -238,7 +242,10 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
           </Button>
         </span>
       </div>
-      {error && <div className="alert error" style={{ marginTop: 8 }}>{error}</div>}
+      {error && (
+        <InlineError error={error} onRetry={() => void load()}
+          onDismiss={() => setError(null)} />
+      )}
       <div className="doc-model-fields">
         <label>
           <span>{DOC_LABELS.name}</span>

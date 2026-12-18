@@ -94,10 +94,12 @@ export function useActionExecutor(identity: Identity, locale: Locale,
 }
 
 export function WorkActions({ identity, locale, scopeType, scopeId,
-  definitionKey, state, onExecuted }: {
+  definitionKey, state, excludeKeys, onExecuted }: {
   identity: Identity; locale: Locale;
   scopeType?: string; scopeId?: string; definitionKey?: string;
   state?: string;
+  /** Action keys the host surface already offers itself (no duplicate). */
+  excludeKeys?: string[];
   onExecuted?: (result: Record<string, unknown>) => void;
 }) {
   const [menu, setMenu] = useState<WorkAction[]>([]);
@@ -114,13 +116,16 @@ export function WorkActions({ identity, locale, scopeType, scopeId,
     ]);
     // Action khai cả hai channel hiện ở quick-menu, không lặp ở menu.
     // Không có scope instance thì ẩn action gắn scopeType (vd cancel).
-    const visible = (items: WorkAction[]) => scopeId
-      ? items : items.filter((a) => !a.content?.scopeType);
+    const excluded = new Set(excludeKeys ?? []);
+    const visible = (items: WorkAction[]) => items.filter((a) =>
+      !excluded.has(a.key) && (scopeId || !a.content?.scopeType));
     const quickVisible = visible(quickItems);
     const quickKeys = new Set(quickVisible.map((a) => a.key));
     setQuick(quickVisible);
     setMenu(visible(menuItems).filter((a) => !quickKeys.has(a.key)));
-  }, [identity, scopeType, scopeId, definitionKey, state]);
+    // excludeKeys is a literal at call sites; join keeps deps stable.
+  }, [identity, scopeType, scopeId, definitionKey, state,
+    (excludeKeys ?? []).join(',')]);
 
   useEffect(() => { void load(); }, [load]);
 

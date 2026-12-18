@@ -19,6 +19,7 @@ import { FormApiError } from '../../formspike/api';
 import {
   Hint, IconBtn, StatusDot, toastSuccess, toastWarning, useToastNotice,
 } from '../ui';
+import { usePublishEditorVersion } from '../editorVersion';
 import { registerSaveHandler } from '../saveAll';
 import {
   ModelingEditMode, ModelingLockButton, ModelingPalette,
@@ -204,6 +205,8 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
   const [graph, setGraph] = useState<CmmnGraph>(() => defaultCmmnGraph());
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const [version, setVersion] = useState<number | null>(null);
+  // Version definition hiện một lần ở shell header.
+  usePublishEditorVersion(`${model.type}/${model.key}`, version);
   const [deployedVersion, setDeployedVersion] = useState<number | null>(null);
   const [hasXml, setHasXml] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -626,7 +629,6 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           }}><StepForwardOutlined /></IconBtn>
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
-        {version != null && <span className="badge">v{version}</span>}
         <ModelingLockButton lock={lock} me={identity.user || 'anonymous'}
           disabled={busy || loading}
           onToggle={() => void run(async () => {

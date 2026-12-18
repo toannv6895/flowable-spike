@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Input, Modal, Select } from 'antd';
+import { Button, Input, Modal, Select, Spin } from 'antd';
 import {
-  DeleteOutlined, FileTextOutlined, ReloadOutlined, SaveOutlined,
+  DeleteOutlined, ReloadOutlined, SaveOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import {
@@ -9,7 +9,8 @@ import {
 } from '../../formspike/api';
 import { DOC_LABELS } from '../../formspike/constants';
 import { resolveLabel } from '../../formspike/schema';
-import { IconBtn, toastError, toastSuccess } from '../ui';
+import { IconBtn, InlineError, toastError, toastSuccess } from '../ui';
+import { usePublishEditorVersion } from '../editorVersion';
 import { useSaveAllRegistration } from '../saveAll';
 
 // DOC-04 document model editor (Design). The Enterprise editor UI was
@@ -51,6 +52,8 @@ export function DocumentModelEditor({ identity, modelKey, modelName,
   const [formOptions, setFormOptions] = useState<FormOption[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  usePublishEditorVersion(saveTabId, model?.version);
   const [error, setError] = useState<string | null>(null);
 
   // Ref so an inline onDirtyChange from the shell does not retrigger
@@ -64,6 +67,7 @@ export function DocumentModelEditor({ identity, modelKey, modelName,
 
   const load = useCallback(async () => {
     setError(null);
+    setLoading(true);
     try {
       const [raw, forms] = await Promise.all([
         documentsApi.getModel(identity, modelKey).catch(() => null),
@@ -81,6 +85,8 @@ export function DocumentModelEditor({ identity, modelKey, modelName,
       markDirty(false);
     } catch (e) {
       setError(describeError(e));
+    } finally {
+      setLoading(false);
     }
   }, [identity, modelKey, modelName, markDirty]);
 
@@ -130,12 +136,10 @@ export function DocumentModelEditor({ identity, modelKey, modelName,
 
   return (
     <section className="card" aria-label={DOC_LABELS.documentModel}>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <span className="row" style={{ gap: 8 }}>
-          <FileTextOutlined aria-hidden />
-          <strong>{name}</strong>
-          <span className="muted">{modelKey}</span>
-          {model && <span className="badge">v{model.version}</span>}
+      {/* Tên/key/version ở shell header; ở đây chỉ usage + action. */}
+      <div className="editor-action-row">
+        <span className="editor-action-meta">
+          {loading && <Spin size="small" aria-label="Đang tải" />}
           {model && (model.usageCount ?? 0) > 0 && (
             <span className="badge">{DOC_LABELS.inUse} {model.usageCount}</span>
           )}
@@ -155,7 +159,10 @@ export function DocumentModelEditor({ identity, modelKey, modelName,
           </Button>
         </span>
       </div>
-      {error && <div className="alert error" style={{ marginTop: 8 }}>{error}</div>}
+      {error && (
+        <InlineError error={error} onRetry={() => void load()}
+          onDismiss={() => setError(null)} />
+      )}
       <div className="doc-model-fields">
         <label>
           <span>{DOC_LABELS.name}</span>

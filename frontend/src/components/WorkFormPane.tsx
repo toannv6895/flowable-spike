@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Identity } from '../api/types';
+import { describeError, FormApiError, workApi } from '../formspike/api';
+import {
+  caseInstanceSubmitUrl, processInstanceSubmitUrl, taskSubmitUrl,
+} from '../formspike/constants';
+import { FormHandlers, SubmitResult } from '../formspike/env';
+import {
+  extractFileRefs, FormProblem, normalizeFormDefinition,
+  normalizeRuntimeForm, normalizeScopeForm,
+} from '../formspike/normalize';
+import { FormSchema, Locale } from '../formspike/schema';
+import { AntdFormView } from './AntdFormView';
+import { FormProblems } from './FormProblems';
+import { EditorLoading, InlineError } from './ui';
+
+// Form thật trong detail: task form hoặc scope form của case/process,
+// render bằng form engine hiện có, submit theo endpoint hiện tại.
+// Chưa gắn form là empty state trung tính, lỗi tải là InlineError
+// + retry (không banner, không errorCode/HTTP lộ mặc định).
+
+export type WorkFormTarget =
+  | { kind: 'task'; taskId: string; formKey?: string | null }
+  | { kind: 'case' | 'process'; instanceId: string };
+
+const NO_FORM_CODES = new Set([
+  'FORM_TASK_HAS_NO_FORM',
+  'FORM_PROCESS_HAS_NO_FORM',
+  'FORM_CASE_HAS_NO_FORM',
+]);
+
+export function WorkFormPane({ identity, locale, target, handlers }: {
+  identity: Identity;
+  locale: Locale;
+  target: WorkFormTarget;
+  handlers: FormHandlers;
+}) {
+  const [schema, setSchema] = useState<FormSchema | null>(null);
+  const [variables, setVariables] = useState<Record<string, unknown>>({});
+  const [loading, setLoading] = useState(true);
+  const [noForm, setNoForm] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [problems, setProblems] = useState<FormProblem[]>([]);
+  const loadSeq = useRef(0);
+  const targetKey = target.kind === 'task'
+    ? `task:${target.taskId}` : `${target.kind}:${target.instanceId}`;
+
+  const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    setLoading(true);
+    setError(null);
+    setNoForm(false);
+    setProblems([]);
+    try {
+      let nextSchema: FormSchema | null = null;
+      let nextVariables: Record<string, unknown> = {};
+      if (target.kind === 'task') {
+        const payload = await workApi.getTaskForm(identity, target.taskId);
+        const runtime = normalizeRuntimeForm(
+          payload, target.formKey ?? undefined);
+        nextSchema = runtime.schema;
+        nextVariables = runtime.variables;
+        const formKey = runtime.formKey ?? target.formKey ?? undefined;
+        if (!nextSchema && formKey) {
+          const definition = await workApi.getFormDefinition(identity, formKey);
+          nextSchema = normalizeFormDefinition(definition, formKey);
+        }
+      } else {
+        const payload = target.kind === 'process'
+          ? await workApi.getProcessInstanceForm(identity, target.instanceId)
+          : await workApi.getCaseInstanceForm(identity, target.instanceId);
+        const scope = normalizeScopeForm(payload);
+        nextSchema = scope.schema;
+        nextVariables = scope.variables;
+        if (!nextSchema && scope.formKey) {
+          const definition = await workApi.getFormDefinition(
+            identity, scope.formKey);
+          nextSchema = normalizeFormDefinition(definition, scope.formKey);
+        }
+      }
+      if (seq !== loadSeq.current) return;
+      if (!nextSchema) {
+        setSchema(null);
+        setNoForm(true);
+        return;
+      }
+      setSchema(nextSchema);
+      setVariables(nextVariables);
+      const files = extractFileRefs(nextVariables);
+      files.forEach((file) => handlers.onUpload?.(file));
+    } catch (loadError) {
+      if (seq !== loadSeq.current) return;
+      if (loadError instanceof FormApiError
+          && NO_FORM_CODES.has(loadError.errorCode)) {
+        setSchema(null);
+        setNoForm(true);
+        return;
+      }
+      setError(describeError(loadError));
+    } finally {
+      if (seq === loadSeq.current) setLoading(false);
+    }
+    // handlers identity changes per render in the parent; loading is
+    // keyed by target + identity only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity, targetKey]);
+
+  useEffect(() => {
+    setSchema(null);
+    void load();
+  }, [load]);
+
+  const paneHandlers: FormHandlers = {
+    ...handlers,
+    onSubmit: (result: SubmitResult) => {
+      setProblems(result.ok ? [] : result.problems);
+      handlers.onSubmit?.(result);
+    },
+  };
+
+  if (loading && !schema) return <EditorLoading />;
+  if (error) {
+    return <InlineError error={error} onRetry={() => void load()}
+      onDismiss={() => setError(null)} />;
+  }
+  if (noForm || !schema) {
+    return (
+      <p className="muted work-empty">
+        {locale === 'en' ? 'No form attached' : 'Chưa gắn form'}
+      </p>
+    );
+  }
+  return (
+    <div className="work-form-pane">
+      <AntdFormView
+        key={`${targetKey}-${locale}-${identity.tenant}-${identity.user}-${identity.groups}`}
+        identity={identity}
+        schema={schema}
+        locale={locale}
+        submitUrl={target.kind === 'task'
+          ? taskSubmitUrl(target.taskId)
+          : target.kind === 'process'
+            ? processInstanceSubmitUrl(target.instanceId)
+            : caseInstanceSubmitUrl(target.instanceId)}
+        initialData={variables}
+        handlers={paneHandlers}
+      />
+      {problems.length > 0 && (
+        <div className="work-form-problems" role="alert">
+          <FormProblems problems={problems} />
+        </div>
+      )}
+    </div>
+  );
+}

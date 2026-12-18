@@ -395,7 +395,7 @@ export function normalizeCaseView(
   };
 }
 
-// Case start gần nhất (từ CMMN editor ở Design hoặc case mẫu ở Work):
+// Case start gần nhất (từ CMMN editor ở Design hoặc Create New ở Work):
 // Work dùng làm lối vào case view khi GET /api/work/case-instances chưa
 // liệt kê case modeling. Chỉ lưu id/key/tenant/thời gian, không biến case.
 export interface LatestStartedCase {

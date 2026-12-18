@@ -20,7 +20,7 @@ import {
 import { Drawer } from 'antd';
 import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
-  Hint, IconBtn, StatusDot, useToastNotice,
+  Hint, IconBtn, InlineError, StatusDot, useToastNotice,
 } from './ui';
 import { normalizeDatasource, parseFormDefinition } from '../formspike/antdAdapter';
 import { modelTypesApi } from './modeltypes/api';
@@ -701,12 +701,11 @@ export function FormBuilder({
 
   return (
     <div>
-      {/* Top bar editor: tên/version/trạng thái, undo/redo, thiết bị/locale,
-          Validate, Deploy nổi bật, đóng editor. */}
+      {/* Top bar editor: trạng thái, undo/redo, thiết bị/locale,
+          Validate, Deploy nổi bật, đóng editor. Tên/key/version ở
+          shell header, không lặp ở đây. */}
       <div className="builder-topbar">
         <div className="builder-topbar-title">
-          <strong>{resolveLabel(schema.name, locale) || schema.key}</strong>
-          <code className="muted">{schema.key}</code>
           <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         </div>
         <div className="builder-topbar-tools">
@@ -755,9 +754,8 @@ export function FormBuilder({
               }
             }} />
           {jsonError && (
-            <div className="alert error" style={{ marginTop: 10 }}>
-              {jsonError} Preview giữ bản hợp lệ gần nhất.
-            </div>
+            <InlineError
+              error={`${jsonError} Preview giữ bản hợp lệ gần nhất.`} />
           )}
         </div>
       ) : (
@@ -1135,9 +1133,10 @@ export function FormBuilder({
       </Drawer>
 
       {problems !== null && problems.length > 0 && (
-        <div className="alert error" style={{ marginTop: 10 }}>
-          Problems:
-          <FormProblems problems={problems} />
+        <div className="inline-error" role="alert">
+          <span className="inline-error-text">
+            <FormProblems problems={problems} />
+          </span>
         </div>
       )}
 

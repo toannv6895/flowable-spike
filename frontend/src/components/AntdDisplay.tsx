@@ -49,7 +49,7 @@ export function AntdLocale(props: { locale: Locale; children: React.ReactNode })
   return (
     <ConfigProvider
       locale={props.locale === 'vi' ? viVN : enUS}
-      theme={{ algorithm: theme.defaultAlgorithm }}
+      theme={{ algorithm: theme.defaultAlgorithm, token: { colorPrimary: '#0e7490', borderRadius: 4 } }}
     >
       {props.children}
     </ConfigProvider>
@@ -821,7 +821,7 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
           role="img" aria-label={resolveLabel(c.label, props.locale)}>
           {c.chartType === 'line' ? (<>
             <polyline
-              fill="none" stroke="#1677ff" strokeWidth={2}
+              fill="none" stroke="#0e7490" strokeWidth={2}
               points={points.map((p, i) => {
                 const x = points.length === 1 ? width / 2
                   : 40 + (i * (width - 80)) / (points.length - 1);
@@ -833,7 +833,7 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
               const x = points.length === 1 ? width / 2
                 : 40 + (i * (width - 80)) / (points.length - 1);
               const y = height - 40 - (p.value / max) * (height - 80);
-              return <circle key={p.label} cx={x} cy={y} r={4} fill="#1677ff" />;
+              return <circle key={p.label} cx={x} cy={y} r={4} fill="#0e7490" />;
             })}
           </>) : points.map((p, i) => {
             const barWidth = Math.min(120, (width - 80) / points.length);
@@ -843,7 +843,7 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
                 key={p.label}
                 x={40 + ((i + 0.5) * (width - 80)) / points.length - barWidth / 2 + 4}
                 width={Math.max(4, barWidth - 8)}
-                y={height - 40 - barHeight} height={barHeight} fill="#1677ff"
+                y={height - 40 - barHeight} height={barHeight} fill="#0e7490"
               />
             );
           })}
@@ -1247,7 +1247,7 @@ function BlockChart(props: { block: PageBlock; rows: Row[] }) {
   if (props.block.chartType === 'pie') {
     const total = points.reduce((a, point) => a + point.value, 0) || 1;
     let acc = 0;
-    const colors = ['#1677ff', '#52c41a', '#faad14', '#f5222d', '#722ed1', '#13c2c2'];
+    const colors = ['#0e7490', '#52c41a', '#faad14', '#f5222d', '#722ed1', '#13c2c2'];
     const slices = points.map((point, index) => {
       const start = (acc / total) * 360;
       acc += point.value;
@@ -1274,11 +1274,11 @@ function BlockChart(props: { block: PageBlock; rows: Row[] }) {
     return (
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%' }} role="img"
         aria-label="line chart">
-        <polyline fill="none" stroke="#1677ff" strokeWidth="2"
+        <polyline fill="none" stroke="#0e7490" strokeWidth="2"
           points={coords.map(([x, y]) => `${x},${y}`).join(' ')} />
         {coords.map(([x, y], index) => (
           <g key={points[index].label}>
-            <circle cx={x} cy={y} r="4" fill="#1677ff" />
+            <circle cx={x} cy={y} r="4" fill="#0e7490" />
             <text x={x} y={height - 4} textAnchor="middle" fontSize="11"
               fill="currentColor">{points[index].label}</text>
           </g>
@@ -1295,7 +1295,7 @@ function BlockChart(props: { block: PageBlock; rows: Row[] }) {
           <span style={{ width: 140, overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {point.label}</span>
           <div style={{
-            height: 18, borderRadius: 4, background: '#1677ff',
+            height: 18, borderRadius: 4, background: '#0e7490',
             width: `${Math.max(2, (point.value / max) * 60)}%`,
           }} />
           <strong>{point.value}</strong>

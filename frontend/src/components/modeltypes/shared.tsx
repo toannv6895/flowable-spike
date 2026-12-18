@@ -1,13 +1,14 @@
 import {
   ReactNode, useCallback, useEffect, useRef, useState,
 } from 'react';
-import { Button, Modal } from 'antd';
+import { Button, Modal, Spin } from 'antd';
 import {
   DeleteOutlined, ReloadOutlined, SaveOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
-import { IconBtn, toastError, toastSuccess } from '../ui';
+import { IconBtn, InlineError, toastSuccess } from '../ui';
+import { usePublishEditorVersion } from '../editorVersion';
 import { useSaveAllRegistration } from '../saveAll';
 import { modelTypesApi } from './api';
 import { ModelType1, ModelView, defaultContent } from './logic';
@@ -21,7 +22,9 @@ export interface EditorState<T> {
   content: T;
   dirty: boolean;
   saving: boolean;
+  loading: boolean;
   error: string | null;
+  clearError: () => void;
   patch: (patch: Partial<T>) => void;
   setContent: (next: T) => void;
   save: () => Promise<void>;
@@ -39,6 +42,8 @@ export function useModelEditor<T extends { key: string; name: string }>(
     () => defaultContent(type, modelKey, modelName) as unknown as T);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  usePublishEditorVersion(saveTabId, view?.version);
   const [error, setError] = useState<string | null>(null);
   const dirtyRef = useRef(onDirtyChange);
   dirtyRef.current = onDirtyChange;
@@ -49,6 +54,7 @@ export function useModelEditor<T extends { key: string; name: string }>(
 
   const reload = useCallback(async () => {
     setError(null);
+    setLoading(true);
     try {
       const loaded = await modelTypesApi.get<T>(identity, type, modelKey);
       setView(loaded);
@@ -59,6 +65,8 @@ export function useModelEditor<T extends { key: string; name: string }>(
       setView(null);
       setContentState(defaultContent(type, modelKey, modelName) as unknown as T);
       markDirty(false);
+    } finally {
+      setLoading(false);
     }
   }, [identity, type, modelKey, modelName, markDirty]);
 
@@ -106,8 +114,8 @@ export function useModelEditor<T extends { key: string; name: string }>(
           markDirty(false);
           toastSuccess('Đã xoá');
         } catch (e) {
-          // 409 DESIGN_MODEL_IN_USE hiện nguyên văn cho người dùng.
-          toastError(describeError(e));
+          // 409 đang được tham chiếu: InlineError trong panel (message
+          // thân thiện, chi tiết gập), không toast trùng.
           setError(describeError(e));
         }
       },
@@ -115,29 +123,31 @@ export function useModelEditor<T extends { key: string; name: string }>(
   }, [identity, type, modelKey, content.name, markDirty]);
 
   return {
-    view, content, dirty, saving, error, patch, setContent,
-    save, reload, remove,
+    view, content, dirty, saving, loading, error,
+    clearError: () => setError(null),
+    patch, setContent, save, reload, remove,
   };
 }
 
 export function EditorShell<T extends { key: string; name: string }>({
-  icon, modelKey, state, children, extra,
+  state, children, extra,
 }: {
-  icon: ReactNode; modelKey: string; state: EditorState<T>;
+  /** Giữ prop cho 4 editor hiện có; icon/tên/key/version đã ở shell header. */
+  icon?: ReactNode; modelKey?: string; state: EditorState<T>;
   children: ReactNode; extra?: ReactNode;
 }) {
   return (
     <section className="card" aria-label={state.content.name}>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <span className="row" style={{ gap: 8, minWidth: 0 }}>
-          {icon}
-          <strong>{state.content.name}</strong>
-          <span className="muted">{modelKey}</span>
-          {state.view && <span className="badge">v{state.view.version}</span>}
+      <div className="editor-action-row">
+        <span className="editor-action-meta">
+          {state.loading && <Spin size="small" aria-label="Đang tải" />}
           {state.view && (state.view.usageCount ?? 0) > 0 && (
             <span className="badge">Đang dùng {state.view.usageCount}</span>
           )}
-          {state.dirty && <span className="status-dot dirty" aria-label="Chưa lưu" />}
+          {state.dirty && (
+            <span className="status-dot dirty" role="img"
+              aria-label="Chưa lưu" title="Chưa lưu" />
+          )}
         </span>
         <span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
           {extra}
@@ -157,7 +167,9 @@ export function EditorShell<T extends { key: string; name: string }>({
         </span>
       </div>
       {state.error && (
-        <div className="alert error" style={{ marginTop: 8 }}>{state.error}</div>
+        <InlineError error={state.error}
+          onRetry={() => void state.reload()}
+          onDismiss={state.clearError} />
       )}
       {children}
     </section>

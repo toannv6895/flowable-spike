@@ -43,19 +43,16 @@ function ParameterTable({ title, parameters }: { title: string; parameters: Para
 export function DefinitionDetail({ definition, onEdit, onDelete, onTest }: Props) {
   return (
     <section className="card">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2>
-          {definition.key} <span className={`badge ${definition.type.toLowerCase()}`}>{definition.type}</span>{' '}
-          <span className="badge">v{definition.version}</span>
-        </h2>
-        <div className="row">
-          <IconBtn label="Sửa (deploy version mới)" onClick={onEdit}><EditOutlined /></IconBtn>
-          <IconBtn label="Xóa" danger onClick={onDelete}><DeleteOutlined /></IconBtn>
-        </div>
+      {/* Tên/key/version ở shell header; ở đây chỉ type + action. */}
+      <div className="editor-action-row">
+        <span className="editor-action-meta">
+          <span className={`badge ${definition.type.toLowerCase()}`}>{definition.type}</span>
+        </span>
+        <IconBtn label="Sửa (deploy version mới)" onClick={onEdit}><EditOutlined /></IconBtn>
+        <IconBtn label="Xóa" danger onClick={onDelete}><DeleteOutlined /></IconBtn>
       </div>
       <table>
         <tbody>
-          <tr><th>Tên</th><td>{definition.name ?? '—'}</td></tr>
           <tr><th>Tenant</th><td>{definition.tenantId ?? 'default'}</td></tr>
           {definition.baseUrl && <tr><th>Base URL</th><td><code>{definition.baseUrl}</code></td></tr>}
           <tr><th>Auth</th><td>{definition.auth?.type ?? 'NONE'}{definition.auth?.secretRef ? <> · <code>{definition.auth.secretRef}</code></> : null}</td></tr>

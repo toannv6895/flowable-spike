@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApartmentOutlined, CalendarOutlined, CheckCircleOutlined,
   ClockCircleOutlined, CloseOutlined, FlagOutlined, PauseCircleOutlined,
   PlayCircleOutlined, PlusOutlined, ProfileOutlined, ReloadOutlined,
   StopOutlined, TagOutlined, ThunderboltOutlined, UserOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
 import { Button, Dropdown, Input, Modal, Tabs, Tooltip } from 'antd';
 import type { Identity } from '../api/types';
@@ -19,7 +20,7 @@ import {
   caseStateLabel, caseStateTone, caseVariableEntries,
   type CasePlanNode, type CaseStateTone,
 } from './caseViewLogic';
-import { IconBtn, toastError, toastSuccess } from './ui';
+import { EditorLoading, IconBtn, InlineError, toastApiError, toastError, toastSuccess } from './ui';
 import { WorkActions } from './modeltypes/WorkActions';
 
 // Work case view model-driven: stage/task/milestone theo trạng thái,
@@ -29,7 +30,7 @@ import { WorkActions } from './modeltypes/WorkActions';
 // sau action tải lại view và báo Work refresh task/instance.
 
 const TONE_COLORS: Record<CaseStateTone, string> = {
-  active: '#1677ff',
+  active: '#0e7490',
   available: '#d48806',
   completed: '#389e0d',
   terminated: '#cf1322',
@@ -79,12 +80,13 @@ const rowsOf = (v: unknown): Row[] => Array.isArray(v) ? v.filter(isRecord) : []
 const textOf = (v: unknown): string => v == null || v === '' ? '—' : String(v);
 
 export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
-  onOpenWorkForm, onClose, onChanged }: {
+  formContent, onClose, onChanged }: {
   identity: Identity;
   instance: WorkInstance;
   tasks?: WorkTask[];
   onOpenTask?: (task: WorkTask) => void;
-  onOpenWorkForm?: () => void;
+  /** Scope form thật của case (WorkPanel render bằng form engine). */
+  formContent?: ReactNode;
   onClose: () => void;
   onChanged?: () => void;
 }) {
@@ -107,9 +109,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       if (manual) toastSuccess('✓ Case view');
     } catch (loadError) {
       if (seq !== loadSeq.current) return;
-      const message = `Case view ${instance.id}: ${describeError(loadError)}`;
-      setError(message);
-      toastError(message);
+      setError(describeError(loadError));
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
@@ -149,9 +149,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       await load();
       onChanged?.();
     } catch (actionError) {
-      const message = `${item.name}: ${describeError(actionError)}`;
-      setError(message);
-      toastError(message);
+      toastError(`${item.name}: ${describeError(actionError)}`);
     } finally {
       setBusyKey(null);
     }
@@ -180,11 +178,19 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
     .filter(Boolean).sort()[0];
   const startedBy = view?.startedBy ?? instance.startedBy;
 
+  // Một hành động hủy duy nhất: Abandon trong More Actions (Cancel
+  // Case action seed cùng semantics terminate bị ẩn qua excludeKeys).
   const abandon = () => Modal.confirm({
     title: 'Abandon case?',
     okText: 'Abandon', okButtonProps: { danger: true },
+    cancelText: 'Cancel',
     onOk: async () => {
-      await modelingApi.terminateCase(identity, instance.id);
+      try {
+        await modelingApi.terminateCase(identity, instance.id);
+      } catch (e) {
+        toastApiError(e);
+        throw e;
+      }
       toastSuccess('✓ Abandoned');
       onChanged?.();
       onClose();
@@ -194,7 +200,12 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
   const addComment = async () => {
     const target = tasks[0];
     if (!target || !comment.trim()) return;
-    await workApi.addTaskComment(identity, target.taskId, comment.trim());
+    try {
+      await workApi.addTaskComment(identity, target.taskId, comment.trim());
+    } catch (e) {
+      toastApiError(e);
+      return;
+    }
     setComment('');
     setTaskDetails(await Promise.all(tasks.map((t) =>
       workApi.taskDetail(identity, t.taskId).catch(() => null)))
@@ -207,10 +218,15 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
     const buf = await file.arrayBuffer();
     let binary = '';
     new Uint8Array(buf).forEach((b) => { binary += String.fromCharCode(b); });
-    await workApi.addTaskDocument(identity, target.taskId, {
-      name: file.name, contentType: file.type || 'application/octet-stream',
-      contentBase64: btoa(binary),
-    });
+    try {
+      await workApi.addTaskDocument(identity, target.taskId, {
+        name: file.name, contentType: file.type || 'application/octet-stream',
+        contentBase64: btoa(binary),
+      });
+    } catch (e) {
+      toastApiError(e);
+      return;
+    }
     setTaskDetails(await Promise.all(tasks.map((t) =>
       workApi.taskDetail(identity, t.taskId).catch(() => null)))
       .then((d) => d.filter(isRecord)));
@@ -244,14 +260,14 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       ))}
       {(view?.planItems ?? []).map((item, i) => (
         <p key={`plan-${i}`}><span className="badge">{caseStateLabel(item.state)}</span>{' '}
-          {item.name}<span className="muted"> {item.rawType ?? item.kind}</span></p>
+          {item.name}</p>
       ))}
     </div>
   );
 
   return (
     <section className="card work-detail-card" style={{ marginBottom: 16 }}
-      aria-label={`Case view ${instance.id}`}>
+      aria-label="Case detail">
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <h2 style={{ margin: 0 }}>{title}</h2>
         <div className="row" style={{ gap: 4 }}>
@@ -264,15 +280,18 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       </div>
       <div className="work-detail-meta">
         <span className="badge"><ApartmentOutlined aria-hidden /> Case</span>
-        <span><b>Assignee:</b> {assignees.join(', ') || textOf(startedBy)}</span>
-        <span><b>Due:</b> {dueDate ? formatDate(dueDate) : 'No due date'}</span>
-        <span><b>Started By:</b> {textOf(startedBy)}</span>
-        <span><b>Started:</b> {formatDate(view?.startTime ?? instance.startTime ?? undefined)}</span>
+        <span title="Started by">
+          <UserOutlined aria-hidden /> {textOf(startedBy)}
+        </span>
+        {dueDate && (
+          <span title="Due">
+            <CalendarOutlined aria-hidden /> {formatDate(dueDate)}
+          </span>
+        )}
         {view?.businessStatus && (
           <span className="badge"><TagOutlined aria-hidden /> {view.businessStatus}</span>
         )}
         {view?.state && <StateBadge state={view.state} />}
-        {definitionKey && <code className="muted">{definitionKey}</code>}
       </div>
 
       {stages.length > 0 && (
@@ -292,9 +311,6 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       )}
 
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        <Button danger disabled={loading || busy} onClick={abandon}>
-          <StopOutlined aria-hidden /> Abandon
-        </Button>
         <Dropdown trigger={['click']} placement="bottomLeft" menu={{
           items: [
             ...userEvents.map((item, i) => ({
@@ -306,8 +322,12 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
               label: `Plan: ${item.name}`,
               disabled: busy || !canAddDiscretionary(item),
             })),
-            { key: 'work-form', icon: <ProfileOutlined aria-hidden />, label: 'Work form' },
             { key: 'refresh', icon: <ReloadOutlined aria-hidden />, label: 'Refresh' },
+            { type: 'divider' },
+            {
+              key: 'abandon', icon: <DeleteOutlined aria-hidden />,
+              label: 'Abandon case…', danger: true, disabled: loading || busy,
+            },
           ],
           onClick: ({ key }) => {
             if (key.startsWith('event-')) {
@@ -316,25 +336,23 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
             } else if (key.startsWith('plan-')) {
               const item = discretionaryItems[Number(key.split('-').pop())];
               if (item) void runAction('discretionary', item);
-            } else if (key === 'work-form') onOpenWorkForm?.();
-            else if (key === 'refresh') void load(true);
+            } else if (key === 'refresh') void load(true);
+            else if (key === 'abandon') abandon();
           },
         }}>
           <Button>More Actions</Button>
         </Dropdown>
         <WorkActions identity={identity} locale="vi" scopeType="cmmn"
           scopeId={instance.id} definitionKey={definitionKey}
+          excludeKeys={['cancelCaseAction']}
           onExecuted={() => { void load(); onChanged?.(); }} />
       </div>
 
       {error && (
-        <div className="alert error" style={{ marginTop: 12 }}>
-          {error}{' '}
-          <button type="button" className="btn secondary" disabled={loading}
-            onClick={() => void load(true)}>Thử lại</button>
-        </div>
+        <InlineError error={error} onRetry={() => void load(true)}
+          onDismiss={() => setError(null)} />
       )}
-      {loading && !view && <p className="muted">Loading…</p>}
+      {loading && !view && <EditorLoading />}
 
       {view && (
         <Tabs className="work-detail-tabs" items={[
@@ -345,8 +363,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
                   style={{ width: '100%', marginBottom: 8 }}
                   onClick={() => onOpenTask?.(task)}>
                   <strong>{task.name}</strong>
-                  <span>{task.assignee ?? 'Unassigned'} · Due: {task.dueDate ? formatDate(task.dueDate) : 'No due date'}</span>
-                  <span className="work-open">○ Open</span>
+                  <span>{task.assignee ?? 'Unassigned'}{task.dueDate ? ` · ${formatDate(task.dueDate)}` : ''}</span>
                 </button>
               ))}
               {tasks.length === 0 && planTasks.map((item, i) => (
@@ -356,13 +373,13 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
               {tasks.length === 0 && planTasks.length === 0
                 && <p className="muted">Chưa có task đang mở.</p>}
             </div>) },
-          { key: 'work-form', label: 'Work form', children: (
+          { key: 'form', label: 'Form', children: (
             <div>
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <strong>{definitionKey || title}</strong>
-                <Button onClick={() => onOpenWorkForm?.()}>Mở form</Button>
-              </div>
-              {variablesTable}
+              {formContent}
+              <details className="work-variables">
+                <summary>Variables</summary>
+                {variablesTable}
+              </details>
             </div>) },
           { key: 'comments', label: `Comments (${comments.length})`, children: (
             <div>

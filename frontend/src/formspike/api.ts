@@ -2,7 +2,6 @@ import { Identity } from '../api/types';
 import { csrfHeaders } from '../api/identitySession';
 import {
   caseInstanceFormUrl,
-  DEPLOY_SAMPLE_PROCESS_URL,
   fileDownloadUrl,
   FORM_API_BASE,
   FORM_DEFINITIONS_URL,
@@ -14,7 +13,8 @@ import {
   pageDefinitionUrl,
   pageValidateUrl,
   processInstanceFormUrl,
-  START_SAMPLE_CASE_URL,
+  WORK_DEFINITIONS_URL,
+  workDefinitionStartUrl,
   startFormUrl,
   taskClaimUrl,
   taskFormUrl,
@@ -180,12 +180,6 @@ export const workApi = {
   ): Promise<FileRef[]> =>
     normalizeFileList(await requestJson<unknown>(identity, galleryUrl(query))),
 
-  deploySampleProcess: (identity: Identity) =>
-    requestJson<Record<string, unknown>>(identity, DEPLOY_SAMPLE_PROCESS_URL, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    }),
-
   getTaskForm: (identity: Identity, taskId: string) =>
     requestJson<unknown>(identity, taskFormUrl(taskId)),
 
@@ -248,11 +242,17 @@ export const workApi = {
   getCaseInstanceForm: (identity: Identity, instanceId: string) =>
     requestJson<unknown>(identity, caseInstanceFormUrl(instanceId)),
 
-  startSampleCase: (identity: Identity) =>
-    requestJson<Record<string, unknown>>(identity, START_SAMPLE_CASE_URL, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    }),
+  /** Create New catalog: latest deployed process/case definitions. */
+  listDefinitions: (identity: Identity) =>
+    requestJson<unknown>(identity, WORK_DEFINITIONS_URL),
+
+  /** Start a real instance of a deployed definition (no start form). */
+  startDefinition: (identity: Identity, kind: 'process' | 'case', key: string) =>
+    requestJson<Record<string, unknown>>(
+      identity, workDefinitionStartUrl(kind, key), {
+        method: 'POST',
+        body: JSON.stringify({ variables: {} }),
+      }),
 };
 
 /** Tải file qua fetch để gắn identity header (link <a> trần không gửi được). */

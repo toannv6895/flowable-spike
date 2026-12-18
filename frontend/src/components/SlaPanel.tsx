@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, DatePicker, Input, Select, Switch, Tabs } from 'antd';
+import dayjs from 'dayjs';
 import { slaApi } from '../api/client';
 import {
   ApiError,
+  Holiday,
   HolidayCalendar,
   Identity,
   SlaDashboard,
@@ -10,15 +13,24 @@ import {
   SlaValidationProblem,
 } from '../api/types';
 import {
-  CheckCircleOutlined, ClockCircleOutlined, DashboardOutlined, FireOutlined,
+  CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined,
+  DashboardOutlined, DeleteOutlined, EditOutlined, FireOutlined,
   PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, RedoOutlined,
-  ReloadOutlined, WarningOutlined,
+  ReloadOutlined, UnorderedListOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import { remainingLabel, slaKpiCards } from './slaDashboardLogic';
-import { Hint, IconBtn } from './ui';
+import {
+  EditorLoading, IconBtn, InlineError, toastWarning, useToastNotice,
+} from './ui';
+import { publishEditorVersion } from './editorVersion';
 import { useSaveAllRegistration } from './saveAll';
 import { SlaDefinitionEditor } from './sla/SlaDefinitionEditor';
 import { SlaDoc, docString, docToJson } from './sla/slaEditorLogic';
+import {
+  definitionLabel, formatViDateTime, holidayPickerYear,
+  holidaysToImportContent, invalidHolidayRows, isRecurringHoliday,
+  newHoliday, scopeLabel, withHolidayDate, withHolidayRecurring,
+} from './sla/slaDisplayLogic';
 
 const SAMPLE_DEFINITION: SlaDoc = {
   key: 'loanApplicationSLA',
@@ -52,16 +64,10 @@ const SAMPLE_DEFINITION: SlaDoc = {
   completionDefinitions: [],
 };
 
-const SAMPLE_CSV = [
-  'name,month,day,year,recurring,offStart,offEnd',
-  'Tet Nguyen Dan,1,1,,true,,',
-  'Half day before holiday,12,24,2026,false,12:00,17:00',
-].join('\n');
-
 /**
- * SLA management tab: definitions (editor 6 tab + JSON phụ + validate/
- * deploy/preview), holiday calendars (CSV import) and running instances.
- * Management endpoints need the access-slas group in the identity bar.
+ * SLA: tab Editor mở đầu tiên (definition editor thấy ngay), Dashboard /
+ * Instances / Holidays ở tab riêng. UUID gập sau details, ngày giờ VI,
+ * holidays sửa từng ngày và lưu qua import JSON của backend.
  */
 export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   identity: Identity;
@@ -69,6 +75,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   saveLabel?: string;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const [tab, setTab] = useState('editor');
   const [definitions, setDefinitions] = useState<SlaDefinition[]>([]);
   const [calendars, setCalendars] = useState<HolidayCalendar[]>([]);
   const [instances, setInstances] = useState<SlaInstance[]>([]);
@@ -76,17 +83,37 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   const [doc, setDoc] = useState<SlaDoc>(SAMPLE_DEFINITION);
   const [baseline, setBaseline] = useState(() => docToJson(SAMPLE_DEFINITION));
   const [problems, setProblems] = useState<SlaValidationProblem[]>([]);
-  const [calendarKey, setCalendarKey] = useState('vn-holidays');
-  const [csv, setCsv] = useState(SAMPLE_CSV);
+  const [holidayKey, setHolidayKey] = useState('vn-holidays');
+  const [holidayDraft, setHolidayDraft] = useState<Holiday[]>([]);
+  const [holidayBaseline, setHolidayBaseline] = useState(
+    () => holidaysToImportContent([]));
+  const [holidayBaselineKey, setHolidayBaselineKey] = useState('vn-holidays');
+  const [savingHolidays, setSavingHolidays] = useState(false);
+  const [busyInstance, setBusyInstance] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // Banner thường trực -> toast tự tắt (sanitize errorCode ở ui.tsx).
+  useToastNotice(notice, error);
+  // Version definition của model SLA đang mở -> shell header. Panel này
+  // là màn quản trị nhiều definition nên lấy theo key trong saveTabId.
+  const modelKey = saveTabId?.startsWith('sla/')
+    ? saveTabId.slice('sla/'.length) : null;
+  const modelVersion = modelKey
+    ? definitions.find((d) => d.key === modelKey)?.version ?? null
+    : null;
+  useEffect(() => {
+    if (saveTabId) publishEditorVersion(saveTabId, modelVersion);
+  }, [saveTabId, modelVersion]);
+  useEffect(() => () => {
+    if (saveTabId) publishEditorVersion(saveTabId, null);
+  }, [saveTabId]);
 
   const describe = (e: unknown) => (e instanceof ApiError ? `${e.errorCode}: ${e.message}` : String(e));
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
       const [defs, cals, insts, dash] = await Promise.all([
         slaApi.listDefinitions(identity),
@@ -98,14 +125,43 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
       setCalendars(cals);
       setInstances(insts);
       setDashboard(dash);
+      setLoadError(null);
     } catch (e) {
-      setError(`${describe(e)} (cần group "access-slas")`);
+      const hint = e instanceof ApiError && e.status === 403
+        ? ' (cần group "access-slas")' : '';
+      setLoadError(`${describe(e)}${hint}`);
     } finally {
       setLoading(false);
     }
   }, [identity]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Draft holidays chỉ tự nạp từ server khi người dùng chưa chạm vào;
+  // reload sau thao tác khác không ghi đè hàng đang sửa dở.
+  const holidayTouched = useRef(false);
+  useEffect(() => {
+    if (holidayTouched.current || calendars.length === 0) return;
+    const calendar = calendars.find((c) => c.key === holidayKey) ?? calendars[0];
+    setHolidayKey(calendar.key);
+    setHolidayDraft(calendar.holidays);
+    setHolidayBaseline(holidaysToImportContent(calendar.holidays));
+    setHolidayBaselineKey(calendar.key);
+  }, [calendars, holidayKey]);
+
+  const holidayDirty = holidaysToImportContent(holidayDraft) !== holidayBaseline
+    || holidayKey.trim() !== holidayBaselineKey;
+  const selectCalendar = (calendar: HolidayCalendar) => {
+    holidayTouched.current = true;
+    setHolidayKey(calendar.key);
+    setHolidayDraft(calendar.holidays);
+    setHolidayBaseline(holidaysToImportContent(calendar.holidays));
+    setHolidayBaselineKey(calendar.key);
+  };
+  const editHoliday = (index: number, next: Holiday) => {
+    holidayTouched.current = true;
+    setHolidayDraft((draft) => draft.map((h, i) => (i === index ? next : h)));
+  };
 
   const validate = async () => {
     setError(null);
@@ -126,6 +182,9 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   const deployCore = async () => {
     const current = docRef.current;
     const deployed = await slaApi.deployDefinition(identity, current);
+    if (saveTabId && deployed.key === modelKey) {
+      publishEditorVersion(saveTabId, deployed.version);
+    }
     setNotice(`Đã deploy ${deployed.key} v${deployed.version}.`);
     setProblems([]);
     setBaseline(docToJson(current));
@@ -147,19 +206,38 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
     setProblems([]);
   };
 
-  const importCsv = async () => {
+  const saveHolidays = async () => {
+    const key = holidayKey.trim();
+    if (!key) {
+      toastWarning('Nhập key lịch lễ.');
+      return;
+    }
+    if (invalidHolidayRows(holidayDraft).length > 0) {
+      toastWarning('Có ngày lễ chưa hợp lệ.');
+      return;
+    }
     setError(null);
+    setSavingHolidays(true);
     try {
-      const calendar = await slaApi.importHolidays(identity, calendarKey, 'csv', csv);
-      setNotice(`Đã import ${calendar.holidays.length} ngày · ${calendar.key} v${calendar.version}.`);
+      const calendar = await slaApi.importHolidays(
+        identity, key, 'json', holidaysToImportContent(holidayDraft));
+      holidayTouched.current = true;
+      setHolidayKey(calendar.key);
+      setHolidayDraft(calendar.holidays);
+      setHolidayBaseline(holidaysToImportContent(calendar.holidays));
+      setHolidayBaselineKey(calendar.key);
+      setNotice(`Đã lưu ${calendar.holidays.length} ngày lễ · ${calendar.key} v${calendar.version}.`);
       await load();
     } catch (e) {
       setError(describe(e));
+    } finally {
+      setSavingHolidays(false);
     }
   };
 
   const instanceAction = async (action: 'start' | 'suspend' | 'resume', id: number) => {
     setError(null);
+    setBusyInstance(id);
     try {
       if (action === 'start') await slaApi.startProgress(identity, id);
       if (action === 'suspend') await slaApi.suspend(identity, id);
@@ -167,6 +245,8 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
       await load();
     } catch (e) {
       setError(describe(e));
+    } finally {
+      setBusyInstance(null);
     }
   };
 
@@ -180,143 +260,302 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
     }
   };
 
-  const fmt = (value?: string | null) => (value ? new Date(value).toLocaleString() : '—');
-
-  return (
-    <div className="panel">
-      {error && <div className="alert error">{error}</div>}
-      {notice && <div className="alert success">{notice}</div>}
-
-      {dashboard && (
-        <section aria-label="SLA dashboard" className="sla-dashboard">
-          <div className="sla-kpis">
-            {slaKpiCards(dashboard).map((card) => (
-              <div key={card.key} className={`sla-kpi ${card.tone}`} title={card.label}>
-                <span className="sla-kpi-icon">{kpiIcon(card.key)}</span>
-                <span className="sla-kpi-value">{card.value}</span>
-                <span className="sla-kpi-label">{card.label}</span>
-              </div>
-            ))}
-            <div className="sla-kpi neutral" title="Breach rate">
-              <span className="sla-kpi-icon"><WarningOutlined /></span>
-              <span className="sla-kpi-value">{dashboard.kpis.breachRatePercent}%</span>
-              <span className="sla-kpi-label">Breach</span>
-            </div>
-          </div>
-          {dashboard.byDefinition.length > 0 && (
-            <table aria-label="SLA by definition">
-              <thead>
-                <tr><th>SLA</th><th>Total</th><th>Active</th><th>At risk</th><th>Breached</th><th>Done</th></tr>
-              </thead>
-              <tbody>
-                {dashboard.byDefinition.map((row) => (
-                  <tr key={row.definitionKey}>
-                    <td>{row.definitionKey}</td><td>{row.total}</td><td>{row.active}</td>
-                    <td>{row.atRisk}</td><td>{row.breached}</td><td>{row.completed}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {dashboard.atRisk.length > 0 && (
-            <ul className="sla-atrisk" aria-label="At risk">
-              {dashboard.atRisk.map((risk) => (
-                <li key={risk.instanceId}>
-                  <WarningOutlined /> {risk.definitionKey} · {risk.scopeType} {risk.scopeId}
-                  {' '}· {risk.dueKind.toLowerCase()} {fmt(risk.dueAt)}
-                  {' '}<strong>{remainingLabel(risk.minutesRemaining)}</strong>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2>Definitions<Hint text="Quản trị SLA cần group access-slas." /></h2>
-        <span className="row" style={{ gap: 4 }}>
-          <IconBtn label="SLA mới" onClick={() => openDefinition(SAMPLE_DEFINITION)}>
-            <PlusOutlined />
-          </IconBtn>
-          <IconBtn label="Tải lại" onClick={() => void load()} disabled={loading}>
-            <ReloadOutlined spin={loading} />
-          </IconBtn>
-        </span>
+  const docKey = docString(doc, 'key');
+  const editorTab = (
+    <div>
+      <div className="sla-toolbar">
+        <Select aria-label="Chọn SLA" className="sla-definition-select"
+          placeholder={definitions.length === 0 ? 'Chưa có SLA' : 'Chọn SLA'}
+          value={definitions.some((d) => d.key === docKey) ? docKey : undefined}
+          options={definitions.map((d) => ({
+            value: d.key,
+            label: `${definitionLabel(definitions, d.key)} · v${d.version}`,
+          }))}
+          onChange={(key) => {
+            const found = definitions.find((d) => d.key === key);
+            if (found) openDefinition(found as SlaDoc);
+          }} />
+        <IconBtn label="SLA mới" onClick={() => openDefinition(SAMPLE_DEFINITION)}>
+          <PlusOutlined />
+        </IconBtn>
       </div>
-      {loading ? <p className="muted">Đang tải…</p> : definitions.length === 0 ? (
-        <p className="muted">Chưa có SLA.</p>
-      ) : (
-        <ul>
-          {definitions.map((d) => (
-            <li key={d.key}>
-              <button onClick={() => openDefinition(d as SlaDoc)}>{d.key}</button>
-              {' '}v{d.version} · {d.slaType} · {d.businessCalendarType}
-              {d.businessCalendarValue ? `/${d.businessCalendarValue}` : ''}
-              {' '}· {d.completionDueDateValue ?? '—'} {d.completionDueDateTimeUnit ?? ''}
+      <SlaDefinitionEditor identity={identity} doc={doc} onChange={setDoc}
+        holidayCalendars={calendars.map((c) => c.key)} />
+      {problems.length > 0 && (
+        <div className="inline-error" role="alert">
+          <WarningOutlined aria-hidden />
+          <ul className="inline-error-text" style={{ margin: 0, paddingLeft: 18 }}>
+            {problems.map((p, i) => <li key={i}>{p.description}</li>)}
+          </ul>
+        </div>
+      )}
+      <div className="sla-action-row">
+        <button className="btn secondary" onClick={() => void validate()}>Validate</button>
+        <button className="btn" onClick={() => void deploy()}>Deploy</button>
+      </div>
+    </div>
+  );
+
+  const dashboardTab = loading && !dashboard ? <EditorLoading /> : !dashboard ? (
+    <p className="muted">Chưa có dữ liệu.</p>
+  ) : (
+    <section aria-label="SLA dashboard" className="sla-dashboard">
+      <div className="sla-kpis">
+        {slaKpiCards(dashboard).map((card) => (
+          <div key={card.key} className={`sla-kpi ${card.tone}`} title={card.label}>
+            <span className="sla-kpi-icon">{kpiIcon(card.key)}</span>
+            <span className="sla-kpi-value">{card.value}</span>
+            <span className="sla-kpi-label">{card.label}</span>
+          </div>
+        ))}
+        <div className="sla-kpi neutral" title="Breach rate">
+          <span className="sla-kpi-icon"><WarningOutlined /></span>
+          <span className="sla-kpi-value">{dashboard.kpis.breachRatePercent}%</span>
+          <span className="sla-kpi-label">Breach</span>
+        </div>
+      </div>
+      {dashboard.byDefinition.length > 0 && (
+        <div className="sla-table-wrap">
+          <table aria-label="SLA by definition">
+            <thead>
+              <tr><th>SLA</th><th>Total</th><th>Active</th><th>At risk</th><th>Breached</th><th>Done</th></tr>
+            </thead>
+            <tbody>
+              {dashboard.byDefinition.map((row) => (
+                <tr key={row.definitionKey}>
+                  <td title={row.definitionKey}>
+                    {definitionLabel(definitions, row.definitionKey)}
+                  </td>
+                  <td>{row.total}</td><td>{row.active}</td>
+                  <td>{row.atRisk}</td><td>{row.breached}</td><td>{row.completed}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {dashboard.atRisk.length > 0 && (
+        <ul className="sla-atrisk" aria-label="At risk">
+          {dashboard.atRisk.map((risk) => (
+            <li key={risk.instanceId}>
+              <WarningOutlined aria-hidden />
+              <span>
+                {definitionLabel(definitions, risk.definitionKey)}
+                {' · '}{scopeLabel(risk.scopeType, risk.scopeId)}
+                {' · '}{risk.dueKind.toLowerCase()} {formatViDateTime(risk.dueAt)}
+                {' '}<strong>{remainingLabel(risk.minutesRemaining)}</strong>
+              </span>
+              <details className="sla-tech">
+                <summary>ID</summary>
+                <code>{risk.scopeType} {risk.scopeId}</code>
+              </details>
             </li>
           ))}
         </ul>
       )}
+    </section>
+  );
 
-      <SlaDefinitionEditor identity={identity} doc={doc} onChange={setDoc}
-        holidayCalendars={calendars.map((c) => c.key)} />
-      <div className="row" style={{ marginTop: 8 }}>
-        <button className="btn secondary" onClick={() => void validate()}>Validate</button>
-        <button className="btn" onClick={() => void deploy()}>Deploy</button>
-      </div>
-      {problems.length > 0 && (
-        <ul className="alert error">
-          {problems.map((p, i) => <li key={i}>{p.problemId}: {p.description}</li>)}
-        </ul>
+  const invalidRows = new Set(invalidHolidayRows(holidayDraft));
+  const currentYear = new Date().getFullYear();
+  const holidaysTab = (
+    <div>
+      {calendars.length > 0 && (
+        <div className="sla-calendar-chips" role="group" aria-label="Lịch lễ">
+          {calendars.map((c) => (
+            <button key={c.key} type="button"
+              className={`sla-calendar-chip${c.key === holidayKey ? ' active' : ''}`}
+              aria-pressed={c.key === holidayKey}
+              onClick={() => selectCalendar(c)}>
+              {c.name?.trim() ? c.name : c.key}
+              <span className="muted">v{c.version} · {c.holidays.length} ngày</span>
+            </button>
+          ))}
+        </div>
       )}
+      <div className="sla-toolbar">
+        <Input aria-label="Calendar key" className="sla-calendar-key"
+          value={holidayKey} placeholder="vn-holidays"
+          onChange={(e) => {
+            holidayTouched.current = true;
+            setHolidayKey(e.target.value);
+          }} />
+        <IconBtn label="Lịch lễ mới" onClick={() => {
+          holidayTouched.current = true;
+          setHolidayKey('');
+          setHolidayDraft([]);
+          setHolidayBaseline(holidaysToImportContent([]));
+          setHolidayBaselineKey('');
+        }}>
+          <PlusOutlined />
+        </IconBtn>
+      </div>
+      {loading && calendars.length === 0 && !holidayTouched.current
+        ? <EditorLoading />
+        : holidayDraft.length === 0 && (
+          <p className="muted">Chưa có ngày lễ.</p>
+        )}
+      <ul className="sla-holiday-list">
+        {holidayDraft.map((holiday, index) => {
+          const recurring = isRecurringHoliday(holiday);
+          return (
+            <li key={index}
+              className={`sla-holiday-row${invalidRows.has(index) ? ' invalid' : ''}`}>
+              <DatePicker aria-label="Ngày lễ" allowClear={false}
+                className="sla-holiday-date"
+                format={recurring ? 'DD/MM' : 'DD/MM/YYYY'}
+                value={dayjs(new Date(
+                  holidayPickerYear(holiday, currentYear),
+                  holiday.month - 1, holiday.day))}
+                onChange={(picked) => {
+                  if (!picked) return;
+                  editHoliday(index, withHolidayDate(holiday, {
+                    year: picked.year(),
+                    month: picked.month() + 1,
+                    day: picked.date(),
+                  }));
+                }} />
+              <Input aria-label="Tên lễ" className="sla-holiday-name"
+                value={holiday.name} placeholder="Tên lễ"
+                onChange={(e) => editHoliday(
+                  index, { ...holiday, name: e.target.value })} />
+              <label className="sla-holiday-recurring">
+                <Switch size="small" aria-label="Hằng năm" checked={recurring}
+                  onChange={(v) => editHoliday(
+                    index, withHolidayRecurring(holiday, v, currentYear))} />
+                <span>Hằng năm</span>
+              </label>
+              <span className="sla-holiday-off">
+                <Input aria-label="Nghỉ từ" type="time"
+                  value={holiday.offStart ?? ''}
+                  onChange={(e) => editHoliday(index, {
+                    ...holiday, offStart: e.target.value || null,
+                  })} />
+                <span aria-hidden>–</span>
+                <Input aria-label="Nghỉ đến" type="time"
+                  value={holiday.offEnd ?? ''}
+                  onChange={(e) => editHoliday(index, {
+                    ...holiday, offEnd: e.target.value || null,
+                  })} />
+              </span>
+              <IconBtn label="Xoá ngày lễ" danger onClick={() => {
+                holidayTouched.current = true;
+                setHolidayDraft((draft) => draft.filter((_, i) => i !== index));
+              }}>
+                <DeleteOutlined />
+              </IconBtn>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="sla-action-row">
+        <Button icon={<PlusOutlined />} onClick={() => {
+          holidayTouched.current = true;
+          setHolidayDraft((draft) => [...draft, newHoliday(new Date())]);
+        }}>
+          Ngày lễ
+        </Button>
+        <span className="sla-action-spacer" />
+        <button className="btn" disabled={savingHolidays || !holidayDirty}
+          onClick={() => void saveHolidays()}>
+          {savingHolidays ? 'Đang lưu…' : 'Lưu'}
+        </button>
+      </div>
+    </div>
+  );
 
-      <h2>Holidays</h2>
-      {calendars.length === 0 && <p className="muted">Chưa có lịch lễ.</p>}
-      <ul>
-        {calendars.map((c) => (
-          <li key={c.key}>{c.key} v{c.version} · {c.holidays.length} ngày</li>
+  const instancesTab = loading && instances.length === 0 ? <EditorLoading />
+    : instances.length === 0 ? <p className="muted">Chưa có instance.</p> : (
+      <ul className="sla-instance-list">
+        {instances.map((i) => (
+          <li key={i.id} className="sla-instance">
+            <div className="sla-instance-main">
+              <strong title={i.definitionKey}>
+                {definitionLabel(definitions, i.definitionKey)}
+                <span className="muted"> v{i.definitionVersion}</span>
+              </strong>
+              <span className="sla-instance-state">
+                <span className={`status-dot ${/breach|fail/i.test(i.state) ? 'new' : /suspend|pause/i.test(i.state) ? 'dirty' : 'clean'}`}
+                  role="img" aria-label={i.state} title={i.state} />
+                {i.state}
+              </span>
+              <span className="muted">{scopeLabel(i.scopeType, i.scopeId)}</span>
+              {(i.reactionBreached || i.completionBreached) && (
+                <span className="sla-instance-breach"
+                  title={[i.reactionBreached && 'reaction', i.completionBreached && 'completion'].filter(Boolean).join(', ')}
+                  aria-label="Breached"><WarningOutlined /></span>
+              )}
+              <span className="sla-instance-actions">
+                <IconBtn label="Start" disabled={busyInstance === i.id}
+                  onClick={() => void instanceAction('start', i.id)}>
+                  <PlayCircleOutlined />
+                </IconBtn>
+                <IconBtn label="Suspend" disabled={busyInstance === i.id}
+                  onClick={() => void instanceAction('suspend', i.id)}>
+                  <PauseCircleOutlined />
+                </IconBtn>
+                <IconBtn label="Resume" disabled={busyInstance === i.id}
+                  onClick={() => void instanceAction('resume', i.id)}>
+                  <RedoOutlined />
+                </IconBtn>
+              </span>
+            </div>
+            <div className="sla-instance-meta muted">
+              <span>React {formatViDateTime(i.reactionDue)}</span>
+              <span>Complete {formatViDateTime(i.completionDue)}</span>
+            </div>
+            <details className="sla-tech">
+              <summary>ID</summary>
+              <code>Instance {i.id}</code>
+              <code>{i.scopeType} {i.scopeId}</code>
+              {i.taskId && i.taskId !== i.scopeId && <code>Task {i.taskId}</code>}
+            </details>
+          </li>
         ))}
       </ul>
-      <label>
-        Key{' '}
-        <input aria-label="Calendar key" value={calendarKey} onChange={(e) => setCalendarKey(e.target.value)} />
-      </label>
-      <textarea aria-label="Holiday CSV" value={csv} onChange={(e) => setCsv(e.target.value)} rows={5} cols={100} />
-      <div><button className="btn" onClick={() => void importCsv()}>Import</button></div>
+    );
 
-      <h2>Instances</h2>
-      {instances.length === 0 ? <p className="muted">Chưa có instance.</p> : (
-      <table>
-        <thead>
-          <tr>
-            <th>ID</th><th>SLA</th><th>Scope</th><th>State</th>
-            <th>React</th><th>Complete</th><th>Breach</th><th />
-          </tr>
-        </thead>
-        <tbody>
-          {instances.map((i) => (
-            <tr key={i.id}>
-              <td>{i.id}</td>
-              <td>{i.definitionKey} v{i.definitionVersion}</td>
-              <td>{i.scopeType} {i.scopeId}</td>
-              <td><span className={`status-dot ${/breach|fail/i.test(i.state) ? 'new' : /suspend|pause/i.test(i.state) ? 'dirty' : 'clean'}`}
-                role="img" aria-label={i.state} title={i.state} /> {i.state}</td>
-              <td>{fmt(i.reactionDue)}</td>
-              <td>{fmt(i.completionDue)}</td>
-              <td>{(i.reactionBreached || i.completionBreached)
-              ? <span title={[i.reactionBreached && 'reaction', i.completionBreached && 'completion'].filter(Boolean).join(', ')}
-                  aria-label="Breached"><WarningOutlined /></span>
-              : '—'}</td>
-              <td>
-                <IconBtn label="Start" onClick={() => void instanceAction('start', i.id)}><PlayCircleOutlined /></IconBtn>{' '}
-                <IconBtn label="Suspend" onClick={() => void instanceAction('suspend', i.id)}><PauseCircleOutlined /></IconBtn>{' '}
-                <IconBtn label="Resume" onClick={() => void instanceAction('resume', i.id)}><RedoOutlined /></IconBtn>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+  return (
+    <div className="panel sla-panel">
+      {loadError && (
+        <InlineError error={loadError} onRetry={() => void load()}
+          onDismiss={() => setLoadError(null)} />
       )}
+      <Tabs className="sla-panel-tabs" activeKey={tab} onChange={setTab}
+        tabBarExtraContent={(
+          <IconBtn label="Tải lại" onClick={() => void load()} disabled={loading}>
+            <ReloadOutlined spin={loading} />
+          </IconBtn>
+        )}
+        items={[
+          {
+            key: 'editor',
+            label: <span><EditOutlined aria-hidden /> Editor</span>,
+            children: editorTab,
+          },
+          {
+            key: 'dashboard',
+            label: <span><DashboardOutlined aria-hidden /> Dashboard</span>,
+            children: dashboardTab,
+          },
+          {
+            key: 'instances',
+            label: (
+              <span>
+                <UnorderedListOutlined aria-hidden /> Instances
+                {instances.length > 0 && (
+                  <span className="sla-tab-count">{instances.length}</span>
+                )}
+              </span>
+            ),
+            children: instancesTab,
+          },
+          {
+            key: 'holidays',
+            label: <span><CalendarOutlined aria-hidden /> Holidays</span>,
+            children: holidaysTab,
+          },
+        ]} />
     </div>
   );
 }

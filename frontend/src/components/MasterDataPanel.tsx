@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { masterDataApi } from '../api/client';
 import { ApiError, Identity, MasterDataCollection, MasterDataItem } from '../api/types';
 import { ReloadOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
-import { Hint, IconBtn } from './ui';
+import { Hint, IconBtn, InlineError, useToastNotice } from './ui';
 import { useSaveAllRegistration } from './saveAll';
 
 const SAMPLE_IMPORT = JSON.stringify(
@@ -35,6 +35,7 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
   const [mode, setMode] = useState('replace');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useToastNotice(notice, null);
   const [loading, setLoading] = useState(false);
 
   const describe = (e: unknown) => (e instanceof ApiError ? `${e.errorCode}: ${e.message}` : String(e));
@@ -141,8 +142,10 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
       </section>
 
       <div>
-        {error && <div className="alert error">{error}</div>}
-        {notice && <div className="alert success">{notice}</div>}
+        {error && (
+          <InlineError error={error} onRetry={() => void load()}
+            onDismiss={() => setError(null)} />
+        )}
         <section className="card">
           <h2>Items{selected ? ` · ${selected.key}` : ''}</h2>
           {selected && selected.items.length > 0 ? (

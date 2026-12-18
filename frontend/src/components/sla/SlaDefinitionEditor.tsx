@@ -13,6 +13,8 @@ import {
   ApiError, Identity, SlaPreviewResult,
 } from '../../api/types';
 import { AssignmentTargetPicker } from '../assignment/AssignmentTargetPicker';
+import { friendlyErrorText } from '../errorText';
+import { formatViDateTime } from './slaDisplayLogic';
 import type { SlaAssignmentKind } from '../assignment/assignmentTarget';
 import { slaEntryFromTarget } from '../assignment/assignmentTarget';
 import {
@@ -135,8 +137,7 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
     }
   };
 
-  const fmt = (value?: string | null) => (value
-    ? new Date(value).toLocaleString('vi-VN') : '—');
+  const fmt = formatViDateTime;
 
   const definitionTab = (
     <div className="sla-form-grid">
@@ -217,7 +218,7 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
         </Field>
       )}
       <div className="sla-preview wide">
-        <DatePicker showTime aria-label="Preview start" value={previewStart}
+        <DatePicker showTime format="DD/MM/YYYY HH:mm" aria-label="Preview start" value={previewStart}
           placeholder="Start"
           onChange={(v) => setPreviewStart(v)} />
         <Button icon={<EyeOutlined />} loading={previewing}
@@ -237,11 +238,15 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
             </span>
           </span>
         )}
-        {previewError && <span className="sla-inline-error">{previewError}</span>}
+        {previewError && (
+          <span className="sla-inline-error" title={previewError}>
+            {friendlyErrorText(previewError)}
+          </span>
+        )}
         {preview && preview.problems.length > 0 && (
-          <ul className="alert error sla-preview-problems">
+          <ul className="inline-error sla-preview-problems">
             {preview.problems.map((p, i) => (
-              <li key={i}>{p.problemId}: {p.description}</li>
+              <li key={i}>{p.description}</li>
             ))}
           </ul>
         )}
@@ -307,7 +312,11 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
       <Input.TextArea aria-label="SLA JSON" rows={20} value={jsonText}
         onChange={(e) => setJsonText(e.target.value)}
         style={{ fontFamily: 'monospace' }} />
-      {jsonError && <div className="alert error">{jsonError}</div>}
+      {jsonError && (
+        <div className="inline-error" role="alert">
+          <span className="inline-error-text">{jsonError}</span>
+        </div>
+      )}
       <Button style={{ marginTop: 8 }} onClick={applyJson}>Apply</Button>
     </div>
   );

@@ -12,6 +12,7 @@ import {
   isNotFound, modelingApi, ModelingProblem, parseContent,
 } from '../../api/modeling';
 import { Hint, IconBtn, StatusDot, useToastNotice } from '../ui';
+import { usePublishEditorVersion } from '../editorVersion';
 import { registerSaveHandler } from '../saveAll';
 import {
   ModelingLockButton, ProblemsList, XmlCodeEditor, describeError,
@@ -50,6 +51,8 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   const [selectedId, setSelectedId] = useState(key);
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const [version, setVersion] = useState<number | null>(null);
+  // Version definition hiện một lần ở shell header.
+  usePublishEditorVersion(`${model.type}/${model.key}`, version);
   const [deployedVersion, setDeployedVersion] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -470,7 +473,6 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         )}
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
-        {version != null && <span className="badge">v{version}</span>}
         <ModelingLockButton lock={modelingLock.lock}
           me={identity.user || 'anonymous'} disabled={busy || loading}
           onToggle={() => void modelingLock.toggle()} />

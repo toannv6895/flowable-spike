@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { ConfigProvider } from 'antd';
 import { Identity } from './api/types';
 import { DesignShell, UtilityView } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
@@ -144,6 +145,7 @@ export default function App() {
     const failed = new URLSearchParams(window.location.search)
       .has('identity_error');
     return (
+      <ConfigProvider theme={{ token: { colorPrimary: '#0e7490', borderRadius: 4 } }}>
       <div className="app">
         <div className="empty-state">
           {failed ? (
@@ -158,10 +160,12 @@ export default function App() {
           )}
         </div>
       </div>
+      </ConfigProvider>
     );
   }
 
   return (
+    <ConfigProvider theme={{ token: { colorPrimary: '#0e7490', borderRadius: 4 } }}>
     <div className="app">
       <header className="topbar">
         <div className="brand">
@@ -238,5 +242,6 @@ export default function App() {
         </Suspense>
       )}
     </div>
+    </ConfigProvider>
   );
 }

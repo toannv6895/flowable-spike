@@ -20,6 +20,7 @@ import {
   Hint, IconBtn, StatusDot, toastActionError, toastSuccess,
   toastWarning, useToastNotice,
 } from '../ui';
+import { usePublishEditorVersion } from '../editorVersion';
 import { registerSaveHandler } from '../saveAll';
 import {
   CanvasXmlToggle, ModelingEditMode, ModelingLockButton, ModelingPalette,
@@ -328,6 +329,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const [graph, setGraph] = useState<BpmnGraph>(() => defaultBpmnGraph());
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const [version, setVersion] = useState<number | null>(null);
+  // Version definition hiện một lần ở shell header.
+  usePublishEditorVersion(`${model.type}/${model.key}`, version);
   const versionRef = useRef<number | null>(null);
   const [deployedVersion, setDeployedVersion] = useState<number | null>(null);
   const [definitionHasXml, setDefinitionHasXml] = useState(false);
@@ -858,7 +861,6 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           onClick={() => setShowDiff((v) => !v)}><ColumnWidthOutlined /></IconBtn>
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
-        {version != null && <span className="badge">v{version}</span>}
         <ModelingLockButton lock={lock} me={identity.user || 'anonymous'}
           disabled={busy || loading} onToggle={() => void toggleLock()} />
         <IconBtn label="Lưu definition" disabled={busy || loading}

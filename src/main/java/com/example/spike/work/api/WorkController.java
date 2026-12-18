@@ -6,6 +6,7 @@ import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import com.example.spike.work.application.SampleCaseService;
+import com.example.spike.work.application.WorkCreationService;
 import com.example.spike.work.application.SampleProcessService;
 import com.example.spike.work.application.WorkInstanceService;
 import com.example.spike.work.application.WorkTaskService;
@@ -46,6 +47,14 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>GET /api/work/case-instances -&gt; {items:[{id, caseDefinitionKey,
  *       name, startTime, sla}]}, same tenant semantics; {@code sla} is the
  *       case-scope SLA indicator summary or null</li>
+ *   <li>GET /api/work/definitions -&gt; {items:[{kind, key, name, version,
+ *       hasStartForm}]}, latest deployed process/case definitions of the
+ *       caller's tenant (Work Create New catalog)</li>
+ *   <li>POST /api/work/definitions/{kind}/{key}/start {variables} -&gt;
+ *       {kind, definitionKey, name, instanceId, processInstanceId|
+ *       caseInstanceId}; starts a real instance (authored definitions go
+ *       through the modeling runtime: policy/sequence/initiator),
+ *       unknown/other-tenant key 404</li>
  *   <li>POST /api/work/sample-process/deploy -&gt; idempotent deploy of the
  *       seeded {@code loanApprovalSample} process for the caller's tenant
  *       (also deployed at startup for the default tenant)</li>
@@ -66,16 +75,19 @@ public class WorkController {
     private final WorkInstanceService instanceService;
     private final SampleProcessService sampleProcessService;
     private final SampleCaseService sampleCaseService;
+    private final WorkCreationService creationService;
     private final FormAccessControl accessControl;
 
     public WorkController(WorkTaskService taskService, WorkInstanceService instanceService,
                           SampleProcessService sampleProcessService,
                           SampleCaseService sampleCaseService,
+                          WorkCreationService creationService,
                           FormAccessControl accessControl) {
         this.taskService = taskService;
         this.instanceService = instanceService;
         this.sampleProcessService = sampleProcessService;
         this.sampleCaseService = sampleCaseService;
+        this.creationService = creationService;
         this.accessControl = accessControl;
     }
 
@@ -231,6 +243,36 @@ public class WorkController {
 
     private static String text(Object value) {
         return value == null ? null : String.valueOf(value);
+    }
+
+    @GetMapping(ApiPaths.DEFINITIONS)
+    public Map<String, Object> definitions(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return creationService.definitions(identity.effectiveTenant());
+    }
+
+    @PostMapping(ApiPaths.DEFINITION_START)
+    public Map<String, Object> startDefinition(
+            @PathVariable String kind,
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) Map<String, Object> body) {
+        var identity = requireAccess(user, tenant, groups);
+        Map<String, Object> variables = body != null
+                && body.get("variables") instanceof Map<?, ?> map
+                ? castVariables(map) : Map.of();
+        return creationService.start(identity.effectiveTenant(),
+                identity.userId(), identity.groups(), kind, key, variables);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> castVariables(Map<?, ?> map) {
+        return (Map<String, Object>) map;
     }
 
     @PostMapping(ApiPaths.SAMPLE_PROCESS_DEPLOY)

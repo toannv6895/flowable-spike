@@ -41,8 +41,13 @@ import {
   HistoryOutlined, LinkOutlined, SafetyCertificateOutlined, SearchOutlined,
   ThunderboltOutlined, UnorderedListOutlined, ApartmentOutlined,
   ImportOutlined, FileTextOutlined, SnippetsOutlined, NumberOutlined,
+  InfoCircleOutlined,
 } from '@ant-design/icons';
-import { Hint, IconBtn, toastError, toastSuccess, toastWarning } from './ui';
+import {
+  EditorLoading, Hint, IconBtn, InlineError, toastApiError, toastError,
+  toastSuccess, toastWarning,
+} from './ui';
+import { useEditorVersion, usePublishEditorVersion } from './editorVersion';
 import {
   hasSaveHandler, saveAllDirty, saveAllDirtyIds, subscribeSaveAll,
 } from './saveAll';
@@ -208,8 +213,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
   }, [recentStorageKey]);
   const setUtility = onUtilityChange;
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // Chỉ lỗi tải danh sách mới ở lại panel (InlineError + retry); mọi
+  // notice/lỗi thao tác đi toast tự tắt, không banner thường trực.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   // Tạo workspace/app: form ngắn ngay dưới select tương ứng.
   const [creatingScope, setCreatingScope] = useState<'workspace' | 'app' | null>(null);
@@ -235,7 +241,6 @@ export function DesignShell({ identity, utility, onUtilityChange,
   );
   const onSaveAll = async () => {
     setSavingAll(true);
-    setError(null);
     try {
       const result = await saveAllDirty();
       const parts: string[] = [];
@@ -246,8 +251,8 @@ export function DesignShell({ identity, utility, onUtilityChange,
       if (unregisteredDirty.length) {
         parts.push(`chưa save-all được: ${unregisteredDirty.map((m) => m.name).join(', ')}`);
       }
-      setNotice(parts.join(' · ') || 'Không có tab dirty.');
-      if (result.failed.length) setError(parts.join(' · '));
+      if (result.failed.length) toastError(parts.join(' · '));
+      else toastSuccess(parts.join(' · ') || 'Không có tab dirty.');
     } finally {
       setSavingAll(false);
     }
@@ -293,7 +298,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
 
   const refresh = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const [ws, appList] = await Promise.all([
         designApi.listWorkspaces(identity),
@@ -316,7 +321,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
         ? list.find((m) => m.key === current.key && m.type === current.type) ?? current
         : null);
     } catch (e) {
-      setError(describe(e));
+      setLoadError(describe(e));
     } finally {
       setLoading(false);
     }
@@ -366,34 +371,34 @@ export function DesignShell({ identity, utility, onUtilityChange,
   const createScope = async () => {
     const key = scopeKey.trim();
     const name = scopeName.trim() || key;
-    if (!key) { setError('Nhập key.'); return; }
+    if (!key) { toastWarning('Nhập key.'); return; }
     if (creatingScope === 'workspace'
       && workspaces.some((w) => w.key === key)) {
-      setError(`Workspace "${key}" đã tồn tại.`); return;
+      toastWarning(`Workspace "${key}" đã tồn tại.`); return;
     }
     if (creatingScope === 'app' && apps.some((a) => a.key === key)) {
-      setError(`Application "${key}" đã tồn tại.`); return;
+      toastWarning(`Application "${key}" đã tồn tại.`); return;
     }
-    setScopeBusy(true); setError(null);
+    setScopeBusy(true);
     try {
       if (creatingScope === 'workspace') {
         const created = await designApi.createWorkspace(identity, { key, name });
         setWorkspaces((list) => [...list, created]);
         setWorkspaceKey(created.key); setAppKey('');
         setModels([]); setSelected(null); setOpenTabs([]);
-        setNotice(`✓ Workspace ${created.name}`);
+        toastSuccess(`Workspace ${created.name}`);
       } else {
         const created = await designApi.createApp(identity,
           { key, name, workspaceKey });
         setApps((list) => [...list, created]);
         setAppKey(created.key);
         await reloadModels(workspaceKey, created.key);
-        setNotice(`✓ Application ${created.name}`);
+        toastSuccess(`Application ${created.name}`);
       }
       setCreatingScope(null); setScopeKey(''); setScopeName('');
       setScreen(creatingScope === 'workspace' ? 'scope' : 'app');
     } catch (e) {
-      setError(describe(e));
+      toastApiError(e);
     } finally { setScopeBusy(false); }
   };
 
@@ -427,7 +432,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
   };
 
   const reloadModels = async (wsKey: string, aKey: string) => {
-    setError(null);
+    setLoadError(null);
     try {
       const list = await designApi.listModels(identity, {
         workspaceKey: wsKey || undefined,
@@ -435,7 +440,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
       });
       setModels(list);
     } catch (e) {
-      setError(describe(e));
+      setLoadError(describe(e));
     }
   };
 
@@ -443,11 +448,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
     const key = newKey.trim();
     const name = newName.trim() || key;
     if (!key || !workspaceKey || !appKey) {
-      setError('Thiếu workspace/app/key.');
+      toastWarning('Thiếu workspace/app/key.');
       return;
     }
-    setError(null);
-    setNotice(null);
     try {
       const created = await designApi.createModel(identity, {
         key, name, type: newType, workspaceKey, appKey,
@@ -461,11 +464,10 @@ export function DesignShell({ identity, utility, onUtilityChange,
       await reloadModels(workspaceKey, appKey);
       openModel(created);
       setCreating(false);
-      setNotice(warning
-        ? `✓ ${key} (${newType}) v${created.version} · ${warning}`
-        : `✓ ${key} (${newType}) v${created.version}`);
+      if (warning) toastWarning(`${key} · ${warning}`);
+      else toastSuccess(`Đã tạo ${name}`);
     } catch (e) {
-      setError(describe(e));
+      toastApiError(e);
     }
   };
 
@@ -477,8 +479,11 @@ export function DesignShell({ identity, utility, onUtilityChange,
         </IconBtn>
       </div>
 
-      {error && <div className="alert error">{error}</div>}
-      {notice && <div className="alert success">{notice}</div>}
+      {loadError && (
+        <InlineError error={loadError}
+          onRetry={() => void refresh()}
+          onDismiss={() => setLoadError(null)} />
+      )}
 
       {utility !== 'models' && (
         <div className="design-breadcrumb" aria-label="Breadcrumb">
@@ -497,12 +502,12 @@ export function DesignShell({ identity, utility, onUtilityChange,
         </div>
       )}
       {utility === 'org' && (
-        <Suspense fallback={<p className="muted">Loading…</p>}>
+        <Suspense fallback={<EditorLoading />}>
           <OrgPanel identity={identity} />
         </Suspense>
       )}
       {utility === 'identity' && (
-        <Suspense fallback={<p className="muted">Loading…</p>}>
+        <Suspense fallback={<EditorLoading />}>
           <IdentityAdminPanel identity={identity} />
         </Suspense>
       )}
@@ -511,7 +516,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
         <OpenApiImport
           identity={identity}
           onImported={(definition) => {
-            setNotice(`✓ ${definition.key} v${definition.version} · tạo model service cùng key ở Models.`);
+            toastSuccess(`${definition.key} v${definition.version} · tạo model service cùng key ở Models.`);
             setUtility('models');
             setScreen('app');
           }}
@@ -546,10 +551,6 @@ export function DesignShell({ identity, utility, onUtilityChange,
               onClick={() => setScreen('app')}>
               {apps.find((a) => a.key === appKey)?.name ?? appKey}
             </button>
-          </>)}
-          {screen === 'editor' && selected && (<>
-            <span aria-hidden>/</span>
-            <button type="button" className="current">{selected.name}</button>
           </>)}
           <span className="design-quick-btn">
             <IconBtn label="Quick Search (Ctrl+K)" onClick={() => setQuickOpen(true)}>
@@ -835,7 +836,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
             {openTabs.length > 0 ? openTabs.map((model) => (
               <div key={`${tabId(model)}/${identity.tenant}`}
                 hidden={!selected || tabId(selected) !== tabId(model)}>
-                <PropertiesPanel identity={identity} model={model} models={models}
+                <EditorShellHeader identity={identity} model={model} models={models}
                   appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
                   onOpen={openModel} />
                 <ModelEditor identity={identity} model={model} models={models}
@@ -941,17 +942,35 @@ export function DesignShell({ identity, utility, onUtilityChange,
   );
 }
 
-/** Unified properties panel shown for every model type. */
-function PropertiesPanel({ identity, model, models, appName, onOpen }: {
+// Type có editor con báo version definition lên header (nguồn sự thật
+// duy nhất). Type còn lại (data*/event/channel/masterData) chưa báo nên
+// header tạm hiện registry version; không hiện cả hai cùng lúc.
+const DEFINITION_VERSION_TYPES = new Set([
+  'bpmn', 'cmmn', 'dmn', 'form', 'page', 'document', 'template',
+  'action', 'query', 'security', 'sequence', 'sla', 'service',
+]);
+
+/**
+ * Shell header editor thống nhất mọi model type: icon type + tên model
+ * (một lần) + key + version definition, icon where-used/versions/chi
+ * tiết. Editor con không lặp lại tên/key/version; chi tiết phụ
+ * (hierarchy, updated, where-used, versions) gập sau icon info.
+ */
+function EditorShellHeader({ identity, model, models, appName, onOpen }: {
   identity: Identity;
   model: DesignModel; models: DesignModel[]; appName: string;
   onOpen: (model: DesignModel) => void;
 }) {
+  const definitionVersion = useEditorVersion(`${model.type}/${model.key}`);
+  const version = definitionVersion
+    ?? (DEFINITION_VERSION_TYPES.has(model.type) ? null : model.version);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [whereUsed, setWhereUsed] = useState<
     { hits: WhereUsedHit[]; errors: string[] } | null>(null);
   const [versions, setVersions] = useState<VersionRow[] | null>(null);
   const [panelBusy, setPanelBusy] = useState<'where' | 'versions' | null>(null);
   const loadWhereUsed = async () => {
+    setDetailsOpen(true);
     setPanelBusy('where');
     try {
       const { contents, errors } = await fetchAppContents(identity, models);
@@ -961,6 +980,7 @@ function PropertiesPanel({ identity, model, models, appName, onOpen }: {
     }
   };
   const loadVersions = async () => {
+    setDetailsOpen(true);
     setPanelBusy('versions');
     try {
       if (['bpmn', 'cmmn', 'dmn'].includes(model.type)) {
@@ -968,112 +988,133 @@ function PropertiesPanel({ identity, model, models, appName, onOpen }: {
           identity, model.type as ModelingType, model.refKey)
           .catch((e: unknown) => {
             // Không nuốt im lặng: 404 nghĩa là model chưa có definition
-            // trên server (mở editor rồi Save để tạo), lỗi khác báo rõ.
+            // trên server (Save trong editor để tạo), lỗi khác báo rõ.
             toastWarning(isNotFound(e)
-              ? `Chưa có definition ${model.type} '${model.refKey}' trên server (404)`
-                + ' — chưa có version nào. Mở editor và bấm Save để tạo mới.'
-              : `Không tải được danh sách version '${model.refKey}': ${describeError(e)}`);
+              ? 'Chưa có definition trên server — chưa có version nào. '
+                + 'Save trong editor để tạo mới.'
+              : `Không tải được danh sách version: ${describeError(e)}`);
             return null;
           });
-        setVersions(normalizeVersionRows(list, model));
+        // list null = chưa có definition/lỗi tải: bảng rỗng, không bịa
+        // version registry (nguồn lệch với header).
+        setVersions(list === null ? [] : normalizeVersionRows(list, {
+          version: version ?? model.version, updatedAt: model.updatedAt,
+        }));
       } else {
-        // Type khác chưa có versions API ở client: chỉ metadata hiện tại.
-        setVersions(normalizeVersionRows(null, model));
+        // Type khác chưa có versions API ở client: chỉ version definition
+        // hiện tại (cùng nguồn với header), không phải registry version.
+        setVersions(version == null ? [] : normalizeVersionRows(null, {
+          version, updatedAt: model.updatedAt,
+        }));
       }
     } finally {
       setPanelBusy(null);
     }
   };
   const rows: [string, string][] = [
-    ['Key', model.key],
     ['Type', TYPE_LABEL.get(model.type) ?? model.type],
-    ['Version', String(model.version)],
     ['Updated', model.updatedAt],
     ...(model.refKey !== model.key
       ? [['Ref key', model.refKey] as [string, string]] : []),
   ];
   return (
-    <details className="card" style={{ marginBottom: 12 }}>
-      <summary style={{ cursor: 'pointer', fontWeight: 700 }}>{model.name}
-        <span className="badge" style={{ marginLeft: 8 }}>v{model.version}</span>
-      </summary>
-      <div className="props-grid">
-        {rows.map(([label, value]) => (
-          <div key={label}>
-            <label>{label}</label>
-            <div><code>{value}</code></div>
-          </div>
-        ))}
-      </div>
-      {model.description && <p className="muted">{model.description}</p>}
-      <div className="model-hierarchy" aria-label="Model hierarchy">
-        <div className="model-hierarchy-head">Hierarchy</div>
-        <div className="model-hierarchy-app">{appName}</div>
-        {MODEL_TYPES.filter(({ type }) => models.some((m) => m.type === type))
-          .map(({ type, label }) => (
-            <div key={type} className="model-hierarchy-group">
-              <span className="model-hierarchy-type">{label}</span>
-              {models.filter((m) => m.type === type).map((m) => (
-                <button key={`${m.type}/${m.key}`} type="button"
-                  className={`model-hierarchy-item${m.type === model.type && m.key === model.key ? ' current' : ''}`}
-                  onClick={() => onOpen(m)}>
-                  <span aria-hidden>{TYPE_ICON[m.type] ?? <AppstoreOutlined />}</span>
-                  {m.name}
-                </button>
-              ))}
-            </div>
-          ))}
-      </div>
-      <div className="model-refs">
-        <span className="row" style={{ gap: 4 }}>
-          <IconBtn label="Where-used trong app" active={whereUsed !== null}
-            disabled={panelBusy !== null}
-            onClick={() => void loadWhereUsed()}>
-            <LinkOutlined /></IconBtn>
-          <IconBtn label="Versions" active={versions !== null}
-            disabled={panelBusy !== null}
-            onClick={() => void loadVersions()}>
-            <HistoryOutlined /></IconBtn>
-          {panelBusy && <span className="muted">Đang quét…</span>}
+    <>
+      <div className="editor-shell-header">
+        <span className="editor-shell-icon" aria-hidden
+          title={TYPE_LABEL.get(model.type) ?? model.type}>
+          {TYPE_ICON[model.type] ?? <AppstoreOutlined />}
         </span>
-        {whereUsed && (
-          <div aria-label="Where-used">
-            {whereUsed.hits.length === 0 && (
-              <p className="muted">Không model nào tham chiếu.</p>)}
-            {whereUsed.hits.map((hit) => (
-              <button key={`${hit.model.type}/${hit.model.key}`} type="button"
-                className="model-hierarchy-item"
-                title={hit.refs.join(', ')}
-                onClick={() => onOpen(hit.model)}>
-                <span aria-hidden>{TYPE_ICON[hit.model.type]
-                  ?? <AppstoreOutlined />}</span>
-                {hit.model.name}
-                <span className="muted"> {hit.model.type} · {hit.refs.length}</span>
-              </button>
-            ))}
-            {whereUsed.errors.length > 0 && (
-              <p className="muted" title={whereUsed.errors.join(', ')}>
-                Chưa quét được: {whereUsed.errors.join(', ')}
-              </p>)}
-          </div>
+        <strong title={model.name}>{model.name}</strong>
+        <code title={model.key}>{model.key}</code>
+        {version != null && (
+          <span className="badge" title="Version definition">v{version}</span>
         )}
-        {versions && (
-          <table aria-label="Versions">
-            <thead><tr><th>v</th><th>Tác giả</th><th>Thời gian</th></tr></thead>
-            <tbody>
-              {versions.map((row) => (
-                <tr key={row.version}>
-                  <td>v{row.version}</td>
-                  <td>{row.author}</td>
-                  <td>{row.time === '—' ? '—'
-                    : new Date(row.time).toLocaleString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <span className="editor-shell-spacer" />
+        <IconBtn label="Where-used trong app" active={whereUsed !== null}
+          disabled={panelBusy !== null}
+          onClick={() => void loadWhereUsed()}>
+          <LinkOutlined /></IconBtn>
+        <IconBtn label="Versions" active={versions !== null}
+          disabled={panelBusy !== null}
+          onClick={() => void loadVersions()}>
+          <HistoryOutlined /></IconBtn>
+        <IconBtn label="Chi tiết model" active={detailsOpen}
+          onClick={() => setDetailsOpen((open) => !open)}>
+          <InfoCircleOutlined /></IconBtn>
       </div>
-    </details>
+      {detailsOpen && (
+        <section className="card editor-shell-details" aria-label="Chi tiết model">
+          <div className="props-grid">
+            {rows.map(([label, value]) => (
+              <div key={label}>
+                <label>{label}</label>
+                <div><code>{value}</code></div>
+              </div>
+            ))}
+          </div>
+          {model.description && <p className="muted">{model.description}</p>}
+          <div className="model-hierarchy" aria-label="Model hierarchy">
+            <div className="model-hierarchy-head">Hierarchy</div>
+            <div className="model-hierarchy-app">{appName}</div>
+            {MODEL_TYPES.filter(({ type }) => models.some((m) => m.type === type))
+              .map(({ type, label }) => (
+                <div key={type} className="model-hierarchy-group">
+                  <span className="model-hierarchy-type">{label}</span>
+                  {models.filter((m) => m.type === type).map((m) => (
+                    <button key={`${m.type}/${m.key}`} type="button"
+                      className={`model-hierarchy-item${m.type === model.type && m.key === model.key ? ' current' : ''}`}
+                      onClick={() => onOpen(m)}>
+                      <span aria-hidden>{TYPE_ICON[m.type] ?? <AppstoreOutlined />}</span>
+                      {m.name}
+                    </button>
+                  ))}
+                </div>
+              ))}
+          </div>
+          <div className="model-refs">
+            {panelBusy && <EditorLoading label="Đang quét…" />}
+            {whereUsed && (
+              <div aria-label="Where-used">
+                {whereUsed.hits.length === 0 && (
+                  <p className="muted">Không model nào tham chiếu.</p>)}
+                {whereUsed.hits.map((hit) => (
+                  <button key={`${hit.model.type}/${hit.model.key}`} type="button"
+                    className="model-hierarchy-item"
+                    title={hit.refs.join(', ')}
+                    onClick={() => onOpen(hit.model)}>
+                    <span aria-hidden>{TYPE_ICON[hit.model.type]
+                      ?? <AppstoreOutlined />}</span>
+                    {hit.model.name}
+                    <span className="muted"> {hit.model.type} · {hit.refs.length}</span>
+                  </button>
+                ))}
+                {whereUsed.errors.length > 0 && (
+                  <p className="muted" title={whereUsed.errors.join(', ')}>
+                    Chưa quét được: {whereUsed.errors.join(', ')}
+                  </p>)}
+              </div>
+            )}
+            {versions && versions.length === 0 && (
+              <p className="muted">Chưa có version.</p>)}
+            {versions && versions.length > 0 && (
+              <table aria-label="Versions">
+                <thead><tr><th>v</th><th>Tác giả</th><th>Thời gian</th></tr></thead>
+                <tbody>
+                  {versions.map((row) => (
+                    <tr key={row.version}>
+                      <td>v{row.version}</td>
+                      <td>{row.author}</td>
+                      <td>{row.time === '—' ? '—'
+                        : new Date(row.time).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </section>
+      )}
+    </>
   );
 }
 
@@ -1086,13 +1127,13 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel }: {
   switch (model.type) {
     case 'form':
       return (
-        <Suspense fallback={<p className="muted">Loading…</p>}>
+        <Suspense fallback={<EditorLoading />}>
           <FormSpikePanel identity={identity} initialMode="builder" formKey={model.refKey} onDirtyChange={onDirtyChange} saveTabId={`${model.type}/${model.key}`} />
         </Suspense>
       );
     case 'page':
       return (
-        <Suspense fallback={<p className="muted">Loading…</p>}>
+        <Suspense fallback={<EditorLoading />}>
           <FormSpikePanel identity={identity} initialMode="page" pageKey={model.refKey} onDirtyChange={onDirtyChange} saveTabId={`${model.type}/${model.key}`} />
         </Suspense>
       );
@@ -1156,19 +1197,19 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel }: {
       );
     case 'bpmn':
       return (
-        <Suspense fallback={<p className="muted">Loading…</p>}>
+        <Suspense fallback={<EditorLoading />}>
           <BpmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
         </Suspense>
       );
     case 'dmn':
       return (
-        <Suspense fallback={<p className="muted">Loading…</p>}>
+        <Suspense fallback={<EditorLoading />}>
           <DmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
         </Suspense>
       );
     case 'cmmn':
       return (
-        <Suspense fallback={<p className="muted">Loading…</p>}>
+        <Suspense fallback={<EditorLoading />}>
           <CmmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange}
             onOpenForm={(formKey) => {
               const formModel = models?.find((m) => m.type === 'form'
@@ -1192,7 +1233,7 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
   const [testOperation, setTestOperation] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  usePublishEditorVersion(`${model.type}/${model.key}`, definition?.version);
 
   const load = useCallback(async () => {
     setError(null);
@@ -1214,7 +1255,7 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
       setDefinition(deployed);
       setMode('view');
       onDirtyChange?.(false);
-      setNotice(`✓ ${deployed.key} v${deployed.version}`);
+      toastSuccess(`Đã lưu ${deployed.key} v${deployed.version}`);
     } catch (e) {
       setError(describe(e));
       throw e;
@@ -1229,7 +1270,7 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
     try {
       await api.deleteDefinition(identity, definition.key);
       setDefinition(null);
-      setNotice(`✓ Đã xóa ${definition.key} · model vẫn còn.`);
+      toastSuccess(`Đã xóa ${definition.key} · model vẫn còn.`);
     } catch (e) {
       setError(describe(e));
     }
@@ -1237,8 +1278,10 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
 
   return (
     <div>
-      {error && <div className="alert error">{error}</div>}
-      {notice && <div className="alert success">{notice}</div>}
+      {error && (
+        <InlineError error={error} onRetry={() => void load()}
+          onDismiss={() => setError(null)} />
+      )}
       {mode === 'edit' && definition ? (
         <DefinitionEditor initial={definition} saving={saving}
           saveTabId={`${model.type}/${model.key}`} saveLabel={model.name}
@@ -1273,6 +1316,7 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
 function PlaceholderEditor({ identity, model }: { identity: Identity; model: DesignModel }) {
   const [content, setContent] = useState<string | null>(model.content ?? null);
   const [error, setError] = useState<string | null>(null);
+  const [loadTick, setLoadTick] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -1280,15 +1324,18 @@ function PlaceholderEditor({ identity, model }: { identity: Identity; model: Des
       .then((full) => { if (!cancelled) setContent(full.content ?? null); })
       .catch((e: unknown) => { if (!cancelled) setError(describe(e)); });
     return () => { cancelled = true; };
-  }, [identity, model.key, model.type]);
+  }, [identity, model.key, model.type, loadTick]);
 
   return (
     <section className="card">
-      <h2>{TYPE_LABEL.get(model.type) ?? model.type}
-        <Hint text="Chưa có visual editor; chỉ xem metadata/nội dung seed. Runtime chạy definition đã deploy." />
-      </h2>
-      {error && <div className="alert error">{error}</div>}
-      {content && <pre>{content}</pre>}
+      <Hint text="Chưa có visual editor; chỉ xem metadata/nội dung seed. Runtime chạy definition đã deploy." />
+      {error && (
+        <InlineError error={error}
+          onRetry={() => { setError(null); setLoadTick((t) => t + 1); }}
+          onDismiss={() => setError(null)} />
+      )}
+      {content ? <pre>{content}</pre>
+        : !error && <p className="muted">Chưa có nội dung.</p>}
     </section>
   );
 }

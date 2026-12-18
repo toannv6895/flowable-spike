@@ -47,7 +47,7 @@ public class SampleCaseService implements ApplicationRunner {
                          xmlns:flowable="http://flowable.org/cmmn"
                          xmlns:form="http://example.com/form"
                          targetNamespace="http://example.com/spike">
-              <case id="loanCaseSample" name="Loan case (sample)">
+              <case id="loanCaseSample" name="Loan case">
                 <extensionElements>
                   <form:reference key="loanCaseOverview"/>
                 </extensionElements>

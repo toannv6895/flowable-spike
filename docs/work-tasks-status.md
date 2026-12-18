@@ -83,3 +83,41 @@
   tiên, Sub-items thay tên Subtasks.
 - Evidence docs/evidence-work-autoselect/: browser 14/14 PASS,
   pageerror 0, mobile 390 không tràn.
+
+## P0 UI đợt C: Work creation thật + tab form (2026-12-18 tối, local chưa push)
+- Bỏ card `Work / Process mẫu` + mọi creation hardcode "mẫu" ở UI.
+  Create New mở modal: case/process definition đã deploy (API mới
+  `GET /api/work/definitions`, latest version theo tenant,
+  `hasStartForm` cho process) + Workspace App page mở được, search +
+  filter All/Case/Process/App. Chọn case/process không start form là
+  start instance thật (`POST /api/work/definitions/{kind}/{key}/start`;
+  definition authored đi qua modeling runtime giữ security policy/
+  sequence/initiator, engine-only start trực tiếp; tenant khác 404).
+  Process có start form mở form ngay trong modal, submit tạo instance.
+  Seed hiện như definition thường, tên bỏ "(sample)" (Loan approval/
+  Loan case; deployment cũ giữ tên cũ tới khi redeploy). Endpoint
+  sample cũ còn ở backend cho seed/test, UI không gọi nữa.
+- Tab `Work form` đổi thành `Form` chứa form thật trong detail:
+  task form / case scope form render bằng form engine, submit/complete
+  theo luồng hiện tại (task complete đóng detail, auto-select mục
+  tiếp); process scope form ngay trong card detail. Chưa gắn form là
+  empty state, lỗi tải InlineError + retry. Variables của case gập
+  details dưới form.
+- Meta header task/case/process rút gọn (badge + assignee/startedBy +
+  due/priority/businessKey khi có + SLA), bỏ key/formKey/UUID thô và
+  metadata lặp. Abandon/Cancel gộp một hành động: case chỉ còn
+  "Abandon case…" trong More Actions + confirm (action seed Cancel
+  Case cùng semantics terminate bị ẩn ở case detail qua excludeKeys);
+  task Abandon giữ trong More Actions + reason, xong đóng detail.
+  Banner alert Work/CaseView -> toast + InlineError (đợt A), không lộ
+  errorCode/HTTP. Loading/empty gọn, primary teal trong Work.
+- Kiểm chứng (không browser, đợt cuối): vitest full 440/440 (thêm
+  createNewLogic 3), tsc còn 2 lỗi pre-existing ngoài WorkPanel
+  (DashboardsPanel, pageBuilder; WorkPanel 7 -> 0), vite build /tmp OK.
+  Backend targeted: WorkCreationTest 4/4, FormScopeTest 9/9,
+  WorkTasksDepthTest 1/1 (Maven cần truststore dựng từ system CA,
+  sandbox thiếu cacerts).
+- Partial: definition authored chưa deploy không hiện trong Create
+  New (chỉ definition đã deploy); definition suspended vẫn liệt kê,
+  start sẽ lỗi thân thiện; case chưa có start form riêng (start trực
+  tiếp rồi mở tab Form); Save task vẫn chỉ lưu draft timestamp.

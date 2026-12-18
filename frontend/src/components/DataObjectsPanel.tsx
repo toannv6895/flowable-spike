@@ -8,7 +8,7 @@ import {
   InstancePage,
 } from '../api/types';
 import { CloseOutlined, DeleteOutlined, EditOutlined, LeftOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
-import { IconBtn } from './ui';
+import { IconBtn, InlineError, useToastNotice } from './ui';
 import { useSaveAllRegistration } from './saveAll';
 
 const PAGE_SIZE = 10;
@@ -32,6 +32,7 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
   const [definitionBaseline, setDefinitionBaseline] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useToastNotice(notice, null);
   const [loading, setLoading] = useState(false);
 
   const describe = (e: unknown) => (e instanceof ApiError ? `${e.errorCode}: ${e.message}` : String(e));
@@ -172,8 +173,10 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
       </section>
 
       <div>
-        {error && <div className="alert error">{error}</div>}
-        {notice && <div className="alert success">{notice}</div>}
+        {error && (
+          <InlineError error={error} onRetry={() => void loadDefinitions()}
+            onDismiss={() => setError(null)} />
+        )}
         <section className="card">
           <h2>Instances{selected ? ` · ${selected.key}` : ''}</h2>
           <div className="row">

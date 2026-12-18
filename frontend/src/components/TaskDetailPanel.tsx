@@ -1,58 +1,82 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Button, Dropdown, Input, Modal, Tabs, Tag, message } from 'antd';
+import { ReactNode, useCallback, useEffect, useState } from 'react';
+import { Button, Dropdown, Input, Modal, Tabs, Tag } from 'antd';
 import {
-  CheckOutlined, CloseOutlined, DeleteOutlined, MoreOutlined,
-  PlusOutlined, SaveOutlined, UploadOutlined,
+  CalendarOutlined, CheckOutlined, CloseOutlined, DeleteOutlined,
+  FlagOutlined, MoreOutlined, PlusOutlined, SaveOutlined,
+  UploadOutlined, UserOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../api/types';
 import { describeError, workApi } from '../formspike/api';
 import { isRecord, normalizeWorkSla, WorkTask } from '../formspike/normalize';
 import { SlaDetail } from './sla/SlaIndicator';
-import { formatDurationSeconds } from './sla/slaIndicator';
 import { taskDocumentContentUrl } from '../formspike/constants';
-import { IconBtn } from './ui';
+import { EditorLoading, IconBtn, toastApiError, toastError, toastSuccess } from './ui';
 
 type Row = Record<string, unknown>;
 const rows = (v: unknown): Row[] => Array.isArray(v) ? v.filter(isRecord) : [];
-const text = (v: unknown): string => v == null ? '—' : String(v);
+const text = (v: unknown): string => v == null || v === '' ? '—' : String(v);
 
-/** Task detail: actions + Comments/People/Subtasks/Documents/Audit/History. */
-export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm }: {
+/**
+ * Task detail: header gọn (assignee/due/priority + SLA), tab Form chứa
+ * form thật (formContent do WorkPanel render bằng form engine),
+ * Comments/People/Sub-items/Documents/Audit/History.
+ */
+export function TaskDetailPanel({ identity, task, formContent, onClose,
+  onChanged }: {
   identity: Identity;
   task: WorkTask;
+  formContent: ReactNode;
   onClose: () => void;
   onChanged: () => void;
-  onOpenForm: () => void;
 }) {
   const [detail, setDetail] = useState<Row | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('form');
   const [comment, setComment] = useState('');
   const [subtask, setSubtask] = useState('');
   const [watcher, setWatcher] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { setDetail(await workApi.taskDetail(identity, task.taskId)); }
-    catch (e) { void message.error(describeError(e)); }
+    try {
+      setDetail(await workApi.taskDetail(identity, task.taskId));
+    } catch (e) {
+      // Task vừa complete/abandon ở nơi khác: detail sắp tự chuyển
+      // sang task tiếp, không toast lỗi 404 gây nhiễu.
+      const status = (e as { status?: unknown })?.status;
+      if (status !== 404) toastError(describeError(e));
+    } finally {
+      setLoading(false);
+    }
   }, [identity, task.taskId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    setDetail(null);
+    setLoading(true);
+    setActiveTab('form');
+    void load();
+  }, [load]);
 
   const act = async (body: Row, done?: () => void) => {
     setBusy(true);
     try {
       await workApi.taskAction(identity, task.taskId, body);
-      void message.success('✓');
+      toastSuccess('✓');
       onChanged();
       if (done) done(); else await load();
-    } catch (e) { void message.error(describeError(e)); }
-    finally { setBusy(false); }
+    } catch (e) {
+      toastApiError(e);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const promptValue = (title: string, action: string, key: string) => {
+  const promptValue = (title: string, action: string, key: string,
+    done?: () => void) => {
     let value = '';
     Modal.confirm({
       title,
       content: <Input onChange={(e) => { value = e.target.value; }} />,
-      onOk: () => act({ action, [key]: value }),
+      onOk: () => act({ action, [key]: value }, done),
     });
   };
 
@@ -63,6 +87,8 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
   const history = rows(detail?.history);
   const detailTask = isRecord(detail?.task) ? detail.task : {};
   const sla = task.sla ?? normalizeWorkSla(detailTask.sla);
+  const assignee = people.assignee ?? task.assignee;
+  const priority = detailTask.priority ?? task.priority;
   const fmt = (v: unknown) => {
     if (v == null || v === '') return '—';
     const d = new Date(String(v));
@@ -79,24 +105,44 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
         name: file.name, contentType: file.type || 'application/octet-stream',
         contentBase64: btoa(binary),
       });
-      await load(); onChanged();
-    } catch (e) { void message.error(describeError(e)); }
-    finally { setBusy(false); }
+      await load();
+      onChanged();
+    } catch (e) {
+      toastApiError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const guard = async (run: () => Promise<void>) => {
+    try {
+      await run();
+    } catch (e) {
+      toastApiError(e);
+    }
   };
 
   return (
-    <section className="card work-detail-card" style={{ marginBottom: 16 }} aria-label="Task detail">
+    <section className="card work-detail-card" style={{ marginBottom: 16 }}
+      aria-label="Task detail">
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <h2 style={{ margin: 0 }}>{task.name}</h2>
         <div className="row" style={{ flexWrap: 'wrap' }}>
           <Button icon={<SaveOutlined />} loading={busy}
-            onClick={() => void act({ action: 'save', variables: { draftSavedAt: new Date().toISOString() } })}>
+            onClick={() => void act({
+              action: 'save',
+              variables: { draftSavedAt: new Date().toISOString() },
+            })}>
             Save
           </Button>
           <Button type="primary" icon={<CheckOutlined />} loading={busy}
-            onClick={() => task.formKey ? onOpenForm()
-              : Modal.confirm({ title: 'Complete task?',
-                onOk: () => act({ action: 'complete' }, onClose) })}>
+            onClick={() => task.formKey
+              ? setActiveTab('form')
+              : Modal.confirm({
+                  title: 'Complete task?',
+                  okText: 'Complete',
+                  onOk: () => act({ action: 'complete' }, onClose),
+                })}>
             Complete
           </Button>
           <Dropdown trigger={['click']} menu={{
@@ -108,18 +154,25 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
               { key: 'due', label: 'Due date…' },
               { key: 'priority', label: 'Priority…' },
               { type: 'divider' },
-              { key: 'abandon', label: 'Abandon…', danger: true, icon: <DeleteOutlined /> },
+              {
+                key: 'abandon', label: 'Abandon…', danger: true,
+                icon: <DeleteOutlined />,
+              },
             ],
             onClick: ({ key }) => {
-              if (key === 'claim') void workApi.claimTask(identity, task.taskId)
-                .then(() => { onChanged(); void load(); })
-                .catch((e) => void message.error(describeError(e)));
+              if (key === 'claim') {
+                void workApi.claimTask(identity, task.taskId)
+                  .then(() => { toastSuccess('✓'); onChanged(); void load(); })
+                  .catch((e) => toastError(describeError(e)));
+              }
               if (key === 'unclaim') void act({ action: 'unclaim' });
               if (key === 'delegate') promptValue('Delegate to', 'delegate', 'assignee');
               if (key === 'reassign') promptValue('Reassign to', 'reassign', 'assignee');
               if (key === 'due') promptValue('Due date (ISO)', 'dueDate', 'dueDate');
               if (key === 'priority') promptValue('Priority', 'priority', 'priority');
-              if (key === 'abandon') promptValue('Abandon reason', 'abandon', 'reason');
+              if (key === 'abandon') {
+                promptValue('Abandon reason', 'abandon', 'reason', onClose);
+              }
             },
           }}>
             <Button icon={<MoreOutlined />}>More Actions</Button>
@@ -129,115 +182,179 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
       </div>
       <div className="work-detail-meta">
         <span className="badge">Task</span>
-        <span><b>Assignee:</b> {text(people.assignee ?? task.assignee)}</span>
-        <span><b>Due:</b> {task.dueDate ? fmt(task.dueDate) : 'No due date'}</span>
-        <span><b>Started:</b> {fmt(task.createTime)}</span>
-        <span><b>Status:</b> {text(detailTask.status ?? (task.assignee ? 'assigned' : 'unassigned'))}</span>
-        {task.formKey && <code className="muted">{task.formKey}</code>}
+        <span title="Assignee">
+          <UserOutlined aria-hidden /> {text(assignee)}
+        </span>
+        {task.dueDate && (
+          <span title="Due">
+            <CalendarOutlined aria-hidden /> {fmt(task.dueDate)}
+          </span>
+        )}
+        {priority != null && priority !== '' && (
+          <span title="Priority">
+            <FlagOutlined aria-hidden /> {text(priority)}
+          </span>
+        )}
       </div>
       <SlaDetail sla={sla} />
-      <Tabs className="work-detail-tabs" items={[
-        { key: 'work-form', label: 'Work form', children: (
-          <div>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <strong>{task.name}</strong>
-              <Button type="primary" onClick={onOpenForm}>Mở form</Button>
-            </div>
-            <div className="work-people-grid">
-              <p><b>Assignee</b><br />{text(people.assignee ?? task.assignee)}</p>
-              <p><b>Owner</b><br />{text(people.owner ?? task.owner)}</p>
-              <p><b>Due</b><br />{task.dueDate ? fmt(task.dueDate) : 'No due date'}</p>
-              <p><b>Priority</b><br />{text(detailTask.priority ?? task.priority)}</p>
-              <p><b>Form</b><br />{text(task.formKey)}</p>
-              <p><b>Instance</b><br />{task.caseInstanceId ? 'Case' : task.processInstanceId ? 'Process' : '—'}</p>
-              {sla && (<>
-                <p><b>SLA reaction</b><br />{fmt(sla.reactionDue)}</p>
-                <p><b>SLA completion</b><br />{fmt(sla.completionDue)}</p>
-                <p><b>SLA suspended</b><br />{sla.suspendedAt
-                  ? fmt(sla.suspendedAt)
-                  : sla.suspendedTotalSeconds
-                    ? formatDurationSeconds(sla.suspendedTotalSeconds) : '—'}</p>
-              </>)}
-            </div>
-          </div>) },
-        { key: 'comments', label: `Comments (${comments.length})`, children: (
-          <div>
-            {comments.map((c) => (
-              <p key={text(c.id)}><b>{text(c.userId)}</b> · {text(c.message)}
-                <span className="muted"> {text(c.time)}</span></p>
-            ))}
-            <div className="row">
-              <Input value={comment} onChange={(e) => setComment(e.target.value)}
-                placeholder="@user …" aria-label="Comment" />
-              <Button icon={<PlusOutlined />} disabled={!comment.trim()} onClick={async () => {
-                await workApi.addTaskComment(identity, task.taskId, comment);
-                setComment(''); await load();
-              }}>Add</Button>
-            </div>
-          </div>) },
-        { key: 'people', label: 'People', children: (
-          <div>
-            <p>Assignee: <b>{text(people.assignee)}</b> · Owner: {text(people.owner)}</p>
-            <p>Candidate: {[...(people.candidateUsers as string[] ?? []),
-              ...(people.candidateGroups as string[] ?? [])].join(', ') || '—'}</p>
-            <p>Watchers: {(people.watchers as string[] ?? []).map((w) => (
-              <Tag key={w} closable onClose={async () => {
-                setDetail(await workApi.taskWatcher(identity, task.taskId,
-                  { userId: w, remove: true }));
-              }}>{w}</Tag>))}</p>
-            <div className="row">
-              <Input value={watcher} onChange={(e) => setWatcher(e.target.value)}
-                placeholder="Watcher" aria-label="Watcher" />
-              <Button icon={<PlusOutlined />} disabled={!watcher.trim()} onClick={async () => {
-                setDetail(await workApi.taskWatcher(identity, task.taskId,
-                  { userId: watcher.trim() }));
-                setWatcher('');
-              }}>Add</Button>
-            </div>
-          </div>) },
-        { key: 'subtasks', label: `Sub-items (${subtasks.length})`, children: (
-          <div>
-            {subtasks.map((s) => (
-              <div key={text(s.taskId)} className="row" style={{ justifyContent: 'space-between' }}>
-                <span>{text(s.name)} · {text(s.assignee)}</span>
-                <Button size="small" icon={<CheckOutlined />} onClick={async () => {
-                  await workApi.taskAction(identity, text(s.taskId), { action: 'complete' });
-                  await load(); onChanged();
-                }}>Complete</Button>
+      {loading && !detail && <EditorLoading />}
+      <Tabs className="work-detail-tabs" activeKey={activeTab}
+        onChange={setActiveTab} items={[
+          { key: 'form', label: 'Form', children: formContent },
+          {
+            key: 'comments', label: `Comments (${comments.length})`,
+            children: (
+              <div>
+                {comments.map((c) => (
+                  <p key={text(c.id)}>
+                    <b>{text(c.userId)}</b> · {text(c.message)}
+                    <span className="muted"> {fmt(c.time)}</span>
+                  </p>
+                ))}
+                {comments.length === 0 && !loading && (
+                  <p className="muted work-empty">Chưa có comment.</p>
+                )}
+                <div className="row">
+                  <Input value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    placeholder="@user …" aria-label="Comment" />
+                  <Button icon={<PlusOutlined />} disabled={!comment.trim()}
+                    onClick={() => void guard(async () => {
+                      await workApi.addTaskComment(
+                        identity, task.taskId, comment);
+                      setComment('');
+                      await load();
+                    })}>Add</Button>
+                </div>
               </div>
-            ))}
-            <div className="row">
-              <Input value={subtask} onChange={(e) => setSubtask(e.target.value)}
-                placeholder="Subtask" aria-label="Subtask" />
-              <Button icon={<PlusOutlined />} disabled={!subtask.trim()} onClick={async () => {
-                await workApi.createSubtask(identity, task.taskId, { name: subtask.trim() });
-                setSubtask(''); await load(); onChanged();
-              }}>Add</Button>
-            </div>
-          </div>) },
-        { key: 'documents', label: `Documents (${documents.length})`, children: (
-          <div>
-            {documents.map((d) => (
-              <p key={text(d.id)}>
-                <a href={taskDocumentContentUrl(task.taskId, text(d.id))}
-                  target="_blank" rel="noreferrer">{text(d.name)}</a>
-                <span className="muted"> {text(d.type)} · {text(d.userId)}</span>
-              </p>
-            ))}
-            <label className="btn">
-              <UploadOutlined /> Upload
-              <input type="file" hidden aria-label="Upload document"
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); }} />
-            </label>
-          </div>) },
-        { key: 'audit', label: 'Audit trail', children: (
-          <div>{history.map((h, i) => (
-            <p key={i}><Tag>{text(h.type)}</Tag>{text(h.detail)}
-              <span className="muted"> {text(h.userId)} · {text(h.time)}</span></p>))}</div>) },
-        { key: 'history', label: 'History', children: (
-          <div>{history.map((h, i) => (
-            <p key={i}>{text(h.time)} · {text(h.type)} · {text(h.detail)}</p>))}</div>) },
-      ]} />
+            ),
+          },
+          {
+            key: 'people', label: 'People', children: (
+              <div>
+                <p>
+                  Assignee: <b>{text(people.assignee)}</b>
+                  {' · '}Owner: {text(people.owner)}
+                </p>
+                <p>
+                  Candidate: {[
+                    ...(people.candidateUsers as string[] ?? []),
+                    ...(people.candidateGroups as string[] ?? []),
+                  ].join(', ') || '—'}
+                </p>
+                <p>
+                  Watchers: {(people.watchers as string[] ?? []).map((w) => (
+                    <Tag key={w} closable onClose={() => void guard(async () => {
+                      setDetail(await workApi.taskWatcher(
+                        identity, task.taskId, { userId: w, remove: true }));
+                    })}>{w}</Tag>
+                  ))}
+                </p>
+                <div className="row">
+                  <Input value={watcher}
+                    onChange={(e) => setWatcher(e.target.value)}
+                    placeholder="Watcher" aria-label="Watcher" />
+                  <Button icon={<PlusOutlined />} disabled={!watcher.trim()}
+                    onClick={() => void guard(async () => {
+                      setDetail(await workApi.taskWatcher(
+                        identity, task.taskId, { userId: watcher.trim() }));
+                      setWatcher('');
+                    })}>Add</Button>
+                </div>
+              </div>
+            ),
+          },
+          {
+            key: 'subtasks', label: `Sub-items (${subtasks.length})`,
+            children: (
+              <div>
+                {subtasks.map((s) => (
+                  <div key={text(s.taskId)} className="row"
+                    style={{ justifyContent: 'space-between' }}>
+                    <span>{text(s.name)} · {text(s.assignee)}</span>
+                    <Button size="small" icon={<CheckOutlined />}
+                      onClick={() => void guard(async () => {
+                        await workApi.taskAction(
+                          identity, text(s.taskId), { action: 'complete' });
+                        await load();
+                        onChanged();
+                      })}>Complete</Button>
+                  </div>
+                ))}
+                {subtasks.length === 0 && !loading && (
+                  <p className="muted work-empty">Chưa có sub-item.</p>
+                )}
+                <div className="row">
+                  <Input value={subtask}
+                    onChange={(e) => setSubtask(e.target.value)}
+                    placeholder="Subtask" aria-label="Subtask" />
+                  <Button icon={<PlusOutlined />} disabled={!subtask.trim()}
+                    onClick={() => void guard(async () => {
+                      await workApi.createSubtask(
+                        identity, task.taskId, { name: subtask.trim() });
+                      setSubtask('');
+                      await load();
+                      onChanged();
+                    })}>Add</Button>
+                </div>
+              </div>
+            ),
+          },
+          {
+            key: 'documents', label: `Documents (${documents.length})`,
+            children: (
+              <div>
+                {documents.map((d) => (
+                  <p key={text(d.id)}>
+                    <a href={taskDocumentContentUrl(task.taskId, text(d.id))}
+                      target="_blank" rel="noreferrer">{text(d.name)}</a>
+                    <span className="muted"> {text(d.type)} · {text(d.userId)}</span>
+                  </p>
+                ))}
+                {documents.length === 0 && !loading && (
+                  <p className="muted work-empty">Chưa có document.</p>
+                )}
+                <label className="btn">
+                  <UploadOutlined /> Upload
+                  <input type="file" hidden aria-label="Upload document"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void upload(f);
+                    }} />
+                </label>
+              </div>
+            ),
+          },
+          {
+            key: 'audit', label: 'Audit trail', children: (
+              <div>
+                {history.map((h, i) => (
+                  <p key={i}>
+                    <Tag>{text(h.type)}</Tag>{text(h.detail)}
+                    <span className="muted"> {text(h.userId)} · {fmt(h.time)}</span>
+                  </p>
+                ))}
+                {history.length === 0 && !loading && (
+                  <p className="muted work-empty">Chưa có audit.</p>
+                )}
+              </div>
+            ),
+          },
+          {
+            key: 'history', label: 'History', children: (
+              <div>
+                {history.map((h, i) => (
+                  <p key={i}>
+                    {fmt(h.time)} · {text(h.type)} · {text(h.detail)}
+                  </p>
+                ))}
+                {history.length === 0 && !loading && (
+                  <p className="muted work-empty">Chưa có history.</p>
+                )}
+              </div>
+            ),
+          },
+        ]} />
     </section>
   );
 }
