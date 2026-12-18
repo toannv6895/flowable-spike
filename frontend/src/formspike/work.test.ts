@@ -130,12 +130,14 @@ describe('work form scope contract (process/case instance)', () => {
     }, 'process')).toEqual([{
       id: 'p1', scopeType: 'process', definitionKey: 'loanApprovalSample',
       name: 'Loan 1', startTime: '2026-12-15T10:00:00Z',
+      startedBy: null, businessKey: null, status: null,
     }]);
     expect(normalizeWorkInstances({
       items: [{ id: 'c1', caseDefinitionKey: 'loanCase', name: null, startTime: null }],
     }, 'case')).toEqual([{
       id: 'c1', scopeType: 'case', definitionKey: 'loanCase',
       name: 'loanCase', startTime: null,
+      startedBy: null, businessKey: null, status: null,
     }]);
     expect(normalizeWorkInstances(null, 'process')).toEqual([]);
     expect(normalizeWorkInstances({ items: 'nope' }, 'case')).toEqual([]);

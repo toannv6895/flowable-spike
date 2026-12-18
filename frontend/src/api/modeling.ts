@@ -108,6 +108,7 @@ export interface CaseView {
   businessKey?: string;
   state?: string;
   startTime?: string;
+  startedBy?: string;
   endTime?: string;
   variables: Record<string, unknown>;
   planItems: CaseViewPlanItem[];
@@ -382,6 +383,7 @@ export function normalizeCaseView(
     businessKey: firstTextFrom(sources, ['businessKey']),
     state: firstTextFrom(sources, ['state', 'status', 'caseState']),
     startTime: firstTextFrom(sources, ['startTime', 'createTime', 'createdAt']),
+    startedBy: firstTextFrom(sources, ['startedBy', 'startUserId', 'initiator']),
     endTime: firstTextFrom(sources, ['endTime', 'completedTime', 'completedAt']),
     variables,
     planItems: dedupedPlanItems,
@@ -567,6 +569,13 @@ export const modelingApi = {
       method: 'POST',
       body: JSON.stringify({ planItemDefinitionId }),
     }),
+
+  terminateCase: (identity: Identity, caseInstanceId: string) =>
+    requestJson<unknown>(
+      identity, `/api/modeling/cases/${enc(caseInstanceId)}/terminate`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
 
   addCaseDiscretionaryPlanItem: (
     identity: Identity, caseInstanceId: string, planItemDefinitionId: string,

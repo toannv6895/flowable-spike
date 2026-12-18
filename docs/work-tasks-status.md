@@ -66,3 +66,20 @@
   trung theo case, Ctrl+K search toàn cục Work chưa có.
 - Kiểm chứng: vitest 327/327, build OK, browser Chromium 10/10 PASS
   pageerror 0, mobile 390 không tràn. Evidence docs/evidence-work-shell/.
+
+## Auto-select + detail đầy đủ (2026-12-18)
+- Vào Work/Tasks tự chọn mục đầu tiên; đổi filter/search/sort mà mục
+  đang chọn không còn trong danh sách thì chọn mục đầu mới; danh sách
+  rỗng hiện empty state; user chủ động đóng detail thì không tự chọn
+  lại cho tới khi đổi ngữ cảnh danh sách hoặc vào lại section.
+- Chọn ngôn ngữ VI/EN chỉ còn một điểm ở topbar cạnh avatar; bỏ
+  dropdown góc dưới trái sidebar và các điểm trùng trong Work.
+- Detail case: header Assignee/Due/Started By/Started/business
+  status, stage stepper, Abandon (terminate case thật) + More Actions
+  (user event/discretionary/work form/refresh), tab Open tasks /
+  Work form / Comments / People / Sub-items / Documents / Audit
+  trail / History với nội dung thật gộp từ task của case.
+- Detail task: header assignee/due/started/status, tab Work form đầu
+  tiên, Sub-items thay tên Subtasks.
+- Evidence docs/evidence-work-autoselect/: browser 14/14 PASS,
+  pageerror 0, mobile 390 không tràn.

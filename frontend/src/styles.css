@@ -1411,6 +1411,8 @@ html, body { overflow-x: clip; }
 .work-listcard.active{border-color:#2563eb;background:#eff6ff}
 .work-listcard span{color:var(--muted,#6b7280);font-size:13px}
 .work-listcard .work-open{color:#2563eb}
+.work-empty{margin:4px 2px}
+.work-empty-detail{display:flex;align-items:center;justify-content:center;min-height:160px;text-align:center}
 .work-report-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
 .work-report-card{display:flex;flex-direction:column;gap:6px;align-items:flex-start;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:16px;cursor:pointer;font:inherit;color:inherit}
 .work-report-card strong{font-size:24px}
@@ -1424,3 +1426,20 @@ html, body { overflow-x: clip; }
   .work-listcards{max-height:40vh}
 }
 .workspace-app-layout.no-menu{grid-template-columns:minmax(0,1fr)}
+.topbar-actions{display:flex;align-items:center;gap:10px;margin-left:auto}
+.work-detail-card{padding:18px}
+.work-detail-meta{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:12px 0;color:var(--muted,#4b5563)}
+.work-detail-meta b{color:inherit}
+.work-stage-stepper{display:flex;align-items:flex-start;gap:0;margin:18px 0;overflow-x:auto;padding-bottom:4px}
+.work-stage{flex:1 1 0;min-width:110px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;position:relative;color:#6b7280}
+.work-stage::before{content:'';position:absolute;top:15px;left:-50%;width:100%;height:2px;background:#d1d5db;z-index:0}
+.work-stage:first-child::before{display:none}
+.work-stage-num{width:30px;height:30px;border-radius:999px;background:#9ca3af;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;position:relative;z-index:1}
+.work-stage.active{color:#111827;font-weight:600}
+.work-stage.active .work-stage-num{background:#2563eb}
+.work-stage.completed .work-stage-num{background:#389e0d}
+.work-detail-tabs{margin-top:14px}
+.work-detail-tabs .ant-tabs-nav{margin-bottom:12px}
+.work-people-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 18px}
+.work-people-grid p{margin:4px 0}
+@media (max-width:900px){.work-stage{min-width:92px}.work-detail-card{padding:14px}}

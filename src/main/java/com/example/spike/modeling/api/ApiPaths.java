@@ -18,6 +18,7 @@ public final class ApiPaths {
     public static final String CASE_VIEW = "/cases/{caseInstanceId}/view";
     public static final String CASE_USER_EVENTS = "/cases/{caseInstanceId}/user-events";
     public static final String CASE_DISCRETIONARY = "/cases/{caseInstanceId}/discretionary";
+    public static final String CASE_TERMINATE = "/cases/{caseInstanceId}/terminate";
     public static final String PROCESS_ADHOC = "/processes/{processInstanceId}/adhoc";
     public static final String PROCESS_ADHOC_EXECUTE =
             "/processes/{processInstanceId}/adhoc/execute";
