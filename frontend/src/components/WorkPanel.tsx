@@ -226,11 +226,11 @@ export function WorkPanel({ identity, locale }: {
     setNotice(null);
     try {
       await workApi.claimTask(identity, task.taskId);
-      setNotice(`✓ Claim ${task.taskId} · ${identity.user}`);
+      setNotice(`✓ Claim ${task.name} · ${identity.user}`);
       await refreshTasks(false);
     } catch (claimError) {
       // 409: task đã có assignee (người khác claim trước) — hiện rõ lỗi.
-      setError(`Claim ${task.taskId}: ${describeError(claimError)}`);
+      setError(`Claim ${task.name}: ${describeError(claimError)}`);
       await refreshTasks(false);
     } finally {
       setClaimingId(null);
@@ -281,9 +281,7 @@ export function WorkPanel({ identity, locale }: {
           name: definitionKey ?? caseInstanceId,
         });
       }
-      setNotice(caseInstanceId
-        ? `✓ Case ${caseInstanceId}`
-        : `✓ ${START_SAMPLE_CASE_URL} · không có caseInstanceId`);
+      setNotice('✓ Case mẫu đã bắt đầu');
       await refreshInstances();
       await refreshTasks(false);
     } catch (startError) {
@@ -313,7 +311,7 @@ export function WorkPanel({ identity, locale }: {
         schema = normalizeFormDefinition(definition, scope.formKey);
       }
       if (!schema) {
-        setError(`${label} ${instance.id}: chưa gắn form.`);
+        setError(`${label} ${instance.name || instance.definitionKey}: chưa gắn form.`);
         return;
       }
       setScopeSchema(schema);
@@ -321,7 +319,7 @@ export function WorkPanel({ identity, locale }: {
       setScopeFormKey(scope.formKey ?? schema.key);
       setUploadedFiles((current) => mergeFiles(current, extractFileRefs(scope.variables)));
     } catch (loadError) {
-      setError(`Form ${label.toLowerCase()} ${instance.id}: ${describeError(loadError)}`);
+      setError(`Form ${label.toLowerCase()} ${instance.name || instance.definitionKey}: ${describeError(loadError)}`);
     } finally {
       setScopeLoading(false);
     }
@@ -379,14 +377,14 @@ export function WorkPanel({ identity, locale }: {
         schema = normalizeFormDefinition(definition, runtime.formKey ?? task.formKey ?? undefined);
       }
       if (!schema) {
-        setError(`Task ${task.taskId}: chưa gắn form.`);
+        setError(`Task ${task.name}: chưa gắn form.`);
         return;
       }
       setTaskSchema(schema);
       setTaskVariables(runtime.variables);
       setUploadedFiles((current) => mergeFiles(current, extractFileRefs(runtime.variables)));
     } catch (loadError) {
-      setError(`Form task ${task.taskId}: ${describeError(loadError)}`);
+      setError(`Form task ${task.name}: ${describeError(loadError)}`);
     } finally {
       setTaskLoading(false);
     }
@@ -458,9 +456,7 @@ export function WorkPanel({ identity, locale }: {
         const instanceId = extractProcessInstanceId(result.body);
         setProcessInstanceId(instanceId);
         setStartProblems([]);
-        setNotice(instanceId
-          ? `✓ Process ${instanceId}`
-          : '✓ Start form · không có processInstanceId');
+        setNotice('✓ Process đã bắt đầu');
         setStartNonce((nonce) => nonce + 1);
         void refreshTasks();
       } else {
@@ -471,8 +467,7 @@ export function WorkPanel({ identity, locale }: {
       if (result.ok) {
         setScopeResult(isRecord(result.body) ? result.body : { result: result.body });
         setScopeProblems([]);
-        setNotice(`✓ ${scopeInstance
-          ? `${scopeInstance.scopeType} ${scopeInstance.id}` : 'Form scope'}`);
+        setNotice('✓ Đã gửi form');
         void refreshInstances();
         void refreshTasks(false);
       } else {
@@ -483,8 +478,7 @@ export function WorkPanel({ identity, locale }: {
     if (result.kind === 'task') {
       if (result.ok) {
         const body = isRecord(result.body) ? result.body : {};
-        setNotice(`✓ Task${selectedTask ? ` ${selectedTask.taskId}` : ''}`
-          + `${body.submissionId ? ` · ${String(body.submissionId)}` : ''}`
+        setNotice(`✓ Task${selectedTask ? ` ${selectedTask.name}` : ''}`
           + `${body.outcome ? ` · ${String(body.outcome)}` : ''}`);
         setTaskProblems([]);
         setSelectedTask(null);
@@ -651,7 +645,7 @@ export function WorkPanel({ identity, locale }: {
             />
             {processInstanceId && (
               <div className="alert success" style={{ marginTop: 12 }}>
-                Process <code>{processInstanceId}</code>
+                ✓ Process đã bắt đầu
               </div>
             )}
             {startProblems.length > 0 && (
@@ -748,8 +742,11 @@ export function WorkPanel({ identity, locale }: {
                 {visibleTasks.map((task) => (
                   <tr key={task.taskId}>
                     <td>
-                      <button type="button" className="link-btn" onClick={() => selectTask(task)}>{task.name}</button>
-                      <code className="muted">{task.taskId}</code>
+                      <button type="button" className="work-task-link"
+                        onClick={() => selectTask(task)}>
+                        <CheckSquareOutlined aria-hidden />
+                        <span>{task.name}</span>
+                      </button>
                     </td>
                     <td>{task.assignee ?? '—'}</td>
                     <td>
@@ -781,7 +778,7 @@ export function WorkPanel({ identity, locale }: {
                         </span>
                       ) : '—'}
                     </td>
-                    <td><code>{task.processInstanceId ?? '—'}</code></td>
+                    <td>{task.caseInstanceId ? 'Case' : task.processInstanceId ? 'Process' : '—'}</td>
                     <td>{task.formKey ?? '—'}</td>
                     <td>
                       <div className="row">
@@ -863,10 +860,8 @@ export function WorkPanel({ identity, locale }: {
         <section className="card" style={{ marginBottom: 16 }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0 }}>
-              {scopeInstance.scopeType === 'process' ? 'Process' : 'Case'}{' '}
-              <code className="muted">{scopeInstance.id}</code>
-              <Hint text={`POST /api/forms/${scopeInstance.scopeType === 'process'
-                ? 'process-instances' : 'case-instances'}/${scopeInstance.id}/submit {outcome, variables}`} />
+              {scopeInstance.name
+                || (scopeInstance.scopeType === 'process' ? 'Process' : 'Case')}
             </h2>
             <IconBtn label="Đóng"
               onClick={() => { setScopeInstance(null); setScopeSchema(null);
@@ -899,11 +894,9 @@ export function WorkPanel({ identity, locale }: {
           {scopeResult && (
             <div className="alert success" style={{ marginTop: 12 }}>
               ✓
-              {scopeResult.submissionId
-                ? <> <code>{String(scopeResult.submissionId)}</code></> : null}
+
               {scopeResult.outcome
                 ? <> · <code>{String(scopeResult.outcome)}</code></> : null}
-              <pre style={{ marginTop: 8 }}>{JSON.stringify(scopeResult, null, 2)}</pre>
             </div>
           )}
           {scopeProblems.length > 0 && (
@@ -919,7 +912,7 @@ export function WorkPanel({ identity, locale }: {
         <section className="card">
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0 }}>
-              {selectedTask.name} <code className="muted">{selectedTask.taskId}</code>
+              {selectedTask.name}
             </h2>
             <IconBtn label="Đóng"
               onClick={() => { setSelectedTask(null); setTaskSchema(null); }}>
@@ -935,7 +928,6 @@ export function WorkPanel({ identity, locale }: {
               {selectedTask.sla.completionDue
                 ? ` · ${formatDate(selectedTask.sla.completionDue)}` : ''}
             </>)}
-            <Hint text={`POST /api/forms/tasks/${selectedTask.taskId}/submit`} />
           </p>
           {taskLoading && <p className="muted">Loading…</p>}
           {taskSchema && (
@@ -1016,7 +1008,6 @@ function InstanceSection({ title, instances, loading, emptyText, scopeLoading,
                           gần nhất</span></>
                       )}
                     </div>
-                    <code className="muted">{instance.id}</code>
                   </td>
                   <td><code>{instance.definitionKey || '—'}</code></td>
                   <td>{formatDate(instance.startTime)}</td>

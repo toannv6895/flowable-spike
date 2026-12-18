@@ -70,8 +70,7 @@ export function UploadedFilesPanel({ identity, refreshNonce = 0 }: {
       {files.map((file) => (
         <div key={file.fileId} className="row" style={{ marginBottom: 8 }}>
           <span>
-            <strong>{file.name ?? file.fileId}</strong>{' '}
-            <code className="muted">{file.fileId}</code>
+            <strong>{file.name ?? 'File'}</strong>{' '}
             {file.size !== undefined && (
               <span className="muted"> · {file.size} B</span>
             )}
