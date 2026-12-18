@@ -67,7 +67,7 @@ public class SampleProcessService implements ApplicationRunner {
                          xmlns:form="http://example.com/form"
                          xmlns:sla="http://example.com/sla"
                          targetNamespace="http://example.com/spike">
-              <process id="loanApprovalSample" name="Loan approval (sample)" isExecutable="true">
+              <process id="loanApprovalSample" name="Loan approval" isExecutable="true">
                 <extensionElements>
                   <form:reference key="loanProcessOverview"/>
                 </extensionElements>

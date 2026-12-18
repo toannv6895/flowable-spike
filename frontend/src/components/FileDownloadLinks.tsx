@@ -1,10 +1,18 @@
 import { useState } from 'react';
+import { DownloadOutlined } from '@ant-design/icons';
 import { Identity } from '../api/types';
 import { describeError, downloadFile } from '../formspike/api';
 import { FileRef } from '../formspike/normalize';
+import { InlineError } from './ui';
 
 // Link download cho file đã upload (GET /api/forms/files/{fileId} qua
 // fetch để gắn identity header). Lỗi tải hiển thị tại chỗ.
+
+function sizeLabel(size?: number): string {
+  if (size === undefined) return '';
+  if (size < 1024) return ` (${size} B)`;
+  return ` (${(size / 1024).toFixed(size < 10240 ? 1 : 0)} KB)`;
+}
 
 export function FileDownloadLinks({
   identity,
@@ -33,22 +41,22 @@ export function FileDownloadLinks({
   };
 
   return (
-    <div style={{ marginTop: 8 }}>
-      <span className="muted">File đã upload: </span>
+    <div className="work-uploaded-files">
       {files.map((file) => (
         <button
           key={file.fileId}
           type="button"
           className="btn secondary"
-          style={{ marginRight: 8 }}
           disabled={busyId === file.fileId}
           onClick={() => void download(file)}
         >
-          ⬇ {file.name ?? file.fileId}
-          {file.size !== undefined ? ` (${file.size} bytes)` : ''}
+          <DownloadOutlined aria-hidden /> {file.name ?? 'File'}
+          {sizeLabel(file.size)}
         </button>
       ))}
-      {error && <div className="alert error" style={{ marginTop: 8 }}>{error}</div>}
+      {error && (
+        <InlineError error={error} onDismiss={() => setError(null)} />
+      )}
     </div>
   );
 }

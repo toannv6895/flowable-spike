@@ -1,16 +1,19 @@
 import { FormProblem } from '../formspike/normalize';
 
+// Validation problems từ submit: chỉ message người dùng hiểu được,
+// không lộ problemId/variable thô (chi tiết kỹ thuật ở API response).
 export function FormProblems({ problems }: { problems: FormProblem[] }) {
   if (problems.length === 0) {
     return null;
   }
   return (
-    <ul style={{ margin: '8px 0', paddingLeft: 20 }}>
+    <ul className="form-problems">
       {problems.map((problem, index) => (
         <li key={index}>
-          <code>{problem.problemId ?? 'PROBLEM'}</code>
-          {problem.variable ? <> — <code>{problem.variable}</code></> : null}
-          {problem.description ? <>: {problem.description}</> : null}
+          {problem.description
+            ?? (problem.variable
+              ? `Trường ${problem.variable} chưa hợp lệ`
+              : 'Dữ liệu chưa hợp lệ')}
         </li>
       ))}
     </ul>

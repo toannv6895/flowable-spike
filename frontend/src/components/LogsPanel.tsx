@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { ApiError, ExecutionLog, Identity, Metrics } from '../api/types';
 import { ReloadOutlined } from '@ant-design/icons';
-import { IconBtn } from './ui';
+import { IconBtn, InlineError } from './ui';
 
 export function LogsPanel({ identity }: { identity: Identity }) {
   const [logs, setLogs] = useState<ExecutionLog[]>([]);
@@ -34,7 +34,10 @@ export function LogsPanel({ identity }: { identity: Identity }) {
           <ReloadOutlined spin={loading} />
         </IconBtn>
       </div>
-      {error && <div className="alert error">{error}</div>}
+      {error && (
+          <InlineError error={error} onRetry={() => void load()}
+            onDismiss={() => setError(null)} />
+        )}
       {metrics && (
         <div className="metrics">
           <div className="metric"><div className="value" style={{ color: 'var(--success)' }}>{metrics.success}</div><div className="label">OK</div></div>

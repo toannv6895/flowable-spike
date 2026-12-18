@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api/client';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
-import { Hint } from './ui';
+import { Hint, InlineError } from './ui';
 
 interface Props {
   identity: Identity;
@@ -55,7 +55,10 @@ export function OpenApiImport({ identity, onImported }: Props) {
         <label>JSON</label>
         <textarea rows={16} value={document} onChange={(e) => setDocument(e.target.value)} />
       </div>
-      {error && <div className="alert error">{error}</div>}
+      {error && (
+          <InlineError error={error}
+            onDismiss={() => setError(null)} />
+        )}
       <button className="btn" onClick={run} disabled={importing || !key}>
         {importing ? 'Import…' : 'Import'}
       </button>

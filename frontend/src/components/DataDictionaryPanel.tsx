@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { dictionaryApi } from '../api/client';
 import { ApiError, DataDictionaryDefinition, Identity } from '../api/types';
 import { ReloadOutlined } from '@ant-design/icons';
-import { Hint, IconBtn } from './ui';
+import { Hint, IconBtn, InlineError } from './ui';
 import { useSaveAllRegistration } from './saveAll';
 
 const SAMPLE_VALUE = JSON.stringify(
@@ -95,7 +95,10 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
             <ReloadOutlined spin={loading} />
           </IconBtn>
         </div>
-        {error && <div className="alert error">{error}</div>}
+        {error && (
+          <InlineError error={error} onRetry={() => void load()}
+            onDismiss={() => setError(null)} />
+        )}
         {definitions.length === 0 && <p className="muted">Chưa có dictionary.</p>}
         {definitions.map((definition) => (
           <button

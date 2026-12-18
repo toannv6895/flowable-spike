@@ -23,6 +23,8 @@ import { FormBuilder } from './FormBuilder';
 import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
 import { registerSaveHandler } from './saveAll';
+import { usePublishEditorVersion } from './editorVersion';
+import { useToastNotice } from './ui';
 
 // Form Engine: schema của mình -> adapter -> antd render.
 // Outcome gọi POST /api/forms/{key}/submit thật; file upload POST
@@ -70,6 +72,10 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   const [submitProblems, setSubmitProblems] = useState<FormProblem[]>([]);
   const [uploadedFiles, setUploadedFiles] = useState<FileRef[]>([]);
   const [apiError, setApiError] = useState<string | null>(null);
+  // Version definition báo lên shell header (nguồn duy nhất).
+  const [definitionVersion, setDefinitionVersion] = useState<number | null>(null);
+  usePublishEditorVersion(saveTabId, definitionVersion);
+  useToastNotice(null, apiError);
 
   // Schema builder giữ ở panel để chuyển tab không mất bản sửa dở;
   // definition tải từ backend chỉ ghi đè khi chưa sửa.
@@ -89,6 +95,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
         const content = normalizeFormDefinition(definition, formKey);
         if (!cancelled && content) {
           const version = (definition as { version?: unknown })?.version;
+          if (typeof version === 'number') setDefinitionVersion(version);
           setFormSchema(content);
           setFormSource(`backend /api/forms/${formKey} v${version ?? '?'}`);
           if (!builderDirty.current) {
@@ -114,6 +121,8 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
     let cancelled = false;
     workApi.getPageDefinition(identity, pageKey)
       .then((definition) => {
+        const version = (definition as { version?: unknown })?.version;
+        if (typeof version === 'number') setDefinitionVersion(version);
         const page = normalizeUnifiedPageDefinition(definition, pageKey);
         if (!cancelled && page) {
           if (!pageBuilderDirty.current) {
@@ -159,17 +168,16 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
         ? pageBuilderDirty.current : builderDirty.current),
       save: async () => {
         const state = saveAllState.current;
-        if (state.mode === 'page') {
-          await workApi.deployPageDefinition(
-            state.identity, state.pageBuilderSchema);
-          pageBuilderDirty.current = false;
-          onDirtyChange?.(false);
-        } else {
-          await workApi.deployFormDefinition(
+        const deployed = state.mode === 'page'
+          ? await workApi.deployPageDefinition(
+            state.identity, state.pageBuilderSchema)
+          : await workApi.deployFormDefinition(
             state.identity, state.builderSchema);
-          builderDirty.current = false;
-          onDirtyChange?.(false);
-        }
+        const version = (deployed as { version?: unknown })?.version;
+        if (typeof version === 'number') setDefinitionVersion(version);
+        if (state.mode === 'page') pageBuilderDirty.current = false;
+        else builderDirty.current = false;
+        onDirtyChange?.(false);
       },
     });
     // onDirtyChange ổn định theo tab ở DesignShell.
@@ -192,7 +200,11 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
                 setPageBuilderSchema(next as UnifiedPageSchema);
               }}
               handlers={handlers}
-              onDeployed={() => undefined}
+              onDeployed={(_deployed, version) => {
+                if (typeof version === 'number') {
+                  setDefinitionVersion(version);
+                }
+              }}
             />
           </>
         ) : mode === 'run' ? (
@@ -218,6 +230,9 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
               }}
               handlers={handlers}
               onDeployed={(deployed, version) => {
+                if (typeof version === 'number') {
+                  setDefinitionVersion(version);
+                }
                 setFormSchema(deployed);
                 setFormSource(`backend /api/forms/${deployed.key} v${version ?? '?'}`);
               }}
@@ -225,24 +240,22 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
           </>
         )}
 
-        {apiError && (
-          <div className="alert error" style={{ marginTop: 12 }}>{apiError}</div>
-        )}
         <FileDownloadLinks identity={identity} files={uploadedFiles} />
         {submission && (
-          <div className="alert success" style={{ marginTop: 12 }}>
-            Đã submit: submissionId <code>{submission.submissionId ?? '?'}</code>,
-            outcome <code>{submission.outcome ?? '?'}</code>,
-            definitionVersion {submission.definitionVersion ?? '?'}.
+          <details className="inline-error-details" style={{ marginTop: 12 }}>
+            <summary>
+              Đã submit{submission.outcome ? ` · ${submission.outcome}` : ''}
+            </summary>
             <pre style={{ marginTop: 8 }}>
               {JSON.stringify(submission.variables ?? {}, null, 2)}
             </pre>
-          </div>
+          </details>
         )}
         {submitProblems.length > 0 && (
-          <div className="alert error" style={{ marginTop: 12 }}>
-            Submit bị từ chối (problems):
-            <FormProblems problems={submitProblems} />
+          <div className="inline-error" role="alert">
+            <span className="inline-error-text">
+              <FormProblems problems={submitProblems} />
+            </span>
           </div>
         )}
       </section>

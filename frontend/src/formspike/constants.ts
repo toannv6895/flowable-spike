@@ -6,7 +6,6 @@ export const WORK_API_BASE = '/api/work';
 export const PAGE_API_BASE = '/api/pages';
 export const IDENTITY_API_BASE = '/api/identity';
 
-export const SAMPLE_PROCESS_KEY = 'loanApprovalSample';
 export const SAMPLE_PAGE_KEY = 'slaDefinitionsPage';
 export const LOAN_FORM_KEY = 'loanApplication';
 
@@ -40,7 +39,6 @@ export const fileDownloadUrl = (fileId: string): string =>
   `${FILE_UPLOAD_URL}/${encodeURIComponent(fileId)}`;
 
 export const WORK_TASKS_URL = `${WORK_API_BASE}/tasks`;
-export const DEPLOY_SAMPLE_PROCESS_URL = `${WORK_API_BASE}/sample-process/deploy`;
 
 export const IDENTITY_USERS_URL = `${IDENTITY_API_BASE}/users`;
 export const IDENTITY_GROUPS_URL = `${IDENTITY_API_BASE}/groups`;
@@ -53,7 +51,9 @@ export const formValidateUrl = (formKey: string): string =>
 
 export const WORK_PROCESS_INSTANCES_URL = `${WORK_API_BASE}/process-instances`;
 export const WORK_CASE_INSTANCES_URL = `${WORK_API_BASE}/case-instances`;
-export const START_SAMPLE_CASE_URL = `${WORK_API_BASE}/sample-case/start`;
+export const WORK_DEFINITIONS_URL = `${WORK_API_BASE}/definitions`;
+export const workDefinitionStartUrl = (kind: string, key: string): string =>
+  `${WORK_DEFINITIONS_URL}/${encodeURIComponent(kind)}/${encodeURIComponent(key)}/start`;
 
 export const processInstanceFormUrl = (instanceId: string): string =>
   `${FORM_API_BASE}/process-instances/${encodeURIComponent(instanceId)}`;

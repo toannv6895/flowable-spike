@@ -1,10 +1,12 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Button, message, notification, Tooltip } from 'antd';
+import { Button, message, notification, Spin, Tooltip } from 'antd';
 import type { Locale } from '../formspike/schema';
 import {
-  CodeOutlined, DragOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
-  QuestionCircleOutlined,
+  CloseOutlined, CodeOutlined, DragOutlined, MenuFoldOutlined,
+  MenuUnfoldOutlined, QuestionCircleOutlined, ReloadOutlined,
+  WarningOutlined,
 } from '@ant-design/icons';
+import { errorDetail, friendlyError, friendlyErrorText } from './errorText';
 
 /** Icon button gọn: tooltip + aria-label thay chữ dài trên toolbar. */
 export function IconBtn({ label, active, danger, disabled, onClick, children }: {
@@ -148,17 +150,73 @@ export function StatusDot({ dirty, deployedVersion }: {
 message.config({ top: 72, maxCount: 3 });
 notification.config({ top: 72, maxCount: 3 });
 
+// Toast là UI thường: không lộ errorCode/HTTP status/UUID thô dù nơi gọi
+// truyền describeError(e) nguyên văn. Bản gốc vào console để debug.
+function toastText(text: string): string {
+  const friendly = friendlyErrorText(text);
+  if (friendly !== text) console.debug('[toast]', text);
+  return friendly;
+}
+
 export function toastSuccess(text: string) {
-  void message.success({ content: text, duration: 3.5 });
+  void message.success({ content: toastText(text), duration: 3.5 });
 }
 export function toastInfo(text: string) {
-  void message.info({ content: text, duration: 3.5 });
+  void message.info({ content: toastText(text), duration: 3.5 });
 }
 export function toastWarning(text: string) {
-  void message.warning({ content: text, duration: 5 });
+  void message.warning({ content: toastText(text), duration: 5 });
 }
 export function toastError(text: string) {
-  void message.error({ content: text, duration: 6 });
+  void message.error({ content: toastText(text), duration: 6 });
+}
+
+/** Toast lỗi từ exception: message thân thiện, chi tiết kỹ thuật ở console. */
+export function toastApiError(error: unknown, fallback?: string) {
+  console.error('[api-error]', errorDetail(error));
+  toastError(friendlyError(error, fallback));
+}
+
+/**
+ * Error state gọn trong panel thay banner thường trực: icon + message
+ * thân thiện, retry/dismiss dạng icon, chi tiết kỹ thuật gập trong
+ * <details> (chỉ hiện khi khác message đã làm sạch).
+ */
+export function InlineError({ error, onRetry, onDismiss }: {
+  error: string;
+  onRetry?: () => void;
+  onDismiss?: () => void;
+}) {
+  const friendly = friendlyErrorText(error);
+  return (
+    <div className="inline-error" role="alert">
+      <WarningOutlined aria-hidden />
+      <span className="inline-error-text">
+        {friendly}
+        {friendly !== error && (
+          <details className="inline-error-details">
+            <summary>Chi tiết</summary>
+            <code>{error}</code>
+          </details>
+        )}
+      </span>
+      {onRetry && (
+        <IconBtn label="Thử lại" onClick={onRetry}><ReloadOutlined /></IconBtn>
+      )}
+      {onDismiss && (
+        <IconBtn label="Đóng" onClick={onDismiss}><CloseOutlined /></IconBtn>
+      )}
+    </div>
+  );
+}
+
+/** Loading gọn một pattern cho editor/panel (thay text trần mỗi nơi một kiểu). */
+export function EditorLoading({ label = 'Đang tải…' }: { label?: string }) {
+  return (
+    <div className="editor-loading" role="status" aria-label={label}>
+      <Spin size="small" /> <span>{label}</span>
+    </div>
+  );
 }
 
 /** Toast lỗi có hành động (vd lock/conflict: tải bản mới nhất). */
@@ -168,7 +226,7 @@ export function toastActionError(
   const key = `toast-action-${Date.now()}`;
   notification.error({
     key,
-    message: text,
+    message: toastText(text),
     duration: 8,
     btn: (
       <Button size="small" type="primary" onClick={() => {

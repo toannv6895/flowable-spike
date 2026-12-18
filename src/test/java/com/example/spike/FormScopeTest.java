@@ -482,7 +482,7 @@ class FormScopeTest {
         assertThat(processItem).isNotNull();
         assertThat(processItem.get("processDefinitionKey").asString())
                 .isEqualTo("loanApprovalSample");
-        assertThat(processItem.get("name").asString()).isEqualTo("Loan approval (sample)");
+        assertThat(processItem.get("name").asString()).isEqualTo("Loan approval");
         assertThat(processItem.get("startTime").asString()).isNotBlank();
 
         JsonNode cases = objectMapper.readTree(mockMvc
@@ -492,7 +492,7 @@ class FormScopeTest {
         JsonNode caseItem = findById(cases, caseInstanceId);
         assertThat(caseItem).isNotNull();
         assertThat(caseItem.get("caseDefinitionKey").asString()).isEqualTo("loanCaseSample");
-        assertThat(caseItem.get("name").asString()).isEqualTo("Loan case (sample)");
+        assertThat(caseItem.get("name").asString()).isEqualTo("Loan case");
         assertThat(caseItem.get("startTime").asString()).isNotBlank();
 
         JsonNode otherProcesses = objectMapper.readTree(mockMvc

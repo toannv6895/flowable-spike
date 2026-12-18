@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { api } from '../api/client';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
 import { PlayCircleOutlined } from '@ant-design/icons';
+import { InlineError } from './ui';
 
 interface Props {
   identity: Identity;
@@ -53,7 +54,7 @@ export function TestPanel({ identity, definition, initialOperation }: Props) {
 
   return (
     <section className="card">
-      <h2>Test · {definition.key}</h2>
+      <h2>Test</h2>
       <div className="field">
         <label>Operation</label>
         <select value={operationKey} onChange={(e) => setOperationKey(e.target.value)}>
@@ -84,7 +85,10 @@ export function TestPanel({ identity, definition, initialOperation }: Props) {
       <button className="btn" onClick={run} disabled={running}>
         <><PlayCircleOutlined /> {running ? 'Run…' : 'Run'}</>
       </button>
-      {error && <div className="alert error" style={{ marginTop: 14 }}>{error}</div>}
+      {error && (
+        <InlineError error={error} onRetry={() => void run()}
+          onDismiss={() => setError(null)} />
+      )}
       {result !== null && (
         <>
           <h3>Kết quả</h3>
