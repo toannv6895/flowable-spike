@@ -185,8 +185,9 @@ public class WorkTaskService {
             // hidden from the inbox (no policy = unrestricted).
             var resource = resource(tenant, task);
             if (!resource.policyKeys().isEmpty()
-                    && !securityPolicies.allows(tenant, userId, userGroups,
-                            resource.policyKeys(), "view", resource)) {
+                    && !securityPolicies.allowsPermission(tenant, userId,
+                            userGroups, resource.policyKeys(), "task.view",
+                            resource)) {
                 continue;
             }
             items.add(toView(task, candidates));
@@ -222,8 +223,9 @@ public class WorkTaskService {
         }
         var resource = resource(effectiveTenant(tenantId), task);
         if (!resource.policyKeys().isEmpty()) {
-            securityPolicies.enforce(effectiveTenant(tenantId), userId,
-                    userGroups, resource.policyKeys(), "assign", resource);
+            securityPolicies.enforcePermission(effectiveTenant(tenantId),
+                    userId, userGroups, resource.policyKeys(),
+                    "task.claim", resource);
         }
         if (!resolved.candidates().isEmpty()
                 && !resolved.candidates().contains(userId, userGroups)) {
@@ -245,7 +247,8 @@ public class WorkTaskService {
                                         Set<String> userGroups,
                                         String taskId) {
         ResolvedTask resolved = resolve(tenantId, taskId);
-        enforce(tenantId, userId, userGroups, resolved.task(), "view");
+        enforce(tenantId, userId, userGroups, resolved.task(),
+                "task.comment.view");
         List<Map<String, Object>> items = taskService
                 .getTaskComments(taskId).stream().map(comment -> {
                     Map<String, Object> item = new LinkedHashMap<>();
@@ -267,7 +270,8 @@ public class WorkTaskService {
                     "Comment message is required");
         }
         ResolvedTask resolved = resolve(tenantId, taskId);
-        enforce(tenantId, userId, userGroups, resolved.task(), "comment");
+        enforce(tenantId, userId, userGroups, resolved.task(),
+                "task.comment.create");
         var comment = taskService.addComment(taskId,
                 resolved.task().getProcessInstanceId(), message.trim());
         Map<String, Object> item = new LinkedHashMap<>();
@@ -291,7 +295,8 @@ public class WorkTaskService {
                                          Set<String> userGroups,
                                          String taskId) {
         ResolvedTask resolved = resolve(tenantId, taskId);
-        enforce(tenantId, userId, userGroups, resolved.task(), "view");
+        enforce(tenantId, userId, userGroups, resolved.task(),
+                "task.document.view");
         ContentCaller caller = contentCaller(tenantId, userId, userGroups);
         migrationService.migrateTaskAttachments(caller, taskId);
         List<Map<String, Object>> items = contentService
@@ -313,7 +318,8 @@ public class WorkTaskService {
                     "Document name is required");
         }
         ResolvedTask resolved = resolve(tenantId, taskId);
-        enforce(tenantId, userId, userGroups, resolved.task(), "document");
+        enforce(tenantId, userId, userGroups, resolved.task(),
+                "task.document.create");
         ContentCaller caller = contentCaller(tenantId, userId, userGroups);
         byte[] bytes = null;
         if (contentBase64 != null && !contentBase64.isBlank()) {
@@ -389,7 +395,8 @@ public class WorkTaskService {
     public Map<String, Object> detail(String tenantId, String userId,
                                       Set<String> userGroups, String taskId) {
         ResolvedTask resolved = resolve(tenantId, taskId);
-        enforce(tenantId, userId, userGroups, resolved.task(), "view");
+        enforce(tenantId, userId, userGroups, resolved.task(),
+                "task.view");
         Task task = resolved.task();
         List<String> watchers = new ArrayList<>();
         var links = resolved.cmmn()
@@ -428,6 +435,12 @@ public class WorkTaskService {
         history.sort(Comparator.comparing(m -> String.valueOf(m.get("time"))));
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("task", toView(task, resolved.candidates()));
+        var resource = resource(effectiveTenant(tenantId), task);
+        view.put("permissions", securityPolicies.permissionsFor(
+                effectiveTenant(tenantId), userId,
+                effectiveGroups(effectiveTenant(tenantId), userId,
+                        userGroups),
+                resource.policyKeys(), "task", resource));
         view.put("people", people);
         view.put("subtasks", subtasks);
         view.put("comments", comments(tenantId, userId, userGroups, taskId).get("items"));
@@ -452,8 +465,13 @@ public class WorkTaskService {
         ResolvedTask resolved = resolve(tenantId, taskId);
         Task task = resolved.task();
         String action = body == null ? "" : String.valueOf(body.getOrDefault("action", ""));
-        enforce(tenantId, userId, userGroups, task,
-                "complete".equals(action) || "abandon".equals(action) ? "complete" : "assign");
+        enforce(tenantId, userId, userGroups, task, switch (action) {
+            case "complete" -> "task.complete";
+            case "abandon" -> "task.delete";
+            case "unclaim", "delegate", "reassign" ->
+                    "task.change-assignee";
+            default -> "task.edit";
+        });
         var svc = taskService;
         Map<String, Object> vars = new LinkedHashMap<>();
         if (body != null && body.get("variables") instanceof Map<?, ?> raw) {
@@ -524,7 +542,8 @@ public class WorkTaskService {
                                              Set<String> userGroups, String taskId,
                                              Map<String, Object> body) {
         ResolvedTask resolved = resolve(tenantId, taskId);
-        enforce(tenantId, userId, userGroups, resolved.task(), "assign");
+        enforce(tenantId, userId, userGroups, resolved.task(),
+                "task.edit");
         var svc = taskService;
         Task sub = svc.newTask();
         sub.setName(required(body, "name"));
@@ -559,7 +578,8 @@ public class WorkTaskService {
                                   Set<String> userGroups, String taskId,
                                   String documentId) {
         ResolvedTask resolved = resolve(tenantId, taskId);
-        enforce(tenantId, userId, userGroups, resolved.task(), "view");
+        enforce(tenantId, userId, userGroups, resolved.task(),
+                "task.document.view");
         ContentCaller caller = contentCaller(tenantId, userId, userGroups);
         migrationService.migrateTaskAttachments(caller, taskId);
         try {
@@ -578,14 +598,24 @@ public class WorkTaskService {
         }
     }
 
+    /**
+     * Fine-permission enforcement (task.* matrix keys; legacy
+     * policies fall back to the coarse action inside
+     * SecurityPolicyService). Coarse actions still work.
+     */
     private void enforce(String tenantId, String userId,
                          Set<String> userGroups, Task task, String action) {
         String tenant = effectiveTenant(tenantId);
         Set<String> groups = effectiveGroups(tenant, userId, userGroups);
         var resource = resource(tenant, task);
         if (!resource.policyKeys().isEmpty()) {
-            securityPolicies.enforce(tenant, userId, groups,
-                    resource.policyKeys(), action, resource);
+            if (action.contains(".")) {
+                securityPolicies.enforcePermission(tenant, userId, groups,
+                        resource.policyKeys(), action, resource);
+            } else {
+                securityPolicies.enforce(tenant, userId, groups,
+                        resource.policyKeys(), action, resource);
+            }
         }
     }
 

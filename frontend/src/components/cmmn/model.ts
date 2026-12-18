@@ -195,6 +195,8 @@ export interface CmmnCaseProps {
   /** Security policy rules JSON: [{action, target}] (picker). */
   securityPolicyRules?: string;
   sequenceKey?: string;
+  /** Biến nhận giá trị sequence đã format khi start case. */
+  sequenceVariable?: string;
   businessStatus?: string;
   caseViewPageKey?: string;
   /** Biến lưu người khởi tạo case, vd initiator. */
@@ -260,7 +262,7 @@ export interface CmmnGraph {
 }
 
 export const CMMN_CASE_PROP_FIELDS = [
-  'securityPolicyKey', 'securityPolicyRules', 'sequenceKey',
+  'securityPolicyKey', 'securityPolicyRules', 'sequenceKey', 'sequenceVariable',
   'businessStatus', 'caseViewPageKey',
   'initiator', 'candidateStarterGroups', 'caseRoles', 'category',
   'documentation', 'documentsOnlyOnRootInstance', 'documentFolderPath',
@@ -591,6 +593,7 @@ export const SR_CMMN_MODDLE = {
       { name: 'parentId', isAttr: true, type: 'String' },
       { name: 'securityPolicyKey', isAttr: true, type: 'String' },
       { name: 'sequenceKey', isAttr: true, type: 'String' },
+      { name: 'sequenceVariable', isAttr: true, type: 'String' },
       { name: 'businessStatus', isAttr: true, type: 'String' },
       { name: 'caseViewPageKey', isAttr: true, type: 'String' },
       { name: 'category', isAttr: true, type: 'String' },

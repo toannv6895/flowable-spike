@@ -300,6 +300,19 @@ public class DesignRegistryService {
         seedModel(ModelTypes.CHANNEL, "loanInternalInbound", "Loan Internal Inbound", null);
         seedModel(ModelTypes.CHANNEL, "loanInternalOutbound", "Loan Internal Outbound", null);
         seedModel(ModelTypes.CHANNEL, "orderWebhookInbound", "Order Webhook Inbound", null);
+        // Model types đợt 1: registry references the owning-module
+        // seeds (action/query definition tables, security/sequence
+        // registries seed lazily per tenant).
+        seedModel(ModelTypes.ACTION, "createLoanCaseAction",
+                "Create Loan Case", null);
+        seedModel(ModelTypes.ACTION, "cancelCaseAction",
+                "Cancel Case", null);
+        seedModel(ModelTypes.QUERY, "loanCaseQuery",
+                "Loan Case Query", null);
+        seedModel(ModelTypes.SECURITY, "defaultSecurityPolicy",
+                "Default Security Policy", null);
+        seedModel(ModelTypes.SEQUENCE, "caseSequence",
+                "Case Sequence", null);
     }
 
     private void seedModel(String type, String key, String name, String content) {

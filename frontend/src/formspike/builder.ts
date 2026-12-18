@@ -87,6 +87,7 @@ export const PALETTE: PaletteItem[] = [
   { type: 'datatable', label: { vi: 'Bảng dữ liệu', en: 'Data table' }, pageOnly: true },
   { type: 'kpi', label: { vi: 'KPI', en: 'KPI' }, pageOnly: true },
   { type: 'scopeDetail', label: { vi: 'Chi tiết scope', en: 'Scope detail' }, pageOnly: true },
+  { type: 'work-action', label: { vi: 'Work action', en: 'Work action' } },
 ];
 
 /** Palette theo model type: Form trừ pageOnly; Page trừ
@@ -107,7 +108,7 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe'] },
   { id: 'container', label: { vi: 'Container', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail'] },
   { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail'] },
-  { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton'] },
+  { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action'] },
 ];
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
 const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: string }>> = {
@@ -149,6 +150,7 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   serviceButton: { vi: 'Gọi service', en: 'Service call' },
   datatable: { vi: 'Bảng dữ liệu', en: 'Data table' }, kpi: { vi: 'KPI', en: 'KPI' },
   scopeDetail: { vi: 'Scope', en: 'Scope' },
+  'work-action': { vi: 'Work action', en: 'Work action' },
 };
 export function shortPaletteLabel(item: PaletteItem, locale: Locale): string {
   return PALETTE_SHORT_LABELS[item.type]?.[locale] ?? item.label[locale];
@@ -159,7 +161,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   heading:'H', label:'≡', divider:'—', blankSpace:'␣', image:'▣', badge:'◆', progress:'▰', alert:'!', textDisplay:'≡', textList:'☰', list:'☰', chart:'▥', validationPanel:'⚠', iframe:'▭',
   panel:'▢', tabs:'▤', wizard:'①', accordion:'≣', modal:'▣', subform:'⊞', masterDetail:'◧',
   taskList:'☰', processList:'☰', caseList:'☰', queryTable:'▦', dataObjectTable:'▦', serviceModelTable:'▦', documentGallery:'▦', pdfViewer:'PDF', attachmentList:'⇪', imageGallery:'▦',
-  button:'⬭', link:'↗', actionButton:'▶', createInstanceButton:'＋', userEventListenerButton:'⚡', expressionButton:'ƒx', serviceButton:'⇄',
+  button:'⬭', link:'↗', actionButton:'▶', createInstanceButton:'＋', userEventListenerButton:'⚡', expressionButton:'ƒx', serviceButton:'⇄', 'work-action':'⚡',
   dataObjectSelect:'▾', serviceModelSelect:'▾', datatable:'▦', kpi:'#', scopeDetail:'◧',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
@@ -570,6 +572,9 @@ export function createComponent(
         break;
       case 'scopeDetail':
         component.scopeType = 'case';
+        break;
+      case 'work-action':
+        component.actionKey = '';
         break;
       default:
         break;

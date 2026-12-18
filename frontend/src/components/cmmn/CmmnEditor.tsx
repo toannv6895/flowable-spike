@@ -1274,6 +1274,9 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               {field('Sequence', 'Sequence key đánh số case.',
                 graph.caseProps?.sequenceKey,
                 (v) => patchCase({ sequenceKey: v }))}
+              {field('Sequence variable', 'Biến nhận số đã format.',
+                graph.caseProps?.sequenceVariable,
+                (v) => patchCase({ sequenceVariable: v }))}
               {field('Business status', 'Trạng thái nghiệp vụ mặc định.',
                 graph.caseProps?.businessStatus,
                 (v) => patchCase({ businessStatus: v }))}

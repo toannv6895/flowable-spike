@@ -18,9 +18,17 @@ public final class ModelTypes {
     public static final String CHANNEL = "channel";
     public static final String DOCUMENT = "document";
     public static final String TEMPLATE = "template";
+    // Model types đợt 1 (observed demo types): action/query own
+    // versioned definition tables; security/sequence wrap the existing
+    // design registries. Type strings match the demo model types.
+    public static final String ACTION = "action";
+    public static final String QUERY = "query";
+    public static final String SECURITY = "security";
+    public static final String SEQUENCE = "sequence";
 
     public static final List<String> ALL = List.of(FORM, PAGE, SERVICE, DATA_DICTIONARY,
-            DATA_OBJECT, MASTER_DATA, SLA, BPMN, CMMN, DMN, EVENT, CHANNEL, DOCUMENT, TEMPLATE);
+            DATA_OBJECT, MASTER_DATA, SLA, BPMN, CMMN, DMN, EVENT, CHANNEL, DOCUMENT, TEMPLATE,
+            ACTION, QUERY, SECURITY, SEQUENCE);
 
     private ModelTypes() {
     }

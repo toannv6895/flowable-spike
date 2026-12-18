@@ -20,6 +20,7 @@ import {
   type CasePlanNode, type CaseStateTone,
 } from './caseViewLogic';
 import { IconBtn, toastError, toastSuccess } from './ui';
+import { WorkActions } from './modeltypes/WorkActions';
 
 // Work case view model-driven: stage/task/milestone theo trạng thái,
 // quick menu trigger user event + thêm discretionary plan item,
@@ -321,6 +322,9 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
         }}>
           <Button>More Actions</Button>
         </Dropdown>
+        <WorkActions identity={identity} locale="vi" scopeType="cmmn"
+          scopeId={instance.id} definitionKey={definitionKey}
+          onExecuted={() => { void load(); onChanged?.(); }} />
       </div>
 
       {error && (

@@ -60,6 +60,19 @@ public final class AbacModels {
         }
     }
 
+    /**
+     * Parent instance relations (task in a case/process) for the
+     * security-policy validate-in-parent flags [observed flags,
+     * inferred semantics].
+     */
+    public record ParentContext(String resourceType, String resourceId,
+                                String owner, String assignee,
+                                List<String> candidateUsers,
+                                List<String> candidateGroups,
+                                List<String> participants,
+                                List<String> watchers, String initiator) {
+    }
+
     /** Instance relations + variables a policy evaluates against. */
     public record ResourceContext(String resourceType, String resourceId,
                                   String definitionKey, String owner,
@@ -69,7 +82,23 @@ public final class AbacModels {
                                   List<String> participants,
                                   List<String> watchers, String initiator,
                                   Map<String, Object> variables,
-                                  Set<String> policyKeys) {
+                                  Set<String> policyKeys,
+                                  ParentContext parent) {
+        /** Pre-parent-flags constructor (parent unknown/none). */
+        public ResourceContext(String resourceType, String resourceId,
+                               String definitionKey, String owner,
+                               String assignee,
+                               List<String> candidateUsers,
+                               List<String> candidateGroups,
+                               List<String> participants,
+                               List<String> watchers, String initiator,
+                               Map<String, Object> variables,
+                               Set<String> policyKeys) {
+            this(resourceType, resourceId, definitionKey, owner, assignee,
+                    candidateUsers, candidateGroups, participants, watchers,
+                    initiator, variables, policyKeys, null);
+        }
+
         public static ResourceContext empty(String resourceType,
                                             String resourceId) {
             return new ResourceContext(resourceType, resourceId, null, null,

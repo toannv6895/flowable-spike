@@ -23,6 +23,12 @@ import { SlaPanel } from './SlaPanel';
 import { EventRegistryPanel } from './eventregistry/EventRegistryPanel';
 import { DocumentModelEditor } from './documents/DocumentModelEditor';
 import { TemplateModelEditor } from './documents/TemplateModelEditor';
+import { ActionModelEditor } from './modeltypes/ActionModelEditor';
+import { QueryModelEditor } from './modeltypes/QueryModelEditor';
+import { SecurityModelEditor } from './modeltypes/SecurityModelEditor';
+import { SequenceModelEditor } from './modeltypes/SequenceModelEditor';
+import { modelTypesApi } from './modeltypes/api';
+import { defaultContent } from './modeltypes/logic';
 import { eventApi } from './eventregistry/api';
 import { newChannel, newEvent } from './eventregistry/logic';
 import { TestPanel } from './TestPanel';
@@ -34,7 +40,7 @@ import {
   ProfileOutlined, ReloadOutlined, RocketOutlined, RollbackOutlined,
   HistoryOutlined, LinkOutlined, SafetyCertificateOutlined, SearchOutlined,
   ThunderboltOutlined, UnorderedListOutlined, ApartmentOutlined,
-  ImportOutlined, FileTextOutlined, SnippetsOutlined,
+  ImportOutlined, FileTextOutlined, SnippetsOutlined, NumberOutlined,
 } from '@ant-design/icons';
 import { Hint, IconBtn, toastError, toastSuccess, toastWarning } from './ui';
 import {
@@ -56,7 +62,9 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   bpmn: <NodeIndexOutlined />, cmmn: <BranchesOutlined />,
   dmn: <ProfileOutlined />, event: <ThunderboltOutlined />,
   channel: <ApiOutlined />, document: <FileTextOutlined />,
-  template: <SnippetsOutlined />,
+  template: <SnippetsOutlined />, action: <ThunderboltOutlined />,
+  query: <SearchOutlined />, security: <SafetyCertificateOutlined />,
+  sequence: <NumberOutlined />,
 };
 
 const FormSpikePanel = lazy(() =>
@@ -728,7 +736,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                     <CloseOutlined />
                   </IconBtn>
                 </div>
-                <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/CMMN/DMN tạo kèm definition tối thiểu ở module gốc; loại khác tạo metadata registry." />
+                <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/CMMN/DMN/Document/Template/Action/Query/Security/Sequence tạo kèm definition tối thiểu ở module gốc." />
               </div>
             )}
             
@@ -1102,6 +1110,30 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel }: {
           modelName={model.name} saveTabId={`${model.type}/${model.key}`}
           onDirtyChange={onDirtyChange} />
       );
+    case 'action':
+      return (
+        <ActionModelEditor identity={identity} modelKey={model.refKey}
+          modelName={model.name} saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
+    case 'query':
+      return (
+        <QueryModelEditor identity={identity} modelKey={model.refKey}
+          modelName={model.name} saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
+    case 'security':
+      return (
+        <SecurityModelEditor identity={identity} modelKey={model.refKey}
+          modelName={model.name} saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
+    case 'sequence':
+      return (
+        <SequenceModelEditor identity={identity} modelKey={model.refKey}
+          modelName={model.name} saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
     case 'dataDictionary':
       return <DataDictionaryPanel identity={identity} saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} onDirtyChange={onDirtyChange} />;
     case 'dataObject':
@@ -1303,6 +1335,10 @@ async function createUnderlyingDefinition(
       // Backend bắt buộc >= 1 variation: seed variation text mặc định.
       await templatesApi.deploy(
         identity, key, defaultTemplateModelInput(key, name));
+    } else if (type === 'action' || type === 'query'
+      || type === 'security' || type === 'sequence') {
+      await modelTypesApi.deploy(
+        identity, type, key, defaultContent(type, key, name));
     } else if (type === 'event') {
       await eventApi.deployEvent(identity, {
         ...newEvent(), key, name,
