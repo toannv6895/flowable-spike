@@ -28,6 +28,10 @@ public final class ApiPaths {
             "/api/platform-api/document-definitions";
     public static final String SCOPED_DOCUMENT_DEFINITIONS =
             "/api/platform-api/{kind}/{scopeId}/document-definitions";
+    /** DOC-04 document model authoring (Design; editor UI inferred). */
+    public static final String DOCUMENT_MODELS =
+            "/api/platform-api/document-models";
+    public static final String DOCUMENT_MODEL = DOCUMENT_MODELS + "/{key}";
 
     private ApiPaths() {
     }

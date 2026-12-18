@@ -327,7 +327,7 @@ public class WorkTaskService {
             }
         }
         try {
-            ContentItemEntity folder = contentService.ensureScopeFolder(caller,
+            ContentItemEntity folder = contentService.uploadFolderForScope(caller,
                     ContentConstants.SCOPE_TASK, taskId);
             ContentItemEntity item = contentService.createLegacyFile(caller,
                     new ContentService.LegacyFileCommand(folder.getId(),

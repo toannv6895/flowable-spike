@@ -5,6 +5,7 @@ import java.util.Map;
 
 import com.example.spike.content.domain.ContentConstants;
 import com.example.spike.content.domain.ContentException;
+import com.example.spike.modeling.domain.ModelingException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -22,6 +23,16 @@ public class ContentExceptionHandler {
         if (e.getProblemId() != null) {
             body.put("problemId", e.getProblemId());
         }
+        body.put("message", e.getMessage());
+        int status = e.getStatus() > 0 ? e.getStatus() : 500;
+        return ResponseEntity.status(HttpStatus.valueOf(status)).body(body);
+    }
+
+    /** Design permission gate for document model authoring (DOC-04). */
+    @ExceptionHandler(ModelingException.class)
+    public ResponseEntity<Map<String, Object>> handleModeling(ModelingException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("errorCode", e.getErrorCode());
         body.put("message", e.getMessage());
         int status = e.getStatus() > 0 ? e.getStatus() : 500;
         return ResponseEntity.status(HttpStatus.valueOf(status)).body(body);

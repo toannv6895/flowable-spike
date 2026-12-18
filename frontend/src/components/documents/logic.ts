@@ -210,7 +210,19 @@ export function normalizeDefinitions(raw: unknown): DocumentDefinition[] {
     const id = asString(entry.id) ?? asString(entry.key);
     if (!id) return [];
     const key = asString(entry.key) ?? id;
-    return [{ id, key, name: asString(entry.name) ?? key }];
+    const forms = isRecord(entry.forms) ? entry.forms : undefined;
+    const slot = (name: string) => {
+      const node = forms?.[name];
+      const formKey = isRecord(node) ? asString(node.key) : asString(node);
+      return formKey ? { key: formKey } : undefined;
+    };
+    const create = slot('create');
+    const edit = slot('edit');
+    return [{
+      id, key, name: asString(entry.name) ?? key,
+      version: asNumber(entry.version),
+      ...(create || edit ? { forms: { create, edit } } : {}),
+    }];
   });
 }
 
@@ -300,4 +312,39 @@ export function destinationOptions(
     }
   }
   return options;
+}
+
+/**
+ * Metadata form for a definition: the create form when the type is first
+ * attached, the edit form when editing saved metadata; each slot falls
+ * back to the other (observed models often carry only one slot).
+ */
+export function metadataFormKey(
+  definition: DocumentDefinition | undefined,
+  mode: 'create' | 'edit',
+): string | undefined {
+  if (!definition?.forms) return undefined;
+  const primary = mode === 'create'
+    ? definition.forms.create?.key : definition.forms.edit?.key;
+  const fallback = mode === 'create'
+    ? definition.forms.edit?.key : definition.forms.create?.key;
+  return primary ?? fallback;
+}
+
+/**
+ * Form values -> metadataProperties strings (observed contract stores
+ * strings). Blanks drop out; arrays/objects JSON-encode.
+ */
+export function valuesToProperties(
+  values: Record<string, unknown>,
+): Record<string, string> {
+  const properties: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined || value === null || value === '') continue;
+    properties[key] = typeof value === 'string' ? value
+      : typeof value === 'number' || typeof value === 'boolean'
+        ? String(value)
+        : JSON.stringify(value);
+  }
+  return properties;
 }

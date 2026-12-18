@@ -16,9 +16,10 @@ public final class ModelTypes {
     public static final String DMN = "dmn";
     public static final String EVENT = "event";
     public static final String CHANNEL = "channel";
+    public static final String DOCUMENT = "document";
 
     public static final List<String> ALL = List.of(FORM, PAGE, SERVICE, DATA_DICTIONARY,
-            DATA_OBJECT, MASTER_DATA, SLA, BPMN, CMMN, DMN, EVENT, CHANNEL);
+            DATA_OBJECT, MASTER_DATA, SLA, BPMN, CMMN, DMN, EVENT, CHANNEL, DOCUMENT);
 
     private ModelTypes() {
     }

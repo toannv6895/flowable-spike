@@ -111,6 +111,9 @@ export const PLATFORM_API_BASE = '/api/platform-api';
 export const CONTENT_API_BASE = '/api/content-api/content-service';
 export const FOLDER_ITEMS_URL = `${PLATFORM_API_BASE}/folder-items`;
 export const DOCUMENT_DEFINITIONS_URL = `${PLATFORM_API_BASE}/document-definitions`;
+export const DOCUMENT_MODELS_URL = `${PLATFORM_API_BASE}/document-models`;
+export const documentModelUrl = (key: string): string =>
+  `${DOCUMENT_MODELS_URL}/${encodeURIComponent(key)}`;
 export const FOLDER_MIME_TYPE = 'inode/directory';
 export const DOC_UPLOAD_ACCEPT = '.pdf,.png,.jpg,.jpeg';
 
@@ -190,4 +193,10 @@ export const DOC_LABELS = {
   value: 'Value',
   removeRow: 'Remove',
   close: 'Close',
+  createForm: 'Create form',
+  editForm: 'Edit form',
+  documentModel: 'Document',
+  inUse: 'In use',
+  removeTypeTitle: 'Remove content type?',
+  removeTypeBody: 'Metadata stays saved.',
 } as const;

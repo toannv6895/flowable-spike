@@ -58,12 +58,19 @@ public class FormFileController {
     @PostMapping(ApiPaths.FILES)
     public Map<String, Object> upload(
             @RequestParam("file") MultipartFile file,
+            @RequestParam(required = false) String taskId,
+            @RequestParam(required = false) String caseInstanceId,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
+        String scopeType = taskId != null && !taskId.isBlank() ? "task"
+                : caseInstanceId != null && !caseInstanceId.isBlank()
+                        ? "cmmn" : null;
+        String scopeId = scopeType == null ? null
+                : "task".equals(scopeType) ? taskId : caseInstanceId;
         var stored = fileService.store(identity.effectiveTenant(), file,
-                identity.userId(), identity.isSystem());
+                identity.userId(), identity.isSystem(), scopeType, scopeId);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("fileId", stored.fileId());
         view.put("name", stored.name());

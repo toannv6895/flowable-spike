@@ -6,7 +6,9 @@ import java.util.List;
 import java.util.Map;
 
 import tools.jackson.databind.JsonNode;
+import com.example.spike.content.application.ContentDefinitionService;
 import com.example.spike.content.application.ContentService;
+import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.content.domain.ContentCaller;
 import com.example.spike.content.domain.ContentConstants;
 import com.example.spike.content.domain.ContentException;
@@ -37,11 +39,18 @@ import org.springframework.web.multipart.MultipartFile;
 public class ContentController {
 
     private final ContentService service;
+    private final ContentDefinitionService definitions;
     private final ContentCallerFactory callers;
+    private final ModelingAccessControl designAccess;
 
-    public ContentController(ContentService service, ContentCallerFactory callers) {
+    public ContentController(ContentService service,
+                             ContentDefinitionService definitions,
+                             ContentCallerFactory callers,
+                             ModelingAccessControl designAccess) {
         this.service = service;
+        this.definitions = definitions;
         this.callers = callers;
+        this.designAccess = designAccess;
     }
 
     @GetMapping(ApiPaths.FOLDER_ITEMS)
@@ -256,6 +265,82 @@ public class ContentController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         return service.scopedDefinitions(caller(user, tenant, groups), kind, scopeId);
+    }
+
+    // --- DOC-04 document model authoring (Design permission) -------------
+
+    @GetMapping(ApiPaths.DOCUMENT_MODELS)
+    public Map<String, Object> documentModels(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        String tenantId = designRead(user, tenant, groups);
+        return Map.of("items", definitions.listModels(tenantId).stream()
+                .map(ContentController::modelView).toList());
+    }
+
+    @GetMapping(ApiPaths.DOCUMENT_MODEL)
+    public Map<String, Object> documentModel(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return modelView(definitions.getModel(designRead(user, tenant, groups), key));
+    }
+
+    @PutMapping(ApiPaths.DOCUMENT_MODEL)
+    public Map<String, Object> deployDocumentModel(
+            @PathVariable String key,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return modelView(definitions.deployModel(
+                designWrite(user, tenant, groups), key, body));
+    }
+
+    @DeleteMapping(ApiPaths.DOCUMENT_MODEL)
+    public ResponseEntity<Void> deleteDocumentModel(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        definitions.deleteModel(designWrite(user, tenant, groups), key);
+        return ResponseEntity.noContent().build();
+    }
+
+    private String designRead(String user, String tenant, String groups) {
+        var identity = designAccess.identity(user, tenant, groups);
+        designAccess.requireRead(identity);
+        return identity.effectiveTenant();
+    }
+
+    private String designWrite(String user, String tenant, String groups) {
+        var identity = designAccess.identity(user, tenant, groups);
+        designAccess.requireWrite(identity);
+        return identity.effectiveTenant();
+    }
+
+    private static Map<String, Object> modelView(
+            ContentDefinitionService.DocumentModel model) {
+        Map<String, Object> view = new java.util.LinkedHashMap<>();
+        view.put("id", model.id());
+        view.put("key", model.key());
+        view.put("name", model.name());
+        view.put("version", model.version());
+        Map<String, Object> forms = new java.util.LinkedHashMap<>();
+        if (model.createFormKey() != null) {
+            forms.put("create", Map.of("key", model.createFormKey()));
+        }
+        if (model.editFormKey() != null) {
+            forms.put("edit", Map.of("key", model.editFormKey()));
+        }
+        view.put("forms", forms);
+        view.put("createFormKey", model.createFormKey());
+        view.put("editFormKey", model.editFormKey());
+        view.put("usageCount", model.usageCount());
+        view.put("updatedAt", String.valueOf(model.updatedAt()));
+        return view;
     }
 
     private ResponseEntity<byte[]> download(ContentService.DownloadedFile file) {

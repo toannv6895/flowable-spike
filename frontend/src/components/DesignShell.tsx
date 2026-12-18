@@ -5,7 +5,7 @@ import {
   MODEL_TYPES, ModelType,
 } from '../api/design';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
-import { describeError, FormApiError, workApi } from '../formspike/api';
+import { describeError, documentsApi, FormApiError, workApi } from '../formspike/api';
 import { DataDictionaryPanel } from './DataDictionaryPanel';
 import { DataObjectsPanel } from './DataObjectsPanel';
 import { DefinitionDetail } from './DefinitionDetail';
@@ -15,6 +15,7 @@ import { MasterDataPanel } from './MasterDataPanel';
 import { OpenApiImport } from './OpenApiImport';
 import { SlaPanel } from './SlaPanel';
 import { EventRegistryPanel } from './eventregistry/EventRegistryPanel';
+import { DocumentModelEditor } from './documents/DocumentModelEditor';
 import { eventApi } from './eventregistry/api';
 import { newChannel, newEvent } from './eventregistry/logic';
 import { TestPanel } from './TestPanel';
@@ -26,7 +27,7 @@ import {
   ProfileOutlined, ReloadOutlined, RocketOutlined, RollbackOutlined,
   HistoryOutlined, LinkOutlined, SafetyCertificateOutlined, SearchOutlined,
   ThunderboltOutlined, UnorderedListOutlined, ApartmentOutlined,
-  ImportOutlined,
+  ImportOutlined, FileTextOutlined,
 } from '@ant-design/icons';
 import { Hint, IconBtn, toastError, toastSuccess, toastWarning } from './ui';
 import {
@@ -47,7 +48,7 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   masterData: <UnorderedListOutlined />, sla: <SafetyCertificateOutlined />,
   bpmn: <NodeIndexOutlined />, cmmn: <BranchesOutlined />,
   dmn: <ProfileOutlined />, event: <ThunderboltOutlined />,
-  channel: <ApiOutlined />,
+  channel: <ApiOutlined />, document: <FileTextOutlined />,
 };
 
 const FormSpikePanel = lazy(() =>
@@ -1074,6 +1075,12 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel }: {
       );
     case 'service':
       return <ServiceModelEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />;
+    case 'document':
+      return (
+        <DocumentModelEditor identity={identity} modelKey={model.refKey}
+          modelName={model.name} saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
     case 'dataDictionary':
       return <DataDictionaryPanel identity={identity} saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} onDirtyChange={onDirtyChange} />;
     case 'dataObject':
@@ -1269,6 +1276,8 @@ async function createUnderlyingDefinition(
       definition.name = name;
       definition.baseUrl = 'http://localhost:18080';
       await api.deployDefinition(identity, definition);
+    } else if (type === 'document') {
+      await documentsApi.deployModel(identity, key, { name });
     } else if (type === 'event') {
       await eventApi.deployEvent(identity, {
         ...newEvent(), key, name,
