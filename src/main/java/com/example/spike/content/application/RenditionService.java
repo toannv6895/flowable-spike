@@ -110,6 +110,22 @@ public class RenditionService {
     }
 
     /**
+     * Hub DOC-11 admin preview: tenant-scoped, bypasses the Work
+     * document permission (the Hub gate already ran).
+     */
+    @Transactional
+    public synchronized RenditionFile thumbnailForHub(String tenant,
+                                                      String id) {
+        return renditionForTenant(tenant, id,
+                ContentConstants.RENDITION_THUMBNAIL);
+    }
+
+    @Transactional
+    public synchronized RenditionFile pdfForHub(String tenant, String id) {
+        return renditionForTenant(tenant, id, ContentConstants.RENDITION_PDF);
+    }
+
+    /**
      * Delete rendition rows + bytes for deleted content items. Called by
      * ContentService.deleteRows so chain/folder/form-file deletes all
      * clean the cache; missing bytes delete cleanly.
@@ -151,6 +167,14 @@ public class RenditionService {
             throw ContentException.forbidden(
                     "Permission " + ContentConstants.PERM_VIEW + " is required");
         }
+        return renditionForTenant(tenant, id, kind);
+    }
+
+    private RenditionFile renditionForTenant(String tenant, String id,
+                                             String kind) {
+        ContentItemEntity item = itemRepository.findByIdAndTenantId(id, tenant)
+                .orElseThrow(() -> ContentException.notFound(
+                        "Content item " + id + " not found"));
         boolean thumbnail = ContentConstants.RENDITION_THUMBNAIL.equals(kind);
         boolean convertible = !item.isFolder() && (thumbnail
                 ? thumbnailConvertible(item.getMimeType())

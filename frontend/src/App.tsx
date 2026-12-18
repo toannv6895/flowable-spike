@@ -11,7 +11,7 @@ import {
 import {
   ApartmentOutlined, AppstoreOutlined, CheckOutlined, DownOutlined,
   ImportOutlined, InboxOutlined, PartitionOutlined,
-  SafetyCertificateOutlined, UnorderedListOutlined,
+  SafetyCertificateOutlined, ToolOutlined, UnorderedListOutlined,
 } from '@ant-design/icons';
 import { parsePageHash } from './components/workspaceapp/logic';
 import { LocaleSelect } from './components/ui';
@@ -22,12 +22,16 @@ const WorkPanel = lazy(() =>
   import('./components/WorkPanel').then((m) => ({ default: m.WorkPanel })),
 );
 
+const HubShell = lazy(() =>
+  import('./components/hub/HubShell').then((m) => ({ default: m.HubShell })),
+);
+
 // Orchestrate Studio shell: top navigation Design | Work. Design hosts the
 // workspace/app/model registry with every existing editor embedded; Work is
 // the unchanged operator inbox. Identity bar (tenant/user/groups stand-in
 // for OIDC) stays visible in both.
 
-type Area = 'design' | 'work';
+type Area = 'design' | 'work' | 'hub';
 
 const IDENTITY_STORAGE_KEY = 'service-registry-identity';
 
@@ -42,6 +46,7 @@ function loadIdentity(): Identity {
       if (saved.user === 'olivia') {
         groups.add('access-events');
         groups.add('access-channels');
+        groups.add('access-hub');
       }
       return {
         tenant: saved.tenant ?? 'default',
@@ -54,7 +59,7 @@ function loadIdentity(): Identity {
   }
   // Mặc định khớp identity seed backend (olivia: access-forms/slas/events/channels + approvers/managers)
   // để inbox mine/claim thấy task candidateGroups=approvers ngay.
-  return { tenant: 'default', user: 'olivia', groups: 'access-forms,access-slas,access-events,access-channels,approvers,managers' };
+  return { tenant: 'default', user: 'olivia', groups: 'access-forms,access-slas,access-events,access-channels,access-hub,approvers,managers' };
 }
 
 export default function App() {
@@ -200,6 +205,10 @@ export default function App() {
             onClick={() => setArea('work')}>
             <InboxOutlined aria-hidden /> Work
           </button>
+          <button type="button" className={`tab${area === 'hub' ? ' active' : ''}`}
+            onClick={() => setArea('hub')}>
+            <ToolOutlined aria-hidden /> Hub
+          </button>
         </nav>
         <div className="row topbar-actions">
           <LocaleSelect value={locale} onChange={setLocale} />
@@ -221,6 +230,11 @@ export default function App() {
             onLocaleChange={setLocale}
             pendingDocument={pendingDocument}
             onPendingDocumentConsumed={() => setPendingDocument(null)} />
+        </Suspense>
+      )}
+      {area === 'hub' && (
+        <Suspense fallback={<p className="muted">Loading…</p>}>
+          <HubShell identity={identity} />
         </Suspense>
       )}
     </div>

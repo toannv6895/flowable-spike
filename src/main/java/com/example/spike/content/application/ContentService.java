@@ -607,6 +607,44 @@ public class ContentService {
     }
 
     /**
+     * Hub DOC-11 admin delete: tenant-scoped, bypasses the Work
+     * document permission (the Hub gate already ran) but keeps the
+     * special-folder guard and the full chain/subtree cleanup. The
+     * Hub layer writes the operator audit row.
+     */
+    @Transactional
+    public void deleteForHub(String tenant, String id) {
+        ContentItemEntity item = requiredItem(tenant, id);
+        if (item.isFolder() && item.isSpecial()) {
+            throw specialFolder(item);
+        }
+        if (item.isFolder()) {
+            List<ContentItemEntity> rows = subtreeRows(tenant, item);
+            for (ContentItemEntity row : rows) {
+                if (row.isFolder() && row.isSpecial()) {
+                    throw specialFolder(row);
+                }
+            }
+            deleteRows(rows);
+        } else {
+            deleteRows(chain(tenant, item));
+        }
+    }
+
+    /** Hub DOC-11 admin download: tenant-scoped, latest version. */
+    @Transactional(readOnly = true)
+    public DownloadedFile downloadForHub(String tenant, String id) {
+        ContentItemEntity item = requiredItem(tenant, id);
+        ContentItemEntity target = latest(tenant, item);
+        if (target.isFolder()) {
+            throw ContentException.invalid(ContentConstants.ERR_INVALID,
+                    "A folder has no file data");
+        }
+        return new DownloadedFile(target.getName(), target.getMimeType(),
+                target.getSize(), readBytes(target));
+    }
+
+    /**
      * Delete rows + bytes + legacy links (form_file row / engine
      * attachment) + DOC-08 rendition cache rows/bytes for every row, so
      * chain, folder-subtree and form-file deletes all clean renditions.
