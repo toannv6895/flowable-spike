@@ -42,6 +42,7 @@ import { Segmented } from 'antd';
 import { mergeLatestCase } from './caseViewLogic';
 import { Hint, IconBtn, LocaleSelect } from './ui';
 import { WorkspaceAppWork } from './workspaceapp/WorkspaceAppWork';
+import { DashboardsPanel } from './DashboardsPanel';
 import { parsePageHash } from './workspaceapp/logic';
 import { WorkspaceAppRef } from './workspaceapp/api';
 
@@ -420,6 +421,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       onNavigate={navigateHash}
     >
     <div>
+      <DashboardsPanel identity={identity} />
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0 }}>Work</h2>
