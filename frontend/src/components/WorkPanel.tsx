@@ -28,7 +28,7 @@ import { FormProblems } from './FormProblems';
 import { UploadedFilesPanel } from './UploadedFilesPanel';
 import {
   ApartmentOutlined, AppstoreOutlined, BarChartOutlined, CheckSquareOutlined,
-  CloseOutlined, DashboardOutlined, FolderOutlined, FormOutlined, HomeOutlined,
+  CloseOutlined, DashboardOutlined, EyeOutlined, FolderOutlined, FormOutlined, HomeOutlined,
   InboxOutlined, MoreOutlined, PlayCircleOutlined, PlusOutlined,
   ReloadOutlined, RocketOutlined, SearchOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
@@ -680,14 +680,28 @@ export function WorkPanel({ identity, locale }: {
         <div className="work-listcards">
           {section === 'tasks'
             ? visibleTasks.map((t) => (
-                  <button key={t.taskId} type="button"
+                  <div key={t.taskId} role="button" tabIndex={0}
                     className={`work-listcard${detailTask?.taskId === t.taskId ? ' active' : ''}`}
-                    onClick={() => selectTask(t)}>
+                    onClick={() => selectTask(t)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') selectTask(t); }}>
                     <strong>{t.name}</strong>
                     <span>Created: {formatDate(t.createTime)}</span>
                     <span>Due: {t.dueDate ? formatDate(t.dueDate) : 'No due date'}</span>
-                    <span className="work-open">○ Open</span>
-                  </button>))
+                    <span className="row" style={{ justifyContent: 'space-between' }}>
+                      <span className="work-open">○ Open</span>
+                      <span className="row" style={{ gap: 2 }}
+                        onClick={(e) => e.stopPropagation()}>
+                        <IconBtn label="Mở form"
+                          disabled={taskLoading && selectedTask?.taskId === t.taskId}
+                          onClick={() => void openTask(t)}>
+                          <FormOutlined />
+                        </IconBtn>
+                        <IconBtn label="Xem chi tiết" onClick={() => selectTask(t)}>
+                          <EyeOutlined />
+                        </IconBtn>
+                      </span>
+                    </span>
+                  </div>))
             : visibleWorkItems.map((i) => (
                   <button key={`${i.kind}-${i.id}`} type="button"
                     className={`work-listcard${selectedWorkKey === `${i.kind}-${i.id}` ? ' active' : ''}`}
@@ -708,139 +722,17 @@ export function WorkPanel({ identity, locale }: {
         && !selectedCaseView && !scopeInstance && (
         <section className="card work-empty-detail"><p className="muted">Chưa có mục nào.</p></section>
       )}
-      <section className="card" style={{ marginBottom: 16, display: section === 'tasks' ? undefined : 'none' }}>
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0 }}>Task ({visibleTasks.length})</h2>
-          <Segmented value={taskFilter} onChange={(v) => setTaskFilter(String(v))}
-            options={[
-              { value: 'forMe', label: `For me (${taskCounts.forMe ?? 0})` },
-              { value: 'createdByMe', label: `Created by me (${taskCounts.createdByMe ?? 0})` },
-              { value: 'open', label: `Open (${taskCounts.open ?? 0})` },
-              { value: 'unassigned', label: `Unassigned (${taskCounts.unassigned ?? 0})` },
-            ]} />
-        </div>
-        {visibleTasks.length === 0 && !loadingTasks && (
-          <p className="muted">Chưa có mục nào.</p>
-        )}
-        {visibleTasks.length > 0 && (
-          <div style={{ overflowX: 'auto' }}>
-            <table>
-              <thead>
-                <tr>
-                  <th>Task</th>
-                  <th>Assignee</th>
-                  <th>Candidate</th>
-                  <th>Tạo</th>
-                  <th>Due</th>
-                  <th>SLA</th>
-                  <th>Instance</th>
-                  <th>Form</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {visibleTasks.map((task) => (
-                  <tr key={task.taskId}>
-                    <td>
-                      <button type="button" className="work-task-link"
-                        onClick={() => selectTask(task)}>
-                        <CheckSquareOutlined aria-hidden />
-                        <span>{task.name}</span>
-                      </button>
-                    </td>
-                    <td>{task.assignee ?? '—'}</td>
-                    <td>
-                      {task.candidateUsers.length > 0 && (
-                        <div title="Candidate user"><UserOutlined aria-hidden />{' '}
-                          {task.candidateUsers.join(', ')}</div>
-                      )}
-                      {task.candidateGroups.length > 0 && (
-                        <div title="Candidate group"><TeamOutlined aria-hidden />{' '}
-                          {task.candidateGroups.join(', ')}</div>
-                      )}
-                      {task.candidateUsers.length === 0
-                        && task.candidateGroups.length === 0 && '—'}
-                    </td>
-                    <td>{formatDate(task.createTime)}</td>
-                    <td>{formatDate(task.dueDate)}</td>
-                    <td>
-                      {task.sla ? (
-                        <span title={[
-                          task.sla.breached ? 'Breached' : 'On track',
-                          task.sla.completionDue
-                            ? `completion ${formatDate(task.sla.completionDue)}` : '',
-                          task.sla.reactionDue
-                            ? `reaction ${formatDate(task.sla.reactionDue)}` : '',
-                        ].filter(Boolean).join(' · ')}>
-                          <span aria-hidden
-                            className={`status-dot ${task.sla.breached ? 'new' : 'clean'}`} />{' '}
-                          {task.sla.state ?? 'SLA'}
-                        </span>
-                      ) : '—'}
-                    </td>
-                    <td>{task.caseInstanceId ? 'Case' : task.processInstanceId ? 'Process' : '—'}</td>
-                    <td>{task.formKey ?? '—'}</td>
-                    <td>
-                      <div className="row">
-                        {!task.assignee && (
-                          <button type="button" className="btn"
-                            disabled={claimingId === task.taskId}
-                            onClick={() => void claimTask(task)}>
-                            {claimingId === task.taskId ? 'Claim…' : 'Claim'}
-                          </button>
-                        )}
-                        <IconBtn label="Mở form"
-                          disabled={taskLoading && selectedTask?.taskId === task.taskId}
-                          onClick={() => void openTask(task)}>
-                          <FormOutlined />
-                        </IconBtn>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      {detailTask && (
+      {section === 'tasks' && detailTask && (
         <TaskDetailPanel identity={identity} task={detailTask}
           onClose={() => { setDetailTask(null); setTaskAutoSuppressed(true); }}
           onChanged={() => void refreshTasks(false)}
           onOpenForm={() => void openTask(detailTask)} />
       )}
-      <div style={{ display: 'none' }}><InstanceSection
-        title={`Process (${processInstances.length})`}
-        instances={processInstances}
-        loading={loadingInstances}
-        emptyText="Chưa có process."
-        scopeLoading={scopeLoading}
-        selectedId={scopeInstance?.scopeType === 'process' ? scopeInstance.id : null}
-        onOpen={(instance) => void openScopeForm(instance)}
-      />
-      <InstanceSection
-        title={`Case (${displayedCaseInstances.length})`}
-        instances={displayedCaseInstances}
-        loading={loadingInstances}
-        emptyText="Chưa có case."
-        scopeLoading={scopeLoading}
-        selectedId={scopeInstance?.scopeType === 'case' ? scopeInstance.id : null}
-        onOpen={(instance) => void openScopeForm(instance)}
-        onOpenCaseView={setSelectedCaseView}
-        selectedCaseViewId={selectedCaseView?.id ?? null}
-        recentId={latestCase?.caseInstanceId ?? null}
-        hint={'Case view: GET /api/modeling/cases/{id}/view. Case modeling '
-          + 'start gần nhất được chèn vào list nếu '
-          + 'GET /api/work/case-instances chưa liệt kê (chỉ nhớ id/key/tenant '
-          + 'trên trình duyệt này).'}
-      />
-      </div>
       {instanceError && (
         <div className="alert error" style={{ marginBottom: 16 }}>{instanceError}</div>
       )}
 
-      {selectedCaseView && (
+      {section === 'work' && selectedCaseView && (
         <CaseViewPanel
           key={`${identity.tenant}-${selectedCaseView.id}`}
           identity={identity}
@@ -856,7 +748,7 @@ export function WorkPanel({ identity, locale }: {
         />
       )}
 
-      {scopeInstance && (
+      {section === 'work' && scopeInstance && (
         <section className="card" style={{ marginBottom: 16 }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0 }}>
