@@ -1411,11 +1411,7 @@ html, body { overflow-x: clip; }
 .work-listcard.active{border-color:#2563eb;background:#eff6ff}
 .work-listcard span{color:var(--muted,#6b7280);font-size:13px}
 .work-listcard .work-open{color:#2563eb}
-.work-task-link{display:inline-flex;white-space:nowrap;align-items:center;gap:7px;background:none;border:none;padding:2px 0;cursor:pointer;font:inherit;font-weight:600;color:#1f2937;text-align:left}
-.work-task-link .anticon{color:#2563eb;font-size:15px;flex:none}
-.work-task-link:hover{color:#2563eb}
-.work-task-link:hover span{text-decoration:underline}
-.work-task-link:focus-visible{outline:2px solid #2563eb;outline-offset:2px;border-radius:4px}
+.work-task-name{font-weight:600;color:#1f2937;white-space:nowrap}
 .work-empty{margin:4px 2px}
 .work-empty-detail{display:flex;align-items:center;justify-content:center;min-height:160px;text-align:center}
 .work-report-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
