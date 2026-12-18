@@ -6,16 +6,21 @@ import {
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import {
-  describeError, documentsApi,
+  describeError, documentsApi, workApi,
   type DocumentDefinition, type DocumentItem,
 } from '../../formspike/api';
+import { normalizeFormDefinition } from '../../formspike/normalize';
+import type { FormSchema } from '../../formspike/schema';
+import { validateComponents } from '../../formspike/validation';
+import { AntdFormView } from '../AntdFormView';
 import { DOC_LABELS, DOC_UPLOAD_ACCEPT } from '../../formspike/constants';
 import { IconBtn, toastError, toastSuccess } from '../ui';
 import { saveBlob } from './blob';
 import {
   canDownload, canEdit, fileKind, formatDocDate, formatSize,
-  normalizeDefinitions, normalizeMetadata, normalizeVersions,
-  propertiesToRows, rowsToProperties, versionLabel, type MetadataRow,
+  metadataFormKey, normalizeDefinitions, normalizeMetadata, normalizeVersions,
+  propertiesToRows, rowsToProperties, valuesToProperties, versionLabel,
+  type MetadataRow,
 } from './logic';
 
 // File detail: inline preview (image/PDF blob), content type + metadata
@@ -30,8 +35,13 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [definitions, setDefinitions] = useState<DocumentDefinition[]>([]);
   const [definitionId, setDefinitionId] = useState<string | undefined>();
+  const [attachedId, setAttachedId] = useState<string | undefined>();
   const [rows, setRows] = useState<MetadataRow[]>([]);
   const [versions, setVersions] = useState<DocumentItem[]>([]);
+  const [schema, setSchema] = useState<FormSchema | null>(null);
+  const [formValues, setFormValues] = useState<Record<string, unknown>>({});
+  const [savedProperties, setSavedProperties] =
+    useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const versionInputRef = useRef<HTMLInputElement>(null);
@@ -47,8 +57,12 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
     setLoading(true);
     setPreviewUrl(null);
     setRows([]);
+    setSchema(null);
+    setFormValues({});
+    setSavedProperties({});
     setVersions([]);
     setDefinitionId(item.definitionId);
+    setAttachedId(item.definitionId);
     const kind = fileKind(item);
     void (async () => {
       const [defs, metadata, versionList, preview] = await Promise.allSettled([
@@ -66,8 +80,14 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
       if (metadata.status === 'fulfilled') {
         const state = normalizeMetadata(metadata.value);
         setRows(propertiesToRows(state.properties));
-        const byType = loadedDefs.find((def) => def.key === state.type);
-        if (byType) setDefinitionId(byType.id);
+        setSavedProperties(state.properties);
+        setFormValues(state.properties);
+        const byType = loadedDefs.find((def) => def.key === state.type)
+          ?? loadedDefs.find((def) => def.id === state.type);
+        if (byType) {
+          setDefinitionId(byType.id);
+          setAttachedId((current) => current ?? byType.id);
+        }
       }
       if (versionList.status === 'fulfilled') {
         setVersions(normalizeVersions(versionList.value));
@@ -89,6 +109,32 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
     };
   }, [identity, item]);
 
+  const selectedDefinition = definitions.find((def) => def.id === definitionId);
+  const formMode = definitionId && definitionId === attachedId ? 'edit' : 'create';
+  const metadataForm = metadataFormKey(selectedDefinition, formMode);
+
+  useEffect(() => {
+    if (!metadataForm) {
+      setSchema(null);
+      return;
+    }
+    let cancelled = false;
+    workApi.getFormDefinition(identity, metadataForm)
+      .then((definition) => {
+        if (cancelled) return;
+        const normalized = normalizeFormDefinition(definition, metadataForm);
+        // Metadata form is a plain form without outcomes/submit.
+        setSchema(normalized ? { ...normalized, outcomes: [] } : null);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setSchema(null);
+          toastError(describeError(error));
+        }
+      });
+    return () => { cancelled = true; };
+  }, [identity, metadataForm, item?.id]);
+
   if (!item) return null;
   const kind = fileKind(item);
   const editable = canEdit(item);
@@ -101,7 +147,36 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
     }
   };
 
+  const changeDefinition = (value: string | undefined) => {
+    // Removing the type warns first (observed UI behaviour); the server
+    // keeps saved metadata, only the type link goes away.
+    if (!value && attachedId) {
+      Modal.confirm({
+        title: DOC_LABELS.removeTypeTitle,
+        content: DOC_LABELS.removeTypeBody,
+        okText: DOC_LABELS.delete,
+        cancelText: DOC_LABELS.cancel,
+        onOk: () => {
+          setDefinitionId(undefined);
+          setFormValues(savedProperties);
+        },
+      });
+      return;
+    }
+    setDefinitionId(value);
+    setFormValues(savedProperties);
+  };
+
   const saveMetadata = async () => {
+    // Required/validation from the metadata form schema blocks save in
+    // the UI; the server stays non-validating (observed contract).
+    if (schema) {
+      const errors = validateComponents(schema.components, formValues);
+      if (errors.length > 0) {
+        toastError(errors.map((entry) => entry.message).join(' · '));
+        return;
+      }
+    }
     setSaving(true);
     try {
       const definition = definitions.find((def) => def.id === definitionId);
@@ -110,7 +185,9 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
           { definitionId: definitionId || null });
       }
       await documentsApi.saveMetadata(identity, item.id, {
-        ...rowsToProperties(rows),
+        ...(schema
+          ? { ...savedProperties, ...valuesToProperties(formValues) }
+          : rowsToProperties(rows)),
         ...(definition ? { type: definition.id } : {}),
       });
       toastSuccess(DOC_LABELS.save);
@@ -213,10 +290,21 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
         aria-label={DOC_LABELS.contentType}
         style={{ width: '100%', marginBottom: 8 }}
         value={definitionId}
-        onChange={(value) => setDefinitionId(value)}
+        onChange={changeDefinition}
         options={definitions.map((def) => ({ value: def.id, label: def.name }))}
       />
-      {rows.map((row, index) => (
+      {schema && editable ? (
+        <div className="doc-metadata-form">
+          <AntdFormView
+            key={`${metadataForm}/${formMode}/${item.id}`}
+            identity={identity}
+            schema={schema}
+            locale="vi"
+            initialData={savedProperties}
+            onDataChange={setFormValues}
+          />
+        </div>
+      ) : rows.map((row, index) => (
         <div key={index} className="doc-meta-row">
           <Input placeholder={DOC_LABELS.key} aria-label={DOC_LABELS.key}
             disabled={!editable} value={row.key}
@@ -237,10 +325,12 @@ export function DocumentDetailDrawer({ identity, item, onClose, onChanged }: {
       ))}
       {editable && (
         <div className="row" style={{ marginTop: 8 }}>
-          <Button icon={<PlusOutlined aria-hidden />}
-            onClick={() => setRows((current) => [...current, { key: '', value: '' }])}>
-            {DOC_LABELS.addRow}
-          </Button>
+          {!schema && (
+            <Button icon={<PlusOutlined aria-hidden />}
+              onClick={() => setRows((current) => [...current, { key: '', value: '' }])}>
+              {DOC_LABELS.addRow}
+            </Button>
+          )}
           <Button type="primary" loading={saving}
             onClick={() => void saveMetadata()}>
             {DOC_LABELS.save}

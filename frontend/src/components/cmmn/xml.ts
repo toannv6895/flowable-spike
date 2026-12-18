@@ -670,7 +670,7 @@ export async function cmmnGraphToXml(
         for (const field of CMMN_CASE_PROP_FIELDS) {
           if (field === 'documentation') continue;
           const value = graph.caseProps?.[field];
-          if (value) attrs[field] = value;
+          if (value) attrs[field] = String(value);
         }
         const contract = formatDataContract(graph.variables)
           .split('\n').join('; ');

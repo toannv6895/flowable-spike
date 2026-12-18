@@ -84,6 +84,12 @@ public final class ContentConstants {
     public static final String PROBLEM_DEFINITION_NOT_FOUND = "definitionNotFound";
     public static final String PROBLEM_SCOPE_NOT_FOUND = "scopeNotFound";
     public static final String PROBLEM_CONTENT_NOT_AVAILABLE = "contentNotAvailable";
+    public static final String PROBLEM_DEFINITION_IN_USE = "definitionInUse";
+    public static final String PROBLEM_FORM_NOT_FOUND = "metadataFormNotFound";
+    public static final String ERR_CONFLICT = "CONTENT_CONFLICT";
+
+    /** Document model key shape (own-decision, matches other model keys). */
+    public static final String MODEL_KEY_PATTERN = "[A-Za-z][A-Za-z0-9_-]*";
 
     private ContentConstants() {
     }

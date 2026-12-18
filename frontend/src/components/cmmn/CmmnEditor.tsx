@@ -1279,6 +1279,15 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 'reviewer:loan-reviewers; approver')}
               {field('Category', 'Phân loại case.', graph.caseProps?.category,
                 (v) => patchCase({ category: v }))}
+              {flag('Documents on root only',
+                'Tài liệu của case con/task gắn vào root case; root hiện ở con.',
+                graph.caseProps?.documentsOnlyOnRootInstance === true
+                  || String(graph.caseProps?.documentsOnlyOnRootInstance) === 'true',
+                (v) => patchCase({ documentsOnlyOnRootInstance: v || undefined }))}
+              {field('Document folder path',
+                'Thư mục con cho file upload, vd Hồ sơ/Gốc.',
+                graph.caseProps?.documentFolderPath,
+                (v) => patchCase({ documentFolderPath: v }), 'Hồ sơ/Gốc')}
               {field('Documentation', 'Mô tả case.',
                 graph.caseProps?.documentation,
                 (v) => patchCase({ documentation: v }))}

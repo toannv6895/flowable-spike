@@ -1,5 +1,6 @@
 package com.example.spike.content.infrastructure.persistence;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,4 +27,7 @@ public interface ContentItemRepository extends JpaRepository<ContentItemEntity, 
     Optional<ContentItemEntity> findByTenantIdAndLegacyId(String tenantId, String legacyId);
 
     boolean existsByTenantIdAndLegacyId(String tenantId, String legacyId);
+
+    long countByTenantIdAndDefinitionIdIn(String tenantId,
+                                          Collection<String> definitionIds);
 }

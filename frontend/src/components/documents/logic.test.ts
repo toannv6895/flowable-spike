@@ -3,7 +3,8 @@ import type { DocumentItem } from '../../formspike/api';
 import {
   buildBreadcrumb, canCreateIn, canDelete, canEdit, canMoveCopy,
   canNewVersion, destinationOptions, fileKind, formatDocDate, formatSize,
-  hasPermission, isFolder, normalizeDefinitions, normalizeFolder,
+  hasPermission, isFolder, metadataFormKey, normalizeDefinitions,
+  normalizeFolder, valuesToProperties,
   normalizeMetadata, normalizeVersions, propertiesToRows, rowsToProperties,
   sortItems, versionLabel,
 } from './logic';
@@ -151,6 +152,32 @@ describe('documents normalizers', () => {
     expect(rowsToProperties([
       { key: ' a ', value: '9' }, { key: '', value: 'x' }, { key: 'a', value: '10' },
     ])).toEqual({ a: '10' });
+  });
+
+  it('keeps metadata form slots and picks create/edit with fallback', () => {
+    const [both, editOnly, plain] = normalizeDefinitions({
+      items: [
+        { id: 'a', key: 'a', name: 'A', version: 2,
+          forms: { create: { key: 'fc' }, edit: { key: 'fe' } } },
+        { id: 'b', key: 'b', name: 'B', forms: { edit: { key: 'fe2' } } },
+        { id: 'c', key: 'c', name: 'C' },
+      ],
+    });
+    expect(both.version).toBe(2);
+    expect(metadataFormKey(both, 'create')).toBe('fc');
+    expect(metadataFormKey(both, 'edit')).toBe('fe');
+    expect(metadataFormKey(editOnly, 'create')).toBe('fe2');
+    expect(metadataFormKey(plain, 'edit')).toBeUndefined();
+    expect(metadataFormKey(undefined, 'create')).toBeUndefined();
+  });
+
+  it('stringifies form values into metadataProperties', () => {
+    expect(valuesToProperties({
+      vendor: 'ACME', amount: 10, signed: true, empty: '', nil: null,
+      tags: ['a'],
+    })).toEqual({
+      vendor: 'ACME', amount: '10', signed: 'true', tags: '["a"]',
+    });
   });
 });
 

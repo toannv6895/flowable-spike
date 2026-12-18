@@ -1490,3 +1490,14 @@ html, body { overflow-x: clip; }
   .doc-crumb{max-width:110px}
   .doc-preview-pdf{height:320px}
 }
+
+/* DOC-04 document model editor fields */
+.doc-model-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.doc-model-fields label { display: grid; gap: 4px; min-width: 0; }
+.doc-model-fields label > span { font-size: 12px; opacity: 0.75; }
+.doc-metadata-form { margin-bottom: 8px; }

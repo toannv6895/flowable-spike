@@ -61,6 +61,18 @@ public class FormFileService {
     @Transactional
     public StoredFile store(String tenantId, MultipartFile file, String actor,
                             boolean system) {
+        return store(tenantId, file, actor, system, null, null);
+    }
+
+    /**
+     * Store with optional work scope (task/case): when given, the file
+     * lands in the scope folder after the case-model document config
+     * (root instance + folder path) instead of Personal. Without scope
+     * the previous Personal behaviour is unchanged.
+     */
+    @Transactional
+    public StoredFile store(String tenantId, MultipartFile file, String actor,
+                            boolean system, String scopeType, String scopeId) {
         if (file == null) {
             throw new FormException(ErrorCodes.FILE_INVALID, 400, ProblemIds.FILE_EMPTY,
                     "Uploaded file is empty");
@@ -74,8 +86,14 @@ public class FormFileService {
         }
         ContentCaller caller = caller(tenantId, actor, system);
         try {
-            String parentFolderId = system ? null
-                    : contentService.ensurePersonalFolder(caller).getId();
+            String parentFolderId;
+            if (scopeType != null && scopeId != null && !scopeId.isBlank()) {
+                parentFolderId = contentService
+                        .uploadFolderForScope(caller, scopeType, scopeId).getId();
+            } else {
+                parentFolderId = system ? null
+                        : contentService.ensurePersonalFolder(caller).getId();
+            }
             ContentItemEntity item = contentService.createLegacyFile(caller,
                     new ContentService.LegacyFileCommand(parentFolderId,
                             file.getOriginalFilename(), bytes, null,

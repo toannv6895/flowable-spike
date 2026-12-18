@@ -205,6 +205,10 @@ export interface CmmnCaseProps {
   caseRoles?: string;
   category?: string;
   documentation?: string;
+  /** Documents only on root instance [docs]: tài liệu child gắn root. */
+  documentsOnlyOnRootInstance?: boolean;
+  /** Folder path for uploaded content items [docs], vd "Hồ sơ/Gốc". */
+  documentFolderPath?: string;
 }
 
 export interface CmmnVariable {
@@ -254,7 +258,7 @@ export const CMMN_CASE_PROP_FIELDS = [
   'securityPolicyKey', 'securityPolicyRules', 'sequenceKey',
   'businessStatus', 'caseViewPageKey',
   'initiator', 'candidateStarterGroups', 'caseRoles', 'category',
-  'documentation',
+  'documentation', 'documentsOnlyOnRootInstance', 'documentFolderPath',
 ] as const;
 
 export interface CmmnCaseRole {
@@ -535,7 +539,9 @@ export function normalizeCmmnGraph(raw: unknown): CmmnGraph | null {
   const rawCase = (record.caseProps && typeof record.caseProps === 'object'
     ? record.caseProps : {}) as Record<string, unknown>;
   for (const field of CMMN_CASE_PROP_FIELDS) {
-    if (rawCase[field]) caseProps[field] = String(rawCase[field]);
+    if (rawCase[field]) {
+      (caseProps as Record<string, unknown>)[field] = String(rawCase[field]);
+    }
   }
   const variables = Array.isArray(record.variables)
     ? (record.variables as Record<string, unknown>[])

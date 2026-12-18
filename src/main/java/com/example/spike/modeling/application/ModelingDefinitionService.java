@@ -107,6 +107,17 @@ public class ModelingDefinitionService {
                 .orElseThrow(() -> notFound(type, key));
     }
 
+    /** Latest definition or empty; never throws for a missing key. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<ModelingDefinition> findLatest(
+            String tenantId, String type, String key) {
+        requireSupportedType(type);
+        return repository
+                .findFirstByTenantIdAndModelTypeAndDefinitionKeyOrderByVersionDesc(
+                        tenantId, type, key)
+                .map(this::view);
+    }
+
     /** All versions of one definition, newest first; 404 when none exist in the tenant. */
     @Transactional(readOnly = true)
     public List<ModelingDefinition> listVersions(String tenantId, String type, String key) {

@@ -9,9 +9,13 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
 /**
- * A deployed document/content definition (content type). This batch only
- * seeds the three defaults per tenant (contract/general/policy); the
- * Design editor for document models is DOC-04, later.
+ * A deployed document/content definition (content type), one row per
+ * version. DOC-04 authors these from Design: the observed document model
+ * JSON is {name,key,forms:{create|edit:{key}}}, so a definition carries
+ * the create/edit metadata-form keys. Delete is soft ({@code deleted})
+ * so removed defaults are not re-seeded and old versions stay
+ * resolvable. {@code metadataFormKey} is the legacy single-form column,
+ * kept in sync with edit ?? create for older readers.
  */
 @Entity
 @Table(name = "content_definition", uniqueConstraints = @UniqueConstraint(
@@ -36,6 +40,15 @@ public class ContentDefinitionEntity {
 
     @Column(name = "metadata_form_key")
     private String metadataFormKey;
+
+    @Column(name = "create_form_key")
+    private String createFormKey;
+
+    @Column(name = "edit_form_key")
+    private String editFormKey;
+
+    @Column(name = "deleted", nullable = false)
+    private boolean deleted;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -66,6 +79,18 @@ public class ContentDefinitionEntity {
     public void setMetadataFormKey(String metadataFormKey) {
         this.metadataFormKey = metadataFormKey;
     }
+    public String getCreateFormKey() { return createFormKey; }
+    public void setCreateFormKey(String createFormKey) {
+        this.createFormKey = createFormKey;
+    }
+    public String getEditFormKey() { return editFormKey; }
+    public void setEditFormKey(String editFormKey) {
+        this.editFormKey = editFormKey;
+    }
+    public boolean isDeleted() { return deleted; }
+    public void setDeleted(boolean deleted) { this.deleted = deleted; }
+    public void setName(String name) { this.name = name; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

@@ -24,6 +24,11 @@ public class ContentException extends RuntimeException {
                 ContentConstants.PROBLEM_FORBIDDEN, message);
     }
 
+    public static ContentException conflict(String problemId, String message) {
+        return new ContentException(ContentConstants.ERR_CONFLICT, 409,
+                problemId, message);
+    }
+
     public static ContentException invalid(String problemId, String message) {
         return new ContentException(ContentConstants.ERR_INVALID, 400, problemId, message);
     }

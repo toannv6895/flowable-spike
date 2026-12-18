@@ -13,4 +13,7 @@ public interface ContentDefinitionRepository
     Optional<ContentDefinitionEntity> findByIdAndTenantId(String id, String tenantId);
 
     boolean existsByTenantIdAndDefinitionKey(String tenantId, String definitionKey);
+
+    List<ContentDefinitionEntity> findByTenantIdAndDefinitionKeyOrderByVersionDesc(
+            String tenantId, String definitionKey);
 }

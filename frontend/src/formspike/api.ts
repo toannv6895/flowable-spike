@@ -24,7 +24,8 @@ import {
   taskSubtasksUrl, taskWatchersUrl, taskCommentsUrl, taskDocumentsUrl,
   contentItemCopyUrl, contentItemDataUrl, contentItemMetadataUrl,
   contentItemNewVersionUrl, contentItemRevertUrl, contentItemUrl,
-  contentItemVersionsUrl, DOCUMENT_DEFINITIONS_URL, FOLDER_ITEMS_URL,
+  contentItemVersionsUrl, DOCUMENT_DEFINITIONS_URL, DOCUMENT_MODELS_URL,
+  documentModelUrl, FOLDER_ITEMS_URL,
   FOLDER_MIME_TYPE, folderDataUrl, folderItemUrl,
   platformContentItemMetadataUrl,
   type DocSortField, type DocSortOrder,
@@ -304,6 +305,20 @@ export interface DocumentDefinition {
   id: string;
   key: string;
   name: string;
+  version?: number;
+  /** Observed model shape: metadata forms by slot. */
+  forms?: { create?: { key: string }; edit?: { key: string } };
+}
+
+/** DOC-04 authored document model (latest definition version). */
+export interface DocumentModel {
+  id: string;
+  key: string;
+  name: string;
+  version: number;
+  createFormKey?: string | null;
+  editFormKey?: string | null;
+  usageCount?: number;
 }
 
 /** Bytes (file data / folder ZIP) qua fetch để gắn identity header. */
@@ -360,7 +375,7 @@ export const documentsApi = {
 
   update: (
     identity: Identity, itemId: string,
-    patch: { name?: string; parentFolderId?: string; definitionId?: string },
+    patch: { name?: string; parentFolderId?: string; definitionId?: string | null },
   ) => requestJson<unknown>(identity, contentItemUrl(itemId), {
     method: 'PUT', body: JSON.stringify(patch),
   }),
@@ -408,6 +423,19 @@ export const documentsApi = {
 
   definitions: (identity: Identity) =>
     requestJson<unknown>(identity, DOCUMENT_DEFINITIONS_URL),
+
+  // DOC-04 document model authoring (Design permission on the backend).
+  listModels: (identity: Identity) =>
+    requestJson<unknown>(identity, DOCUMENT_MODELS_URL),
+  getModel: (identity: Identity, key: string) =>
+    requestJson<unknown>(identity, documentModelUrl(key)),
+  deployModel: (identity: Identity, key: string, model: {
+    name: string; createFormKey?: string | null; editFormKey?: string | null;
+  }) => requestJson<unknown>(identity, documentModelUrl(key), {
+    method: 'PUT', body: JSON.stringify(model),
+  }),
+  deleteModel: (identity: Identity, key: string) =>
+    requestJson<unknown>(identity, documentModelUrl(key), { method: 'DELETE' }),
 };
 
 /** Payload deploy page luôn là format hợp nhất (schemaVersion 2). */

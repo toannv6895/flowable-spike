@@ -80,6 +80,7 @@ public class ContentService {
     private final UnifiedAuditService auditService;
     private final FormFileRepository formFileRepository;
     private final TaskService taskService;
+    private final DocumentScopePolicy documentScopePolicy;
     private final long maxSizeBytes;
     private final Set<String> legacyAllowedExtensions;
 
@@ -93,6 +94,7 @@ public class ContentService {
                           UnifiedAuditService auditService,
                           FormFileRepository formFileRepository,
                           TaskService taskService,
+                          DocumentScopePolicy documentScopePolicy,
                           @Value("${" + FormDefaults.FILE_MAX_SIZE_PROPERTY + ":"
                                   + FormDefaults.DEFAULT_FILE_MAX_SIZE_BYTES + "}")
                           long maxSizeBytes,
@@ -109,6 +111,7 @@ public class ContentService {
         this.auditService = auditService;
         this.formFileRepository = formFileRepository;
         this.taskService = taskService;
+        this.documentScopePolicy = documentScopePolicy;
         this.maxSizeBytes = maxSizeBytes;
         this.legacyAllowedExtensions = parseExtensions(legacyAllowedExtensions);
     }
@@ -151,8 +154,45 @@ public class ContentService {
     public Map<String, Object> scopeFolder(ContentCaller caller, String scopeType,
                                            String scopeId, boolean showFolders,
                                            String sort, String order) {
-        ContentItemEntity folder = ensureScopeFolder(caller, scopeType, scopeId);
+        ContentItemEntity folder = uploadFolderForScope(caller, scopeType, scopeId);
         return folderView(caller, folder, showFolders, sort, order);
+    }
+
+    /**
+     * Folder uploads for a scope land in, after the case-model document
+     * config (root-instance redirect + folder path). Defaults keep the
+     * plain scope folder.
+     */
+    @Transactional
+    public synchronized ContentItemEntity uploadFolderForScope(
+            ContentCaller caller, String scopeType, String scopeId) {
+        // Validate the requested scope first (404 unknown/other tenant),
+        // even when config redirects to the root case.
+        ensureScopeFolder(caller, scopeType, scopeId);
+        var effective = documentScopePolicy.effectiveScope(
+                caller.effectiveTenant(), scopeType, scopeId);
+        ContentItemEntity folder = ensureScopeFolder(caller,
+                effective.scopeType(), effective.scopeId());
+        for (String segment : effective.folderPathSegments()) {
+            folder = ensureChildFolder(caller, folder, segment);
+        }
+        return folder;
+    }
+
+    private ContentItemEntity ensureChildFolder(ContentCaller caller,
+                                                ContentItemEntity parent,
+                                                String name) {
+        for (ContentItemEntity child : repository
+                .findByTenantIdAndParentFolderId(caller.effectiveTenant(),
+                        parent.getId())) {
+            if (child.isFolder() && name.equals(child.getName())) {
+                return child;
+            }
+        }
+        ContentItemEntity folder = newFolder(caller.effectiveTenant(), name,
+                parent.getId(), false, inheritScope(parent),
+                ContentConstants.SYSTEM_USER);
+        return repository.save(folder);
     }
 
     private Map<String, Object> folderView(ContentCaller caller,
@@ -269,6 +309,12 @@ public class ContentService {
                                       String name, byte[] bytes) {
         var ctx = permissionService.context(caller);
         ContentItemEntity parent = requiredWritableFolder(ctx, caller, parentFolderId);
+        if (parent.isSpecial() && parent.getScopeType() != null
+                && ContentConstants.ENGINE_SCOPES.contains(parent.getScopeType())) {
+            // Case-model document config redirects scope uploads.
+            parent = uploadFolderForScope(caller, parent.getScopeType(),
+                    parent.getScopeId());
+        }
         String cleanName = requiredName(name);
         requireSize(bytes);
         FileTypeDetector.Detected detected =
@@ -822,10 +868,24 @@ public class ContentService {
     /** Latest files attached to a task (any origin), newest first. */
     @Transactional(readOnly = true)
     public List<ContentItemEntity> listTaskDocuments(String tenant, String taskId) {
-        List<ContentItemEntity> files = repository
+        List<ContentItemEntity> files = new ArrayList<>(repository
                 .findByTenantIdAndTaskId(tenant, taskId).stream()
                 .filter(item -> !item.isFolder())
-                .toList();
+                .toList());
+        // Documents only on root instance: root case documents are
+        // visible from child tasks [docs].
+        String caseId = documentScopePolicy.caseIdOf(
+                ContentConstants.SCOPE_TASK, taskId);
+        if (caseId != null && documentScopePolicy.configForCase(tenant, caseId)
+                .documentsOnlyOnRootInstance()) {
+            String rootId = documentScopePolicy.rootCaseId(caseId);
+            if (rootId != null) {
+                repository.findByTenantIdAndScopeTypeAndScopeIdAndSpecialTrue(
+                                tenant, ContentConstants.SCOPE_CMMN, rootId)
+                        .stream().findFirst().ifPresent(rootFolder ->
+                                files.addAll(subtreeLatestFiles(tenant, rootFolder)));
+            }
+        }
         List<ContentItemEntity> latest = latestPerChain(files);
         latest.sort(Comparator.comparing(ContentItemEntity::getCreatedAt)
                 .reversed());
