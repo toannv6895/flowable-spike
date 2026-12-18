@@ -4,9 +4,9 @@ import {
 import {
   Alert, Button, Card, Checkbox, Col, Collapse, ConfigProvider, DatePicker,
   Divider, Form, Image, Input, InputNumber, Modal, Progress, Radio, Row,
-  Select, Slider, Space, Steps, Switch, Tabs, Tag, Typography, Upload, theme,
+  Select, Slider, Space, Steps, Switch, Tabs, Tag, Typography, theme,
 } from 'antd';
-import type { FormInstance, UploadProps } from 'antd';
+import type { FormInstance } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import dayjs from 'dayjs';
@@ -30,13 +30,13 @@ import {
   FieldValidationError, numericBounds, validateComponents, validateValue,
 } from '../formspike/validation';
 import {
-  CREATE_INSTANCE_ACTION_URL, DATA_OBJECT_DATASOURCE_URL, EVENT_PUBLISH_URL, FILE_UPLOAD_URL,
+  CREATE_INSTANCE_ACTION_URL, DATA_OBJECT_DATASOURCE_URL, EVENT_PUBLISH_URL,
   SERVICE_REGISTRY_DATASOURCE_URL, USER_EVENT_ACTION_URL, formSubmitUrl,
   masterDataDatasourceUrl,
 } from '../formspike/constants';
 import { classifySubmitUrl, FormHandlers } from '../formspike/env';
 import {
-  extractProblems, FileRef, identityItemsToOptions, isRecord,
+  extractProblems, identityItemsToOptions, isRecord,
   normalizeInitialVariables,
 } from '../formspike/normalize';
 import {
@@ -56,6 +56,12 @@ import {
   antdButtonProps, componentClassName, componentCssStyle, styleClassName,
 } from '../formspike/styling';
 import { assignmentApi } from './assignment/api';
+import {
+  AttachmentField, type PendingUploader,
+} from './AttachmentField';
+import {
+  runtimeScopeFrom, type AttachmentRef, type RuntimeScope,
+} from '../formspike/attachment';
 import {
   KEY_TARGET_TYPES, parseAssignmentTarget,
 } from './assignment/assignmentTarget';
@@ -83,6 +89,11 @@ interface Ctx {
   ) => Promise<{ ok: boolean; error?: string; results: unknown[] }>;
   /** Validate toàn bộ field trước action gọi API trên page. */
   validateBeforeAction: () => Promise<FieldValidationError[]>;
+  /** DOC-06: task/case/process scope for upload + gallery. */
+  runtimeScope: RuntimeScope;
+  registerPendingUploader: (
+    componentId: string, uploader: PendingUploader | null,
+  ) => void;
 }
 
 const t = (locale: Locale, vi: string, en: string) => (locale === 'vi' ? vi : en);
@@ -335,65 +346,28 @@ function FileField(props: {
   value?: unknown; onChange?: (v: unknown) => void;
 }) {
   const { ctx, component: c } = props;
-  const current = isRecord(props.value) ? props.value : null;
-  const uploadProps: UploadProps = {
-    accept: c.accept,
-    maxCount: 1,
-    disabled: props.disabled,
-    showUploadList: false,
-    beforeUpload: (file) => {
-      if (c.maxSize && file.size > c.maxSize) {
-        ctx.handlers?.onApiError?.(t(ctx.locale,
-          `File vượt quá ${c.maxSize} byte.`, `File exceeds ${c.maxSize} bytes.`));
-        return Upload.LIST_IGNORE;
-      }
-      return true;
-    },
-    customRequest: async ({ file, onSuccess, onError }) => {
-      try {
-        const formData = new FormData();
-        formData.append('file', file as File);
-        const response = await fetch(FILE_UPLOAD_URL, {
-          method: 'POST',
-          headers: identityHeaders(ctx.identity),
-          body: formData,
-        });
-        const body: unknown = await response.json().catch(() => null);
-        if (!response.ok || !isRecord(body)) {
-          throw new Error(isRecord(body) && typeof body.message === 'string'
-            ? body.message : `Upload thất bại (HTTP ${response.status})`);
-        }
-        const fileId = String(body.fileId ?? body.id ?? '');
-        const metadata = {
-          fileId,
-          name: typeof body.name === 'string' ? body.name : (file as File).name,
-          size: typeof body.size === 'number' ? body.size : (file as File).size,
-          contentType: typeof body.contentType === 'string' ? body.contentType : undefined,
-          value: fileId,
-          url: `${FILE_UPLOAD_URL}/${encodeURIComponent(fileId)}`,
-        };
-        props.onChange?.(metadata);
-        ctx.handlers?.onUpload?.(metadata as FileRef);
-        onSuccess?.(body);
-      } catch (error) {
-        ctx.handlers?.onApiError?.(error instanceof Error ? error.message : String(error));
-        onError?.(error as Error);
-      }
-    },
-  };
   return (
-    <Space>
-      <Upload {...uploadProps}>
-        <Button disabled={props.disabled}>
-          {t(ctx.locale, 'Tải tệp lên', 'Upload file')}
-        </Button>
-      </Upload>
-      {current ? (
-        <Typography.Text>
-          {String(current.name ?? current.fileId ?? '')}
-        </Typography.Text>
-      ) : null}
-    </Space>
+    <AttachmentField
+      identity={ctx.identity}
+      component={c}
+      formKey={ctx.schema.key}
+      locale={ctx.locale}
+      disabled={props.disabled}
+      value={props.value}
+      onChange={props.onChange}
+      runtimeScope={ctx.runtimeScope}
+      handlers={ctx.handlers}
+      registerPendingUploader={ctx.registerPendingUploader}
+      renderMetadataForm={(schema, initial, onChange) => (
+        <AntdFormView
+          identity={ctx.identity}
+          schema={schema}
+          locale={ctx.locale}
+          initialData={initial}
+          onDataChange={onChange}
+        />
+      )}
+    />
   );
 }
 
@@ -1086,12 +1060,14 @@ function renderComponent(
       return (
         <DocumentGalleryView
           identity={ctx.identity} component={c} locale={ctx.locale} values={scope}
+          runtimeScope={ctx.runtimeScope}
         />
       );
     case 'pdfViewer':
       return (
         <PdfViewerView
           identity={ctx.identity} component={c} locale={ctx.locale} values={scope}
+          runtimeScope={ctx.runtimeScope}
         />
       );
     case 'masterDetail':
@@ -1205,7 +1181,7 @@ function renderComponent(
       if (!c.variable) return null;
       const required = isRequired(c, scope);
       const disabled = isDisabled(c, scope) || Boolean(c.computed);
-      const rules = required || c.validations?.length ? [{
+      const rules = required || c.validations?.length || c.type === 'file' ? [{
         validator: async (_rule: unknown, value: unknown) => {
           const errors = validateValue(c, value, scope, ctx.locale,
             { required });
@@ -1562,6 +1538,16 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       return fieldErrors;
     }, [currentValues, form, props.locale, props.schema]);
 
+  const pendingUploadersRef = useRef(new Map<string, PendingUploader>());
+  const registerPendingUploader = useCallback((
+    componentId: string, uploader: PendingUploader | null,
+  ) => {
+    if (uploader) pendingUploadersRef.current.set(componentId, uploader);
+    else pendingUploadersRef.current.delete(componentId);
+  }, []);
+  const runtimeScope = runtimeScopeFrom(
+    props.submitUrl, { ...initial, ...values }, props.identity.user);
+
   const ctx: Ctx = {
     identity: props.identity,
     locale: props.locale,
@@ -1576,6 +1562,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     reloadKeys,
     runActions,
     validateBeforeAction,
+    runtimeScope,
+    registerPendingUploader,
   };
   const rootScope: Values = {
     ...values,
@@ -1584,7 +1572,11 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     $route: pageContext.route,
   };
 
+  const submittingRef = useRef(false);
   const submit = useCallback(async (outcome: FormOutcome) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    try {
     const url = props.submitUrl ?? formSubmitUrl(props.schema.key);
     if (!outcome.ignoreValidation) {
       try {
@@ -1603,9 +1595,44 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         return;
       }
     }
-    const current = { ...values, ...form.getFieldsValue(true) };
-    const variables = outcome.ignorePayload ? {} : collectPayload(props.schema, current, props.identity.user);
+    let current = { ...values, ...form.getFieldsValue(true) };
     setSubmitting(outcome.value);
+    // DOC-06 autoupload=false: upload staged files before submit and
+    // swap pending refs for real references anywhere in the values.
+    if (!outcome.ignorePayload && pendingUploadersRef.current.size > 0) {
+      try {
+        const uploaded = new Map<string, AttachmentRef>();
+        for (const uploader of pendingUploadersRef.current.values()) {
+          for (const [localId, ref] of await uploader()) {
+            uploaded.set(localId, ref);
+          }
+        }
+        if (uploaded.size > 0) {
+          const replacePending = (node: unknown): unknown => {
+            if (Array.isArray(node)) return node.map(replacePending);
+            if (isRecord(node)) {
+              if (node.pending === true
+                && typeof node.localId === 'string'
+                && uploaded.has(node.localId)) {
+                return uploaded.get(node.localId);
+              }
+              return Object.fromEntries(Object.entries(node)
+                .map(([key, value]) => [key, replacePending(value)]));
+            }
+            return node;
+          };
+          current = replacePending(current) as Values;
+          form.setFieldsValue(current);
+          setValues(current);
+        }
+      } catch (error) {
+        setSubmitting('');
+        handlersRef.current?.onApiError?.(
+          error instanceof Error ? error.message : String(error));
+        return;
+      }
+    }
+    const variables = outcome.ignorePayload ? {} : collectPayload(props.schema, current, props.identity.user);
     try {
       const response = await fetch(url, {
         method: 'POST',
@@ -1645,6 +1672,9 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       });
     } finally {
       setSubmitting('');
+    }
+    } finally {
+      submittingRef.current = false;
     }
   }, [form, props.identity, props.schema, props.submitUrl, values]);
 

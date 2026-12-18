@@ -94,6 +94,36 @@ public class ContentDefinitionService {
         return definition;
     }
 
+    /**
+     * Latest non-deleted definition for a key (DOC-06 upload/gallery
+     * resolve content models by key). Unknown/deleted key rejects with
+     * {@code definitionNotFound}, like {@link #required}.
+     */
+    @Transactional
+    public ContentDefinitionEntity requiredByKey(String tenant, String key) {
+        ensureDefaults(tenant);
+        List<ContentDefinitionEntity> versions = repository
+                .findByTenantIdAndDefinitionKeyOrderByVersionDesc(tenant, key);
+        if (versions.isEmpty() || versions.get(0).isDeleted()) {
+            throw ContentException.invalid(
+                    ContentConstants.PROBLEM_DEFINITION_NOT_FOUND,
+                    "Document definition " + key + " not found");
+        }
+        return versions.get(0);
+    }
+
+    /** All definition ids (every version) for the given keys. */
+    @Transactional
+    public List<String> idsForKeys(String tenant, List<String> keys) {
+        ensureDefaults(tenant);
+        List<String> ids = new ArrayList<>();
+        for (String key : keys) {
+            repository.findByTenantIdAndDefinitionKeyOrderByVersionDesc(
+                    tenant, key).forEach(definition -> ids.add(definition.getId()));
+        }
+        return ids;
+    }
+
     /** id -> name for view mapping; unknown ids resolve to null. */
     @Transactional
     public Map<String, String> namesById(String tenant) {
@@ -102,6 +132,16 @@ public class ContentDefinitionService {
             names.put(definition.getId(), definition.getName());
         }
         return names;
+    }
+
+    /** id -> definition key for view mapping (DOC-06 attachment refs). */
+    @Transactional
+    public Map<String, String> keysById(String tenant) {
+        Map<String, String> keys = new HashMap<>();
+        for (ContentDefinitionEntity definition : list(tenant)) {
+            keys.put(definition.getId(), definition.getDefinitionKey());
+        }
+        return keys;
     }
 
     // --- DOC-04 document model authoring ----------------------------------

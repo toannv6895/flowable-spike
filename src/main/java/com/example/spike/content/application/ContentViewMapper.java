@@ -30,6 +30,13 @@ public class ContentViewMapper {
     public Map<String, Object> itemView(ContentPermissionService.Context ctx,
                                         ContentItemEntity item,
                                         Map<String, String> definitionNames) {
+        return itemView(ctx, item, definitionNames, Map.of());
+    }
+
+    public Map<String, Object> itemView(ContentPermissionService.Context ctx,
+                                        ContentItemEntity item,
+                                        Map<String, String> definitionNames,
+                                        Map<String, String> definitionKeys) {
         List<String> permissions = permissionService.permissions(ctx, item);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("id", item.getId());
@@ -48,6 +55,10 @@ public class ContentViewMapper {
         view.put("definitionId", item.getDefinitionId());
         view.put("definitionName", item.getDefinitionId() == null ? null
                 : definitionNames.get(item.getDefinitionId()));
+        view.put("definitionKey", item.getDefinitionId() == null ? null
+                : definitionKeys.get(item.getDefinitionId()));
+        // DOC-06: false while the file is still "new" (newOnly delete).
+        view.put("submitted", item.getSubmittedAt() != null);
         view.put("created", item.getCreatedAt() == null ? null
                 : item.getCreatedAt().toString());
         view.put("createdBy", item.getCreatedBy());

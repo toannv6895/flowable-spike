@@ -27,9 +27,10 @@ import {
   contentItemVersionsUrl, DOCUMENT_DEFINITIONS_URL, DOCUMENT_MODELS_URL,
   documentModelUrl, FOLDER_ITEMS_URL, TEMPLATE_MODELS_URL, templateModelUrl,
   FOLDER_MIME_TYPE, folderDataUrl, folderItemUrl,
-  platformContentItemMetadataUrl,
-  type DocSortField, type DocSortOrder,
+  platformContentItemMetadataUrl, galleryUrl,
+  type DocSortField, type DocSortOrder, type GalleryQueryParams,
 } from './constants';
+import type { AttachmentRef } from './attachment';
 import {
   extractProblems,
   FileRef,
@@ -165,8 +166,18 @@ export const workApi = {
   listFiles: async (identity: Identity): Promise<FileRef[]> =>
     normalizeFileList(await requestJson<unknown>(identity, FILES_URL)),
 
-  deleteFile: (identity: Identity, fileId: string) =>
-    requestJson<unknown>(identity, fileDeleteUrl(fileId), { method: 'DELETE' }),
+  deleteFile: (
+    identity: Identity, fileId: string,
+    formKey?: string, componentId?: string,
+  ) => requestJson<unknown>(
+    identity, fileDeleteUrl(fileId, formKey, componentId),
+    { method: 'DELETE' }),
+
+  /** DOC-06 gallery query over the content store. */
+  gallery: async (
+    identity: Identity, query: GalleryQueryParams,
+  ): Promise<FileRef[]> =>
+    normalizeFileList(await requestJson<unknown>(identity, galleryUrl(query))),
 
   deploySampleProcess: (identity: Identity) =>
     requestJson<Record<string, unknown>>(identity, DEPLOY_SAMPLE_PROCESS_URL, {
@@ -269,6 +280,97 @@ export async function downloadFile(identity: Identity, file: FileRef): Promise<v
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(objectUrl);
+}
+
+export interface FormFileUploadOptions {
+  taskId?: string;
+  caseInstanceId?: string;
+  definitionKey?: string;
+  metadataProperties?: Record<string, string>;
+  formKey?: string;
+  componentId?: string;
+}
+
+/**
+ * DOC-06 form file upload with real per-file progress (XHR; fetch has
+ * no upload progress). Sends scope, content type + metadata and the
+ * form/component reference so the server enforces the field config.
+ */
+export function uploadFormFile(
+  identity: Identity,
+  file: File,
+  options: FormFileUploadOptions,
+  onProgress?: (percent: number) => void,
+): Promise<AttachmentRef> {
+  return new Promise((resolve, reject) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (options.taskId) formData.append('taskId', options.taskId);
+    if (options.caseInstanceId) {
+      formData.append('caseInstanceId', options.caseInstanceId);
+    }
+    if (options.definitionKey) {
+      formData.append('definitionKey', options.definitionKey);
+    }
+    if (options.metadataProperties
+      && Object.keys(options.metadataProperties).length > 0) {
+      formData.append('metadataProperties',
+        JSON.stringify(options.metadataProperties));
+    }
+    if (options.formKey) formData.append('formKey', options.formKey);
+    if (options.componentId) {
+      formData.append('componentId', options.componentId);
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', FILES_URL);
+    xhr.withCredentials = true;
+    for (const [name, value] of Object.entries(identityHeaders(identity))) {
+      xhr.setRequestHeader(name, value);
+    }
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.min(100,
+          Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+    xhr.onerror = () => reject(new FormApiError(
+      'NETWORK_ERROR', 'Không kết nối được backend để tải file.', 0));
+    xhr.onload = () => {
+      let body: unknown = null;
+      try { body = xhr.responseText ? JSON.parse(xhr.responseText) : null; }
+      catch { body = xhr.responseText; }
+      if (xhr.status < 200 || xhr.status >= 300 || !isRecord(body)) {
+        const record = isRecord(body) ? body : {};
+        reject(new FormApiError(
+          typeof record.errorCode === 'string'
+            ? record.errorCode : `HTTP_${xhr.status}`,
+          typeof record.message === 'string'
+            ? record.message : `Upload thất bại (HTTP ${xhr.status})`,
+          xhr.status, extractProblems(body)));
+        return;
+      }
+      const fileId = String(body.fileId ?? body.id ?? '');
+      resolve({
+        fileId,
+        id: fileId,
+        name: typeof body.name === 'string' ? body.name : file.name,
+        size: typeof body.size === 'number' ? body.size : file.size,
+        contentType: typeof body.contentType === 'string'
+          ? body.contentType : file.type || undefined,
+        value: fileId,
+        url: `${FILES_URL}/${encodeURIComponent(fileId)}`,
+        definitionId: typeof body.definitionId === 'string'
+          ? body.definitionId : undefined,
+        definitionKey: typeof body.definitionKey === 'string'
+          ? body.definitionKey : options.definitionKey,
+        metadataProperties: isRecord(body.metadataProperties)
+          ? body.metadataProperties as Record<string, string>
+          : options.metadataProperties,
+        submitted: false,
+      });
+    };
+    xhr.send(formData);
+  });
 }
 
 // ---------- Work Documents (content service) ----------

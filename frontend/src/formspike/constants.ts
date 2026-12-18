@@ -91,7 +91,38 @@ export const FILES_URL = FILE_UPLOAD_URL;
 export const QUERY_TABLE_URL = `${FORM_API_BASE}/query-table`;
 export const pageExportCsvUrl = (pageKey: string): string =>
   `${pageDataUrl(pageKey)}/export.csv`;
-export const fileDeleteUrl = (fileId: string): string => fileDownloadUrl(fileId);
+export const fileDeleteUrl = (
+  fileId: string, formKey?: string, componentId?: string,
+): string => {
+  const params = new URLSearchParams();
+  if (formKey) params.set('formKey', formKey);
+  if (componentId) params.set('componentId', componentId);
+  const suffix = params.toString();
+  return fileDownloadUrl(fileId) + (suffix ? `?${suffix}` : '');
+};
+// DOC-06 document gallery query over the content store.
+export const GALLERY_URL = `${FORM_API_BASE}/gallery`;
+export interface GalleryQueryParams {
+  scopeType?: string;
+  scopeId?: string;
+  definitionKeys?: string[];
+  nameLike?: string;
+  mimeType?: string;
+  maxRows?: number;
+}
+export const galleryUrl = (query: GalleryQueryParams): string => {
+  const params = new URLSearchParams();
+  if (query.scopeType) params.set('scopeType', query.scopeType);
+  if (query.scopeId) params.set('scopeId', query.scopeId);
+  if (query.definitionKeys?.length) {
+    params.set('definitionKeys', query.definitionKeys.join(','));
+  }
+  if (query.nameLike) params.set('nameLike', query.nameLike);
+  if (query.mimeType) params.set('mimeType', query.mimeType);
+  if (query.maxRows) params.set('maxRows', String(query.maxRows));
+  const suffix = params.toString();
+  return GALLERY_URL + (suffix ? `?${suffix}` : '');
+};
 // Action của createInstanceButton/userEventListenerButton (contract backend).
 export const CREATE_INSTANCE_ACTION_URL = `${FORM_API_BASE}/actions/create-instance`;
 export const USER_EVENT_ACTION_URL = `${FORM_API_BASE}/actions/user-event`;

@@ -64,27 +64,67 @@ import org.springframework.stereotype.Component;
 @Component
 public class FormSubmissionValidator {
 
+    /**
+     * @param attachmentFileIds fileIds referenced by file fields in the
+     *        cleaned variables; the caller marks them submitted after a
+     *        successful submission (DOC-06 newOnly delete policy)
+     */
     public record Result(String outcome, boolean ignoreValidation,
-                         ObjectNode variables, List<ValidationProblem> problems) {
+                         ObjectNode variables, List<ValidationProblem> problems,
+                         List<String> attachmentFileIds) {
+    }
+
+    /** Per-validate state threaded through the component walk. */
+    private static final class State {
+        private final AttachmentSubmissionValidator.Context attachmentContext;
+        private final List<String> attachmentFileIds = new ArrayList<>();
+
+        private State(AttachmentSubmissionValidator.Context attachmentContext) {
+            this.attachmentContext = attachmentContext;
+        }
     }
 
     private final ConditionEvaluator conditionEvaluator;
     private final RichTextSanitizer richTextSanitizer;
+    private final AttachmentSubmissionValidator attachmentValidator;
     private final SafeExpressionEvaluator safeExpressions = new SafeExpressionEvaluator();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    @org.springframework.beans.factory.annotation.Autowired
     public FormSubmissionValidator(ConditionEvaluator conditionEvaluator,
-                                   RichTextSanitizer richTextSanitizer) {
+                                   RichTextSanitizer richTextSanitizer,
+                                   AttachmentSubmissionValidator attachmentValidator) {
         this.conditionEvaluator = conditionEvaluator;
         this.richTextSanitizer = richTextSanitizer;
+        this.attachmentValidator = attachmentValidator;
+    }
+
+    /** Without the content store: attachment count rules still apply. */
+    public FormSubmissionValidator(ConditionEvaluator conditionEvaluator,
+                                   RichTextSanitizer richTextSanitizer) {
+        this(conditionEvaluator, richTextSanitizer,
+                new AttachmentSubmissionValidator(null));
     }
 
     public Result validate(JsonNode definition, String outcome, JsonNode variablesNode) {
-        return validate(definition, outcome, variablesNode, null);
+        return validate(definition, outcome, variablesNode, (String) null);
     }
 
     /** Actor feeds {@code flw.currentUser} conditions during validation. */
     public Result validate(JsonNode definition, String outcome, JsonNode variablesNode, String actor) {
+        return validate(definition, outcome, variablesNode,
+                new AttachmentSubmissionValidator.Context(
+                        com.example.spike.form.domain.FormDefaults.DEFAULT_TENANT,
+                        actor, actor == null || actor.isBlank(), null, null));
+    }
+
+    /**
+     * Full validation with the DOC-06 attachment context (tenant, actor,
+     * submit scope) used to resolve submitted fileIds server-side.
+     */
+    public Result validate(JsonNode definition, String outcome, JsonNode variablesNode,
+                           AttachmentSubmissionValidator.Context attachmentContext) {
+        String actor = attachmentContext == null ? null : attachmentContext.actor();
         List<ValidationProblem> problems = new ArrayList<>();
         JsonNode outcomeNode = findOutcome(definition, outcome, problems);
         boolean ignoreValidation = outcomeNode != null
@@ -117,13 +157,15 @@ public class FormSubmissionValidator {
         boolean ignorePayload = outcomeNode != null
                 && outcomeNode.path(FormFields.IGNORE_PAYLOAD).asBoolean(false);
         ObjectNode cleaned = objectMapper.createObjectNode();
+        State state = new State(attachmentContext);
         JsonNode components = definition.get(FormFields.COMPONENTS);
         if (components != null && components.isArray()) {
             cleanComponents(components, submitted, context, cleaned, problems, ignoreValidation,
-                    false, "", actor);
+                    false, "", actor, state);
         }
         return new Result(outcome, ignoreValidation,
-                ignorePayload ? objectMapper.createObjectNode() : cleaned, problems);
+                ignorePayload ? objectMapper.createObjectNode() : cleaned, problems,
+                ignorePayload ? List.of() : List.copyOf(state.attachmentFileIds));
     }
 
     private JsonNode findOutcome(JsonNode definition, String outcome, List<ValidationProblem> problems) {
@@ -148,7 +190,7 @@ public class FormSubmissionValidator {
     private void cleanComponents(JsonNode components, ObjectNode submitted, Map<String, Object> context,
                                  ObjectNode cleaned, List<ValidationProblem> problems,
                                  boolean ignoreValidation, boolean suppressRequired,
-                                 String pathPrefix, String actor) {
+                                 String pathPrefix, String actor, State state) {
         for (JsonNode component : components) {
             String variable = text(component, FormFields.VARIABLE);
             String type = text(component, FormFields.TYPE);
@@ -173,7 +215,8 @@ public class FormSubmissionValidator {
             if (ComponentTypes.isContainer(type)) {
                 if (isVisible(component, context, actor)) {
                     cleanContainer(component, type, submitted, context, cleaned, problems,
-                            ignoreValidation, suppressRequired || !enabled, pathPrefix, actor);
+                            ignoreValidation, suppressRequired || !enabled, pathPrefix, actor,
+                            state);
                 }
                 continue;
             }
@@ -189,7 +232,7 @@ public class FormSubmissionValidator {
             String path = pathPrefix + variable;
             if (ComponentTypes.SUBFORM.equals(type)) {
                 cleanSubform(component, value, context, cleaned, problems, ignoreValidation,
-                        suppressRequired || !enabled, required, path, actor);
+                        suppressRequired || !enabled, required, path, actor, state);
                 continue;
             }
             String computed = text(component, FormFields.COMPUTED);
@@ -213,6 +256,23 @@ public class FormSubmissionValidator {
                     if (!ignoreValidation) {
                         applyValidationRules(component, coerced, context, path,
                                 problems, actor);
+                    }
+                }
+                continue;
+            }
+            if (ComponentTypes.FILE.equals(type)) {
+                // DOC-06: attachment fields validate against the stored
+                // files (count/extension/size/content model/access), and
+                // the cleaned value is rebuilt from server metadata.
+                var attachment = attachmentValidator.validate(component, value,
+                        path, required, enabled && !suppressRequired,
+                        ignoreValidation, state.attachmentContext, problems);
+                state.attachmentFileIds.addAll(attachment.fileIds());
+                if (attachment.value() != null) {
+                    cleaned.set(variable, attachment.value());
+                    if (!ignoreValidation) {
+                        applyValidationRules(component, attachment.value(),
+                                context, path, problems, actor);
                     }
                 }
                 continue;
@@ -261,12 +321,13 @@ public class FormSubmissionValidator {
     private void cleanContainer(JsonNode component, String type, ObjectNode submitted,
                                 Map<String, Object> context, ObjectNode cleaned,
                                 List<ValidationProblem> problems, boolean ignoreValidation,
-                                boolean suppressRequired, String pathPrefix, String actor) {
+                                boolean suppressRequired, String pathPrefix, String actor,
+                                State state) {
         if (ComponentTypes.PANEL.equals(type) || ComponentTypes.MODAL.equals(type)) {
             JsonNode nested = component.get(FormFields.COMPONENTS);
             if (nested != null && nested.isArray()) {
                 cleanComponents(nested, submitted, context, cleaned, problems,
-                        ignoreValidation, suppressRequired, pathPrefix, actor);
+                        ignoreValidation, suppressRequired, pathPrefix, actor, state);
             }
             return;
         }
@@ -287,7 +348,7 @@ public class FormSubmissionValidator {
             if (nested != null && nested.isArray()) {
                 cleanComponents(nested, submitted, context, cleaned, problems,
                         ignoreValidation, suppressRequired || !isEnabled(group, context, actor),
-                        pathPrefix, actor);
+                        pathPrefix, actor, state);
             }
         }
     }
@@ -295,7 +356,7 @@ public class FormSubmissionValidator {
     private void cleanSubform(JsonNode component, JsonNode value, Map<String, Object> context,
                               ObjectNode cleaned, List<ValidationProblem> problems,
                               boolean ignoreValidation, boolean suppressRequired,
-                              boolean required, String path, String actor) {
+                              boolean required, String path, String actor, State state) {
         String variable = text(component, FormFields.VARIABLE);
         boolean repeat = component.path(FormFields.REPEAT).asBoolean(false);
         JsonNode nested = component.get(FormFields.COMPONENTS);
@@ -330,7 +391,7 @@ public class FormSubmissionValidator {
             }
             for (int i = 0; i < rowNodes.size(); i++) {
                 rows.add(cleanRow(nested, rowNodes.get(i), context, problems, ignoreValidation,
-                        suppressRequired, path + "[" + i + "].", actor));
+                        suppressRequired, path + "[" + i + "].", actor, state));
             }
             cleaned.set(variable, rows);
             if (!ignoreValidation) {
@@ -347,7 +408,7 @@ public class FormSubmissionValidator {
                 return;
             }
             ObjectNode row = cleanRow(nested, value, context, problems, ignoreValidation,
-                    suppressRequired, path + ".", actor);
+                    suppressRequired, path + ".", actor, state);
             cleaned.set(variable, row);
             if (!ignoreValidation) {
                 applyValidationRules(component, row, context, path, problems, actor);
@@ -357,7 +418,8 @@ public class FormSubmissionValidator {
 
     private ObjectNode cleanRow(JsonNode nested, JsonNode row, Map<String, Object> outerContext,
                                 List<ValidationProblem> problems, boolean ignoreValidation,
-                                boolean suppressRequired, String pathPrefix, String actor) {
+                                boolean suppressRequired, String pathPrefix, String actor,
+                                State state) {
         ObjectNode cleanedRow = objectMapper.createObjectNode();
         if (row == null || !row.isObject()) {
             if (!ignoreValidation) {
@@ -369,7 +431,7 @@ public class FormSubmissionValidator {
         Map<String, Object> context = new LinkedHashMap<>(outerContext);
         context.putAll(toContext((ObjectNode) row));
         cleanComponents(nested, (ObjectNode) row, context, cleanedRow, problems, ignoreValidation,
-                suppressRequired, pathPrefix, actor);
+                suppressRequired, pathPrefix, actor, state);
         return cleanedRow;
     }
 

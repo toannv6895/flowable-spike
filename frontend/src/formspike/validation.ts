@@ -5,6 +5,7 @@ import {
 import {
   evaluateCondition, evaluateExpression, isEmptyValue,
 } from './expression';
+import { validateAttachmentValue } from './attachment';
 
 // Validation cấu hình (validations[]) + required, dùng chung cho Form.Item
 // rules, wizard step, validationPanel và kiểm tra trước action trên page.
@@ -164,7 +165,14 @@ export function validateValue(
       && value !== true)
     || (component.type === 'richText' && typeof value === 'string'
       && value.replace(/<[^>]*>/g, '').trim() === '');
-  if (empty) {
+  // DOC-06 file field: count/extension/size/content-model rules; the
+  // min-files message covers required (effective min >= 1).
+  if (component.type === 'file') {
+    const attachmentErrors = validateAttachmentValue(
+      component, value, locale, required);
+    if (attachmentErrors.length > 0) return attachmentErrors;
+    if (empty) return [];
+  } else if (empty) {
     return required ? [MESSAGES[locale].required(label)] : [];
   }
   const errors: string[] = [];
@@ -254,7 +262,8 @@ export function validateComponents(
       }
       const required = Boolean(component.required)
         || evaluateCondition(component.requiredWhen, scope, false);
-      if (!required && !hasValidations(component)) continue;
+      if (!required && !hasValidations(component)
+        && component.type !== 'file') continue;
       for (const message of validateValue(
         component, value, scope, locale, { required })) {
         errors.push({

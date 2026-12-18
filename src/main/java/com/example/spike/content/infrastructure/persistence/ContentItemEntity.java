@@ -106,6 +106,17 @@ public class ContentItemEntity {
     @Column(name = "last_modified_at", nullable = false)
     private Instant lastModifiedAt;
 
+    /**
+     * DOC-06: first time a successful form submission referenced this
+     * file; null while the file is still "new" for the attachment
+     * {@code allowDelete=newOnly} policy.
+     */
+    @Column(name = "submitted_at")
+    private Instant submittedAt;
+
+    @Column(name = "submitted_by")
+    private String submittedBy;
+
     public ContentItemEntity() {
     }
 
@@ -159,4 +170,8 @@ public class ContentItemEntity {
     public void setLastModifiedBy(String lastModifiedBy) { this.lastModifiedBy = lastModifiedBy; }
     public Instant getLastModifiedAt() { return lastModifiedAt; }
     public void setLastModifiedAt(Instant lastModifiedAt) { this.lastModifiedAt = lastModifiedAt; }
+    public Instant getSubmittedAt() { return submittedAt; }
+    public void setSubmittedAt(Instant submittedAt) { this.submittedAt = submittedAt; }
+    public String getSubmittedBy() { return submittedBy; }
+    public void setSubmittedBy(String submittedBy) { this.submittedBy = submittedBy; }
 }

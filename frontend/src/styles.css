@@ -1513,3 +1513,13 @@ html, body { overflow-x: clip; }
 @media (max-width: 640px) {
   .template-variation { grid-template-columns: 1fr 1fr; }
 }
+
+/* DOC-06 attachment field */
+.flw-attach-drop{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px dashed var(--border,#c9ced6);border-radius:8px;padding:10px 12px;cursor:pointer;min-width:0}
+.flw-attach-drop:hover,.flw-attach-drop:focus-visible{border-color:#1677ff;outline:none}
+.flw-attach-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border,#e5e7eb);min-width:0}
+.flw-attach-card{border:1px solid var(--border,#e5e7eb);border-radius:8px;padding:6px;min-width:0;overflow:hidden}
+.flw-attach-thumb{display:flex;align-items:center;justify-content:center;width:100%;border:0;background:transparent;padding:0;cursor:pointer;min-height:56px}
+.flw-attach-thumb:disabled{cursor:default}
+.flw-attach-card-foot{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.builder-check-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:4px 10px}

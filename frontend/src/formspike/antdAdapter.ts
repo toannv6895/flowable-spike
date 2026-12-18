@@ -3,6 +3,7 @@ import {
   Locale, PageSort, resolveLabel,
 } from './schema';
 import { evaluateCondition, isEmptyValue } from './wizard';
+import { attachmentPayload } from './attachment';
 
 // Adapter thuần cho renderer antd: schema riêng vẫn là nguồn sự thật.
 // Không import antd/React ở đây để unit test nhanh.
@@ -155,7 +156,11 @@ function collectFrom(
     }
     if (!c.variable || c.ignored || isDisplayComponent(c.type)) continue;
     if (c.variable in source && source[c.variable] !== undefined) {
-      out[c.variable] = source[c.variable];
+      // DOC-06: file variable as contract reference(s); pending
+      // (autoupload=false, not yet uploaded) entries never submit.
+      out[c.variable] = c.type === 'file'
+        ? attachmentPayload(c, source[c.variable])
+        : source[c.variable];
     }
   }
 }

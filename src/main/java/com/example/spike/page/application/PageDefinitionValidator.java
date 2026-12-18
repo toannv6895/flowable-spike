@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.example.spike.form.application.AttachmentSchemaValidator;
 import com.example.spike.form.application.ComponentContractValidator;
 import com.example.spike.form.application.FormDefinitionValidator;
 import com.example.spike.form.application.SafeExpressionEvaluator;
@@ -120,6 +121,10 @@ public class PageDefinitionValidator {
                             ProblemIds.INVALID_COMPONENT, message)));
             contractValidator.validateComponent(component).forEach(problem ->
                     problems.add(ValidationProblem.of(
+                            problem.problemId(), problem.description())));
+            // DOC-06 attachment/gallery config, same contract as forms.
+            AttachmentSchemaValidator.problems(component, type)
+                    .forEach(problem -> problems.add(ValidationProblem.of(
                             problem.problemId(), problem.description())));
             validateBlockOptions(component, type, problems);
             validateBindings(component, problems);

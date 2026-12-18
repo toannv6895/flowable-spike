@@ -36,14 +36,17 @@ public class FormSubmissionService {
     private final FormDefinitionService definitionService;
     private final FormSubmissionValidator submissionValidator;
     private final FormSubmissionRepository submissionRepository;
+    private final AttachmentFileLookup attachmentLookup;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormSubmissionService(FormDefinitionService definitionService,
                                  FormSubmissionValidator submissionValidator,
-                                 FormSubmissionRepository submissionRepository) {
+                                 FormSubmissionRepository submissionRepository,
+                                 AttachmentFileLookup attachmentLookup) {
         this.definitionService = definitionService;
         this.submissionValidator = submissionValidator;
         this.submissionRepository = submissionRepository;
+        this.attachmentLookup = attachmentLookup;
     }
 
     @Transactional
@@ -74,17 +77,27 @@ public class FormSubmissionService {
                                     String scopeType, String scopeId) {
         String formKey = definition.path(FormFields.KEY).asString();
         int version = definition.path(FormFields.VERSION).asInt(0);
-        var result = submissionValidator.validate(definition, outcome, variables, actor);
+        String tenant = tenantId == null || tenantId.isBlank()
+                ? FormDefaults.DEFAULT_TENANT : tenantId;
+        boolean system = actor == null || actor.isBlank()
+                || FormDefaults.SYSTEM_ACTOR.equals(actor);
+        var result = submissionValidator.validate(definition, outcome, variables,
+                new AttachmentSubmissionValidator.Context(tenant, actor, system,
+                        scopeType, scopeId));
         if (!result.problems().isEmpty()) {
             throw new FormException(ErrorCodes.SUBMISSION_INVALID, 422,
                     "Form submission is invalid", result.problems());
         }
+        // DOC-06: referenced files stop being "new" for the newOnly
+        // delete policy once a submission succeeds.
+        attachmentLookup.markSubmitted(tenant, result.attachmentFileIds(),
+                actor == null || actor.isBlank()
+                        ? FormDefaults.SYSTEM_ACTOR : actor);
         ObjectNode cleaned = result.variables();
         // Keep a hidden "outcome" component (seed schema) in sync with the outcome.
         if (hasComponentVariable(definition, FormDefaults.OUTCOME_VARIABLE)) {
             cleaned.put(FormDefaults.OUTCOME_VARIABLE, outcome);
         }
-        String tenant = tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
         String effectiveActor = actor == null || actor.isBlank() ? FormDefaults.SYSTEM_ACTOR : actor;
         Instant createdAt = Instant.now();
         FormSubmissionEntity entity = submissionRepository.save(new FormSubmissionEntity(

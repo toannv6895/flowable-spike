@@ -1,6 +1,8 @@
 package com.example.spike.form.api;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import com.example.spike.form.application.FormAccessControl;
@@ -28,9 +30,20 @@ import org.springframework.web.multipart.MultipartFile;
  * Form file upload/download (contract with the frontend):
  * <ul>
  *   <li>POST /api/forms/files (multipart, field {@code file})
- *       -&gt; {fileId, name, size, contentType}; the fileId is what the form
- *       variable keeps on submit. Oversize / disallowed type -&gt; problemId
- *       {@code fileTooLarge} / {@code fileTypeNotAllowed}.</li>
+ *       -&gt; {fileId, name, size, contentType, definitionId, definitionKey,
+ *       metadataProperties, scopeType, scopeId}; the fileId is what the
+ *       form variable keeps on submit. Oversize / disallowed type -&gt;
+ *       problemId {@code fileTooLarge} / {@code fileTypeNotAllowed}.
+ *       DOC-06 optional params: {@code taskId}/{@code caseInstanceId}
+ *       (scope folder instead of Personal), {@code definitionId} or
+ *       {@code definitionKey} + {@code metadataProperties} (JSON object
+ *       string) to attach a content type at upload, and
+ *       {@code formKey}+{@code componentId} naming the file field whose
+ *       validExtensions/maxSize/allowedContentModels are enforced.</li>
+ *   <li>GET /api/forms/gallery?scopeType&amp;scopeId&amp;definitionKeys
+ *       (comma-separated)&amp;nameLike&amp;mimeType&amp;maxRows -&gt;
+ *       {items:[content item views]} for the Document Gallery field,
+ *       view-permission filtered, newest first.</li>
  *   <li>GET /api/forms/files -&gt; {items:[{fileId, name, size, contentType,
  *       actor, tenantId, createdAt}]}, the caller's tenant only, newest
  *       first.</li>
@@ -39,7 +52,11 @@ import org.springframework.web.multipart.MultipartFile;
  *   <li>DELETE /api/forms/files/{fileId} -&gt; 204, deletes bytes +
  *       metadata; another tenant's or unknown file -&gt; 404
  *       {@code fileNotFound}; same-tenant non-creator -&gt; 403
- *       {@code fileDeleteForbidden} (creator-or-system delete).</li>
+ *       {@code fileDeleteForbidden} (creator-or-system delete). DOC-06:
+ *       optional {@code formKey}+{@code componentId} selects the field
+ *       whose allowDelete policy (newOnly/all/none) is enforced;
+ *       without a field context the default newOnly applies (a file a
+ *       successful submission already referenced cannot be deleted).</li>
  * </ul>
  * Same identity/permission/tenant semantics as the rest of the Form API.
  */
@@ -60,6 +77,11 @@ public class FormFileController {
             @RequestParam("file") MultipartFile file,
             @RequestParam(required = false) String taskId,
             @RequestParam(required = false) String caseInstanceId,
+            @RequestParam(required = false) String definitionId,
+            @RequestParam(required = false) String definitionKey,
+            @RequestParam(required = false) String metadataProperties,
+            @RequestParam(required = false) String formKey,
+            @RequestParam(required = false) String componentId,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
@@ -70,13 +92,50 @@ public class FormFileController {
         String scopeId = scopeType == null ? null
                 : "task".equals(scopeType) ? taskId : caseInstanceId;
         var stored = fileService.store(identity.effectiveTenant(), file,
-                identity.userId(), identity.isSystem(), scopeType, scopeId);
+                identity.userId(), identity.isSystem(),
+                new FormFileService.UploadOptions(scopeType, scopeId,
+                        definitionId, definitionKey, metadataProperties,
+                        formKey, componentId));
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("fileId", stored.fileId());
         view.put("name", stored.name());
         view.put("size", stored.size());
         view.put("contentType", stored.contentType());
+        view.put("definitionId", stored.definitionId());
+        view.put("definitionKey", stored.definitionKey());
+        view.put("metadataProperties", stored.metadataProperties());
+        view.put("scopeType", stored.scopeType());
+        view.put("scopeId", stored.scopeId());
         return view;
+    }
+
+    @GetMapping(ApiPaths.GALLERY)
+    public Map<String, Object> gallery(
+            @RequestParam(required = false) String scopeType,
+            @RequestParam(required = false) String scopeId,
+            @RequestParam(required = false) String definitionKeys,
+            @RequestParam(required = false) String nameLike,
+            @RequestParam(required = false) String mimeType,
+            @RequestParam(required = false) Integer maxRows,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        List<String> keys = definitionKeys == null
+                || definitionKeys.isBlank() ? List.of()
+                : Arrays.stream(definitionKeys.split(","))
+                        .map(String::trim)
+                        .filter(key -> !key.isEmpty())
+                        .toList();
+        return fileService.gallery(identity.effectiveTenant(),
+                identity.userId(), identity.isSystem(), identity.groups(),
+                blankToNull(scopeType), blankToNull(scopeId), keys,
+                blankToNull(nameLike), blankToNull(mimeType),
+                maxRows == null ? 50 : maxRows);
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     @GetMapping(ApiPaths.FILES)
@@ -92,12 +151,14 @@ public class FormFileController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(
             @PathVariable String fileId,
+            @RequestParam(required = false) String formKey,
+            @RequestParam(required = false) String componentId,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
         fileService.delete(identity.effectiveTenant(), fileId,
-                identity.userId(), identity.isSystem());
+                identity.userId(), identity.isSystem(), formKey, componentId);
     }
 
     @GetMapping(ApiPaths.FILE)

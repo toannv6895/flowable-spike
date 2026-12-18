@@ -83,8 +83,12 @@ export function UploadedFilesPanel({ identity, refreshNonce = 0 }: {
             )}
           </span>
           <FileDownloadLinks identity={identity} files={[file]} />
-          <IconBtn label={`Xoá ${file.name ?? file.fileId}`} danger
-            disabled={deletingId === file.fileId}
+          {/* Submitted files: form-files delete is newOnly by default;
+              library delete lives in Work > Documents (content API). */}
+          <IconBtn label={file.submitted
+              ? `Đã gửi, xoá trong Documents: ${file.name ?? file.fileId}`
+              : `Xoá ${file.name ?? file.fileId}`} danger
+            disabled={deletingId === file.fileId || file.submitted === true}
             onClick={() => void deleteFile(file)}>
             <DeleteOutlined />
           </IconBtn>
