@@ -1,9 +1,9 @@
 # Documents / Content — status
 
-Batch nền content item + DOC-04/05 + case document config, 2026-12-18.
+Batch nền content item + DOC-04/05 + case document config + DOC-09 template/generate, 2026-12-18.
 Nguồn: báo cáo nghiên cứu `documents-research-va-ke-hoach-2026-12-18.md`
 (goal files), mục 12 observed-demo (12.11 probe comment attach).
-**Chưa xong toàn bộ DOC Must (48–77 pd)** — DOC-06/08/09/10/11 còn lại.
+**Chưa xong toàn bộ DOC Must (48–77 pd)** — DOC-06/08/10/11 còn lại.
 
 ## Theo DOC item
 
@@ -17,7 +17,7 @@ Nguồn: báo cáo nghiên cứu `documents-research-va-ke-hoach-2026-12-18.md`
 | DOC-06 Form Attachment depth | Partial | Form file ghi/đọc qua content item (parent Personal của actor), submit fileId giữ nguyên; lỗ xoá file người khác đã sửa (non-owner 403). Multi-file/min-max/accept enforce server/gallery query chưa làm. |
 | DOC-07 Versioning | Done (nền) | `new-version` multipart `fileContent` [observed], versions list, download version cũ/latest, revert tạo version mới, xoá latest xoá cả chuỗi, UI drawer versions + revert. |
 | DOC-08 Rendition/preview | Partial | Preview ảnh/PDF gốc inline trong drawer; thumbnail/PDF rendition convert chưa làm. |
-| DOC-09 Template + Generate | Not-done | Chưa đụng; GenerateDocument vẫn biến text inline. |
+| DOC-09 Template + Generate | Done (lõi) | Template model type `template` trong Design + editor upload/variations country/language [UI inferred/own-decision, demo template-repository 403]; model JSON khớp observed `{templateType,variationContentType,templateVariations}`; CRUD versioned `template-models` (Flyway V5), xoá chặn 409 khi BPMN/CMMN/generated doc tham chiếu, seed clean-room `acceptanceLetter`. Engine thay Aspose [own-decision]: Apache POI XWPF 5.4.1 + Apache PDFBox 3.0.5, đều Apache-2.0, chạy in-process; cú pháp `${path}` + `<<[path]>>` + `{{#if}}` đoạn, biến thiếu fail rõ tên biến (không parity cú pháp LINQ). Generate BPMN+CMMN qua `lifecycleAutomationTask`: chọn template/format word-pdf-text/output variable/document name/country-language, file thật vào folder scope (root-instance/folder-path áp), output variable giữ reference `{id,name,mimeType,scopeType,scopeId,templateKey}` + `generatedDocumentId`; legacy inline `documentTemplate` vẫn render nhưng lưu .txt content item. Partial: PDF layout text-only (không cột/ảnh như Aspose/LibreOffice), chưa PDF/A, chưa PDF form template, chưa Content Item to Update/same-deployment/multi-instance, font PDF cần TTF hệ thống (`spike.documents.pdf-font`) cho tiếng Việt, fallback Helvetica WinAnsi. |
 | DOC-10 Search/index | Not-done | Library không search (khớp observed); query API chưa làm. |
 | DOC-11 Hub Content Items | Not-done | |
 | DOC-12 SharePoint | Not-done | Connector license riêng [docs]. |
@@ -48,7 +48,7 @@ Nguồn: báo cáo nghiên cứu `documents-research-va-ke-hoach-2026-12-18.md`
   lười sang content item cùng id/legacyId, không xoá nguồn.
 - Form-origin file nằm Personal của người upload; người cùng tenant
   view-only, chỉ creator/system xoá được.
-- Chưa Aspose/generate thật, chưa convert preview (batch sau).
+- Generate thật bằng POI/PDFBox thay Aspose (DOC-09); chưa convert preview rendition (DOC-08).
 
 ## Verify DOC-04/05 + config 2026-12-18
 
@@ -73,3 +73,18 @@ Nguồn: báo cáo nghiên cứu `documents-research-va-ke-hoach-2026-12-18.md`
   pageerror 0, mobile 390 overflow 0, screenshot 01–04.
 - Chưa chạy Postgres profile thật (V3 khớp entity, chưa validate PG17).
 - Stack đã tắt sau verify. Không redeploy AWS.
+
+## Verify DOC-09 2026-12-18
+
+- Backend: `TemplateGenerateTest` 4/4 (CRUD/variations/permission/tenant
+  404, docx+PDF+text đọc lại nội dung thật gồm tiếng Việt trong PDF,
+  variation vi, biến thiếu fail, xoá chặn 409, BPMN sinh PDF + CMMN
+  sinh docx vào scope folder), `LifecycleAutomationTest` 7/7;
+  regression content/design/form/work 27/27.
+- Frontend: vitest 351/351, build OK, tsc còn 8 lỗi có sẵn ngoài batch.
+- Browser Chromium thật: `docs/evidence-documents-generate/` 7/7 PASS,
+  pageerror 0, mobile 390 overflow 0, screenshot 01–04 (PNG local):
+  template editor seed, process sinh PDF, Documents Flat thấy file,
+  drawer mở.
+- Chưa validate Flyway V5 trên Postgres thật. Stack đã tắt sau verify.
+  Không redeploy AWS; image AWS cần build lại mới có POI/PDFBox + font.

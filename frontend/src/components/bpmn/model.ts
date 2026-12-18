@@ -42,6 +42,12 @@ export interface BpmnNodeProps {
    *  (sr:inputMapping/sr:outputMapping delegate đọc). */
   mappingIn?: string;
   mappingOut?: string;
+  /** DOC-09 generateDocument trên serviceTask (delegate lifecycleAutomationTask). */
+  automationKind?: 'generateDocument';
+  documentTemplateKey?: string;
+  documentOutputFormat?: 'word' | 'pdf' | 'text';
+  documentOutputVariable?: string;
+  documentName?: string;
   eventKey?: string;
   dataObjectKey?: string;
   /** ISO-8601 duration cho boundary timer, vd PT4H. */
@@ -473,7 +479,9 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       'nonInitiatingParticipantName', 'dataReference', 'itemSubjectRef',
       'ioDataInputs', 'ioDataOutputs', 'participantMultiplicityMin',
       'participantMultiplicityMax', 'interfaceName',
-      'interfaceOperations', 'messageFlowRefs'] as const) {
+      'interfaceOperations', 'messageFlowRefs', 'automationKind',
+      'documentTemplateKey', 'documentOutputFormat',
+      'documentOutputVariable', 'documentName'] as const) {
       if (item[field]) flat[field] = item[field];
     }
     if (item.attachedTo) flat.hostId = item.attachedTo;
@@ -657,6 +665,11 @@ export const SR_MODDLE = {
       { name: 'authorityEnforce', isAttr: true, type: 'String' },
       { name: 'authorityAmountVariable', isAttr: true, type: 'String' },
       { name: 'segregationOfDuties', isAttr: true, type: 'String' },
+      { name: 'automationKind', isAttr: true, type: 'String' },
+      { name: 'documentTemplateKey', isAttr: true, type: 'String' },
+      { name: 'documentOutputFormat', isAttr: true, type: 'String' },
+      { name: 'documentOutputVariable', isAttr: true, type: 'String' },
+      { name: 'documentName', isAttr: true, type: 'String' },
     ],
   }, {
     name: 'Service', superClass: ['Element'],

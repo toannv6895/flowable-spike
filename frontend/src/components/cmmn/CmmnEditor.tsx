@@ -50,6 +50,9 @@ import {
 import { CmmnSimState, CmmnSimulation } from './simulation';
 import { LifecycleView } from './LifecycleView';
 import {
+  GenerateDocumentFields,
+} from '../documents/GenerateDocumentFields';
+import {
   LIFECYCLE_AUTOMATION_DELEGATE, patchLifecycleNode,
 } from './lifecycle';
 
@@ -929,11 +932,22 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     <option value="updateVariables">Update variables</option>
                   </select>
                 </div>
-                {selectedNode.props.automationKind === 'generateDocument'
-                  && field('Document template', 'Document template key.',
-                    selectedNode.props.documentTemplate,
-                    (v) => patchLifecycle({ documentTemplate: v || undefined }),
-                    'loanContract')}
+                {selectedNode.props.automationKind === 'generateDocument' && (
+                  <GenerateDocumentFields identity={identity}
+                    value={{
+                      documentTemplateKey:
+                        selectedNode.props.documentTemplateKey
+                        ?? selectedNode.props.documentTemplate,
+                      documentOutputFormat:
+                        selectedNode.props.documentOutputFormat,
+                      documentOutputVariable:
+                        selectedNode.props.documentOutputVariable,
+                      documentName: selectedNode.props.documentName,
+                    }}
+                    onChange={(patch) => patchLifecycle({
+                      ...patch, documentTemplate: undefined,
+                    })} />
+                )}
                 {selectedNode.props.automationKind === 'searchDuplicate'
                   && field('Duplicate key fields',
                     'Field khóa tìm trùng, cách nhau dấu phẩy.',

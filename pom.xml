@@ -22,6 +22,8 @@
         <flowable.version>8.0.0</flowable.version>
         <aws-sdk.version>2.29.52</aws-sdk.version>
         <camel.version>4.8.0</camel.version>
+        <poi.version>5.4.1</poi.version>
+        <pdfbox.version>3.0.5</pdfbox.version>
     </properties>
 
     <dependencies>
@@ -280,6 +282,20 @@
             <artifactId>qpid-broker-plugins-memory-store</artifactId>
             <version>9.2.0</version>
             <scope>test</scope>
+        </dependency>
+        <!-- DOC-09 template + Generate Document: Apache POI XWPF renders
+             .docx templates and Apache PDFBox writes real PDFs, replacing
+             the commercial Aspose engine Enterprise uses. Both are
+             Apache-2.0, mature, and run in-process (no LibreOffice). -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>${poi.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>${pdfbox.version}</version>
         </dependency>
     </dependencies>
 

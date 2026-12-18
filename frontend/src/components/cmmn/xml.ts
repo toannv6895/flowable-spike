@@ -115,6 +115,10 @@ function referenceAttrs(node: CmmnNode): Record<string, string> {
   put('routingDecisionKey', p.routingDecisionKey);
   put('automationKind', p.automationKind);
   put('documentTemplate', p.documentTemplate);
+  put('documentTemplateKey', p.documentTemplateKey);
+  put('documentOutputFormat', p.documentOutputFormat);
+  put('documentOutputVariable', p.documentOutputVariable);
+  put('documentName', p.documentName);
   put('duplicateKeyFields', p.duplicateKeyFields);
   put('updateVariables', p.updateVariables);
   if (p.approvalLinkEnabled !== undefined) {
@@ -792,6 +796,13 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
       'updateVariables'].includes(reference.automationKind)
       ? reference.automationKind : undefined;
     props.documentTemplate = reference.documentTemplate || undefined;
+    props.documentTemplateKey = reference.documentTemplateKey || undefined;
+    props.documentOutputFormat = ['word', 'pdf', 'text']
+      .includes(reference.documentOutputFormat)
+      ? reference.documentOutputFormat : undefined;
+    props.documentOutputVariable =
+      reference.documentOutputVariable || undefined;
+    props.documentName = reference.documentName || undefined;
     props.duplicateKeyFields = reference.duplicateKeyFields || undefined;
     props.updateVariables = reference.updateVariables || undefined;
     if (reference.approvalLinkEnabled != null) {
@@ -1515,6 +1526,7 @@ export function cmmnWhereUsed(
     ['status', 'businessStatus'], ['caseView', 'caseViewPageKey'],
     ['category', 'category'], ['routingDecision', 'routingDecisionKey'],
     ['documentTemplate', 'documentTemplate'],
+    ['template', 'documentTemplateKey'],
   ];
   const map = new Map<string, { kind: string; key: string; nodeIds: string[] }>();
   const put = (kind: string, key: string | undefined, nodeId?: string) => {

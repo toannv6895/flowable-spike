@@ -167,8 +167,13 @@ export interface CmmnNodeProps {
   routingDecisionKey?: string;
   /** Automation preset chạy qua delegate ${lifecycleAutomationTask}. */
   automationKind?: 'email' | 'generateDocument' | 'searchDuplicate' | 'updateVariables';
-  /** automationKind=generateDocument: document template key. */
+  /** automationKind=generateDocument: document template key (legacy). */
   documentTemplate?: string;
+  /** DOC-09 generateDocument: template model key. */
+  documentTemplateKey?: string;
+  documentOutputFormat?: 'word' | 'pdf' | 'text';
+  documentOutputVariable?: string;
+  documentName?: string;
   /** automationKind=searchDuplicate: field khóa, cách nhau dấu phẩy. */
   duplicateKeyFields?: string;
   /** automationKind=updateVariables: "name=value; a=b" (value có thể ${...}). */
@@ -432,7 +437,9 @@ const PROP_FIELDS = [
   'approvalApproveStageId', 'approvalRejectStageId', 'lifecycleTransition',
   'emailTo', 'emailSubject', 'emailBody', 'assigneeType',
   'assigneeExpression', 'routingDecisionKey', 'automationKind',
-  'documentTemplate', 'duplicateKeyFields', 'updateVariables',
+  'documentTemplate', 'documentTemplateKey', 'documentOutputFormat',
+  'documentOutputVariable', 'documentName',
+  'duplicateKeyFields', 'updateVariables',
   'assignmentTarget', 'authorityAmountVariable',
 ] as const;
 const PROP_FLAGS = [
@@ -634,6 +641,10 @@ export const SR_CMMN_MODDLE = {
       { name: 'routingDecisionKey', isAttr: true, type: 'String' },
       { name: 'automationKind', isAttr: true, type: 'String' },
       { name: 'documentTemplate', isAttr: true, type: 'String' },
+      { name: 'documentTemplateKey', isAttr: true, type: 'String' },
+      { name: 'documentOutputFormat', isAttr: true, type: 'String' },
+      { name: 'documentOutputVariable', isAttr: true, type: 'String' },
+      { name: 'documentName', isAttr: true, type: 'String' },
       { name: 'duplicateKeyFields', isAttr: true, type: 'String' },
       { name: 'updateVariables', isAttr: true, type: 'String' },
       { name: 'approvalLinkEnabled', isAttr: true, type: 'String' },

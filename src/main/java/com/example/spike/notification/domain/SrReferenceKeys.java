@@ -17,6 +17,12 @@ public final class SrReferenceKeys {
     public static final String AUTOMATION_KIND = "automationKind";
     public static final String DOCUMENT_TEMPLATE = "documentTemplate";
     public static final String DOCUMENT_NAME = "documentName";
+    // DOC-09 Generate Document: template model key + output shaping.
+    public static final String DOCUMENT_TEMPLATE_KEY = "documentTemplateKey";
+    public static final String DOCUMENT_OUTPUT_FORMAT = "documentOutputFormat";
+    public static final String DOCUMENT_OUTPUT_VARIABLE = "documentOutputVariable";
+    public static final String DOCUMENT_COUNTRY = "documentCountry";
+    public static final String DOCUMENT_LANGUAGE = "documentLanguage";
     public static final String DUPLICATE_KEY_FIELDS = "duplicateKeyFields";
     public static final String UPDATE_VARIABLES = "updateVariables";
     public static final String EMAIL_TO = "emailTo";
@@ -37,6 +43,7 @@ public final class SrReferenceKeys {
     public static final String VAR_EMAIL_QUEUE_ID = "emailQueueId";
     public static final String VAR_GENERATED_DOCUMENT = "generatedDocument";
     public static final String VAR_DOCUMENT_NAME = "documentName";
+    public static final String VAR_GENERATED_DOCUMENT_ID = "generatedDocumentId";
     public static final String VAR_DUPLICATE_COUNT = "duplicateCount";
     public static final String VAR_DUPLICATE_FOUND = "duplicateFound";
     public static final String VAR_DUPLICATE_IDS = "duplicateIds";

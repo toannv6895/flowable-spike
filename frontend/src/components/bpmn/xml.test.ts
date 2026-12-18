@@ -23,6 +23,52 @@ describe('bpmnGraphToXml', () => {
     expect(xml).toContain('BPMNShape');
   });
 
+  it('serviceTask generateDocument: delegate lifecycle + sr props roundtrip', async () => {
+    const graph: BpmnGraph = {
+      nodes: [
+        { id: 'start', type: 'startEvent', label: 'Start', x: 0, y: 0,
+          props: {} },
+        { id: 'genDoc', type: 'serviceTask', label: 'Generate document',
+          x: 100, y: 0, props: {
+            documentTemplateKey: 'acceptanceLetter',
+            documentOutputFormat: 'pdf',
+            documentOutputVariable: 'documentId',
+            documentName: 'Acceptance ${customerName}',
+          } },
+        { id: 'svc', type: 'serviceTask', label: 'Service', x: 240, y: 0,
+          props: { serviceKey: 'customerService' } },
+        { id: 'end', type: 'endEvent', label: 'End', x: 380, y: 0,
+          props: {} },
+      ],
+      edges: [
+        { id: 'f1', source: 'start', target: 'genDoc' },
+        { id: 'f2', source: 'genDoc', target: 'svc' },
+        { id: 'f3', source: 'svc', target: 'end' },
+      ],
+    };
+    const xml = await bpmnGraphToXml(graph, 'docProcess', 'Doc');
+    expect(xml).toContain('delegateExpression="${lifecycleAutomationTask}"');
+    expect(xml).toContain('delegateExpression="${serviceRegistryTask}"');
+    expect(xml).toContain('automationKind="generateDocument"');
+    expect(xml).toContain('documentTemplateKey="acceptanceLetter"');
+    expect(xml).toContain('documentOutputFormat="pdf"');
+    expect(xml).toContain('documentOutputVariable="documentId"');
+    expect(xml).toContain('documentName="Acceptance ${customerName}"');
+    const back = await bpmnXmlToGraph(xml);
+    expect(back.nodes.find((n) => n.id === 'genDoc')?.props).toMatchObject({
+      automationKind: 'generateDocument',
+      documentTemplateKey: 'acceptanceLetter',
+      documentOutputFormat: 'pdf',
+      documentOutputVariable: 'documentId',
+      documentName: 'Acceptance ${customerName}',
+    });
+    expect(back.nodes.find((n) => n.id === 'svc')?.props.documentTemplateKey)
+      .toBeUndefined();
+    expect(bpmnWhereUsed(graph)).toContainEqual({
+      kind: 'template', key: 'acceptanceLetter', nodeIds: ['genDoc'],
+    });
+  });
+
   it('parallel gateway + boundary error sinh đúng element', async () => {
     const graph = defaultBpmnGraph();
     graph.nodes.push({

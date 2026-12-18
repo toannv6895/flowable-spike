@@ -175,13 +175,22 @@ class LifecycleAutomationTest {
                 .containsEntry("greeting", "Hello Loan A")
                 .containsEntry("flagged", true)
                 .containsEntry("emailStatus", "QUEUED")
-                .containsEntry("generatedDocument",
-                        "Document for Loan A: reviewed")
                 .containsEntry("documentName", "Loan A.txt")
                 // Case start initiator: caller identity, both variable names.
                 .containsEntry("initiator", "olivia")
                 .containsEntry("caseOwner", "olivia");
         assertThat(variables.get("emailQueueId")).isNotNull();
+        // DOC-09: legacy inline template now stores a real content item;
+        // the output variable holds its reference (+ rendered text).
+        @SuppressWarnings("unchecked")
+        Map<String, Object> generated =
+                (Map<String, Object>) variables.get("generatedDocument");
+        assertThat(generated).isNotNull();
+        assertThat(generated.get("text"))
+                .isEqualTo("Document for Loan A: reviewed");
+        assertThat(generated.get("id")).isNotNull();
+        assertThat(variables.get("generatedDocumentId"))
+                .isEqualTo(generated.get("id"));
         assertThat(String.valueOf(variables.get("copiedAmount")))
                 .isEqualTo("500");
 

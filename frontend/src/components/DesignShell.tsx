@@ -5,7 +5,10 @@ import {
   MODEL_TYPES, ModelType,
 } from '../api/design';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
-import { describeError, documentsApi, FormApiError, workApi } from '../formspike/api';
+import {
+  defaultTemplateModelInput, describeError, documentsApi, FormApiError,
+  templatesApi, workApi,
+} from '../formspike/api';
 import { DataDictionaryPanel } from './DataDictionaryPanel';
 import { DataObjectsPanel } from './DataObjectsPanel';
 import { DefinitionDetail } from './DefinitionDetail';
@@ -16,6 +19,7 @@ import { OpenApiImport } from './OpenApiImport';
 import { SlaPanel } from './SlaPanel';
 import { EventRegistryPanel } from './eventregistry/EventRegistryPanel';
 import { DocumentModelEditor } from './documents/DocumentModelEditor';
+import { TemplateModelEditor } from './documents/TemplateModelEditor';
 import { eventApi } from './eventregistry/api';
 import { newChannel, newEvent } from './eventregistry/logic';
 import { TestPanel } from './TestPanel';
@@ -27,7 +31,7 @@ import {
   ProfileOutlined, ReloadOutlined, RocketOutlined, RollbackOutlined,
   HistoryOutlined, LinkOutlined, SafetyCertificateOutlined, SearchOutlined,
   ThunderboltOutlined, UnorderedListOutlined, ApartmentOutlined,
-  ImportOutlined, FileTextOutlined,
+  ImportOutlined, FileTextOutlined, SnippetsOutlined,
 } from '@ant-design/icons';
 import { Hint, IconBtn, toastError, toastSuccess, toastWarning } from './ui';
 import {
@@ -49,6 +53,7 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   bpmn: <NodeIndexOutlined />, cmmn: <BranchesOutlined />,
   dmn: <ProfileOutlined />, event: <ThunderboltOutlined />,
   channel: <ApiOutlined />, document: <FileTextOutlined />,
+  template: <SnippetsOutlined />,
 };
 
 const FormSpikePanel = lazy(() =>
@@ -1081,6 +1086,12 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel }: {
           modelName={model.name} saveTabId={`${model.type}/${model.key}`}
           onDirtyChange={onDirtyChange} />
       );
+    case 'template':
+      return (
+        <TemplateModelEditor identity={identity} modelKey={model.refKey}
+          modelName={model.name} saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
     case 'dataDictionary':
       return <DataDictionaryPanel identity={identity} saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} onDirtyChange={onDirtyChange} />;
     case 'dataObject':
@@ -1278,6 +1289,10 @@ async function createUnderlyingDefinition(
       await api.deployDefinition(identity, definition);
     } else if (type === 'document') {
       await documentsApi.deployModel(identity, key, { name });
+    } else if (type === 'template') {
+      // Backend bắt buộc >= 1 variation: seed variation text mặc định.
+      await templatesApi.deploy(
+        identity, key, defaultTemplateModelInput(key, name));
     } else if (type === 'event') {
       await eventApi.deployEvent(identity, {
         ...newEvent(), key, name,

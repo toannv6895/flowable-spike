@@ -398,7 +398,8 @@ const LIFECYCLE_PRESETS: Record<LifecyclePreset, {
     props: {
       automationKind: 'generateDocument',
       delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
-      documentTemplate: 'loanContract',
+      documentTemplateKey: 'acceptanceLetter',
+      documentOutputFormat: 'word',
     },
   },
   searchDuplicate: {

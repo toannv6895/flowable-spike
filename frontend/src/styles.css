@@ -1501,3 +1501,15 @@ html, body { overflow-x: clip; }
 .doc-model-fields label { display: grid; gap: 4px; min-width: 0; }
 .doc-model-fields label > span { font-size: 12px; opacity: 0.75; }
 .doc-metadata-form { margin-bottom: 8px; }
+.template-variation {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) minmax(90px, 1fr) minmax(90px, 1fr) auto;
+  gap: 12px;
+  margin-top: 10px;
+  align-items: end;
+}
+.template-variation label { display: grid; gap: 4px; min-width: 0; }
+.template-variation label > span { font-size: 12px; opacity: 0.75; }
+@media (max-width: 640px) {
+  .template-variation { grid-template-columns: 1fr 1fr; }
+}

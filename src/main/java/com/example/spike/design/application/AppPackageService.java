@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.spike.content.application.ContentDefinitionService;
+import com.example.spike.content.application.TemplateService;
 import com.example.spike.datadictionary.application.DataDictionaryService;
 import com.example.spike.datadictionary.domain.DataDictionaryDefinition;
 import com.example.spike.dataobject.application.DataObjectDefinitionService;
@@ -99,7 +100,7 @@ public class AppPackageService {
             ModelTypes.DATA_DICTIONARY, ModelTypes.DATA_OBJECT,
             ModelTypes.MASTER_DATA, ModelTypes.SERVICE, ModelTypes.SLA,
             ModelTypes.EVENT, ModelTypes.CHANNEL, ModelTypes.FORM,
-            ModelTypes.DOCUMENT, ModelTypes.PAGE, ModelTypes.DMN, ModelTypes.BPMN,
+            ModelTypes.DOCUMENT, ModelTypes.TEMPLATE, ModelTypes.PAGE, ModelTypes.DMN, ModelTypes.BPMN,
             ModelTypes.CMMN);
 
     private final DesignAppRepository apps;
@@ -120,6 +121,7 @@ public class AppPackageService {
     private final ChannelDefinitionService channelDefinitions;
     private final WorkspaceAppConfigService workspaceAppConfigs;
     private final ContentDefinitionService contentDefinitions;
+    private final TemplateService templateDefinitions;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public AppPackageService(DesignAppRepository apps,
@@ -139,7 +141,8 @@ public class AppPackageService {
                              EventDefinitionService eventDefinitions,
                              ChannelDefinitionService channelDefinitions,
                              WorkspaceAppConfigService workspaceAppConfigs,
-                             ContentDefinitionService contentDefinitions) {
+                             ContentDefinitionService contentDefinitions,
+                             TemplateService templateDefinitions) {
         this.apps = apps;
         this.models = models;
         this.packages = packages;
@@ -158,6 +161,7 @@ public class AppPackageService {
         this.channelDefinitions = channelDefinitions;
         this.workspaceAppConfigs = workspaceAppConfigs;
         this.contentDefinitions = contentDefinitions;
+        this.templateDefinitions = templateDefinitions;
     }
 
     /** Deploys the app's current models as a new package version. */
@@ -469,6 +473,9 @@ public class AppPackageService {
             case ModelTypes.DOCUMENT -> new Snapshot(
                     contentDefinitions.modelSnapshot(tenant, refKey),
                     contentDefinitions.modelVersion(tenant, refKey));
+            case ModelTypes.TEMPLATE -> new Snapshot(
+                    templateDefinitions.modelSnapshot(tenant, refKey),
+                    templateDefinitions.modelVersion(tenant, refKey));
             case ModelTypes.SERVICE -> {
                 ServiceDefinition definition =
                         serviceDefinitions.getRequired(tenant, refKey);
@@ -567,6 +574,9 @@ public class AppPackageService {
                             snapshot.deepCopy())), null);
             case ModelTypes.DOCUMENT -> new DeployOutcome(
                     contentDefinitions.deployModel(tenant, refKey,
+                            snapshot.deepCopy()).version(), null);
+            case ModelTypes.TEMPLATE -> new DeployOutcome(
+                    templateDefinitions.deployModel(tenant, refKey,
                             snapshot.deepCopy()).version(), null);
             case ModelTypes.SERVICE -> new DeployOutcome(serviceDefinitions
                     .deploy(objectMapper.convertValue(

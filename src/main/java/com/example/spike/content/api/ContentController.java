@@ -8,6 +8,7 @@ import java.util.Map;
 import tools.jackson.databind.JsonNode;
 import com.example.spike.content.application.ContentDefinitionService;
 import com.example.spike.content.application.ContentService;
+import com.example.spike.content.application.TemplateService;
 import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.content.domain.ContentCaller;
 import com.example.spike.content.domain.ContentConstants;
@@ -40,15 +41,18 @@ public class ContentController {
 
     private final ContentService service;
     private final ContentDefinitionService definitions;
+    private final TemplateService templates;
     private final ContentCallerFactory callers;
     private final ModelingAccessControl designAccess;
 
     public ContentController(ContentService service,
                              ContentDefinitionService definitions,
+                             TemplateService templates,
                              ContentCallerFactory callers,
                              ModelingAccessControl designAccess) {
         this.service = service;
         this.definitions = definitions;
+        this.templates = templates;
         this.callers = callers;
         this.designAccess = designAccess;
     }
@@ -307,6 +311,74 @@ public class ContentController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         definitions.deleteModel(designWrite(user, tenant, groups), key);
         return ResponseEntity.noContent().build();
+    }
+
+    // --- DOC-09 template model authoring (Design permission) -------------
+
+    @GetMapping(ApiPaths.TEMPLATE_MODELS)
+    public Map<String, Object> templateModels(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        String tenantId = designRead(user, tenant, groups);
+        return Map.of("items", templates.listModels(tenantId).stream()
+                .map(ContentController::templateView).toList());
+    }
+
+    @GetMapping(ApiPaths.TEMPLATE_MODEL)
+    public Map<String, Object> templateModel(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return templateView(templates.getModel(
+                designRead(user, tenant, groups), key));
+    }
+
+    @PutMapping(ApiPaths.TEMPLATE_MODEL)
+    public Map<String, Object> deployTemplateModel(
+            @PathVariable String key,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return templateView(templates.deployModel(
+                designWrite(user, tenant, groups), key, body));
+    }
+
+    @DeleteMapping(ApiPaths.TEMPLATE_MODEL)
+    public ResponseEntity<Void> deleteTemplateModel(
+            @PathVariable String key,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        templates.deleteModel(designWrite(user, tenant, groups), key);
+        return ResponseEntity.noContent().build();
+    }
+
+    private static Map<String, Object> templateView(
+            TemplateService.TemplateModel model) {
+        Map<String, Object> view = new java.util.LinkedHashMap<>();
+        view.put("id", model.id());
+        view.put("key", model.key());
+        view.put("name", model.name());
+        view.put("version", model.version());
+        view.put("templateType", model.templateType());
+        view.put("variationContentType", model.variationContentType());
+        view.put("variations", model.variations().stream().map(variation -> {
+            Map<String, Object> node = new java.util.LinkedHashMap<>();
+            node.put("templateFileResourceId",
+                    variation.templateFileResourceId());
+            node.put("templateResourceType",
+                    variation.templateResourceType());
+            node.put("fileName", variation.fileName());
+            node.put("country", variation.country());
+            node.put("language", variation.language());
+            return node;
+        }).toList());
+        view.put("usageCount", model.usageCount());
+        view.put("updatedAt", String.valueOf(model.updatedAt()));
+        return view;
     }
 
     private String designRead(String user, String tenant, String groups) {
