@@ -106,8 +106,15 @@ public class SlaDefinitionService {
     }
 
     @Transactional
-    public void delete(String tenantId, String key) {
-        repository.deleteByTenantIdAndSlaKey(effectiveTenant(tenantId), key);
+    public void delete(String tenantId, String key, String actor) {
+        String tenant = effectiveTenant(tenantId);
+        boolean existed = repository
+                .findFirstByTenantIdAndSlaKeyOrderByVersionDesc(tenant, key).isPresent();
+        repository.deleteByTenantIdAndSlaKey(tenant, key);
+        if (existed) {
+            auditRepository.save(new SlaAuditEntity(tenant, null,
+                    AuditEventTypes.DEFINITION_DELETED, actor, key));
+        }
     }
 
     public SlaDefinition fromJson(String json) {

@@ -28,7 +28,9 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>GET /api/work/tasks[?assignee=...][&amp;mine=true] -&gt;
  *       {items:[{taskId, name, assignee, candidateUsers, candidateGroups,
  *       createTime, dueDate, processInstanceId, formKey,
- *       sla:{state, completionDue, reactionDue, breached}|null}]},
+ *       sla:{state, status, definitionKey, definitionVersion,
+ *       completionDue, reactionDue, dueAt, minutesRemaining, breached,
+ *       timezone, suspendedAt, suspendedTotalSeconds}|null}]},
  *       open tasks of the caller's tenant, oldest first; {@code mine=true}
  *       keeps only tasks assigned to the caller or whose candidate
  *       users/groups match the caller's identity</li>
@@ -38,10 +40,12 @@ import org.springframework.web.bind.annotation.RestController;
  *       already assigned to someone else 409 {@code taskAlreadyClaimed},
  *       unknown/other-tenant 404 {@code taskNotFound}</li>
  *   <li>GET /api/work/process-instances -&gt; {items:[{id,
- *       processDefinitionKey, name, startTime}]}, running instances of the
- *       caller's tenant, oldest first</li>
+ *       processDefinitionKey, name, startTime, sla}]}, running instances of
+ *       the caller's tenant, oldest first; {@code sla} is the process-scope
+ *       SLA indicator summary (same shape as the task row) or null</li>
  *   <li>GET /api/work/case-instances -&gt; {items:[{id, caseDefinitionKey,
- *       name, startTime}]}, same tenant semantics</li>
+ *       name, startTime, sla}]}, same tenant semantics; {@code sla} is the
+ *       case-scope SLA indicator summary or null</li>
  *   <li>POST /api/work/sample-process/deploy -&gt; idempotent deploy of the
  *       seeded {@code loanApprovalSample} process for the caller's tenant
  *       (also deployed at startup for the default tenant)</li>

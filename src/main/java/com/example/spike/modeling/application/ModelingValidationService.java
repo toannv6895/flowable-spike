@@ -52,7 +52,7 @@ public class ModelingValidationService {
                                      JsonNode content, String xml) {
         definitionService.requireSupportedType(type);
         List<ValidationProblem> problems = new ArrayList<>(switch (type) {
-            case ModelingTypes.BPMN -> bpmnValidator.validate(key, content, xml);
+            case ModelingTypes.BPMN -> bpmnValidator.validate(tenantId, key, content, xml);
             case ModelingTypes.CMMN -> cmmnValidator.validate(tenantId, key, content, xml);
             default -> dmnValidator.validate(key, content, xml);
         });

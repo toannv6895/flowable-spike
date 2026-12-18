@@ -29,6 +29,7 @@ public final class ProblemIds {
     public static final String BPMN_SUBPROCESS_END_MISSING = "BPMN_SUBPROCESS_END_MISSING";
     public static final String BPMN_DMN_DECISION_MISSING = "BPMN_DMN_DECISION_MISSING";
     public static final String BPMN_CALL_ELEMENT_MISSING = "BPMN_CALL_ELEMENT_MISSING";
+    public static final String BPMN_SLA_REFERENCE_NOT_FOUND = "BPMN_SLA_REFERENCE_NOT_FOUND";
     public static final String BPMN_SCRIPT_EMPTY = "BPMN_SCRIPT_EMPTY";
     public static final String BPMN_MESSAGE_NAME_MISSING = "BPMN_MESSAGE_NAME_MISSING";
     public static final String BPMN_MESSAGE_FLOW_SAME_POOL = "BPMN_MESSAGE_FLOW_SAME_POOL";

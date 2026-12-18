@@ -13,6 +13,7 @@ import {
   UnifiedPageSchema,
 } from './schema';
 import { legacyPageToUnified } from './pageUnify';
+import type { SlaWorkIndicator } from '../api/types';
 
 // Chuẩn hóa payload backend (definition bọc trong content/definition,
 // cột page dạng field/title, file variable dạng string/object...) về
@@ -45,12 +46,8 @@ export interface FileRef {
   previewUrl?: string | null;
 }
 
-export interface WorkTaskSla {
-  state?: string | null;
-  completionDue?: string | null;
-  reactionDue?: string | null;
-  breached?: boolean | null;
-}
+/** SLA indicator trên Work item (task/case/process). */
+export type WorkTaskSla = SlaWorkIndicator;
 
 export interface WorkTask {
   taskId: string;
@@ -417,6 +414,31 @@ function asStringList(value: unknown): string[] {
   return typeof value === 'string' && value !== '' ? [value] : [];
 }
 
+const asNumber = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+/** Chuẩn hoá field `sla` trên Work item; payload cũ thiếu field vẫn nhận. */
+export function normalizeWorkSla(value: unknown): SlaWorkIndicator | null {
+  if (!isRecord(value)) return null;
+  return {
+    definitionKey: asString(value.definitionKey) ?? null,
+    definitionVersion: asNumber(value.definitionVersion),
+    state: asString(value.state) ?? null,
+    status: asString(value.status) ?? null,
+    dueAt: asString(value.dueAt) ?? null,
+    minutesRemaining: asNumber(value.minutesRemaining),
+    completionDue: asString(value.completionDue) ?? null,
+    reactionDue: asString(value.reactionDue) ?? null,
+    breached: typeof value.breached === 'boolean' ? value.breached : null,
+    timezone: asString(value.timezone) ?? null,
+    suspendedAt: asString(value.suspendedAt) ?? null,
+    suspendedTotalSeconds: asNumber(value.suspendedTotalSeconds),
+    businessCalendarType: asString(value.businessCalendarType) ?? null,
+    businessCalendarValue: asString(value.businessCalendarValue) ?? null,
+    holidayCalendarKey: asString(value.holidayCalendarKey) ?? null,
+  };
+}
+
 export function normalizeWorkTasks(payload: unknown): WorkTask[] {
   const items = Array.isArray(payload)
     ? payload
@@ -436,14 +458,7 @@ export function normalizeWorkTasks(payload: unknown): WorkTask[] {
     formKey: asString(item.formKey) ?? null,
     candidateUsers: asStringList(item.candidateUsers ?? item.candidateUserIds),
     candidateGroups: asStringList(item.candidateGroups ?? item.candidateGroupIds),
-    sla: isRecord(item.sla)
-      ? {
-          state: asString(item.sla.state) ?? null,
-          completionDue: asString(item.sla.completionDue) ?? null,
-          reactionDue: asString(item.sla.reactionDue) ?? null,
-          breached: typeof item.sla.breached === 'boolean' ? item.sla.breached : null,
-        }
-      : null,
+    sla: normalizeWorkSla(item.sla),
   })).filter((task) => task.taskId !== '');
 }
 
@@ -655,6 +670,7 @@ export interface WorkInstance {
   startedBy?: string | null;
   businessKey?: string | null;
   status?: string | null;
+  sla?: SlaWorkIndicator | null;
 }
 
 /** GET /api/work/process-instances | case-instances:
@@ -678,6 +694,7 @@ export function normalizeWorkInstances(
     startedBy: asString(item.startedBy) ?? null,
     businessKey: asString(item.businessKey) ?? null,
     status: asString(item.status) ?? null,
+    sla: normalizeWorkSla(item.sla),
   })).filter((instance) => instance.id !== '');
 }
 

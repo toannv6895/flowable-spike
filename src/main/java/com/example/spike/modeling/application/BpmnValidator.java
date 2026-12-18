@@ -10,7 +10,9 @@ import java.util.HashMap;
 
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
+import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
 import tools.jackson.databind.JsonNode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -50,24 +52,44 @@ public class BpmnValidator {
             "multipleboundary");
 
     private final XmlInspector xmlInspector;
+    private final SlaDefinitionRepository slaRepository;
 
+    /** Structural-only validation (unit tests without a directory). */
     public BpmnValidator(XmlInspector xmlInspector) {
+        this(xmlInspector, null);
+    }
+
+    @Autowired
+    public BpmnValidator(XmlInspector xmlInspector, SlaDefinitionRepository slaRepository) {
         this.xmlInspector = xmlInspector;
+        this.slaRepository = slaRepository;
     }
 
     public List<ValidationProblem> validate(String key, JsonNode content, String xml) {
+        return validate(null, key, content, xml);
+    }
+
+    /**
+     * Tenant-aware: a node {@code slaKey} (compiled by the editor to the
+     * {@code sla:reference} extension the SLA runtime reads) that names no
+     * SLA definition in the tenant warns, mirroring the CMMN validator;
+     * deploy is not blocked, matching CMMN reference semantics.
+     */
+    public List<ValidationProblem> validate(String tenantId, String key, JsonNode content,
+                                            String xml) {
         List<ValidationProblem> problems = new ArrayList<>();
         if (!JsonNodes.isObject(content)) {
             problems.add(ValidationProblem.error(ProblemIds.CONTENT_MISSING,
                     "BPMN content object is required"));
         } else {
-            validateGraph(content, problems);
+            validateGraph(tenantId, content, problems);
         }
         validateXml(key, xml, problems);
         return problems;
     }
 
-    private void validateGraph(JsonNode content, List<ValidationProblem> problems) {
+    private void validateGraph(String tenantId, JsonNode content,
+                               List<ValidationProblem> problems) {
         JsonNode nodes = JsonNodes.array(content, "nodes");
         JsonNode edges = JsonNodes.array(content, "edges");
         if (JsonNodes.size(nodes) == 0) {
@@ -139,7 +161,7 @@ public class BpmnValidator {
                                 + attachedTo + "'"));
             }
         }
-        validateExtended(nodesById, typesById, problems);
+        validateExtended(tenantId, nodesById, typesById, problems);
         if (edges != null) {
             for (JsonNode edge : edges) {
                 String edgeId = JsonNodes.text(edge, "id");
@@ -167,7 +189,7 @@ public class BpmnValidator {
         }
     }
 
-    private void validateExtended(Map<String, JsonNode> nodesById,
+    private void validateExtended(String tenantId, Map<String, JsonNode> nodesById,
             Map<String, String> typesById, List<ValidationProblem> problems) {
         for (Map.Entry<String, JsonNode> entry : nodesById.entrySet()) {
             String id = entry.getKey();
@@ -184,6 +206,18 @@ public class BpmnValidator {
                             ProblemIds.BPMN_DMN_DECISION_MISSING,
                             "DMN task '" + id + "' has no decisionKey"));
                 }
+            }
+            String slaKey = propsText(node, "slaKey");
+            if (slaKey == null) {
+                slaKey = propsText(node, "slaRef");
+            }
+            if (slaKey != null && tenantId != null && slaRepository != null
+                    && slaRepository.findFirstByTenantIdAndSlaKeyOrderByVersionDesc(
+                            tenantId, slaKey).isEmpty()) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_SLA_REFERENCE_NOT_FOUND,
+                        "Node '" + id + "' SLA reference '" + slaKey
+                                + "' not found in this tenant"));
             }
             if ("callactivity".equals(type)
                     && propsText(node, "calledElement") == null) {

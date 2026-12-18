@@ -35,6 +35,7 @@ import {
   AssignmentTargetPicker, AuthorityFields,
 } from '../assignment/AssignmentTargetPicker';
 import { SecurityPolicyEditor } from '../assignment/SecurityPolicyEditor';
+import { SlaDefinitionPicker } from '../sla/SlaDefinitionPicker';
 import { syncSecurityPolicy } from '../assignment/api';
 import {
   cmmnAssignmentPatch, deriveCmmnAssignmentTarget,
@@ -1003,8 +1004,12 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     (v) => patchLifecycle({ approvalLinkEnabled: v }))}
                 {field('Form', 'Form key gắn task.', selectedNode.props.formKey,
                   (v) => patchNode({ formKey: v }), 'loanApplication')}
-                {field('SLA', 'SLA key gắn task.', selectedNode.props.slaKey,
-                  (v) => patchNode({ slaKey: v }), 'loanApplicationSLA')}
+                <div className="field">
+                  <label>SLA <Hint text="SLA gắn task (sla:reference)." /></label>
+                  <SlaDefinitionPicker identity={identity}
+                    value={selectedNode.props.slaKey}
+                    onChange={(slaKey) => patchNode({ slaKey })} />
+                </div>
               </>}
               {selectedNode.type === 'processTask' && field('Process',
                 'BPMN process key.', selectedNode.props.processKey,

@@ -183,19 +183,97 @@ export interface MasterDataCollection {
 }
 
 // ---------- SLA ----------
+export interface SlaWorkingInterval {
+  start: string;
+  end: string;
+  [field: string]: unknown;
+}
+
+/** Lifecycle step (initialization/assignment/completion). */
+export interface SlaStep {
+  action?: string | null;
+  condition?: string | null;
+  actionConfig?: Record<string, unknown> | null;
+  [field: string]: unknown;
+}
+
+export interface SlaEscalationStep extends SlaStep {
+  stepId?: string | null;
+  escalationType?: string | null;
+  escalationRelativeType?: string | null;
+  escalationTimeValue?: string | null;
+  escalationTimeExpression?: string | null;
+  escalationTimeUnit?: string | null;
+}
+
+export interface SlaSuspendTimeLimit {
+  type?: string | null;
+  value?: string | null;
+  unit?: string | null;
+  [field: string]: unknown;
+}
+
 export interface SlaDefinition {
   key: string;
   name?: string | null;
+  description?: string | null;
   tenantId?: string | null;
   version: number;
   slaType?: string | null;
   businessCalendarType?: string | null;
   businessCalendarValue?: string | null;
+  workingWeekIntervals?: Record<string, SlaWorkingInterval[]> | null;
   holidayCalendarKey?: string | null;
+  timezone?: string | null;
   completionDueDateValue?: string | null;
+  completionDueDateExpression?: string | null;
   completionDueDateTimeUnit?: string | null;
   inProgressStartDueDateValue?: string | null;
+  inProgressStartDueDateExpression?: string | null;
   inProgressStartDueDateTimeUnit?: string | null;
+  inProgressStartOnClaim?: boolean | null;
+  suspendAllowed?: boolean | null;
+  suspendAllowedRoles?: string[] | null;
+  suspendTimeLimitConfig?: SlaSuspendTimeLimit | null;
+  initializationDefinitions?: SlaStep[] | null;
+  assignmentDefinitions?: SlaStep[] | null;
+  escalationDefinitions?: SlaEscalationStep[] | null;
+  completionDefinitions?: SlaStep[] | null;
+  [field: string]: unknown;
+}
+
+/** POST /api/sla/definitions/{key}/preview response. */
+export interface SlaPreviewResult {
+  startAt?: string | null;
+  reactionDue?: string | null;
+  completionDue?: string | null;
+  timezone?: string | null;
+  businessCalendarType?: string | null;
+  businessCalendarValue?: string | null;
+  holidayCalendarKey?: string | null;
+  problems: SlaValidationProblem[];
+}
+
+export type SlaWorkStatus =
+  | 'onTrack' | 'atRisk' | 'breached' | 'suspended' | 'completed';
+
+/** SLA indicator attached to Work task/case/process items. */
+export interface SlaWorkIndicator {
+  definitionKey?: string | null;
+  definitionVersion?: number | null;
+  state?: string | null;
+  status?: SlaWorkStatus | string | null;
+  dueAt?: string | null;
+  minutesRemaining?: number | null;
+  completionDue?: string | null;
+  reactionDue?: string | null;
+  breached?: boolean | null;
+  timezone?: string | null;
+  suspendedAt?: string | null;
+  suspendedTotalSeconds?: number | null;
+  businessCalendarType?: string | null;
+  businessCalendarValue?: string | null;
+  holidayCalendarKey?: string | null;
   [field: string]: unknown;
 }
 

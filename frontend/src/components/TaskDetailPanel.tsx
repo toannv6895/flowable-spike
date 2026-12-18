@@ -6,7 +6,9 @@ import {
 } from '@ant-design/icons';
 import { Identity } from '../api/types';
 import { describeError, workApi } from '../formspike/api';
-import { isRecord, WorkTask } from '../formspike/normalize';
+import { isRecord, normalizeWorkSla, WorkTask } from '../formspike/normalize';
+import { SlaDetail } from './sla/SlaIndicator';
+import { formatDurationSeconds } from './sla/slaIndicator';
 import { taskDocumentContentUrl } from '../formspike/constants';
 import { IconBtn } from './ui';
 
@@ -60,6 +62,7 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
   const documents = rows(detail?.documents);
   const history = rows(detail?.history);
   const detailTask = isRecord(detail?.task) ? detail.task : {};
+  const sla = task.sla ?? normalizeWorkSla(detailTask.sla);
   const fmt = (v: unknown) => {
     if (v == null || v === '') return '—';
     const d = new Date(String(v));
@@ -132,6 +135,7 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
         <span><b>Status:</b> {text(detailTask.status ?? (task.assignee ? 'assigned' : 'unassigned'))}</span>
         {task.formKey && <code className="muted">{task.formKey}</code>}
       </div>
+      <SlaDetail sla={sla} />
       <Tabs className="work-detail-tabs" items={[
         { key: 'work-form', label: 'Work form', children: (
           <div>
@@ -146,6 +150,14 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
               <p><b>Priority</b><br />{text(detailTask.priority ?? task.priority)}</p>
               <p><b>Form</b><br />{text(task.formKey)}</p>
               <p><b>Instance</b><br />{task.caseInstanceId ? 'Case' : task.processInstanceId ? 'Process' : '—'}</p>
+              {sla && (<>
+                <p><b>SLA reaction</b><br />{fmt(sla.reactionDue)}</p>
+                <p><b>SLA completion</b><br />{fmt(sla.completionDue)}</p>
+                <p><b>SLA suspended</b><br />{sla.suspendedAt
+                  ? fmt(sla.suspendedAt)
+                  : sla.suspendedTotalSeconds
+                    ? formatDurationSeconds(sla.suspendedTotalSeconds) : '—'}</p>
+              </>)}
             </div>
           </div>) },
         { key: 'comments', label: `Comments (${comments.length})`, children: (

@@ -22,7 +22,8 @@ import com.example.spike.form.application.FormTaskService;
 import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.search.application.SearchIndexingService;
 import com.example.spike.search.domain.SearchConstants;
-import com.example.spike.sla.domain.InstanceStates;
+import com.example.spike.sla.api.SlaSummaryView;
+import com.example.spike.sla.application.SlaSummaryService;
 import com.example.spike.sla.domain.ScopeTypes;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
@@ -45,10 +46,10 @@ import org.springframework.transaction.annotation.Transactional;
  * tenant reads as the default tenant, matching the Form module), oldest
  * first. Each row carries the attached form key (form:reference or
  * flowable:formKey, null when none), the candidate users/groups from the
- * task identity links, and the task-scope SLA instance summary
- * ({state, completionDue, reactionDue, breached}) or null when the task has
- * no SLA. {@code breached} is true when the SLA recorded a breach or an
- * ACTIVE instance is already past its completion due date.
+ * task identity links, and the task-scope SLA indicator summary
+ * ({@link SlaSummaryView}: state, status, definitionKey/Version,
+ * completionDue, reactionDue, dueAt, minutesRemaining, breached, timezone,
+ * suspendedAt, suspendedTotalSeconds) or null when the task has no SLA.
  *
  * <p>{@code mine=true} narrows the inbox to the caller's identity (the
  * X-User/X-Groups header stand-in, same identity the Form API uses): tasks
@@ -85,6 +86,7 @@ public class WorkTaskService {
     private final CmmnTaskService cmmnTaskService;
     private final FormTaskService formTaskService;
     private final SlaInstanceRepository slaInstanceRepository;
+    private final SlaSummaryService slaSummaryService;
     private final CanonicalMembershipService membership;
     private final AssignmentTargetService assignmentTargets;
     private final SecurityPolicyService securityPolicies;
@@ -98,6 +100,7 @@ public class WorkTaskService {
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
                            FormTaskService formTaskService,
                            SlaInstanceRepository slaInstanceRepository,
+                           SlaSummaryService slaSummaryService,
                            CanonicalMembershipService membership,
                            AssignmentTargetService assignmentTargets,
                            SecurityPolicyService securityPolicies,
@@ -111,6 +114,7 @@ public class WorkTaskService {
         this.cmmnTaskService = cmmnTaskService;
         this.formTaskService = formTaskService;
         this.slaInstanceRepository = slaInstanceRepository;
+        this.slaSummaryService = slaSummaryService;
         this.membership = membership;
         this.assignmentTargets = assignmentTargets;
         this.securityPolicies = securityPolicies;
@@ -717,25 +721,13 @@ public class WorkTaskService {
         return item;
     }
 
-    private Map<String, Object> slaView(Task task) {
+    private SlaSummaryView slaView(Task task) {
         SlaInstanceEntity instance = slaInstanceRepository
                 .findFirstByTaskIdOrderByIdDesc(task.getId())
                 .or(() -> slaInstanceRepository
                         .findFirstByScopeTypeAndScopeIdOrderByIdDesc(ScopeTypes.TASK, task.getId()))
                 .orElse(null);
-        if (instance == null) {
-            return null;
-        }
-        boolean breached = instance.isCompletionBreached() || instance.isReactionBreached()
-                || InstanceStates.ACTIVE.equals(instance.getState())
-                        && instance.getCompletionDue() != null
-                        && Instant.now().isAfter(instance.getCompletionDue());
-        Map<String, Object> sla = new LinkedHashMap<>();
-        sla.put("state", instance.getState());
-        sla.put("completionDue", iso(instance.getCompletionDue()));
-        sla.put("reactionDue", iso(instance.getReactionDue()));
-        sla.put("breached", breached);
-        return sla;
+        return instance == null ? null : slaSummaryService.summarize(instance);
     }
 
     private String effectiveTenant(String tenantId) {

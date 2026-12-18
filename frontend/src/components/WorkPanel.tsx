@@ -18,6 +18,7 @@ import {
   normalizeFormDefinition,
   normalizeRuntimeForm,
   normalizeScopeForm,
+  normalizeWorkSla,
   WorkInstance,
   WorkTask,
 } from '../formspike/normalize';
@@ -53,6 +54,10 @@ import type { SearchItem } from './reports/api';
 import { parsePageHash } from './workspaceapp/logic';
 import { WorkspaceAppRef, WorkspaceAppSummary, workspaceAppApi } from './workspaceapp/api';
 import { pageHash } from './workspaceapp/logic';
+import { SlaChip, SlaDetail } from './sla/SlaIndicator';
+import {
+  SLA_FILTER_OPTIONS, SlaStatusFilter, compareSlaDue, matchesSlaFilter,
+} from './sla/slaIndicator';
 
 // Work UI: deploy + start process mẫu qua start form, danh sách task thật
 // (GET /api/work/tasks) kèm dueDate/SLA, mở form từ task; form scope theo
@@ -172,6 +177,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   }, [pendingDocument]);
   const [listSearch, setListSearch] = useState('');
   const [listSort, setListSort] = useState('newest');
+  const [slaFilter, setSlaFilter] = useState<SlaStatusFilter>('all');
   const [apps, setApps] = useState<WorkspaceAppSummary[]>([]);
   useEffect(() => { workspaceAppApi.list(identity).then((l) => setApps(l.apps)).catch(() => setApps([])); }, [identity]);
   // Tự chọn mục đầu tiên để cột phải không trống khi vào Work/Tasks.
@@ -206,10 +212,13 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       && !tasks.some((t) => t.taskId === extraTask.taskId)
       ? [extraTask, ...tasks] : tasks)
     .filter((t) => t.name.toLowerCase().includes(listSearch.toLowerCase()))
+    .filter((t) => matchesSlaFilter(t.sla, slaFilter))
     .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
+      : listSort === 'slaDue' ? compareSlaDue(a.sla, b.sla)
+        || String(b.createTime).localeCompare(String(a.createTime))
       : listSort === 'oldest' ? String(a.createTime).localeCompare(String(b.createTime))
       : String(b.createTime).localeCompare(String(a.createTime))),
-  [tasks, extraTask, listSearch, listSort]);
+  [tasks, extraTask, listSearch, listSort, slaFilter]);
   const visibleWorkItems = useMemo(() => [
     ...(extraWorkItem ? [extraWorkItem] : []),
     ...displayedCaseInstances.map((i) => ({ ...i, kind: 'Case' as const })),
@@ -217,10 +226,13 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   ].filter((item, index, all) =>
       all.findIndex((o) => `${o.kind}-${o.id}` === `${item.kind}-${item.id}`) === index).filter((i) => `${i.name} ${i.definitionKey}`.toLowerCase()
       .includes(listSearch.toLowerCase()))
+    .filter((i) => matchesSlaFilter(i.sla, slaFilter))
     .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
+      : listSort === 'slaDue' ? compareSlaDue(a.sla, b.sla)
+        || String(b.startTime).localeCompare(String(a.startTime))
       : listSort === 'oldest' ? String(a.startTime).localeCompare(String(b.startTime))
       : String(b.startTime).localeCompare(String(a.startTime))),
-  [displayedCaseInstances, processInstances, extraWorkItem, listSearch, listSort]);
+  [displayedCaseInstances, processInstances, extraWorkItem, listSearch, listSort, slaFilter]);
 
   // Vào lại Work/Tasks: chọn ngay mục đầu tiên.
   useEffect(() => {
@@ -230,21 +242,24 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   }, [section, pinnedKey]);
   // Đổi filter/search/sort là ngữ cảnh danh sách mới: hết suppressed,
   // nhưng giữ lựa chọn nếu vẫn còn trong danh sách.
-  const listContextRef = useRef(`${taskFilter}|${listSearch}|${listSort}`);
+  const listContextRef = useRef(`${taskFilter}|${listSearch}|${listSort}|${slaFilter}`);
   useEffect(() => {
-    const context = `${taskFilter}|${listSearch}|${listSort}`;
+    const context = `${taskFilter}|${listSearch}|${listSort}|${slaFilter}`;
     if (listContextRef.current !== context) {
       listContextRef.current = context;
       setWorkAutoSuppressed(false);
       setTaskAutoSuppressed(false);
     }
-  }, [taskFilter, listSearch, listSort]);
+  }, [taskFilter, listSearch, listSort, slaFilter]);
 
   const refreshTasks = useCallback(async (clearErrorOnSuccess = true) => {
     setLoadingTasks(true);
     try {
       const body = await workApi.listTasksFiltered(identity, taskFilter);
-      setTasks(Array.isArray(body.items) ? body.items as WorkTask[] : []);
+      setTasks(Array.isArray(body.items)
+        ? (body.items as WorkTask[]).map((t) => ({
+          ...t, sla: normalizeWorkSla(t.sla),
+        })) : []);
       setTaskCounts(isRecord(body.counts) ? body.counts as Record<string, number> : {});
       if (clearErrorOnSuccess) setError(null);
     } catch (loadError) {
@@ -786,12 +801,22 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             </button>
           </Dropdown>
         </div>
-        <select value={listSort} onChange={(e) => setListSort(e.target.value)}
-          className="work-list-sort" aria-label="Sắp xếp">
-          <option value="newest">Sort by: Newest</option>
-          <option value="oldest">Sort by: Oldest</option>
-          <option value="name">Sort by: Name</option>
-        </select>
+        <div className="work-list-sortrow">
+          <select value={listSort} onChange={(e) => setListSort(e.target.value)}
+            className="work-list-sort" aria-label="Sắp xếp">
+            <option value="newest">Sort by: Newest</option>
+            <option value="oldest">Sort by: Oldest</option>
+            <option value="name">Sort by: Name</option>
+            <option value="slaDue">Sort by: SLA due</option>
+          </select>
+          <select value={slaFilter}
+            onChange={(e) => setSlaFilter(e.target.value as SlaStatusFilter)}
+            className="work-list-sort work-sla-filter" aria-label="Lọc SLA">
+            {SLA_FILTER_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </div>
         <div className="work-listcards">
           {section === 'tasks'
             ? visibleTasks.map((t) => (
@@ -802,6 +827,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                     <strong>{t.name}</strong>
                     <span>Created: {formatDate(t.createTime)}</span>
                     <span>Due: {t.dueDate ? formatDate(t.dueDate) : 'No due date'}</span>
+                    {t.sla && <span><SlaChip sla={t.sla} /></span>}
                     <span className="work-card-foot">
                       <span className="work-open">○ Open</span>
                       <span className="work-card-actions"
@@ -824,6 +850,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                     <strong>{i.name || i.definitionKey}</strong>
                     <span>Created: {formatDate(i.startTime)}</span>
                     <span>{i.kind} · {i.definitionKey}</span>
+                    {i.sla && <span><SlaChip sla={i.sla} /></span>}
                     <span className="work-open">○ Open</span>
                   </button>))}
           {(section === 'tasks' ? visibleTasks.length === 0 && !loadingTasks
@@ -855,6 +882,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       )}
 
       {section === 'work' && selectedCaseView && (
+        <>
+        <SlaDetail sla={selectedCaseView.sla} />
         <CaseViewPanel
           key={`${identity.tenant}-${selectedCaseView.id}`}
           identity={identity}
@@ -868,6 +897,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             void refreshTasks(false);
           }}
         />
+        </>
       )}
 
       {section === 'work' && scopeInstance && (
@@ -899,6 +929,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
               {scopeFormKey && <code>{scopeFormKey}</code>}
             </p>
           )}
+          <SlaDetail sla={scopeInstance.sla} />
           {scopeLoading && <p className="muted">Loading…</p>}
           {!scopeLoading && scopeNoForm && !scopeSchema && (
             <p className="muted work-empty">
@@ -947,16 +978,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
               <CloseOutlined />
             </IconBtn>
           </div>
-          <p className="muted">
-            Due {formatDate(selectedTask.dueDate)}
-            {selectedTask.sla && (<>
-              {' · '}<span aria-hidden
-                className={`status-dot ${selectedTask.sla.breached ? 'new' : 'clean'}`} />{' '}
-              SLA {selectedTask.sla.state ?? ''}
-              {selectedTask.sla.completionDue
-                ? ` · ${formatDate(selectedTask.sla.completionDue)}` : ''}
-            </>)}
-          </p>
+          <p className="muted">Due {formatDate(selectedTask.dueDate)}</p>
+          <SlaDetail sla={selectedTask.sla} />
           {taskLoading && <p className="muted">Loading…</p>}
           {taskSchema && (
             <AntdFormView

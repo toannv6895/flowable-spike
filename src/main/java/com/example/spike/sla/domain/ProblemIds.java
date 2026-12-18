@@ -34,6 +34,11 @@ public final class ProblemIds {
     public static final String INVALID_SUSPEND_TIME_LIMIT = "invalidSuspendTimeLimit";
     public static final String INVALID_STEP_CONFIG = "invalidStepConfig";
     public static final String INVALID_DEFINITION = "invalidDefinition";
+    public static final String INVALID_TIMEZONE = "invalidTimezone";
+    // Preview-only problem ids (due-date preview endpoint).
+    public static final String INVALID_START_AT = "invalidStartAt";
+    public static final String EXPRESSION_DUE_NOT_PREVIEWABLE = "expressionDueNotPreviewable";
+    public static final String HOLIDAY_CALENDAR_NOT_FOUND = "holidayCalendarNotFound";
 
     private ProblemIds() {
     }

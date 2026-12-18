@@ -8,6 +8,7 @@ import com.example.spike.sla.application.HolidayCalendarService;
 import com.example.spike.sla.application.SlaAccessControl;
 import com.example.spike.sla.application.SlaDashboardService;
 import com.example.spike.sla.application.SlaDefinitionService;
+import com.example.spike.sla.application.SlaPreviewService;
 import com.example.spike.sla.application.SlaRuntimeService;
 import com.example.spike.sla.domain.HolidayCalendar;
 import com.example.spike.sla.domain.SlaDefinition;
@@ -40,19 +41,22 @@ public class SlaController {
     private final SlaAccessControl accessControl;
     private final SlaAuditRepository auditRepository;
     private final SlaDashboardService dashboardService;
+    private final SlaPreviewService previewService;
 
     public SlaController(SlaDefinitionService definitionService,
                          HolidayCalendarService holidayCalendarService,
                          SlaRuntimeService runtimeService,
                          SlaAccessControl accessControl,
                          SlaAuditRepository auditRepository,
-                         SlaDashboardService dashboardService) {
+                         SlaDashboardService dashboardService,
+                         SlaPreviewService previewService) {
         this.definitionService = definitionService;
         this.holidayCalendarService = holidayCalendarService;
         this.runtimeService = runtimeService;
         this.accessControl = accessControl;
         this.auditRepository = auditRepository;
         this.dashboardService = dashboardService;
+        this.previewService = previewService;
     }
 
     @GetMapping(ApiPaths.DASHBOARD)
@@ -115,7 +119,7 @@ public class SlaController {
                                                  @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessSlas(identity);
-        definitionService.delete(identity.effectiveTenant(), key);
+        definitionService.delete(identity.effectiveTenant(), key, identity.userId());
         return ResponseEntity.noContent().build();
     }
 
@@ -140,6 +144,24 @@ public class SlaController {
         List<ValidationProblem> problems = definitionService.validate(identity.effectiveTenant(), content);
         return Map.of("validationStatus", problems.isEmpty() ? "valid" : "error",
                 "validations", problems);
+    }
+
+    /**
+     * Due-date preview for the editor: same permission and tenant scoping as
+     * validate; the definition in the body is previewed as-is (unsaved), the
+     * path key is not required to exist yet.
+     */
+    @PostMapping(ApiPaths.DEFINITION_PREVIEW)
+    public PreviewView previewDefinition(@PathVariable String key,
+                                         @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                         @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                         @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+                                         @RequestBody(required = false) PreviewRequest request) {
+        var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireAccessSlas(identity);
+        return previewService.preview(identity.effectiveTenant(),
+                request == null ? null : request.definition(),
+                request == null ? null : request.startAt());
     }
 
     @GetMapping(ApiPaths.INSTANCES)

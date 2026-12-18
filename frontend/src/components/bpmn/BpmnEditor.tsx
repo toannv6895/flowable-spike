@@ -47,6 +47,7 @@ import {
 import {
   GenerateDocumentFields,
 } from '../documents/GenerateDocumentFields';
+import { SlaDefinitionPicker } from '../sla/SlaDefinitionPicker';
 
 const PALETTE_GLYPH: Record<BpmnNodeType, string> = {
   startEvent: '○',
@@ -1119,9 +1120,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   {propField('Form key', 'Form mở khi làm task (sr:reference formKey).',
                     selectedNode.props.formKey,
                     (formKey) => patchNode({ formKey }), 'vd: loanApplication')}
-                  {propField('SLA key', 'SLA áp cho task (sr:reference slaKey).',
-                    selectedNode.props.slaKey,
-                    (slaKey) => patchNode({ slaKey }), 'vd: loanApplicationSLA')}
+                  <div className="field">
+                    <label>SLA <Hint text="SLA áp cho task (sla:reference)." /></label>
+                    <SlaDefinitionPicker identity={identity}
+                      value={selectedNode.props.slaKey}
+                      onChange={(slaKey) => patchNode({ slaKey })} />
+                  </div>
                   {!selectedNode.props.assignmentTarget
                     && !effectiveAssignmentTarget(undefined, selectedNode.props)
                     && (selectedNode.props.candidateUsers
