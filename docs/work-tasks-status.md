@@ -20,9 +20,10 @@
 - GET work-definitions: 3 case simpleApprovalCase/loanCase/
   insuranceOnboardingCase; work-instances fields như trên.
 - Bundle labels: filters, Subtasks, Audit trail, People/Documents/History.
-- Không ghi dữ liệu lên demo trong batch này: endpoint tạo work instance
-  không xác định chắc từ bundle, tránh ghi sai vào dữ liệu mẫu.
-  => Chưa có dữ liệu test cần dọn trên demo.
+- Batch sau (cùng ngày, Olivia cho phép ghi): write-test đầy đủ 2 luồng
+  simpleApprovalCase + loanCase, chi tiết
+  docs/demo-linkage-write-test-2026-12-17.md. Dữ liệu TEST đã kết thúc,
+  chỉ còn historic.
 
 ## Bản đồ liên kết observed/docs (đối chiếu local)
 - CMMN case -> stage -> human task -> form/outcome -> stage chuyển:
@@ -32,9 +33,10 @@
 - SLA gắn case/task -> dueDate/escalation: local có.
 - Channel/Event kích hoạt process/case, form actionButton event: local có.
 - Service Registry operation gọi từ BPMN/form: local có, gọi thật sandbox BLOCKED.
-- Backlog: demo write-test đầy đủ liên kết khi xác định endpoint an toàn;
-  audit trail sâu kiểu Enterprise (historic task log), people directory
-  picker, document qua content store tập trung.
+- Backlog từ write-test: audit trail typed, biến root/parent chuẩn hoá,
+  select storage Full cho template, user event listener button đóng case,
+  search tasks gồm completed/filterId, document template service task;
+  people directory picker, document qua content store tập trung.
 
 ## Kiểm chứng
 - WorkTasksDepthTest 1/1, vitest 327/327, build OK.
