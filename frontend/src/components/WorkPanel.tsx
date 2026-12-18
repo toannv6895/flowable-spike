@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Identity } from '../api/types';
 import { describeError, workApi } from '../formspike/api';
 import {
@@ -41,7 +41,8 @@ import { CaseViewPanel } from './CaseViewPanel';
 import { TaskDetailPanel } from './TaskDetailPanel';
 import { Segmented } from 'antd';
 import { mergeLatestCase } from './caseViewLogic';
-import { Hint, IconBtn, LocaleSelect } from './ui';
+import { nextAutoSelection } from './workSelectionLogic';
+import { Hint, IconBtn } from './ui';
 import { WorkspaceAppWork } from './workspaceapp/WorkspaceAppWork';
 import { DashboardsPanel } from './DashboardsPanel';
 import { parsePageHash } from './workspaceapp/logic';
@@ -89,8 +90,9 @@ function extractCaseInstanceId(body: unknown): string | null {
   return typeof body.id === 'string' ? body.id : null;
 }
 
-export function WorkPanel({ identity }: { identity: Identity }) {
-  const [locale, setLocale] = useState<Locale>('vi');
+export function WorkPanel({ identity, locale }: {
+  identity: Identity; locale: Locale; onLocaleChange: (locale: Locale) => void;
+}) {
   // Workspace App hash route #/<appUrl>/<pageUrl>; null = inbox.
   const [pageRoute, setPageRoute] = useState<WorkspaceAppRef | null>(
     () => parsePageHash(window.location.hash));
@@ -158,6 +160,47 @@ export function WorkPanel({ identity }: { identity: Identity }) {
   const [listSort, setListSort] = useState('newest');
   const [apps, setApps] = useState<WorkspaceAppSummary[]>([]);
   useEffect(() => { workspaceAppApi.list(identity).then((l) => setApps(l.apps)).catch(() => setApps([])); }, [identity]);
+  // Tự chọn mục đầu tiên để cột phải không trống khi vào Work/Tasks.
+  // User chủ động đóng detail thì suppressed cho tới khi đổi
+  // filter/search/sort hoặc vào lại section.
+  const [selectedWorkKey, setSelectedWorkKey] = useState<string | null>(null);
+  const [workAutoSuppressed, setWorkAutoSuppressed] = useState(false);
+  const [taskAutoSuppressed, setTaskAutoSuppressed] = useState(false);
+  const [forceWorkSelection, setForceWorkSelection] = useState(true);
+  const [forceTaskSelection, setForceTaskSelection] = useState(false);
+
+  const visibleTasks = useMemo(() => tasks
+    .filter((t) => t.name.toLowerCase().includes(listSearch.toLowerCase()))
+    .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
+      : listSort === 'oldest' ? String(a.createTime).localeCompare(String(b.createTime))
+      : String(b.createTime).localeCompare(String(a.createTime))),
+  [tasks, listSearch, listSort]);
+  const visibleWorkItems = useMemo(() => [
+    ...displayedCaseInstances.map((i) => ({ ...i, kind: 'Case' as const })),
+    ...processInstances.map((i) => ({ ...i, kind: 'Process' as const })),
+  ].filter((i) => `${i.name} ${i.definitionKey}`.toLowerCase()
+      .includes(listSearch.toLowerCase()))
+    .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
+      : listSort === 'oldest' ? String(a.startTime).localeCompare(String(b.startTime))
+      : String(b.startTime).localeCompare(String(a.startTime))),
+  [displayedCaseInstances, processInstances, listSearch, listSort]);
+
+  // Vào lại Work/Tasks: chọn ngay mục đầu tiên.
+  useEffect(() => {
+    if (section === 'work') { setForceWorkSelection(true); setWorkAutoSuppressed(false); }
+    if (section === 'tasks') { setForceTaskSelection(true); setTaskAutoSuppressed(false); }
+  }, [section]);
+  // Đổi filter/search/sort là ngữ cảnh danh sách mới: hết suppressed,
+  // nhưng giữ lựa chọn nếu vẫn còn trong danh sách.
+  const listContextRef = useRef(`${taskFilter}|${listSearch}|${listSort}`);
+  useEffect(() => {
+    const context = `${taskFilter}|${listSearch}|${listSort}`;
+    if (listContextRef.current !== context) {
+      listContextRef.current = context;
+      setWorkAutoSuppressed(false);
+      setTaskAutoSuppressed(false);
+    }
+  }, [taskFilter, listSearch, listSort]);
 
   const refreshTasks = useCallback(async (clearErrorOnSuccess = true) => {
     setLoadingTasks(true);
@@ -228,6 +271,9 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           ? body.caseDefinitionKey : undefined;
         setLatestCase(rememberLatestStartedCase(
           identity, { caseInstanceId, caseDefinitionKey: definitionKey }));
+        setSelectedWorkKey(`Case-${caseInstanceId}`);
+        setForceWorkSelection(false);
+        setWorkAutoSuppressed(false);
         setSelectedCaseView({
           id: caseInstanceId,
           scopeType: 'case',
@@ -346,6 +392,66 @@ export function WorkPanel({ identity }: { identity: Identity }) {
     }
   };
 
+  const selectWorkItem = useCallback((item: WorkInstance & { kind: 'Case' | 'Process' }) => {
+    setSelectedWorkKey(`${item.kind}-${item.id}`);
+    setForceWorkSelection(false);
+    setWorkAutoSuppressed(false);
+    if (item.kind === 'Case') {
+      setScopeInstance(null);
+      setScopeSchema(null);
+      setSelectedCaseView(item);
+    } else {
+      setSelectedCaseView(null);
+      void openScopeForm(item);
+    }
+    // openScopeForm ổn định theo identity trong thực tế; tránh vòng lặp effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity]);
+
+  const selectTask = useCallback((task: WorkTask) => {
+    setDetailTask(task);
+    setForceTaskSelection(false);
+    setTaskAutoSuppressed(false);
+  }, []);
+
+  useEffect(() => {
+    if (section !== 'work') return;
+    const next = nextAutoSelection(visibleWorkItems, selectedWorkKey,
+      (item) => `${item.kind}-${item.id}`,
+      { forceFirst: forceWorkSelection, suppressed: workAutoSuppressed });
+    if (next === undefined) return;
+    if (next === null) {
+      if (!loadingInstances) {
+        setSelectedWorkKey(null);
+        setSelectedCaseView(null);
+        setScopeInstance(null);
+        setScopeSchema(null);
+      }
+      return;
+    }
+    selectWorkItem(next);
+  }, [section, visibleWorkItems, selectedWorkKey, forceWorkSelection,
+    workAutoSuppressed, loadingInstances, selectWorkItem]);
+
+  useEffect(() => {
+    if (section !== 'tasks') return;
+    const next = nextAutoSelection(visibleTasks, detailTask?.taskId ?? null,
+      (task) => task.taskId,
+      { forceFirst: forceTaskSelection, suppressed: taskAutoSuppressed });
+    if (next === undefined) {
+      // Đồng bộ object task mới nhất sau refresh mà không đổi lựa chọn.
+      const fresh = visibleTasks.find((t) => t.taskId === detailTask?.taskId);
+      if (fresh && fresh !== detailTask) setDetailTask(fresh);
+      return;
+    }
+    if (next === null) {
+      if (!loadingTasks) setDetailTask(null);
+      return;
+    }
+    selectTask(next);
+  }, [section, visibleTasks, detailTask, forceTaskSelection,
+    taskAutoSuppressed, loadingTasks, selectTask]);
+
   const handleSubmit = useCallback((result: SubmitResult) => {
     if (result.kind === 'start') {
       if (result.ok) {
@@ -423,7 +529,6 @@ export function WorkPanel({ identity }: { identity: Identity }) {
     <WorkspaceAppWork
       identity={identity}
       locale={locale}
-      onLocaleChange={setLocale}
       route={pageRoute}
       onNavigate={navigateHash}
     >
@@ -456,7 +561,6 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           <button key={key} type="button" className={`work-nav${section === key ? ' active' : ''}`}
             onClick={() => setSection(key)}>{icon} {label}</button>
         ))}
-        <div style={{ marginTop: 'auto' }}><LocaleSelect value={locale} onChange={setLocale} /></div>
       </aside>
       <div className="work-main">
       {section === 'dashboards' && <DashboardsPanel identity={identity} />}
@@ -496,7 +600,6 @@ export function WorkPanel({ identity }: { identity: Identity }) {
       <section className="card" style={{ marginBottom: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0 }}>Work</h2>
-          <LocaleSelect value={locale} onChange={setLocale} />
         </div>
         <div className="row">
           <Tooltip title="Deploy + start process mẫu">
@@ -582,40 +685,38 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           options={[{ value: 'newest', label: 'Sort: Newest' }, { value: 'oldest', label: 'Sort: Oldest' }, { value: 'name', label: 'Sort: Name' }]} />
         <div className="work-listcards">
           {section === 'tasks'
-            ? tasks.filter((t) => t.name.toLowerCase().includes(listSearch.toLowerCase()))
-                .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
-                  : listSort === 'oldest' ? String(a.createTime).localeCompare(String(b.createTime))
-                  : String(b.createTime).localeCompare(String(a.createTime)))
-                .map((t) => (
+            ? visibleTasks.map((t) => (
                   <button key={t.taskId} type="button"
                     className={`work-listcard${detailTask?.taskId === t.taskId ? ' active' : ''}`}
-                    onClick={() => setDetailTask(t)}>
+                    onClick={() => selectTask(t)}>
                     <strong>{t.name}</strong>
                     <span>Created: {formatDate(t.createTime)}</span>
                     <span>Due: {t.dueDate ? formatDate(t.dueDate) : 'No due date'}</span>
                     <span className="work-open">○ Open</span>
                   </button>))
-            : [...displayedCaseInstances.map((i) => ({ ...i, kind: 'Case' as const })),
-               ...processInstances.map((i) => ({ ...i, kind: 'Process' as const }))]
-                .filter((i) => `${i.name} ${i.definitionKey}`.toLowerCase().includes(listSearch.toLowerCase()))
-                .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
-                  : listSort === 'oldest' ? String(a.startTime).localeCompare(String(b.startTime))
-                  : String(b.startTime).localeCompare(String(a.startTime)))
-                .map((i) => (
+            : visibleWorkItems.map((i) => (
                   <button key={`${i.kind}-${i.id}`} type="button"
-                    className={`work-listcard${selectedCaseView?.id === i.id ? ' active' : ''}`}
-                    onClick={() => { if (i.kind === 'Case') setSelectedCaseView(i); else void openScopeForm(i); }}>
+                    className={`work-listcard${selectedWorkKey === `${i.kind}-${i.id}` ? ' active' : ''}`}
+                    onClick={() => selectWorkItem(i)}>
                     <strong>{i.name || i.definitionKey}</strong>
                     <span>Created: {formatDate(i.startTime)}</span>
                     <span>{i.kind} · {i.definitionKey}</span>
                     <span className="work-open">○ Open</span>
                   </button>))}
+          {(section === 'tasks' ? visibleTasks.length === 0 && !loadingTasks
+              : visibleWorkItems.length === 0 && !loadingInstances) && (
+            <p className="muted work-empty">Chưa có mục nào.</p>
+          )}
         </div>
       </div>
       <div className="work-detailcol">
+      {section === 'work' && visibleWorkItems.length === 0 && !loadingInstances
+        && !selectedCaseView && !scopeInstance && (
+        <section className="card work-empty-detail"><p className="muted">Chưa có mục nào.</p></section>
+      )}
       <section className="card" style={{ marginBottom: 16, display: section === 'tasks' ? undefined : 'none' }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0 }}>Task ({tasks.length})</h2>
+          <h2 style={{ margin: 0 }}>Task ({visibleTasks.length})</h2>
           <Segmented value={taskFilter} onChange={(v) => setTaskFilter(String(v))}
             options={[
               { value: 'forMe', label: `For me (${taskCounts.forMe ?? 0})` },
@@ -624,10 +725,10 @@ export function WorkPanel({ identity }: { identity: Identity }) {
               { value: 'unassigned', label: `Unassigned (${taskCounts.unassigned ?? 0})` },
             ]} />
         </div>
-        {tasks.length === 0 && !loadingTasks && (
-          <p className="muted">Chưa có task.</p>
+        {visibleTasks.length === 0 && !loadingTasks && (
+          <p className="muted">Chưa có mục nào.</p>
         )}
-        {tasks.length > 0 && (
+        {visibleTasks.length > 0 && (
           <div style={{ overflowX: 'auto' }}>
             <table>
               <thead>
@@ -644,10 +745,10 @@ export function WorkPanel({ identity }: { identity: Identity }) {
                 </tr>
               </thead>
               <tbody>
-                {tasks.map((task) => (
+                {visibleTasks.map((task) => (
                   <tr key={task.taskId}>
                     <td>
-                      <button type="button" className="link-btn" onClick={() => setDetailTask(task)}>{task.name}</button>
+                      <button type="button" className="link-btn" onClick={() => selectTask(task)}>{task.name}</button>
                       <code className="muted">{task.taskId}</code>
                     </td>
                     <td>{task.assignee ?? '—'}</td>
@@ -708,7 +809,7 @@ export function WorkPanel({ identity }: { identity: Identity }) {
 
       {detailTask && (
         <TaskDetailPanel identity={identity} task={detailTask}
-          onClose={() => setDetailTask(null)}
+          onClose={() => { setDetailTask(null); setTaskAutoSuppressed(true); }}
           onChanged={() => void refreshTasks(false)}
           onOpenForm={() => void openTask(detailTask)} />
       )}
@@ -747,7 +848,10 @@ export function WorkPanel({ identity }: { identity: Identity }) {
           key={`${identity.tenant}-${selectedCaseView.id}`}
           identity={identity}
           instance={selectedCaseView}
-          onClose={() => setSelectedCaseView(null)}
+          tasks={tasks.filter((t) => t.caseInstanceId === selectedCaseView.id)}
+          onOpenTask={(task) => selectTask(task)}
+          onOpenWorkForm={() => void openScopeForm(selectedCaseView)}
+          onClose={() => { setSelectedCaseView(null); setSelectedWorkKey(null); setWorkAutoSuppressed(true); }}
           onChanged={() => {
             void refreshInstances();
             void refreshTasks(false);
@@ -765,7 +869,8 @@ export function WorkPanel({ identity }: { identity: Identity }) {
                 ? 'process-instances' : 'case-instances'}/${scopeInstance.id}/submit {outcome, variables}`} />
             </h2>
             <IconBtn label="Đóng"
-              onClick={() => { setScopeInstance(null); setScopeSchema(null); }}>
+              onClick={() => { setScopeInstance(null); setScopeSchema(null);
+                setSelectedWorkKey(null); setWorkAutoSuppressed(true); }}>
               <CloseOutlined />
             </IconBtn>
           </div>

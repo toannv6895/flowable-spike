@@ -313,6 +313,20 @@ public class ModelingController {
                 identity.groups(), identity.userId());
     }
 
+    /** Abandon/terminate a case; another tenant's case reads as 404. */
+    @PostMapping(ApiPaths.CASE_TERMINATE)
+    public java.util.Map<String, Object> terminateCase(
+            @PathVariable String caseInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        return cmmnRuntimeService.terminateCase(
+                identity.effectiveTenant(), caseInstanceId);
+    }
+
     /** Ad-hoc subprocess runtime snapshot of one process instance. */
     @GetMapping(ApiPaths.PROCESS_ADHOC)
     public BpmnRuntimeService.AdhocView adhocView(

@@ -59,6 +59,12 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
   const comments = rows(detail?.comments);
   const documents = rows(detail?.documents);
   const history = rows(detail?.history);
+  const detailTask = isRecord(detail?.task) ? detail.task : {};
+  const fmt = (v: unknown) => {
+    if (v == null || v === '') return '—';
+    const d = new Date(String(v));
+    return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('vi-VN');
+  };
 
   const upload = async (file: File) => {
     const buf = await file.arrayBuffer();
@@ -76,7 +82,7 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
   };
 
   return (
-    <section className="card" style={{ marginBottom: 16 }} aria-label="Task detail">
+    <section className="card work-detail-card" style={{ marginBottom: 16 }} aria-label="Task detail">
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <h2 style={{ margin: 0 }}>{task.name} <code className="muted">{task.taskId}</code></h2>
         <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -118,7 +124,30 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
           <IconBtn label="Đóng" onClick={onClose}><CloseOutlined /></IconBtn>
         </div>
       </div>
-      <Tabs items={[
+      <div className="work-detail-meta">
+        <span className="badge">Task</span>
+        <span><b>Assignee:</b> {text(people.assignee ?? task.assignee)}</span>
+        <span><b>Due:</b> {task.dueDate ? fmt(task.dueDate) : 'No due date'}</span>
+        <span><b>Started:</b> {fmt(task.createTime)}</span>
+        <span><b>Status:</b> {text(detailTask.status ?? (task.assignee ? 'assigned' : 'unassigned'))}</span>
+        {task.formKey && <code className="muted">{task.formKey}</code>}
+      </div>
+      <Tabs className="work-detail-tabs" items={[
+        { key: 'work-form', label: 'Work form', children: (
+          <div>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <strong>{task.name}</strong>
+              <Button type="primary" onClick={onOpenForm}>Mở form</Button>
+            </div>
+            <div className="work-people-grid">
+              <p><b>Assignee</b><br />{text(people.assignee ?? task.assignee)}</p>
+              <p><b>Owner</b><br />{text(people.owner ?? task.owner)}</p>
+              <p><b>Due</b><br />{task.dueDate ? fmt(task.dueDate) : 'No due date'}</p>
+              <p><b>Priority</b><br />{text(detailTask.priority ?? task.priority)}</p>
+              <p><b>Form</b><br />{text(task.formKey)}</p>
+              <p><b>Instance</b><br />{text(task.caseInstanceId ?? task.processInstanceId)}</p>
+            </div>
+          </div>) },
         { key: 'comments', label: `Comments (${comments.length})`, children: (
           <div>
             {comments.map((c) => (
@@ -154,7 +183,7 @@ export function TaskDetailPanel({ identity, task, onClose, onChanged, onOpenForm
               }}>Add</Button>
             </div>
           </div>) },
-        { key: 'subtasks', label: `Subtasks (${subtasks.length})`, children: (
+        { key: 'subtasks', label: `Sub-items (${subtasks.length})`, children: (
           <div>
             {subtasks.map((s) => (
               <div key={text(s.taskId)} className="row" style={{ justifyContent: 'space-between' }}>

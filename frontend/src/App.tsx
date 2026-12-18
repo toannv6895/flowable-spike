@@ -14,6 +14,8 @@ import {
   SafetyCertificateOutlined, UnorderedListOutlined,
 } from '@ant-design/icons';
 import { parsePageHash } from './components/workspaceapp/logic';
+import { LocaleSelect } from './components/ui';
+import type { Locale } from './formspike/schema';
 
 const WorkPanel = lazy(() =>
   import('./components/WorkPanel').then((m) => ({ default: m.WorkPanel })),
@@ -56,6 +58,7 @@ function loadIdentity(): Identity {
 
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(loadIdentity);
+  const [locale, setLocale] = useState<Locale>('vi');
   // Deep-link #/<appUrl>/<pageUrl> opens straight into Work.
   const [area, setArea] = useState<Area>(
     () => (parsePageHash(window.location.hash) ? 'work' : 'design'));
@@ -194,7 +197,10 @@ export default function App() {
             <InboxOutlined aria-hidden /> Work
           </button>
         </nav>
-        <IdentityBar identity={identity} onChange={setIdentity} session={session} />
+        <div className="row topbar-actions">
+          <LocaleSelect value={locale} onChange={setLocale} />
+          <IdentityBar identity={identity} onChange={setIdentity} session={session} />
+        </div>
       </header>
 
       {area === 'design' && (
@@ -203,7 +209,7 @@ export default function App() {
       )}
       {area === 'work' && (
         <Suspense fallback={<p className="muted">Loading…</p>}>
-          <WorkPanel identity={identity} />
+          <WorkPanel identity={identity} locale={locale} onLocaleChange={setLocale} />
         </Suspense>
       )}
     </div>

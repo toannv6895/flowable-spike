@@ -47,6 +47,9 @@ export interface WorkTask {
   createTime?: string | null;
   dueDate?: string | null;
   processInstanceId?: string | null;
+  caseInstanceId?: string | null;
+  owner?: string | null;
+  priority?: number | null;
   formKey?: string | null;
   sla?: WorkTaskSla | null;
   candidateUsers: string[];
@@ -415,6 +418,9 @@ export function normalizeWorkTasks(payload: unknown): WorkTask[] {
     createTime: asString(item.createTime) ?? null,
     dueDate: asString(item.dueDate) ?? null,
     processInstanceId: asString(item.processInstanceId) ?? null,
+    caseInstanceId: asString(item.caseInstanceId) ?? null,
+    owner: asString(item.owner) ?? null,
+    priority: typeof item.priority === 'number' ? item.priority : null,
     formKey: asString(item.formKey) ?? null,
     candidateUsers: asStringList(item.candidateUsers ?? item.candidateUserIds),
     candidateGroups: asStringList(item.candidateGroups ?? item.candidateGroupIds),
@@ -605,6 +611,9 @@ export interface WorkInstance {
   definitionKey: string;
   name: string;
   startTime?: string | null;
+  startedBy?: string | null;
+  businessKey?: string | null;
+  status?: string | null;
 }
 
 /** GET /api/work/process-instances | case-instances:
@@ -625,6 +634,9 @@ export function normalizeWorkInstances(
     definitionKey: asString(item[keyField]) ?? asString(item.definitionKey) ?? '',
     name: asString(item.name) ?? asString(item[keyField]) ?? '(không tên)',
     startTime: asString(item.startTime) ?? asString(item.createTime) ?? null,
+    startedBy: asString(item.startedBy) ?? null,
+    businessKey: asString(item.businessKey) ?? null,
+    status: asString(item.status) ?? null,
   })).filter((instance) => instance.id !== '');
 }
 

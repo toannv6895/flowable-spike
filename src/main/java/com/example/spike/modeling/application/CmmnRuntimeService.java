@@ -84,7 +84,7 @@ public class CmmnRuntimeService {
                            String caseDefinitionKey, String caseDefinitionName,
                            Integer caseDefinitionVersion, String name, String state,
                            String businessKey, String businessStatus, String tenantId,
-                           String startTime, boolean completable,
+                           String startTime, String startedBy, boolean completable,
                            Map<String, Object> variables,
                            List<PlanItemView> planItems,
                            List<PlanItemView> userEvents,
@@ -276,9 +276,19 @@ public class CmmnRuntimeService {
                 instance.getBusinessStatus(),
                 instance.getTenantId() == null || instance.getTenantId().isBlank()
                         ? tenantId : instance.getTenantId(),
-                iso(instance.getStartTime()), instance.isCompletable(),
+                iso(instance.getStartTime()), instance.getStartUserId(),
+                instance.isCompletable(),
                 jsonVariables(cmmnRuntimeService.getVariables(caseInstanceId)),
                 planItems, userEvents, discretionaryItems, warnings);
+    }
+
+    /** Abandon/terminate a case in the caller's tenant; 404 otherwise. */
+    public Map<String, Object> terminateCase(String tenantId,
+                                             String caseInstanceId) {
+        CaseInstance instance = requireCase(tenantId, caseInstanceId);
+        cmmnRuntimeService.terminateCaseInstance(instance.getId());
+        return Map.of("caseInstanceId", instance.getId(),
+                "terminated", true);
     }
 
     /**

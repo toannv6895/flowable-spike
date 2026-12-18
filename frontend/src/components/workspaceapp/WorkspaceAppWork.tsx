@@ -9,7 +9,7 @@ import { describeError, FormApiError } from '../../formspike/api';
 import { normalizeUnifiedPageDefinition } from '../../formspike/normalize';
 import { Locale, UnifiedPageSchema } from '../../formspike/schema';
 import { AntdFormView } from '../AntdFormView';
-import { IconBtn, LocaleSelect, toastError } from '../ui';
+import { IconBtn, toastError } from '../ui';
 import {
   ResolvedWorkspacePage, workspaceAppApi, WorkspaceAppList, WorkspaceAppRef,
 } from './api';
@@ -37,7 +37,6 @@ const APP_ICONS: Record<string, ReactNode> = {
 export function WorkspaceAppWork(props: {
   identity: Identity;
   locale: Locale;
-  onLocaleChange: (locale: Locale) => void;
   route: WorkspaceAppRef | null;
   onNavigate: (hash: string) => void;
   children: ReactNode;
@@ -232,7 +231,6 @@ export function WorkspaceAppWork(props: {
                     </IconBtn>
                   </>
                 )}
-                <LocaleSelect value={locale} onChange={props.onLocaleChange} />
               </span>
             </div>
             {loadingPage && <p className="muted">Loading…</p>}
