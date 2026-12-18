@@ -147,7 +147,7 @@ export function WorkspaceAppWork(props: {
   const theme = workspaceTheme(resolved?.app.theme ?? currentApp?.theme);
 
   return (
-    <div className="workspace-app-layout"
+    <div className={`workspace-app-layout${route === null ? ' no-menu' : ''}`}
       data-wa-theme={theme.name}
       style={{
         '--wa-accent': theme.accent,
@@ -155,7 +155,7 @@ export function WorkspaceAppWork(props: {
         '--wa-header-bg': theme.headerBg,
         '--wa-active-bg': theme.activeBg,
       } as React.CSSProperties}>
-      <nav className="card workspace-app-menu" aria-label="Workspace App">
+      {route !== null && (<nav className="card workspace-app-menu" aria-label="Workspace App">
         <button type="button"
           className={`workspace-app-item${route === null ? ' active' : ''}`}
           onClick={() => props.onNavigate(WORK_HASH)}>
@@ -201,8 +201,7 @@ export function WorkspaceAppWork(props: {
             </div>
           );
         })}
-      </nav>
-
+      </nav>)}
       <div className="workspace-app-main">
         {route === null && props.children}
         {route !== null && (
