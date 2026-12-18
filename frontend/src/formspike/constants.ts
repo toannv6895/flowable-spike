@@ -104,3 +104,90 @@ export const masterDataDatasourceUrl = (collectionKey: string): string =>
   `${FORM_API_BASE}/datasources/master-data/${encodeURIComponent(collectionKey)}`;
 // Action publish event nội bộ của actionButton (Channel/Event module).
 export const EVENT_PUBLISH_URL = '/api/event-registry/runtime/publish';
+
+// Work Documents (content service): folder-items qua platform-api,
+// thao tác item qua content-api; version/metadata qua platform-api.
+export const PLATFORM_API_BASE = '/api/platform-api';
+export const CONTENT_API_BASE = '/api/content-api/content-service';
+export const FOLDER_ITEMS_URL = `${PLATFORM_API_BASE}/folder-items`;
+export const DOCUMENT_DEFINITIONS_URL = `${PLATFORM_API_BASE}/document-definitions`;
+export const FOLDER_MIME_TYPE = 'inode/directory';
+export const DOC_UPLOAD_ACCEPT = '.pdf,.png,.jpg,.jpeg';
+
+export type DocSortField = 'name' | 'lastModified';
+export type DocSortOrder = 'asc' | 'desc';
+
+export const folderItemUrl = (
+  folderId: string,
+  query?: { showFolders?: boolean; sort?: DocSortField; order?: DocSortOrder },
+): string => {
+  const params = new URLSearchParams();
+  if (query?.showFolders !== undefined) {
+    params.set('showFolders', String(query.showFolders));
+  }
+  if (query?.sort) params.set('sort', query.sort);
+  if (query?.order) params.set('order', query.order);
+  const suffix = params.toString();
+  return `${FOLDER_ITEMS_URL}/${encodeURIComponent(folderId)}`
+    + (suffix ? `?${suffix}` : '');
+};
+export const folderDataUrl = (folderId: string): string =>
+  `${FOLDER_ITEMS_URL}/${encodeURIComponent(folderId)}/data`;
+export const contentItemUrl = (itemId: string): string =>
+  `${CONTENT_API_BASE}/content-items/${encodeURIComponent(itemId)}`;
+export const contentItemDataUrl = (itemId: string): string =>
+  `${contentItemUrl(itemId)}/data`;
+export const contentItemCopyUrl = (itemId: string): string =>
+  `${contentItemUrl(itemId)}/copy`;
+export const contentItemMetadataUrl = (itemId: string): string =>
+  `${contentItemUrl(itemId)}/metadata`;
+export const platformContentItemUrl = (itemId: string): string =>
+  `${PLATFORM_API_BASE}/content-items/${encodeURIComponent(itemId)}`;
+export const contentItemNewVersionUrl = (itemId: string): string =>
+  `${platformContentItemUrl(itemId)}/new-version`;
+export const contentItemVersionsUrl = (itemId: string): string =>
+  `${platformContentItemUrl(itemId)}/versions`;
+export const contentItemRevertUrl = (itemId: string, targetId: string): string =>
+  `${platformContentItemUrl(itemId)}/revert/${encodeURIComponent(targetId)}`;
+export const platformContentItemMetadataUrl = (itemId: string): string =>
+  `${platformContentItemUrl(itemId)}/metadata`;
+
+/** Nhãn ngắn Documents — tập trung một chỗ, khớp tiếng Anh của Work. */
+export const DOC_LABELS = {
+  title: 'Documents',
+  upload: 'Upload',
+  newFolder: 'New folder',
+  downloadAll: 'Download all',
+  refresh: 'Refresh',
+  folders: 'Folders',
+  flat: 'Flat',
+  sortName: 'Name',
+  sortDate: 'Date',
+  name: 'Name',
+  size: 'Size',
+  createdBy: 'Created by',
+  modified: 'Modified',
+  empty: 'No documents',
+  loading: 'Loading…',
+  download: 'Download',
+  newVersion: 'New version',
+  rename: 'Rename',
+  move: 'Move',
+  copy: 'Copy',
+  delete: 'Delete',
+  details: 'Details',
+  actions: 'Actions',
+  create: 'Create',
+  save: 'Save',
+  cancel: 'Cancel',
+  destination: 'Destination',
+  contentType: 'Content type',
+  metadata: 'Metadata',
+  versions: 'Versions',
+  revert: 'Revert',
+  addRow: 'Add',
+  key: 'Key',
+  value: 'Value',
+  removeRow: 'Remove',
+  close: 'Close',
+} as const;

@@ -1,38 +1,42 @@
 package com.example.spike.form.application;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
+import com.example.spike.content.application.ContentService;
+import com.example.spike.content.application.LegacyContentMigrationService;
+import com.example.spike.content.domain.ContentCaller;
+import com.example.spike.content.domain.ContentConstants;
+import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.form.domain.FormException;
 import com.example.spike.form.domain.ProblemIds;
-import com.example.spike.form.infrastructure.persistence.FormFileEntity;
-import com.example.spike.form.infrastructure.persistence.FormFileRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * Real form file storage: bytes via {@link FormFileStorage} (filesystem
- * under {@code spike.form.files.directory} by default, S3 on AWS),
- * metadata in {@code form_file} with
- * tenant/actor. Uploads are capped by
- * {@code spike.form.files.max-size-bytes} (default 10 MB) and an extension
- * allowlist ({@code spike.form.files.allowed-extensions}); violations return
- * a stable problemId. Downloads, listing and deletion are tenant-checked
- * (other tenant = 404, same as an unknown file). The stored file name is
- * generated, never derived from the client name.
+ * Form file storage on top of the unified content store. The HTTP
+ * contract is unchanged ({@code /api/forms/files}, problemIds
+ * fileTooLarge/fileTypeNotAllowed/fileNotFound); underneath, an upload
+ * creates a content item with origin {@code form} in the actor's
+ * Personal folder (system uploads have no parent folder).
+ *
+ * <p>Legacy adapter rules (own-decision): the configured extension
+ * allowlist stays ({@code spike.form.files.allowed-extensions}, txt/docx
+ * keep working) unlike the strict Documents API, but pdf/png/jpg magic
+ * bytes, empty (400) and the size cap (413) are enforced. Old
+ * {@code form_file} rows migrate lazily into content items with the same
+ * id on list/download/delete. Delete is creator-or-system only (403 for
+ * other tenant users with access-forms; this closes the old hole where
+ * anyone in the tenant could delete any file).
  */
 @Service
 public class FormFileService {
@@ -45,142 +49,116 @@ public class FormFileService {
     public record DownloadedFile(String name, String contentType, long size, InputStream content) {
     }
 
-    private final FormFileRepository repository;
-    private final FormFileStorage storage;
-    private final long maxSizeBytes;
-    private final Set<String> allowedExtensions;
+    private final ContentService contentService;
+    private final LegacyContentMigrationService migrationService;
 
-    public FormFileService(FormFileRepository repository,
-                           FormFileStorage storage,
-                           @Value("${" + FormDefaults.FILE_MAX_SIZE_PROPERTY + ":"
-                                   + FormDefaults.DEFAULT_FILE_MAX_SIZE_BYTES + "}") long maxSizeBytes,
-                           @Value("${" + FormDefaults.FILE_ALLOWED_EXTENSIONS_PROPERTY + ":"
-                                   + FormDefaults.DEFAULT_FILE_ALLOWED_EXTENSIONS + "}")
-                           String allowedExtensions) {
-        this.repository = repository;
-        this.storage = storage;
-        this.maxSizeBytes = maxSizeBytes;
-        this.allowedExtensions = Stream.of(allowedExtensions.split(","))
-                .map(e -> e.trim().toLowerCase(Locale.ROOT).replaceFirst("^\\.", ""))
-                .filter(e -> !e.isBlank())
-                .collect(Collectors.toUnmodifiableSet());
+    public FormFileService(ContentService contentService,
+                           LegacyContentMigrationService migrationService) {
+        this.contentService = contentService;
+        this.migrationService = migrationService;
     }
 
     @Transactional
-    public StoredFile store(String tenantId, MultipartFile file, String actor) {
-        if (file == null || file.isEmpty()) {
+    public StoredFile store(String tenantId, MultipartFile file, String actor,
+                            boolean system) {
+        if (file == null) {
             throw new FormException(ErrorCodes.FILE_INVALID, 400, ProblemIds.FILE_EMPTY,
                     "Uploaded file is empty");
         }
-        if (file.getSize() > maxSizeBytes) {
-            throw new FormException(ErrorCodes.FILE_INVALID, 413, ProblemIds.FILE_TOO_LARGE,
-                    "File exceeds the maximum size of " + maxSizeBytes + " bytes");
-        }
-        String originalName = sanitizeName(file.getOriginalFilename());
-        String extension = extensionOf(originalName);
-        if (extension == null || !allowedExtensions.contains(extension)) {
-            throw new FormException(ErrorCodes.FILE_INVALID, 400, ProblemIds.FILE_TYPE_NOT_ALLOWED,
-                    "File type ." + extension + " is not allowed; allowed: "
-                            + String.join(",", allowedExtensions.stream().sorted().toList()));
-        }
-        String tenant = tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
-        String fileId = UUID.randomUUID().toString();
-        String storageName = fileId + "." + extension;
-        String contentType = file.getContentType() == null || file.getContentType().isBlank()
-                ? "application/octet-stream" : file.getContentType();
-        try (InputStream in = file.getInputStream()) {
-            storage.put(storageName, in, file.getSize(), contentType);
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
         } catch (IOException e) {
             throw new FormException(ErrorCodes.FILE_INVALID, 500,
-                    "File cannot be stored: " + e.getMessage());
+                    "File cannot be read: " + e.getMessage());
         }
-        String effectiveActor = actor == null || actor.isBlank() ? FormDefaults.SYSTEM_ACTOR : actor;
-        repository.save(new FormFileEntity(fileId, tenant, originalName, contentType, file.getSize(),
-                storageName, effectiveActor, Instant.now()));
-        return new StoredFile(fileId, originalName, file.getSize(), contentType);
+        ContentCaller caller = caller(tenantId, actor, system);
+        try {
+            String parentFolderId = system ? null
+                    : contentService.ensurePersonalFolder(caller).getId();
+            ContentItemEntity item = contentService.createLegacyFile(caller,
+                    new ContentService.LegacyFileCommand(parentFolderId,
+                            file.getOriginalFilename(), bytes, null,
+                            file.getContentType(), ContentConstants.ORIGIN_FORM,
+                            null));
+            return new StoredFile(item.getId(), item.getName(), item.getSize(),
+                    item.getMimeType());
+        } catch (ContentException e) {
+            throw map(e);
+        }
     }
 
-    /** Metadata of the tenant's files, newest first. Bytes stay on disk. */
+    /** Metadata of the tenant's form files, newest first. Bytes stay stored. */
+    @Transactional
     public Map<String, Object> list(String tenantId) {
         String tenant = effectiveTenant(tenantId);
-        List<Map<String, Object>> items = repository
-                .findByTenantIdOrderByCreatedAtDescFileIdDesc(tenant).stream()
-                .map(this::toView)
-                .toList();
+        migrationService.migrateFormFiles(tenant);
+        List<Map<String, Object>> items = contentService.listFormFiles(tenant)
+                .stream().map(this::toView).toList();
         return Map.of("items", items);
     }
 
     /**
      * Delete a file's bytes and metadata. Another tenant's file and an
-     * unknown file are both 404. Missing bytes (orphaned metadata) still
-     * delete cleanly; a storage failure keeps the metadata so the
-     * delete can be retried.
+     * unknown file are both 404; a same-tenant non-creator is 403.
      */
     @Transactional
-    public void delete(String tenantId, String fileId) {
-        FormFileEntity entity = required(effectiveTenant(tenantId), fileId);
+    public void delete(String tenantId, String fileId, String actor, boolean system) {
+        String tenant = effectiveTenant(tenantId);
+        migrationService.migrateFormFile(tenant, fileId);
         try {
-            storage.delete(entity.getStorageName());
-        } catch (IOException e) {
-            throw new FormException(ErrorCodes.FILE_INVALID, 500,
-                    "File cannot be deleted: " + e.getMessage());
+            contentService.deleteFormFile(caller(tenant, actor, system), fileId);
+        } catch (ContentException e) {
+            throw map(e);
         }
-        repository.delete(entity);
     }
 
+    @Transactional
     public DownloadedFile download(String tenantId, String fileId) {
-        FormFileEntity entity = required(effectiveTenant(tenantId), fileId);
-        InputStream content;
+        String tenant = effectiveTenant(tenantId);
+        migrationService.migrateFormFile(tenant, fileId);
         try {
-            content = storage.open(entity.getStorageName()).orElse(null);
-        } catch (IOException e) {
-            throw new FormException(ErrorCodes.FILE_INVALID, 500,
-                    "File cannot be read: " + e.getMessage());
+            ContentItemEntity item = contentService.requiredFormFile(tenant, fileId);
+            byte[] bytes = contentService.formFileBytes(tenant, fileId);
+            return new DownloadedFile(item.getName(), item.getMimeType(),
+                    item.getSize(), new ByteArrayInputStream(bytes));
+        } catch (ContentException e) {
+            throw map(e);
         }
-        if (content == null) {
-            throw new FormException(ErrorCodes.FILE_NOT_FOUND, 404, ProblemIds.FILE_NOT_FOUND,
-                    "File " + fileId + " not found");
-        }
-        return new DownloadedFile(entity.getName(), entity.getContentType(), entity.getSize(), content);
     }
 
-    private FormFileEntity required(String tenant, String fileId) {
-        return repository.findByFileIdAndTenantId(fileId, tenant)
-                .orElseThrow(() -> new FormException(ErrorCodes.FILE_NOT_FOUND, 404,
-                        ProblemIds.FILE_NOT_FOUND, "File " + fileId + " not found"));
+    private Map<String, Object> toView(ContentItemEntity item) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("fileId", item.getId());
+        view.put("name", item.getName());
+        view.put("size", item.getSize());
+        view.put("contentType", item.getMimeType());
+        view.put("actor", item.getCreatedBy());
+        view.put("tenantId", item.getTenantId());
+        view.put("createdAt", item.getCreatedAt().toString());
+        return view;
     }
 
-    private Map<String, Object> toView(FormFileEntity entity) {
-        Map<String, Object> item = new LinkedHashMap<>();
-        item.put("fileId", entity.getFileId());
-        item.put("name", entity.getName());
-        item.put("size", entity.getSize());
-        item.put("contentType", entity.getContentType());
-        item.put("actor", entity.getActor());
-        item.put("tenantId", entity.getTenantId());
-        item.put("createdAt", entity.getCreatedAt().toString());
-        return item;
+    private ContentCaller caller(String tenantId, String actor, boolean system) {
+        return new ContentCaller(effectiveTenant(tenantId), actor, Set.of(), system);
     }
 
     private String effectiveTenant(String tenantId) {
-        return tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
+        return tenantId == null || tenantId.isBlank()
+                ? FormDefaults.DEFAULT_TENANT : tenantId;
     }
 
-    /** Strip any client-supplied path; keep a plain display name. */
-    private String sanitizeName(String originalFilename) {
-        if (originalFilename == null || originalFilename.isBlank()) {
-            return "file";
+    /** Preserve the form contract's problemIds and statuses. */
+    private FormException map(ContentException e) {
+        if (e.getStatus() == 404) {
+            return new FormException(ErrorCodes.FILE_NOT_FOUND, 404,
+                    ProblemIds.FILE_NOT_FOUND, e.getMessage());
         }
-        String name = originalFilename.replace('\\', '/');
-        name = name.substring(name.lastIndexOf('/') + 1).trim();
-        return name.isBlank() ? "file" : name;
-    }
-
-    private String extensionOf(String name) {
-        int dot = name.lastIndexOf('.');
-        if (dot <= 0 || dot == name.length() - 1) {
-            return null;
+        if (e.getStatus() == 403) {
+            return new FormException(ErrorCodes.FORBIDDEN, 403,
+                    ProblemIds.FILE_DELETE_FORBIDDEN, e.getMessage());
         }
-        return name.substring(dot + 1).toLowerCase(Locale.ROOT);
+        return new FormException(ErrorCodes.FILE_INVALID, e.getStatus(),
+                e.getProblemId(), e.getMessage());
     }
 }

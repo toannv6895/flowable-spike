@@ -25,7 +25,7 @@ import { FormSchema, Locale } from '../formspike/schema';
 import { AntdFormView } from './AntdFormView';
 import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
-import { UploadedFilesPanel } from './UploadedFilesPanel';
+import { DocumentsPanel } from './documents/DocumentsPanel';
 import {
   ApartmentOutlined, AppstoreOutlined, BarChartOutlined, CheckSquareOutlined,
   CloseOutlined, DashboardOutlined, DownOutlined, EyeOutlined, FolderOutlined, FormOutlined, HomeOutlined,
@@ -558,7 +558,7 @@ export function WorkPanel({ identity, locale }: {
       </aside>
       <div className="work-main">
       {section === 'dashboards' && <DashboardsPanel identity={identity} />}
-      {section === 'documents' && <UploadedFilesPanel identity={identity} refreshNonce={filesNonce} />}
+      {section === 'documents' && <DocumentsPanel identity={identity} refreshNonce={filesNonce} />}
       {section === 'reports' && (
         <section className="card" style={{ marginBottom: 16 }}>
           <h2>Reports</h2>

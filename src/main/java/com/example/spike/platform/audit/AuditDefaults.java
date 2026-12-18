@@ -16,9 +16,10 @@ public final class AuditDefaults {
     public static final String ABAC = "ABAC";
     public static final String SESSION = "SESSION";
     public static final String SECRET = "SECRET";
+    public static final String CONTENT = "CONTENT";
     public static final Set<String> CATEGORIES = Set.of(LOGIN, LOGOUT,
             DENIED, CONFIG, SYNC, DEPROVISION, RESOLVE, AUTHORITY, ABAC,
-            SESSION, SECRET);
+            SESSION, SECRET, CONTENT);
     public static final String ACTOR_USER = "USER";
     public static final String ACTOR_SYSTEM = "SYSTEM";
     public static final String ACTOR_ASYNC = "ASYNC";
