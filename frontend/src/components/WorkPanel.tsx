@@ -26,6 +26,7 @@ import { AntdFormView } from './AntdFormView';
 import { FileDownloadLinks } from './FileDownloadLinks';
 import { FormProblems } from './FormProblems';
 import { DocumentsPanel } from './documents/DocumentsPanel';
+import type { DocumentItem } from '../formspike/api';
 import {
   ApartmentOutlined, AppstoreOutlined, BarChartOutlined, CheckSquareOutlined,
   CloseOutlined, DashboardOutlined, DownOutlined, EyeOutlined, FolderOutlined, FormOutlined, HomeOutlined,
@@ -90,8 +91,12 @@ function extractCaseInstanceId(body: unknown): string | null {
   return typeof body.id === 'string' ? body.id : null;
 }
 
-export function WorkPanel({ identity, locale }: {
+export function WorkPanel({ identity, locale, pendingDocument = null,
+  onPendingDocumentConsumed }: {
   identity: Identity; locale: Locale; onLocaleChange: (locale: Locale) => void;
+  /** Ctrl+K document hit from Design: jump to Documents + drawer. */
+  pendingDocument?: DocumentItem | null;
+  onPendingDocumentConsumed?: () => void;
 }) {
   // Workspace App hash route #/<appUrl>/<pageUrl>; null = inbox.
   const [pageRoute, setPageRoute] = useState<WorkspaceAppRef | null>(
@@ -156,6 +161,9 @@ export function WorkPanel({ identity, locale }: {
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [filesNonce, setFilesNonce] = useState(0);
   const [section, setSection] = useState<'home'|'work'|'tasks'|'reports'|'dashboards'|'documents'>('work');
+  useEffect(() => {
+    if (pendingDocument) setSection('documents');
+  }, [pendingDocument]);
   const [listSearch, setListSearch] = useState('');
   const [listSort, setListSort] = useState('newest');
   const [apps, setApps] = useState<WorkspaceAppSummary[]>([]);
@@ -558,7 +566,11 @@ export function WorkPanel({ identity, locale }: {
       </aside>
       <div className="work-main">
       {section === 'dashboards' && <DashboardsPanel identity={identity} />}
-      {section === 'documents' && <DocumentsPanel identity={identity} refreshNonce={filesNonce} />}
+      {section === 'documents' && (
+        <DocumentsPanel identity={identity} refreshNonce={filesNonce}
+          openItem={pendingDocument}
+          onOpenItemConsumed={onPendingDocumentConsumed} />
+      )}
       {section === 'reports' && (
         <section className="card" style={{ marginBottom: 16 }}>
           <h2>Reports</h2>

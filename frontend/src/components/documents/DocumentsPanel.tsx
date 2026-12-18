@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Dropdown, Input, Modal, Segmented, Select } from 'antd';
+import { Button, Dropdown, Input, Modal, Segmented, Select } from 'antd';
 import {
-  CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined,
-  EyeOutlined, FileImageOutlined, FileOutlined, FilePdfOutlined,
-  FolderAddOutlined, FolderOutlined, MoreOutlined, ReloadOutlined,
-  SortAscendingOutlined, SortDescendingOutlined, SwapOutlined,
-  UploadOutlined,
+  CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined,
+  EditOutlined, EyeOutlined, FilterOutlined, FolderAddOutlined,
+  MoreOutlined, ReloadOutlined, SearchOutlined, SortAscendingOutlined,
+  SortDescendingOutlined, SwapOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import {
   describeError, documentsApi,
-  type DocumentFolder, type DocumentItem,
+  type DocumentDefinition, type DocumentFolder, type DocumentItem,
 } from '../../formspike/api';
 import {
   DOC_LABELS, DOC_UPLOAD_ACCEPT,
@@ -19,30 +18,33 @@ import {
 import { IconBtn, toastError, toastSuccess } from '../ui';
 import { saveBlob } from './blob';
 import { DocumentDetailDrawer } from './DocumentDetailDrawer';
+import { ItemThumbnail } from './ItemThumbnail';
 import {
-  buildBreadcrumb, canCreateIn, canDelete, canDownload, canEdit,
-  canMoveCopy, canNewVersion, destinationOptions, fileKind, formatDocDate,
-  formatSize, isFolder, normalizeFolder, sortItems, versionLabel,
-  type DestinationOption,
+  buildBreadcrumb, buildSearchPayload, canCreateIn, canDelete, canDownload,
+  canEdit, canMoveCopy, canNewVersion, destinationOptions,
+  DOC_SEARCH_FILE_TYPES, DOC_SEARCH_SCOPES, EMPTY_SEARCH_FILTERS,
+  formatDocDate, formatSize, hasActiveSearch, isFolder,
+  normalizeDefinitions, normalizeFolder, normalizeSearchResult, scopeLabel,
+  sortItems, versionLabel,
+  type DestinationOption, type DocumentSearchFilters,
+  type DocumentSearchResult,
 } from './logic';
 
-// Work Documents: breadcrumb folder browser over the content API.
-// Icon toolbar, short labels, permission-gated actions.
+// Work Documents: breadcrumb folder browser over the content API, plus
+// DOC-10 flat search (own-decision UI; the demo library has no search
+// box) and DOC-08 list thumbnails. Icon toolbar, short labels,
+// permission-gated actions. Clearing search returns to the folder tree.
 
 type NameModal = { kind: 'createFolder' } | { kind: 'rename'; item: DocumentItem };
 type DestModal = { kind: 'move' | 'copy'; item: DocumentItem };
 
-function ItemIcon({ item }: { item: DocumentItem }) {
-  const kind = fileKind(item);
-  if (kind === 'folder') return <FolderOutlined aria-hidden />;
-  if (kind === 'pdf') return <FilePdfOutlined aria-hidden />;
-  if (kind === 'image') return <FileImageOutlined aria-hidden />;
-  return <FileOutlined aria-hidden />;
-}
-
-export function DocumentsPanel({ identity, refreshNonce = 0 }: {
+export function DocumentsPanel({ identity, refreshNonce = 0,
+  openItem = null, onOpenItemConsumed }: {
   identity: Identity;
   refreshNonce?: number;
+  /** Ctrl+K document hit: open its drawer once, then consume. */
+  openItem?: DocumentItem | null;
+  onOpenItemConsumed?: () => void;
 }) {
   const [folder, setFolder] = useState<DocumentFolder | null>(null);
   const [currentId, setCurrentId] = useState('top');
@@ -57,9 +59,19 @@ export function DocumentsPanel({ identity, refreshNonce = 0 }: {
   const [destModal, setDestModal] = useState<DestModal | null>(null);
   const [destOptions, setDestOptions] = useState<DestinationOption[]>([]);
   const [destId, setDestId] = useState<string | undefined>();
+  const [filters, setFilters] =
+    useState<DocumentSearchFilters>(EMPTY_SEARCH_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [search, setSearch] = useState<DocumentSearchResult | null>(null);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [definitions, setDefinitions] = useState<DocumentDefinition[]>([]);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const versionInputRef = useRef<HTMLInputElement>(null);
   const versionTargetRef = useRef<DocumentItem | null>(null);
+  const searchSeqRef = useRef(0);
+  const searchActive = hasActiveSearch(filters);
+  const extraFiltersActive = Boolean(filters.definitionId || filters.mimeType
+    || filters.scopeType || filters.modifiedFrom || filters.modifiedTo);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,20 +97,83 @@ export function DocumentsPanel({ identity, refreshNonce = 0 }: {
   }, [identity, currentId, showFolders, sort, order]);
 
   useEffect(() => { void load(); }, [load, refreshNonce]);
-  useEffect(() => { setCurrentId('top'); setDetail(null); }, [identity]);
+  // Reset theo identity chạy trước openItem: mount mới từ Ctrl+K
+  // (Design -> Work) không được xoá drawer vừa mở.
+  useEffect(() => {
+    setCurrentId('top');
+    setDetail(null);
+    setFilters(EMPTY_SEARCH_FILTERS);
+    setSearch(null);
+  }, [identity]);
+  useEffect(() => {
+    if (!openItem) return;
+    setDetail(openItem);
+    onOpenItemConsumed?.();
+  }, [openItem, onOpenItemConsumed]);
 
-  const items = sortItems(
-    (folder?.content ?? []).filter((item) => showFolders || !isFolder(item)),
-    sort, order);
+  const runSearch = useCallback(async (page: number, append: boolean) => {
+    const seq = searchSeqRef.current + 1;
+    searchSeqRef.current = seq;
+    setSearchLoading(true);
+    try {
+      const result = normalizeSearchResult(await documentsApi.search(
+        identity, buildSearchPayload(filters, page, sort, order)));
+      if (searchSeqRef.current !== seq) return;
+      setSearch((current) => append && current
+        ? { ...result, items: [...current.items, ...result.items] }
+        : result);
+    } catch (error) {
+      if (searchSeqRef.current === seq) toastError(describeError(error));
+    } finally {
+      if (searchSeqRef.current === seq) setSearchLoading(false);
+    }
+  }, [identity, filters, sort, order]);
+
+  // Debounced flat search; clearing every filter returns to the tree.
+  useEffect(() => {
+    if (!searchActive) {
+      searchSeqRef.current += 1;
+      setSearch(null);
+      setSearchLoading(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => { void runSearch(0, false); }, 300);
+    return () => clearTimeout(timer);
+  }, [searchActive, runSearch, refreshNonce]);
+
+  // Content types for the filter select, loaded once per identity.
+  useEffect(() => {
+    let alive = true;
+    documentsApi.definitions(identity)
+      .then((raw) => { if (alive) setDefinitions(normalizeDefinitions(raw)); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [identity]);
+
+  const clearSearch = () => {
+    setFilters(EMPTY_SEARCH_FILTERS);
+    setFiltersOpen(false);
+  };
+
+  const refresh = useCallback(async () => {
+    await load();
+    if (hasActiveSearch(filters)) await runSearch(0, false);
+  }, [load, filters, runSearch]);
+
+  const items = searchActive
+    ? (search?.items ?? [])
+    : sortItems(
+      (folder?.content ?? []).filter((item) => showFolders || !isFolder(item)),
+      sort, order);
   const breadcrumb = buildBreadcrumb(folder);
-  const canCreate = canCreateIn(folder);
+  const canCreate = canCreateIn(folder) && !searchActive;
 
   const run = async (action: () => Promise<void>, success?: string) => {
     setBusy(true);
     try {
       await action();
       if (success) toastSuccess(success);
-      await load();
+      await refresh();
     } catch (error) {
       toastError(describeError(error));
     } finally {
@@ -273,27 +348,52 @@ export function DocumentsPanel({ identity, refreshNonce = 0 }: {
             <FolderAddOutlined />
           </IconBtn>
           <IconBtn label={DOC_LABELS.downloadAll}
-            disabled={!folder || folder.id === 'top' || items.length === 0 || busy}
+            disabled={searchActive || !folder || folder.id === 'top'
+              || items.length === 0 || busy}
             onClick={() => { if (folder) void download(folder); }}>
             <DownloadOutlined />
           </IconBtn>
-          <IconBtn label={DOC_LABELS.refresh} disabled={loading}
-            onClick={() => void load()}>
-            <ReloadOutlined spin={loading} />
+          <IconBtn label={DOC_LABELS.refresh}
+            disabled={loading || searchLoading}
+            onClick={() => void refresh()}>
+            <ReloadOutlined spin={loading || searchLoading} />
           </IconBtn>
         </span>
       </div>
 
       <div className="doc-controls">
-        <Segmented
-          value={showFolders ? 'folders' : 'flat'}
-          onChange={(value) => setShowFolders(value === 'folders')}
-          options={[
-            { value: 'folders', label: DOC_LABELS.folders },
-            { value: 'flat', label: DOC_LABELS.flat },
-          ]}
+        <Input
+          className="doc-search-input"
+          value={filters.nameLike}
+          allowClear
+          prefix={<SearchOutlined aria-hidden />}
+          placeholder={DOC_LABELS.search}
+          aria-label={DOC_LABELS.search}
+          onChange={(event) => setFilters((current) => ({
+            ...current, nameLike: event.target.value,
+          }))}
         />
         <span className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
+          <IconBtn label={DOC_LABELS.filters}
+            active={filtersOpen || extraFiltersActive}
+            onClick={() => setFiltersOpen((open) => !open)}>
+            <FilterOutlined />
+          </IconBtn>
+          {searchActive && (
+            <IconBtn label={DOC_LABELS.clearFilters} onClick={clearSearch}>
+              <CloseOutlined />
+            </IconBtn>
+          )}
+          {!searchActive && (
+            <Segmented
+              value={showFolders ? 'folders' : 'flat'}
+              onChange={(value) => setShowFolders(value === 'folders')}
+              options={[
+                { value: 'folders', label: DOC_LABELS.folders },
+                { value: 'flat', label: DOC_LABELS.flat },
+              ]}
+            />
+          )}
           <Select<DocSortField>
             value={sort}
             onChange={setSort}
@@ -310,6 +410,74 @@ export function DocumentsPanel({ identity, refreshNonce = 0 }: {
           </IconBtn>
         </span>
       </div>
+
+      {filtersOpen && (
+        <div className="doc-filters">
+          <Select
+            allowClear
+            className="doc-filter"
+            placeholder={DOC_LABELS.contentType}
+            aria-label={DOC_LABELS.contentType}
+            value={filters.definitionId}
+            onChange={(value) => setFilters((current) => ({
+              ...current, definitionId: value,
+            }))}
+            options={definitions.map((def) => ({
+              value: def.id, label: def.name,
+            }))}
+          />
+          <Select
+            allowClear
+            className="doc-filter"
+            placeholder={DOC_LABELS.fileType}
+            aria-label={DOC_LABELS.fileType}
+            value={filters.mimeType}
+            onChange={(value) => setFilters((current) => ({
+              ...current, mimeType: value,
+            }))}
+            options={DOC_SEARCH_FILE_TYPES}
+          />
+          <Select
+            allowClear
+            className="doc-filter"
+            placeholder={DOC_LABELS.scope}
+            aria-label={DOC_LABELS.scope}
+            value={filters.scopeType}
+            onChange={(value) => setFilters((current) => ({
+              ...current, scopeType: value,
+            }))}
+            options={DOC_SEARCH_SCOPES}
+          />
+          <Input
+            type="date"
+            className="doc-filter"
+            aria-label={DOC_LABELS.modifiedFrom}
+            title={DOC_LABELS.modifiedFrom}
+            value={filters.modifiedFrom ?? ''}
+            onChange={(event) => setFilters((current) => ({
+              ...current, modifiedFrom: event.target.value || undefined,
+            }))}
+          />
+          <Input
+            type="date"
+            className="doc-filter"
+            aria-label={DOC_LABELS.modifiedTo}
+            title={DOC_LABELS.modifiedTo}
+            value={filters.modifiedTo ?? ''}
+            onChange={(event) => setFilters((current) => ({
+              ...current, modifiedTo: event.target.value || undefined,
+            }))}
+          />
+        </div>
+      )}
+
+      {searchActive && (
+        <p className="muted doc-search-count" role="status">
+          {searchLoading && !search
+            ? DOC_LABELS.loading
+            : `${search?.total ?? 0} ${DOC_LABELS.results}`}
+        </p>
+      )}
 
       <div className="doc-row doc-head" aria-hidden>
         <span>{DOC_LABELS.name}</span>
@@ -328,10 +496,16 @@ export function DocumentsPanel({ identity, refreshNonce = 0 }: {
             }
           }}>
           <span className="doc-name">
-            <ItemIcon item={item} />
-            <span className="doc-name-text">{item.name}</span>
+            <ItemThumbnail identity={identity} item={item} />
+            <span className="doc-name-text" title={item.name}>{item.name}</span>
             {!isFolder(item) && versionLabel(item) && (
               <span className="badge">{versionLabel(item)}</span>
+            )}
+            {searchActive && scopeLabel(item.scopeType) && (
+              <span className="badge">{scopeLabel(item.scopeType)}</span>
+            )}
+            {searchActive && item.definitionName && (
+              <span className="badge">{item.definitionName}</span>
             )}
           </span>
           <span className="doc-col-meta muted">
@@ -360,8 +534,17 @@ export function DocumentsPanel({ identity, refreshNonce = 0 }: {
       ))}
       {items.length === 0 && (
         <p className="muted doc-empty">
-          {loading ? DOC_LABELS.loading : DOC_LABELS.empty}
+          {(searchActive ? searchLoading : loading)
+            ? DOC_LABELS.loading : DOC_LABELS.empty}
         </p>
+      )}
+      {searchActive && search && items.length < search.total && (
+        <div className="doc-load-more">
+          <Button loading={searchLoading}
+            onClick={() => void runSearch(search.page + 1, true)}>
+            {DOC_LABELS.loadMore} ({items.length}/{search.total})
+          </Button>
+        </div>
       )}
 
       <input ref={uploadInputRef} type="file" hidden multiple
@@ -429,7 +612,7 @@ export function DocumentsPanel({ identity, refreshNonce = 0 }: {
         identity={identity}
         item={detail}
         onClose={() => setDetail(null)}
-        onChanged={() => void load()}
+        onChanged={() => void refresh()}
       />
     </section>
   );

@@ -189,6 +189,16 @@ export const contentItemRevertUrl = (itemId: string, targetId: string): string =
   `${platformContentItemUrl(itemId)}/revert/${encodeURIComponent(targetId)}`;
 export const platformContentItemMetadataUrl = (itemId: string): string =>
   `${platformContentItemUrl(itemId)}/metadata`;
+// DOC-08 rendition (generate lười + cache phía backend; 404 khi không
+// convert được). Item view đã kèm thumbnailUrl/pdfUrl/previewUrl — hai
+// hàm này chỉ để suy URL cho reference không mang sẵn rendition fields
+// (attachment ref trong form value).
+export const contentItemThumbnailUrl = (itemId: string): string =>
+  `${platformContentItemUrl(itemId)}/thumbnail`;
+export const contentItemPdfUrl = (itemId: string): string =>
+  `${platformContentItemUrl(itemId)}/pdf`;
+// DOC-10 search [docs query API; UI search trong library là own-decision].
+export const CONTENT_QUERY_URL = '/api/content-api/query/content-items';
 
 /** Nhãn ngắn Documents — tập trung một chỗ, khớp tiếng Anh của Work. */
 export const DOC_LABELS = {
@@ -252,4 +262,18 @@ export const DOC_LABELS = {
   inUse: 'In use',
   removeTypeTitle: 'Remove content type?',
   removeTypeBody: 'Metadata stays saved.',
+  search: 'Search',
+  filters: 'Filters',
+  clearFilters: 'Clear filters',
+  fileType: 'File type',
+  scope: 'Scope',
+  scopePersonal: 'Personal',
+  scopeCase: 'Case',
+  scopeProcess: 'Process',
+  scopeTask: 'Task',
+  modifiedFrom: 'Modified from',
+  modifiedTo: 'Modified to',
+  results: 'results',
+  loadMore: 'Load more',
+  noPreview: 'No preview',
 } as const;

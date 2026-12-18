@@ -36,7 +36,10 @@ import {
   attachmentConfig, formatBytes, hasContentQuery, resolveGalleryQuery,
   type RuntimeScope,
 } from '../formspike/attachment';
-import { normalizeDefinitions } from './documents/logic';
+import { cachedBlobUrl } from './documents/blob';
+import {
+  normalizeDefinitions, previewSource, thumbnailSource,
+} from './documents/logic';
 import { aggregateRows, chartPoints, effectiveBlocks } from '../formspike/pageBuilder';
 
 export type Row = Record<string, unknown>;
@@ -484,22 +487,60 @@ function GalleryKindIcon({ fileRef, size = 28 }: {
   return <FileOutlined style={style} aria-hidden />;
 }
 
-/** Inline preview of a content item (image / PDF blob, else icon). */
+/**
+ * DOC-08 preview of a content item. Cards prefer the thumbnail
+ * rendition, then the inline original, then the mime icon; the large
+ * modal embeds previewUrl (docx/text -> PDF rendition).
+ */
 function GalleryPreview(props: {
-  identity: Identity; fileRef: FileRef; height: number;
+  identity: Identity; fileRef: FileRef; height: number; large?: boolean;
 }) {
   const kind = galleryKind(props.fileRef);
-  const { blobUrl, error } = useBlobUrl(
-    props.identity,
-    kind === 'file' ? undefined : fileDownloadUrl(props.fileRef.fileId));
-  if (kind === 'file' || error) {
+  const rendition = {
+    id: props.fileRef.fileId, name: props.fileRef.name,
+    mimeType: props.fileRef.contentType,
+    thumbnailUrl: props.fileRef.thumbnailUrl,
+    previewUrl: props.fileRef.previewUrl,
+  };
+  const original = props.fileRef.fileId
+    ? fileDownloadUrl(props.fileRef.fileId) : null;
+  const candidates: { url: string; kind: 'image' | 'pdf' }[] = [];
+  if (props.large) {
+    const preview = previewSource(rendition);
+    const url = preview?.url ?? original;
+    if (preview && url) candidates.push({ url, kind: preview.kind });
+  } else {
+    const thumb = thumbnailSource(rendition);
+    if (thumb) candidates.push({ url: thumb, kind: 'image' });
+    if (kind !== 'file' && original) {
+      candidates.push({ url: original, kind });
+    }
+  }
+  const candidatesKey = candidates.map((entry) => entry.url).join('|');
+  const [attempt, setAttempt] = useState(0);
+  const [blobUrl, setBlobUrl] = useState('');
+  useEffect(() => { setAttempt(0); setBlobUrl(''); }, [candidatesKey]);
+  const candidate = candidates[attempt];
+  useEffect(() => {
+    if (!candidate) return undefined;
+    let alive = true;
+    setBlobUrl('');
+    cachedBlobUrl(props.identity, candidate.url)
+      .then((objectUrl) => { if (alive) setBlobUrl(objectUrl); })
+      .catch(() => { if (alive) setAttempt((current) => current + 1); });
+    return () => { alive = false; };
+    // candidatesKey captures the candidate list; attempt picks within it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.identity, candidatesKey, attempt]);
+  if (!candidate) {
     return <GalleryKindIcon fileRef={props.fileRef}
       size={Math.min(40, props.height / 2)} />;
   }
   if (!blobUrl) return <Spin size="small" />;
-  return kind === 'image' ? (
+  return candidate.kind === 'image' ? (
     <Image src={blobUrl} alt={props.fileRef.name ?? props.fileRef.fileId}
       preview={false}
+      onError={() => setAttempt((current) => current + 1)}
       style={{
         width: '100%', height: props.height, objectFit: 'cover',
         borderRadius: 6, display: 'block',
@@ -509,7 +550,7 @@ function GalleryPreview(props: {
       aria-label={props.fileRef.name ?? props.fileRef.fileId}
       style={{
         width: '100%', height: props.height, borderRadius: 6,
-        display: 'block', pointerEvents: 'none',
+        display: 'block', pointerEvents: props.large ? 'auto' : 'none',
       }} />
   );
 }
@@ -700,7 +741,7 @@ export function DocumentGalleryView(props: {
         {openRef ? (
           <Space orientation="vertical" style={{ width: '100%' }}>
             <GalleryPreview identity={props.identity} fileRef={openRef}
-              height={500} />
+              height={500} large />
             <Button onClick={() => download(openRef)}>
               {props.locale === 'vi' ? 'Tải xuống' : 'Download'}
             </Button>

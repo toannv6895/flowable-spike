@@ -24,7 +24,8 @@ import {
   taskSubtasksUrl, taskWatchersUrl, taskCommentsUrl, taskDocumentsUrl,
   contentItemCopyUrl, contentItemDataUrl, contentItemMetadataUrl,
   contentItemNewVersionUrl, contentItemRevertUrl, contentItemUrl,
-  contentItemVersionsUrl, DOCUMENT_DEFINITIONS_URL, DOCUMENT_MODELS_URL,
+  contentItemVersionsUrl, CONTENT_QUERY_URL,
+  DOCUMENT_DEFINITIONS_URL, DOCUMENT_MODELS_URL,
   documentModelUrl, FOLDER_ITEMS_URL, TEMPLATE_MODELS_URL, templateModelUrl,
   FOLDER_MIME_TYPE, folderDataUrl, folderItemUrl,
   platformContentItemMetadataUrl, galleryUrl,
@@ -367,6 +368,10 @@ export function uploadFormFile(
           ? body.metadataProperties as Record<string, string>
           : options.metadataProperties,
         submitted: false,
+        ...(typeof body.thumbnailUrl === 'string' || body.thumbnailUrl === null
+          ? { thumbnailUrl: body.thumbnailUrl as string | null } : {}),
+        ...(typeof body.previewUrl === 'string' || body.previewUrl === null
+          ? { previewUrl: body.previewUrl as string | null } : {}),
       });
     };
     xhr.send(formData);
@@ -388,14 +393,49 @@ export interface DocumentItem {
   version?: number;
   parentFolderId?: string;
   scopeType?: string;
+  scopeId?: string;
   definitionId?: string;
+  definitionKey?: string;
   definitionName?: string;
+  created?: string;
   createdBy?: string;
   lastModified?: string;
   readOnly?: boolean;
   folder?: boolean;
   special?: boolean;
   permissions?: DocumentPermission[];
+  downloadUrl?: string | null;
+  /**
+   * DOC-08 rendition fields. `undefined` = payload cũ không có field
+   * (suy từ mime), `null` = backend nói không convert/preview được.
+   * previewUrl: docx/text -> PDF rendition, PDF/ảnh -> bản gốc.
+   */
+  thumbnailRenditionAvailable?: boolean;
+  pdfRenditionAvailable?: boolean;
+  thumbnailUrl?: string | null;
+  pdfUrl?: string | null;
+  previewUrl?: string | null;
+}
+
+/** DOC-10 query body: mọi filter optional, kết hợp AND. */
+export interface DocumentSearchQuery {
+  nameLike?: string;
+  scopeType?: string;
+  scopeId?: string;
+  definitionId?: string;
+  definitionKey?: string;
+  mimeType?: string;
+  metadataKey?: string;
+  metadataValue?: string;
+  createdBy?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  modifiedFrom?: string;
+  modifiedTo?: string;
+  page?: number;
+  size?: number;
+  sort?: 'name' | 'createdAt' | 'lastModifiedAt';
+  order?: DocSortOrder;
 }
 
 export interface DocumentFolder extends DocumentItem {
@@ -525,6 +565,12 @@ export const documentsApi = {
 
   definitions: (identity: Identity) =>
     requestJson<unknown>(identity, DOCUMENT_DEFINITIONS_URL),
+
+  /** DOC-10: {items,total,page,size}, chỉ latest + view được. */
+  search: (identity: Identity, query: DocumentSearchQuery) =>
+    requestJson<unknown>(identity, CONTENT_QUERY_URL, {
+      method: 'POST', body: JSON.stringify(query),
+    }),
 
   // DOC-04 document model authoring (Design permission on the backend).
   listModels: (identity: Identity) =>

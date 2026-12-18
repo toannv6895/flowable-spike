@@ -93,6 +93,7 @@ public class ContentService {
     private final FormFileRepository formFileRepository;
     private final TaskService taskService;
     private final DocumentScopePolicy documentScopePolicy;
+    private final RenditionService renditionService;
     private final long maxSizeBytes;
     private final Set<String> legacyAllowedExtensions;
 
@@ -107,6 +108,7 @@ public class ContentService {
                           FormFileRepository formFileRepository,
                           TaskService taskService,
                           DocumentScopePolicy documentScopePolicy,
+                          RenditionService renditionService,
                           @Value("${" + FormDefaults.FILE_MAX_SIZE_PROPERTY + ":"
                                   + FormDefaults.DEFAULT_FILE_MAX_SIZE_BYTES + "}")
                           long maxSizeBytes,
@@ -124,6 +126,7 @@ public class ContentService {
         this.formFileRepository = formFileRepository;
         this.taskService = taskService;
         this.documentScopePolicy = documentScopePolicy;
+        this.renditionService = renditionService;
         this.maxSizeBytes = maxSizeBytes;
         this.legacyAllowedExtensions = parseExtensions(legacyAllowedExtensions);
     }
@@ -603,8 +606,13 @@ public class ContentService {
         audit(caller, "delete", item);
     }
 
-    /** Delete rows + bytes + legacy links (form_file row / engine attachment). */
+    /**
+     * Delete rows + bytes + legacy links (form_file row / engine
+     * attachment) + DOC-08 rendition cache rows/bytes for every row, so
+     * chain, folder-subtree and form-file deletes all clean renditions.
+     */
     void deleteRows(List<ContentItemEntity> rows) {
+        renditionService.deleteForItems(rows);
         Set<String> storageNames = new HashSet<>();
         for (ContentItemEntity row : rows) {
             if (row.getStorageName() != null) {

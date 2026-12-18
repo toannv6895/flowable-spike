@@ -76,6 +76,31 @@ public class ContentViewMapper {
         view.put("downloadUrl", item.isFolder() ? null
                 : "/api/content-api/content-service/content-items/"
                         + item.getId() + "/data/latest");
+        // DOC-08 rendition fields. Flag names are observed; locally they
+        // mean "convertible, generates lazily on first call" (the demo
+        // also generates lazily when its flag is false). pdfUrl for a
+        // PDF original is the original data, as observed; previewUrl is
+        // what a drawer embeds (original for PDF/image, PDF rendition
+        // for docx/text, null when nothing previewable).
+        boolean thumbnailAvailable = !item.isFolder()
+                && RenditionService.thumbnailConvertible(item.getMimeType());
+        boolean pdfAvailable = !item.isFolder()
+                && RenditionService.pdfConvertible(item.getMimeType());
+        String thumbnailUrl = thumbnailAvailable
+                ? "/api/platform-api/content-items/" + item.getId()
+                        + "/thumbnail"
+                : null;
+        String pdfUrl = pdfAvailable
+                ? "/api/platform-api/content-items/" + item.getId() + "/pdf"
+                : ContentConstants.MIME_PDF.equals(item.getMimeType())
+                        && !item.isFolder()
+                        ? (String) view.get("downloadUrl") : null;
+        view.put("thumbnailRenditionAvailable", thumbnailAvailable);
+        view.put("pdfRenditionAvailable", pdfAvailable);
+        view.put("thumbnailUrl", thumbnailUrl);
+        view.put("pdfUrl", pdfUrl);
+        view.put("previewUrl", pdfAvailable ? pdfUrl
+                : thumbnailAvailable ? view.get("downloadUrl") : null);
         return view;
     }
 
@@ -108,6 +133,11 @@ public class ContentViewMapper {
         view.put("metadataProperties", Map.of());
         view.put("url", null);
         view.put("downloadUrl", null);
+        view.put("thumbnailRenditionAvailable", false);
+        view.put("pdfRenditionAvailable", false);
+        view.put("thumbnailUrl", null);
+        view.put("pdfUrl", null);
+        view.put("previewUrl", null);
         view.put("path", List.of(pathEntry(ContentConstants.TOP_ID,
                 ContentConstants.TOP_NAME)));
         view.put("content", content);

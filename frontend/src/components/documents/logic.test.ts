@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentItem } from '../../formspike/api';
 import {
-  buildBreadcrumb, canCreateIn, canDelete, canEdit, canMoveCopy,
-  canNewVersion, destinationOptions, fileKind, formatDocDate, formatSize,
-  hasPermission, isFolder, metadataFormKey, normalizeDefinitions,
-  normalizeFolder, valuesToProperties,
-  normalizeMetadata, normalizeVersions, propertiesToRows, rowsToProperties,
-  sortItems, versionLabel,
+  buildBreadcrumb, buildSearchPayload, canCreateIn, canDelete, canEdit,
+  canMoveCopy, canNewVersion, destinationOptions, EMPTY_SEARCH_FILTERS,
+  fileKind, formatDocDate, formatSize, hasActiveSearch, hasPermission,
+  isFolder, metadataFormKey, normalizeDefinitions, normalizeFolder,
+  normalizeItem, normalizeMetadata, normalizeSearchResult,
+  normalizeVersions, pdfRenditionConvertible, previewSource,
+  propertiesToRows, rowsToProperties, scopeLabel, sortItems,
+  thumbnailConvertible, thumbnailSource, valuesToProperties, versionLabel,
 } from './logic';
 
 const item = (patch: Partial<DocumentItem>): DocumentItem => ({
@@ -201,5 +203,120 @@ describe('documents destinations', () => {
     ]);
     expect(destinationOptions(roots, subs, 'p1').map((o) => o.id))
       .not.toContain('p1');
+  });
+});
+
+describe('DOC-08 rendition preview/thumbnail fallback', () => {
+  const docx = 'application/vnd.openxmlformats-officedocument'
+    + '.wordprocessingml.document';
+
+  it('keeps explicit null vs missing rendition fields apart', () => {
+    const withNull = normalizeItem({
+      id: 'a', name: 'a.csv', thumbnailUrl: null, previewUrl: null,
+      thumbnailRenditionAvailable: false, pdfRenditionAvailable: false,
+    });
+    expect(withNull?.thumbnailUrl).toBeNull();
+    expect(withNull?.previewUrl).toBeNull();
+    const legacy = normalizeItem({ id: 'b', name: 'b.pdf' });
+    expect(legacy?.thumbnailUrl).toBeUndefined();
+    expect(legacy?.previewUrl).toBeUndefined();
+  });
+
+  it('uses backend thumbnailUrl, never guesses past explicit null', () => {
+    expect(thumbnailSource({
+      id: 'a', mimeType: 'application/pdf',
+      thumbnailUrl: '/api/platform-api/content-items/a/thumbnail',
+    })).toBe('/api/platform-api/content-items/a/thumbnail');
+    expect(thumbnailSource({
+      id: 'a', mimeType: 'application/pdf', thumbnailUrl: null,
+    })).toBeNull();
+    expect(thumbnailSource({ id: 'a', mimeType: 'text/csv' })).toBeNull();
+  });
+
+  it('derives the thumbnail endpoint for refs without rendition fields', () => {
+    expect(thumbnailSource({ id: 'a', mimeType: docx }))
+      .toBe('/api/platform-api/content-items/a/thumbnail');
+    expect(thumbnailSource({ id: 'a', name: 'notes.txt' }))
+      .toBe('/api/platform-api/content-items/a/thumbnail');
+    expect(thumbnailSource({ id: '', mimeType: 'image/png' })).toBeNull();
+    expect(thumbnailConvertible({ mimeType: 'image/gif' })).toBe(true);
+    expect(thumbnailConvertible({ mimeType: 'image/webp' })).toBe(false);
+    expect(pdfRenditionConvertible({ name: 'a.docx' })).toBe(true);
+    expect(pdfRenditionConvertible({ mimeType: 'application/pdf' }))
+      .toBe(false);
+  });
+
+  it('previews docx/text via the PDF rendition, PDF/image original', () => {
+    expect(previewSource({
+      id: 'a', mimeType: docx,
+      previewUrl: '/api/platform-api/content-items/a/pdf',
+    })).toEqual({ kind: 'pdf', url: '/api/platform-api/content-items/a/pdf' });
+    expect(previewSource({ id: 'a', name: 'a.txt' }))
+      .toEqual({ kind: 'pdf', url: '/api/platform-api/content-items/a/pdf' });
+    expect(previewSource({ id: 'a', mimeType: 'application/pdf' }))
+      .toEqual({ kind: 'pdf', url: null });
+    expect(previewSource({
+      id: 'a', mimeType: 'image/png', previewUrl: '/data/latest',
+    })).toEqual({ kind: 'image', url: '/data/latest' });
+  });
+
+  it('falls back to icon+download when previewUrl is null/unsupported', () => {
+    expect(previewSource({
+      id: 'a', mimeType: 'application/pdf', previewUrl: null,
+    })).toBeNull();
+    expect(previewSource({ id: 'a', mimeType: 'text/csv' })).toBeNull();
+    expect(previewSource({ id: '', mimeType: 'application/pdf' }))
+      .toBeNull();
+  });
+});
+
+describe('DOC-10 search payload/result', () => {
+  it('drops blank filters and maps sort + day-bound dates', () => {
+    const payload = buildSearchPayload({
+      nameLike: '  invoice ', definitionId: 'def-1',
+      mimeType: 'application/pdf', scopeType: 'cmmn',
+      modifiedFrom: '2026-12-01', modifiedTo: '2026-12-02',
+    }, 2, 'lastModified', 'desc');
+    expect(payload).toMatchObject({
+      nameLike: 'invoice', definitionId: 'def-1',
+      mimeType: 'application/pdf', scopeType: 'cmmn',
+      page: 2, size: 50, sort: 'lastModifiedAt', order: 'desc',
+    });
+    expect(new Date(payload.modifiedFrom ?? '').getHours()).toBe(0);
+    expect(new Date(payload.modifiedTo ?? '').getHours()).toBe(23);
+    expect(buildSearchPayload(EMPTY_SEARCH_FILTERS, 0, 'name', 'asc'))
+      .toEqual({ page: 0, size: 50, sort: 'name', order: 'asc' });
+    expect(buildSearchPayload(
+      { nameLike: '', modifiedFrom: 'junk' }, -1, 'name', 'asc', 999))
+      .toEqual({ page: 0, size: 200, sort: 'name', order: 'asc' });
+  });
+
+  it('detects active search from any filter', () => {
+    expect(hasActiveSearch(EMPTY_SEARCH_FILTERS)).toBe(false);
+    expect(hasActiveSearch({ nameLike: '  ' })).toBe(false);
+    expect(hasActiveSearch({ nameLike: 'a' })).toBe(true);
+    expect(hasActiveSearch({ nameLike: '', scopeType: 'user' })).toBe(true);
+    expect(scopeLabel('cmmn')).toBe('Case');
+    expect(scopeLabel('nope')).toBeNull();
+    expect(scopeLabel(undefined)).toBeNull();
+  });
+
+  it('normalizes the query response incl. rendition fields', () => {
+    const result = normalizeSearchResult({
+      total: 3, page: 0, size: 50,
+      items: [{
+        id: 'a', name: 'a.docx', scopeType: 'task',
+        definitionName: 'Contract',
+        thumbnailUrl: '/t/a', previewUrl: '/p/a',
+      }, { name: 'no id' }],
+    });
+    expect(result.total).toBe(3);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({
+      id: 'a', scopeType: 'task', definitionName: 'Contract',
+      thumbnailUrl: '/t/a', previewUrl: '/p/a',
+    });
+    expect(normalizeSearchResult(null))
+      .toEqual({ items: [], total: 0, page: 0, size: 0 });
   });
 });

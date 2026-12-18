@@ -1,8 +1,11 @@
 import type {
   DocumentDefinition, DocumentFolder, DocumentItem, DocumentPermission,
+  DocumentSearchQuery,
 } from '../../formspike/api';
-import { FOLDER_MIME_TYPE, type DocSortField, type DocSortOrder }
-  from '../../formspike/constants';
+import {
+  contentItemPdfUrl, contentItemThumbnailUrl, DOC_LABELS, FOLDER_MIME_TYPE,
+  type DocSortField, type DocSortOrder,
+} from '../../formspike/constants';
 
 // Pure Work Documents logic (unit-tested): permission gating, sorting,
 // size/date formatting, and defensive normalizers for the content API
@@ -141,6 +144,11 @@ function asNumber(value: unknown): number | undefined {
   return undefined;
 }
 
+/** null giữ nguyên (backend: không có), thiếu field -> undefined. */
+function asNullableString(value: unknown): string | null | undefined {
+  return value === null ? null : asString(value);
+}
+
 export function normalizeItem(raw: unknown): DocumentItem | null {
   if (!isRecord(raw)) return null;
   const id = asString(raw.id);
@@ -158,8 +166,11 @@ export function normalizeItem(raw: unknown): DocumentItem | null {
     version: asNumber(raw.version),
     parentFolderId: asString(raw.parentFolderId),
     scopeType: asString(raw.scopeType),
+    scopeId: asString(raw.scopeId),
     definitionId: asString(raw.definitionId),
+    definitionKey: asString(raw.definitionKey),
     definitionName: asString(raw.definitionName),
+    created: asString(raw.created) ?? asString(raw.createdAt),
     createdBy: asString(raw.createdBy),
     lastModified: asString(raw.lastModified) ?? asString(raw.lastModifiedDate)
       ?? asString(raw.modifiedDate),
@@ -168,6 +179,15 @@ export function normalizeItem(raw: unknown): DocumentItem | null {
       || asString(raw.simpleType) === 'folder' || asString(raw.type) === 'folder',
     special: raw.special === true,
     permissions,
+    downloadUrl: asNullableString(raw.downloadUrl),
+    thumbnailRenditionAvailable:
+      typeof raw.thumbnailRenditionAvailable === 'boolean'
+        ? raw.thumbnailRenditionAvailable : undefined,
+    pdfRenditionAvailable: typeof raw.pdfRenditionAvailable === 'boolean'
+      ? raw.pdfRenditionAvailable : undefined,
+    thumbnailUrl: asNullableString(raw.thumbnailUrl),
+    pdfUrl: asNullableString(raw.pdfUrl),
+    previewUrl: asNullableString(raw.previewUrl),
   };
 }
 
@@ -347,4 +367,195 @@ export function valuesToProperties(
         : JSON.stringify(value);
   }
   return properties;
+}
+
+// ---------- DOC-08 rendition preview / thumbnail ----------
+
+// Mirror RenditionService convertible sets (backend quyết định cuối;
+// suy ở đây chỉ cho reference không mang rendition fields, 404 -> icon).
+const THUMBNAIL_MIMES = new Set([
+  'image/png', 'image/jpeg', 'image/gif', 'application/pdf',
+]);
+const PDF_RENDITION_MIMES = new Set([
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+]);
+
+export interface RenditionRef {
+  id: string;
+  name?: string;
+  mimeType?: string;
+  thumbnailUrl?: string | null;
+  previewUrl?: string | null;
+}
+
+function mimeOf(ref: Pick<RenditionRef, 'name' | 'mimeType'>): string {
+  const mime = (ref.mimeType ?? '').toLowerCase().split(';')[0].trim();
+  if (mime) return mime;
+  const name = (ref.name ?? '').toLowerCase();
+  if (name.endsWith('.pdf')) return 'application/pdf';
+  if (name.endsWith('.png')) return 'image/png';
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+  if (name.endsWith('.gif')) return 'image/gif';
+  if (name.endsWith('.docx')) {
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  }
+  if (name.endsWith('.txt')) return 'text/plain';
+  return '';
+}
+
+export const thumbnailConvertible = (
+  ref: Pick<RenditionRef, 'name' | 'mimeType'>,
+): boolean => {
+  const mime = mimeOf(ref);
+  return THUMBNAIL_MIMES.has(mime) || PDF_RENDITION_MIMES.has(mime);
+};
+
+export const pdfRenditionConvertible = (
+  ref: Pick<RenditionRef, 'name' | 'mimeType'>,
+): boolean => PDF_RENDITION_MIMES.has(mimeOf(ref));
+
+/**
+ * Thumbnail URL to fetch, or null for the mime icon. An explicit
+ * thumbnailUrl wins; explicit null means the backend cannot convert
+ * (no derived guess); a missing field (attachment ref / old payload)
+ * derives the endpoint when the mime is convertible.
+ */
+export function thumbnailSource(ref: RenditionRef): string | null {
+  if (ref.thumbnailUrl !== undefined) return ref.thumbnailUrl;
+  return ref.id && thumbnailConvertible(ref)
+    ? contentItemThumbnailUrl(ref.id) : null;
+}
+
+export interface PreviewSource {
+  kind: 'image' | 'pdf';
+  /** Fetch URL; null = original bytes via the caller's download path. */
+  url: string | null;
+}
+
+/**
+ * What a drawer/modal embeds: previewUrl when the backend sent one
+ * (docx/text -> PDF rendition, PDF/image -> original), explicit null
+ * -> no preview (icon + download), missing field -> derive from mime
+ * (docx/text PDF rendition, PDF/image original).
+ */
+export function previewSource(ref: RenditionRef): PreviewSource | null {
+  const mime = mimeOf(ref);
+  const kind = mime.startsWith('image/') ? 'image' as const : 'pdf' as const;
+  if (ref.previewUrl !== undefined) {
+    return ref.previewUrl ? { kind, url: ref.previewUrl } : null;
+  }
+  if (!ref.id) return null;
+  if (pdfRenditionConvertible(ref)) {
+    return { kind: 'pdf', url: contentItemPdfUrl(ref.id) };
+  }
+  if (mime === 'application/pdf' || mime.startsWith('image/')) {
+    return { kind, url: null };
+  }
+  return null;
+}
+
+// ---------- DOC-10 search ----------
+
+export const DOC_SEARCH_PAGE_SIZE = 50;
+
+/** File-type filter options (mimeType exact, backend contract). */
+export const DOC_SEARCH_FILE_TYPES: { value: string; label: string }[] = [
+  { value: 'application/pdf', label: 'PDF' },
+  { value: 'image/png', label: 'PNG' },
+  { value: 'image/jpeg', label: 'JPEG' },
+  {
+    value: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    label: 'Word',
+  },
+  { value: 'text/plain', label: 'Text' },
+];
+
+/** Scope filter options (scopeType values of the content store). */
+export const DOC_SEARCH_SCOPES: { value: string; label: string }[] = [
+  { value: 'user', label: DOC_LABELS.scopePersonal },
+  { value: 'cmmn', label: DOC_LABELS.scopeCase },
+  { value: 'bpmn', label: DOC_LABELS.scopeProcess },
+  { value: 'task', label: DOC_LABELS.scopeTask },
+];
+
+export function scopeLabel(scopeType?: string | null): string | null {
+  return DOC_SEARCH_SCOPES.find((scope) => scope.value === scopeType)?.label
+    ?? null;
+}
+
+export interface DocumentSearchFilters {
+  nameLike: string;
+  definitionId?: string;
+  mimeType?: string;
+  scopeType?: string;
+  /** yyyy-mm-dd from a date input; converted to day-bound instants. */
+  modifiedFrom?: string;
+  modifiedTo?: string;
+}
+
+export const EMPTY_SEARCH_FILTERS: DocumentSearchFilters = { nameLike: '' };
+
+export function hasActiveSearch(filters: DocumentSearchFilters): boolean {
+  return filters.nameLike.trim() !== ''
+    || Boolean(filters.definitionId || filters.mimeType || filters.scopeType
+      || filters.modifiedFrom || filters.modifiedTo);
+}
+
+function dayStartInstant(day?: string): string | undefined {
+  if (!day) return undefined;
+  const date = new Date(`${day}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+function dayEndInstant(day?: string): string | undefined {
+  if (!day) return undefined;
+  const date = new Date(`${day}T23:59:59.999`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+/**
+ * Filters + paging -> query body. Blank filters drop out (AND of the
+ * rest); the panel sort maps name->name, lastModified->lastModifiedAt.
+ */
+export function buildSearchPayload(
+  filters: DocumentSearchFilters,
+  page: number,
+  sort: DocSortField,
+  order: DocSortOrder,
+  size: number = DOC_SEARCH_PAGE_SIZE,
+): DocumentSearchQuery {
+  const nameLike = filters.nameLike.trim();
+  return {
+    ...(nameLike ? { nameLike } : {}),
+    ...(filters.definitionId ? { definitionId: filters.definitionId } : {}),
+    ...(filters.mimeType ? { mimeType: filters.mimeType } : {}),
+    ...(filters.scopeType ? { scopeType: filters.scopeType } : {}),
+    ...(dayStartInstant(filters.modifiedFrom)
+      ? { modifiedFrom: dayStartInstant(filters.modifiedFrom) } : {}),
+    ...(dayEndInstant(filters.modifiedTo)
+      ? { modifiedTo: dayEndInstant(filters.modifiedTo) } : {}),
+    page: Math.max(0, page),
+    size: Math.min(200, Math.max(1, size)),
+    sort: sort === 'name' ? 'name' : 'lastModifiedAt',
+    order,
+  };
+}
+
+export interface DocumentSearchResult {
+  items: DocumentItem[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export function normalizeSearchResult(raw: unknown): DocumentSearchResult {
+  const record = isRecord(raw) ? raw : {};
+  const items = normalizeItems(record.items);
+  return {
+    items,
+    total: asNumber(record.total) ?? items.length,
+    page: asNumber(record.page) ?? 0,
+    size: asNumber(record.size) ?? items.length,
+  };
 }

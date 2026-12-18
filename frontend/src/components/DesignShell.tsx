@@ -7,8 +7,11 @@ import {
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
 import {
   defaultTemplateModelInput, describeError, documentsApi, FormApiError,
-  templatesApi, workApi,
+  templatesApi, workApi, type DocumentItem,
 } from '../formspike/api';
+import {
+  formatDocDate, normalizeSearchResult, scopeLabel,
+} from './documents/logic';
 import { DataDictionaryPanel } from './DataDictionaryPanel';
 import { DataObjectsPanel } from './DataObjectsPanel';
 import { DefinitionDetail } from './DefinitionDetail';
@@ -116,10 +119,13 @@ function describe(e: unknown): string {
   return e instanceof ApiError ? `${e.errorCode}: ${e.message}` : describeError(e);
 }
 
-export function DesignShell({ identity, utility, onUtilityChange }: {
+export function DesignShell({ identity, utility, onUtilityChange,
+  onOpenDocument }: {
   identity: Identity;
   utility: UtilityView;
   onUtilityChange: (view: UtilityView) => void;
+  /** Ctrl+K document hit: App switches to Work > Documents. */
+  onOpenDocument?: (item: DocumentItem) => void;
 }) {
   const [workspaces, setWorkspaces] = useState<DesignWorkspace[]>([]);
   const [apps, setApps] = useState<DesignApp[]>([]);
@@ -902,6 +908,10 @@ export function DesignShell({ identity, utility, onUtilityChange }: {
         <QuickSearch identity={identity} models={models}
           workspaces={workspaces} apps={apps} activeType={selected?.type}
           onClose={() => setQuickOpen(false)}
+          onOpenDocument={(item) => {
+            setQuickOpen(false);
+            onOpenDocument?.(item);
+          }}
           onOpenSection={(view) => {
             setQuickOpen(false);
             if (view === 'home') { setUtility('models'); setScreen('home'); }
@@ -1357,9 +1367,10 @@ const PROPERTY_ITEMS = [
 ];
 
 /** Quick search Ctrl+K: phần / workspace / application / model mọi app,
- *  cộng component palette / property khi đang sửa form/page. */
+ *  document (DOC-10 query theo tên file), cộng component palette /
+ *  property khi đang sửa form/page. */
 function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
-  onOpenModel, onOpenWorkspace, onOpenApp, onOpenSection }: {
+  onOpenModel, onOpenWorkspace, onOpenApp, onOpenSection, onOpenDocument }: {
   identity: Identity;
   models: DesignModel[];
   workspaces: DesignWorkspace[];
@@ -1370,10 +1381,12 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
   onOpenWorkspace: (key: string) => void;
   onOpenApp: (app: DesignApp) => void;
   onOpenSection: (view: UtilityView | 'home') => void;
+  onOpenDocument: (item: DocumentItem) => void;
 }) {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const [allModels, setAllModels] = useState<DesignModel[]>(models);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
   useEffect(() => {
     let cancelled = false;
     designApi.listModels(identity)
@@ -1381,6 +1394,25 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
       .catch(() => { /* giữ model của app hiện tại */ });
     return () => { cancelled = true; };
   }, [identity]);
+  // DOC-10: document theo tên file, debounce, từ 2 ký tự.
+  useEffect(() => {
+    const nameLike = query.trim();
+    if (nameLike.length < 2) {
+      setDocuments([]);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      documentsApi.search(identity, {
+        nameLike, page: 0, size: 8, sort: 'lastModifiedAt', order: 'desc',
+      })
+        .then((raw) => {
+          if (!cancelled) setDocuments(normalizeSearchResult(raw).items);
+        })
+        .catch(() => { if (!cancelled) setDocuments([]); });
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [identity, query]);
   const needle = query.trim().toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const match = (text: string) => !needle || text.toLowerCase()
@@ -1409,6 +1441,12 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
     ...allModels.filter((m) => match(`${m.name} ${m.key} ${m.type}`)).map((m) => ({
       kind: 'Model', label: m.name, hint: `${m.type} · ${m.key}`,
       run: () => onOpenModel(m),
+    })),
+    ...documents.map((doc) => ({
+      kind: 'Document', label: doc.name,
+      hint: [scopeLabel(doc.scopeType), doc.definitionName,
+        formatDocDate(doc.lastModified)].filter(Boolean).join(' · '),
+      run: () => onOpenDocument(doc),
     })),
     ...((activeType === 'form' || activeType === 'page')
       ? paletteFor(activeType)
@@ -1444,7 +1482,7 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
       <div className="quick-search" role="dialog" aria-label="Quick Search"
         onClick={(event) => event.stopPropagation()}>
         <input autoFocus aria-label="Quick Search" value={query}
-          placeholder="Workspace, application, model…"
+          placeholder="Workspace, application, model, document…"
           onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') onClose();
@@ -1461,7 +1499,7 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
         <div className="quick-search-list">
           {items.length === 0 && <p className="muted">Không thấy.</p>}
           {items.map((item, i) => (
-            <button key={`${item.kind}/${item.label}/${item.hint}`} type="button"
+            <button key={`${item.kind}/${item.label}/${item.hint}/${i}`} type="button"
               className={`quick-search-item${i === index ? ' active' : ''}`}
               onMouseEnter={() => setIndex(i)}
               onClick={item.run}>
