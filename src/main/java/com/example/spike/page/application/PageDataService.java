@@ -82,6 +82,18 @@ public class PageDataService {
                                     String pageKey, String componentId, PageDataQuery query) {
         JsonNode definition = definitionService.getRequired(tenantId, pageKey, null);
         JsonNode component = resolveComponent(definition, pageKey, componentId);
+        return componentData(userId, tenantId, groups, definition, component, query);
+    }
+
+    /** Widget data for customizable dashboards: same datasource/aggregate path. */
+    public Map<String, Object> widgetData(String userId, String tenantId, Set<String> groups,
+                                          JsonNode component, PageDataQuery query) {
+        return componentData(userId, tenantId, groups, component, component, query);
+    }
+
+    private Map<String, Object> componentData(String userId, String tenantId, Set<String> groups,
+                                              JsonNode definition, JsonNode component,
+                                              PageDataQuery query) {
         ArrayNode rows = resolveRows(userId, tenantId, groups,
                 datasourceOf(component));
         List<JsonNode> rowList = new ArrayList<>();
