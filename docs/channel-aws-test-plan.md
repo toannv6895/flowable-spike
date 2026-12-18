@@ -263,3 +263,12 @@ pageerror count nếu browser test. PASS/FAIL/BLOCKED tách riêng, không gộp
 - **MSK: chưa test** — cluster bị nuke trước khi test, phí MSK đã dừng.
   Tạo lại cần ~25 phút + chi phí ~$2.8/ngày; chờ Olivia quyết định.
 - Dedup/DLQ: chưa test thật (PARTIAL, đã có fake-seam test).
+- **MSK PASS + đã destroy** (2026-12-18): không có cluster có sẵn trong
+  account nên tạo mới (Kafka 3.8.x, SASL/SCRAM); apply bị ngắt do runtime
+  restart, cluster vẫn CREATING → chờ ACTIVE, force-unlock state, import
+  cluster, apply nốt SCRAM association + ECS env. Test: test-connection OK
+  cả inbound/outbound, send SENT, audit RECEIVED source `broker` trong ~2s,
+  thêm đúng 1 `loanEventProcess`. Sau test xóa channel Kafka, apply
+  `enable_msk=false`: destroy 9 (cluster/config/SG/KMS/secret/association/
+  password + task definition cũ), xác nhận `list-clusters` rỗng, app vẫn
+  sống, SQS test-connection vẫn OK. KMS key pending deletion 7 ngày.
