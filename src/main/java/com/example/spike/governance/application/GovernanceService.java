@@ -15,6 +15,8 @@ import com.example.spike.design.application.AppPackageService;
 import com.example.spike.design.domain.DesignException;
 import com.example.spike.design.domain.ModelTypes;
 import com.example.spike.governance.domain.GovernanceConstants;
+import com.example.spike.governance.infrastructure.persistence.GovApprovalCommentEntity;
+import com.example.spike.governance.infrastructure.persistence.GovApprovalCommentRepository;
 import com.example.spike.governance.infrastructure.persistence.GovApprovalEntity;
 import com.example.spike.governance.infrastructure.persistence.GovApprovalRepository;
 import com.example.spike.governance.infrastructure.persistence.GovAssignmentEntity;
@@ -52,6 +54,7 @@ public class GovernanceService {
     private final GovRevisionRepository revisions;
     private final GovPolicyRepository policies;
     private final GovApprovalRepository approvals;
+    private final GovApprovalCommentRepository comments;
     private final GovRoleRepository roles;
     private final GovAssignmentRepository assignments;
     private final UnifiedAuditService audit;
@@ -62,6 +65,7 @@ public class GovernanceService {
                              GovRevisionRepository revisions,
                              GovPolicyRepository policies,
                              GovApprovalRepository approvals,
+                             GovApprovalCommentRepository comments,
                              GovRoleRepository roles,
                              GovAssignmentRepository assignments,
                              UnifiedAuditService audit) {
@@ -70,6 +74,7 @@ public class GovernanceService {
         this.revisions = revisions;
         this.policies = policies;
         this.approvals = approvals;
+        this.comments = comments;
         this.roles = roles;
         this.assignments = assignments;
         this.audit = audit;
@@ -183,6 +188,12 @@ public class GovernanceService {
             }
             row.setGitSecretRef(ref);
         }
+        if (body != null && body.has("approverUsers")) {
+            row.setApproverUsers(csvOrNull(body, "approverUsers"));
+        }
+        if (body != null && body.has("approverGroups")) {
+            row.setApproverGroups(csvOrNull(body, "approverGroups"));
+        }
         row.setUpdatedBy(identity.effectiveUser());
         row.setUpdatedAt(Instant.now());
         policies.save(row);
@@ -221,6 +232,27 @@ public class GovernanceService {
         return policyRow(tenant, workspace, appKey);
     }
 
+    /** Persist the app git branch after a branch switch (audited). */
+    @Transactional
+    public void setGitBranch(String tenant, String workspace,
+                             String appKey, String branch,
+                             String actor) {
+        GovPolicyEntity row = policies
+                .findFirstByTenantIdAndWorkspaceKeyAndAppKey(tenant,
+                        workspace, appKey)
+                .orElseGet(() -> policyRow(tenant, workspace, appKey));
+        row.setTenantId(tenant);
+        row.setWorkspaceKey(workspace);
+        row.setAppKey(appKey);
+        row.setGitBranch(branch);
+        row.setUpdatedBy(actor);
+        row.setUpdatedAt(Instant.now());
+        policies.save(row);
+        audit.record(tenant, AuditDefaults.GOVERNANCE, "git.branch",
+                actor, "app", appKey, AuditDefaults.SUCCESS,
+                "branch=" + branch);
+    }
+
     private Map<String, Object> policyView(GovPolicyEntity row,
                                            String workspace,
                                            String appKey) {
@@ -233,6 +265,8 @@ public class GovernanceService {
                 : row.getGitBranch());
         // Only the reference is exposed, never a resolved value.
         view.put("gitSecretRef", row.getGitSecretRef());
+        view.put("approverUsers", splitCsv(row.getApproverUsers()));
+        view.put("approverGroups", splitCsv(row.getApproverGroups()));
         view.put("updatedBy", row.getUpdatedBy());
         return view;
     }
@@ -482,8 +516,42 @@ public class GovernanceService {
             row.put("changed", d.get("changed"));
             row.put("total", d.get("total"));
             row.put("changes", d.get("changes"));
+            row.put("modelChange", before == null
+                    ? GovernanceConstants.MODEL_ADDED
+                    : visibleChangeCount(d.get("changes")) > 0
+                            ? GovernanceConstants.MODEL_MODIFIED
+                            : GovernanceConstants.MODEL_UNCHANGED);
             diffs.add(row);
         }
+        // Models in the deployed package but gone from the app are
+        // deletions in the revision comparison overview.
+        Set<String> currentRefs = new LinkedHashSet<>();
+        packages.appModelRefs(tenant, appKey, workspaceKey)
+                .forEach(ref -> currentRefs.add(
+                        ref.type() + "/" + ref.refKey()));
+        deployed.forEach((ref, before) -> {
+            if (currentRefs.contains(ref)) {
+                return;
+            }
+            String type = ref.contains("/")
+                    ? ref.substring(0, ref.indexOf('/')) : ref;
+            String refKey = ref.contains("/")
+                    ? ref.substring(ref.indexOf('/') + 1) : ref;
+            Map<String, Object> d = differ.diff(before,
+                    mapper.createObjectNode());
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("type", type);
+            row.put("key", refKey);
+            String name = before.path("name").asText("");
+            row.put("name", name.isBlank() ? refKey : name);
+            row.put("added", d.get("added"));
+            row.put("removed", d.get("removed"));
+            row.put("changed", d.get("changed"));
+            row.put("total", d.get("total"));
+            row.put("changes", d.get("changes"));
+            row.put("modelChange", GovernanceConstants.MODEL_DELETED);
+            diffs.add(row);
+        });
         GovApprovalEntity row = new GovApprovalEntity();
         row.setTenantId(tenant);
         row.setWorkspaceKey(workspace);
@@ -505,14 +573,88 @@ public class GovernanceService {
     public List<Map<String, Object>> listApprovals(
             ModelingAccessControl.Identity identity, String workspaceKey,
             String appKey) {
+        return listApprovals(identity, workspaceKey, appKey, null);
+    }
+
+    /** scope: outstanding (pending) | historic (decided) | all. */
+    public List<Map<String, Object>> listApprovals(
+            ModelingAccessControl.Identity identity, String workspaceKey,
+            String appKey, String scope) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.VIEW);
+        if (scope != null && !scope.isBlank()
+                && !GovernanceConstants.SCOPE_ALL.equals(scope)
+                && !GovernanceConstants.SCOPE_OUTSTANDING.equals(scope)
+                && !GovernanceConstants.SCOPE_HISTORIC.equals(scope)) {
+            throw invalid("Unknown approval scope: " + scope);
+        }
         String workspace = packages.appWorkspace(
                 identity.effectiveTenant(), appKey, workspaceKey);
         return approvals
                 .findByTenantIdAndWorkspaceKeyAndAppKeyOrderByIdDesc(
                         identity.effectiveTenant(), workspace, appKey)
-                .stream().map(r -> approvalView(r, false)).toList();
+                .stream()
+                .filter(r -> scope == null || scope.isBlank()
+                        || GovernanceConstants.SCOPE_ALL.equals(scope)
+                        || GovernanceConstants.SCOPE_OUTSTANDING
+                                .equals(scope)
+                                == GovernanceConstants.PENDING
+                                        .equals(r.getStatus()))
+                .map(r -> approvalView(r, false)).toList();
+    }
+
+    // --- approval discussion comments ---
+
+    public List<Map<String, Object>> listComments(
+            ModelingAccessControl.Identity identity, Long id) {
+        GovApprovalEntity row = requireApproval(identity, id);
+        requireAppPermission(identity, row.getWorkspaceKey(),
+                row.getAppKey(), GovernanceConstants.VIEW);
+        return commentViews(identity.effectiveTenant(), id);
+    }
+
+    /** Requester and approvers discuss on the request; audited. */
+    @Transactional
+    public Map<String, Object> addComment(
+            ModelingAccessControl.Identity identity, Long id,
+            JsonNode body) {
+        GovApprovalEntity row = requireApproval(identity, id);
+        requireAppPermission(identity, row.getWorkspaceKey(),
+                row.getAppKey(), GovernanceConstants.VIEW);
+        String text = textOrNull(body, "body");
+        if (text == null || text.length() > 4000) {
+            throw invalid("Comment body is required (max 4000 chars)");
+        }
+        GovApprovalCommentEntity comment = new GovApprovalCommentEntity();
+        comment.setTenantId(identity.effectiveTenant());
+        comment.setApprovalId(id);
+        comment.setAuthor(identity.effectiveUser());
+        comment.setBody(text);
+        comment.setCreatedAt(Instant.now());
+        comments.save(comment);
+        audit.record(identity.effectiveTenant(),
+                AuditDefaults.GOVERNANCE, "approval.comment",
+                identity.effectiveUser(), "app", row.getAppKey(),
+                AuditDefaults.SUCCESS,
+                "request=" + requestKey(row));
+        return commentView(comment);
+    }
+
+    private List<Map<String, Object>> commentViews(String tenant,
+                                                   Long approvalId) {
+        return comments.findByTenantIdAndApprovalIdOrderByIdAsc(
+                tenant, approvalId).stream()
+                .map(this::commentView).toList();
+    }
+
+    private Map<String, Object> commentView(
+            GovApprovalCommentEntity comment) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("id", comment.getId());
+        view.put("author", comment.getAuthor());
+        view.put("body", comment.getBody());
+        view.put("createdAt", String.valueOf(comment.getCreatedAt()));
+        return view;
     }
 
     public Map<String, Object> getApproval(
@@ -545,6 +687,31 @@ public class GovernanceService {
                     GovernanceConstants.ERR_SELF_APPROVAL, 403,
                     "Requester cannot approve or reject their own "
                     + "deployment request");
+        }
+        // Configured approvers (user/group) restrict who may decide,
+        // on top of the approve permission and the self-approval ban.
+        GovPolicyEntity policy = policyRow(identity.effectiveTenant(),
+                row.getWorkspaceKey(), row.getAppKey());
+        List<String> approverUsers = splitCsv(policy.getApproverUsers());
+        List<String> approverGroups =
+                splitCsv(policy.getApproverGroups());
+        if (!approverUsers.isEmpty() || !approverGroups.isEmpty()) {
+            boolean allowed = approverUsers.contains(
+                    identity.effectiveUser())
+                    || identity.groups().stream()
+                            .anyMatch(approverGroups::contains);
+            if (!allowed) {
+                audit.record(identity.effectiveTenant(),
+                        AuditDefaults.GOVERNANCE,
+                        "approval.not-approver-denied",
+                        identity.effectiveUser(), "app", row.getAppKey(),
+                        AuditDefaults.DENY,
+                        "request=" + requestKey(row));
+                throw new DesignException(
+                        GovernanceConstants.ERR_NOT_APPROVER, 403,
+                        "Only configured approvers can decide request "
+                        + requestKey(row));
+            }
         }
         String reason = textOrNull(body, "reason");
         if (!approve && reason == null) {
@@ -627,11 +794,95 @@ public class GovernanceService {
         view.put("createdAt", String.valueOf(r.getCreatedAt()));
         view.put("decidedAt", r.getDecidedAt() == null ? null
                 : r.getDecidedAt().toString());
+        view.put("commentCount", comments
+                .countByTenantIdAndApprovalId(r.getTenantId(),
+                        r.getId()));
+        if (withDiff) {
+            view.put("comments", commentViews(r.getTenantId(),
+                    r.getId()));
+            GovPolicyEntity policy = policyRow(r.getTenantId(),
+                    r.getWorkspaceKey(), r.getAppKey());
+            view.put("approverUsers",
+                    splitCsv(policy.getApproverUsers()));
+            view.put("approverGroups",
+                    splitCsv(policy.getApproverGroups()));
+        }
         if (withDiff && r.getDiffJson() != null) {
-            view.put("diff", mapper.convertValue(
-                    readJson(r.getDiffJson()), List.class));
+            List<?> diff = mapper.convertValue(
+                    readJson(r.getDiffJson()), List.class);
+            view.put("diff", diff);
+            view.put("overview", revisionOverview(diff));
         }
         return view;
+    }
+
+    /**
+     * Revision comparison overview: added/modified/deleted/unchanged
+     * model counts + per-model summary, before the field detail.
+     * Legacy diff rows without modelChange infer from change total.
+     */
+    // Bookkeeping segments excluded from the approver-facing diff;
+    // keep in sync with governanceLogic.isInternalChange.
+    private static final Set<String> INTERNAL_SEGMENTS = Set.of(
+            "tenantId", "workspaceKey", "appKey", "hash",
+            "registryVersion", "version", "engineDeploymentId",
+            "deployedAt", "seedHash", "seedManaged", "createdAt",
+            "updatedAt", "definitionVersion");
+
+    static int visibleChangeCount(Object changes) {
+        if (!(changes instanceof List<?> list)) {
+            return 0;
+        }
+        int count = 0;
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> change
+                    && change.get("path") instanceof String path) {
+                boolean internal = false;
+                for (String segment : path.split("[.\\[\\]]")) {
+                    if (INTERNAL_SEGMENTS.contains(segment.trim())) {
+                        internal = true;
+                        break;
+                    }
+                }
+                if (!internal) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    static Map<String, Object> revisionOverview(List<?> diff) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put(GovernanceConstants.MODEL_ADDED, 0);
+        counts.put(GovernanceConstants.MODEL_MODIFIED, 0);
+        counts.put(GovernanceConstants.MODEL_DELETED, 0);
+        counts.put(GovernanceConstants.MODEL_UNCHANGED, 0);
+        List<Map<String, Object>> models = new ArrayList<>();
+        for (Object item : diff) {
+            if (!(item instanceof Map<?, ?> row)) {
+                continue;
+            }
+            String change = row.get("modelChange") instanceof String text
+                    && counts.containsKey(text) ? text
+                    : visibleChangeCount(row.get("changes")) > 0
+                            ? GovernanceConstants.MODEL_MODIFIED
+                            : GovernanceConstants.MODEL_UNCHANGED;
+            counts.merge(change, 1, Integer::sum);
+            Map<String, Object> model = new LinkedHashMap<>();
+            model.put("type", row.get("type"));
+            model.put("key", row.get("key"));
+            model.put("name", row.get("name"));
+            model.put("modelChange", change);
+            model.put("added", row.get("added"));
+            model.put("removed", row.get("removed"));
+            model.put("changed", row.get("changed"));
+            models.add(model);
+        }
+        Map<String, Object> overview = new LinkedHashMap<>();
+        overview.putAll(counts);
+        overview.put("models", models);
+        return overview;
     }
 
     // --- custom roles ---
@@ -833,6 +1084,31 @@ public class GovernanceService {
             return List.of();
         }
         return List.of(csv.split(","));
+    }
+
+    /** Approver list from a JSON array or comma-separated string. */
+    static String csvOrNull(JsonNode body, String field) {
+        if (body == null || !body.hasNonNull(field)) {
+            return null;
+        }
+        List<String> values = new ArrayList<>();
+        JsonNode node = body.path(field);
+        if (node.isArray()) {
+            node.forEach(item -> {
+                String value = item.asText("").trim();
+                if (!value.isEmpty() && !value.contains(",")) {
+                    values.add(value);
+                }
+            });
+        } else if (node.isString()) {
+            for (String part : node.asText().split(",")) {
+                String value = part.trim();
+                if (!value.isEmpty()) {
+                    values.add(value);
+                }
+            }
+        }
+        return values.isEmpty() ? null : String.join(",", values);
     }
 
     static String textOrNull(JsonNode body, String field) {

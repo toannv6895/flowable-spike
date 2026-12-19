@@ -129,3 +129,85 @@ không sao chép code/text/asset proprietary.
 4. Dọn nợ còn lại theo thứ tự giá trị: hook revision vào save
    owning-module, app-role enforce owning APIs, Hub phase 2 phần
    còn lại, platform/service-registry depth, MCP client.
+
+## QA evidence 19/12 chiều — đã sửa
+
+- Evidence diff cặp version có thay đổi thật v1→v2 (sequence start
+  1→1000, actor khác nhau), dropdown version nhãn
+  `v{n} · dd/MM HH:mm · actor · nguồn`, không cắt/phân biệt hai phía.
+- Diff tóm tắt theo phần tử/trường cho người duyệt trước, chi tiết
+  kỹ thuật thu gọn `<details>`; ẩn `tenantId` và trường bookkeeping
+  (version/engineDeploymentId/deployedAt/seedHash/…) ở cả hai lớp.
+  Approval seed có baseline đã deploy nên diff chỉ 1 mô hình thay đổi
+  + đếm mô hình không đổi.
+- Roles: một hệ nhãn quyền theo locale (Xem/Sửa/Triển khai/Duyệt/
+  Quản trị), subject hiện icon+tên (không `user:alice`), ẩn role key thô.
+- Trạng thái duyệt qua i18n (Chờ duyệt…), tab panel không bị reset
+  về diff khi parent re-render.
+- Mobile 390: modal vừa viewport, tab Vai trò hiện đầy đủ, overflow 0;
+  evidence đóng menu, pageerror 0 (`governance-check.mjs`).
+- Partial giữ nguyên: git https BLOCKED, revision capture tại điểm
+  chạm governance, app-role enforce owning APIs, repo local ephemeral.
+
+## Batch 19/12 tối — comments/approver/overview/git branch+pull
+
+Provenance: khái niệm approval comments, approver user/group,
+outstanding/historic, revision comparison overview, git
+branch/pull theo docs Enterprise 2026.1 [docs]; triển khai
+[own-decision] (demo không có bề mặt governance để probe).
+Flyway **V15**: `gov_approval_comment` + `gov_policy.approver_*`.
+Không push, không redeploy AWS trong batch này.
+
+### Đã bổ sung
+- **Comments** trên deployment request: `GET/POST
+  /approvals/{id}/comments` (người gửi + người duyệt thảo luận,
+  quyền view của app, body ≤4000, audit `approval.comment`);
+  detail kèm `comments[]` + `commentCount`; UI thread + ô gửi
+  trong tab Duyệt triển khai.
+- **Lọc outstanding/historic**: `GET approvals?scope=
+  outstanding|historic|all` (scope lạ 400); UI nút Đang chờ /
+  Lịch sử / Tất cả.
+- **Approver cấu hình + enforce**: policy `approverUsers[]` /
+  `approverGroups[]` (UI nhập CSV, admin lưu); khi đã cấu hình,
+  chỉ user/group đó mới decide được — ngoài danh sách 403
+  `GOVERNANCE_NOT_APPROVER` + audit deny, chồng thêm quyền
+  approve và cấm tự duyệt như cũ. Chưa cấu hình = hành vi cũ.
+- **Revision comparison overview**: submit phân loại từng model
+  `added|modified|deleted|unchanged` (deleted = có trong package
+  đã deploy, không còn trong app; modified chỉ tính thay đổi
+  nhìn thấy được, loại trường bookkeeping như diff UI); detail
+  kèm `overview{added,modified,deleted,unchanged,models[]}`; UI
+  tổng quan chip + danh sách model trước chi tiết diff.
+- **Git branch**: `GET /git/branches` (bare repo thật + head rút
+  gọn), `POST /git/branches {name,create}` tạo/chuyển nhánh
+  (validate tên, checkout work clone, persist policy branch +
+  audit `git.branch`); history/status theo nhánh cấu hình; UI
+  chip nhánh + tạo nhánh mới.
+- **Git pull**: `POST /git/pull` — local-path remote pull thật
+  (fetch + merge --ff-only + push bare + restore model qua owning
+  module, trạng thái PULLED/UP_TO_DATE/CONFLICT/NOT_CONFIGURED,
+  audit `git.pull`); https/ssh vẫn **BLOCKED** ghi rõ (không
+  inject credential, `secret://` chỉ là reference).
+
+### Partial còn lại
+- Git https push/pull BLOCKED như cũ; pull non-fast-forward là
+  CONFLICT, chưa có merge/PR UI, stash/revert riêng. Approver
+  chưa có workspace-level policy tách app-level. Revision capture
+  tại điểm chạm governance, app-role enforce owning APIs, repo
+  local ephemeral như cũ.
+
+### Verify batch này
+- Backend `GovernanceTest`+`InspectBackendTest`: **6/6 PASS**
+  (thêm comments 2 người + body rỗng 400, scope
+  outstanding/historic/bogus, approver chặn carol 403 + bob
+  deploy, overview added, branch tạo/chuyển/404/400, pull
+  local-path PULLED + model đổi tên thật + UP_TO_DATE, https
+  BLOCKED). `mvn test-compile` sạch.
+- Vitest **474/474**, `tsc --noEmit` sạch, `npm run build` OK.
+- Chromium thật + backend thật (18081/15173, DB tươi, tắt stack
+  sau test, port sạch): `governance-check.mjs` assert overview
+  (1 modified/33 unchanged khớp diff hiển thị), Thảo luận (2),
+  approver bob/release-managers, lọc Đang chờ, nhánh
+  feature/evidence + nút pull, mobile overflow 0; **pageerror
+  0**. Ảnh `docs/evidence-governance/` 01–06 (xem
+  `bao-cao-test-browser.md` từng ảnh).

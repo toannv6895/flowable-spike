@@ -141,6 +141,7 @@ public class GovernanceController {
     public List<Map<String, Object>> approvals(
             @PathVariable String appKey,
             @RequestParam(required = false) String workspaceKey,
+            @RequestParam(required = false) String scope,
             @RequestHeader(value = ApiHeaders.USER, required = false)
             String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false)
@@ -148,7 +149,7 @@ public class GovernanceController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return governance.listApprovals(read(user, tenant, groups),
-                workspaceKey, appKey);
+                workspaceKey, appKey, scope);
     }
 
     @GetMapping("/approvals/{id}")
@@ -161,6 +162,32 @@ public class GovernanceController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return governance.getApproval(read(user, tenant, groups), id);
+    }
+
+    @GetMapping("/approvals/{id}/comments")
+    public List<Map<String, Object>> comments(
+            @PathVariable Long id,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return governance.listComments(read(user, tenant, groups), id);
+    }
+
+    @PostMapping("/approvals/{id}/comments")
+    public Map<String, Object> addComment(
+            @PathVariable Long id,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return governance.addComment(write(user, tenant, groups), id,
+                body);
     }
 
     @PostMapping("/approvals/{id}/approve")
@@ -276,6 +303,49 @@ public class GovernanceController {
             String groups) {
         return git.pushRemote(write(user, tenant, groups), workspaceKey,
                 appKey);
+    }
+
+    @GetMapping("/apps/{appKey}/git/branches")
+    public Map<String, Object> gitBranches(
+            @PathVariable String appKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return git.branches(read(user, tenant, groups), workspaceKey,
+                appKey);
+    }
+
+    @PostMapping("/apps/{appKey}/git/branches")
+    public Map<String, Object> gitSwitchBranch(
+            @PathVariable String appKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return git.switchBranch(write(user, tenant, groups),
+                workspaceKey, appKey, body);
+    }
+
+    @PostMapping("/apps/{appKey}/git/pull")
+    public Map<String, Object> gitPull(
+            @PathVariable String appKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return git.pullRemote(write(user, tenant, groups),
+                workspaceKey, appKey);
     }
 
     // --- custom roles ---

@@ -1,47 +1,145 @@
 import { t as tr } from '../i18n';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button, Checkbox, Input, Modal, Select, Switch, Tabs, Tag,
 } from 'antd';
 import {
-  BranchesOutlined, CheckOutlined, CloseOutlined, DiffOutlined,
-  HistoryOutlined, PlusOutlined, ReloadOutlined, RollbackOutlined,
-  SafetyCertificateOutlined, SendOutlined, TeamOutlined,
+  BranchesOutlined, CheckOutlined, CloseOutlined, CloudDownloadOutlined,
+  CommentOutlined, DiffOutlined, HistoryOutlined, PlusOutlined,
+  ReloadOutlined, RollbackOutlined, SafetyCertificateOutlined,
+  SendOutlined, TeamOutlined, UserOutlined, UsergroupAddOutlined,
 } from '@ant-design/icons';
 import type { Identity } from '../api/types';
 import type { DesignModel } from '../api/design';
 import {
-  governanceApi, GovApproval, GovChange, GovCommit, GovDiff, GovPolicy,
-  GovRevision, GovRoles,
+  governanceApi, GovApproval, GovBranch, GovChange, GovCommit, GovDiff,
+  GovPolicy, GovRevision, GovRoles,
 } from '../api/governance';
-import { canDecide, changeMark, diffSummary } from './governanceLogic';
+import {
+  canDecide, changeMark, diffSummary, humanizeSegment, isInternalChange,
+  revisionLabel, summarizeChanges,
+} from './governanceLogic';
 import { IconBtn, toastError, toastSuccess } from './ui';
 
-/** Visual structural diff: + added / − removed / ~ changed rows. */
+const FIELD_LABEL_KEYS: Record<string, string> = {
+  name: 'gov.fieldName', label: 'gov.fieldLabel',
+  labels: 'gov.fieldLabels', type: 'gov.fieldType',
+  required: 'gov.fieldRequired', fields: 'gov.fieldFields',
+  types: 'gov.fieldTypes', start: 'gov.fieldStart',
+  description: 'gov.fieldDescription', key: 'gov.fieldKey',
+  value: 'gov.fieldValue', version: 'gov.fieldVersion',
+  vi: 'VI', en: 'EN',
+};
+
+function fieldLabel(segment: string): string {
+  const key = FIELD_LABEL_KEYS[segment];
+  if (!key) return humanizeSegment(segment);
+  return key.startsWith('gov.') ? tr(key as never) : key;
+}
+
+const STATUS_LABEL_KEYS: Record<string, string> = {
+  PENDING: 'gov.statusPending', DEPLOYED: 'gov.statusDeployed',
+  REJECTED: 'gov.statusRejected', FAILED: 'gov.statusFailed',
+  APPROVED: 'gov.statusApproved',
+};
+
+export function approvalStatusLabel(status: string): string {
+  const key = STATUS_LABEL_KEYS[status];
+  return key ? tr(key as never) : status;
+}
+
+const SOURCE_LABEL_KEYS: Record<string, string> = {
+  manual: 'gov.sourceManual', auto: 'gov.sourceAuto',
+  'approval-submit': 'gov.sourceApprovalSubmit',
+  'git-commit': 'gov.sourceGitCommit',
+  'git-restore': 'gov.sourceGitRestore',
+};
+
+function sourceLabel(source: string): string {
+  const key = SOURCE_LABEL_KEYS[source];
+  return key ? tr(key as never) : source;
+}
+
+export function permissionLabel(permission: string): string {
+  const key = permission === 'approve' ? 'gov.approvePerm'
+    : `gov.${permission}`;
+  const label = tr(key as never);
+  return label === key ? humanizeSegment(permission) : label;
+}
+
+/**
+ * Diff cho người duyệt: tóm tắt theo phần tử/trường trước, chi tiết
+ * kỹ thuật (path đầy đủ) thu gọn trong <details>. Trường nội bộ
+ * (tenantId…) không hiện ở cả hai lớp.
+ */
 export function DiffView({ changes }: { changes: GovChange[] }) {
-  if (changes.length === 0) {
+  const visible = changes.filter((c) => !isInternalChange(c));
+  if (visible.length === 0) {
     return <p className="muted">{tr('gov.noChanges')}</p>;
   }
+  const groups = summarizeChanges(visible, fieldLabel);
   return (
-    <div className="gov-diff" role="table" aria-label={tr('gov.diff')}>
-      {changes.map((change, index) => {
-        const mark = changeMark(change.kind);
-        return (
-          <div key={`${change.path}-${index}`} role="row"
-            className={`gov-diff-row ${mark.className}`}>
-            <span className="gov-sign" aria-hidden>{mark.sign}</span>
-            <code className="gov-path">{change.path}</code>
-            <span className="gov-values">
-              {change.before != null && (
-                <span className="gov-before">{change.before}</span>)}
-              {change.before != null && change.after != null && (
-                <span aria-hidden> → </span>)}
-              {change.after != null && (
-                <span className="gov-after">{change.after}</span>)}
-            </span>
+    <div className="gov-diff-wrap">
+      <div className="gov-diff-summary" aria-label={tr('gov.diff')}>
+        {groups.map((group) => (
+          <div key={group.label} className="gov-diff-group">
+            <div className="row gov-diff-group-head">
+              <strong>{group.label}</strong>
+              <Tag>{diffSummary(group)}</Tag>
+              <span className="muted">
+                {tr('gov.summaryFields', [group.totalFields])}
+              </span>
+            </div>
+            <ul className="gov-diff-fields">
+              {group.fields.map((field, index) => {
+                const mark = changeMark(field.kind);
+                return (
+                  <li key={`${field.label}-${index}`}
+                    className={mark.className}>
+                    <span className="gov-sign" aria-hidden>{mark.sign}</span>
+                    <span>{field.label}</span>
+                    {field.before != null && (
+                      <span className="gov-before">{field.before}</span>)}
+                    {field.before != null && field.after != null && (
+                      <span aria-hidden> → </span>)}
+                    {field.after != null && (
+                      <span className="gov-after">{field.after}</span>)}
+                  </li>
+                );
+              })}
+              {group.totalFields > group.fields.length && (
+                <li className="muted">
+                  {tr('gov.moreChanges',
+                    [group.totalFields - group.fields.length])}
+                </li>
+              )}
+            </ul>
           </div>
-        );
-      })}
+        ))}
+      </div>
+      <details className="gov-diff-detail">
+        <summary>{tr('gov.technicalDetail')}</summary>
+        <div className="gov-diff" role="table" aria-label={tr('gov.diff')}>
+          {visible.map((change, index) => {
+            const mark = changeMark(change.kind);
+            return (
+              <div key={`${change.path}-${index}`} role="row"
+                className={`gov-diff-row ${mark.className}`}>
+                <span className="gov-sign" aria-hidden>{mark.sign}</span>
+                <code className="gov-path">{change.path}</code>
+                <span className="gov-values">
+                  {change.before != null && (
+                    <span className="gov-before">{change.before}</span>)}
+                  {change.before != null && change.after != null && (
+                    <span aria-hidden> → </span>)}
+                  {change.after != null && (
+                    <span className="gov-after">{change.after}</span>)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </details>
     </div>
   );
 }
@@ -75,6 +173,12 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
   const [roles, setRoles] = useState<GovRoles | null>(null);
   const [roleKey, setRoleKey] = useState('');
   const [rolePerms, setRolePerms] = useState<string[]>(['view']);
+  const [scope, setScope] = useState('all');
+  const [commentText, setCommentText] = useState('');
+  const [branches, setBranches] = useState<GovBranch[]>([]);
+  const [newBranch, setNewBranch] = useState('');
+  const [approverUsersText, setApproverUsersText] = useState('');
+  const [approverGroupsText, setApproverGroupsText] = useState('');
   const [subject, setSubject] = useState('');
   const [assignRole, setAssignRole] = useState('');
   const [busy, setBusy] = useState(false);
@@ -111,25 +215,42 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
     setToSeq(result.to.seq);
   }, [identity, appKey, workspaceKey]);
 
-  const loadAll = useCallback(async () => {
-    const [pol, apps, history, roleData] = await Promise.all([
+  const loadAll = useCallback(async (scopeOverride?: string) => {
+    const [pol, apps, history, roleData, branchData] = await Promise.all([
       governanceApi.policy(identity, appKey, workspaceKey),
-      governanceApi.approvals(identity, appKey, workspaceKey),
+      governanceApi.approvals(identity, appKey, workspaceKey,
+        scopeOverride ?? scope),
       governanceApi.gitHistory(identity, appKey, workspaceKey),
       governanceApi.roles(identity, appKey, workspaceKey),
+      governanceApi.gitBranches(identity, appKey, workspaceKey),
     ]);
     setPolicy(pol);
+    setApproverUsersText((pol.approverUsers ?? []).join(', '));
+    setApproverGroupsText((pol.approverGroups ?? []).join(', '));
     setApprovals(apps);
     setCommits(history);
     setRoles(roleData);
+    setBranches(branchData.branches);
     if (apps[0]) {
       setSelectedApproval(await governanceApi.approval(identity,
         apps[0].id));
+    } else {
+      setSelectedApproval(null);
     }
-  }, [identity, appKey, workspaceKey]);
+  }, [identity, appKey, workspaceKey, scope]);
 
+  // Only reset to the diff tab when the panel (re)opens for a model;
+  // parent re-renders must not yank the user back from other tabs.
+  const openedForRef = useRef('');
   useEffect(() => {
-    if (!open || !appKey) return;
+    if (!open || !appKey) {
+      openedForRef.current = '';
+      return;
+    }
+    const openedFor = `${appKey}:${initialModel?.type ?? ''}/`
+      + `${initialModel?.key ?? ''}`;
+    if (openedForRef.current === openedFor) return;
+    openedForRef.current = openedFor;
     if (initialModel) {
       setModelId(`${initialModel.type}/${initialModel.key}`);
       setTab('diff');
@@ -146,7 +267,7 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
 
   const revisionOptions = revisions.map((r) => ({
     value: r.seq,
-    label: `v${r.seq} · ${r.actor ?? ''} · ${r.source ?? ''}`,
+    label: revisionLabel(r, sourceLabel),
   }));
 
   const decide = (approve: boolean) => {
@@ -154,7 +275,8 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
     void run(async () => {
       const result = await governanceApi.decide(identity,
         selectedApproval.id, approve, reason || undefined);
-      toastSuccess(tr('gov.decided', [result.requestKey, result.status]));
+      toastSuccess(tr('gov.decided',
+        [result.requestKey, approvalStatusLabel(result.status)]));
       setReason('');
       await loadAll();
       setSelectedApproval(result);
@@ -162,7 +284,8 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
   };
 
   return (
-    <Modal open={open} onCancel={onClose} footer={null} width={920}
+    <Modal open={open} onCancel={onClose} footer={null}
+      width="min(920px, calc(100vw - 24px))" className="gov-modal"
       title={<span><SafetyCertificateOutlined aria-hidden />{' '}
         {tr('gov.title')} · {appKey}</span>}>
       <Tabs activeKey={tab} onChange={setTab} items={[
@@ -171,8 +294,8 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
           label: <span><DiffOutlined aria-hidden /> {tr('gov.diff')}</span>,
           children: (
             <div className="gov-tab">
-              <div className="row">
-                <Select aria-label={tr('gov.model')} showSearch optionFilterProp="label" style={{ minWidth: 260 }}
+              <div className="row gov-diff-controls">
+                <Select aria-label={tr('gov.model')} showSearch optionFilterProp="label" className="gov-model-select" popupMatchSelectWidth={false}
                   value={model ? `${model.type}/${model.key}` : undefined}
                   placeholder={tr('gov.selectModel')}
                   options={models.map((m) => ({
@@ -180,14 +303,16 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
                     label: `${m.name} · ${m.type}`,
                   }))}
                   onChange={setModelId} />
-                <Select aria-label={tr('gov.from')} style={{ width: 190 }}
+                <span className="muted">{tr('gov.from')}</span>
+                <Select aria-label={tr('gov.from')} className="gov-version-select" popupMatchSelectWidth={false}
                   value={fromSeq} options={revisionOptions}
                   onChange={(value) => {
                     setFromSeq(value);
                     if (model) void run(() => loadDiff(model, value, toSeq));
                   }} />
                 <span aria-hidden>→</span>
-                <Select aria-label={tr('gov.to')} style={{ width: 190 }}
+                <span className="muted">{tr('gov.to')}</span>
+                <Select aria-label={tr('gov.to')} className="gov-version-select" popupMatchSelectWidth={false}
                   value={toSeq} options={revisionOptions}
                   onChange={(value) => {
                     setToSeq(value);
@@ -241,13 +366,59 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
                   {tr('gov.submit')}
                 </Button>
               </div>
+              <div className="row" role="group"
+                aria-label={tr('gov.approvals')}>
+                {([
+                  ['outstanding', tr('gov.outstanding')],
+                  ['historic', tr('gov.historic')],
+                  ['all', tr('gov.allRequests')],
+                ] as [string, string][]).map(([key, label]) => (
+                  <Button key={key} size="small"
+                    type={scope === key ? 'primary' : 'default'}
+                    aria-pressed={scope === key}
+                    onClick={() => {
+                      setScope(key);
+                      void run(() => loadAll(key));
+                    }}>
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <div className="row">
+                <span className="muted">
+                  <TeamOutlined aria-hidden /> {tr('gov.approvers')}
+                </span>
+                <Input aria-label={tr('gov.approverUsers')}
+                  placeholder={tr('gov.approverUsers')}
+                  style={{ maxWidth: 260 }} value={approverUsersText}
+                  disabled={!can('admin')}
+                  onChange={(e) => setApproverUsersText(e.target.value)} />
+                <Input aria-label={tr('gov.approverGroups')}
+                  placeholder={tr('gov.approverGroups')}
+                  style={{ maxWidth: 260 }} value={approverGroupsText}
+                  disabled={!can('admin')}
+                  onChange={(e) => setApproverGroupsText(e.target.value)} />
+                <Button loading={busy} disabled={!can('admin')}
+                  onClick={() => void run(async () => {
+                    const split = (text: string) => text.split(',')
+                      .map((v) => v.trim()).filter(Boolean);
+                    setPolicy(await governanceApi.savePolicy(identity,
+                      appKey, workspaceKey, {
+                        approverUsers: split(approverUsersText),
+                        approverGroups: split(approverGroupsText),
+                      }));
+                    toastSuccess(tr('gov.saved'));
+                  })}>
+                  {tr('gov.savePolicy')}
+                </Button>
+              </div>
               <div className="row">
                 <Select aria-label={tr('gov.approvals')}
                   style={{ minWidth: 340 }}
                   value={selectedApproval?.id}
                   options={approvals.map((a) => ({
                     value: a.id,
-                    label: `${a.requestKey} · ${a.status} · ${a.requester}`,
+                    label: `${a.requestKey} · ${approvalStatusLabel(a.status)} · ${a.requester}`,
                   }))}
                   onChange={(id) => void run(async () => {
                     setSelectedApproval(await governanceApi.approval(
@@ -255,7 +426,7 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
                   })} />
                 {selectedApproval && (
                   <>
-                    <Tag>{selectedApproval.status}</Tag>
+                    <Tag>{approvalStatusLabel(selectedApproval.status)}</Tag>
                     <span className="muted">
                       {tr('gov.requester')}: {selectedApproval.requester}
                     </span>
@@ -276,16 +447,113 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
                   </>
                 )}
               </div>
-              {selectedApproval?.diff?.map((modelDiff) => (
-                <div key={`${modelDiff.type}/${modelDiff.key}`}>
-                  <div className="row">
-                    <strong>{modelDiff.name}</strong>
-                    <span className="muted">{modelDiff.type}</span>
-                    <Tag>{diffSummary(modelDiff)}</Tag>
+              {selectedApproval?.overview && (
+                <div className="gov-overview"
+                  aria-label={tr('gov.overview')}>
+                  <strong>{tr('gov.overview')}</strong>
+                  <Tag color="green">
+                    +{selectedApproval.overview.added}{' '}
+                    {tr('gov.modelAdded')}
+                  </Tag>
+                  <Tag color="gold">
+                    ~{selectedApproval.overview.modified}{' '}
+                    {tr('gov.modelModified')}
+                  </Tag>
+                  <Tag color="red">
+                    −{selectedApproval.overview.deleted}{' '}
+                    {tr('gov.modelDeleted')}
+                  </Tag>
+                  <Tag>
+                    {selectedApproval.overview.unchanged}{' '}
+                    {tr('gov.modelUnchanged')}
+                  </Tag>
+                  <div className="gov-overview-models">
+                    {selectedApproval.overview.models
+                      .filter((m) => m.modelChange !== 'unchanged')
+                      .map((m) => (
+                        <span key={`${m.type}/${m.key}`}
+                          className={`gov-overview-model ${m.modelChange}`}>
+                          {m.modelChange === 'added' ? '+'
+                            : m.modelChange === 'deleted' ? '−' : '~'}{' '}
+                          {m.name} · {m.type}
+                        </span>
+                      ))}
                   </div>
-                  <DiffView changes={modelDiff.changes} />
                 </div>
-              ))}
+              )}
+              {selectedApproval && (
+                <div className="gov-comments"
+                  aria-label={tr('gov.comments')}>
+                  <strong>
+                    <CommentOutlined aria-hidden /> {tr('gov.comments')}
+                    {selectedApproval.commentCount != null
+                      ? ` (${selectedApproval.commentCount})` : ''}
+                  </strong>
+                  {(selectedApproval.comments ?? []).map((comment) => (
+                    <div key={comment.id} className="gov-comment">
+                      <span className="gov-subject">
+                        <UserOutlined aria-hidden /> {comment.author}
+                      </span>
+                      <span>{comment.body}</span>
+                      <span className="muted">
+                        {comment.createdAt?.slice(0, 16).replace('T', ' ')}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="row">
+                    <Input aria-label={tr('gov.comments')}
+                      placeholder={tr('gov.commentPlaceholder')}
+                      style={{ maxWidth: 420 }} value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      onPressEnter={() => {
+                        if (commentText.trim()) {
+                          document.getElementById(
+                            'gov-send-comment')?.click();
+                        }
+                      }} />
+                    <Button id="gov-send-comment"
+                      icon={<SendOutlined />} loading={busy}
+                      disabled={!commentText.trim()}
+                      onClick={() => void run(async () => {
+                        await governanceApi.addComment(identity,
+                          selectedApproval.id, commentText.trim());
+                        setCommentText('');
+                        setSelectedApproval(
+                          await governanceApi.approval(identity,
+                            selectedApproval.id));
+                      })}>
+                      {tr('gov.sendComment')}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {selectedApproval?.diff && (() => {
+                const changed = selectedApproval.diff.filter(
+                  (d) => summarizeChanges(d.changes).length > 0);
+                const unchanged = selectedApproval.diff.length
+                  - changed.length;
+                return (
+                  <>
+                    <div className="row">
+                      <Tag>{tr('gov.changedModels', [changed.length])}</Tag>
+                      {unchanged > 0 && (
+                        <span className="muted">
+                          {tr('gov.unchangedModels', [unchanged])}
+                        </span>
+                      )}
+                    </div>
+                    {changed.map((modelDiff) => (
+                      <div key={`${modelDiff.type}/${modelDiff.key}`}>
+                        <div className="row">
+                          <strong>{modelDiff.name}</strong>
+                          <Tag>{diffSummary(modelDiff)}</Tag>
+                        </div>
+                        <DiffView changes={modelDiff.changes} />
+                      </div>
+                    ))}
+                  </>
+                );
+              })()}
             </div>
           ),
         },
@@ -353,6 +621,60 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
                   <ReloadOutlined />
                 </IconBtn>
               </div>
+              <div className="row" aria-label={tr('gov.branches')}>
+                <span className="muted">
+                  <BranchesOutlined aria-hidden /> {tr('gov.branches')}
+                </span>
+                {branches.map((branch) => (
+                  <Button key={branch.name} size="small"
+                    type={branch.current ? 'primary' : 'default'}
+                    aria-pressed={branch.current}
+                    title={branch.current
+                      ? tr('gov.currentBranch')
+                      : tr('gov.switchBranch')}
+                    disabled={busy || branch.current || !can('edit')}
+                    onClick={() => void run(async () => {
+                      const result = await governanceApi
+                        .gitSwitchBranch(identity, appKey, workspaceKey,
+                          branch.name, false);
+                      setBranches(result.branches);
+                      await loadAll();
+                    })}>
+                    {branch.name}
+                    {branch.head ? ` · ${branch.head}` : ''}
+                  </Button>
+                ))}
+                <Input aria-label={tr('gov.newBranch')}
+                  placeholder={tr('gov.newBranch')}
+                  style={{ maxWidth: 180 }} value={newBranch}
+                  onChange={(e) => setNewBranch(e.target.value)} />
+                <Button icon={<PlusOutlined />} loading={busy}
+                  disabled={!can('edit') || !newBranch.trim()}
+                  onClick={() => void run(async () => {
+                    const result = await governanceApi.gitSwitchBranch(
+                      identity, appKey, workspaceKey,
+                      newBranch.trim(), true);
+                    setBranches(result.branches);
+                    setNewBranch('');
+                    await loadAll();
+                  })}>
+                  {tr('gov.createBranch')}
+                </Button>
+                <Button icon={<CloudDownloadOutlined />} loading={busy}
+                  disabled={!can('edit')}
+                  onClick={() => void run(async () => {
+                    const result = await governanceApi.gitPull(
+                      identity, appKey, workspaceKey);
+                    toastSuccess(tr('gov.pullResult', [
+                      result.status
+                      + (result.commit ? ` ${result.commit}` : '')
+                      + (result.detail ? `: ${result.detail}` : ''),
+                    ]));
+                    await loadAll();
+                  })}>
+                  {tr('gov.pull')}
+                </Button>
+              </div>
               {commits.map((commit) => (
                 <div key={commit.commit} className="gov-commit-row">
                   <code>{commit.commit}</code>
@@ -385,9 +707,12 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
                       <Tag key={file.path}>{file.status} {file.path}</Tag>
                     ))}
                   </div>
-                  <pre className="gov-patch" aria-label={tr('gov.patch')}>
-                    {commitDiff.patch}
-                  </pre>
+                  <details className="gov-diff-detail">
+                    <summary>{tr('gov.patch')}</summary>
+                    <pre className="gov-patch" aria-label={tr('gov.patch')}>
+                      {commitDiff.patch}
+                    </pre>
+                  </details>
                 </>
               )}
             </div>
@@ -401,21 +726,29 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
               <div className="row">
                 <span className="muted">{tr('gov.myPermissions')}:</span>
                 {myPermissions.map((permission) => (
-                  <Tag key={permission}>{permission}</Tag>
+                  <Tag key={permission}>{permissionLabel(permission)}</Tag>
                 ))}
               </div>
               {(roles?.roles ?? []).map((role) => (
                 <div key={role.key} className="gov-commit-row">
                   <strong>{role.name}</strong>
-                  <code>{role.key}</code>
                   {role.permissions.map((permission) => (
-                    <Tag key={permission}>{permission}</Tag>
+                    <Tag key={permission}>{permissionLabel(permission)}</Tag>
                   ))}
-                  <span className="muted">
+                  <span className="gov-subjects">
                     {(roles?.assignments ?? [])
                       .filter((a) => a.roleKey === role.key)
-                      .map((a) => `${a.subjectType}:${a.subjectKey}`)
-                      .join(', ')}
+                      .map((a) => (
+                        <span key={`${a.subjectType}-${a.subjectKey}`}
+                          className="gov-subject"
+                          title={a.subjectType === 'group'
+                            ? tr('gov.group') : tr('gov.user')}>
+                          {a.subjectType === 'group'
+                            ? <UsergroupAddOutlined aria-hidden />
+                            : <UserOutlined aria-hidden />}
+                          {a.subjectKey}
+                        </span>
+                      ))}
                   </span>
                 </div>
               ))}
@@ -430,8 +763,7 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
                     ?? ['view', 'edit', 'deploy', 'approve', 'admin'])
                     .map((permission) => ({
                       value: permission,
-                      label: tr(`gov.${permission === 'approve'
-                        ? 'approvePerm' : permission}` as never),
+                      label: permissionLabel(permission),
                     }))}
                   onChange={(values) => setRolePerms(values as string[])} />
                 <Button icon={<PlusOutlined />} loading={busy}

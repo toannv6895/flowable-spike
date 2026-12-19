@@ -20,6 +20,17 @@ public final class GovernanceConstants {
             "GOVERNANCE_APPROVAL_REQUIRED";
     public static final String ERR_SELF_APPROVAL =
             "GOVERNANCE_SELF_APPROVAL";
+    public static final String ERR_NOT_APPROVER =
+            "GOVERNANCE_NOT_APPROVER";
+    /** Approval list scopes: outstanding = pending, historic = decided. */
+    public static final String SCOPE_OUTSTANDING = "outstanding";
+    public static final String SCOPE_HISTORIC = "historic";
+    public static final String SCOPE_ALL = "all";
+    /** Per-model change classification in the revision overview. */
+    public static final String MODEL_ADDED = "added";
+    public static final String MODEL_MODIFIED = "modified";
+    public static final String MODEL_DELETED = "deleted";
+    public static final String MODEL_UNCHANGED = "unchanged";
     public static final String ERR_FORBIDDEN = "GOVERNANCE_FORBIDDEN";
     public static final String ERR_INVALID = "GOVERNANCE_INVALID";
     public static final String ERR_NOT_FOUND = "GOVERNANCE_NOT_FOUND";

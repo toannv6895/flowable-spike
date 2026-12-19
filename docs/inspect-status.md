@@ -112,3 +112,87 @@ chép code/text/asset proprietary.
   - PNG giữ local (snapshot push không nhận binary như các batch
     trước); `bao-cao-test-browser.md` đi kèm.
 - Không redeploy AWS.
+
+## QA evidence 19/12 chiều — đã sửa
+
+- Auto-select phiên đầu khi vào (và sau khi xoá phiên đang xem).
+- Diagram vẽ connector thật: BPMN sequence flow; CMMN stage là khung
+  chứa step, sentry là kim cương trên connector entry/exit (dashed
+  vàng) + legend Giai đoạn/Bước/Điều kiện vào-ra/Đang chạy. Backend
+  trả `connectors[]`, element `kind/parentId`, `currentActivityNames`.
+- i18n VI/EN toàn bộ nhãn Inspect (Phiên chạy/Chạy thử/Bộ kiểm
+  thử/Sơ đồ/Cây thực thi/Tín hiệu/Thông điệp/Kích hoạt/Chạy 1 việc/
+  Hẹn giờ + trạng thái), kể cả nhãn Hub liên quan; evidence EN riêng.
+- Ẩn biến hệ thống `_inspectTestRun` (backend lọc tiền tố `_`),
+  hiện tên hiển thị thay raw id ở header/tree/timeline.
+- Kết quả bộ kiểm thử tách tab riêng khỏi chi tiết phiên.
+- Mobile 390: topbar nav vừa đủ 4 tab (Inspect không cắt), overflow 0.
+- Evidence chụp lại sạch 01–07 (`inspect-check.mjs`, assert trong
+  script), pageerror 0. Partial giữ nguyên: breakpoint synchronous,
+  CMMN pause 422, signal/message CMMN 422 như trên.
+
+## Batch 19/12 tối — layout diagram + context panel + bổ sung
+
+Provenance: layout/tab ngữ cảnh theo mô tả Enterprise Inspect
+[docs, demo 403]; chi tiết triển khai [own-decision]. Không push,
+không redeploy AWS trong batch này.
+
+### Layout (sửa nhận xét diagram lệch trái, phải trống)
+- Detail là lưới `diagram | panel ngữ cảnh phải 400px` dùng hết
+  chiều ngang; diagram trong viewport chiều cao cố định 540px,
+  SVG `preserveAspectRatio="xMidYMid meet"` căn giữa fit-to-view,
+  zoom +/− (40–400%, hiện %), nút Vừa khung, pan kéo nền,
+  phóng to toàn màn hình/thu nhỏ, minimap góc dưới-phải (click để
+  nhảy tâm). Mobile ≤860px xếp dọc, viewport 380px, overflow 0.
+- Panel phải tab: Biến / Cây thực thi / Việc & sự kiện (kèm đếm
+  chờ) / Dòng thời gian / Chi tiết. Click node mở menu nhỏ tại
+  điểm click: thêm/bỏ breakpoint, Kích hoạt nếu node đang current.
+- Header detail gọn còn pause/resume/step-job/xoá test-run;
+  timer/signal/message chuyển vào tab Việc & sự kiện.
+
+### Backend + UI bổ sung
+- `POST .../evaluate`: EL qua engine ExpressionManager trong scope
+  biến instance, tập an toàn (biến/literal/toán tử/truy cập
+  map-list; chặn gọi method/bean, gán, `.class`, `execution`),
+  container read-only + giá trị JSON-safe, lỗi 400 sạch, audit
+  `expression.evaluate` (thành công/thất bại). UI ô biểu thức +
+  kết quả kèm type ở tab Biến.
+- `DELETE .../variables/{name}` xoá biến thật (404 nếu không có,
+  chặn biến hệ thống `_`), audit `variable.delete`; biến hiện
+  type chip + scope `instance`/`phiên`.
+- Detail thêm `waitingEvents[]` dữ liệu engine thật: timer job
+  (jobId/dueDate), BPMN signal/message event subscription
+  (name/executionId), CMMN signal/user/generic event listener;
+  mỗi dòng nút Kích hoạt riêng (timer theo jobId, signal/message
+  theo execution, user/generic listener complete thật, CMMN
+  signal trigger plan item listener — engine từ chối thì 409
+  sạch, không fake). Jobs hiện kind executable/suspended/
+  deadletter.
+- `exceptions[]`: dead-letter job kèm exception + stacktrace thật
+  (cap 8000 ký tự), UI thu gọn `<details>`.
+- `details{}`: definition name/key/version, người bắt đầu,
+  identity links, trạng thái, businessKey, thời gian; instance id
+  chỉ trong mục thu gọn Mã kỹ thuật.
+- Locale VI/EN đủ key mới; auto-select giữ nguyên.
+
+### Partial còn lại
+- Breakpoint synchronous / CMMN pause 422 / message CMMN 422 như
+  cũ. Evaluate là tập an toàn, không gọi bean/method như
+  Enterprise đầy đủ. Chưa record test từ Work, skip/mock service
+  task, bulk run, form debugger, test users, breakpoint
+  before/after riêng, biến local scope từng execution.
+
+### Verify batch này
+- Backend `InspectBackendTest`+`GovernanceTest`: **6/6 PASS**
+  (thêm evaluate true/bare/method-chặn/EL-hỏng 400, xoá biến +
+  audit + 404, details/waiting/exceptions/type/scope).
+  `mvn test-compile` sạch.
+- Vitest **474/474** (51 file, +1 test viewBox/zoom),
+  `tsc --noEmit` sạch, `npm run build` OK.
+- Chromium thật + backend thật (18081/15173, DB tươi, tắt stack
+  sau test, port sạch): `inspect-check.mjs` assert lưới
+  diagram-trái/context-phải cùng hàng, viewport ≥500px,
+  preserveAspectRatio meet, zoom 130%, menu node, evaluate true,
+  tab waiting/details/timeline, mobile overflow 0, EN đủ nhãn;
+  **pageerror 0**. Ảnh `docs/evidence-inspect/` 01–09 (xem
+  `bao-cao-test-browser.md` từng ảnh).

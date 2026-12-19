@@ -22,6 +22,8 @@ export interface InspectDiagramElement {
   id: string;
   name: string;
   elementType: string;
+  kind?: 'stage' | 'step' | 'sentry';
+  parentId?: string | null;
   state: 'current' | 'completed' | 'pending';
   x?: number | null;
   y?: number | null;
@@ -29,18 +31,75 @@ export interface InspectDiagramElement {
   height?: number | null;
 }
 
+export interface InspectConnector {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  kind: 'sequence' | 'sentry-entry' | 'sentry-exit' | string;
+  label?: string | null;
+}
+
 export interface InspectVariable {
   name: string;
+  value: unknown;
+  type: string;
+  scope?: string;
+}
+
+export interface InspectWaitingEvent {
+  kind: 'timer' | 'signal' | 'message' | 'user-event'
+    | 'generic-event' | string;
+  name?: string | null;
+  elementId?: string | null;
+  executionId?: string | null;
+  jobId?: string | null;
+  dueDate?: string | null;
+  retries?: number | null;
+  exception?: string | null;
+  state?: string | null;
+}
+
+export interface InspectExceptionRow {
+  jobId: string;
+  elementId?: string | null;
+  elementName?: string | null;
+  exception?: string | null;
+  stacktrace?: string | null;
+  retries?: number | null;
+  dueDate?: string | null;
+}
+
+export interface InspectDetails {
+  instanceId: string;
+  definitionName?: string | null;
+  definitionKey?: string | null;
+  definitionVersion?: number | null;
+  startUserId?: string | null;
+  identityLinks: { type: string; userId?: string | null;
+    groupId?: string | null }[];
+  status?: string | null;
+  businessKey?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+}
+
+export interface InspectEvaluateResult {
+  expression: string;
   value: unknown;
   type: string;
 }
 
 export interface InspectDetail extends InspectInstance {
   currentActivities: string[];
+  currentActivityNames?: string[];
   executionTree: Record<string, unknown>[];
   diagram: InspectDiagramElement[];
+  connectors?: InspectConnector[];
   variables: InspectVariable[];
   jobs: Record<string, unknown>[];
+  waitingEvents?: InspectWaitingEvent[];
+  exceptions?: InspectExceptionRow[];
+  details?: InspectDetails;
   timeline: Record<string, unknown>[];
   breakpoints: { activityId: string; hit: boolean }[];
   canPause: boolean;
@@ -115,10 +174,26 @@ export const inspectApi = {
       { name, value });
   },
   trigger(identity: Identity, type: InspectType, id: string,
-    kind: string, name?: string) {
+    kind: string, name?: string,
+    opts?: { executionId?: string; jobId?: string }) {
     return post<InspectDetail>(identity,
       `${BASE}/instances/${type}/${encodeURIComponent(id)}/trigger`,
-      { kind, name: name || undefined });
+      { kind, name: name || undefined,
+        executionId: opts?.executionId || undefined,
+        jobId: opts?.jobId || undefined });
+  },
+  deleteVariable(identity: Identity, type: InspectType, id: string,
+    name: string) {
+    return requestJson<InspectDetail>(identity,
+      `${BASE}/instances/${type}/${encodeURIComponent(id)}`
+      + `/variables/${encodeURIComponent(name)}`,
+      { method: 'DELETE' });
+  },
+  evaluate(identity: Identity, type: InspectType, id: string,
+    expression: string) {
+    return post<InspectEvaluateResult>(identity,
+      `${BASE}/instances/${type}/${encodeURIComponent(id)}/evaluate`,
+      { expression });
   },
   step(identity: Identity, type: InspectType, id: string, action: string) {
     return post<InspectDetail>(identity,

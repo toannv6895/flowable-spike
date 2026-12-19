@@ -1931,3 +1931,328 @@ button.hub-chip{cursor:pointer}
 @media (max-width: 480px) {
   .gov-diff-row { flex-direction: column; gap: 2px; }
 }
+
+/* QA 19/12: Inspect/Governance presentation fixes */
+/* Topbar mobile: nav full-width scroll ngang, không cắt tab Inspect */
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: 8px 12px; padding: 6px 12px; }
+  .brand h1 { font-size: 15px; white-space: nowrap; }
+  .topbar-actions { margin-left: auto; }
+  .topbar-nav {
+    order: 3; flex: 1 1 100%; gap: 6px; overflow-x: auto;
+    flex-wrap: nowrap; scrollbar-width: none;
+    justify-content: space-between;
+  }
+  .topbar-nav::-webkit-scrollbar { display: none; }
+  .topbar-nav .tab { flex: 0 0 auto; white-space: nowrap; height: 44px; padding: 0 4px; font-size: 13px; }
+  .identity input { width: 92px; }
+  .identity input#groups { width: 110px; }
+}
+/* Inspect: tab tách ngữ cảnh, diagram connector/stage/sentry */
+.inspect-view-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.inspect-view-tabs button {
+  border: 1px solid var(--border, #d9d9d9); background: transparent;
+  border-radius: 999px; padding: 4px 14px; cursor: pointer; font: inherit;
+}
+.inspect-view-tabs button.active {
+  background: #0e7490; color: #fff; border-color: #0e7490; font-weight: 600;
+}
+.inspect-view-tabs button:disabled { opacity: .45; cursor: default; }
+.inspect-close { margin-left: auto; }
+.inspect-legend {
+  display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap;
+  font-size: 12px; font-weight: 400; color: var(--muted, #666);
+  margin-left: auto;
+}
+.inspect-legend-stage, .inspect-legend-step,
+.inspect-legend-current {
+  width: 16px; height: 12px; border-radius: 3px; display: inline-block;
+}
+.inspect-legend-stage { border: 1.5px dashed #8a8a8a; background: #fafafa; }
+.inspect-legend-step { border: 1.5px solid #bfbfbf; background: #f5f5f5; }
+.inspect-legend-current { border: 2px solid #0e7490; background: #d9f0f7; }
+.inspect-legend-sentry {
+  width: 11px; height: 11px; display: inline-block;
+  background: #fff4d6; border: 1.5px solid #d9a400;
+  transform: rotate(45deg);
+}
+.inspect-diagram { max-width: 100%; height: auto; }
+.inspect-node.kind-stage rect {
+  fill: #fafafa; stroke: #8a8a8a; stroke-dasharray: 6 4;
+}
+.inspect-node.kind-stage text { font-weight: 700; }
+.inspect-node.kind-stage.current rect {
+  fill: #eef7fa; stroke: #0e7490; stroke-width: 2;
+}
+.inspect-node.kind-sentry polygon {
+  fill: #fff4d6; stroke: #d9a400; stroke-width: 1.5;
+}
+.inspect-link path { stroke: #8a8a8a; stroke-width: 1.5; }
+.inspect-link.sentry-entry path, .inspect-link.sentry-exit path {
+  stroke: #d9a400; stroke-dasharray: 5 3;
+}
+.inspect-arrow-head { fill: #8a8a8a; }
+.inspect-link-label { font-size: 11px; fill: var(--muted, #666); }
+.inspect-actions input { min-width: 0; flex: 0 1 160px; }
+@media (max-width: 700px) {
+  .inspect-grid { grid-template-columns: minmax(0, 1fr); }
+  .inspect-card { padding: 10px; }
+  .inspect-table { font-size: 12px; }
+}
+/* Governance: summary diff, version select không cắt, tab mobile */
+.gov-diff-controls { flex-wrap: wrap; }
+.gov-model-select { flex: 1 1 220px; min-width: 0; }
+.gov-version-select { flex: 1 1 230px; min-width: 0; }
+.gov-diff-summary { display: flex; flex-direction: column; gap: 10px; }
+.gov-diff-group {
+  border: 1px solid var(--border, #d9d9d9); border-radius: 6px;
+  padding: 8px 10px; min-width: 0;
+}
+.gov-diff-group-head { flex-wrap: wrap; }
+.gov-diff-fields {
+  list-style: none; margin: 6px 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: 3px; font-size: 13px;
+}
+.gov-diff-fields li {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline;
+  padding: 2px 6px; border-radius: 4px; word-break: break-word;
+}
+.gov-diff-detail { margin-top: 8px; }
+.gov-diff-detail summary { cursor: pointer; font-size: 13px; }
+.gov-subjects { display: inline-flex; gap: 10px; flex-wrap: wrap; }
+.gov-subject { display: inline-flex; gap: 4px; align-items: center; }
+.gov-modal .ant-modal-content { max-width: calc(100vw - 24px); }
+.gov-modal .ant-tabs-nav-wrap { overflow-x: auto; }
+.gov-modal .ant-tabs-tab { white-space: nowrap; }
+.gov-tab .row { flex-wrap: wrap; }
+.gov-tab .ant-select { min-width: 0; }
+@media (max-width: 560px) {
+  .gov-modal .ant-modal-body { padding: 12px; }
+  .gov-version-select, .gov-model-select { flex-basis: 100%; }
+  .gov-tab .ant-input { max-width: 100% !important; }
+}
+
+/* Audit search (Quickwit projection) */
+.audit-title{display:inline-flex;align-items:center;gap:6px}
+.audit-head-actions{margin-left:auto;display:inline-flex;align-items:center;gap:2px}
+.audit-index-status{display:inline-flex;align-items:center;gap:6px}
+.status-dot.ok{background:#16a34a;color:#16a34a}
+.status-dot.warn{background:#d97706;color:#d97706}
+.status-dot.off,.status-dot.unknown{background:#9ca3af;color:#9ca3af}
+.audit-aggs{display:flex;flex-wrap:wrap;gap:14px 28px;margin:4px 0 14px;min-width:0}
+.audit-agg{display:flex;flex-direction:column;gap:6px;min-width:0}
+.audit-bars{display:flex;align-items:flex-end;gap:6px;height:64px}
+.audit-bar{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;height:100%;min-width:26px}
+.audit-bar-fill{display:block;width:16px;min-height:4px;border-radius:3px 3px 0 0;background:#0f766e}
+.audit-bar small{font-size:10.5px;color:var(--muted,#6b7280);white-space:nowrap}
+.audit-body{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start;min-width:0}
+.audit-list{min-width:0}
+.audit-list .hub-row.selected{background:var(--surface-2,#eef2ff)}
+.audit-detail{border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:14px;min-width:0;position:sticky;top:12px}
+.audit-detail-text{margin:10px 0 0;font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
+@media (max-width:900px){
+  .audit-body{grid-template-columns:minmax(0,1fr)}
+  .audit-detail{position:static}
+}
+@media (max-width:640px){
+  .audit-head-actions{margin-left:0}
+  .audit-bars{overflow-x:auto;max-width:100%}
+}
+
+/* Data lớn: scrollbar mỏng thân thiện + vùng cuộn riêng + pager.
+   Áp dụng nhất quán cho list/panel; không để trang dài vô hạn. */
+* { scrollbar-width: thin; scrollbar-color: rgba(120,130,150,.45) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: rgba(120,130,150,.4); border-radius: 99px; }
+*::-webkit-scrollbar-thumb:hover { background: rgba(120,130,150,.65); }
+*::-webkit-scrollbar-track { background: transparent; }
+.scroll-region {
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  scrollbar-gutter: stable; min-width: 0;
+}
+.pager {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 8px 0 2px; font-size: 13px; color: var(--muted, #6b7280);
+}
+/* Sidebar/menu dính: cuộn riêng, tên dài ellipsis một dòng. */
+.work-sidebar, .workspace-app-menu, .hub-sidebar {
+  max-height: calc(100vh - 24px); overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior: contain; scrollbar-gutter: stable;
+}
+.work-nav, .workspace-app-item {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.work-listcard strong {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+/* Hub/audit list: cuộn riêng để pager/filter luôn thấy. */
+.hub-list { max-height: calc(100vh - 320px); min-height: 120px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.audit-list { max-height: calc(100vh - 340px); min-height: 160px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.audit-detail { max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+/* Documents/Org/Identity list dài. */
+.doc-list-scroll { max-height: calc(100vh - 300px); min-height: 160px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.org-tree-card { max-height: calc(100vh - 280px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.org-tree-label span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.org-table-card { max-height: calc(100vh - 300px); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.org-table-card td { max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.identity-mapping-list { max-height: 420px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+/* Design model table + builder canvas/properties. */
+.design-model-scroll { max-height: calc(100vh - 330px); min-height: 200px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.design-model-scroll thead th { position: sticky; top: 0; background: var(--surface, #fff); z-index: 1; }
+.builder-canvas { max-height: calc(100vh - 220px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.builder-properties { max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+@media (max-width: 640px) {
+  .hub-list, .audit-list, .doc-list-scroll, .design-model-scroll { max-height: 55vh; }
+  .work-sidebar, .workspace-app-menu, .hub-sidebar { max-height: 40vh; }
+}
+.explorer-head { position: sticky; top: 0; background: var(--surface, #fff); z-index: 1; }
+.explorer-name { min-width: 0; overflow-wrap: anywhere; }
+.design-home-grid { max-height: calc(100vh - 300px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.design-home-tile span { min-width: 0; overflow-wrap: anywhere; }
+.work-nav > span, .workspace-app-item > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-list-half { max-height: 32vh; }
+.hub-tenants { max-height: 84px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+@media (max-width: 640px) {
+  .design-home-grid { max-height: 38vh; }
+  .hub-list-half { max-height: 30vh; }
+}
+/* List phụ data lớn: bảng/list trái cuộn riêng, tabs không wrap nhiều hàng. */
+section.card:has(> .def-item) { max-height: calc(100vh - 160px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.def-item .key { overflow-wrap: anywhere; }
+.sla-instance-list, .sla-holiday-list, .sla-atrisk { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.sla-table-wrap, .dmn-table-wrap { max-height: calc(100vh - 280px); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.bpmn-properties { max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.design-model-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-gutter: stable; }
+.design-model-tabs > * { flex: 0 0 auto; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.model-hierarchy-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ant-table-wrapper .ant-table-body { scrollbar-gutter: stable; }
+
+/* Batch E: discoverability — scroll cue rõ, pager dính đáy, card gọn. */
+.scroll-cue-wrap { position: relative; min-width: 0; display: flex; flex-direction: column; }
+.scroll-cue { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: rgba(51,65,85,.85) rgba(148,163,184,.28); }
+.scroll-cue::-webkit-scrollbar, .hub-list::-webkit-scrollbar, .audit-list::-webkit-scrollbar,
+.doc-list-scroll::-webkit-scrollbar, .org-tree-card::-webkit-scrollbar,
+.design-model-scroll::-webkit-scrollbar, .work-sidebar::-webkit-scrollbar { width: 10px; height: 10px; }
+.scroll-cue::-webkit-scrollbar-thumb, .hub-list::-webkit-scrollbar-thumb,
+.audit-list::-webkit-scrollbar-thumb, .doc-list-scroll::-webkit-scrollbar-thumb,
+.org-tree-card::-webkit-scrollbar-thumb, .design-model-scroll::-webkit-scrollbar-thumb,
+.work-sidebar::-webkit-scrollbar-thumb { background: rgba(51,65,85,.8); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+.scroll-cue::-webkit-scrollbar-thumb:hover { background: rgba(51,65,85,.9); background-clip: padding-box; }
+.scroll-cue::-webkit-scrollbar-track, .hub-list::-webkit-scrollbar-track,
+.audit-list::-webkit-scrollbar-track, .doc-list-scroll::-webkit-scrollbar-track,
+.org-tree-card::-webkit-scrollbar-track, .design-model-scroll::-webkit-scrollbar-track { background: rgba(148,163,184,.18); border-radius: 99px; }
+.scroll-cue-wrap::after { content: ''; position: absolute; left: 0; right: 10px; bottom: 0; height: 28px; pointer-events: none; background: linear-gradient(transparent, rgba(248,250,252,.92)); }
+.scroll-cue-chip { position: absolute; left: 50%; transform: translateX(-50%); bottom: 6px; z-index: 3; display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--border,#cbd5e1); background: #fff; color: #0f766e; font: inherit; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; cursor: pointer; box-shadow: 0 2px 8px rgba(15,23,42,.16); white-space: nowrap; }
+.scroll-cue-chip:hover { border-color: #0f766e; }
+
+/* Work sidebar: app list cuộn riêng có tìm kiếm, nav chung luôn thấy. */
+.work-app-search { padding: 2px 10px 6px; }
+.work-app-list { max-height: 36vh; min-height: 0; }
+.work-app-list .work-nav { padding: 6px 8px; font-size: 13px; gap: 6px; }
+.work-sidebar { max-height: calc(100vh - 24px); }
+
+/* Work list column: filter/sort dính trên, pager dính đáy viewport. */
+.work-listcol { position: sticky; top: 76px; display: flex; flex-direction: column; max-height: calc(100vh - 92px); }
+.work-listcol .scroll-cue-wrap { flex: 1 1 auto; min-height: 120px; }
+.work-listcards { max-height: none; flex: 1 1 auto; margin-top: 10px; padding-right: 2px; }
+.work-listcards-inner { display: flex; flex-direction: column; gap: 8px; padding-bottom: 34px; }
+.work-list-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 2px 2px; border-top: 1px solid var(--border,#e5e7eb); background: var(--surface,#f8fafc); font-size: 13px; }
+.work-list-footer .pager { padding: 0; }
+.work-listcard { padding: 8px 11px; gap: 2px; }
+.work-listcard strong { font-size: 14px; line-height: 18px; }
+.work-listcard span { font-size: 12.5px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.work-listcard .badge { white-space: nowrap; }
+
+/* Detail phải: lưới thông tin chính, không trống. */
+.work-detail-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 8px 16px; margin: 10px 0; padding: 10px 12px; background: var(--surface-2,#f8fafc); border: 1px solid var(--border,#e5e7eb); border-radius: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.work-detail-grid b { display: block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted,#6b7280); margin-bottom: 2px; }
+
+/* Audit trail / history rows. */
+.audit-trail-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.audit-trail-list { max-height: 52vh; min-height: 80px; }
+.audit-trail-row { display: flex; gap: 10px; align-items: flex-start; width: 100%; box-sizing: border-box; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border,#eef2f7); padding: 8px 6px; font: inherit; color: inherit; }
+.audit-trail-row.clickable { cursor: pointer; }
+.audit-trail-row.clickable:hover, .audit-trail-row.active { background: var(--surface-2,#f0fdfa); }
+.audit-trail-icon { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 999px; background: #ccfbf1; color: #0f766e; display: flex; align-items: center; justify-content: center; }
+.audit-trail-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.audit-trail-main strong { overflow-wrap: anywhere; }
+.audit-trail-payload { display: flex; flex-wrap: wrap; gap: 4px; }
+.audit-kv { background: var(--surface-2,#f1f5f9); border-radius: 6px; padding: 1px 7px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audit-trail-open { flex: 0 0 auto; color: #0f766e; font-size: 12.5px; font-weight: 600; }
+.history-decision-detail { display: grid; grid-template-columns: repeat(auto-fit,minmax(200px,1fr)); gap: 12px; margin-top: 10px; padding: 10px 12px; background: var(--surface-2,#f8fafc); border-radius: 8px; font-size: 13px; }
+.history-kv { margin: 3px 0; overflow-wrap: anywhere; }
+
+/* Housekeeping. */
+.housekeeping-config { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 10px 0; }
+.housekeeping-config label { display: inline-flex; gap: 8px; align-items: center; font-size: 13.5px; }
+.housekeeping-eligible { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+@media (max-width: 900px) {
+  .work-listcol { position: static; max-height: none; }
+  .work-listcards { max-height: 44vh; }
+  .work-app-list { max-height: 30vh; }
+  .work-sidebar { max-height: none; }
+  .audit-trail-list { max-height: 48vh; }
+}
+
+.housekeeping-runs { max-height: 36vh; min-height: 100px; }
+
+.hub-log-list{list-style:none;margin:8px 0;padding:0}
+.hub-log-row{display:flex;gap:8px;align-items:baseline;padding:4px 0;border-bottom:1px solid var(--border,#e5e7eb);font-size:13px}
+.hub-log-message{flex:1;min-width:0;overflow-wrap:anywhere}
+
+/* Inspect batch 19/12 tối: diagram căn giữa + panel ngữ cảnh phải */
+.inspect-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:12px;align-items:start;min-width:0}
+.inspect-diagram-card{min-width:0}
+.inspect-diagram-card:fullscreen{background:var(--bg,#fff);overflow:auto}
+.inspect-diagram-tools{display:inline-flex;gap:4px;align-items:center;margin-left:auto}
+.inspect-zoom-level{font-size:12px;min-width:38px;text-align:center}
+.inspect-diagram-viewport{position:relative;height:540px;border:1px solid var(--border,#e5e5e5);border-radius:8px;overflow:hidden;background:radial-gradient(circle,#e8e8e8 1px,transparent 1px);background-size:22px 22px}
+.inspect-diagram{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+.inspect-diagram:active{cursor:grabbing}
+.inspect-node.selected rect{stroke:#0e7490;stroke-width:2.5}
+.inspect-node-menu{position:absolute;z-index:5;display:flex;flex-direction:column;gap:6px;align-items:flex-start;background:var(--surface,#fff);border:1px solid var(--border,#d9d9d9);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:10px;max-width:220px}
+.inspect-node-menu .icon-btn{position:absolute;top:4px;right:4px}
+.inspect-minimap{position:absolute;right:10px;bottom:10px;width:132px;height:92px;background:rgba(255,255,255,.92);border:1px solid var(--border,#d9d9d9);border-radius:6px;cursor:pointer}
+.inspect-minimap-node{fill:#d9d9d9;stroke:#bfbfbf}
+.inspect-minimap-node.current{fill:#7dd3e8;stroke:#0e7490}
+.inspect-minimap-node.completed{fill:#b7e4b7}
+.inspect-minimap-view{fill:none;stroke:#0e7490;stroke-width:2;vector-effect:non-scaling-stroke}
+.inspect-context{min-width:0}
+.inspect-context .inspect-view-tabs{margin-bottom:10px}
+.inspect-context-body{max-height:560px;overflow:auto;min-width:0}
+.inspect-var-actions{white-space:nowrap}
+.inspect-evaluate{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.inspect-evaluate input{flex:1 1 160px;min-width:0;padding:6px 8px}
+.inspect-eval-result{word-break:break-word}
+.inspect-waiting{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.inspect-waiting li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1px solid var(--border,#e5e5e5);border-radius:6px;padding:8px}
+.inspect-waiting li button{margin-left:auto}
+.inspect-exception{border:1px solid #f0b4b4;background:#fff5f5;border-radius:6px;padding:8px;margin-bottom:8px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.inspect-error-text{color:#b42318;word-break:break-word}
+.inspect-stacktrace{max-height:220px;overflow:auto;font-size:11px;white-space:pre-wrap;word-break:break-all}
+.inspect-details{display:flex;flex-direction:column;gap:8px;margin:0}
+.inspect-details>div{display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px}
+.inspect-details dt{color:var(--muted,#666)}
+.inspect-details dd{margin:0;display:flex;gap:6px;flex-wrap:wrap;word-break:break-word}
+.inspect-technical{margin-top:12px}
+.inspect-technical code{word-break:break-all;font-size:11px}
+@media (max-width:1100px){
+  .inspect-detail-grid{grid-template-columns:minmax(0,1fr) 340px}
+}
+@media (max-width:860px){
+  .inspect-detail-grid{grid-template-columns:minmax(0,1fr)}
+  .inspect-diagram-viewport{height:380px}
+  .inspect-context-body{max-height:none}
+  .inspect-minimap{width:96px;height:68px}
+  .inspect-details>div{grid-template-columns:110px minmax(0,1fr)}
+}
+.gov-overview{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1px solid var(--border,#e5e5e5);border-radius:8px;padding:10px}
+.gov-overview-models{display:flex;gap:6px;flex-wrap:wrap;flex-basis:100%}
+.gov-overview-model{font-size:12px;border:1px solid var(--border,#d9d9d9);border-radius:999px;padding:1px 8px;word-break:break-word}
+.gov-overview-model.added{background:rgba(82,196,26,.12)}
+.gov-overview-model.modified{background:rgba(250,173,20,.14)}
+.gov-overview-model.deleted{background:rgba(255,77,79,.12)}
+.gov-comments{display:flex;flex-direction:column;gap:8px;border:1px solid var(--border,#e5e5e5);border-radius:8px;padding:10px;min-width:0}
+.gov-comment{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;word-break:break-word}

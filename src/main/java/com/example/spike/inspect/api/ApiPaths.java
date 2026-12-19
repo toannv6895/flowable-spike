@@ -6,6 +6,8 @@ public final class ApiPaths {
     public static final String INSTANCES = BASE + "/instances";
     public static final String INSTANCE = INSTANCES + "/{type}/{id}";
     public static final String VARIABLES = INSTANCE + "/variables";
+    public static final String VARIABLE = VARIABLES + "/{name}";
+    public static final String EVALUATE = INSTANCE + "/evaluate";
     public static final String TRIGGER = INSTANCE + "/trigger";
     public static final String STEP = INSTANCE + "/step";
     public static final String BREAKPOINTS = INSTANCE + "/breakpoints";
