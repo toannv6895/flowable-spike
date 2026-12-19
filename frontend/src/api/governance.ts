@@ -1,0 +1,188 @@
+import { Identity } from './types';
+import { requestJson } from '../formspike/api';
+
+// Governance client: revision diff / deployment approval / app git /
+// custom roles / app policy (/api/design/governance).
+
+export interface GovChange {
+  kind: 'added' | 'removed' | 'changed';
+  path: string;
+  element?: string;
+  before?: string;
+  after?: string;
+}
+
+export interface GovRevision {
+  seq: number;
+  type: string;
+  key: string;
+  registryVersion?: number | null;
+  definitionVersion?: number | null;
+  actor?: string | null;
+  source?: string | null;
+  createdAt: string;
+  hash?: string | null;
+}
+
+export interface GovDiff {
+  type: string;
+  key: string;
+  name: string;
+  from: GovRevision;
+  to: GovRevision;
+  added: number;
+  removed: number;
+  changed: number;
+  total: number;
+  changes: GovChange[];
+}
+
+export interface GovApproval {
+  id: number;
+  requestKey: string;
+  appKey: string;
+  requester: string;
+  status: string;
+  reason?: string | null;
+  decidedBy?: string | null;
+  decisionReason?: string | null;
+  packageVersion?: number | null;
+  createdAt: string;
+  diff?: {
+    type: string; key: string; name: string;
+    added: number; removed: number; changed: number; total: number;
+    changes: GovChange[];
+  }[];
+}
+
+export interface GovPolicy {
+  appKey: string;
+  workspaceKey: string;
+  approvalRequired: boolean;
+  gitRemoteUrl?: string | null;
+  gitBranch: string;
+  gitSecretRef?: string | null;
+  updatedBy?: string | null;
+}
+
+export interface GovRole {
+  key: string;
+  name: string;
+  permissions: string[];
+}
+
+export interface GovRoles {
+  roles: GovRole[];
+  assignments: { roleKey: string; subjectType: string; subjectKey: string }[];
+  myPermissions: string[];
+  allPermissions: string[];
+}
+
+export interface GovCommit {
+  commit: string;
+  author?: string | null;
+  date?: string | null;
+  message?: string | null;
+}
+
+const BASE = '/api/design/governance';
+const app = (appKey: string, workspaceKey?: string) =>
+  `${BASE}/apps/${encodeURIComponent(appKey)}`
+  + (workspaceKey ? `?workspaceKey=${encodeURIComponent(workspaceKey)}` : '');
+const appPath = (appKey: string, rest: string, workspaceKey?: string) =>
+  `${BASE}/apps/${encodeURIComponent(appKey)}${rest}`
+  + (workspaceKey ? `?workspaceKey=${encodeURIComponent(workspaceKey)}` : '');
+
+export const governanceApi = {
+  policy: (identity: Identity, appKey: string, workspaceKey?: string) =>
+    requestJson<GovPolicy>(identity, appPath(appKey, '/policy', workspaceKey)),
+  savePolicy: (identity: Identity, appKey: string, workspaceKey: string,
+    body: Partial<GovPolicy>) =>
+    requestJson<GovPolicy>(identity, appPath(appKey, '/policy', workspaceKey), {
+      method: 'PUT', body: JSON.stringify(body),
+    }),
+  revisions: (identity: Identity, appKey: string, workspaceKey: string,
+    type: string, key: string) =>
+    requestJson<GovRevision[]>(identity, appPath(appKey,
+      `/models/${encodeURIComponent(type)}/${encodeURIComponent(key)}/revisions`,
+      workspaceKey)),
+  capture: (identity: Identity, appKey: string, workspaceKey: string,
+    type: string, key: string) =>
+    requestJson<GovRevision>(identity, appPath(appKey,
+      `/models/${encodeURIComponent(type)}/${encodeURIComponent(key)}/revisions`,
+      workspaceKey), { method: 'POST' }),
+  diff: (identity: Identity, appKey: string, workspaceKey: string,
+    type: string, key: string, from?: number, to?: number) => {
+    const params = new URLSearchParams();
+    if (workspaceKey) params.set('workspaceKey', workspaceKey);
+    if (from != null) params.set('from', String(from));
+    if (to != null) params.set('to', String(to));
+    return requestJson<GovDiff>(identity,
+      `${BASE}/apps/${encodeURIComponent(appKey)}/models/`
+      + `${encodeURIComponent(type)}/${encodeURIComponent(key)}/diff`
+      + `?${params.toString()}`);
+  },
+  approvals: (identity: Identity, appKey: string, workspaceKey?: string) =>
+    requestJson<GovApproval[]>(identity,
+      appPath(appKey, '/approvals', workspaceKey)),
+  submitApproval: (identity: Identity, appKey: string,
+    workspaceKey: string, reason?: string) =>
+    requestJson<GovApproval>(identity,
+      appPath(appKey, '/approvals', workspaceKey), {
+        method: 'POST', body: JSON.stringify({ reason }),
+      }),
+  approval: (identity: Identity, id: number) =>
+    requestJson<GovApproval>(identity, `${BASE}/approvals/${id}`),
+  decide: (identity: Identity, id: number, approve: boolean,
+    reason?: string) =>
+    requestJson<GovApproval>(identity,
+      `${BASE}/approvals/${id}/${approve ? 'approve' : 'reject'}`, {
+        method: 'POST', body: JSON.stringify({ reason }),
+      }),
+  gitStatus: (identity: Identity, appKey: string, workspaceKey?: string) =>
+    requestJson<Record<string, unknown>>(identity,
+      appPath(appKey, '/git', workspaceKey)),
+  gitCommit: (identity: Identity, appKey: string, workspaceKey: string,
+    message?: string) =>
+    requestJson<{ commit: string; files: number; unchanged: boolean }>(
+      identity, appPath(appKey, '/git/commit', workspaceKey), {
+        method: 'POST', body: JSON.stringify({ message }),
+      }),
+  gitHistory: (identity: Identity, appKey: string, workspaceKey?: string) =>
+    requestJson<GovCommit[]>(identity,
+      appPath(appKey, '/git/history', workspaceKey)),
+  gitDiff: (identity: Identity, appKey: string, workspaceKey: string,
+    commit: string) =>
+    requestJson<{ commit: string; message?: string;
+      files: { status: string; path: string }[]; patch: string }>(
+      identity, appPath(appKey,
+        `/git/commits/${encodeURIComponent(commit)}/diff`, workspaceKey)),
+  gitRestore: (identity: Identity, appKey: string, workspaceKey: string,
+    commit: string) =>
+    requestJson<{ restored: unknown[]; failed: unknown[] }>(identity,
+      appPath(appKey, `/git/commits/${encodeURIComponent(commit)}/restore`,
+        workspaceKey), { method: 'POST' }),
+  gitPush: (identity: Identity, appKey: string, workspaceKey: string) =>
+    requestJson<{ status: string; detail?: string }>(identity,
+      appPath(appKey, '/git/push', workspaceKey), { method: 'POST' }),
+  roles: (identity: Identity, appKey: string, workspaceKey?: string) =>
+    requestJson<GovRoles>(identity, appPath(appKey, '/roles', workspaceKey)),
+  saveRole: (identity: Identity, appKey: string, workspaceKey: string,
+    body: GovRole) =>
+    requestJson<GovRole>(identity, appPath(appKey, '/roles', workspaceKey), {
+      method: 'POST', body: JSON.stringify(body),
+    }),
+  assign: (identity: Identity, appKey: string, workspaceKey: string,
+    body: { roleKey: string; subjectType: string; subjectKey: string }) =>
+    requestJson<GovRoles>(identity,
+      appPath(appKey, '/roles/assignments', workspaceKey), {
+        method: 'POST', body: JSON.stringify(body),
+      }),
+  deleteRole: (identity: Identity, appKey: string, workspaceKey: string,
+    roleKey: string) =>
+    requestJson<GovRoles>(identity, appPath(appKey,
+      `/roles/${encodeURIComponent(roleKey)}`, workspaceKey),
+      { method: 'DELETE' }),
+};
+
+export { app as governanceAppPath };

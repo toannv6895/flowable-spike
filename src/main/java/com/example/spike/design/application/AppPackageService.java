@@ -259,6 +259,56 @@ public class AppPackageService {
         }
     }
 
+    // --- governance seams (revision diff / approval / git) ---
+
+    /** One app model reference for governance snapshots. */
+    public record ModelRef(String type, String key, String refKey,
+                           String name, int registryVersion,
+                           String workspaceKey, String appKey) {
+    }
+
+    /** Latest models of an app (404 when the app is not in tenant). */
+    public List<ModelRef> appModelRefs(String tenantId, String appKey,
+                                       String workspaceKey) {
+        String tenant = tenant(tenantId);
+        DesignAppEntity app = requireApp(tenant, appKey, workspaceKey);
+        return latestAppModels(tenant, app).stream()
+                .map(m -> new ModelRef(m.getModelType(), m.getModelKey(),
+                        refKey(m), m.getName(), m.getVersion(),
+                        m.getWorkspaceKey(), m.getAppKey()))
+                .toList();
+    }
+
+    /** Workspace of an app in tenant (404 otherwise). */
+    public String appWorkspace(String tenantId, String appKey,
+                               String workspaceKey) {
+        return requireApp(tenant(tenantId), appKey, workspaceKey)
+                .getWorkspaceKey();
+    }
+
+    /** Current owning-module snapshot of one model, any of 24 types. */
+    public JsonNode snapshotModel(String tenantId, String type,
+                                  String refKey) {
+        return snapshotCurrent(tenant(tenantId), type, refKey).content();
+    }
+
+    /** Deploys one snapshot back through its owning module. */
+    public Integer deployModelSnapshot(String tenantId, String type,
+                                       String refKey, JsonNode snapshot,
+                                       String actor) {
+        return deploySnapshotContent(tenant(tenantId), type, refKey,
+                snapshot.deepCopy(), actor).deployedVersion();
+    }
+
+    /** Snapshots in the latest DEPLOYED package, keyed type/refKey. */
+    public Map<String, JsonNode> deployedSnapshots(String tenantId,
+                                                   String appKey,
+                                                   String workspaceKey) {
+        String tenant = tenant(tenantId);
+        DesignAppEntity app = requireApp(tenant, appKey, workspaceKey);
+        return baseline(tenant, app).snapshots();
+    }
+
     /**
      * Rolls back to an earlier package version's snapshots (the
      * previous version when {@code targetVersion} is null), stored as

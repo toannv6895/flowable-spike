@@ -41,6 +41,13 @@ public class DesignController {
     private final SequenceService sequences;
     private final ModelingAccessControl accessControl;
     private com.example.spike.identity.access.StepUpGuard stepUp;
+    private com.example.spike.governance.application.GovernanceService governance;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setGovernance(
+            com.example.spike.governance.application.GovernanceService governance) {
+        this.governance = governance;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setStepUp(com.example.spike.identity.access.StepUpGuard stepUp) {
@@ -121,7 +128,22 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        return registry.listModels(read(user, tenant, groups).effectiveTenant(),
+        var identity = read(user, tenant, groups);
+        if (governance != null && appKey != null && !appKey.isBlank()) {
+            try {
+                governance.requireAppPermission(identity, workspaceKey,
+                        appKey,
+                        com.example.spike.governance.domain
+                                .GovernanceConstants.VIEW);
+            } catch (com.example.spike.design.domain.DesignException e) {
+                // Unknown app in this tenant: list stays empty (tenant
+                // isolation), only a real app enforces view permission.
+                if (e.getStatus() != 404) {
+                    throw e;
+                }
+            }
+        }
+        return registry.listModels(identity.effectiveTenant(),
                 workspaceKey, appKey, type, q);
     }
 
@@ -132,6 +154,13 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
         var identity = write(user, tenant, groups);
+        if (governance != null && body != null
+                && body.hasNonNull("appKey")) {
+            governance.requireAppPermission(identity,
+                    text(body, "workspaceKey"), text(body, "appKey"),
+                    com.example.spike.governance.domain
+                            .GovernanceConstants.EDIT);
+        }
         return registry.saveModel(identity.effectiveTenant(), body,
                 identity.effectiveUser());
     }
@@ -187,6 +216,21 @@ public class DesignController {
         ModelingAccessControl.Identity identity = write(user, tenant, groups);
         if (stepUp != null) {
             stepUp.require(identity.effectiveTenant(), "deploy", request);
+        }
+        if (governance != null) {
+            governance.requireAppPermission(identity,
+                    text(body, "workspaceKey"), appKey,
+                    com.example.spike.governance.domain
+                            .GovernanceConstants.DEPLOY);
+            if (governance.approvalRequired(identity.effectiveTenant(),
+                    text(body, "workspaceKey"), appKey)) {
+                throw new com.example.spike.design.domain.DesignException(
+                        com.example.spike.governance.domain
+                                .GovernanceConstants.ERR_APPROVAL_REQUIRED,
+                        409, "Deployment approval is required for app '"
+                        + appKey + "'; submit an approval request and "
+                        + "deploy runs after another user approves");
+            }
         }
         return packages.deploy(identity.effectiveTenant(), appKey,
                 text(body, "workspaceKey"), identity.effectiveUser());

@@ -68,6 +68,7 @@ import { isNotFound, modelingApi, ModelingType } from '../api/modeling';
 import { resolveLabel } from '../formspike/schema';
 import { WorkspaceAppSettings } from './workspaceapp/WorkspaceAppSettings';
 import { ModelExplorer } from './ModelExplorer';
+import { GovernancePanel } from './GovernancePanel';
 
 const TYPE_ICON: Record<string, React.ReactNode> = {
   form: <FormOutlined />, page: <LayoutOutlined />, service: <ApiOutlined />,
@@ -166,6 +167,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
   // App package của app đang chọn (deploy/rollback toàn app).
   const [packageInfo, setPackageInfo] = useState<AppPackageInfo | null>(null);
   const [workspaceAppOpen, setWorkspaceAppOpen] = useState(false);
+  const [governanceOpen, setGovernanceOpen] = useState(false);
+  const [governanceModel, setGovernanceModel] =
+    useState<DesignModel | null>(null);
   const [packageBusy, setPackageBusy] = useState(false);
   useEffect(() => {
     if (!appKey) { setPackageInfo(null); return; }
@@ -552,6 +556,15 @@ export function DesignShell({ identity, utility, onUtilityChange,
           open={workspaceAppOpen}
           onClose={() => setWorkspaceAppOpen(false)}
         />
+        <GovernancePanel
+          identity={identity}
+          workspaceKey={workspaceKey}
+          appKey={appKey}
+          models={models}
+          initialModel={governanceModel}
+          open={governanceOpen}
+          onClose={() => setGovernanceOpen(false)}
+        />
         <div className="design-breadcrumb" aria-label={tr('design.breadcrumb')}>
           <button type="button" aria-label={tr('common.home')} title={tr('common.home')}
             className={screen === 'home' ? 'current' : ''}
@@ -770,6 +783,13 @@ export function DesignShell({ identity, utility, onUtilityChange,
                     && packageInfo.currentVersion == null)}
                 onClick={() => void runPackageAction('rollback')}>
                 <RollbackOutlined /></IconBtn>
+              <IconBtn label={tr('gov.title')}
+                disabled={!appKey}
+                onClick={() => {
+                  setGovernanceModel(null);
+                  setGovernanceOpen(true);
+                }}>
+                <SafetyCertificateOutlined /></IconBtn>
               <IconBtn label={tr('common.workspaceApp')}
                 disabled={!appKey}
                 onClick={() => setWorkspaceAppOpen(true)}>
@@ -805,6 +825,10 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 typeIcon={(model) => TYPE_ICON[model.type]
                   ?? <AppstoreOutlined />}
                 onOpen={openModel}
+                onHistory={(model) => {
+                  setGovernanceModel(model);
+                  setGovernanceOpen(true);
+                }}
                 onToggleStar={(model) => {
                   void designApi.starModel(
                     identity, model, !model.starred)
@@ -833,6 +857,13 @@ export function DesignShell({ identity, utility, onUtilityChange,
               disabled={savingAll || registeredDirty.length === 0}
               onClick={() => void onSaveAll()}>
               <SaveOutlined />
+            </IconBtn>
+            <IconBtn label={tr('gov.diff')} disabled={!selected}
+              onClick={() => {
+                setGovernanceModel(selected);
+                setGovernanceOpen(true);
+              }}>
+              <HistoryOutlined />
             </IconBtn>
             {openTabs.map((model) => (
               <span key={tabId(model)}
