@@ -1,0 +1,73 @@
+package com.example.spike.decisionservice.application;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import com.example.spike.notification.application.SrReference;
+import com.example.spike.notification.domain.SrReferenceKeys;
+import org.flowable.cmmn.api.delegate.DelegatePlanItemInstance;
+import org.flowable.cmmn.api.delegate.PlanItemJavaDelegate;
+import org.flowable.engine.delegate.DelegateExecution;
+import org.flowable.engine.delegate.JavaDelegate;
+import org.springframework.stereotype.Component;
+
+/**
+ * Decision service task delegate ({@code ${decisionServiceTask}}):
+ * a BPMN DMN/business-rule/service task or CMMN decision/service task
+ * whose sr:reference carries {@code decisionServiceKey} (excluding a
+ * decision table) evaluates the decision service with the execution
+ * variables and writes its outputs back as variables, plus
+ * {@code decisionServiceOutputs} for the whole map. Compiled at
+ * deploy by ModelTypeTaskCompiler.
+ */
+@Component("decisionServiceTask")
+public class DecisionServiceTask implements JavaDelegate,
+        PlanItemJavaDelegate {
+
+    private final DecisionServiceExecutionService execution;
+
+    public DecisionServiceTask(
+            DecisionServiceExecutionService execution) {
+        this.execution = execution;
+    }
+
+    @Override
+    public void execute(DelegateExecution execution) {
+        SrReference reference = SrReference.fromBpmn(
+                execution.getCurrentFlowElement().getExtensionElements());
+        Map<String, Object> variables =
+                new LinkedHashMap<>(execution.getVariables());
+        Map<String, Object> outputs = run(reference,
+                tenant(execution.getTenantId()), variables);
+        outputs.forEach(execution::setVariable);
+        execution.setVariable("decisionServiceOutputs", outputs);
+    }
+
+    @Override
+    public void execute(DelegatePlanItemInstance planItemInstance) {
+        SrReference reference = SrReference.fromCmmn(planItemInstance
+                .getPlanItemDefinition().getExtensionElements());
+        Map<String, Object> variables =
+                new LinkedHashMap<>(planItemInstance.getVariables());
+        Map<String, Object> outputs = run(reference,
+                tenant(planItemInstance.getTenantId()), variables);
+        outputs.forEach(planItemInstance::setVariable);
+        planItemInstance.setVariable("decisionServiceOutputs", outputs);
+    }
+
+    private Map<String, Object> run(SrReference reference, String tenant,
+                                    Map<String, Object> variables) {
+        String key = reference == null ? null
+                : reference.get(SrReferenceKeys.DECISION_SERVICE_KEY);
+        if (key == null) {
+            throw new IllegalStateException(
+                    "Decision service task has no decisionServiceKey");
+        }
+        return execution.evaluate(tenant, key, variables).outputs();
+    }
+
+    private String tenant(String tenantId) {
+        return tenantId == null || tenantId.isBlank()
+                ? "default" : tenantId;
+    }
+}

@@ -255,3 +255,146 @@ main+infra. Phần này thuộc batch song song, không nhận là model types.
 - Action editor chưa sửa mappedSubTypes/mappedSubStates/config/i18n
   (giữ round-trip content verbatim khi không sửa các field đó qua UI
   khác — lưu từ editor giữ nguyên field lạ trong content).
+
+## Đợt 2 — dashboardComponent + notification + decisionService (2026-12-18)
+
+Bằng chứng demo observed tối 2026-12-18 (cookie `__2`, dữ liệu test
+đã dọn; residue: 1 dashboardComponent test còn trong catalog Work
+không xoá được + definitions đã deploy không list/delete được).
+Registry 18 → **21 type**. Pattern đợt 1 giữ nguyên: module riêng,
+`GET/PUT/DELETE /api/platform-api/<type>-models[/{key}]`, versioned
+soft-delete unique `(tenant,key,version)`, content verbatim
+unknown-field round-trip, Design gate, tenant khác 404, delete 409
+qua `ModelReferenceScanner` (mở rộng nguồn dashboard `widgets_json`
++ SLA definitions), seed 2 lớp (`loanCasesByStatus`,
+`loanTaskNotification`, `loanDecisionService`), app package
+snapshot/deploy (order: `service → notification → sla → … → action
+→ dashboardComponent → form → … → dmn → decisionService → bpmn →
+cmmn`). Flyway **V10** một file: 3 bảng definition +
+`notification_email_queue.notification_key/version/task_id`.
+Credential field trong content bị từ chối trừ `secret://...`
+(`ModelContentGuard`, cả 3 type).
+
+### dashboardComponent — done (core)
+- Content theo schema observed (`type value|pieChart|barChart|
+  lineChart|table`, `category agent|case|process|task|null`,
+  `inputParameters`, `queryModel{key}`, `configuration`, `options`,
+  `queryResultMapping.aggregationDefinitions`, `previewData`).
+  Demo không validator server; local validate cấu trúc (own).
+- Runtime catalog `GET /api/platform-api/dashboard-component-definitions`
+  (gate Work), `POST .../{key}/query`; không queryModel/source suy
+  được → 404 khớp observed. Data qua `queryModel` (thêm
+  `DatasourceTypes.QUERY_MODEL` vào `PageDataService.resolveRows`
+  gọi `QueryExecutionService`) hoặc source local
+  `cases|processes|tasks|slaDefinitions` (**own extension**;
+  category fallback case/process/task).
+- Dashboard widget `type:"component"` instance
+  `{id,componentKey,pinnedVersion?,title?,span,favorite}`: latest
+  mặc định, pinned + `updateAvailable`, `componentMissing` khi
+  definition mất; endpoint `POST /api/dashboards/{key}/components/
+  {widgetId}/query`. Render value→KPI, bar/pie/line (pie/line SVG
+  thật tối thiểu), table→datatable. Drawer thêm từ catalog.
+- Sửa nợ DashboardService: lookup theo owner, shared xem được nhưng
+  không own → 403, invisible → 404 (hết leak existence).
+- Editor Design: type/category/source hoặc queryModel/input
+  parameters/aggregate/preview thật.
+
+### notification — done (core), partial ghi dưới
+- Content entries theo schema observed (14 event, delivery
+  email/teams, 15 recipient kind, title/body source
+  text/template/default, template keys, botRegistrationKey giữ
+  round-trip). Validate rỗng → `missingNotificationEntries` khớp
+  observed.
+- Email thật qua queue hiện có (`QUEUED` khi SMTP tắt, stamp
+  notification key/version/task id). **Teams → 422
+  `NOTIFICATION_DELIVERY_UNSUPPORTED`, không fake** (email+teams:
+  email vẫn queue, reason ghi teams unsupported).
+- Recipients resolve: taskAssignee/owner, candidate users/groups,
+  participants/watchers, initiator, involved, instance owner/
+  assignee, linkedUser, users/groups explicit (group members qua
+  canonical directory, email qua org routing; không bịa email).
+  Condition qua `SafeExpressionEvaluator`. Title/body text
+  `${path}`; template nối text template model thật (document
+  template → 422); **default source là own-decision** (demo chưa
+  observed semantics).
+- Preview không ghi queue; test-send ghi queue; required parameter
+  thiếu → 400 (test-send) / skip có reason (lifecycle).
+- Trigger: BPMN/CMMN notification task (prop
+  `notificationKey`+`customEventKey`, delegate `notificationTask`)
+  raise custom; lifecycle hooks BPMN/CMMN qua engine listener
+  (instanceCreated/Completed/Cancelled, taskCreated/Assigned/
+  Completed, businessStatusChanged) after-commit, model áp dụng
+  qua biến `notificationKey(s)` hoặc `links:[{scopeType,
+  definitionKey}]` (**shape links own-decision**, demo chỉ observed
+  link 3 tầng). SLA email action: `notificationKey` delegate cho
+  model; `bodyType=template`+`bodyTemplateModel` render thật (lấp
+  gap cũ backend bỏ qua).
+- Editor entries + input parameters + preview/test-send.
+
+### decisionService — done (core), partial ghi dưới
+- Content local tương thích khái niệm observed:
+  `outputDecisions`/`encapsulatedDecisions` (entry DMN key hoặc
+  `{decisionKey,decisionId?,inputMappings,outputMappings}`),
+  global mappings, nhận cả stencil shape
+  `properties.decisiontablereference={id,key}`, unknown round-trip.
+  **Không stencil canvas đầy đủ**; editor 2 section + DMN picker +
+  mapping + chạy thử.
+- Validate rỗng → `noDecisionService`, chưa link →
+  `decisionWithoutDecisionTable` (khớp observed), DMN không tồn
+  tại → 422, decisionId phải có trong DMN XML; deploy luôn DMN
+  đích.
+- `DmnRuntimeService.evaluateDecision(tenant,dmnKey,decisionId,vars)`
+  evaluate decision con qua engine thật. Orchestration
+  encapsulated→output theo dependency/mapping, cycle → 422, trả
+  `outputs+steps`, COLLECT multi-row → `<key>Results`.
+  `POST .../decision-service-models/{key}/evaluate` (+alias execute).
+- BPMN/CMMN prop `decisionServiceKey` loại trừ `decisionKey`
+  (editor + validator + deploy 422 khi cả hai), compile delegate
+  `${decisionServiceTask}` qua `ModelTypeTaskCompiler` (cả
+  notification task), simulation nhánh tương ứng (notification
+  simulation chỉ preview, không queue).
+
+### Verify đợt 2 (số thật, 2026-12-18)
+- Backend `ModelTypesBatch2Test` **5/5 PASS**: catalog/data
+  source+queryModel/no-query 404/required param/pinned+
+  updateAvailable/delete 409/dashboard leak 404 vs shared 403;
+  notification validation/preview không queue/test-send QUEUED+
+  stamp/teams 422/required 400/template body; notification task +
+  lifecycle hooks BPMN/CMMN; decisionService orchestration
+  encapsulated→output/cycle 422/tenant 404/task BPMN+CMMN; app
+  package order.
+- Regression targeted **24/24 PASS**: `ModelTypesBatchTest` 7,
+  `ModelingE2eRuntimeTest` 2, `LifecycleAutomationTest` 7,
+  `SlaDashboardTest` 2, `DesignHttpTest` 5,
+  `SlaEmailNotificationSenderTest` 1.
+- Frontend vitest **443/443 PASS** (45 file), build vite PASS,
+  `tsc --noEmit` còn 1 lỗi có sẵn (`pageBuilder.ts`), không lỗi
+  mới (lỗi `dashed` DashboardsPanel đã sửa khi chạm file).
+- Browser Chromium thật (`docs/evidence-model-types-2/`, 6
+  screenshot): Home seed 3 model, dashboardComponent editor preview
+  `active=1`, notification preview + test-send `QUEUED`,
+  decisionService chạy thử `APPROVE`, Work Dashboards tạo
+  dashboard + thêm component từ catalog render bar `active 1`,
+  mobile 390 overflow 0, **exception 0** (console: favicon 404 +
+  package/status 404 chưa deploy package — không phải pageerror).
+  Stack đã tắt sau test.
+
+### Partial / nợ đợt 2 (ghi thẳng)
+- Teams unsupported 422; notification `default` source + `links`
+  shape own-decision; hooks `taskCancelled`, `stageStarted`,
+  `stageCompleted`, `milestoneReached`, `identityLinkAdded/Removed`
+  chưa nối; CMMN `CASE_ENDED` không phân biệt cancel; identity
+  links của task đã completed có thể mất nên
+  candidate/participant/watcher rỗng ở taskCompleted.
+- Dashboard component source local là own extension; editor chưa
+  sửa `subType`/`options`/`previewData`/columns chi tiết (round-trip
+  giữ nguyên).
+- DecisionService không stencil canvas; decision id engine-global
+  theo tenant — hai DMN model trùng decision id collide, bản deploy
+  sau thắng.
+- Không editor lock (như đợt 1). Flyway V10 chưa validate trên
+  Postgres thật (nợ V3–V10). Không redeploy AWS, không dùng cookie
+  thêm trong batch này.
+- Seed `ensureSeed` race khi 2 request đầu tiên đồng thời (lộ ở
+  action seed đợt 1: unique violation 500 một lần, sau seed xong
+  không lặp) — chưa sửa, ghi nợ chung pattern.

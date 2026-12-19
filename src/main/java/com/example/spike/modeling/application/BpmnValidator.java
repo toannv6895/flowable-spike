@@ -201,10 +201,20 @@ public class BpmnValidator {
                         "Node '" + id + "' parent '" + parentId + "' is not a node"));
             }
             if ("dmntask".equals(type) || "businessruletask".equals(type)) {
-                if (propsText(node, "decisionKey") == null) {
+                boolean hasTable = propsText(node, "decisionKey") != null;
+                boolean hasService =
+                        propsText(node, "decisionServiceKey") != null;
+                if (hasTable && hasService) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.BPMN_DMN_DECISION_MISSING,
+                            "DMN task '" + id + "' references both a "
+                                    + "decision table and a decision "
+                                    + "service; choose one"));
+                } else if (!hasTable && !hasService) {
                     problems.add(ValidationProblem.warning(
                             ProblemIds.BPMN_DMN_DECISION_MISSING,
-                            "DMN task '" + id + "' has no decisionKey"));
+                            "DMN task '" + id + "' has no decisionKey "
+                                    + "or decisionServiceKey"));
                 }
             }
             String slaKey = propsText(node, "slaKey");
@@ -259,7 +269,8 @@ public class BpmnValidator {
                         ProblemIds.BPMN_DATA_OBJECT_NAME_MISSING,
                         "Data object '" + id + "' has no variable name"));
             }
-            if (ENGINE_UNSUPPORTED_TYPES.contains(type)) {
+            if (ENGINE_UNSUPPORTED_TYPES.contains(type)
+                    && propsText(node, "decisionServiceKey") == null) {
                 problems.add(ValidationProblem.warning(
                         ProblemIds.BPMN_ENGINE_NOT_SUPPORTED,
                         "Element '" + id + "' (" + type + ") is not executed "

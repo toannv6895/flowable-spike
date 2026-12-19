@@ -7,7 +7,8 @@ import { FormApiError, requestJson } from '../formspike/api';
 export type ModelType =
   | 'form' | 'page' | 'service' | 'dataDictionary' | 'dataObject'
   | 'masterData' | 'sla' | 'bpmn' | 'cmmn' | 'dmn' | 'event' | 'channel'
-  | 'document' | 'template' | 'action' | 'query' | 'security' | 'sequence';
+  | 'document' | 'template' | 'action' | 'query' | 'security' | 'sequence'
+  | 'dashboardComponent' | 'notification' | 'decisionService';
 
 export const MODEL_TYPES: { type: ModelType; label: string }[] = [
   { type: 'form', label: 'Form' },
@@ -28,6 +29,9 @@ export const MODEL_TYPES: { type: ModelType; label: string }[] = [
   { type: 'query', label: 'Query' },
   { type: 'security', label: 'Security' },
   { type: 'sequence', label: 'Sequence' },
+  { type: 'dashboardComponent', label: 'Dashboard Component' },
+  { type: 'notification', label: 'Notification' },
+  { type: 'decisionService', label: 'Decision Service' },
 ];
 
 export interface DesignWorkspace {

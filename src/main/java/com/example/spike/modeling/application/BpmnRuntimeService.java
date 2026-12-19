@@ -59,6 +59,7 @@ public class BpmnRuntimeService {
     private final StandardLoopCompiler standardLoopCompiler;
     private final AdhocSubProcessCompiler adhocSubProcessCompiler;
     private final HttpTaskCompiler httpTaskCompiler;
+    private final ModelTypeTaskCompiler modelTypeTaskCompiler;
     private final SecurityPolicyService securityPolicyService;
     private final ModelingValidationService validationService;
     private final AuthorityEnforcementService authorityEnforcement;
@@ -77,6 +78,7 @@ public class BpmnRuntimeService {
                               StandardLoopCompiler standardLoopCompiler,
                               AdhocSubProcessCompiler adhocSubProcessCompiler,
                               HttpTaskCompiler httpTaskCompiler,
+                              ModelTypeTaskCompiler modelTypeTaskCompiler,
                               SecurityPolicyService securityPolicyService,
                               ModelingValidationService validationService,
                               AuthorityEnforcementService authorityEnforcement,
@@ -94,6 +96,7 @@ public class BpmnRuntimeService {
         this.standardLoopCompiler = standardLoopCompiler;
         this.adhocSubProcessCompiler = adhocSubProcessCompiler;
         this.httpTaskCompiler = httpTaskCompiler;
+        this.modelTypeTaskCompiler = modelTypeTaskCompiler;
         this.securityPolicyService = securityPolicyService;
         this.validationService = validationService;
         this.authorityEnforcement = authorityEnforcement;
@@ -119,7 +122,7 @@ public class BpmnRuntimeService {
         // throw/catch -> direct flows, standard loop -> gateway
         // loop-back. Shapes a compiler cannot rewrite safely throw a
         // clear 422 instead of deploying a silently weaker model.
-        String xml = httpTaskCompiler.compile(
+        String xml = modelTypeTaskCompiler.compile(httpTaskCompiler.compile(
                 adhocSubProcessCompiler.compile(
                         standardLoopCompiler.compile(linkEventCompiler
                                 .compile(complexGatewayCompiler.compile(
@@ -131,7 +134,7 @@ public class BpmnRuntimeService {
                                                                         key,
                                                                         definition.content()),
                                                         key,
-                                                        definition.content())))))));
+                                                        definition.content()))))))));
         try {
             var builder = repositoryService.createDeployment()
                     .name(key)
@@ -472,9 +475,12 @@ public class BpmnRuntimeService {
                         .toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
                 String id = node.hasNonNull("id")
                         ? node.get("id").asText("") : "?";
+                boolean decisionServiceTask = node.hasNonNull("props")
+                        && node.get("props").hasNonNull("decisionServiceKey");
                 if (BpmnValidator.MODELING_ONLY_TYPES.contains(normalized)
-                        || BpmnValidator.ENGINE_UNSUPPORTED_TYPES
-                                .contains(normalized)) {
+                        || (BpmnValidator.ENGINE_UNSUPPORTED_TYPES
+                                .contains(normalized)
+                                && !decisionServiceTask)) {
                     blocked.add(type + " '" + id + "'");
                 } else if (BpmnValidator.COMPILABLE_TYPES.contains(normalized)
                         && definition.xml() != null
@@ -485,7 +491,8 @@ public class BpmnRuntimeService {
         }
         if (blocked.isEmpty() && definition.xml() != null
                 && Pattern.compile("<(?:[A-Za-z0-9_]+:)?businessRuleTask[\\s>]")
-                        .matcher(definition.xml()).find()) {
+                        .matcher(definition.xml()).find()
+                && !definition.xml().contains("decisionServiceKey")) {
             blocked.add("businessRuleTask");
         }
         if (!blocked.isEmpty()) {

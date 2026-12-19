@@ -25,10 +25,17 @@ public final class ModelTypes {
     public static final String QUERY = "query";
     public static final String SECURITY = "security";
     public static final String SEQUENCE = "sequence";
+    // Model types đợt 2 (observed demo types 2026-12-18 evening):
+    // dashboardComponent/notification/decisionService, each with its
+    // own versioned definition table. Type strings match the demo.
+    public static final String DASHBOARD_COMPONENT = "dashboardComponent";
+    public static final String NOTIFICATION = "notification";
+    public static final String DECISION_SERVICE = "decisionService";
 
     public static final List<String> ALL = List.of(FORM, PAGE, SERVICE, DATA_DICTIONARY,
             DATA_OBJECT, MASTER_DATA, SLA, BPMN, CMMN, DMN, EVENT, CHANNEL, DOCUMENT, TEMPLATE,
-            ACTION, QUERY, SECURITY, SEQUENCE);
+            ACTION, QUERY, SECURITY, SEQUENCE,
+            DASHBOARD_COMPONENT, NOTIFICATION, DECISION_SERVICE);
 
     private ModelTypes() {
     }

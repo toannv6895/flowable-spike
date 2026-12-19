@@ -87,6 +87,69 @@ public class DmnRuntimeService {
         }
     }
 
+    /**
+     * Evaluates one decision inside a DMN model: {@code decisionId}
+     * null/blank means the main decision (key = model key), otherwise
+     * the named sub-decision of the same DMN XML, through the real
+     * engine. Partial: decision ids are engine-global per tenant, so
+     * two DMN models declaring the same decision id collide (the
+     * latest deployed wins) — recorded in the status doc.
+     */
+    public EvaluateResult evaluateDecision(String tenantId, String key,
+                                           String decisionId,
+                                           Map<String, Object> variables) {
+        definitionService.getRequired(tenantId, ModelingTypes.DMN, key);
+        String decisionKey = decisionId == null || decisionId.isBlank()
+                ? key : decisionId.trim();
+        if (latestDeployed(tenantId, decisionKey) == null) {
+            deploy(tenantId, key);
+        }
+        if (latestDeployed(tenantId, decisionKey) == null) {
+            throw new ModelingException(ErrorCodes.EVALUATE_FAILED, 422,
+                    "DMN model '" + key + "' has no decision '"
+                            + decisionKey + "'");
+        }
+        try {
+            ExecuteDecisionBuilder builder = dmnDecisionService
+                    .createExecuteDecisionBuilder()
+                    .decisionKey(decisionKey)
+                    .variables(variables);
+            String engineTenant = EngineTenant.engineTenantId(tenantId);
+            if (engineTenant != null) {
+                builder.tenantId(engineTenant);
+            }
+            List<Map<String, Object>> results = builder.execute();
+            Map<String, Object> result = results == null
+                    || results.isEmpty() ? null : results.get(0);
+            return new EvaluateResult(
+                    results == null ? List.of() : results, result);
+        } catch (ModelingException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new ModelingException(ErrorCodes.EVALUATE_FAILED, 422,
+                    "DMN evaluate failed for decision '" + decisionKey
+                            + "' of '" + key + "': " + e.getMessage());
+        }
+    }
+
+    /** Decision ids declared in the DMN XML (editor picker/validate). */
+    public List<String> decisionIds(String tenantId, String key) {
+        ModelingDefinition definition = definitionService.getRequired(
+                tenantId, ModelingTypes.DMN, key);
+        String xml = definition.xml();
+        if (xml == null || xml.isBlank()) {
+            return List.of();
+        }
+        List<String> ids = new java.util.ArrayList<>();
+        var matcher = java.util.regex.Pattern
+                .compile("<(?:[A-Za-z0-9_]+:)?decision\\s[^>]*\\bid=\"([^\"]+)\"")
+                .matcher(xml);
+        while (matcher.find()) {
+            ids.add(matcher.group(1));
+        }
+        return ids;
+    }
+
     public EvaluateResult evaluate(String tenantId, String key, Map<String, Object> variables) {
         // 404 for another tenant's (or a missing) definition before touching the engine.
         definitionService.getRequired(tenantId, ModelingTypes.DMN, key);

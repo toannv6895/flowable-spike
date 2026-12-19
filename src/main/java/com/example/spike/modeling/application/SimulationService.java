@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.example.spike.decisionservice.application.DecisionServiceExecutionService;
 import com.example.spike.modeling.api.SimulationRequest;
+import com.example.spike.notification.application.NotificationRuntimeService;
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
@@ -153,6 +155,10 @@ public class SimulationService {
     private final org.flowable.cmmn.api.CmmnRuntimeService cmmnEngine;
     private final CmmnTaskService cmmnTaskService;
     private final CmmnHistoryService cmmnHistoryService;
+    private final org.springframework.beans.factory.ObjectProvider<
+            DecisionServiceExecutionService> decisionServices;
+    private final org.springframework.beans.factory.ObjectProvider<
+            NotificationRuntimeService> notifications;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public SimulationService(ModelingDefinitionService definitionService,
@@ -168,7 +174,13 @@ public class SimulationService {
                              HistoryService historyService,
                              org.flowable.cmmn.api.CmmnRuntimeService cmmnEngine,
                              CmmnTaskService cmmnTaskService,
-                             CmmnHistoryService cmmnHistoryService) {
+                             CmmnHistoryService cmmnHistoryService,
+                             org.springframework.beans.factory.ObjectProvider<
+                                     DecisionServiceExecutionService>
+                                     decisionServices,
+                             org.springframework.beans.factory.ObjectProvider<
+                                     NotificationRuntimeService>
+                                     notifications) {
         this.definitionService = definitionService;
         this.expressions = expressions;
         this.serviceExecutionService = serviceExecutionService;
@@ -183,6 +195,8 @@ public class SimulationService {
         this.cmmnEngine = cmmnEngine;
         this.cmmnTaskService = cmmnTaskService;
         this.cmmnHistoryService = cmmnHistoryService;
+        this.decisionServices = decisionServices;
+        this.notifications = notifications;
     }
 
     public SimulationResult step(String tenantId, String userId,
@@ -402,11 +416,14 @@ public class SimulationService {
         try {
             switch (node.type() == null ? "" : node.type()) {
                 case "scriptTask" -> executeScript(node, state);
-                case "serviceTask", "sendTask" -> {
-                    if (node.prop("serviceKey") != null) {
-                        executeService(caller, node, state);
-                    } else if (node.prop("decisionKey") != null) {
+                case "serviceTask", "sendTask", "task" -> {
+                    if (node.prop("notificationKey") != null) {
+                        executeNotification(caller, node, state);
+                    } else if (node.prop("decisionServiceKey") != null
+                            || node.prop("decisionKey") != null) {
                         executeDecision(caller, node, state);
+                    } else if (node.prop("serviceKey") != null) {
+                        executeService(caller, node, state);
                     } else {
                         state.log(node, "service",
                                 "Service task without serviceKey: "
@@ -502,8 +519,74 @@ public class SimulationService {
                 + operationKey + " executed");
     }
 
+    private void executeNotification(Caller caller, Node node,
+                                     State state) {
+        String notificationKey = node.prop("notificationKey");
+        String customEventKey = node.prop("customEventKey");
+        try {
+            var context = NotificationRuntimeService.Context
+                    .builder(caller.tenantId(), "custom")
+                    .customEventKey(customEventKey)
+                    .variables(new LinkedHashMap<>(state.variables))
+                    .taskAssignee(state.variables.get("assignee") == null
+                            ? null : String.valueOf(
+                                    state.variables.get("assignee")))
+                    .initiator(state.variables.get("initiator") == null
+                            ? caller.userId() : String.valueOf(
+                                    state.variables.get("initiator")))
+                    .build();
+            // Simulation previews only: no mail is queued.
+            var outcomes = notifications.getObject().preview(
+                    caller.tenantId(), notificationKey, context);
+            state.variables.put("notificationStatus",
+                    outcomes.isEmpty() ? "NO_ENTRY"
+                            : outcomes.get(0).status());
+            state.log(node, "notification",
+                    "Notification '" + notificationKey
+                            + "' previewed (not queued): " + outcomes);
+        } catch (RuntimeException e) {
+            throw new NodeExecutionException("NOTIFICATION_FAILED",
+                    "Notification '" + notificationKey + "' failed: "
+                            + e.getMessage());
+        }
+    }
+
     private void executeDecision(Caller caller, Node node, State state) {
+        String decisionServiceKey = node.prop("decisionServiceKey");
         String decisionKey = node.prop("decisionKey", "decisionRef");
+        if (decisionServiceKey != null && decisionKey != null) {
+            throw new NodeExecutionException("DECISION_AMBIGUOUS",
+                    "Decision task '" + node.id() + "' references both "
+                            + "a decision table and a decision service");
+        }
+        if (decisionServiceKey != null) {
+            Map<String, Object> inputs =
+                    new LinkedHashMap<>(state.variables);
+            applyMapping(node.prop("decisionMapping", "mappingIn"),
+                    state.variables, inputs);
+            Map<String, Object> outputs;
+            try {
+                outputs = decisionServices.getObject().evaluate(
+                        caller.tenantId(), decisionServiceKey, inputs)
+                        .outputs();
+            } catch (RuntimeException e) {
+                throw new NodeExecutionException(
+                        "DECISION_SERVICE_FAILED",
+                        "Decision service '" + decisionServiceKey
+                                + "' failed: " + e.getMessage());
+            }
+            String resultVariable = node.prop("resultVariable");
+            if (resultVariable != null) {
+                state.variables.put(resultVariable, outputs);
+            } else if (!applyMapping(node.prop("mappingOut"), outputs,
+                    state.variables)) {
+                state.variables.putAll(outputs);
+            }
+            state.log(node, "decision",
+                    "Decision service '" + decisionServiceKey
+                            + "' evaluated: " + outputs);
+            return;
+        }
         if (decisionKey == null) {
             state.log(node, "decision",
                     "Decision task without decisionKey: passed through "

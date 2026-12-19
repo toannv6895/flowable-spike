@@ -76,6 +76,11 @@ export interface BpmnNodeProps {
   script?: string;
   scriptFormat?: string;
   decisionKey?: string;
+  /** Decision service model (loại trừ decisionKey). */
+  decisionServiceKey?: string;
+  /** Notification model cho service/send task. */
+  notificationKey?: string;
+  customEventKey?: string;
   /** Mapping biến vào/ra DMN dạng text, vd salary=salary; approved=approved. */
   decisionMapping?: string;
   resultVariable?: string;
@@ -465,7 +470,9 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
     for (const field of ['assignee', 'formKey', 'slaKey', 'serviceKey',
       'operationKey', 'mappingIn', 'mappingOut', 'eventKey', 'dataObjectKey', 'timerDuration',
       'errorCode', 'parentId', 'messageName', 'script', 'scriptFormat',
-      'decisionKey', 'decisionMapping', 'resultVariable', 'calledElement',
+      'decisionKey', 'decisionServiceKey', 'notificationKey',
+      'customEventKey', 'decisionMapping', 'resultVariable',
+      'calledElement',
       'candidateUsers', 'candidateGroups', 'dueDate', 'priority', 'category',
       'assignmentTarget', 'authorityAmountVariable',
       'documentation', 'listeners', 'multiInstance', 'miCollection',
@@ -660,6 +667,9 @@ export const SR_MODDLE = {
       { name: 'eventKey', isAttr: true, type: 'String' },
       { name: 'dataObjectKey', isAttr: true, type: 'String' },
       { name: 'decisionKey', isAttr: true, type: 'String' },
+      { name: 'decisionServiceKey', isAttr: true, type: 'String' },
+      { name: 'notificationKey', isAttr: true, type: 'String' },
+      { name: 'customEventKey', isAttr: true, type: 'String' },
       { name: 'decisionMapping', isAttr: true, type: 'String' },
       { name: 'assignmentTarget', isAttr: true, type: 'String' },
       { name: 'authorityEnforce', isAttr: true, type: 'String' },

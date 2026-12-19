@@ -61,7 +61,7 @@ public class DashboardController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var id = access.identity(user, tenant, groups);
-        service.delete(id.effectiveTenant(), user(id), key);
+        service.delete(id.effectiveTenant(), user(id), id.groups(), key);
         return ResponseEntity.noContent().build();
     }
 
@@ -76,6 +76,18 @@ public class DashboardController {
                 params.get("orderBy"), params.get("orderDir"), params.get("keyword"),
                 params, params.get("sorts"));
         return service.widgetData(id.effectiveTenant(), user(id), id.groups(), key, widgetId, query);
+    }
+
+    @PostMapping("/{key}/components/{widgetId}/query")
+    public Map<String, Object> componentData(@PathVariable String key,
+            @PathVariable String widgetId,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var id = access.identity(user, tenant, groups);
+        return service.componentData(id.effectiveTenant(), user(id),
+                id.groups(), key, widgetId, body);
     }
 
     private String user(FormAccessControl.Identity id) {

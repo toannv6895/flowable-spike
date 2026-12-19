@@ -10,6 +10,7 @@ import {
 } from '../api/client';
 import { workApi } from '../formspike/api';
 import { eventApi } from './eventregistry/api';
+import { modelTypesApi } from './modeltypes/api';
 
 export interface WhereUsedHit {
   model: DesignModel;
@@ -107,6 +108,18 @@ export async function fetchAppContents(
     sla: () => slaApi.listDefinitions(identity),
     event: () => eventApi.listEvents(identity),
     channel: () => eventApi.listChannels(identity),
+    action: async () => (await modelTypesApi.list(identity, 'action')).items,
+    query: async () => (await modelTypesApi.list(identity, 'query')).items,
+    security: async () =>
+      (await modelTypesApi.list(identity, 'security')).items,
+    sequence: async () =>
+      (await modelTypesApi.list(identity, 'sequence')).items,
+    dashboardComponent: async () =>
+      (await modelTypesApi.list(identity, 'dashboardComponent')).items,
+    notification: async () =>
+      (await modelTypesApi.list(identity, 'notification')).items,
+    decisionService: async () =>
+      (await modelTypesApi.list(identity, 'decisionService')).items,
   };
   const jobs: Promise<void>[] = [];
   for (const [type, typeModels] of byType) {

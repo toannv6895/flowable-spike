@@ -4,6 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.dashboard.infrastructure.persistence.DashboardEntity;
+import com.example.spike.dashboard.infrastructure.persistence.DashboardRepository;
 import com.example.spike.design.infrastructure.persistence.DesignModelEntity;
 import com.example.spike.design.infrastructure.persistence.DesignModelRepository;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionEntity;
@@ -12,11 +14,14 @@ import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionE
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionEntity;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
+import com.example.spike.sla.infrastructure.persistence.SlaDefinitionEntity;
+import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
 import org.springframework.stereotype.Component;
 
 /**
  * Finds models that reference a model key, for the delete-409 guard of
- * the đợt-1 model types (action/query/security/sequence). Scans the
+ * the đợt-1/2 model types (action/query/security/sequence/
+dashboardComponent/notification/decisionService). Scans the
  * latest version of every design-registry model (inline content),
  * modeling definition (editor content + XML, where
  * securityPolicyKey/sequenceKey live), and form/page definition
@@ -32,15 +37,21 @@ public class ModelReferenceScanner {
     private final ModelingDefinitionRepository modelingDefinitions;
     private final FormDefinitionRepository formDefinitions;
     private final PageDefinitionRepository pageDefinitions;
+    private final DashboardRepository dashboards;
+    private final SlaDefinitionRepository slaDefinitions;
 
     public ModelReferenceScanner(DesignModelRepository designModels,
                                  ModelingDefinitionRepository modelingDefinitions,
                                  FormDefinitionRepository formDefinitions,
-                                 PageDefinitionRepository pageDefinitions) {
+                                 PageDefinitionRepository pageDefinitions,
+                                 DashboardRepository dashboards,
+                                 SlaDefinitionRepository slaDefinitions) {
         this.designModels = designModels;
         this.modelingDefinitions = modelingDefinitions;
         this.formDefinitions = formDefinitions;
         this.pageDefinitions = pageDefinitions;
+        this.dashboards = dashboards;
+        this.slaDefinitions = slaDefinitions;
     }
 
     /** Referencing models as "type/key" labels, latest versions only. */
@@ -104,6 +115,27 @@ public class ModelReferenceScanner {
             if (contains(row.getDefinitionJson(), quoted)) {
                 found.put("page/" + row.getPageKey(),
                         "page/" + row.getPageKey());
+            }
+        }
+        // Đợt 2 sources: dashboard widgets_json (dashboardComponent
+        // instances live there) and SLA definitions (notificationKey /
+        // bodyTemplateModel in email actions).
+        for (DashboardEntity row : dashboards
+                .findByTenantIdOrderByFavoriteDescUpdatedAtDesc(tenant)) {
+            if (contains(row.getWidgetsJson(), quoted)) {
+                String label = "dashboard/" + row.getDashboardKey();
+                found.put(label, label);
+            }
+        }
+        Map<String, SlaDefinitionEntity> latestSla = new LinkedHashMap<>();
+        for (SlaDefinitionEntity row : slaDefinitions
+                .findByTenantIdOrderBySlaKeyAscVersionDesc(tenant)) {
+            latestSla.putIfAbsent(row.getSlaKey(), row);
+        }
+        for (SlaDefinitionEntity row : latestSla.values()) {
+            if (contains(row.getDefinitionJson(), quoted)) {
+                String label = "sla/" + row.getSlaKey();
+                found.put(label, label);
             }
         }
         return List.copyOf(found.values());

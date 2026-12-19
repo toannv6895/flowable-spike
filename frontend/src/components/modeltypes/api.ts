@@ -12,6 +12,10 @@ const PATHS: Record<ModelType1, string> = {
   query: '/api/platform-api/query-models',
   security: '/api/platform-api/security-models',
   sequence: '/api/platform-api/sequence-models',
+  dashboardComponent:
+    '/api/platform-api/dashboard-component-models',
+  notification: '/api/platform-api/notification-models',
+  decisionService: '/api/platform-api/decision-service-models',
 };
 
 export const modelTypesApi = {
@@ -63,6 +67,38 @@ export const modelTypesApi = {
       { method: 'POST', body: JSON.stringify({
         ...body, page: Math.max(0, (body.page ?? 1) - 1),
       }) }),
+
+  // Đợt 2 runtime: catalog/query component, preview/test-send
+  // notification, evaluate decision service.
+  componentCatalog: (identity: Identity) =>
+    requestJson<{ items: Record<string, unknown>[] }>(identity,
+      '/api/platform-api/dashboard-component-definitions'),
+  componentQuery: (identity: Identity, key: string, body: {
+    parameters?: Record<string, unknown>;
+    configuration?: Record<string, unknown>;
+    pinnedVersion?: number; title?: string;
+  }) => requestJson<Record<string, unknown>>(identity,
+    '/api/platform-api/dashboard-component-definitions/'
+    + `${encodeURIComponent(key)}/query`,
+    { method: 'POST', body: JSON.stringify(body) }),
+  notificationPreview: (identity: Identity, key: string,
+    body: Record<string, unknown>) =>
+    requestJson<{ items: Record<string, unknown>[] }>(identity,
+      `/api/platform-api/notification-models/${encodeURIComponent(key)}/preview`,
+      { method: 'POST', body: JSON.stringify(body) }),
+  notificationTestSend: (identity: Identity, key: string,
+    body: Record<string, unknown>) =>
+    requestJson<{ items: Record<string, unknown>[] }>(identity,
+      `/api/platform-api/notification-models/${encodeURIComponent(key)}/test-send`,
+      { method: 'POST', body: JSON.stringify(body) }),
+  decisionServiceEvaluate: (identity: Identity, key: string,
+    variables: Record<string, unknown>) =>
+    requestJson<{
+      outputs: Record<string, unknown>;
+      steps: Record<string, unknown>[];
+    }>(identity,
+      `/api/platform-api/decision-service-models/${encodeURIComponent(key)}/evaluate`,
+      { method: 'POST', body: JSON.stringify({ variables }) }),
 
   sequenceNext: (identity: Identity, key: string, count = 1) =>
     requestJson<{ formattedValue?: string; formattedValues?: string[] }>(

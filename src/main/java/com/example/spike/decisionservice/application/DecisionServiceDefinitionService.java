@@ -1,0 +1,389 @@
+package com.example.spike.decisionservice.application;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import com.example.spike.decisionservice.domain.DecisionServiceConstants;
+import com.example.spike.decisionservice.domain.DecisionServiceException;
+import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionEntity;
+import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
+import com.example.spike.design.application.ModelContentGuard;
+import com.example.spike.design.application.ModelReferenceScanner;
+import com.example.spike.design.domain.ModelTypes;
+import com.example.spike.modeling.application.DmnRuntimeService;
+import com.example.spike.modeling.application.ModelingDefinitionService;
+import com.example.spike.modeling.domain.ModelingTypes;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Decision service authoring (document/template pattern): deploying
+ * stores a new version with the content verbatim, validates the
+ * observed rules (empty -> {@code noDecisionService}, unlinked entry
+ * -> {@code decisionWithoutDecisionTable}), checks every referenced
+ * DMN model exists in the tenant and deploys it to the DMN engine.
+ * Delete is soft, blocked 409 while a BPMN/CMMN/design model
+ * references the key.
+ */
+@Service
+public class DecisionServiceDefinitionService {
+
+    private static final Pattern KEY_PATTERN = Pattern.compile(
+            DecisionServiceConstants.MODEL_KEY_PATTERN);
+
+    private final DecisionServiceDefinitionRepository repository;
+    private final ModelReferenceScanner references;
+    private final ModelingDefinitionService modelingDefinitions;
+    private final DmnRuntimeService dmnRuntime;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public DecisionServiceDefinitionService(
+            DecisionServiceDefinitionRepository repository,
+            ModelReferenceScanner references,
+            ModelingDefinitionService modelingDefinitions,
+            DmnRuntimeService dmnRuntime) {
+        this.repository = repository;
+        this.references = references;
+        this.modelingDefinitions = modelingDefinitions;
+        this.dmnRuntime = dmnRuntime;
+    }
+
+    /** One authored decision service (latest version of a key). */
+    public record DecisionServiceModel(String id, String key, String name,
+                                       int version, JsonNode content,
+                                       long usageCount,
+                                       Instant updatedAt) {
+    }
+
+    /** One decision entry, normalized from the accepted shapes. */
+    public record Entry(String decisionKey, String decisionId,
+                        boolean output,
+                        List<Mapping> inputMappings,
+                        List<Mapping> outputMappings) {
+        public String id() {
+            return decisionKey + "/"
+                    + (decisionId == null ? decisionKey : decisionId);
+        }
+    }
+
+    /** Variable mapping {source,target} (from/to also accepted). */
+    public record Mapping(String source, String target) {
+    }
+
+    @Transactional
+    public List<DecisionServiceModel> listModels(String tenant) {
+        ensureSeed(tenant);
+        Map<String, DecisionServiceDefinitionEntity> latest =
+                new LinkedHashMap<>();
+        for (DecisionServiceDefinitionEntity definition
+                : repository.findByTenantIdOrderByNameAsc(tenant)) {
+            latest.merge(definition.getDecisionServiceKey(), definition,
+                    (a, b) -> a.getVersion() >= b.getVersion() ? a : b);
+        }
+        List<DecisionServiceModel> models = new ArrayList<>();
+        for (DecisionServiceDefinitionEntity definition
+                : latest.values()) {
+            if (!definition.isDeleted()) {
+                models.add(toModel(tenant, definition));
+            }
+        }
+        return models;
+    }
+
+    @Transactional
+    public DecisionServiceModel getModel(String tenant, String key) {
+        return toModel(tenant, latestRequired(tenant, key));
+    }
+
+    @Transactional
+    public ObjectNode modelSnapshot(String tenant, String key) {
+        return (ObjectNode) getModel(tenant, key).content().deepCopy();
+    }
+
+    public int modelVersion(String tenant, String key) {
+        return latestRequired(tenant, key).getVersion();
+    }
+
+    @Transactional
+    public DecisionServiceModel deployModel(String tenant, String key,
+                                            JsonNode body) {
+        if (key == null || !KEY_PATTERN.matcher(key).matches()) {
+            throw DecisionServiceException.invalid(
+                    "Decision service key must match "
+                            + DecisionServiceConstants.MODEL_KEY_PATTERN);
+        }
+        ensureSeed(tenant);
+        if (body == null || !body.isObject()) {
+            throw DecisionServiceException.invalid(
+                    "Decision service body must be a JSON object");
+        }
+        ObjectNode content = (ObjectNode) body.deepCopy();
+        content.put("key", key);
+        String name = text(content, "name");
+        if (name == null) {
+            name = key;
+            content.put("name", name);
+        }
+        if (!content.hasNonNull("outputDecisions")) {
+            content.putArray("outputDecisions");
+        }
+        if (!content.hasNonNull("encapsulatedDecisions")) {
+            content.putArray("encapsulatedDecisions");
+        }
+        List<Entry> entries = validate(content);
+        // Referenced DMN must exist in this tenant; deploy it now so
+        // evaluation/task execution never hits an undeployed table.
+        for (Entry entry : entries) {
+            try {
+                modelingDefinitions.getRequired(tenant, ModelingTypes.DMN,
+                        entry.decisionKey());
+            } catch (RuntimeException e) {
+                throw DecisionServiceException.unprocessable(
+                        DecisionServiceConstants.ERR_DMN_NOT_FOUND,
+                        "DMN model '" + entry.decisionKey()
+                                + "' not found in this tenant");
+            }
+            if (entry.decisionId() != null
+                    && !dmnRuntime.decisionIds(tenant, entry.decisionKey())
+                            .contains(entry.decisionId())) {
+                throw DecisionServiceException.unprocessable(
+                        DecisionServiceConstants.ERR_DMN_NOT_FOUND,
+                        "DMN model '" + entry.decisionKey()
+                                + "' has no decision '"
+                                + entry.decisionId() + "'");
+            }
+        }
+        for (String dmnKey : entries.stream()
+                .map(Entry::decisionKey).distinct().toList()) {
+            dmnRuntime.deploy(tenant, dmnKey);
+        }
+        List<DecisionServiceDefinitionEntity> versions = repository
+                .findByTenantIdAndDecisionServiceKeyOrderByVersionDesc(
+                        tenant, key);
+        int nextVersion = versions.isEmpty()
+                ? 1 : versions.get(0).getVersion() + 1;
+        DecisionServiceDefinitionEntity definition =
+                new DecisionServiceDefinitionEntity(
+                        UUID.randomUUID().toString(), tenant, key, name,
+                        nextVersion, content.toString(), Instant.now());
+        repository.save(definition);
+        return toModel(tenant, definition);
+    }
+
+    @Transactional
+    public void deleteModel(String tenant, String key) {
+        ensureSeed(tenant);
+        List<DecisionServiceDefinitionEntity> versions = repository
+                .findByTenantIdAndDecisionServiceKeyOrderByVersionDesc(
+                        tenant, key);
+        if (versions.isEmpty() || versions.get(0).isDeleted()) {
+            throw DecisionServiceException.notFound(key);
+        }
+        List<String> refs = references.references(tenant,
+                ModelTypes.DECISION_SERVICE, key);
+        if (!refs.isEmpty()) {
+            throw DecisionServiceException.conflict(
+                    "Decision service " + key
+                            + " is referenced by " + refs);
+        }
+        Instant now = Instant.now();
+        for (DecisionServiceDefinitionEntity version : versions) {
+            version.setDeleted(true);
+            version.setUpdatedAt(now);
+            repository.save(version);
+        }
+    }
+
+    /** Normalized entries (encapsulated first, then output). */
+    public static List<Entry> entries(JsonNode content) {
+        List<Entry> entries = new ArrayList<>();
+        entries.addAll(parseEntries(content.get("encapsulatedDecisions"),
+                false));
+        entries.addAll(parseEntries(content.get("outputDecisions"),
+                true));
+        return entries;
+    }
+
+    public static List<Mapping> mappings(JsonNode node) {
+        List<Mapping> mappings = new ArrayList<>();
+        if (node != null && node.isArray()) {
+            for (JsonNode item : node) {
+                String source = firstText(item, "source", "from", "name");
+                String target = firstText(item, "target", "to",
+                        "variable");
+                if (source != null && target != null) {
+                    mappings.add(new Mapping(source, target));
+                }
+            }
+        }
+        return mappings;
+    }
+
+    private List<Entry> validate(ObjectNode content) {
+        ModelContentGuard.rejectCredentials(content,
+                DecisionServiceException::invalid);
+        for (String field : List.of("outputDecisions",
+                "encapsulatedDecisions")) {
+            JsonNode node = content.get(field);
+            if (node != null && !node.isNull() && !node.isArray()) {
+                throw DecisionServiceException.invalid(
+                        "Field '" + field + "' must be an array");
+            }
+        }
+        List<Entry> entries = entries(content);
+        if (entries.isEmpty()) {
+            throw new DecisionServiceException(
+                    DecisionServiceConstants.ERR_NO_DECISION_SERVICE, 400,
+                    "noDecisionService: at least one output or "
+                            + "encapsulated decision is required");
+        }
+        for (Entry entry : entries) {
+            if (entry.decisionKey() == null) {
+                throw new DecisionServiceException(
+                        DecisionServiceConstants
+                                .ERR_DECISION_WITHOUT_TABLE, 400,
+                        "decisionWithoutDecisionTable: every decision "
+                                + "must reference a DMN decision table");
+            }
+        }
+        return entries;
+    }
+
+    private static List<Entry> parseEntries(JsonNode node, boolean output) {
+        List<Entry> entries = new ArrayList<>();
+        if (node == null || !node.isArray()) {
+            return entries;
+        }
+        for (JsonNode item : node) {
+            if (item.isString()) {
+                entries.add(new Entry(blankToNull(item.asText()), null,
+                        output, List.of(), List.of()));
+                continue;
+            }
+            if (!item.isObject()) {
+                entries.add(new Entry(null, null, output, List.of(),
+                        List.of()));
+                continue;
+            }
+            String decisionKey = firstText(item, "decisionKey", "key",
+                    "dmnKey", "decisionTableKey");
+            String decisionId = firstText(item, "decisionId",
+                    "decisionRef");
+            // Observed stencil shape:
+            // properties.decisiontablereference={id,key}
+            JsonNode properties = item.get("properties");
+            JsonNode reference = properties == null ? null
+                    : properties.get("decisiontablereference");
+            if (reference == null) {
+                reference = item.get("decisiontablereference");
+            }
+            if (reference != null && reference.isObject()) {
+                if (decisionKey == null) {
+                    decisionKey = firstText(reference, "key",
+                            "decisionKey");
+                }
+                if (decisionId == null) {
+                    String id = firstText(reference, "id", "decisionId");
+                    // id == key means the whole table (main decision).
+                    if (id != null && !id.equals(decisionKey)) {
+                        decisionId = id;
+                    }
+                }
+            }
+            entries.add(new Entry(decisionKey, decisionId, output,
+                    mappings(item.get("inputMappings")),
+                    mappings(item.get("outputMappings"))));
+        }
+        return entries;
+    }
+
+    private DecisionServiceDefinitionEntity latestRequired(String tenant,
+                                                            String key) {
+        ensureSeed(tenant);
+        List<DecisionServiceDefinitionEntity> versions = repository
+                .findByTenantIdAndDecisionServiceKeyOrderByVersionDesc(
+                        tenant, key);
+        if (versions.isEmpty() || versions.get(0).isDeleted()) {
+            throw DecisionServiceException.notFound(key);
+        }
+        return versions.get(0);
+    }
+
+    private DecisionServiceModel toModel(String tenant,
+            DecisionServiceDefinitionEntity definition) {
+        JsonNode content;
+        try {
+            content = objectMapper.readTree(definition.getContentJson());
+        } catch (RuntimeException e) {
+            throw DecisionServiceException.invalid(
+                    "Stored decision service content is unreadable");
+        }
+        return new DecisionServiceModel(definition.getId(),
+                definition.getDecisionServiceKey(), definition.getName(),
+                definition.getVersion(), content,
+                references.usageCount(tenant,
+                        ModelTypes.DECISION_SERVICE,
+                        definition.getDecisionServiceKey()),
+                definition.getUpdatedAt());
+    }
+
+    /**
+     * Clean-room seed over the loanDecision DMN seed. Direct save
+     * (no DMN deploy): tenants without that DMN get a clear evaluate
+     * error instead of a seed failure.
+     */
+    private void ensureSeed(String tenant) {
+        if (repository.existsByTenantIdAndDecisionServiceKey(tenant,
+                DecisionServiceConstants.SEED_KEY)) {
+            return;
+        }
+        ObjectNode content = objectMapper.createObjectNode();
+        content.put("key", DecisionServiceConstants.SEED_KEY);
+        content.put("name", DecisionServiceConstants.SEED_NAME);
+        content.put("description",
+                "Loan decision as an output decision");
+        ArrayNode output = content.putArray("outputDecisions");
+        ObjectNode entry = output.addObject();
+        entry.put("decisionKey", "loanDecision");
+        entry.putArray("inputMappings");
+        entry.putArray("outputMappings");
+        content.putArray("encapsulatedDecisions");
+        content.putArray("inputMappings");
+        content.putArray("outputMappings");
+        repository.save(new DecisionServiceDefinitionEntity(
+                UUID.randomUUID().toString(), tenant,
+                DecisionServiceConstants.SEED_KEY,
+                DecisionServiceConstants.SEED_NAME, 1,
+                content.toString(), Instant.now()));
+    }
+
+    static String text(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        return value != null && value.isString()
+                && !value.asText().isBlank()
+                ? value.asText().trim() : null;
+    }
+
+    private static String firstText(JsonNode node, String... fields) {
+        for (String field : fields) {
+            String value = text(node, field);
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+}

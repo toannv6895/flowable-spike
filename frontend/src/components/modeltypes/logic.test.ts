@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PERMISSION_KEYS, defaultContent, formatSequenceValue,
-  normalizeMappings, normalizeWorkActions, sortParamsToText,
+  DashboardComponentContent, DecisionServiceContent, NotificationContent,
+  PERMISSION_KEYS, componentRenderKind, defaultContent,
+  formatSequenceValue, mappingsToText, normalizeMappings,
+  normalizeWorkActions, sortParamsToText, textToMappings,
   textToSortParams,
 } from './logic';
 
@@ -76,5 +78,45 @@ describe('model types logic', () => {
     expect(actions).toHaveLength(1);
     expect(actions[0].form?.key).toBe('loanApplication');
     expect(actions[0].ignoreConfirmationMessage).toBe(false);
+  });
+});
+
+describe('model types đợt 2 logic', () => {
+  it('defaultContent 3 type đúng schema observed', () => {
+    const component = defaultContent(
+      'dashboardComponent', 'loanCasesByStatus', 'Loan cases') as
+      DashboardComponentContent;
+    expect(component.type).toBe('barChart');
+    expect(component.category).toBe('case');
+    expect(component.configuration.source).toBe('cases');
+    const notification = defaultContent(
+      'notification', 'loanTaskNotification', 'Loan task') as
+      NotificationContent;
+    expect(notification.entries).toHaveLength(1);
+    expect(notification.entries[0].event).toBe('taskCreated');
+    expect(notification.entries[0].deliveryMethods).toEqual(['email']);
+    const service = defaultContent(
+      'decisionService', 'loanDecisionService', 'Loan decision') as
+      DecisionServiceContent;
+    expect(service.outputDecisions[0].decisionKey).toBe('loanDecision');
+    expect(service.encapsulatedDecisions).toEqual([]);
+  });
+
+  it('mappings text round-trip', () => {
+    const mappings = textToMappings('salary=salary; score=riskScore; bad');
+    expect(mappings).toEqual([
+      { source: 'salary', target: 'salary' },
+      { source: 'score', target: 'riskScore' },
+    ]);
+    expect(mappingsToText(mappings))
+      .toBe('salary=salary; score=riskScore');
+  });
+
+  it('componentRenderKind map type sang widget', () => {
+    expect(componentRenderKind('value')).toBe('kpi');
+    expect(componentRenderKind('pieChart')).toBe('pie');
+    expect(componentRenderKind('lineChart')).toBe('line');
+    expect(componentRenderKind('barChart')).toBe('bar');
+    expect(componentRenderKind('table')).toBe('table');
   });
 });

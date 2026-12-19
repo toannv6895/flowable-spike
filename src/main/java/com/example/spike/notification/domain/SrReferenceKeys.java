@@ -29,6 +29,11 @@ public final class SrReferenceKeys {
     public static final String EMAIL_SUBJECT = "emailSubject";
     public static final String EMAIL_BODY = "emailBody";
     public static final String APPROVAL_LINK_ENABLED = "approvalLinkEnabled";
+    // Model types đợt 2 task props (sr:reference).
+    public static final String NOTIFICATION_KEY = "notificationKey";
+    public static final String CUSTOM_EVENT_KEY = "customEventKey";
+    public static final String DECISION_SERVICE_KEY = "decisionServiceKey";
+    public static final String DECISION_KEY = "decisionKey";
     public static final String WAIT_FOR_CHILD = "waitForChild";
 
     // AssignmentTarget + authority enforcement (editor writes these on the

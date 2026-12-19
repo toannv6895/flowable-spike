@@ -61,3 +61,15 @@ SLA ở dev chỉ ghi audit. Nay hợp nhất trong dev copy như sau.
 `LifecycleAutomationTest` 7 + `SlaEmailNotificationSenderTest` 1 +
 `SmtpEmailSenderTest` 7 = 15 run, 0 fail, 1 skipped (SMTP socket BLOCKED
 sandbox), BUILD SUCCESS; `test-compile` toàn suite PASS.
+
+## Amazon SES sender (19/12/2026)
+
+- Terraform module `infra/terraform/modules/ses-mail`: SES email identity
+  `tona6895@gmail.com` (ap-southeast-1), IAM user chỉ
+  `ses:SendEmail`/`ses:SendRawEmail` trên identity đó, SMTP credentials
+  trong Secrets Manager, backend nhận `NOTIFICATION_MAIL_*` +
+  `secret://smtp-username`/`secret://smtp-password` qua ECS secret
+  injection. Không credential plaintext trong repo.
+- SES đang ở sandbox (chưa production access): chỉ gửi được tới địa chỉ
+  đã verified. Identity cần chủ hộp thư bấm link xác minh Amazon gửi tới
+  trước khi gửi thật được; production access là bước riêng.

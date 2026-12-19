@@ -35,7 +35,9 @@ public class NotificationService {
                             String subject, String body, String bodyType,
                             String status, String error, String source,
                             String caseInstanceId, String processInstanceId,
-                            String createdAt, String sentAt) {
+                            String createdAt, String sentAt,
+                            String notificationKey,
+                            Integer notificationVersion, String taskId) {
     }
 
     /** Queue row plus the send outcome, for callers that audit it (SLA). */
@@ -46,6 +48,8 @@ public class NotificationService {
     public static final String SOURCE_LIFECYCLE_AUTOMATION =
             "lifecycleAutomationTask";
     public static final String SOURCE_SLA = "sla";
+    public static final String SOURCE_NOTIFICATION_MODEL =
+            "notificationModel";
 
     private final EmailQueueRepository repository;
     private final NotificationTemplateRenderer templateRenderer;
@@ -120,6 +124,28 @@ public class NotificationService {
         return new QueuedEmail(repository.save(entity), result);
     }
 
+    /**
+     * Enqueue with the notification model reference stamped on the row
+     * (key/version/task), so the queue traces back to the model.
+     */
+    @Transactional
+    public QueuedEmail enqueueRendered(String tenantId, List<String> to,
+                                       List<String> cc, String subject,
+                                       String body, String bodyType,
+                                       String source, String caseInstanceId,
+                                       String processInstanceId,
+                                       String notificationKey,
+                                       Integer notificationVersion,
+                                       String taskId) {
+        QueuedEmail queued = enqueueRendered(tenantId, to, cc, subject,
+                body, bodyType, source, caseInstanceId,
+                processInstanceId);
+        queued.entity().setNotificationRef(notificationKey,
+                notificationVersion, taskId);
+        return new QueuedEmail(repository.save(queued.entity()),
+                queued.result());
+    }
+
     /** Tenant-scoped queue listing, newest first, optionally filtered. */
     @Transactional(readOnly = true)
     public List<EmailView> list(String tenantId, String status,
@@ -148,7 +174,9 @@ public class NotificationService {
                 entity.getCreatedAt() == null ? null
                         : entity.getCreatedAt().toString(),
                 entity.getSentAt() == null ? null
-                        : entity.getSentAt().toString());
+                        : entity.getSentAt().toString(),
+                entity.getNotificationKey(),
+                entity.getNotificationVersion(), entity.getTaskId());
     }
 
     private static List<String> splitAddresses(String addresses) {
