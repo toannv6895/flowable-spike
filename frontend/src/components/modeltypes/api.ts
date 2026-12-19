@@ -63,6 +63,8 @@ export const modelTypesApi = {
     }) => requestJson<{
       data: Record<string, unknown>[]; total: number;
       page: number; perPage: number; warnings?: string[];
+      aggregations?: Record<string,
+        { key: string; docCount: number; value?: number }[]>;
     }>(identity,
       `/api/search/query-${sourceIndex === 'work-instances'
         ? 'work' : 'case'}-instances/query/${encodeURIComponent(key)}`,

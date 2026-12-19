@@ -60,8 +60,11 @@ export function useActionExecutor(identity: Identity, locale: Locale,
       }
     }
     if (action.ignoreConfirmationMessage === false) {
+      const labels = action.content?.labels?.[locale];
       Modal.confirm({
-        title: action.name,
+        title: labels?.name || action.name,
+        content: labels?.confirmation
+          || action.content?.confirmationMessage || undefined,
         okText: tr('modelTypes.run'),
         cancelText: tr('common.cancela4b6'),
         onOk: () => execute(action, scope).catch(() => undefined),

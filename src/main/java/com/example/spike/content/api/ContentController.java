@@ -10,6 +10,7 @@ import com.example.spike.content.application.ContentDefinitionService;
 import com.example.spike.content.application.ContentSearchService;
 import com.example.spike.content.application.ContentService;
 import com.example.spike.content.application.RenditionService;
+import com.example.spike.content.application.TemplateEditorService;
 import com.example.spike.content.application.TemplateService;
 import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.content.domain.ContentCaller;
@@ -44,6 +45,7 @@ public class ContentController {
     private final ContentService service;
     private final ContentDefinitionService definitions;
     private final TemplateService templates;
+    private final TemplateEditorService templateEditor;
     private final RenditionService renditions;
     private final ContentSearchService search;
     private final ContentCallerFactory callers;
@@ -55,10 +57,12 @@ public class ContentController {
                              RenditionService renditions,
                              ContentSearchService search,
                              ContentCallerFactory callers,
-                             ModelingAccessControl designAccess) {
+                             ModelingAccessControl designAccess,
+                             TemplateEditorService templateEditor) {
         this.service = service;
         this.definitions = definitions;
         this.templates = templates;
+        this.templateEditor = templateEditor;
         this.renditions = renditions;
         this.search = search;
         this.callers = callers;
@@ -401,6 +405,28 @@ public class ContentController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         templates.deleteModel(designWrite(user, tenant, groups), key);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(ApiPaths.TEMPLATE_EDITOR_INSPECT)
+    public Map<String, Object> inspectTemplate(
+            @PathVariable String key,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        return templateEditor.inspect(
+                designRead(user, tenant, groups), key, body);
+    }
+
+    @PostMapping(ApiPaths.TEMPLATE_EDITOR_BUILD)
+    public Map<String, Object> buildTemplate(
+            @PathVariable String key,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        designWrite(user, tenant, groups);
+        return templateEditor.build(body);
     }
 
     private static Map<String, Object> templateView(

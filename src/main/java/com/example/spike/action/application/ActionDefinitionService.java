@@ -244,6 +244,38 @@ public class ActionDefinitionService {
                         "Field '" + field + "' must be a boolean");
             }
         }
+        // Picker editor fields [bundle]: i18n labels + confirmation.
+        JsonNode labels = content.get("labels");
+        if (labels != null && !labels.isNull()) {
+            if (!labels.isObject()) {
+                throw ActionException.invalid(
+                        "Field 'labels' must be an object");
+            }
+            for (var entry : labels.properties()) {
+                if (!java.util.Set.of("vi", "en")
+                        .contains(entry.getKey())
+                        || !entry.getValue().isObject()) {
+                    throw ActionException.invalid(
+                            "Field 'labels' keys must be vi/en objects");
+                }
+                for (var field : entry.getValue().properties()) {
+                    if (!field.getValue().isString()) {
+                        throw ActionException.invalid(
+                                "labels." + entry.getKey() + "."
+                                        + field.getKey()
+                                        + " must be a string");
+                    }
+                }
+            }
+        }
+        for (String field : List.of("confirmationMessage",
+                "description", "icon")) {
+            JsonNode node = content.get(field);
+            if (node != null && !node.isNull() && !node.isString()) {
+                throw ActionException.invalid(
+                        "Field '" + field + "' must be a string");
+            }
+        }
         JsonNode config = content.get("config");
         if (config != null && !config.isNull() && !config.isObject()) {
             throw ActionException.invalid(

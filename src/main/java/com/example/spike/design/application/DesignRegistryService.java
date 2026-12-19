@@ -18,6 +18,7 @@ import com.example.spike.design.infrastructure.persistence.DesignAppEntity;
 import com.example.spike.design.infrastructure.persistence.DesignAppRepository;
 import com.example.spike.design.infrastructure.persistence.DesignModelEntity;
 import com.example.spike.design.infrastructure.persistence.DesignModelRepository;
+import com.example.spike.design.infrastructure.persistence.DesignPackageRepository;
 import com.example.spike.design.infrastructure.persistence.DesignWorkspaceEntity;
 import com.example.spike.design.infrastructure.persistence.DesignWorkspaceRepository;
 import tools.jackson.databind.JsonNode;
@@ -41,12 +42,17 @@ public class DesignRegistryService {
     private final DesignWorkspaceRepository workspaces;
     private final DesignAppRepository apps;
     private final DesignModelRepository models;
+    private final DesignPackageRepository packages;
+    private final tools.jackson.databind.ObjectMapper objectMapper =
+            new tools.jackson.databind.ObjectMapper();
 
     public DesignRegistryService(DesignWorkspaceRepository workspaces, DesignAppRepository apps,
-                                 DesignModelRepository models) {
+                                 DesignModelRepository models,
+                                 DesignPackageRepository packages) {
         this.workspaces = workspaces;
         this.apps = apps;
         this.models = models;
+        this.packages = packages;
         seedSamples();
     }
 
@@ -134,7 +140,8 @@ public class DesignRegistryService {
                     && !row.getName().toLowerCase().contains(needle)) {
                 continue;
             }
-            result.add(modelView(row, false));
+            result.add(modelView(row, false,
+                    deployedVersions(tenant(tenantId), row)));
         }
         return result;
     }
@@ -154,6 +161,12 @@ public class DesignRegistryService {
 
     @Transactional
     public Map<String, Object> saveModel(String tenantId, JsonNode body) {
+        return saveModel(tenantId, body, null);
+    }
+
+    @Transactional
+    public Map<String, Object> saveModel(String tenantId, JsonNode body,
+                                         String user) {
         String tenant = tenant(tenantId);
         String key = requireKey(body);
         String type = text(body, DesignFields.TYPE, null);
@@ -165,12 +178,131 @@ public class DesignRegistryService {
         String appKey = text(body, DesignFields.APP_KEY, DesignDefaults.SEED_APP_KEY);
         getWorkspace(tenant, workspaceKey);
         getApp(tenant, appKey);
-        int version = models.findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(tenant, type, key)
-                .map(e -> e.getVersion() + 1).orElse(1);
+        var previous = models
+                .findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
+                        tenant, type, key);
+        int version = previous.map(e -> e.getVersion() + 1).orElse(1);
         String refKey = text(body, DesignFields.REF_KEY, key);
-        return modelView(models.save(new DesignModelEntity(tenant, workspaceKey, appKey, type, key,
-                text(body, DesignFields.NAME, key), text(body, DesignFields.DESCRIPTION, null),
-                refKey, text(body, DesignFields.CONTENT, null), version, Instant.now())), true);
+        DesignModelEntity saved = new DesignModelEntity(tenant,
+                workspaceKey, appKey, type, key,
+                text(body, DesignFields.NAME, key),
+                text(body, DesignFields.DESCRIPTION, null),
+                refKey, text(body, DesignFields.CONTENT, null), version,
+                Instant.now());
+        previous.ifPresent(prev -> {
+            saved.setStarred(prev.isStarred());
+            saved.setLockedBy(prev.getLockedBy());
+        });
+        saved.setUpdatedBy(user);
+        return modelView(models.save(saved), true);
+    }
+
+    /** Explorer star toggle on the latest version row. */
+    @Transactional
+    public Map<String, Object> setStarred(String tenantId, String type,
+                                          String key, boolean starred) {
+        DesignModelEntity row = latestModel(tenantId, type, key);
+        row.setStarred(starred);
+        return modelView(models.save(row), false,
+                deployedVersions(tenant(tenantId), row));
+    }
+
+    /**
+     * Explorer lock: locking a model another user holds is a 409;
+     * only the holder (or admin/system) can unlock [own-decision].
+     */
+    @Transactional
+    public Map<String, Object> setLocked(String tenantId, String type,
+                                         String key, String user,
+                                         boolean admin, boolean locked) {
+        DesignModelEntity row = latestModel(tenantId, type, key);
+        String holder = row.getLockedBy();
+        if (locked) {
+            if (holder != null && !holder.equals(user) && !admin) {
+                throw new DesignException(ErrorCodes.CONFLICT, 409,
+                        "Model " + key + " is locked by " + holder);
+            }
+            row.setLockedBy(user);
+        } else {
+            if (holder != null && !holder.equals(user) && !admin) {
+                throw new DesignException(ErrorCodes.CONFLICT, 409,
+                        "Model " + key + " is locked by " + holder);
+            }
+            row.setLockedBy(null);
+        }
+        return modelView(models.save(row), false,
+                deployedVersions(tenant(tenantId), row));
+    }
+
+    private DesignModelEntity latestModel(String tenantId, String type,
+                                          String key) {
+        return models
+                .findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
+                        tenant(tenantId), type, key)
+                .orElseThrow(() -> notFound("Model", key));
+    }
+
+    /** type/key -> registryVersion in the app's latest package. */
+    private Map<String, Integer> deployedVersions(
+            String tenant, DesignModelEntity row) {
+        Map<String, Integer> deployed = new LinkedHashMap<>();
+        packages.findFirstByTenantIdAndWorkspaceKeyAndAppKeyOrderByVersionDesc(
+                        tenant, row.getWorkspaceKey(), row.getAppKey())
+                .ifPresent(pkg -> {
+                    try {
+                        JsonNode manifest = objectMapper.readTree(
+                                pkg.getManifestJson());
+                        for (JsonNode entry : manifest.path("models")) {
+                            if ("DEPLOYED".equals(
+                                    entry.path("status").asText())
+                                    || entry.hasNonNull(
+                                            "registryVersion")) {
+                                deployed.put(
+                                        entry.path("type").asText() + "/"
+                                                + entry.path("key")
+                                                        .asText(),
+                                        entry.path("registryVersion")
+                                                .asInt());
+                            }
+                        }
+                    } catch (RuntimeException ignored) {
+                        // Unreadable manifest: everything reads modified.
+                    }
+                });
+        return deployed;
+    }
+
+    /** Inline XML/JSON that does not parse reads invalid [own]. */
+    private boolean invalid(DesignModelEntity e) {
+        String content = e.getContent();
+        if (content == null || content.isBlank()) {
+            return false;
+        }
+        String trimmed = content.trim();
+        if (trimmed.startsWith("<")) {
+            try {
+                var factory = javax.xml.parsers.DocumentBuilderFactory
+                        .newInstance();
+                factory.setFeature(
+                        "http://apache.org/xml/features/disallow-doctype-decl",
+                        true);
+                factory.newDocumentBuilder().parse(
+                        new java.io.ByteArrayInputStream(content
+                                .getBytes(StandardCharsets.UTF_8)));
+                return false;
+            } catch (Exception ex) {
+                return true;
+            }
+        }
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            try {
+                objectMapper.readTree(content);
+                return false;
+            } catch (RuntimeException ex) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // --- views ---
@@ -188,13 +320,35 @@ public class DesignRegistryService {
         return view;
     }
 
-    private Map<String, Object> modelView(DesignModelEntity e, boolean withContent) {
+    private Map<String, Object> modelView(DesignModelEntity e,
+                                          boolean withContent) {
+        return modelView(e, withContent,
+                deployedVersions(e.getTenantId(), e));
+    }
+
+    private Map<String, Object> modelView(DesignModelEntity e,
+                                          boolean withContent,
+                                          Map<String, Integer> deployed) {
         Map<String, Object> view = baseView(e.getModelKey(), e.getName(), e.getDescription(),
                 e.getVersion(), e.getTenantId(), e.getCreatedAt(), e.getUpdatedAt());
         view.put(DesignFields.TYPE, e.getModelType());
         view.put(DesignFields.WORKSPACE_KEY, e.getWorkspaceKey());
         view.put(DesignFields.APP_KEY, e.getAppKey());
         view.put(DesignFields.REF_KEY, e.getRefKey());
+        view.put("starred", e.isStarred());
+        view.put("lockedBy", e.getLockedBy());
+        view.put("updatedBy", e.getUpdatedBy());
+        Integer deployedVersion = deployed.get(
+                e.getModelType() + "/" + e.getModelKey());
+        view.put("deployedVersion", deployedVersion);
+        boolean invalid = invalid(e);
+        view.put("invalid", invalid);
+        view.put("main", !invalid && (deployed.isEmpty()
+                || deployedVersion != null));
+        view.put("status", invalid ? "invalid"
+                : deployedVersion != null
+                        && deployedVersion >= e.getVersion()
+                        ? "deployed" : "modified");
         if (withContent) {
             view.put(DesignFields.CONTENT, e.getContent());
         }

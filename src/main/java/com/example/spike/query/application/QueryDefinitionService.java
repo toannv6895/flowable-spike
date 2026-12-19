@@ -41,16 +41,19 @@ public class QueryDefinitionService {
     private final ModelReferenceScanner references;
     private final QueryTemplateRenderer renderer;
     private final BoolQueryEvaluator evaluator;
+    private final QueryAggregationService aggregations;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public QueryDefinitionService(QueryDefinitionRepository repository,
                                   ModelReferenceScanner references,
                                   QueryTemplateRenderer renderer,
-                                  BoolQueryEvaluator evaluator) {
+                                  BoolQueryEvaluator evaluator,
+                                 QueryAggregationService aggregations) {
         this.repository = repository;
         this.references = references;
         this.renderer = renderer;
         this.evaluator = evaluator;
+        this.aggregations = aggregations;
     }
 
     /** One declared query parameter [observed shape]. */
@@ -270,6 +273,7 @@ public class QueryDefinitionService {
                             + e.getMessage());
         }
         evaluator.validate(query);
+        aggregations.validate(content);
     }
 
     private Object dummyValue(String type) {
@@ -334,6 +338,15 @@ public class QueryDefinitionService {
         parameter(parameters, "urgencyFlag", "boolean", 3, false);
         content.putObject("sortParameters");
         content.put("templateFilter", SEED_TEMPLATE);
+        var seedAggregations = content.putArray("aggregations");
+        var byStatus = seedAggregations.addObject();
+        byStatus.put("name", "byBusinessStatus");
+        byStatus.put("type", "terms");
+        byStatus.put("field", "businessStatus");
+        byStatus.put("size", 10);
+        var total = seedAggregations.addObject();
+        total.put("name", "total");
+        total.put("type", "count");
         repository.save(new QueryDefinitionEntity(
                 UUID.randomUUID().toString(), tenant,
                 QueryConstants.SEED_KEY, QueryConstants.SEED_NAME, 1,

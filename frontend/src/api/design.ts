@@ -59,6 +59,14 @@ export interface DesignModel extends DesignWorkspace {
   appKey: string;
   refKey: string;
   content?: string | null;
+  /** Explorer state [bundle tabs]. */
+  starred?: boolean;
+  lockedBy?: string | null;
+  updatedBy?: string | null;
+  deployedVersion?: number | null;
+  invalid?: boolean;
+  main?: boolean;
+  status?: 'deployed' | 'modified' | 'invalid';
 }
 
 const BASE = '/api/design';
@@ -120,6 +128,16 @@ export const designApi = {
       method: 'POST',
       body: JSON.stringify(model),
     }),
+  starModel: (identity: Identity, model: DesignModel, starred: boolean) =>
+    requestJson<DesignModel>(identity,
+      `${BASE}/models/${encodeURIComponent(model.key)}/star`,
+      { method: 'POST',
+        body: JSON.stringify({ type: model.type, starred }) }),
+  lockModel: (identity: Identity, model: DesignModel, locked: boolean) =>
+    requestJson<DesignModel>(identity,
+      `${BASE}/models/${encodeURIComponent(model.key)}/lock`,
+      { method: 'POST',
+        body: JSON.stringify({ type: model.type, locked }) }),
   // App package: deploy toàn bộ model của app thành một package version,
   // rollback về package version trước. Thiếu quyền -> HTTP 403.
   deployAppPackage: (identity: Identity, appKey: string, workspaceKey: string) =>

@@ -44,6 +44,11 @@ public final class ApiPaths {
     public static final String TEMPLATE_MODELS =
             "/api/platform-api/template-models";
     public static final String TEMPLATE_MODEL = TEMPLATE_MODELS + "/{key}";
+    /** Template editor depth: blocks/variables/issues/preview + build. */
+    public static final String TEMPLATE_EDITOR_INSPECT =
+            TEMPLATE_MODEL + "/editor/inspect";
+    public static final String TEMPLATE_EDITOR_BUILD =
+            TEMPLATE_MODEL + "/editor/build";
 
     private ApiPaths() {
     }

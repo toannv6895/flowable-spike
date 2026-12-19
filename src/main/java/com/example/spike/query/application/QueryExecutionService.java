@@ -42,6 +42,7 @@ public class QueryExecutionService {
     private final SearchIndexPort index;
     private final SearchIndexingService indexing;
     private final SearchVisibilityService visibility;
+    private final QueryAggregationService aggregations;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public QueryExecutionService(QueryDefinitionService definitions,
@@ -49,7 +50,9 @@ public class QueryExecutionService {
                                  BoolQueryEvaluator evaluator,
                                  SearchIndexPort index,
                                  SearchIndexingService indexing,
-                                 SearchVisibilityService visibility) {
+                                 SearchVisibilityService visibility,
+                                 QueryAggregationService aggregations) {
+        this.aggregations = aggregations;
         this.definitions = definitions;
         this.renderer = renderer;
         this.evaluator = evaluator;
@@ -128,6 +131,8 @@ public class QueryExecutionService {
         result.put("page", page);
         result.put("perPage", perPage);
         result.put("warnings", warnings);
+        result.put("aggregations",
+                aggregations.compute(model.content(), matched));
         return result;
     }
 
@@ -144,7 +149,7 @@ public class QueryExecutionService {
         } else if (body != null && body.isObject()) {
             // Flat form: everything except paging/sort is a parameter.
             body.properties().forEach(entry -> {
-                if (!Set.of("page", "perPage", "sorts", "sort")
+                if (!Set.of("page", "perPage", "sorts", "sort", "aggregations")
                         .contains(entry.getKey())) {
                     supplied.put(entry.getKey(), entry.getValue());
                 }

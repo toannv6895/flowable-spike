@@ -1,13 +1,14 @@
 import { t as tr } from '../../i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Input, Modal, Segmented, Spin } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Input, Modal, Segmented, Select, Spin, Tabs } from 'antd';
 import {
-  DeleteOutlined, PlusOutlined, ReloadOutlined, SaveOutlined,
-  UploadOutlined,
+  ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, EyeOutlined,
+  PlusOutlined, ReloadOutlined, SaveOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import {
   defaultTemplateModelInput, describeError, templatesApi,
+  type TemplateBlock, type TemplateInspectResult,
   type TemplateModel, type TemplateType,
 } from '../../formspike/api';
 import { DOC_LABELS, TEMPLATE_UPLOAD_ACCEPT } from '../../formspike/constants';
@@ -218,6 +219,251 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
     });
   };
 
+  // --- Blocks / variables / issues / preview [bundle docxEditor] ---
+  const [blocks, setBlocks] = useState<TemplateBlock[]>([]);
+  const [inspectResult, setInspectResult] =
+    useState<TemplateInspectResult | null>(null);
+  const [mock, setMock] = useState<Record<string, string>>({});
+  const [inspecting, setInspecting] = useState(false);
+  const [focusedBlock, setFocusedBlock] = useState(0);
+  const [blockVariationId, setBlockVariationId] = useState<number | null>(
+    null);
+  const blockVariation = variations.find(
+    (row) => row.draftId === blockVariationId) ?? variations[0];
+
+  const inspect = useCallback(async (
+    row: VariationDraft | undefined,
+    mockValues: Record<string, string>,
+  ) => {
+    if (!row) return;
+    setInspecting(true);
+    try {
+      const result = await templatesApi.inspect(identity, modelKey, {
+        templateType,
+        fileName: row.fileName,
+        ...(row.contentBase64
+          ? { contentBase64: row.contentBase64 }
+          : { templateFileResourceId: row.templateFileResourceId }),
+        mockVariables: mockValues,
+      });
+      setInspectResult(result);
+      setBlocks(result.blocks);
+    } catch (e) {
+      toastError(describeError(e));
+    } finally {
+      setInspecting(false);
+    }
+  }, [identity, modelKey, templateType]);
+
+  const applyBlocks = async () => {
+    if (!blockVariation) return;
+    try {
+      const built = await templatesApi.build(identity, modelKey, {
+        templateType, fileName: blockVariation.fileName, blocks,
+      });
+      patchVariation(blockVariation.draftId, {
+        fileName: built.fileName,
+        contentBase64: built.contentBase64,
+        templateFileResourceId: undefined,
+      });
+      toastSuccess(tr('editorDepth.applyBlocks'));
+      await inspect({
+        ...blockVariation, fileName: built.fileName,
+        contentBase64: built.contentBase64,
+        templateFileResourceId: undefined,
+      }, mock);
+    } catch (e) {
+      toastError(describeError(e));
+    }
+  };
+
+  const patchBlock = (index: number, patch: Partial<TemplateBlock>) => {
+    setBlocks((rows) => rows.map((row, i) =>
+      (i === index ? { ...row, ...patch } : row)));
+  };
+  const moveBlock = (index: number, delta: number) => {
+    setBlocks((rows) => {
+      const next = [...rows];
+      const target = index + delta;
+      if (target < 0 || target >= next.length) return rows;
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+  const insertVariable = (name: string) => {
+    const index = Math.min(focusedBlock, Math.max(0, blocks.length - 1));
+    if (!blocks[index] || blocks[index].type === 'table') return;
+    patchBlock(index, {
+      text: `${blocks[index].text}\${${name}}`,
+    });
+  };
+  const pdfUrl = useMemo(() => {
+    if (!inspectResult?.previewPdfBase64) return null;
+    const binary = atob(inspectResult.previewPdfBase64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return URL.createObjectURL(
+      new Blob([bytes], { type: 'application/pdf' }));
+  }, [inspectResult?.previewPdfBase64]);
+  useEffect(() => () => {
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+  }, [pdfUrl]);
+
+  const blocksTab = (
+    <div>
+      <div className="row" style={{ gap: 8 }}>
+        <Select aria-label={tr('editorDepth.variation')}
+          value={blockVariation?.draftId}
+          options={variations.map((row) => ({
+            value: row.draftId,
+            label: row.fileName || tr('editorDepth.variation'),
+          }))}
+          style={{ minWidth: 200 }}
+          onChange={(draftId) => {
+            setBlockVariationId(draftId);
+            void inspect(variations.find(
+              (row) => row.draftId === draftId), mock);
+          }} />
+        <Button icon={<ReloadOutlined aria-hidden />} loading={inspecting}
+          onClick={() => void inspect(blockVariation, mock)}>
+          {tr('editorDepth.loadBlocks')}
+        </Button>
+        <IconBtn label={tr('editorDepth.addBlock')}
+          onClick={() => setBlocks((rows) => [...rows,
+            { type: 'paragraph', text: '' }])}>
+          <PlusOutlined />
+        </IconBtn>
+        <Button type="primary" disabled={blocks.length === 0}
+          onClick={() => void applyBlocks()}>
+          {tr('editorDepth.applyBlocks')}
+        </Button>
+      </div>
+      <div className="template-blocks-layout">
+        <div className="template-blocks">
+          {blocks.map((block, index) => (
+            <div className="row template-block-row" key={index}>
+              <Select aria-label={`${tr('editorDepth.blockType')} ${index + 1}`}
+                value={block.type} style={{ width: 120 }}
+                options={(['paragraph', 'heading1', 'heading2',
+                  'bullet', 'table'] as const).map((value) => ({
+                    value, label: tr(`editorDepth.${value}` as never),
+                  }))}
+                onChange={(type) => patchBlock(index, {
+                  type,
+                  rows: type === 'table'
+                    ? block.rows ?? [['', '']] : block.rows,
+                })} />
+              {block.type === 'table' ? (
+                <span className="template-table-cells">
+                  {(block.rows ?? []).map((row, r) => (
+                    <span className="row" key={r} style={{ gap: 4 }}>
+                      {row.map((cell, c) => (
+                        <Input key={c}
+                          aria-label={`${tr('editorDepth.table')} ${r + 1}-${c + 1}`}
+                          value={cell}
+                          onChange={(e) => {
+                            const rows = (block.rows ?? []).map(
+                              (cells) => [...cells]);
+                            rows[r][c] = e.target.value;
+                            patchBlock(index, { rows });
+                          }} />
+                      ))}
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <Input.TextArea
+                  aria-label={`${tr('editorDepth.blocks')} ${index + 1}`}
+                  value={block.text} autoSize={{ minRows: 1, maxRows: 4 }}
+                  onFocus={() => setFocusedBlock(index)}
+                  onChange={(e) => patchBlock(index,
+                    { text: e.target.value })} />
+              )}
+              <span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
+                <IconBtn label={tr('editorDepth.moveUp')}
+                  onClick={() => moveBlock(index, -1)}>
+                  <ArrowUpOutlined />
+                </IconBtn>
+                <IconBtn label={tr('editorDepth.moveDown')}
+                  onClick={() => moveBlock(index, 1)}>
+                  <ArrowDownOutlined />
+                </IconBtn>
+                <IconBtn label={DOC_LABELS.delete} danger
+                  onClick={() => setBlocks((rows) =>
+                    rows.filter((_, i) => i !== index))}>
+                  <DeleteOutlined />
+                </IconBtn>
+              </span>
+            </div>
+          ))}
+        </div>
+        <aside className="template-variables"
+          aria-label={tr('editorDepth.variables')}>
+          <strong>{tr('editorDepth.variables')}</strong>
+          {(inspectResult?.variables ?? []).map((variable) => (
+            <div key={variable.name} className="template-variable-row">
+              <button type="button" className="btn"
+                aria-label={`${tr('editorDepth.insertVariable')} ${variable.name}`}
+                onClick={() => insertVariable(variable.name)}>
+                {'${'}{variable.name}{'}'}
+              </button>
+              <Input
+                aria-label={`${tr('editorDepth.mockValue')} ${variable.name}`}
+                placeholder={tr('editorDepth.mockValue')}
+                value={mock[variable.name] ?? ''}
+                onChange={(e) => setMock((prev) => ({
+                  ...prev, [variable.name]: e.target.value,
+                }))} />
+            </div>
+          ))}
+          <Button icon={<EyeOutlined aria-hidden />} loading={inspecting}
+            onClick={() => void inspect(blockVariation, mock)}>
+            {tr('editorDepth.preview')}
+          </Button>
+          <strong>{tr('editorDepth.issues')}</strong>
+          {(inspectResult?.issues ?? []).length === 0 && (
+            <span className="badge">{tr('editorDepth.noIssues')}</span>
+          )}
+          {(inspectResult?.issues ?? []).map((issue, index) => (
+            <div key={index}
+              className={`template-issue ${issue.severity}`}>
+              <span className="badge">{issue.severity}</span>
+              <span>{issue.message}</span>
+            </div>
+          ))}
+        </aside>
+      </div>
+    </div>
+  );
+
+  const previewTab = (
+    <div>
+      <div className="row" style={{ gap: 8 }}>
+        <Button icon={<EyeOutlined aria-hidden />} loading={inspecting}
+          onClick={() => void inspect(blockVariation, mock)}>
+          {tr('editorDepth.preview')}
+        </Button>
+        {pdfUrl && (
+          <a className="btn" href={pdfUrl}
+            download={`${modelKey}-preview.pdf`}>
+            {tr('editorDepth.previewPdf')}
+          </a>
+        )}
+      </div>
+      <pre className="template-preview-text"
+        aria-label={tr('editorDepth.preview')}>
+        {inspectResult?.previewText ?? ''}
+      </pre>
+      {pdfUrl && (
+        <iframe title={tr('editorDepth.previewPdf')} src={pdfUrl}
+          className="template-preview-pdf" />
+      )}
+    </div>
+  );
+
+
   return (
     <section className="card" aria-label={DOC_LABELS.templateModel}>
       {/* Tên/key/version ở shell header; ở đây chỉ usage + action. */}
@@ -247,6 +493,10 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
         <InlineError error={error} onRetry={() => void load()}
           onDismiss={() => setError(null)} />
       )}
+      <Tabs items={[
+        {
+          key: 'variations', label: tr('editorDepth.variationsTab'),
+          children: (<>
       <div className="doc-model-fields">
         <label>
           <span>{DOC_LABELS.name}</span>
@@ -305,18 +555,26 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
           </label>
           <label>
             <span>{DOC_LABELS.country}</span>
-            <Input aria-label={DOC_LABELS.country} value={row.country}
-              placeholder="VN" maxLength={8}
-              onChange={(event) => patchVariation(row.draftId, {
-                country: event.target.value,
+            <Select aria-label={DOC_LABELS.country} allowClear showSearch
+              mode="tags" maxCount={1}
+              value={row.country ? [row.country] : []}
+              placeholder="VN" style={{ width: '100%' }}
+              options={['VN', 'US', 'GB', 'JP', 'SG', 'AU']
+                .map((value) => ({ value, label: value }))}
+              onChange={(values) => patchVariation(row.draftId, {
+                country: values[values.length - 1] ?? '',
               })} />
           </label>
           <label>
             <span>{DOC_LABELS.language}</span>
-            <Input aria-label={DOC_LABELS.language} value={row.language}
-              placeholder="vi" maxLength={8}
-              onChange={(event) => patchVariation(row.draftId, {
-                language: event.target.value,
+            <Select aria-label={DOC_LABELS.language} allowClear showSearch
+              mode="tags" maxCount={1}
+              value={row.language ? [row.language] : []}
+              placeholder="vi" style={{ width: '100%' }}
+              options={['vi', 'en', 'fr', 'ja', 'de']
+                .map((value) => ({ value, label: value }))}
+              onChange={(values) => patchVariation(row.draftId, {
+                language: values[values.length - 1] ?? '',
               })} />
           </label>
           <span className="row" style={{ gap: 4, alignSelf: 'end' }}>
@@ -335,6 +593,17 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
           </span>
         </div>
       ))}
+          </>),
+        },
+        {
+          key: 'blocks', label: tr('editorDepth.blocks'),
+          children: blocksTab,
+        },
+        {
+          key: 'preview', label: tr('editorDepth.preview'),
+          children: previewTab,
+        },
+      ]} />
     </section>
   );
 }
