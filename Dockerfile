@@ -11,7 +11,9 @@ RUN mvn -B -q package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
-RUN addgroup -S app && adduser -S app -G app \
+# git CLI: app-level governance repositories (local bare + remote seam)
+RUN apk add --no-cache git \
+    && addgroup -S app && adduser -S app -G app \
     && mkdir -p /tmp/form-files \
     && chown -R app:app /app /tmp/form-files
 

@@ -21,9 +21,11 @@ public final class AuditDefaults {
     public static final String HUB = "HUB";
     /** Inspect debug/test actions (variable edit, trigger, step). */
     public static final String INSPECT = "INSPECT";
+    /** Governance: revision/approval/git/role actions. */
+    public static final String GOVERNANCE = "GOVERNANCE";
     public static final Set<String> CATEGORIES = Set.of(LOGIN, LOGOUT,
             DENIED, CONFIG, SYNC, DEPROVISION, RESOLVE, AUTHORITY, ABAC,
-            SESSION, SECRET, CONTENT, HUB, INSPECT);
+            SESSION, SECRET, CONTENT, HUB, INSPECT, GOVERNANCE);
     public static final String ACTOR_USER = "USER";
     public static final String ACTOR_SYSTEM = "SYSTEM";
     public static final String ACTOR_ASYNC = "ASYNC";

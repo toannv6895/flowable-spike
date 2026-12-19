@@ -1,0 +1,131 @@
+# Governance — status
+
+Ngày: 2026-12-19. Batch cuối chương trình Olivia duyệt 2026-12-19.
+Head đầu batch xác minh từ sync record: main `e9500f3`, infra
+`4e1093c` (không đè). Clean-room: khái niệm theo docs công khai,
+không sao chép code/text/asset proprietary.
+
+## Provenance
+
+- Revision diff / deployment approval / app git / custom role:
+  **own-decision** (thiết kế theo yêu cầu batch; demo tenant là
+  Design+Work, không có bề mặt governance để probe — không dùng
+  cookie batch này, không dữ liệu test nào trên demo).
+- Snapshot model dùng lại AppPackageService (24 type đã observed ở
+  các batch model-types) [observed trước đó].
+- Audit category `GOVERNANCE` trong unified audit [own-decision].
+
+## Đã làm (done)
+
+### 1. Revision diff thống nhất 24 model type
+- `StructuralDiff`: snapshot owning-module (JSON; BPMN/CMMN/DMN kèm
+  XML) flatten path→scalar; phần tử mảng có id/key/name giữ identity
+  (`components[id=x].label`, `types[name=Customer].fields[name=email]`),
+  XML flatten theo tag+id/name + attribute/text. Kết quả
+  added/removed/changed từng trường/element, cap 500 change.
+- Revision lưu DB (`gov_revision`, Flyway V14): seq, registryVersion,
+  definitionVersion, hash, actor, source. Capture: thủ công, lazy khi
+  đọc history/diff mà snapshot đổi, khi submit approval, git commit,
+  git restore. Hash trùng thì không tạo revision mới.
+- API: `GET/POST /api/design/governance/apps/{app}/models/{type}/{key}/revisions`,
+  `GET .../diff?from=&to=`.
+- UI: Governance panel tab So version (chọn model/from/to, tag
+  +a −r ~c, dòng diff màu), mở từ icon history ở explorer row và
+  editor tab bar, hoặc icon shield ở package actions.
+
+### 2. Deployment approval workflow
+- Policy per app `approvalRequired` (mặc định tắt = hành vi cũ,
+  deploy trực tiếp; có test). Bật: `POST package/deploy` trả 409
+  `GOVERNANCE_APPROVAL_REQUIRED`, deploy chỉ chạy sau approve.
+- Submit: snapshot toàn app + diff từng model so package DEPLOYED
+  gần nhất, lưu cùng request (`APR-<id>`, không UUID thô).
+- Approve/reject: người duyệt khác người gửi — tự duyệt/tự reject
+  403 `GOVERNANCE_SELF_APPROVAL` (kể cả UI disable + tooltip);
+  reject bắt buộc lý do; approve kèm lý do tuỳ chọn rồi deploy thật
+  qua AppPackageService, trạng thái DEPLOYED + packageVersion, lỗi
+  deploy → FAILED kèm lý do. Màn duyệt xem diff từng model.
+- Audit unified category GOVERNANCE: submit/approve/reject/
+  self-denied/deployed/deploy-failed/policy.save.
+
+### 3. Git app-level
+- Mỗi app một local bare repo thật (git CLI, thư mục
+  `spike.governance.git-dir`), commit snapshot
+  `models/<type>/<key>.json` + `app.json`, lịch sử, diff commit
+  (name-status + patch, truncate 20k), khôi phục từ commit qua
+  owning module (deploy snapshot từng model) + capture revision.
+- Remote config: URL + branch + `gitSecretRef` bắt buộc dạng
+  `secret://` (plaintext bị reject 400); URL nhúng credential bị
+  reject. Push remote: local-path remote chạy thật; https cần auth
+  trả `BLOCKED` kèm lý do, không lưu/in credential nào.
+- Dockerfile runtime thêm `git` (apk) để ECS chạy được.
+
+### 4. Custom role + app-level permission
+- Role tuỳ biến per app: view/edit/deploy/approve/admin (admin gồm
+  mọi quyền), gán user/group. Chưa có assignment nào → hành vi cũ;
+  đã có assignment → chỉ người được gán có quyền, global admin và
+  dev/system caller giữ nguyên. Assignment đầu tiên tự cấp
+  `appAdmin` cho người tạo (tránh tự khoá).
+- Enforce API: governance endpoints, listModels theo app (view),
+  saveModel (edit), package deploy (deploy), decide (approve),
+  role/policy (admin). UI ẩn/disable theo `myPermissions`.
+- Tenant khác: app 404; thiếu quyền design toàn cục: 403; thiếu
+  quyền app: 403 `GOVERNANCE_FORBIDDEN` + audit DENY.
+
+### Locale/UI
+- 50 key `gov.*` VI+EN đủ (i18n test qua), UI ít chữ icon+tab,
+  không UUID thô (request `APR-n`, commit hash rút gọn 12).
+
+## Partial / BLOCKED (thẳng)
+
+- **Git remote https BLOCKED/partial**: config seam + push attempt
+  không credential; chưa inject secret từ `secret://` vào git
+  transport (cần quyết định cơ chế askpass/credential-helper an
+  toàn + remote thật để test). Local bare + local-path remote là thật.
+- Revision capture tại điểm chạm governance (history/diff/submit/
+  commit/restore/thủ công), chưa hook mọi lần save ở owning module —
+  version trung gian giữa hai lần capture không có revision riêng
+  (definitionVersion trong snapshot cho biết độ nhảy).
+- Approval diff khi chưa từng deploy package: mọi model hiện dạng
+  added (không baseline) — đúng dữ liệu, nhưng dài; cap 500
+  change/model.
+- App permission enforce ở bề mặt Design/governance; các API owning
+  module riêng (form/service/...) chưa check app role (chỉ gate
+  toàn cục như cũ).
+- Git work clone nằm cạnh bare repo trên đĩa local; ECS ephemeral —
+  redeploy/mất task là mất repo local nếu chưa push remote (cần EFS
+  hoặc remote thật khi lên production).
+
+## Verify
+
+- Backend targeted `GovernanceTest` 3/3 PASS: diff element+XML,
+  revision v1→v2, policy bật chặn deploy 409, tự duyệt 403, bob
+  approve→DEPLOYED, reject cần lý do, git commit/history/diff/
+  restore, role viewer chặn edit 403, người không assignment chặn
+  view 403, global admin qua, tenant khác 404, thiếu quyền 403,
+  policy tắt deploy trực tiếp OK.
+- Full backend `mvn test`: **492 run / 0 fail / 0 error / 7 skipped**
+  (lần đầu 1 fail EditorDepthApiTest do listModels tenant khác trả
+  404 thay vì rỗng — đã fix enforce-chỉ-khi-app-tồn-tại, chạy lại
+  full sạch). Vitest **469/469** (51 file), `tsc --noEmit` sạch,
+  `npm run build` OK.
+- Browser Chromium thật: `docs/evidence-governance/` 6 ảnh, mỗi ảnh
+  ghi chứng minh gì trong `bao-cao-test-browser.md`; pageerror 0,
+  mobile 390 overflow 0. Stack đã dừng sau test.
+- Quét credential trên file set push: 0 hit (secret chỉ dạng
+  `secret://` reference trong code/test/docs).
+
+## Đề xuất redeploy tổng kết chương trình (không redeploy batch này)
+
+1. Validate Flyway V3–V14 trên Postgres thật (gồm fix timestamp
+   audit 2026-12-19 nếu chưa), rồi rebuild image backend (POI/
+   PDFBox/font VI + git CLI mới) và frontend.
+2. Redeploy AWS một lần cho toàn chương trình (Inspect, locale,
+   Tasks T1–T10, model types 3, governance) thay vì từng batch;
+   kiểm tra SES gửi thật, SQS/SNS còn bật, endpoint CloudFront
+   không đổi để IdP redirect giữ nguyên.
+3. Sau redeploy: smoke Design/Work/Hub/Inspect + governance
+   (approval bật thử 1 app, git commit) trên AWS; quyết định EFS/
+   remote git thật và cơ chế secret injection cho git https.
+4. Dọn nợ còn lại theo thứ tự giá trị: hook revision vào save
+   owning-module, app-role enforce owning APIs, Hub phase 2 phần
+   còn lại, platform/service-registry depth, MCP client.

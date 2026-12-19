@@ -2,7 +2,8 @@ import { t as tr } from '../i18n';
 import { ReactNode, useMemo, useState } from 'react';
 import { Segmented, Select } from 'antd';
 import {
-  LockOutlined, StarFilled, StarOutlined, UnlockOutlined,
+  HistoryOutlined, LockOutlined, StarFilled, StarOutlined,
+  UnlockOutlined,
 } from '@ant-design/icons';
 import { DesignModel, MODEL_TYPES } from '../api/design';
 import { IconBtn } from './ui';
@@ -34,13 +35,14 @@ const TABS: OverviewTab[] = ['all', 'main', 'starred', 'modified',
   'byMe', 'locked', 'invalid'];
 
 export function ModelExplorer({ models, user, typeIcon, onOpen,
-  onToggleStar, onToggleLock }: {
+  onToggleStar, onToggleLock, onHistory }: {
   models: DesignModel[];
   user: string;
   typeIcon: (model: DesignModel) => ReactNode;
   onOpen: (model: DesignModel) => void;
   onToggleStar: (model: DesignModel) => void;
   onToggleLock: (model: DesignModel) => void;
+  onHistory?: (model: DesignModel) => void;
 }) {
   const [tab, setTab] = useState<OverviewTab>('all');
   const [sort, setSort] = useState('updated');
@@ -138,6 +140,12 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
                 onClick={() => onToggleStar(model)}>
                 {model.starred ? <StarFilled /> : <StarOutlined />}
               </IconBtn>
+              {onHistory && (
+                <IconBtn label={`${tr('gov.diff')} ${model.name}`}
+                  onClick={() => onHistory(model)}>
+                  <HistoryOutlined />
+                </IconBtn>
+              )}
               <IconBtn
                 label={`${model.lockedBy
                   ? tr('editorDepth.unlock') : tr('editorDepth.lock')} ${model.name}`}
