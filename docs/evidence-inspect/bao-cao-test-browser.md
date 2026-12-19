@@ -1,25 +1,31 @@
-# Evidence — Inspect (frontend) 2026-12-19
+# Evidence — Inspect batch 19/12 tối (layout + context panel)
 
-Chromium thật (CDP), backend jar local 18081 + Vite 15173, tắt
-stack sau test. Seed: dữ liệu seed sẵn (Loan Case/Loan Approval/
-Customer Case/Customer Onboarding, test set Loan Decision Test);
-test-run case tạo qua UI rồi xoá qua Inspect API cleanup.
+Chromium thật (CDP), backend jar local 18081 + Vite 15173, DB tươi,
+seed qua Inspect API (test-run Loan Approval + Loan Case), tắt stack
+sau test, port sạch. Script `inspect-check.mjs` tự assert: auto-select,
+không `_inspectTestRun`/raw stage id, lưới diagram trái + context
+phải cùng hàng, viewport ≥500px, `preserveAspectRatio` meet, zoom
+130%, menu node, evaluate true, tab waiting/details/timeline, mobile
+overflow 0, nhãn EN. **pageerror 0**.
 
-Kết quả: **7/7 check PASS, pageerror 0**, mobile 390 overflow 0.
+- `01-inspect-shell.png` — vào Inspect tự chọn Loan Case, chi tiết
+  hiện ngay, nhãn VI.
+- `02-test-set-expected-actual.png` — tab Kết quả kiểm thử riêng,
+  Đạt 2✓, Kỳ vọng/Thực tế.
+- `03-diagram-context-variables.png` — diagram căn giữa fit-to-view
+  trong viewport cố định + minimap, panel ngữ cảnh phải tab Biến
+  (type/scope, sửa/xoá, ô biểu thức); hết lệch trái/trống phải.
+- `04-evaluate.png` — evaluate `${customerName == 'An'}` = true
+  kèm type Boolean.
+- `05-zoom-node-menu.png` — zoom 130%, click node Review mở menu
+  nhỏ (breakpoint/kích hoạt).
+- `06-waiting-events.png` — tab Việc & sự kiện: dòng chờ thật kèm
+  nút Kích hoạt riêng.
+- `07-details.png` — tab Chi tiết: definition/người bắt đầu/
+  identity links, mã kỹ thuật thu gọn.
+- `08-mobile-390.png` — mobile 390 xếp dọc diagram trên, context
+  dưới, overflow 0, không cắt.
+- `09-locale-en.png` — locale EN toàn bộ nhãn Inspect gồm tab
+  Jobs & events/Details.
 
-- `01-inspect-shell.png` — chứng minh: tab Inspect riêng, list
-  Instance + Test run (4 model) + Test set, ít chữ, không UUID.
-- `02-test-set-expected-actual.png` — chứng minh: chạy test set
-  thật, passed 2✓ 0✗, bảng Kỳ vọng/Thực tế (APPROVE,
-  MANUAL_REVIEW).
-- `03-case-detail-diagram-tree-variables.png` — chứng minh: test
-  run Loan Case từ Design model, diagram highlight stage/activity
-  current (Review, Additional checks), execution tree, biến,
-  action pause/resume/step job/timer/signal/message/trigger.
-- `04-timeline.png` — chứng minh: timeline sự kiện plan item +
-  audit Inspect.
-- `05-breakpoint-hit.png` — chứng minh: click node current tạo
-  breakpoint (chấm đỏ) và hit.
-- `06-mobile-390.png` — chứng minh: mobile 390 không tràn ngang.
-
-PNG giữ local, snapshot push không nhận binary như các batch trước.
+PNG giữ local (snapshot push không nhận binary như các batch trước).

@@ -1,26 +1,26 @@
-# Evidence — Governance 2026-12-19
+# Evidence — Governance batch 19/12 tối (comments/approver/overview/branch)
 
-Chromium thật (CDP), backend jar local 18081 + Vite 15173, tắt stack
-sau test. Seed qua API: revision sequence v1→v2 (start 1→1000),
-policy approvalRequired=true, APR-1 PENDING (alice gửi), git commit
-snapshot loanApp (34 file), role appAdmin (alice, olivia) + viewer
-(carol).
+Chromium thật (CDP), backend jar local 18081 + Vite 15173, DB tươi,
+tắt stack sau test, port sạch. Seed qua API: revision Case Sequence
+v1 (olivia) → deploy baseline → start 1→1000 → v2 (alice), policy
+duyệt bật + approver bob/release-managers, APR-1 Chờ duyệt (alice
+gửi), comments alice+bob, git commit + nhánh feature/evidence rồi
+về main, role App Admin/Viewer. Script `governance-check.mjs`
+assert: menu đóng, diff thật, không `tenantId`, overview khớp diff
+hiển thị (1 modified/33 unchanged), Thảo luận (2), approver hiện,
+lọc Đang chờ, nhánh + nút pull, roles không `user:alice`, mobile
+overflow 0. **pageerror 0**.
 
-Kết quả: **pageerror 0**, mobile 390 overflow 0.
+- `01-diff.png` — diff v1→v2 thật, tóm tắt "Giá trị bắt đầu 1 → 1000",
+  chi tiết kỹ thuật thu gọn, menu đóng.
+- `02-diff-sequence.png` — cùng màn diff ổn định.
+- `03-approval-overview-comments.png` — APR-1 Chờ duyệt, lọc
+  Đang chờ/Lịch sử/Tất cả, người duyệt bob + release-managers,
+  Tổng quan thay đổi (~1 Mô hình sửa, 33 Không đổi, chip Case
+  Sequence), Thảo luận (2) alice/bob + ô gửi, diff chi tiết dưới.
+- `04-git-branches.png` — tab Git: nhánh feature/evidence + main
+  (head rút gọn), tạo nhánh mới, nút Kéo remote (pull), commit thật.
+- `05-roles.png` — quyền một hệ nhãn VI, subject icon+tên.
+- `06-mobile-390.png` — mobile 390, tab Vai trò đầy đủ, overflow 0.
 
-- `01-diff.png` — chứng minh: mở Governance từ icon history của row
-  Case Sequence trong explorer, diff v1→v2 hiện `~ start 1 → 1000`,
-  tổng +0 −0 ~1, ít chữ, không UUID.
-- `02-diff-sequence.png` — chứng minh: cùng màn diff ổn định sau
-  chờ load (không nhấp nháy/lỗi).
-- `03-approval.png` — chứng minh: tab Duyệt deploy, switch Cần duyệt
-  deploy bật, APR-1 PENDING người gửi alice, nút Duyệt/Từ chối, diff
-  từng model (+/−/~ màu) ngay trong màn duyệt.
-- `04-git.png` — chứng minh: tab Git, remote URL/branch/secret://
-  config, commit snapshot, lịch sử commit thật (hash rút gọn,
-  message, author), icon diff/restore từng commit.
-- `05-roles.png` — chứng minh: tab Vai trò, quyền của tôi đủ 5,
-  App Admin + Viewer kèm assignment user, form thêm vai trò/gán.
-- `06-mobile-390.png` — chứng minh: mobile 390 không tràn ngang.
-
-PNG giữ local, snapshot push không nhận binary như các batch trước.
+PNG giữ local (snapshot push không nhận binary như các batch trước).

@@ -37,6 +37,30 @@ export interface GovDiff {
   changes: GovChange[];
 }
 
+export interface GovComment {
+  id: number;
+  author: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface GovOverviewModel {
+  type: string; key: string; name: string;
+  modelChange: 'added' | 'modified' | 'deleted' | 'unchanged' | string;
+  added: number; removed: number; changed: number;
+}
+
+export interface GovOverview {
+  added: number; modified: number; deleted: number; unchanged: number;
+  models: GovOverviewModel[];
+}
+
+export interface GovBranch {
+  name: string;
+  head?: string | null;
+  current: boolean;
+}
+
 export interface GovApproval {
   id: number;
   requestKey: string;
@@ -51,8 +75,14 @@ export interface GovApproval {
   diff?: {
     type: string; key: string; name: string;
     added: number; removed: number; changed: number; total: number;
+    modelChange?: string;
     changes: GovChange[];
   }[];
+  comments?: GovComment[];
+  commentCount?: number;
+  overview?: GovOverview;
+  approverUsers?: string[];
+  approverGroups?: string[];
 }
 
 export interface GovPolicy {
@@ -62,6 +92,8 @@ export interface GovPolicy {
   gitRemoteUrl?: string | null;
   gitBranch: string;
   gitSecretRef?: string | null;
+  approverUsers?: string[];
+  approverGroups?: string[];
   updatedBy?: string | null;
 }
 
@@ -122,9 +154,20 @@ export const governanceApi = {
       + `${encodeURIComponent(type)}/${encodeURIComponent(key)}/diff`
       + `?${params.toString()}`);
   },
-  approvals: (identity: Identity, appKey: string, workspaceKey?: string) =>
-    requestJson<GovApproval[]>(identity,
-      appPath(appKey, '/approvals', workspaceKey)),
+  approvals: (identity: Identity, appKey: string, workspaceKey?: string,
+    scope?: string) => {
+    const params = new URLSearchParams();
+    if (workspaceKey) params.set('workspaceKey', workspaceKey);
+    if (scope) params.set('scope', scope);
+    return requestJson<GovApproval[]>(identity,
+      `${BASE}/apps/${encodeURIComponent(appKey)}/approvals?${params}`);
+  },
+  comments: (identity: Identity, id: number) =>
+    requestJson<GovComment[]>(identity, `${BASE}/approvals/${id}/comments`),
+  addComment: (identity: Identity, id: number, body: string) =>
+    requestJson<GovComment>(identity, `${BASE}/approvals/${id}/comments`, {
+      method: 'POST', body: JSON.stringify({ body }),
+    }),
   submitApproval: (identity: Identity, appKey: string,
     workspaceKey: string, reason?: string) =>
     requestJson<GovApproval>(identity,
@@ -165,6 +208,20 @@ export const governanceApi = {
   gitPush: (identity: Identity, appKey: string, workspaceKey: string) =>
     requestJson<{ status: string; detail?: string }>(identity,
       appPath(appKey, '/git/push', workspaceKey), { method: 'POST' }),
+  gitBranches: (identity: Identity, appKey: string,
+    workspaceKey?: string) =>
+    requestJson<{ current: string; branches: GovBranch[] }>(identity,
+      appPath(appKey, '/git/branches', workspaceKey)),
+  gitSwitchBranch: (identity: Identity, appKey: string,
+    workspaceKey: string, name: string, create: boolean) =>
+    requestJson<{ current: string; branches: GovBranch[] }>(identity,
+      appPath(appKey, '/git/branches', workspaceKey), {
+        method: 'POST', body: JSON.stringify({ name, create }),
+      }),
+  gitPull: (identity: Identity, appKey: string, workspaceKey: string) =>
+    requestJson<{ status: string; detail?: string; commit?: string;
+      restored?: number; failed?: number }>(identity,
+      appPath(appKey, '/git/pull', workspaceKey), { method: 'POST' }),
   roles: (identity: Identity, appKey: string, workspaceKey?: string) =>
     requestJson<GovRoles>(identity, appPath(appKey, '/roles', workspaceKey)),
   saveRole: (identity: Identity, appKey: string, workspaceKey: string,

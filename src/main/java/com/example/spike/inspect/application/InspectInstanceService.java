@@ -32,7 +32,11 @@ import org.flowable.cmmn.api.runtime.CaseInstance;
 import org.flowable.cmmn.api.runtime.PlanItemInstance;
 import org.flowable.cmmn.model.Case;
 import org.flowable.cmmn.model.CmmnModel;
+import org.flowable.cmmn.model.Criterion;
+import org.flowable.cmmn.model.PlanItem;
 import org.flowable.cmmn.model.PlanItemDefinition;
+import org.flowable.cmmn.model.Sentry;
+import org.flowable.cmmn.model.SentryOnPart;
 import org.flowable.cmmn.model.Stage;
 import org.flowable.engine.HistoryService;
 import org.flowable.engine.ManagementService;
@@ -42,6 +46,10 @@ import org.flowable.engine.history.HistoricActivityInstance;
 import org.flowable.engine.history.HistoricProcessInstance;
 import org.flowable.engine.runtime.Execution;
 import org.flowable.engine.runtime.ProcessInstance;
+import org.flowable.common.engine.api.variable.VariableContainer;
+import org.flowable.engine.impl.cfg.ProcessEngineConfigurationImpl;
+import org.flowable.eventsubscription.api.EventSubscription;
+import org.flowable.identitylink.api.IdentityLink;
 import org.flowable.job.api.Job;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -73,6 +81,7 @@ public class InspectInstanceService {
     private final CmmnManagementService cmmnManagementService;
     private final InspectBreakpointRepository breakpoints;
     private final UnifiedAuditService audit;
+    private final ProcessEngineConfigurationImpl engineConfiguration;
 
     public InspectInstanceService(RuntimeService runtimeService,
             HistoryService historyService,
@@ -83,7 +92,8 @@ public class InspectInstanceService {
             CmmnRepositoryService cmmnRepositoryService,
             CmmnManagementService cmmnManagementService,
             InspectBreakpointRepository breakpoints,
-            UnifiedAuditService audit) {
+            UnifiedAuditService audit,
+            ProcessEngineConfigurationImpl engineConfiguration) {
         this.runtimeService = runtimeService;
         this.historyService = historyService;
         this.repositoryService = repositoryService;
@@ -94,6 +104,7 @@ public class InspectInstanceService {
         this.cmmnManagementService = cmmnManagementService;
         this.breakpoints = breakpoints;
         this.audit = audit;
+        this.engineConfiguration = engineConfiguration;
     }
 
     // --- list ------------------------------------------------------
@@ -308,10 +319,16 @@ public class InspectInstanceService {
                 historic == null ? null : historic.getEndTime());
         body.put("currentActivities", current);
         body.put("executionTree", tree);
-        body.put("diagram", bpmnDiagram(definitionId, current, completed));
+        putDiagram(body, bpmnDiagram(definitionId, current, completed),
+                current);
         body.put("variables", variables(instance == null ? Map.of()
                 : runtimeService.getVariables(id), historicVariables(id)));
         body.put("jobs", jobs(id, false));
+        body.put("waitingEvents", instance == null ? List.of()
+                : waitingEvents(id, false));
+        body.put("exceptions", exceptions(id, false));
+        body.put("details", processDetails(id, instance, historic,
+                definitionId, body.get("status")));
         body.put("timeline", withAudit(tenant, id, timeline));
         body.put("breakpoints", breakpointViews(tenant,
                 InspectConstants.TYPE_PROCESS, id, current));
@@ -396,10 +413,16 @@ public class InspectInstanceService {
                 historic == null ? null : historic.getEndTime());
         body.put("currentActivities", current);
         body.put("executionTree", tree);
-        body.put("diagram", cmmnDiagram(definitionId, current, completed));
+        putDiagram(body, cmmnDiagram(definitionId, current, completed),
+                current);
         body.put("variables", variables(instance == null ? Map.of()
                 : cmmnRuntimeService.getVariables(id), Map.of()));
         body.put("jobs", jobs(id, true));
+        body.put("waitingEvents", instance == null ? List.of()
+                : waitingEvents(id, true));
+        body.put("exceptions", exceptions(id, true));
+        body.put("details", caseDetails(id, instance, historic,
+                definitionId, body.get("status")));
         body.put("timeline", withAudit(tenant, id, timeline));
         body.put("breakpoints", breakpointViews(tenant,
                 InspectConstants.TYPE_CASE, id, current));
@@ -419,75 +442,225 @@ public class InspectInstanceService {
     }
 
     // --- diagram ---------------------------------------------------
+    // Elements carry kind (stage/step/sentry) + parentId so the UI can
+    // draw real containers; connectors carry the actual sequence flows
+    // (BPMN) and sentry entry/exit wiring (CMMN) from the model, never
+    // inferred order. Sentry elements are diamonds on their connector.
 
-    private List<Map<String, Object>> bpmnDiagram(String definitionId,
+    @SuppressWarnings("unchecked")
+    private void putDiagram(Map<String, Object> body,
+            Map<String, Object> diagram, List<String> current) {
+        List<Map<String, Object>> elements =
+                (List<Map<String, Object>>) diagram.get("elements");
+        body.put("diagram", elements);
+        body.put("connectors", diagram.get("connectors"));
+        // Display names for the header: raw activity ids never surface.
+        Map<String, String> names = new LinkedHashMap<>();
+        elements.forEach(e -> names.put(String.valueOf(e.get("id")),
+                String.valueOf(e.get("name"))));
+        body.put("currentActivityNames", current.stream()
+                .map(id -> names.getOrDefault(id, id)).distinct().toList());
+    }
+
+    private Map<String, Object> bpmnDiagram(String definitionId,
             List<String> current, Set<String> completed) {
         List<Map<String, Object>> elements = new ArrayList<>();
+        List<Map<String, Object>> connectors = new ArrayList<>();
         if (definitionId == null) {
-            return elements;
+            return map("elements", elements, "connectors", connectors);
         }
         BpmnModel model = repositoryService.getBpmnModel(definitionId);
         if (model == null || model.getMainProcess() == null) {
-            return elements;
+            return map("elements", elements, "connectors", connectors);
         }
         for (FlowElement element : model.getMainProcess()
                 .getFlowElements()) {
-            if (element instanceof SequenceFlow) {
+            if (element instanceof SequenceFlow flow) {
+                connectors.add(connector(flow.getId(), flow.getSourceRef(),
+                        flow.getTargetRef(),
+                        InspectConstants.CONNECTOR_SEQUENCE,
+                        flow.getName()));
                 continue;
             }
             GraphicInfo info = model.getGraphicInfo(element.getId());
             elements.add(diagramElement(element.getId(), element.getName(),
-                    element.getClass().getSimpleName(), info, current,
-                    completed));
+                    element.getClass().getSimpleName(),
+                    InspectConstants.KIND_STEP, null,
+                    info == null ? null : info.getX(),
+                    info == null ? null : info.getY(),
+                    info == null ? null : info.getWidth(),
+                    info == null ? null : info.getHeight(),
+                    current, completed));
         }
-        return elements;
+        return map("elements", elements, "connectors", connectors);
     }
 
-    private List<Map<String, Object>> cmmnDiagram(String definitionId,
+    private Map<String, Object> cmmnDiagram(String definitionId,
             List<String> current, Set<String> completed) {
         List<Map<String, Object>> elements = new ArrayList<>();
+        List<Map<String, Object>> connectors = new ArrayList<>();
         if (definitionId == null) {
-            return elements;
+            return map("elements", elements, "connectors", connectors);
         }
         CmmnModel model = cmmnRepositoryService.getCmmnModel(definitionId);
-        if (model == null || model.getPrimaryCase() == null) {
-            return elements;
+        if (model == null || model.getPrimaryCase() == null
+                || model.getPrimaryCase().getPlanModel() == null) {
+            return map("elements", elements, "connectors", connectors);
         }
-        Case primary = model.getPrimaryCase();
-        if (primary.getPlanModel() != null) {
-            collectStage(primary.getPlanModel(), model, current,
-                    completed, elements);
-        }
-        return elements;
+        Stage planModel = model.getPrimaryCase().getPlanModel();
+        // Sentry on-parts reference plan item ids; elements use
+        // definition ids, so map across every stage first.
+        Map<String, String> definitionByPlanItem = new LinkedHashMap<>();
+        Map<String, String> parentByDefinition = new LinkedHashMap<>();
+        collectPlanItemDefinitions(planModel, definitionByPlanItem,
+                parentByDefinition);
+        collectStage(planModel, null, model, current, completed,
+                definitionByPlanItem, parentByDefinition, elements,
+                connectors);
+        return map("elements", elements, "connectors", connectors);
     }
 
-    private void collectStage(Stage stage, CmmnModel model,
-            List<String> current, Set<String> completed,
-            List<Map<String, Object>> elements) {
+    private void collectPlanItemDefinitions(Stage stage,
+            Map<String, String> definitionByPlanItem,
+            Map<String, String> parentByDefinition) {
+        if (stage.getPlanItems() != null) {
+            for (PlanItem item : stage.getPlanItems()) {
+                definitionByPlanItem.put(item.getId(),
+                        item.getDefinitionRef());
+                // Plan item containment is the real parent (a
+                // discretionary fragment's steps are defined in the
+                // outer stage but belong to the fragment).
+                if (item.getDefinitionRef() != null) {
+                    parentByDefinition.put(item.getDefinitionRef(),
+                            stage.getId());
+                }
+            }
+        }
+        if (stage.getPlanItemDefinitions() != null) {
+            for (PlanItemDefinition definition
+                    : stage.getPlanItemDefinitions()) {
+                if (definition instanceof Stage nested) {
+                    collectPlanItemDefinitions(nested,
+                            definitionByPlanItem, parentByDefinition);
+                }
+            }
+        }
+    }
+
+    private void collectStage(Stage stage, String parentId,
+            CmmnModel model, List<String> current,
+            Set<String> completed,
+            Map<String, String> definitionByPlanItem,
+            Map<String, String> parentByDefinition,
+            List<Map<String, Object>> elements,
+            List<Map<String, Object>> connectors) {
         elements.add(diagramElement(stage.getId(), stage.getName(),
-                "Stage", model.getGraphicInfo(stage.getId()), current,
-                completed));
+                "Stage", InspectConstants.KIND_STAGE, parentId,
+                model.getGraphicInfo(stage.getId()), current, completed));
+        // Sentry diamonds belonging to this stage.
+        Map<String, Sentry> sentries = new LinkedHashMap<>();
+        if (stage.getSentries() != null) {
+            for (Sentry sentry : stage.getSentries()) {
+                sentries.put(sentry.getId(), sentry);
+                elements.add(diagramElement(sentry.getId(),
+                        sentry.getName(), "Sentry",
+                        InspectConstants.KIND_SENTRY, stage.getId(),
+                        model.getGraphicInfo(sentry.getId()), current,
+                        completed));
+            }
+        }
+        // Entry/exit wiring: source step -> sentry -> target step.
+        if (stage.getPlanItems() != null) {
+            for (PlanItem item : stage.getPlanItems()) {
+                addCriterionConnectors(item.getEntryCriteria(),
+                        item.getDefinitionRef(),
+                        InspectConstants.CONNECTOR_SENTRY_ENTRY, model,
+                        definitionByPlanItem, elements, connectors);
+                addCriterionConnectors(item.getExitCriteria(),
+                        item.getDefinitionRef(),
+                        InspectConstants.CONNECTOR_SENTRY_EXIT, model,
+                        definitionByPlanItem, elements, connectors);
+            }
+        }
+        addCriterionConnectors(stage.getExitCriteria(), stage.getId(),
+                InspectConstants.CONNECTOR_SENTRY_EXIT, model,
+                definitionByPlanItem, elements, connectors);
         if (stage.getPlanItemDefinitions() == null) {
             return;
         }
-        for (PlanItemDefinition definition : stage
-                .getPlanItemDefinitions()) {
+        for (PlanItemDefinition definition
+                : stage.getPlanItemDefinitions()) {
             if (definition instanceof Stage nested) {
-                collectStage(nested, model, current, completed, elements);
+                collectStage(nested,
+                        parentByDefinition.getOrDefault(nested.getId(),
+                                stage.getId()),
+                        model, current, completed, definitionByPlanItem,
+                        parentByDefinition, elements, connectors);
             } else {
                 elements.add(diagramElement(definition.getId(),
                         definition.getName(),
                         definition.getClass().getSimpleName(),
+                        InspectConstants.KIND_STEP,
+                        parentByDefinition.getOrDefault(definition.getId(),
+                                stage.getId()),
                         model.getGraphicInfo(definition.getId()), current,
                         completed));
             }
         }
     }
 
+    private void addCriterionConnectors(List<Criterion> criteria,
+            String targetDefinitionId, String kind, CmmnModel model,
+            Map<String, String> definitionByPlanItem,
+            List<Map<String, Object>> elements,
+            List<Map<String, Object>> connectors) {
+        if (criteria == null) {
+            return;
+        }
+        for (Criterion criterion : criteria) {
+            Sentry sentry = criterion.getSentry();
+            String sentryId = sentry != null ? sentry.getId()
+                    : criterion.getSentryRef();
+            if (sentryId == null || targetDefinitionId == null) {
+                continue;
+            }
+            boolean known = elements.stream().anyMatch(
+                    e -> sentryId.equals(e.get("id")));
+            if (!known) {
+                // Sentry defined in a parent stage: still draw it,
+                // attached to the target.
+                elements.add(diagramElement(sentryId,
+                        sentry == null ? null : sentry.getName(), "Sentry",
+                        InspectConstants.KIND_SENTRY, targetDefinitionId,
+                        null, null, null, null, List.of(), Set.of()));
+            }
+            if (sentry != null && sentry.getOnParts() != null) {
+                for (SentryOnPart onPart : sentry.getOnParts()) {
+                    String source = definitionByPlanItem.getOrDefault(
+                            onPart.getSourceRef(), onPart.getSourceRef());
+                    if (source != null) {
+                        connectors.add(connector(
+                                sentryId + "-in-" + source, source,
+                                sentryId, kind, onPart.getStandardEvent()));
+                    }
+                }
+            }
+            connectors.add(connector(sentryId + "-out", sentryId,
+                    targetDefinitionId, kind, null));
+        }
+    }
+
+    private Map<String, Object> connector(String id, String sourceId,
+            String targetId, String kind, String label) {
+        return map("id", id, "sourceId", sourceId, "targetId", targetId,
+                "kind", kind, "label", label);
+    }
+
     private Map<String, Object> diagramElement(String id, String name,
-            String type, org.flowable.cmmn.model.GraphicInfo info,
+            String type, String kind, String parentId,
+            org.flowable.cmmn.model.GraphicInfo info,
             List<String> current, Set<String> completed) {
-        return diagramElement(id, name, type,
+        return diagramElement(id, name, type, kind, parentId,
                 info == null ? null : info.getX(),
                 info == null ? null : info.getY(),
                 info == null ? null : info.getWidth(),
@@ -495,22 +668,13 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> diagramElement(String id, String name,
-            String type, GraphicInfo info, List<String> current,
+            String type, String kind, String parentId, Double x, Double y,
+            Double width, Double height, List<String> current,
             Set<String> completed) {
-        return diagramElement(id, name, type,
-                info == null ? null : info.getX(),
-                info == null ? null : info.getY(),
-                info == null ? null : info.getWidth(),
-                info == null ? null : info.getHeight(), current, completed);
-    }
-
-    private Map<String, Object> diagramElement(String id, String name,
-            String type, Double x, Double y, Double width, Double height,
-            List<String> current, Set<String> completed) {
         String state = current.contains(id) ? "current"
                 : completed.contains(id) ? "completed" : "pending";
         return map("id", id, "name", first(name, id), "elementType", type,
-                "state", state,
+                "kind", kind, "parentId", parentId, "state", state,
                 "x", x, "y", y, "width", width, "height", height);
     }
 
@@ -545,6 +709,14 @@ public class InspectInstanceService {
             FormAccessControl.Identity identity, String type, String id,
             String kind, String name, String executionId,
             Map<String, Object> variables) {
+        return trigger(identity, type, id, kind, name, executionId,
+                null, variables);
+    }
+
+    public Map<String, Object> trigger(
+            FormAccessControl.Identity identity, String type, String id,
+            String kind, String name, String executionId, String jobId,
+            Map<String, Object> variables) {
         String tenant = identity.effectiveTenant();
         requireType(type);
         if (kind == null
@@ -555,17 +727,17 @@ public class InspectInstanceService {
         Map<String, Object> vars = variables == null ? Map.of() : variables;
         try {
             switch (kind) {
-                case InspectConstants.TRIGGER_TIMER -> triggerTimer(type, id);
+                case InspectConstants.TRIGGER_TIMER -> triggerTimer(type, id, jobId);
                 case InspectConstants.TRIGGER_WAIT -> triggerWait(type, id,
                         executionId, vars);
                 case InspectConstants.TRIGGER_SIGNAL -> {
                     requireName(name, kind);
                     if (InspectConstants.TYPE_CASE.equals(type)) {
-                        throw InspectException.unsupported(
-                                "Signal trigger is BPMN-only in the OSS engine");
-                    }
+                        triggerCaseSignal(id, name, executionId);
+                    } else {
                     runtimeService.signalEventReceived(name,
                             requireExecution(id, executionId), vars);
+                    }
                 }
                 case InspectConstants.TRIGGER_MESSAGE -> {
                     requireName(name, kind);
@@ -592,15 +764,21 @@ public class InspectInstanceService {
     }
 
     private void triggerTimer(String type, String id) {
+        triggerTimer(type, id, null);
+    }
+
+    private void triggerTimer(String type, String id, String jobId) {
         List<Job> timers = InspectConstants.TYPE_CASE.equals(type)
                 ? cmmnManagementService.createTimerJobQuery()
                         .caseInstanceId(id).list()
                 : managementService.createTimerJobQuery()
                         .processInstanceId(id).list();
-        if (timers.isEmpty()) {
-            throw InspectException.conflict("No timer job on instance");
-        }
-        Job timer = timers.get(0);
+        Job timer = timers.stream()
+                .filter(job -> jobId == null || jobId.equals(job.getId()))
+                .findFirst().orElseThrow(() -> InspectException
+                        .conflict(jobId == null
+                                ? "No timer job on instance"
+                                : "Timer job not found on instance"));
         if (InspectConstants.TYPE_CASE.equals(type)) {
             cmmnManagementService.moveTimerToExecutableJob(timer.getId());
             cmmnManagementService.executeJob(timer.getId());
@@ -610,9 +788,51 @@ public class InspectInstanceService {
         }
     }
 
+    /**
+     * CMMN signal: the OSS API has no signalEventReceived for cases;
+     * triggering the matching signal event listener plan item is the
+     * real engine path. If the engine rejects it, surface a clean
+     * conflict instead of faking delivery.
+     */
+    private void triggerCaseSignal(String id, String name,
+                                   String executionId) {
+        var listener = cmmnRuntimeService
+                .createSignalEventListenerInstanceQuery()
+                .caseInstanceId(id).list().stream()
+                .filter(l -> executionId != null
+                        ? executionId.equals(l.getId())
+                        : name.equals(l.getName()))
+                .findFirst().orElseThrow(() -> InspectException
+                        .conflict("No signal listener '" + name
+                                + "' waiting on this case"));
+        cmmnRuntimeService.triggerPlanItemInstance(listener.getId());
+    }
+
     private void triggerWait(String type, String id, String executionId,
                              Map<String, Object> vars) {
         if (InspectConstants.TYPE_CASE.equals(type)) {
+            if (executionId != null) {
+                boolean userEvent = cmmnRuntimeService
+                        .createUserEventListenerInstanceQuery()
+                        .caseInstanceId(id).list().stream()
+                        .anyMatch(l -> executionId.equals(l.getId()));
+                if (userEvent) {
+                    cmmnRuntimeService
+                            .completeUserEventListenerInstance(
+                                    executionId);
+                    return;
+                }
+                boolean genericEvent = cmmnRuntimeService
+                        .createGenericEventListenerInstanceQuery()
+                        .caseInstanceId(id).list().stream()
+                        .anyMatch(l -> executionId.equals(l.getId()));
+                if (genericEvent) {
+                    cmmnRuntimeService
+                            .completeGenericEventListenerInstance(
+                                    executionId);
+                    return;
+                }
+            }
             // Manual activation of an enabled plan item.
             List<PlanItemInstance> enabled = cmmnRuntimeService
                     .createPlanItemInstanceQuery().caseInstanceId(id)
@@ -818,6 +1038,328 @@ public class InspectInstanceService {
         return map("id", id, "type", type, "deleted", true);
     }
 
+    // --- waiting events / exceptions / details ---------------------
+    // Real engine data only: timer jobs, BPMN event subscriptions
+    // (signal/message), CMMN signal/user/generic event listeners.
+    // Each row carries what its own trigger button needs (jobId /
+    // event name + executionId / listener id).
+
+    private List<Map<String, Object>> waitingEvents(String id,
+                                                    boolean isCase) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        List<Job> timers = isCase
+                ? cmmnManagementService.createTimerJobQuery()
+                        .caseInstanceId(id).list()
+                : managementService.createTimerJobQuery()
+                        .processInstanceId(id).list();
+        for (Job timer : timers) {
+            rows.add(map("kind", InspectConstants.TRIGGER_TIMER,
+                    "name", timer.getElementName(),
+                    "elementId", timer.getElementId(),
+                    "jobId", timer.getId(),
+                    "dueDate", iso(timer.getDuedate()),
+                    "retries", timer.getRetries(),
+                    "exception", timer.getExceptionMessage()));
+        }
+        if (!isCase) {
+            for (EventSubscription sub : runtimeService
+                    .createEventSubscriptionQuery()
+                    .processInstanceId(id).list()) {
+                if (!InspectConstants.TRIGGER_SIGNAL
+                        .equals(sub.getEventType())
+                        && !InspectConstants.TRIGGER_MESSAGE
+                                .equals(sub.getEventType())) {
+                    continue;
+                }
+                rows.add(map("kind", sub.getEventType(),
+                        "name", sub.getEventName(),
+                        "elementId", sub.getActivityId(),
+                        "executionId", sub.getExecutionId(),
+                        "created", iso(sub.getCreated())));
+            }
+            return rows;
+        }
+        cmmnRuntimeService.createSignalEventListenerInstanceQuery()
+                .caseInstanceId(id).list().forEach(listener ->
+                        rows.add(map("kind",
+                                InspectConstants.TRIGGER_SIGNAL,
+                                "name", listener.getName(),
+                                "elementId",
+                                listener.getPlanItemDefinitionId(),
+                                "executionId", listener.getId(),
+                                "state", listener.getState())));
+        cmmnRuntimeService.createUserEventListenerInstanceQuery()
+                .caseInstanceId(id).list().forEach(listener ->
+                        rows.add(map("kind", "user-event",
+                                "name", listener.getName(),
+                                "elementId",
+                                listener.getPlanItemDefinitionId(),
+                                "executionId", listener.getId(),
+                                "state", listener.getState())));
+        cmmnRuntimeService.createGenericEventListenerInstanceQuery()
+                .caseInstanceId(id).list().forEach(listener ->
+                        rows.add(map("kind", "generic-event",
+                                "name", listener.getName(),
+                                "elementId",
+                                listener.getPlanItemDefinitionId(),
+                                "executionId", listener.getId(),
+                                "state", listener.getState())));
+        return rows;
+    }
+
+    /** Dead-letter jobs with their real stacktrace (UI collapses). */
+    private List<Map<String, Object>> exceptions(String id,
+                                                 boolean isCase) {
+        List<Job> dead = isCase
+                ? cmmnManagementService.createDeadLetterJobQuery()
+                        .caseInstanceId(id).list()
+                : managementService.createDeadLetterJobQuery()
+                        .processInstanceId(id).list();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Job job : dead) {
+            String stack = null;
+            try {
+                stack = isCase
+                        ? cmmnManagementService
+                                .getDeadLetterJobExceptionStacktrace(
+                                        job.getId())
+                        : managementService
+                                .getDeadLetterJobExceptionStacktrace(
+                                        job.getId());
+            } catch (RuntimeException ignored) {
+                // Message alone still surfaces; never fail detail.
+            }
+            rows.add(map("jobId", job.getId(),
+                    "elementId", job.getElementId(),
+                    "elementName", job.getElementName(),
+                    "exception", job.getExceptionMessage(),
+                    "stacktrace", stack == null ? null
+                            : stack.length() > 8000
+                                    ? stack.substring(0, 8000) : stack,
+                    "retries", job.getRetries(),
+                    "dueDate", iso(job.getDuedate())));
+        }
+        return rows;
+    }
+
+    private Map<String, Object> processDetails(String id,
+            ProcessInstance instance, HistoricProcessInstance historic,
+            String definitionId, Object status) {
+        var definition = definitionId == null ? null
+                : repositoryService.createProcessDefinitionQuery()
+                        .processDefinitionId(definitionId).singleResult();
+        List<IdentityLink> links = instance == null ? List.of()
+                : runtimeService.getIdentityLinksForProcessInstance(id);
+        return map("instanceId", id,
+                "definitionName", definition == null ? null
+                        : first(definition.getName(),
+                                definition.getKey()),
+                "definitionKey", definition == null ? null
+                        : definition.getKey(),
+                "definitionVersion", definition == null ? null
+                        : definition.getVersion(),
+                "startUserId", historic == null ? null
+                        : historic.getStartUserId(),
+                "identityLinks", identityLinkViews(links),
+                "status", status,
+                "businessKey", instance != null
+                        ? instance.getBusinessKey()
+                        : historic == null ? null
+                                : historic.getBusinessKey(),
+                "startTime", iso(instance != null
+                        ? instance.getStartTime()
+                        : historic == null ? null
+                                : historic.getStartTime()),
+                "endTime", iso(historic == null ? null
+                        : historic.getEndTime()));
+    }
+
+    private Map<String, Object> caseDetails(String id,
+            CaseInstance instance, HistoricCaseInstance historic,
+            String definitionId, Object status) {
+        var definition = definitionId == null ? null
+                : cmmnRepositoryService.createCaseDefinitionQuery()
+                        .caseDefinitionId(definitionId).singleResult();
+        List<IdentityLink> links = instance == null ? List.of()
+                : cmmnRuntimeService.getIdentityLinksForCaseInstance(id);
+        return map("instanceId", id,
+                "definitionName", definition == null ? null
+                        : first(definition.getName(),
+                                definition.getKey()),
+                "definitionKey", definition == null ? null
+                        : definition.getKey(),
+                "definitionVersion", definition == null ? null
+                        : definition.getVersion(),
+                "startUserId", historic == null ? null
+                        : historic.getStartUserId(),
+                "identityLinks", identityLinkViews(links),
+                "status", status,
+                "businessKey", instance != null
+                        ? instance.getBusinessKey()
+                        : historic == null ? null
+                                : historic.getBusinessKey(),
+                "startTime", iso(instance != null
+                        ? instance.getStartTime()
+                        : historic == null ? null
+                                : historic.getStartTime()),
+                "endTime", iso(historic == null ? null
+                        : historic.getEndTime()));
+    }
+
+    private List<Map<String, Object>> identityLinkViews(
+            List<IdentityLink> links) {
+        return links.stream().map(link -> map(
+                "type", link.getType(), "userId", link.getUserId(),
+                "groupId", link.getGroupId())).toList();
+    }
+
+    // --- delete variable / evaluate expression ---------------------
+
+    public Map<String, Object> deleteVariable(
+            FormAccessControl.Identity identity, String type, String id,
+            String name) {
+        String tenant = identity.effectiveTenant();
+        requireType(type);
+        if (name == null || name.isBlank()
+                || name.startsWith(
+                        InspectConstants.SYSTEM_VARIABLE_PREFIX)) {
+            throw InspectException.invalid(
+                    "Variable name is required (system variables "
+                    + "cannot be deleted here)");
+        }
+        requireRunning(tenant, type, id);
+        boolean isCase = InspectConstants.TYPE_CASE.equals(type);
+        Object before = isCase
+                ? cmmnRuntimeService.getVariable(id, name)
+                : runtimeService.getVariable(id, name);
+        boolean exists = isCase
+                ? cmmnRuntimeService.hasVariable(id, name)
+                : runtimeService.hasVariable(id, name);
+        if (!exists) {
+            throw InspectException.notFound("Variable " + name);
+        }
+        if (isCase) {
+            cmmnRuntimeService.removeVariable(id, name);
+        } else {
+            runtimeService.removeVariable(id, name);
+        }
+        audit.record(tenant, AuditDefaults.INSPECT, "variable.delete",
+                identity.userId(), InspectConstants.RES_INSTANCE, id,
+                AuditDefaults.SUCCESS, "type=" + type + " variable="
+                        + name + " before=" + truncate(before));
+        return detail(identity, type, id);
+    }
+
+    /**
+     * Evaluate an EL expression in the instance variable scope via
+     * the engine ExpressionManager [docs concept]. Safety subset:
+     * variable references, literals, operators and map/list property
+     * access only — method/function/bean calls, assignment and
+     * class access are rejected, values exposed to EL are JSON-safe
+     * copies, and the container is read-only, so evaluation cannot
+     * mutate the instance or reach Spring beans. Errors return a
+     * clean 400; every evaluation is audited.
+     */
+    public Map<String, Object> evaluateExpression(
+            FormAccessControl.Identity identity, String type, String id,
+            String expression) {
+        String tenant = identity.effectiveTenant();
+        requireType(type);
+        if (expression == null || expression.isBlank()
+                || expression.length() > 500) {
+            throw InspectException.invalid(
+                    "Expression is required (max 500 chars)");
+        }
+        String text = expression.trim();
+        String inner = text.startsWith("${") && text.endsWith("}")
+                || text.startsWith("#{") && text.endsWith("}")
+                ? text.substring(2, text.length() - 1).trim() : text;
+        if (inner.isBlank() || inner.contains("(")
+                || inner.contains(";") || inner.contains(".class")
+                || inner.matches("(?s).*\\bexecution\\b.*")
+                || inner.matches("(?s).*(?<![=!<>])=(?!=).*")) {
+            throw InspectException.invalid(
+                    "Only variable expressions are allowed here "
+                    + "(no method/bean calls or assignment)");
+        }
+        requireRunning(tenant, type, id);
+        Map<String, Object> variables = InspectConstants.TYPE_CASE
+                .equals(type)
+                ? cmmnRuntimeService.getVariables(id)
+                : runtimeService.getVariables(id);
+        Map<String, Object> safe = new LinkedHashMap<>();
+        variables.forEach((key, value) -> {
+            if (!key.startsWith(
+                    InspectConstants.SYSTEM_VARIABLE_PREFIX)) {
+                safe.put(key, deepJsonSafe(value));
+            }
+        });
+        VariableContainer scope = new VariableContainer() {
+            @Override public boolean hasVariable(String name) {
+                return safe.containsKey(name);
+            }
+            @Override public Object getVariable(String name) {
+                return safe.get(name);
+            }
+            @Override public void setVariable(String name,
+                                              Object value) {
+                throw new UnsupportedOperationException(
+                        "read-only inspect scope");
+            }
+            @Override public void setTransientVariable(String name,
+                                                       Object value) {
+                throw new UnsupportedOperationException(
+                        "read-only inspect scope");
+            }
+            @Override public String getTenantId() {
+                return tenant;
+            }
+            @Override public Set<String> getVariableNames() {
+                return safe.keySet();
+            }
+        };
+        try {
+            Object value = engineConfiguration.getExpressionManager()
+                    .createExpression("${" + inner + "}")
+                    .getValue(scope);
+            audit.record(tenant, AuditDefaults.INSPECT,
+                    "expression.evaluate", identity.userId(),
+                    InspectConstants.RES_INSTANCE, id,
+                    AuditDefaults.SUCCESS, "type=" + type
+                            + " expression=" + truncate(inner));
+            return map("expression", inner,
+                    "value", deepJsonSafe(value),
+                    "type", value == null ? "null"
+                            : value.getClass().getSimpleName());
+        } catch (RuntimeException e) {
+            audit.record(tenant, AuditDefaults.INSPECT,
+                    "expression.evaluate", identity.userId(),
+                    InspectConstants.RES_INSTANCE, id,
+                    AuditDefaults.FAILURE, "type=" + type
+                            + " expression=" + truncate(inner));
+            String message = e.getMessage();
+            throw InspectException.invalid("Expression failed: "
+                    + (message == null ? e.getClass().getSimpleName()
+                            : message.length() > 300
+                                    ? message.substring(0, 300)
+                                    : message));
+        }
+    }
+
+    private static Object deepJsonSafe(Object value) {
+        if (value instanceof Map<?, ?> mapValue) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            mapValue.forEach((k, v) -> copy.put(String.valueOf(k),
+                    deepJsonSafe(v)));
+            return copy;
+        }
+        if (value instanceof List<?> list) {
+            return list.stream()
+                    .map(InspectInstanceService::deepJsonSafe).toList();
+        }
+        return jsonSafe(value);
+    }
+
     // --- helpers ----------------------------------------------------
 
     void requireRunning(String tenant, String type, String id) {
@@ -840,30 +1382,41 @@ public class InspectInstanceService {
         }
     }
 
+    private static void addJobs(List<Job> all,
+            Map<String, String> kindByJobId, String kind,
+            List<? extends Job> jobs) {
+        for (Job job : jobs) {
+            all.add(job);
+            kindByJobId.put(job.getId(), kind);
+        }
+    }
+
     private List<Map<String, Object>> jobs(String id, boolean isCase) {
         List<Map<String, Object>> views = new ArrayList<>();
         List<Job> all = new ArrayList<>();
+        Map<String, String> kindByJobId = new LinkedHashMap<>();
         if (isCase) {
-            all.addAll(cmmnManagementService.createJobQuery()
+            addJobs(all, kindByJobId, "executable", cmmnManagementService.createJobQuery()
                     .caseInstanceId(id).list());
-            all.addAll(cmmnManagementService.createTimerJobQuery()
+            addJobs(all, kindByJobId, "timer", cmmnManagementService.createTimerJobQuery()
                     .caseInstanceId(id).list());
-            all.addAll(cmmnManagementService.createSuspendedJobQuery()
+            addJobs(all, kindByJobId, "suspended", cmmnManagementService.createSuspendedJobQuery()
                     .caseInstanceId(id).list());
-            all.addAll(cmmnManagementService.createDeadLetterJobQuery()
+            addJobs(all, kindByJobId, "deadletter", cmmnManagementService.createDeadLetterJobQuery()
                     .caseInstanceId(id).list());
         } else {
-            all.addAll(managementService.createJobQuery()
+            addJobs(all, kindByJobId, "executable", managementService.createJobQuery()
                     .processInstanceId(id).list());
-            all.addAll(managementService.createTimerJobQuery()
+            addJobs(all, kindByJobId, "timer", managementService.createTimerJobQuery()
                     .processInstanceId(id).list());
-            all.addAll(managementService.createSuspendedJobQuery()
+            addJobs(all, kindByJobId, "suspended", managementService.createSuspendedJobQuery()
                     .processInstanceId(id).list());
-            all.addAll(managementService.createDeadLetterJobQuery()
+            addJobs(all, kindByJobId, "deadletter", managementService.createDeadLetterJobQuery()
                     .processInstanceId(id).list());
         }
         for (Job job : all) {
             views.add(map("id", job.getId(),
+                    "kind", kindByJobId.get(job.getId()),
                     "elementId", job.getElementId(),
                     "elementName", job.getElementName(),
                     "handlerType", job.getJobHandlerType(),
@@ -888,10 +1441,13 @@ public class InspectInstanceService {
         merged.putAll(live == null ? Map.of() : live);
         List<Map<String, Object>> views = new ArrayList<>();
         merged.entrySet().stream()
+                .filter(entry -> !entry.getKey().startsWith(
+                        InspectConstants.SYSTEM_VARIABLE_PREFIX))
                 .sorted(Map.Entry.comparingByKey())
                 .limit(InspectConstants.MAX_VARIABLES)
                 .forEach(entry -> views.add(map(
                         "name", entry.getKey(),
+                        "scope", "instance",
                         "value", jsonSafe(entry.getValue()),
                         "type", entry.getValue() == null ? "null"
                                 : entry.getValue().getClass()

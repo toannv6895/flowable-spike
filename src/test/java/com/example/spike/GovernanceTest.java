@@ -299,4 +299,192 @@ class GovernanceTest {
                         .content("{\"workspaceKey\":\"ws\"}"))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    void commentsApproversScopeOverviewBranchAndPull() throws Exception {
+        String tenant = fixture();
+        String gov = "/api/design/governance/apps/appOne";
+
+        // Approver config: only bob (user) or release-managers (group).
+        mockMvc.perform(as(put(gov + "/policy"), "alice", tenant, WRITE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approvalRequired\":true,"
+                                + "\"approverUsers\":[\"bob\"],"
+                                + "\"approverGroups\":"
+                                + "[\"release-managers\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.approverUsers[0]").value("bob"))
+                .andExpect(jsonPath("$.approverGroups[0]")
+                        .value("release-managers"));
+
+        String submitted = mockMvc.perform(as(post(gov + "/approvals"),
+                        "alice", tenant, WRITE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"release 2\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overview.added").value(
+                        org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.overview.models[0].modelChange")
+                        .value("added"))
+                .andReturn().getResponse().getContentAsString();
+        long id = json(submitted).path("id").asLong();
+        String approval = "/api/design/governance/approvals/" + id;
+
+        // Discussion: requester + approver comment, audited list.
+        mockMvc.perform(as(post(approval + "/comments"), "alice",
+                        tenant, WRITE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"please review\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.author").value("alice"));
+        mockMvc.perform(as(post(approval + "/comments"), "bob", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"checking\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(post(approval + "/comments"), "bob", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"  \"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(as(get(approval + "/comments"), "alice", tenant,
+                        READ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[1].body").value("checking"));
+        mockMvc.perform(as(get(approval), "alice", tenant, READ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commentCount").value(2))
+                .andExpect(jsonPath("$.comments[0].author")
+                        .value("alice"));
+
+        // Outstanding vs historic filter.
+        mockMvc.perform(as(get(gov + "/approvals?scope=outstanding"),
+                        "alice", tenant, READ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(as(get(gov + "/approvals?scope=historic"),
+                        "alice", tenant, READ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(as(get(gov + "/approvals?scope=bogus"), "alice",
+                        tenant, READ))
+                .andExpect(status().isBadRequest());
+
+        // Non-configured approver blocked; configured bob deploys.
+        mockMvc.perform(as(post(approval + "/approve"), "carol", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value(
+                        "GOVERNANCE_NOT_APPROVER"));
+        mockMvc.perform(as(post(approval + "/approve"), "bob", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DEPLOYED"));
+        mockMvc.perform(as(get(gov + "/approvals?scope=historic"),
+                        "alice", tenant, READ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(as(get(gov + "/approvals?scope=outstanding"),
+                        "alice", tenant, READ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        // Git branches: list, create+switch, switch back, validation.
+        mockMvc.perform(as(post(gov + "/git/commit"), "alice", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"base\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(get(gov + "/git/branches"), "alice", tenant,
+                        READ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.current").value("main"))
+                .andExpect(jsonPath("$.branches[0].name").value("main"));
+        mockMvc.perform(as(post(gov + "/git/branches"), "alice", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"feature/x\","
+                                + "\"create\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.current").value("feature/x"));
+        mockMvc.perform(as(post(gov + "/git/branches"), "alice", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"main\",\"create\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.current").value("main"));
+        mockMvc.perform(as(post(gov + "/git/branches"), "alice", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"nope\",\"create\":false}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(as(post(gov + "/git/branches"), "alice", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"../evil\",\"create\":true}"))
+                .andExpect(status().isBadRequest());
+
+        // Pull from a real local-path remote with a newer commit.
+        java.nio.file.Path remote = java.nio.file.Files
+                .createTempDirectory("gov-remote-")
+                .resolve("remote.git");
+        git(null, "init", "--bare", "-b", "main", remote.toString());
+        mockMvc.perform(as(put(gov + "/policy"), "alice", tenant, WRITE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"gitRemoteUrl\":\"" + remote
+                                + "\",\"gitBranch\":\"main\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(post(gov + "/git/push"), "alice", tenant,
+                        WRITE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUSHED"));
+        mockMvc.perform(as(post(gov + "/git/pull"), "alice", tenant,
+                        WRITE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP_TO_DATE"));
+        java.nio.file.Path clone = java.nio.file.Files
+                .createTempDirectory("gov-clone-").resolve("clone");
+        git(null, "clone", remote.toString(), clone.toString());
+        java.nio.file.Path modelFile = clone.resolve(
+                "models/sequence/caseSeq.json");
+        String content = java.nio.file.Files.readString(modelFile);
+        java.nio.file.Files.writeString(modelFile,
+                content.replace("Case Seq", "Pulled Name"));
+        git(clone, "add", "-A");
+        git(clone, "-c", "user.name=bob", "-c", "user.email=bob@local",
+                "commit", "-m", "rename from remote");
+        git(clone, "push", "origin", "HEAD:main");
+        mockMvc.perform(as(post(gov + "/git/pull"), "alice", tenant,
+                        WRITE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PULLED"))
+                .andExpect(jsonPath("$.restored").value(1));
+        mockMvc.perform(as(get("/api/design/sequences/caseSeq"),
+                        "alice", tenant, READ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Pulled Name"));
+
+        // https pull stays BLOCKED (no credential injection).
+        mockMvc.perform(as(put(gov + "/policy"), "alice", tenant, WRITE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"gitRemoteUrl\":"
+                                + "\"https://example.com/repo.git\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(post(gov + "/git/pull"), "alice", tenant,
+                        WRITE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("BLOCKED"));
+    }
+
+    private void git(java.nio.file.Path dir, String... args)
+            throws Exception {
+        java.util.List<String> command = new java.util.ArrayList<>(
+                java.util.List.of("git"));
+        if (dir != null) {
+            command.add("-C");
+            command.add(dir.toString());
+        }
+        command.addAll(java.util.List.of(args));
+        Process process = new ProcessBuilder(command)
+                .redirectErrorStream(true).start();
+        String out = new String(process.getInputStream().readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(process.waitFor()).as(out).isEqualTo(0);
+    }
 }

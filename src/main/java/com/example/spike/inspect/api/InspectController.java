@@ -98,6 +98,35 @@ public class InspectController {
                 text(body, "name"), value);
     }
 
+    @DeleteMapping(ApiPaths.VARIABLE)
+    public Map<String, Object> deleteVariable(
+            @PathVariable String type, @PathVariable String id,
+            @PathVariable String name,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return instances.deleteVariable(
+                access.require(user, tenant, groups), type, id, name);
+    }
+
+    @PostMapping(ApiPaths.EVALUATE)
+    public Map<String, Object> evaluate(@PathVariable String type,
+            @PathVariable String id,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return instances.evaluateExpression(
+                access.require(user, tenant, groups), type, id,
+                text(body, "expression"));
+    }
+
     @PostMapping(ApiPaths.TRIGGER)
     public Map<String, Object> trigger(@PathVariable String type,
             @PathVariable String id,
@@ -110,7 +139,8 @@ public class InspectController {
             String groups) {
         return instances.trigger(access.require(user, tenant, groups),
                 type, id, text(body, "kind"), text(body, "name"),
-                text(body, "executionId"), variables(body));
+                text(body, "executionId"), text(body, "jobId"),
+                variables(body));
     }
 
     @PostMapping(ApiPaths.STEP)

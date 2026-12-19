@@ -73,7 +73,8 @@ public class GitAppService {
         view.put("remoteUrl", policy.getGitRemoteUrl());
         view.put("secretRef", policy.getGitSecretRef());
         view.put("head", Files.isDirectory(bare)
-                ? gitQuiet(bare, "rev-parse", "--short", "HEAD") : null);
+                ? gitQuiet(bare, "rev-parse", "--short",
+                        "refs/heads/" + branch(policy)) : null);
         view.put("commits", Files.isDirectory(bare)
                 ? history(identity, workspaceKey, appKey).size() : 0);
         return view;
@@ -90,7 +91,9 @@ public class GitAppService {
                 workspaceKey);
         governance.captureAppRevisions(identity, workspaceKey, appKey,
                 "git-commit");
-        Path work = ensureWork(identity, workspace, appKey);
+        Path work = ensureWork(identity, workspace, appKey,
+                branch(governance.policyEntity(tenant, workspace,
+                        appKey)));
         try {
             Path modelsDir = work.resolve("models");
             deleteTree(modelsDir);
@@ -170,11 +173,17 @@ public class GitAppService {
         String workspace = packages.appWorkspace(
                 identity.effectiveTenant(), appKey, workspaceKey);
         Path bare = bareRepo(identity, workspace, appKey);
+        String branch = branch(governance.policyEntity(
+                identity.effectiveTenant(), workspace, appKey));
+        String ref = gitQuiet(bare, "rev-parse", "--verify",
+                "refs/heads/" + branch) != null
+                ? "refs/heads/" + branch : "HEAD";
         if (!Files.isDirectory(bare)
-                || gitQuiet(bare, "rev-parse", "HEAD") == null) {
+                || gitQuiet(bare, "rev-parse", ref) == null) {
             return List.of();
         }
-        String log = git(bare, "log", "--pretty=format:%H%x1f%an%x1f%ad%x1f%s",
+        String log = git(bare, "log", ref,
+                "--pretty=format:%H%x1f%an%x1f%ad%x1f%s",
                 "--date=iso-strict", "-n", "100");
         List<Map<String, Object>> result = new ArrayList<>();
         for (String line : log.split("\n")) {
@@ -335,6 +344,193 @@ public class GitAppService {
         return view;
     }
 
+    /** Branch list from the bare repo; current = configured branch. */
+    public Map<String, Object> branches(
+            ModelingAccessControl.Identity identity, String workspaceKey,
+            String appKey) {
+        governance.requireAppPermission(identity, workspaceKey, appKey,
+                GovernanceConstants.VIEW);
+        String workspace = packages.appWorkspace(
+                identity.effectiveTenant(), appKey, workspaceKey);
+        GovPolicyEntity policy = governance.policyEntity(
+                identity.effectiveTenant(), workspace, appKey);
+        String current = branch(policy);
+        Path bare = bareRepo(identity, workspace, appKey);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        if (Files.isDirectory(bare)) {
+            String refs = gitQuiet(bare, "for-each-ref",
+                    "--format=%(refname:short)%09%(objectname:short)",
+                    "refs/heads");
+            if (refs != null) {
+                for (String line : refs.split("\n")) {
+                    if (line.isBlank()) {
+                        continue;
+                    }
+                    String[] parts = line.split("\t", 2);
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("name", parts[0].trim());
+                    row.put("head", parts.length > 1
+                            ? parts[1].trim() : null);
+                    row.put("current", parts[0].trim().equals(current));
+                    rows.add(row);
+                }
+            }
+        }
+        if (rows.stream().noneMatch(r -> current.equals(r.get("name")))) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", current);
+            row.put("head", null);
+            row.put("current", true);
+            rows.add(0, row);
+        }
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("current", current);
+        view.put("branches", rows);
+        return view;
+    }
+
+    /**
+     * Switch (or create with {@code create:true}) the app git branch.
+     * The work clone checks the branch out and the policy branch is
+     * persisted, so later commits land on it. Model snapshots are not
+     * rewritten by switching alone; pull/restore applies a commit.
+     */
+    public Map<String, Object> switchBranch(
+            ModelingAccessControl.Identity identity, String workspaceKey,
+            String appKey, JsonNode body) {
+        governance.requireAppPermission(identity, workspaceKey, appKey,
+                GovernanceConstants.EDIT);
+        String tenant = identity.effectiveTenant();
+        String workspace = packages.appWorkspace(tenant, appKey,
+                workspaceKey);
+        String name = GovernanceService.textOrNull(body, "name");
+        boolean create = body != null
+                && body.path("create").asBoolean(false);
+        if (name == null || !name.matches(
+                "[A-Za-z0-9][A-Za-z0-9._/-]*")
+                || name.contains("..") || name.endsWith("/")
+                || name.endsWith(".lock")) {
+            throw new DesignException(GovernanceConstants.ERR_INVALID,
+                    400, "Invalid branch name");
+        }
+        GovPolicyEntity policy = governance.policyEntity(tenant,
+                workspace, appKey);
+        Path work = ensureWork(identity, workspace, appKey,
+                branch(policy));
+        Path bare = bareRepo(identity, workspace, appKey);
+        boolean exists = gitQuiet(bare, "rev-parse", "--verify",
+                "refs/heads/" + name) != null;
+        boolean hasHead = gitQuiet(work, "rev-parse", "HEAD") != null;
+        if (exists) {
+            git(work, "fetch", "origin");
+            git(work, "checkout", "-B", name, "origin/" + name);
+        } else if (create) {
+            if (hasHead) {
+                git(work, "checkout", "-B", name);
+                git(work, "push", "origin", "HEAD:" + name);
+            } else {
+                git(work, "checkout", "-B", name);
+            }
+        } else {
+            throw new DesignException(GovernanceConstants.ERR_NOT_FOUND,
+                    404, "Branch '" + name + "' not found");
+        }
+        governance.setGitBranch(tenant, workspace, appKey, name,
+                identity.effectiveUser());
+        return branches(identity, workspaceKey, appKey);
+    }
+
+    /**
+     * Pull the configured branch from the remote and apply it to the
+     * app models (restore through owning modules). Local-path
+     * remotes are real; https/ssh remotes report BLOCKED because no
+     * credential is stored or injected (secret:// is a reference).
+     * Non-fast-forward pulls report CONFLICT, never a fake merge.
+     */
+    public Map<String, Object> pullRemote(
+            ModelingAccessControl.Identity identity, String workspaceKey,
+            String appKey) {
+        governance.requireAppPermission(identity, workspaceKey, appKey,
+                GovernanceConstants.EDIT);
+        String tenant = identity.effectiveTenant();
+        String workspace = packages.appWorkspace(tenant, appKey,
+                workspaceKey);
+        GovPolicyEntity policy = governance.policyEntity(tenant,
+                workspace, appKey);
+        String remote = policy.getGitRemoteUrl();
+        String branch = branch(policy);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("remoteUrl", remote);
+        view.put("branch", branch);
+        if (remote == null) {
+            view.put("status", "NOT_CONFIGURED");
+            return view;
+        }
+        GovernanceService.validateRemoteUrl(remote);
+        if (remote.matches("(?i)^(https?|ssh|git)://.*")
+                || remote.contains("@") && remote.contains(":")) {
+            view.put("status", "BLOCKED");
+            view.put("detail", "Remote pull needs credential "
+                    + "injection for secretRef=" + policy.getGitSecretRef()
+                    + " (reference only); https pull is not wired, "
+                    + "local-path remotes pull for real");
+            audit.record(tenant, AuditDefaults.GOVERNANCE, "git.pull",
+                    identity.effectiveUser(), "app", appKey,
+                    AuditDefaults.FAILURE, "blocked: https pull");
+            return view;
+        }
+        Path work = ensureWork(identity, workspace, appKey, branch);
+        try {
+            git(work, "fetch", remote, branch);
+        } catch (DesignException e) {
+            view.put("status", "BLOCKED");
+            view.put("detail", "Fetch from local-path remote failed: "
+                    + firstLine(e.getMessage()));
+            return view;
+        }
+        String fetched = gitQuiet(work, "rev-parse", "FETCH_HEAD");
+        String head = gitQuiet(work, "rev-parse", "HEAD");
+        if (fetched == null) {
+            view.put("status", "BLOCKED");
+            view.put("detail", "Remote branch '" + branch
+                    + "' not found");
+            return view;
+        }
+        if (fetched.equals(head)) {
+            view.put("status", "UP_TO_DATE");
+            view.put("commit", fetched.substring(0, 12));
+            return view;
+        }
+        try {
+            git(work, "-c", "user.name=" + identity.effectiveUser(),
+                    "-c", "user.email=" + identity.effectiveUser()
+                            + "@local",
+                    "merge", "--ff-only", "FETCH_HEAD");
+        } catch (DesignException e) {
+            gitQuiet(work, "merge", "--abort");
+            view.put("status", "CONFLICT");
+            view.put("detail", "Pull is not fast-forward: "
+                    + firstLine(e.getMessage()));
+            audit.record(tenant, AuditDefaults.GOVERNANCE, "git.pull",
+                    identity.effectiveUser(), "app", appKey,
+                    AuditDefaults.FAILURE, "conflict: not fast-forward");
+            return view;
+        }
+        git(work, "push", "origin", "HEAD:" + branch);
+        String hash = git(work, "rev-parse", "HEAD").trim();
+        Map<String, Object> restored = restore(identity, workspaceKey,
+                appKey, hash.substring(0, 12));
+        view.put("status", "PULLED");
+        view.put("commit", hash.substring(0, 12));
+        view.put("restored", ((List<?>) restored.get("restored")).size());
+        view.put("failed", ((List<?>) restored.get("failed")).size());
+        audit.record(tenant, AuditDefaults.GOVERNANCE, "git.pull",
+                identity.effectiveUser(), "app", appKey,
+                AuditDefaults.SUCCESS, "commit="
+                        + hash.substring(0, 12) + " branch=" + branch);
+        return view;
+    }
+
     // --- git plumbing ---
 
     private String branch(GovPolicyEntity policy) {
@@ -350,7 +546,8 @@ public class GitAppService {
     }
 
     private Path ensureWork(ModelingAccessControl.Identity identity,
-                            String workspace, String appKey) {
+                            String workspace, String appKey,
+                            String branch) {
         Path bare = bareRepo(identity, workspace, appKey);
         Path work = bare.resolveSibling(safe(appKey) + "-work");
         try {
@@ -362,11 +559,18 @@ public class GitAppService {
             if (!Files.isDirectory(work.resolve(".git"))) {
                 deleteTree(work);
                 git(baseDir, "clone", bare.toString(), work.toString());
-                git(work, "checkout", "-B", "main");
+            }
+            // Align the work clone with the configured branch in the
+            // bare repo (creating it locally when it has no ref yet).
+            gitQuiet(work, "fetch", "origin");
+            if (gitQuiet(work, "rev-parse", "--verify",
+                    "refs/remotes/origin/" + branch) != null) {
+                git(work, "checkout", "-B", branch,
+                        "origin/" + branch);
+                gitQuiet(work, "reset", "--hard",
+                        "origin/" + branch);
             } else {
-                // Fast-forward the work clone to the bare head.
-                gitQuiet(work, "fetch", "origin");
-                gitQuiet(work, "reset", "--hard", "origin/main");
+                gitQuiet(work, "checkout", "-B", branch);
             }
             return work;
         } catch (IOException e) {

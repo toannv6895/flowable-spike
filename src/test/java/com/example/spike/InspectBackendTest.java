@@ -151,8 +151,15 @@ class InspectBackendTest {
         assertThat(detail.path("executionTree").size()).isGreaterThan(0);
         assertThat(detail.path("diagram").toString())
                 .contains("\"state\":\"current\"");
+        // System marker variable stays internal, never in the UI list.
         assertThat(detail.path("variables").toString())
-                .contains("amount").contains("_inspectTestRun");
+                .contains("amount").doesNotContain("_inspectTestRun");
+        // Real sequence-flow connectors + display names, not raw ids.
+        assertThat(detail.path("connectors").toString())
+                .contains("\"kind\":\"sequence\"")
+                .contains("\"sourceId\":\"start\"");
+        assertThat(detail.path("currentActivityNames").toString())
+                .doesNotContain("reviewApplication");
         assertThat(detail.path("timeline").size()).isGreaterThan(0);
 
         // Tenant isolation: other tenant sees 404, list is empty there.
@@ -171,6 +178,55 @@ class InspectBackendTest {
         assertThat(edited.path("variables").toString()).contains("9000");
         assertThat(edited.path("timeline").toString())
                 .contains("variable.set").contains("amount");
+
+        // Detail carries waiting/exceptions/details + variable type.
+        assertThat(edited.path("variables").get(0).path("type").asText())
+                .isNotBlank();
+        assertThat(edited.path("variables").get(0).path("scope")
+                .asText()).isEqualTo("instance");
+        assertThat(edited.has("waitingEvents")).isTrue();
+        assertThat(edited.has("exceptions")).isTrue();
+        assertThat(edited.path("details").path("definitionKey")
+                .asText()).isEqualTo("loanApproval");
+        assertThat(edited.path("details").has("identityLinks"))
+                .isTrue();
+
+        // Evaluate expression in instance scope (safe subset).
+        JsonNode evaluated = postJson(
+                "/api/inspect/instances/process/" + id + "/evaluate",
+                INSPECTOR,
+                "{\"expression\":\"${amount > 1000}\"}");
+        assertThat(evaluated.path("value").asBoolean()).isTrue();
+        assertThat(evaluated.path("type").asText()).isEqualTo("Boolean");
+        JsonNode bare = postJson(
+                "/api/inspect/instances/process/" + id + "/evaluate",
+                INSPECTOR, "{\"expression\":\"amount + 1\"}");
+        assertThat(bare.path("value").asLong()).isEqualTo(9001L);
+        // Method/bean calls and broken EL are clean 400s.
+        mvc.perform(as(post("/api/inspect/instances/process/" + id
+                        + "/evaluate"), INSPECTOR)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expression\":"
+                                + "\"${amount.toString()}\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(as(post("/api/inspect/instances/process/" + id
+                        + "/evaluate"), INSPECTOR)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expression\":\"${amount +}\"}"))
+                .andExpect(status().isBadRequest());
+
+        // Delete variable: applied, audited, second delete 404.
+        JsonNode afterDelete = performOk(as(delete(
+                "/api/inspect/instances/process/" + id
+                        + "/variables/amount"), INSPECTOR));
+        assertThat(afterDelete.path("variables").toString())
+                .doesNotContain("amount");
+        assertThat(afterDelete.path("timeline").toString())
+                .contains("variable.delete")
+                .contains("expression.evaluate");
+        mvc.perform(as(delete("/api/inspect/instances/process/" + id
+                        + "/variables/amount"), INSPECTOR))
+                .andExpect(status().isNotFound());
 
         // Breakpoint on the current activity pauses the process.
         String current = detail.path("currentActivities").get(0).asText();
@@ -219,6 +275,18 @@ class InspectBackendTest {
         String id = detail.path("id").asText();
         assertThat(detail.path("type").asText()).isEqualTo("case");
         assertThat(detail.path("diagram").size()).isGreaterThan(0);
+        // Stage/step/sentry kinds + sentry entry/exit connectors.
+        assertThat(detail.path("diagram").toString())
+                .contains("\"kind\":\"stage\"")
+                .contains("\"kind\":\"step\"")
+                .contains("\"kind\":\"sentry\"")
+                .contains("\"parentId\":\"reviewStage\"");
+        assertThat(detail.path("connectors").toString())
+                .contains("sentry-entry").contains("sentry-exit")
+                .contains("\"sourceId\":\"approveLoan\"")
+                .contains("\"targetId\":\"reviewLoan\"");
+        assertThat(detail.path("variables").toString())
+                .doesNotContain("_inspectTestRun");
         assertThat(detail.path("executionTree").size()).isGreaterThan(0);
         assertThat(detail.path("canPause").asBoolean()).isFalse();
 
