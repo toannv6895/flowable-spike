@@ -209,3 +209,42 @@ mvn -Dtest=PostgresProfileTest test
   secret). Account vẫn sandbox (quota 200/24h, 1/s) nên chỉ gửi được
   tới identity đã verify cho tới khi được cấp production access.
   Đợt này không gửi mail test thật.
+
+## Redeploy tổng kết 2026-12-19 tối
+
+- Push gộp Inspect/Governance: reconcile lên main `2d65292` (audit/event
+  gap A-F của chat song song), regression backend 10/10 + vitest 491/491
+  + build PASS, quét credential 0 hit; landed main `83eb1f9`, infra
+  `25dcdba` (28 file).
+- Snapshot RDS `orchestrate-dev-pre-v11-v18-202612191327` available
+  trước migration. Flyway trên RDS PostgreSQL 17.9 thật: áp V11→V18
+  theo thứ tự (V15 governance comments/approvers, V16 audit outbox,
+  V17 scoped business audit, V18 history/decision/housekeeping),
+  `Successfully applied 8 migrations, now at version v18`, app profile
+  postgres khởi động + Hibernate validate PASS.
+- Image `redeploy-20261219-total1` (digest
+  `sha256:da3db00cca07db2d03546ca3186997b94ef6236d7f6f8f43ea1e57d75371f87a`):
+  layer append jar toàn chương trình (POI/PDFBox) + git CLI
+  (usr/bin/git + git-core + libpcre2/libz) lên image JDK/font cũ.
+  Terraform plan chỉ thay task definition; apply xong ECS rev 17
+  PRIMARY COMPLETED, container HEALTHY, ALB target healthy.
+  Frontend sync 63 file, xoá 56 asset cũ, CloudFront invalidation
+  Completed. Endpoint giữ nguyên
+  https://d1mlwwhdev50w6.cloudfront.net.
+- Smoke API công khai (identity olivia, quyền đầy đủ): Design models,
+  Work definitions/tasks, Reports, Hub overview/instances/indexes,
+  Inspect instances, SLA definitions, Documents query, search index
+  status đều 200. Audit index reachable, rebuild tenant default
+  scanned/queued 0 (lịch sử trống), search chuyển sang index thật
+  không degraded và thấy audit row mới; docCount tăng dần qua relay.
+- SES: test-send thật tới tona6895@gmail.com, queue id 4 status SENT
+  (sandbox, chỉ địa chỉ verified). Notification model seed
+  loanTaskNotification resolve recipient ra user id `olivia` không
+  phải email nên SES từ chối 501 — partial recipient resolution.
+- Partial: audit/app-log ingest thỉnh thoảng timeout
+  `commit=wait_for` trên task index 512 CPU, relay tự retry/reschedule
+  (outbox pending dao động 0-1, không failed); git repo local trên ECS
+  ephemeral, git https remote vẫn BLOCKED chưa inject secret;
+  screenshot browser trực tiếp CloudFront BLOCKED do proxy sandbox
+  (ERR_TUNNEL_CONNECTION_FAILED), evidence UI lấy từ browser local
+  cùng code + smoke API AWS.
