@@ -3,7 +3,8 @@ import { t as tr } from '../../i18n';
 // Schema theo demo observed 2026-12-18; editor UI inferred/own-decision.
 
 export type ModelType1 = 'action' | 'query' | 'security' | 'sequence'
-  | 'dashboardComponent' | 'notification' | 'decisionService';
+  | 'dashboardComponent' | 'notification' | 'decisionService'
+  | 'user' | 'businessApi' | 'test';
 
 export interface ActionContent {
   key: string; name: string; botKey: string;
@@ -125,7 +126,8 @@ export function defaultContent(
   type: ModelType1, key: string, name: string,
 ): ActionContent | QueryContent | SecurityContent | SequenceContent
   | DashboardComponentContent | NotificationContent
-  | DecisionServiceContent {
+  | DecisionServiceContent | UserContent | BusinessApiContent
+  | TestContent {
   switch (type) {
     case 'action':
       return {
@@ -192,6 +194,51 @@ export function defaultContent(
         }],
         encapsulatedDecisions: [],
         inputMappings: [], outputMappings: [],
+      };
+    case 'user':
+      return {
+        key, name, initialState: 'active',
+        initialUserType: 'default', icon: 'user',
+        forms: [], memberGroups: ['flowableUser'],
+        lookupGroups: [], allowedFeatures: ['tasks'],
+        actionPermissions: [], actionHandlers: [],
+        initialValues: [],
+        restAccessibleVariables: [],
+        conversationFilters: ['all'], contactFilters: ['all'],
+      };
+    case 'businessApi':
+      return {
+        key, name,
+        endpoints: [{
+          key: 'createLoanCase', name: 'Create loan case',
+          path: '/loans', method: 'POST', responseStatus: 201,
+          inputParameters: [{
+            name: 'customerName', displayName: 'Customer name',
+            type: 'string', source: 'body', required: true,
+            target: { type: 'variable', value: 'customerName' },
+          }],
+          outputParameters: [{
+            name: 'customerName', displayName: 'Customer name',
+            type: 'string',
+            source: { type: 'variable', value: 'customerName' },
+          }],
+          operation: {
+            type: 'startInstance', targetScopeKey: 'loanCase',
+            targetScopeType: 'cmmn',
+          },
+        }],
+      };
+    case 'test':
+      return {
+        key, name, targetType: 'dmn', targetKey: 'loanDecision',
+        tests: [{
+          key: 'approve', name: 'Approve',
+          variables: { salary: 2000, riskTier: 'LOW' },
+          assertions: [{
+            output: 'decision', operator: 'equals',
+            expected: 'APPROVE',
+          }],
+        }],
       };
   }
 }
@@ -367,4 +414,101 @@ export function componentRenderKind(type?: string):
     case 'table': return 'table';
     default: return 'kpi';
   }
+}
+
+// --- Model types đợt 3 (user/businessApi/test) ---
+// user/businessApi observed demo 2026-12-19; test = test-set model
+// (demo stores test sets per model, no "test" ModelType).
+
+export interface UserContent {
+  key: string; name: string; description?: string;
+  initialState?: string; initialSubState?: string;
+  initialUserType?: string; initialUserSubType?: string;
+  icon?: string;
+  forms?: { action: string; form: { key: string } }[];
+  memberGroups?: string[]; lookupGroups?: string[];
+  dynamicLookupVariable?: string;
+  allowedFeatures?: string[];
+  actionPermissions?: { action: string; permissions: string[] }[];
+  actionHandlers?: { action: string; key: string; type: string }[];
+  initialValues?: { variable: string; value: unknown }[];
+  restAccessibleVariables?: { name: string; values: string[] }[];
+  conversationFilters?: string[]; contactFilters?: string[];
+  [extra: string]: unknown;
+}
+
+export interface BusinessApiParameter {
+  name: string; displayName: string; type: string;
+  source?: string; required?: boolean;
+  target?: { type: string; value: string };
+  [extra: string]: unknown;
+}
+export interface BusinessApiEndpoint {
+  key: string; name?: string; path: string; method: string;
+  responseStatus: number;
+  inputParameters?: BusinessApiParameter[];
+  outputParameters?: {
+    name: string; displayName: string; type: string;
+    source: { type: string; value: string };
+    [extra: string]: unknown;
+  }[];
+  operation: {
+    type: string; targetScopeKey: string; targetScopeType: string;
+  };
+  [extra: string]: unknown;
+}
+export interface BusinessApiContent {
+  key: string; name: string; description?: string;
+  endpoints: BusinessApiEndpoint[];
+  [extra: string]: unknown;
+}
+export const BUSINESS_API_OPERATIONS = [
+  'startInstance', 'getInstance', 'search', 'executeAction',
+] as const;
+
+export interface TestAssertion {
+  variable?: string; output?: string; state?: string; task?: string;
+  operator: string; expected?: unknown; expectedTo?: unknown;
+  [extra: string]: unknown;
+}
+export interface TestCase {
+  key: string; name: string; skip?: boolean; outcome?: string;
+  variables?: Record<string, unknown>;
+  steps?: { activityId?: string; actions: Record<string, unknown>[] }[];
+  assertions?: TestAssertion[];
+  [extra: string]: unknown;
+}
+export interface TestContent {
+  key: string; name: string; description?: string;
+  targetType: 'bpmn' | 'cmmn' | 'dmn' | 'form';
+  targetKey: string;
+  tests: TestCase[];
+  [extra: string]: unknown;
+}
+export const ASSERTION_OPERATORS = [
+  'equals', 'notEquals', 'contains', 'greaterThan', 'lessThan',
+  'between', 'matches', 'exists', 'notExists',
+] as const;
+
+/** "a=1; b=x" <-> initialValues (value JSON-parsed when possible). */
+export function initialValuesToText(
+  values?: { variable: string; value: unknown }[],
+): string {
+  return (values ?? []).map((entry) =>
+    `${entry.variable}=${typeof entry.value === 'string'
+      ? entry.value : JSON.stringify(entry.value)}`).join('; ');
+}
+export function textToInitialValues(
+  text: string,
+): { variable: string; value: unknown }[] {
+  return text.split(';').map((part) => part.trim()).filter(Boolean)
+    .flatMap((part) => {
+      const eq = part.indexOf('=');
+      if (eq < 0) return [];
+      const variable = part.slice(0, eq).trim();
+      const raw = part.slice(eq + 1).trim();
+      let value: unknown = raw;
+      try { value = JSON.parse(raw); } catch { /* keep string */ }
+      return variable ? [{ variable, value }] : [];
+    });
 }

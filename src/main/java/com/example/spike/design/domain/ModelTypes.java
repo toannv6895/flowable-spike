@@ -31,11 +31,18 @@ public final class ModelTypes {
     public static final String DASHBOARD_COMPONENT = "dashboardComponent";
     public static final String NOTIFICATION = "notification";
     public static final String DECISION_SERVICE = "decisionService";
+    // Model types đợt 3: user/businessApi observed on the demo
+    // (2026-12-19); test is the local test-set model type (the demo
+    // stores test sets per model and has no "test" ModelType).
+    public static final String USER = "user";
+    public static final String BUSINESS_API = "businessApi";
+    public static final String TEST = "test";
 
     public static final List<String> ALL = List.of(FORM, PAGE, SERVICE, DATA_DICTIONARY,
             DATA_OBJECT, MASTER_DATA, SLA, BPMN, CMMN, DMN, EVENT, CHANNEL, DOCUMENT, TEMPLATE,
             ACTION, QUERY, SECURITY, SEQUENCE,
-            DASHBOARD_COMPONENT, NOTIFICATION, DECISION_SERVICE);
+            DASHBOARD_COMPONENT, NOTIFICATION, DECISION_SERVICE,
+            USER, BUSINESS_API, TEST);
 
     private ModelTypes() {
     }

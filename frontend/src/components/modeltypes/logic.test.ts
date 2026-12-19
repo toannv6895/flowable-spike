@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DashboardComponentContent, DecisionServiceContent, NotificationContent,
-  PERMISSION_KEYS, componentRenderKind, defaultContent,
-  formatSequenceValue, mappingsToText, normalizeMappings,
-  normalizeWorkActions, sortParamsToText, textToMappings,
-  textToSortParams,
+  BusinessApiContent, DashboardComponentContent,
+  DecisionServiceContent, NotificationContent, TestContent,
+  UserContent, PERMISSION_KEYS, componentRenderKind, defaultContent,
+  formatSequenceValue, initialValuesToText, mappingsToText,
+  normalizeMappings, normalizeWorkActions, sortParamsToText,
+  textToInitialValues, textToMappings, textToSortParams,
 } from './logic';
 
 describe('model types logic', () => {
@@ -110,6 +111,33 @@ describe('model types đợt 2 logic', () => {
     ]);
     expect(mappingsToText(mappings))
       .toBe('salary=salary; score=riskScore');
+  });
+
+  it('default content đợt 3 đúng shape observed', () => {
+    const user = defaultContent('user', 'u1', 'U') as UserContent;
+    expect(user.initialUserType).toBe('default');
+    expect(user.memberGroups).toEqual(['flowableUser']);
+    const api = defaultContent(
+      'businessApi', 'api1', 'API') as BusinessApiContent;
+    expect(api.endpoints[0].operation).toEqual({
+      type: 'startInstance', targetScopeKey: 'loanCase',
+      targetScopeType: 'cmmn',
+    });
+    expect(api.endpoints[0].inputParameters?.[0].target).toEqual({
+      type: 'variable', value: 'customerName',
+    });
+    const test = defaultContent('test', 't1', 'T') as TestContent;
+    expect(test.targetType).toBe('dmn');
+    expect(test.tests[0].assertions?.[0].expected).toBe('APPROVE');
+  });
+
+  it('initial values text round-trip', () => {
+    const values = textToInitialValues('locale=vi; amount=100; bad');
+    expect(values).toEqual([
+      { variable: 'locale', value: 'vi' },
+      { variable: 'amount', value: 100 },
+    ]);
+    expect(initialValuesToText(values)).toBe('locale=vi; amount=100');
   });
 
   it('componentRenderKind map type sang widget', () => {

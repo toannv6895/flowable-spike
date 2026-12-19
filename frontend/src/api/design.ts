@@ -9,7 +9,8 @@ export type ModelType =
   | 'form' | 'page' | 'service' | 'dataDictionary' | 'dataObject'
   | 'masterData' | 'sla' | 'bpmn' | 'cmmn' | 'dmn' | 'event' | 'channel'
   | 'document' | 'template' | 'action' | 'query' | 'security' | 'sequence'
-  | 'dashboardComponent' | 'notification' | 'decisionService';
+  | 'dashboardComponent' | 'notification' | 'decisionService'
+  | 'user' | 'businessApi' | 'test';
 
 export const MODEL_TYPES: { type: ModelType; label: string }[] = [
   { type: 'form', get label() { return tr('common.form'); } },
@@ -33,6 +34,9 @@ export const MODEL_TYPES: { type: ModelType; label: string }[] = [
   { type: 'dashboardComponent', get label() { return tr('api.dashboardComponent'); } },
   { type: 'notification', get label() { return tr('api.notification'); } },
   { type: 'decisionService', get label() { return tr('api.decisionService'); } },
+  { type: 'user', get label() { return tr('api.userModel'); } },
+  { type: 'businessApi', get label() { return tr('api.businessApi'); } },
+  { type: 'test', get label() { return tr('api.testModel'); } },
 ];
 
 export interface DesignWorkspace {

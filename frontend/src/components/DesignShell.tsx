@@ -31,6 +31,9 @@ import { SequenceModelEditor } from './modeltypes/SequenceModelEditor';
 import { DashboardComponentModelEditor } from './modeltypes/DashboardComponentModelEditor';
 import { NotificationModelEditor } from './modeltypes/NotificationModelEditor';
 import { DecisionServiceModelEditor } from './modeltypes/DecisionServiceModelEditor';
+import { UserModelEditor } from './modeltypes/UserModelEditor';
+import { BusinessApiModelEditor } from './modeltypes/BusinessApiModelEditor';
+import { TestModelEditor } from './modeltypes/TestModelEditor';
 import { modelTypesApi } from './modeltypes/api';
 import { defaultContent } from './modeltypes/logic';
 import { eventApi } from './eventregistry/api';
@@ -46,6 +49,7 @@ import {
   ThunderboltOutlined, UnorderedListOutlined, ApartmentOutlined,
   ImportOutlined, FileTextOutlined, SnippetsOutlined, NumberOutlined,
   InfoCircleOutlined, BarChartOutlined, BellOutlined, SwapOutlined,
+  UserOutlined, ExperimentOutlined,
 } from '@ant-design/icons';
 import {
   EditorLoading, Hint, IconBtn, InlineError, toastApiError, toastError,
@@ -77,6 +81,9 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   dashboardComponent: <BarChartOutlined />,
   notification: <BellOutlined />,
   decisionService: <SwapOutlined />,
+  user: <UserOutlined />,
+  businessApi: <ApiOutlined />,
+  test: <ExperimentOutlined />,
 };
 
 const FormSpikePanel = lazy(() =>
@@ -959,6 +966,7 @@ const DEFINITION_VERSION_TYPES = new Set([
   'bpmn', 'cmmn', 'dmn', 'form', 'page', 'document', 'template',
   'action', 'query', 'security', 'sequence', 'sla', 'service',
   'dashboardComponent', 'notification', 'decisionService',
+  'user', 'businessApi', 'test',
 ]);
 
 /**
@@ -1207,6 +1215,27 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel }: {
           saveTabId={`${model.type}/${model.key}`}
           onDirtyChange={onDirtyChange} />
       );
+    case 'user':
+      return (
+        <UserModelEditor identity={identity}
+          modelKey={model.refKey} modelName={model.name}
+          saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
+    case 'businessApi':
+      return (
+        <BusinessApiModelEditor identity={identity}
+          modelKey={model.refKey} modelName={model.name}
+          saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
+    case 'test':
+      return (
+        <TestModelEditor identity={identity}
+          modelKey={model.refKey} modelName={model.name}
+          saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
     case 'dataDictionary':
       return <DataDictionaryPanel identity={identity} saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} onDirtyChange={onDirtyChange} />;
     case 'dataObject':
@@ -1417,7 +1446,8 @@ async function createUnderlyingDefinition(
     } else if (type === 'action' || type === 'query'
       || type === 'security' || type === 'sequence'
       || type === 'dashboardComponent' || type === 'notification'
-      || type === 'decisionService') {
+      || type === 'decisionService' || type === 'user'
+      || type === 'businessApi' || type === 'test') {
       await modelTypesApi.deploy(
         identity, type, key, defaultContent(type, key, name));
     } else if (type === 'event') {

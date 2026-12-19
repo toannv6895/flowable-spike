@@ -15,6 +15,10 @@ import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionR
 import com.example.spike.page.infrastructure.persistence.PageDefinitionEntity;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaDefinitionEntity;
+import com.example.spike.modeltypes3.infrastructure.persistence.BusinessApiDefinitionRepository;
+import com.example.spike.modeltypes3.infrastructure.persistence.TestModelDefinitionRepository;
+import com.example.spike.modeltypes3.infrastructure.persistence.UserModelDefinitionRepository;
+import com.example.spike.modeltypes3.infrastructure.persistence.VersionedModelEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
 import org.springframework.stereotype.Component;
 
@@ -39,19 +43,28 @@ public class ModelReferenceScanner {
     private final PageDefinitionRepository pageDefinitions;
     private final DashboardRepository dashboards;
     private final SlaDefinitionRepository slaDefinitions;
+    private final UserModelDefinitionRepository userModels;
+    private final BusinessApiDefinitionRepository businessApis;
+    private final TestModelDefinitionRepository testModels;
 
     public ModelReferenceScanner(DesignModelRepository designModels,
                                  ModelingDefinitionRepository modelingDefinitions,
                                  FormDefinitionRepository formDefinitions,
                                  PageDefinitionRepository pageDefinitions,
                                  DashboardRepository dashboards,
-                                 SlaDefinitionRepository slaDefinitions) {
+                                 SlaDefinitionRepository slaDefinitions,
+                                 UserModelDefinitionRepository userModels,
+                                 BusinessApiDefinitionRepository businessApis,
+                                 TestModelDefinitionRepository testModels) {
         this.designModels = designModels;
         this.modelingDefinitions = modelingDefinitions;
         this.formDefinitions = formDefinitions;
         this.pageDefinitions = pageDefinitions;
         this.dashboards = dashboards;
         this.slaDefinitions = slaDefinitions;
+        this.userModels = userModels;
+        this.businessApis = businessApis;
+        this.testModels = testModels;
     }
 
     /** Referencing models as "type/key" labels, latest versions only. */
@@ -138,7 +151,38 @@ public class ModelReferenceScanner {
                 found.put(label, label);
             }
         }
+        // Đợt 3 sources: user/businessApi/test contents reference
+        // forms, actions, bpmn/cmmn/dmn targets and each other.
+        scanVersioned(found, "user", ownType, key, quoted,
+                userModels.findByTenantIdOrderByNameAsc(tenant));
+        scanVersioned(found, "businessApi", ownType, key, quoted,
+                businessApis.findByTenantIdOrderByNameAsc(tenant));
+        scanVersioned(found, "test", ownType, key, quoted,
+                testModels.findByTenantIdOrderByNameAsc(tenant));
         return List.copyOf(found.values());
+    }
+
+    private void scanVersioned(Map<String, String> found, String type,
+            String ownType, String ownKey, String quoted,
+            List<? extends VersionedModelEntity> rows) {
+        Map<String, VersionedModelEntity> latest =
+                new LinkedHashMap<>();
+        for (VersionedModelEntity row : rows) {
+            latest.merge(row.getModelKey(), row,
+                    (a, b) -> a.getVersion() >= b.getVersion()
+                            ? a : b);
+        }
+        for (VersionedModelEntity row : latest.values()) {
+            if (row.isDeleted()
+                    || (type.equals(ownType)
+                            && row.getModelKey().equals(ownKey))) {
+                continue;
+            }
+            if (contains(row.getContentJson(), quoted)) {
+                String label = type + "/" + row.getModelKey();
+                found.put(label, label);
+            }
+        }
     }
 
     public long usageCount(String tenant, String ownType, String key) {
