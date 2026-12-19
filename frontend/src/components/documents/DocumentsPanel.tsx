@@ -15,7 +15,8 @@ import {
   DOC_LABELS, DOC_UPLOAD_ACCEPT,
   type DocSortField, type DocSortOrder,
 } from '../../formspike/constants';
-import { IconBtn, toastError, toastSuccess } from '../ui';
+import { IconBtn, Pager, toastError, toastSuccess } from '../ui';
+import { clampPage, pageSlice } from '../pagination';
 import { saveBlob } from './blob';
 import { DocumentDetailDrawer } from './DocumentDetailDrawer';
 import { ItemThumbnail } from './ItemThumbnail';
@@ -65,6 +66,7 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
   const [search, setSearch] = useState<DocumentSearchResult | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const [definitions, setDefinitions] = useState<DocumentDefinition[]>([]);
+  const [docPage, setDocPage] = useState(0);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const versionInputRef = useRef<HTMLInputElement>(null);
   const versionTargetRef = useRef<DocumentItem | null>(null);
@@ -165,6 +167,9 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
     : sortItems(
       (folder?.content ?? []).filter((item) => showFolders || !isFolder(item)),
       sort, order);
+  const DOC_PAGE_SIZE = 50;
+  const safeDocPage = clampPage(docPage, items.length, DOC_PAGE_SIZE);
+  const pagedItems = searchActive ? items : pageSlice(items, safeDocPage, DOC_PAGE_SIZE);
   const breadcrumb = buildBreadcrumb(folder);
   const canCreate = canCreateIn(folder) && !searchActive;
 
@@ -486,7 +491,8 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
         <span className="doc-col-meta">{DOC_LABELS.modified}</span>
         <span />
       </div>
-      {items.map((item) => (
+      <div className="doc-list-scroll">
+      {pagedItems.map((item) => (
         <div key={item.id} className="doc-row" role="button" tabIndex={0}
           onClick={() => isFolder(item) ? setCurrentId(item.id) : setDetail(item)}
           onKeyDown={(event) => {
@@ -532,6 +538,11 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
           </span>
         </div>
       ))}
+      </div>
+      {!searchActive && (
+        <Pager page={safeDocPage} perPage={DOC_PAGE_SIZE}
+          total={items.length} onPage={setDocPage} />
+      )}
       {items.length === 0 && (
         <p className="muted doc-empty">
           {(searchActive ? searchLoading : loading)

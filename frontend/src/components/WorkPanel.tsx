@@ -34,7 +34,8 @@ import {
   SLA_FILTER_OPTIONS, SlaStatusFilter, compareSlaDue, matchesSlaFilter,
 } from './sla/slaIndicator';
 import { TaskDetailPanel } from './TaskDetailPanel';
-import { EditorLoading, IconBtn, InlineError, toastError, toastSuccess } from './ui';
+import { EditorLoading, IconBtn, InlineError, Pager, toastError, toastSuccess } from './ui';
+import { clampPage, pageSlice } from './pagination';
 import { WorkFormPane } from './WorkFormPane';
 import { WorkspaceAppWork } from './workspaceapp/WorkspaceAppWork';
 import {
@@ -129,6 +130,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   const [uploadedFiles, setUploadedFiles] = useState<FileRef[]>([]);
   const [filesNonce, setFilesNonce] = useState(0);
   const [listSearch, setListSearch] = useState('');
+  const [workPage, setWorkPage] = useState(0);
   const [listSort, setListSort] = useState('default');
   const [slaFilter, setSlaFilter] = useState<SlaStatusFilter>('all');
 
@@ -186,6 +188,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       : String(b.startTime).localeCompare(String(a.startTime))),
   [displayedCaseInstances, processInstances, extraWorkItem,
     listSearch, listSort, slaFilter]);
+
+  const WORK_PAGE_SIZE = 20;
+  const safeWorkPage = clampPage(workPage, visibleWorkItems.length, WORK_PAGE_SIZE);
+  const pagedWorkItems = pageSlice(visibleWorkItems, safeWorkPage, WORK_PAGE_SIZE);
 
   // Vào lại Work/Tasks: chọn ngay mục đầu tiên.
   useEffect(() => {
@@ -553,11 +559,12 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
         {apps.length > 0 && <div className="work-nav-group">{tr('work.apps')}</div>}
         {apps.map((app) => (
           <button key={app.appKey} type="button" className="work-nav"
+            title={app.appName}
             onClick={() => {
               const pg = app.pages[0];
               if (pg) navigateHash(pageHash(app.urlSegment, pg.urlSegment));
             }}>
-            <AppstoreOutlined aria-hidden /> {app.appName}
+            <AppstoreOutlined aria-hidden /> <span>{app.appName}</span>
           </button>
         ))}
         <div className="work-nav-group">{tr('work.general')}</div>
@@ -722,7 +729,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       </span>
                       {t.sla && <span><SlaChip sla={t.sla} /></span>}
                     </button>))
-                : visibleWorkItems.map((i) => (
+                : pagedWorkItems.map((i) => (
                     <button key={`${i.kind}-${i.id}`} type="button"
                       className={`work-listcard${selectedWorkKey === `${i.kind}-${i.id}` ? ' active' : ''}`}
                       onClick={() => selectWorkItem(i)}>
@@ -740,6 +747,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                     </button>))}
               {listEmpty && !listLoading && (
                 <p className="muted work-empty">{tr('common.noItemsYet')}</p>
+              )}
+              {section !== 'tasks' && (
+                <Pager page={safeWorkPage} perPage={WORK_PAGE_SIZE}
+                  total={visibleWorkItems.length} onPage={setWorkPage} />
               )}
               {section === 'tasks' && tasks.length < taskTotal && (
                 <button type="button" className="btn"

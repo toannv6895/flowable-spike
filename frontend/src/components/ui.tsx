@@ -3,10 +3,11 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Button, message, notification, Spin, Tooltip } from 'antd';
 import type { Locale } from '../formspike/schema';
 import {
-  CloseOutlined, CodeOutlined, DragOutlined, MenuFoldOutlined,
-  MenuUnfoldOutlined, QuestionCircleOutlined, ReloadOutlined,
+  CloseOutlined, CodeOutlined, DragOutlined, LeftOutlined, MenuFoldOutlined,
+  MenuUnfoldOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
+import { pageCount } from './pagination';
 import { errorDetail, friendlyError, friendlyErrorText } from './errorText';
 
 /** Icon button gọn: tooltip + aria-label thay chữ dài trên toolbar. */
@@ -27,6 +28,28 @@ export function IconBtn({ label, active, danger, disabled, onClick, children }: 
         {children}
       </button>
     </Tooltip>
+  );
+}
+
+/** Pager gọn dùng chung: ‹ trang/tổng · số mục ›, ẩn khi một trang. */
+export function Pager({ page, perPage, total, onPage }: {
+  page: number; perPage: number; total: number;
+  onPage: (page: number) => void;
+}) {
+  const pages = pageCount(total, perPage);
+  if (total <= perPage) return null;
+  return (
+    <div className="pager">
+      <IconBtn label={tr('common.previousPage')} disabled={page <= 0}
+        onClick={() => onPage(page - 1)}>
+        <LeftOutlined aria-hidden />
+      </IconBtn>
+      <span>{page + 1}/{pages} · {total}</span>
+      <IconBtn label={tr('common.trangSau')} disabled={page + 1 >= pages}
+        onClick={() => onPage(page + 1)}>
+        <RightOutlined aria-hidden />
+      </IconBtn>
+    </div>
   );
 }
 

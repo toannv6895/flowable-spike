@@ -505,7 +505,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
             </div>
             {mappings.length === 0
               ? <p className="muted">—</p>
-              : mappings.slice(0, 12).map((m) => (
+              : <div className="identity-mapping-list">{mappings.map((m) => (
                 <p key={m.id} className="identity-mapping-row"
                   title={`${m.source} · ${m.externalId}`}>
                   <span className="muted identity-mapping-name">
@@ -536,7 +536,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                       void loadMappings();
                     })}><SaveOutlined /></IconBtn>
                 </p>
-              ))}
+              ))}</div>}
           </div>
         </div>
         <AccessPanel identity={identity} mode="admin" />

@@ -263,7 +263,7 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h2 style={{ margin: 0 }}><BarChartOutlined /> {tr('dashboards.dashboards')}</h2>
         <Space wrap>
-          <Select style={{ minWidth: 200 }} value={selectedKey} placeholder={tr('dashboards.selectADashboard')}
+          <Select showSearch optionFilterProp="label" style={{ minWidth: 200, maxWidth: '100%' }} value={selectedKey} placeholder={tr('dashboards.selectADashboard')}
             options={dashboards.map((d) => ({
               value: d.key, label: `${d.favorite ? '★ ' : ''}${d.name}` }))}
             onChange={setSelectedKey} />

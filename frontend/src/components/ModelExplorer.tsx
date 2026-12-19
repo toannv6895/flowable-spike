@@ -6,7 +6,8 @@ import {
   UnlockOutlined,
 } from '@ant-design/icons';
 import { DesignModel, MODEL_TYPES } from '../api/design';
-import { IconBtn } from './ui';
+import { IconBtn, Pager } from './ui';
+import { PAGE_SIZE, clampPage, pageSlice } from './pagination';
 
 // Model explorer + app overview by status [bundle: 7 tabs
 // all/main/starred/modified/lastUpdatedByMe/locked/invalid +
@@ -46,6 +47,7 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
 }) {
   const [tab, setTab] = useState<OverviewTab>('all');
   const [sort, setSort] = useState('updated');
+  const [page, setPage] = useState(0);
   const visible = useMemo(() => {
     const filtered = overviewFilter(models, tab, user);
     return [...filtered].sort((a, b) => {
@@ -60,6 +62,8 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
       }
     });
   }, [models, tab, user, sort]);
+  const safePage = clampPage(page, visible.length, PAGE_SIZE);
+  const paged = pageSlice(visible, safePage, PAGE_SIZE);
   const typeLabel = (model: DesignModel) =>
     MODEL_TYPES.find((t) => t.type === model.type)?.label ?? model.type;
   const statusLabel = (model: DesignModel) => model.status === 'deployed'
@@ -76,7 +80,7 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
             label: `${tr(`editorDepth.${value}` as never)} (${
               overviewFilter(models, value, user).length})`,
           }))}
-          onChange={(value) => setTab(value as OverviewTab)} />
+          onChange={(value) => { setTab(value as OverviewTab); setPage(0); }} />
         <Select aria-label={tr('editorDepth.sortBy')} value={sort}
           style={{ width: 150 }}
           options={[
@@ -85,9 +89,9 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
             { value: 'type', label: tr('editorDepth.type') },
             { value: 'version', label: tr('editorDepth.version') },
           ]}
-          onChange={setSort} />
+          onChange={(v) => { setSort(v); setPage(0); }} />
       </div>
-      <div className="explorer-table" role="table"
+      <div className="explorer-table design-model-scroll" role="table"
         aria-label={tr('editorDepth.explorer')}>
         <div className="explorer-row explorer-head" role="row">
           <span>{tr('editorDepth.name')}</span>
@@ -101,7 +105,7 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
         {visible.length === 0 && (
           <p className="muted">{tr('editorDepth.noModelsInTab')}</p>
         )}
-        {visible.map((model) => (
+        {paged.map((model) => (
           <div className="explorer-row" role="row"
             key={`${model.type}/${model.key}`}>
             <button type="button" className="explorer-open"
@@ -156,6 +160,7 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
           </div>
         ))}
       </div>
+      <Pager page={safePage} perPage={PAGE_SIZE} total={visible.length} onPage={setPage} />
     </div>
   );
 }

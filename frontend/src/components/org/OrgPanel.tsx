@@ -8,7 +8,8 @@ import {
   SearchOutlined, SwapOutlined, TeamOutlined, UserOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
-import { IconBtn, toastError, toastInfo, toastSuccess, toastWarning } from '../ui';
+import { IconBtn, Pager, toastError, toastInfo, toastSuccess, toastWarning } from '../ui';
+import { PAGE_SIZE, clampPage, pageSlice } from '../pagination';
 import { isOrgFallbackError, orgApi, OrgApiError } from './api';
 import {
   approvalLocal, buildOrgPayload, buildTree, formatAmount, positionOf,
@@ -60,6 +61,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   const [loading, setLoading] = useState(false);
   const [view, setView] = useState<View>('units');
   const [query, setQuery] = useState('');
+  const [orgPage, setOrgPage] = useState(0);
   const [selectedUnitId, setSelectedUnitId] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [form, setForm] = useState<FormState | null>(null);
@@ -148,6 +150,16 @@ export function OrgPanel({ identity }: { identity: Identity }) {
 
   const matches = (text: string) => text.toLowerCase()
     .includes(query.trim().toLowerCase());
+  const filteredPositions = data.positions.filter((p) =>
+    matches(`${p.name} ${p.code ?? p.id} ${unitName(p.unitId)}`));
+  const filteredUsers = data.users.filter((u) =>
+    matches(`${u.name} ${u.id} ${u.email ?? ''} ${unitName(u.unitId)}`));
+  const filteredDelegates = data.delegates.filter((d) =>
+    matches(`${userLabel(d.delegatorUserId)} ${userLabel(d.delegateUserId)}`));
+  const orgTotal = view === 'positions' ? filteredPositions.length
+    : view === 'users' ? filteredUsers.length
+    : view === 'delegates' ? filteredDelegates.length : 0;
+  const safeOrgPage = clampPage(orgPage, orgTotal, PAGE_SIZE);
 
   const openForm = (kind: OrgResource, id: string | null,
     values: Record<string, string>) => setForm({ kind, id, values });
@@ -491,7 +503,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
             <button key={tabView} type="button" role="tab"
               aria-selected={view === tabView}
               className={`tab${view === tabView ? ' active' : ''}`}
-              onClick={() => setView(tabView)}>
+              onClick={() => { setView(tabView); setOrgPage(0); }}>
               {icon} {label}
               {tabView !== 'resolve' && tabView !== 'access' && (
                 <span className="org-count">{data[tabView].length}</span>
@@ -503,7 +515,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
           <span className="org-search">
             <SearchOutlined aria-hidden />
             <input aria-label={tr('common.search')} placeholder={tr('common.search7bed')} value={query}
-              onChange={(e) => setQuery(e.target.value)} />
+              onChange={(e) => { setQuery(e.target.value); setOrgPage(0); }} />
           </span>
         )}
         <span className="org-source" title={source === 'api' ? 'API' : 'Seed'}>
@@ -580,9 +592,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                   <th>{tr('org.authorityLimit')}</th><th aria-label={tr('common.actions')} />
                 </tr></thead>
                 <tbody>
-                  {data.positions
-                    .filter((p) => matches(`${p.name} ${p.code ?? p.id} ${unitName(p.unitId)}`))
-                    .map((p) => (
+                  {pageSlice(filteredPositions, safeOrgPage, PAGE_SIZE).map((p) => (
                       <tr key={p.id}>
                         <td><strong>{p.name}</strong> <code>{p.code ?? p.id}</code></td>
                         <td>{unitName(p.unitId)}</td>
@@ -600,6 +610,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                     ))}
                 </tbody>
               </table>
+              <Pager page={safeOrgPage} perPage={PAGE_SIZE} total={orgTotal} onPage={setOrgPage} />
             </section>
           )}
 
@@ -611,10 +622,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                   <th>{tr('org.manager')}</th><th aria-label={tr('common.actions')} />
                 </tr></thead>
                 <tbody>
-                  {data.users
-                    .filter((u) => matches(
-                      `${u.name} ${u.id} ${u.email ?? ''} ${unitName(u.unitId)}`))
-                    .map((u) => (
+                  {pageSlice(filteredUsers, safeOrgPage, PAGE_SIZE).map((u) => (
                       <tr key={u.id}>
                         <td>
                           <span aria-hidden className={`status-dot ${u.active === false ? 'new' : 'clean'}`} />{' '}
@@ -634,6 +642,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                     ))}
                 </tbody>
               </table>
+              <Pager page={safeOrgPage} perPage={PAGE_SIZE} total={orgTotal} onPage={setOrgPage} />
             </section>
           )}
 
@@ -645,10 +654,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                   <th>{tr('common.scope')}</th><th>{tr('common.from')}</th><th>{tr('common.to')}</th><th>{tr('common.reason')}</th><th aria-label={tr('common.actions')} />
                 </tr></thead>
                 <tbody>
-                  {data.delegates
-                    .filter((d) => matches(
-                      `${userLabel(d.delegatorUserId)} ${userLabel(d.delegateUserId)}`))
-                    .map((d) => (
+                  {pageSlice(filteredDelegates, safeOrgPage, PAGE_SIZE).map((d) => (
                       <tr key={d.id}>
                         <td>{userLabel(d.delegatorUserId)}</td>
                         <td><ArrowRightOutlined aria-hidden className="muted" /></td>
@@ -671,6 +677,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                     ))}
                 </tbody>
               </table>
+              <Pager page={safeOrgPage} perPage={PAGE_SIZE} total={orgTotal} onPage={setOrgPage} />
             </section>
           )}
 

@@ -2058,3 +2058,62 @@ button.hub-chip{cursor:pointer}
   .audit-head-actions{margin-left:0}
   .audit-bars{overflow-x:auto;max-width:100%}
 }
+
+/* Data lớn: scrollbar mỏng thân thiện + vùng cuộn riêng + pager.
+   Áp dụng nhất quán cho list/panel; không để trang dài vô hạn. */
+* { scrollbar-width: thin; scrollbar-color: rgba(120,130,150,.45) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: rgba(120,130,150,.4); border-radius: 99px; }
+*::-webkit-scrollbar-thumb:hover { background: rgba(120,130,150,.65); }
+*::-webkit-scrollbar-track { background: transparent; }
+.scroll-region {
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  scrollbar-gutter: stable; min-width: 0;
+}
+.pager {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 8px 0 2px; font-size: 13px; color: var(--muted, #6b7280);
+}
+/* Sidebar/menu dính: cuộn riêng, tên dài ellipsis một dòng. */
+.work-sidebar, .workspace-app-menu, .hub-sidebar {
+  max-height: calc(100vh - 24px); overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior: contain; scrollbar-gutter: stable;
+}
+.work-nav, .workspace-app-item {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.work-listcard strong {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+/* Hub/audit list: cuộn riêng để pager/filter luôn thấy. */
+.hub-list { max-height: calc(100vh - 320px); min-height: 120px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.audit-list { max-height: calc(100vh - 340px); min-height: 160px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.audit-detail { max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+/* Documents/Org/Identity list dài. */
+.doc-list-scroll { max-height: calc(100vh - 300px); min-height: 160px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.org-tree-card { max-height: calc(100vh - 280px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.org-tree-label span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.org-table-card { max-height: calc(100vh - 300px); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.org-table-card td { max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.identity-mapping-list { max-height: 420px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
+/* Design model table + builder canvas/properties. */
+.design-model-scroll { max-height: calc(100vh - 330px); min-height: 200px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.design-model-scroll thead th { position: sticky; top: 0; background: var(--surface, #fff); z-index: 1; }
+.builder-canvas { max-height: calc(100vh - 220px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.builder-properties { max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+@media (max-width: 640px) {
+  .hub-list, .audit-list, .doc-list-scroll, .design-model-scroll { max-height: 55vh; }
+  .work-sidebar, .workspace-app-menu, .hub-sidebar { max-height: 40vh; }
+}
+.explorer-head { position: sticky; top: 0; background: var(--surface, #fff); z-index: 1; }
+.explorer-name { min-width: 0; overflow-wrap: anywhere; }
+.design-home-grid { max-height: calc(100vh - 300px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.design-home-tile span { min-width: 0; overflow-wrap: anywhere; }
+.work-nav > span, .workspace-app-item > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-list-half { max-height: 32vh; }
+.hub-tenants { max-height: 84px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+@media (max-width: 640px) {
+  .design-home-grid { max-height: 38vh; }
+  .hub-list-half { max-height: 30vh; }
+}

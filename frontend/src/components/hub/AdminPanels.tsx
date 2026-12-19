@@ -4,7 +4,8 @@ import { Button, Input, Tag } from 'antd';
 import { ReloadOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
-import { IconBtn, toastError, toastSuccess } from '../ui';
+import { IconBtn, Pager, toastError, toastSuccess } from '../ui';
+import { PAGE_SIZE, clampPage, pageSlice } from '../pagination';
 import { HubIdentity, HubIndexStatus, hubApi } from './api';
 import { AuditSearchPanel } from '../audit/AuditSearchPanel';
 import { formatDateTime } from './logic';
@@ -114,6 +115,8 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [nonce, setNonce] = useState(0);
+  const [userPage, setUserPage] = useState(0);
+  const [groupPage, setGroupPage] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -131,13 +134,15 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
       .toLowerCase().includes(needle));
   const groups = (data?.groups ?? []).filter((group) => !needle
     || `${group.id} ${group.label ?? ''}`.toLowerCase().includes(needle));
+  const safeUserPage = clampPage(userPage, users.length, PAGE_SIZE);
+  const safeGroupPage = clampPage(groupPage, groups.length, PAGE_SIZE);
 
   return (
     <section className="hub-panel" aria-label={tr('common.identity')}>
       <div className="hub-filters">
         <Input className="hub-search" placeholder={tr('form.search')} aria-label={tr('form.search')}
           prefix={<SearchOutlined aria-hidden />} value={query}
-          onChange={(event) => setQuery(event.target.value)} />
+          onChange={(event) => { setQuery(event.target.value); setUserPage(0); setGroupPage(0); }} />
         <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
           <ReloadOutlined aria-hidden />
         </IconBtn>
@@ -145,14 +150,14 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
       <HubError error={error} />
       {data && (
         <>
-          <div className="hub-chips">
+          <div className="hub-chips hub-tenants">
             {data.tenants.map((tenant) => (
               <span key={tenant.id} className="hub-chip">{tenant.label}</span>
             ))}
           </div>
           <h4>{tr('common.users')}</h4>
-          <div className="hub-list">
-            {users.map((user) => (
+          <div className="hub-list hub-list-half">
+            {pageSlice(users, safeUserPage, PAGE_SIZE).map((user) => (
               <div key={user.id} className="hub-row">
                 <div className="hub-row-main hub-row-static">
                   <strong>{user.label ?? user.id}</strong>
@@ -164,15 +169,19 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
                   {(user.groups ?? []).slice(0, 4).map((group) => (
                     <span key={group} className="hub-chip">{group}</span>
                   ))}
+                  {(user.groups?.length ?? 0) > 4 && (
+                    <span className="hub-chip">+{(user.groups?.length ?? 0) - 4}</span>
+                  )}
                 </span>
                 {user.active === false && <Tag color="red">{tr('hub.inactive')}</Tag>}
               </div>
             ))}
             {users.length === 0 && <HubEmpty text="—" />}
           </div>
+          <Pager page={safeUserPage} perPage={PAGE_SIZE} total={users.length} onPage={setUserPage} />
           <h4>{tr('common.groups')}</h4>
-          <div className="hub-list">
-            {groups.map((group) => (
+          <div className="hub-list hub-list-half">
+            {pageSlice(groups, safeGroupPage, PAGE_SIZE).map((group) => (
               <div key={`${group.kind ?? ''}-${group.id}`} className="hub-row">
                 <div className="hub-row-main hub-row-static">
                   <strong>{group.label ?? group.id}</strong>
@@ -186,6 +195,7 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
             ))}
             {groups.length === 0 && <HubEmpty text="—" />}
           </div>
+          <Pager page={safeGroupPage} perPage={PAGE_SIZE} total={groups.length} onPage={setGroupPage} />
         </>
       )}
     </section>
