@@ -1,13 +1,12 @@
 import { t as tr } from '../../i18n';
-import { useCallback, useEffect, useState } from 'react';
-import { Button, Input, Select, Tag } from 'antd';
+import { useEffect, useState } from 'react';
+import { Button, Input, Tag } from 'antd';
 import { ReloadOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { IconBtn, toastError, toastSuccess } from '../ui';
-import {
-  HubAuditItem, HubIdentity, HubIndexStatus, hubApi,
-} from './api';
+import { HubIdentity, HubIndexStatus, hubApi } from './api';
+import { AuditSearchPanel } from '../audit/AuditSearchPanel';
 import { formatDateTime } from './logic';
 import { HubEmpty, HubError, MetaRow, confirmWithReason } from './shared';
 
@@ -194,71 +193,5 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
 }
 
 export function AuditPanel({ identity }: { identity: Identity }) {
-  const [category, setCategory] = useState('HUB');
-  const [action, setAction] = useState('');
-  const [items, setItems] = useState<HubAuditItem[]>([]);
-  const [categories, setCategories] = useState<string[]>(['HUB']);
-  const [error, setError] = useState<string | null>(null);
-  const [nonce, setNonce] = useState(0);
-
-  const load = useCallback(async () => {
-    try {
-      const result = await hubApi.audit(identity, {
-        category: category || undefined,
-        action: action.trim() || undefined,
-        limit: 100,
-      });
-      setItems(result.items);
-      setCategories(result.categories);
-      setError(null);
-    } catch (loadError) {
-      setError(describeError(loadError));
-    }
-  }, [identity, category, action]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => { void load(); }, 250);
-    return () => clearTimeout(timer);
-  }, [load, nonce]);
-
-  return (
-    <section className="hub-panel" aria-label={tr('common.audit')}>
-      <div className="hub-filters">
-        <Select className="hub-filter" value={category} aria-label={tr('common.category')}
-          options={[
-            { value: '', label: tr('common.category') },
-            ...categories.map((value) => ({ value, label: value })),
-          ]}
-          onChange={setCategory} />
-        <Input className="hub-search" placeholder={tr('common.action')} aria-label={tr('common.action')}
-          prefix={<SearchOutlined aria-hidden />} value={action}
-          onChange={(event) => setAction(event.target.value)} />
-        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
-          <ReloadOutlined aria-hidden />
-        </IconBtn>
-      </div>
-      <HubError error={error} />
-      <div className="hub-list">
-        {items.map((item) => (
-          <div key={item.id} className="hub-row">
-            <div className="hub-row-main hub-row-static">
-              <strong>{item.action}</strong>
-              <span className="muted">
-                {item.actor ?? '—'}
-                {item.detail ? ` · ${item.detail}` : ''}
-              </span>
-            </div>
-            <span className="hub-row-meta muted">
-              {formatDateTime(item.createdAt)}
-            </span>
-            <Tag>{item.category}</Tag>
-            <Tag color={item.outcome === 'SUCCESS' ? 'green' : 'red'}>
-              {item.outcome}
-            </Tag>
-          </div>
-        ))}
-        {items.length === 0 && <HubEmpty text="—" />}
-      </div>
-    </section>
-  );
+  return <AuditSearchPanel identity={identity} showIndex />;
 }

@@ -8,8 +8,13 @@ one ECS Fargate Quickwit 0.9.3 task (512 CPU / 2048 MiB, private
 subnet, no public IP/ALB), splits on S3, metastore database
 `quickwit_metastore` on the existing RDS, Cloud Map
 `quickwit.orchestrate-dev.local:7280`, image mirrored to ECR.
-Added cost ~27 USD/month. Frontend audit search UI: not in this
-batch (API evidence below).
+Added cost ~27 USD/month. Frontend audit search UI shipped
+2026-12-19 in Hub > Audit (`AuditSearchPanel`): filters
+(q/category/action/actor/outcome/range), by-day/action/outcome
+aggregations, detail panel, source badge (Quickwit/PostgreSQL),
+index status dot + pending + rebuild, CSV/JSON export, VI/EN.
+Screenshot evidence (fixture API, exact contract) in goal files
+`evidence-quickwit-audit-ui-2026-12-19/`.
 
 AWS evidence (2026-12-19, `infra/quickwit-verify.py` one-off task
 inside the VPC, marker m20261219111655): health readyz true; strict

@@ -1931,3 +1931,130 @@ button.hub-chip{cursor:pointer}
 @media (max-width: 480px) {
   .gov-diff-row { flex-direction: column; gap: 2px; }
 }
+
+/* QA 19/12: Inspect/Governance presentation fixes */
+/* Topbar mobile: nav full-width scroll ngang, không cắt tab Inspect */
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: 8px 12px; padding: 6px 12px; }
+  .brand h1 { font-size: 15px; white-space: nowrap; }
+  .topbar-actions { margin-left: auto; }
+  .topbar-nav {
+    order: 3; flex: 1 1 100%; gap: 6px; overflow-x: auto;
+    flex-wrap: nowrap; scrollbar-width: none;
+    justify-content: space-between;
+  }
+  .topbar-nav::-webkit-scrollbar { display: none; }
+  .topbar-nav .tab { flex: 0 0 auto; white-space: nowrap; height: 44px; padding: 0 4px; font-size: 13px; }
+  .identity input { width: 92px; }
+  .identity input#groups { width: 110px; }
+}
+/* Inspect: tab tách ngữ cảnh, diagram connector/stage/sentry */
+.inspect-view-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.inspect-view-tabs button {
+  border: 1px solid var(--border, #d9d9d9); background: transparent;
+  border-radius: 999px; padding: 4px 14px; cursor: pointer; font: inherit;
+}
+.inspect-view-tabs button.active {
+  background: #0e7490; color: #fff; border-color: #0e7490; font-weight: 600;
+}
+.inspect-view-tabs button:disabled { opacity: .45; cursor: default; }
+.inspect-close { margin-left: auto; }
+.inspect-legend {
+  display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap;
+  font-size: 12px; font-weight: 400; color: var(--muted, #666);
+  margin-left: auto;
+}
+.inspect-legend-stage, .inspect-legend-step,
+.inspect-legend-current {
+  width: 16px; height: 12px; border-radius: 3px; display: inline-block;
+}
+.inspect-legend-stage { border: 1.5px dashed #8a8a8a; background: #fafafa; }
+.inspect-legend-step { border: 1.5px solid #bfbfbf; background: #f5f5f5; }
+.inspect-legend-current { border: 2px solid #0e7490; background: #d9f0f7; }
+.inspect-legend-sentry {
+  width: 11px; height: 11px; display: inline-block;
+  background: #fff4d6; border: 1.5px solid #d9a400;
+  transform: rotate(45deg);
+}
+.inspect-diagram { max-width: 100%; height: auto; }
+.inspect-node.kind-stage rect {
+  fill: #fafafa; stroke: #8a8a8a; stroke-dasharray: 6 4;
+}
+.inspect-node.kind-stage text { font-weight: 700; }
+.inspect-node.kind-stage.current rect {
+  fill: #eef7fa; stroke: #0e7490; stroke-width: 2;
+}
+.inspect-node.kind-sentry polygon {
+  fill: #fff4d6; stroke: #d9a400; stroke-width: 1.5;
+}
+.inspect-link path { stroke: #8a8a8a; stroke-width: 1.5; }
+.inspect-link.sentry-entry path, .inspect-link.sentry-exit path {
+  stroke: #d9a400; stroke-dasharray: 5 3;
+}
+.inspect-arrow-head { fill: #8a8a8a; }
+.inspect-link-label { font-size: 11px; fill: var(--muted, #666); }
+.inspect-actions input { min-width: 0; flex: 0 1 160px; }
+@media (max-width: 700px) {
+  .inspect-grid { grid-template-columns: minmax(0, 1fr); }
+  .inspect-card { padding: 10px; }
+  .inspect-table { font-size: 12px; }
+}
+/* Governance: summary diff, version select không cắt, tab mobile */
+.gov-diff-controls { flex-wrap: wrap; }
+.gov-model-select { flex: 1 1 220px; min-width: 0; }
+.gov-version-select { flex: 1 1 230px; min-width: 0; }
+.gov-diff-summary { display: flex; flex-direction: column; gap: 10px; }
+.gov-diff-group {
+  border: 1px solid var(--border, #d9d9d9); border-radius: 6px;
+  padding: 8px 10px; min-width: 0;
+}
+.gov-diff-group-head { flex-wrap: wrap; }
+.gov-diff-fields {
+  list-style: none; margin: 6px 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: 3px; font-size: 13px;
+}
+.gov-diff-fields li {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline;
+  padding: 2px 6px; border-radius: 4px; word-break: break-word;
+}
+.gov-diff-detail { margin-top: 8px; }
+.gov-diff-detail summary { cursor: pointer; font-size: 13px; }
+.gov-subjects { display: inline-flex; gap: 10px; flex-wrap: wrap; }
+.gov-subject { display: inline-flex; gap: 4px; align-items: center; }
+.gov-modal .ant-modal-content { max-width: calc(100vw - 24px); }
+.gov-modal .ant-tabs-nav-wrap { overflow-x: auto; }
+.gov-modal .ant-tabs-tab { white-space: nowrap; }
+.gov-tab .row { flex-wrap: wrap; }
+.gov-tab .ant-select { min-width: 0; }
+@media (max-width: 560px) {
+  .gov-modal .ant-modal-body { padding: 12px; }
+  .gov-version-select, .gov-model-select { flex-basis: 100%; }
+  .gov-tab .ant-input { max-width: 100% !important; }
+}
+
+/* Audit search (Quickwit projection) */
+.audit-title{display:inline-flex;align-items:center;gap:6px}
+.audit-head-actions{margin-left:auto;display:inline-flex;align-items:center;gap:2px}
+.audit-index-status{display:inline-flex;align-items:center;gap:6px}
+.status-dot.ok{background:#16a34a;color:#16a34a}
+.status-dot.warn{background:#d97706;color:#d97706}
+.status-dot.off,.status-dot.unknown{background:#9ca3af;color:#9ca3af}
+.audit-aggs{display:flex;flex-wrap:wrap;gap:14px 28px;margin:4px 0 14px;min-width:0}
+.audit-agg{display:flex;flex-direction:column;gap:6px;min-width:0}
+.audit-bars{display:flex;align-items:flex-end;gap:6px;height:64px}
+.audit-bar{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;height:100%;min-width:26px}
+.audit-bar-fill{display:block;width:16px;min-height:4px;border-radius:3px 3px 0 0;background:#0f766e}
+.audit-bar small{font-size:10.5px;color:var(--muted,#6b7280);white-space:nowrap}
+.audit-body{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start;min-width:0}
+.audit-list{min-width:0}
+.audit-list .hub-row.selected{background:var(--surface-2,#eef2ff)}
+.audit-detail{border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:14px;min-width:0;position:sticky;top:12px}
+.audit-detail-text{margin:10px 0 0;font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
+@media (max-width:900px){
+  .audit-body{grid-template-columns:minmax(0,1fr)}
+  .audit-detail{position:static}
+}
+@media (max-width:640px){
+  .audit-head-actions{margin-left:0}
+  .audit-bars{overflow-x:auto;max-width:100%}
+}
