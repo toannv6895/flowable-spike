@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useState } from 'react';
 import { Button, Checkbox, Input, Select, Table } from 'antd';
 import { DeleteOutlined, PlayCircleOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
@@ -13,8 +14,8 @@ import {
 const PARAM_TYPES = ['string', 'long', 'integer', 'double', 'boolean', 'date']
   .map((value) => ({ value, label: value }));
 const SOURCES = [
-  { value: 'case-instances', label: 'Case instances' },
-  { value: 'work-instances', label: 'Work instances' },
+  { value: 'case-instances', get label() { return tr('modelTypes.caseInstances'); } },
+  { value: 'work-instances', get label() { return tr('modelTypes.workInstances'); } },
 ];
 
 export function QueryModelEditor({ identity, modelKey, modelName,
@@ -67,21 +68,21 @@ export function QueryModelEditor({ identity, modelKey, modelName,
       extra={(
         <Button icon={<PlayCircleOutlined aria-hidden />} loading={running}
           onClick={() => void run()}>
-          Chạy thử
+          {tr('modelTypes.testRun')}
         </Button>
       )}>
       <div className="doc-model-fields">
-        <Field label="Tên">
-          <Input aria-label="Tên" value={c.name}
+        <Field label={tr('common.name60f6')}>
+          <Input aria-label={tr('common.name60f6')} value={c.name}
             onChange={(e) => state.patch({ name: e.target.value })} />
         </Field>
-        <Field label="Source index">
-          <Select aria-label="Source index" value={c.sourceIndex}
-            options={SOURCES} style={{ width: '100%' }}
+        <Field label={tr('modelTypes.sourceIndex')}>
+          <Select aria-label={tr('modelTypes.sourceIndex')} value={c.sourceIndex}
+            options={SOURCES.map((o) => ({ ...o }))} style={{ width: '100%' }}
             onChange={(sourceIndex) => state.patch({ sourceIndex })} />
         </Field>
-        <Field label="Sort (field:asc/desc)">
-          <Input aria-label="Sort parameters"
+        <Field label={tr('modelTypes.sortFieldAscDesc')}>
+          <Input aria-label={tr('modelTypes.sortParameters')}
             value={sortParamsToText(c.sortParameters)}
             onChange={(e) => state.patch({
               sortParameters: textToSortParams(e.target.value),
@@ -90,8 +91,8 @@ export function QueryModelEditor({ identity, modelKey, modelName,
       </div>
 
       <div className="row" style={{ gap: 8, marginTop: 12 }}>
-        <strong>Parameters</strong>
-        <IconBtn label="Thêm parameter" onClick={() => setParams([
+        <strong>{tr('common.parameters')}</strong>
+        <IconBtn label={tr('modelTypes.addParameter')} onClick={() => setParams([
           ...params,
           [`param${params.length + 1}`, { type: 'string', index: params.length }],
         ])}>
@@ -107,23 +108,23 @@ export function QueryModelEditor({ identity, modelKey, modelName,
                 next[rowIndex] = [e.target.value, param];
                 setParams(next);
               }} />
-            <Select aria-label={`Loại ${name}`} value={param.type}
-              options={PARAM_TYPES} style={{ width: 120 }}
+            <Select aria-label={tr('modelTypes.type', [name])} value={param.type}
+              options={PARAM_TYPES.map((o) => ({ ...o }))} style={{ width: 120 }}
               onChange={(type) => {
                 const next = [...params];
                 next[rowIndex] = [name, { ...param, type }];
                 setParams(next);
               }} />
-            <Checkbox aria-label={`Bắt buộc ${name}`}
+            <Checkbox aria-label={tr('modelTypes.required', [name])}
               checked={Boolean(param.mandatory)}
               onChange={(e) => {
                 const next = [...params];
                 next[rowIndex] = [name, { ...param, mandatory: e.target.checked }];
                 setParams(next);
               }}>
-              Bắt buộc
+              {tr('common.required')}
             </Checkbox>
-            <IconBtn label={`Xoá ${name}`} danger
+            <IconBtn label={tr('common.delete0034', [name])} danger
               onClick={() => setParams(
                 params.filter((_, i) => i !== rowIndex))}>
               <DeleteOutlined />
@@ -132,8 +133,8 @@ export function QueryModelEditor({ identity, modelKey, modelName,
         ))}
       </div>
 
-      <Field label="Template filter">
-        <Input.TextArea aria-label="Template filter" rows={12}
+      <Field label={tr('modelTypes.templateFilter')}>
+        <Input.TextArea aria-label={tr('modelTypes.templateFilter')} rows={12}
           className="code-input" value={c.templateFilter}
           onChange={(e) => state.patch({ templateFilter: e.target.value })} />
       </Field>
@@ -143,7 +144,7 @@ export function QueryModelEditor({ identity, modelKey, modelName,
           scroll={{ x: 'max-content' }} columns={columns}
           dataSource={rows.map((row, i) => ({ ...row, __i: i }))}
           rowKey="__i"
-          locale={{ emptyText: 'Chưa có dữ liệu' }} />
+          locale={{ emptyText: tr('common.noData') }} />
       )}
     </EditorShell>
   );

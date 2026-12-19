@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import {
   AttachmentAllowDelete, AttachmentPreviewType, ContentQuery,
   FormComponent, GalleryScopeType, Locale, resolveLabel,
@@ -233,17 +234,17 @@ export function canDeleteAttachment(
 const MSG = {
   vi: {
     tooFew: (label: string, min: number) =>
-      `${label}: cần ít nhất ${min} tệp.`,
+      tr('form.atLeastFilesRequired', [label, min]),
     tooMany: (label: string, max: number) =>
-      `${label}: tối đa ${max} tệp.`,
+      tr('form.atMostFiles', [label, max]),
     ext: (label: string, name: string, exts: string) =>
-      `${label}: tệp ${name} không đúng loại (${exts}).`,
+      tr('form.fileIsTheWrongType', [label, name, exts]),
     size: (label: string, name: string, max: string) =>
-      `${label}: tệp ${name} vượt quá ${max}.`,
+      tr('form.fileExceeds', [label, name, max]),
     modelRequired: (label: string, name: string) =>
-      `${label}: tệp ${name} chưa chọn loại tài liệu.`,
+      tr('form.fileHasNoDocumentTypeSelected', [label, name]),
     modelNotAllowed: (label: string, name: string) =>
-      `${label}: loại tài liệu của tệp ${name} không được phép.`,
+      tr('form.documentTypeOfFileIsNotAllowed', [label, name]),
   },
   en: {
     tooFew: (label: string, min: number) =>

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 // Schema form/page của mình (stencil-like) — nguồn sự thật.
 // Adapter chuyển sang antd schema; đổi renderer sau này không đổi model này.
 
@@ -744,7 +745,7 @@ export const slaDefinitionsPage: PageSchema = {
   datasource: { type: 'slaDefinitions', url: '/api/pages/slaDefinitionsPage/data' },
   filterField: 'keyword',
   columns: [
-    { name: 'key', label: 'Key', sortable: true },
+    { name: 'key', get label() { return tr('common.key'); }, sortable: true },
     { name: 'name', label: { vi: 'Tên', en: 'Name' }, sortable: true },
     { name: 'slaType', label: { vi: 'Loại SLA', en: 'SLA type' }, sortable: true },
     { name: 'businessCalendarType', label: { vi: 'Lịch', en: 'Calendar' } },

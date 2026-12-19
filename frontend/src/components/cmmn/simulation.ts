@@ -4,6 +4,7 @@
 // xét standardEvent của source + ifPart condition theo biến; exit
 // sentry kết thúc target; completionCondition kết thúc stage/fragment.
 // Không chạy service/process/case/decision thật.
+import { t as tr } from '../../i18n';
 import { CmmnGraph, CmmnNode, isContainer } from './model';
 
 export type CmmnSimStatus =
@@ -114,7 +115,7 @@ export class CmmnSimulation {
   reset(variables?: Record<string, unknown>): CmmnSimState {
     if (variables) this.variables = { ...variables };
     this.state = this.freshState();
-    this.log('', 'Case', 'Bắt đầu simulation');
+    this.log('', 'Case', tr('cmmn.startSimulation'));
     this.activateEligible();
     this.refreshDone();
     return this.state;
@@ -140,7 +141,7 @@ export class CmmnSimulation {
         node.props.discretionary ? 'Plan discretionary item' : 'Manual start');
       if (isContainer(node.type)) this.activateChildren(node);
     } else if (status === 'active' && !isContainer(node.type)) {
-      this.setStatus(node, 'completed', 'Hoàn thành thủ công');
+      this.setStatus(node, 'completed', tr('cmmn.manualCompletion'));
     } else {
       return this.state;
     }
@@ -160,7 +161,7 @@ export class CmmnSimulation {
     for (const node of this.graph.nodes) {
       if (this.state.status[node.id] !== 'active') continue;
       if (EVENT_TYPES.has(node.type) || isContainer(node.type)) continue;
-      this.setStatus(node, 'completed', 'Hoàn thành');
+      this.setStatus(node, 'completed', tr('common.complete'));
       progressed = true;
     }
     if (this.completeStages()) progressed = true;
@@ -168,7 +169,7 @@ export class CmmnSimulation {
     this.afterChange();
     if (JSON.stringify(this.state.status) !== before) progressed = true;
     if (progressed) this.state.stepCount += 1;
-    else this.log('', 'Case', 'Không tiến triển — chờ trigger/biến');
+    else this.log('', 'Case', tr('cmmn.noProgressWaitingForTriggerVariables'));
     this.refreshDone();
     return this.state;
   }
@@ -190,7 +191,7 @@ export class CmmnSimulation {
     if (status === 'terminated') {
       for (const child of this.childrenOf(node.id)) {
         if (!['completed', 'terminated'].includes(this.state.status[child.id])) {
-          this.setStatus(child, 'terminated', `Cha ${node.label} kết thúc`);
+          this.setStatus(child, 'terminated', tr('cmmn.parentEnds', [node.label]));
         }
       }
     }
@@ -252,11 +253,11 @@ export class CmmnSimulation {
     }
     if (node.props.discretionary || node.props.manualActivation) {
       this.setStatus(node, 'available',
-        node.props.discretionary ? 'Discretionary chờ plan' : 'Chờ manual start');
+        node.props.discretionary ? tr('cmmn.discretionaryWaitingForPlan') : tr('cmmn.waitingForManualStart'));
     } else if (EVENT_TYPES.has(node.type)) {
-      this.setStatus(node, 'available', 'Chờ trigger');
+      this.setStatus(node, 'available', tr('common.waitingForTrigger'));
     } else {
-      this.setStatus(node, 'active', 'Kích hoạt');
+      this.setStatus(node, 'active', tr('common.activate'));
       if (isContainer(node.type)) this.activateChildren(node);
     }
   }
@@ -311,7 +312,7 @@ export class CmmnSimulation {
         this.state.firedEdges.push(edge.id);
       }
       this.setStatus(target, 'terminated',
-        `Exit sentry từ ${this.byId.get(edge.source)?.label || edge.source}`);
+        tr('cmmn.exitSentryFrom', [this.byId.get(edge.source)?.label || edge.source]));
     }
   }
 
@@ -343,8 +344,8 @@ export class CmmnSimulation {
       ['completed', 'terminated'].includes(this.state.status[node.id])
     ));
     if (this.state.done
-      && !this.state.log.some((entry) => entry.note === 'Case hoàn thành')) {
-      this.log('', 'Case', 'Case hoàn thành');
+      && !this.state.log.some((entry) => entry.note === tr('cmmn.caseCompleted'))) {
+      this.log('', 'Case', tr('cmmn.caseCompleted'));
     }
   }
 }

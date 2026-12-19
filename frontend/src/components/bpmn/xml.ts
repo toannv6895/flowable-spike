@@ -2,6 +2,7 @@
 // extension sr:reference. Hỗ trợ subprocess lồng nhau, pool/lane +
 // message flow (collaboration), message event, script/DMN task, call
 // activity. Graph JSON là schema của mình; XML là bản deploy cho engine.
+import { t as tr } from '../../i18n';
 import { BpmnModdle, ModdleElement } from 'bpmn-moddle';
 import {
   BPMN_ACTIVITY_TYPES, BPMN_CHOREOGRAPHY_TYPES, BPMN_CONVERSATION_TYPES,
@@ -1428,7 +1429,7 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
     && !(definitions.rootElements || [])
       .some((el: El) => el.$type === 'bpmn:Collaboration'
         || el.$type === 'bpmn:GlobalConversation')) {
-    throw new Error('XML không có bpmn:Process.');
+    throw new Error(tr('bpmn.xMLHasNoBpmnProcess'));
   }
   const collaboration = (definitions.rootElements || [])
     .find((el: El) => el.$type === 'bpmn:Collaboration'
@@ -1993,11 +1994,11 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
   });
   const starts = topLevel.filter((n) => BPMN_START_TYPES.includes(n.type));
   const ends = topLevel.filter((n) => BPMN_END_TYPES.includes(n.type));
-  if (starts.length === 0) problems.push('Chưa có start event.');
+  if (starts.length === 0) problems.push(tr('bpmn.noStartEventYet'));
   if (starts.length > 1 && starts.every((n) => n.type === 'startEvent')) {
-    problems.push('Có nhiều hơn một start event thường.');
+    problems.push(tr('bpmn.moreThanOneNormalStartEvent'));
   }
-  if (ends.length === 0) problems.push('Chưa có end event.');
+  if (ends.length === 0) problems.push(tr('bpmn.noEndEventYet'));
   const connected = new Set<string>();
   graph.edges.forEach((edge) => {
     connected.add(edge.source);
@@ -2005,26 +2006,26 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
   });
   for (const node of graph.nodes) {
     if (isBoundary(node.type) && !node.props.hostId) {
-      problems.push(`Boundary "${node.label}" chưa gắn vào task nào.`);
+      problems.push(tr('bpmn.boundaryIsNotAttachedToAnyTask', [node.label]));
     }
     if (node.type === 'dmnTask' && !node.props.decisionKey
       && !node.props.decisionServiceKey) {
-      problems.push(`DMN task "${node.label}" chưa chọn decision.`);
+      problems.push(tr('bpmn.dMNTaskHasNoDecisionSelected', [node.label]));
     }
     if (node.props.decisionKey && node.props.decisionServiceKey) {
       problems.push(
-        `Task "${node.label}" chỉ chọn decision hoặc decision service.`);
+        tr('common.taskSelectsOnlyADecisionOrDecision', [node.label]));
     }
     if (node.type === 'callActivity' && !node.props.calledElement) {
-      problems.push(`Call activity "${node.label}" chưa chọn process đích.`);
+      problems.push(tr('bpmn.callActivityHasNoTargetProcessSelected', [node.label]));
     }
     if (node.type === 'subProcess' && !node.props.adHoc) {
       const children = graph.nodes.filter((n) => n.props.parentId === node.id);
       if (!children.some((n) => BPMN_START_TYPES.includes(n.type))) {
-        problems.push(`Subprocess "${node.label}" chưa có start event bên trong.`);
+        problems.push(tr('bpmn.subprocessHasNoStartEventInside', [node.label]));
       }
       if (!children.some((n) => BPMN_END_TYPES.includes(n.type))) {
-        problems.push(`Subprocess "${node.label}" chưa có end event bên trong.`);
+        problems.push(tr('bpmn.subprocessHasNoEndEventInside', [node.label]));
       }
     }
     if (node.type === 'adHocSubProcess' || node.props.adHoc) {
@@ -2032,103 +2033,103 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
         && !isBoundary(n.type));
       if (children.length === 0) {
         problems.push(
-          `Ad-hoc subprocess "${node.label}" chưa có activity bên trong.`,
+          tr('bpmn.adHocSubprocessHasNoActivityInside', [node.label]),
         );
       }
       if (node.props.adHocOrdering
         && !['parallel', 'sequential'].includes(node.props.adHocOrdering)) {
         problems.push(
-          `Ad-hoc "${node.label}" ordering phải là parallel/sequential.`,
+          tr('bpmn.adHocOrderingMustBeParallelSequential', [node.label]),
         );
       }
       const completion = node.props.adHocCompletionCondition?.trim();
       if (completion && !/^\$\{[\s\S]+\}$/.test(completion)) {
         problems.push(
-          `Ad-hoc "${node.label}" completion condition nên dạng \${...}.`,
+          tr('bpmn.adHocCompletionConditionShouldLookLike', [node.label]),
         );
       }
     }
     if (node.props.loopType === 'standard') {
       if (!BPMN_ACTIVITY_TYPES.includes(node.type)) {
         problems.push(
-          `Standard loop "${node.label}" chỉ áp cho activity (task/subprocess).`,
+          tr('bpmn.standardLoopOnlyAppliesToActivitiesTask', [node.label]),
         );
       }
       if (node.props.multiInstance
         && node.props.multiInstance !== 'none') {
         problems.push(
-          `"${node.label}" có cả standard loop và multi-instance — chỉ chọn một.`,
+          tr('bpmn.hasBothAStandardLoopAndMulti', [node.label]),
         );
       }
       if (!node.props.loopCondition && !node.props.loopMaximum) {
         problems.push(
-          `Standard loop "${node.label}" chưa có loop condition/maximum.`,
+          tr('bpmn.standardLoopHasNoLoopConditionMaximum', [node.label]),
         );
       }
       const maximum = node.props.loopMaximum?.trim();
       if (maximum && (!/^\d+$/.test(maximum) || Number(maximum) <= 0)) {
         problems.push(
           `Standard loop "${node.label}" loopMaximum "${maximum}" `
-          + 'phải là số nguyên dương.',
+          + tr('bpmn.mustBeAPositiveInteger'),
         );
       }
       const condition = node.props.loopCondition?.trim();
       if (condition && !/^\$\{[\s\S]+\}$/.test(condition)) {
         problems.push(
-          `Standard loop "${node.label}" loop condition nên dạng \${...}.`,
+          tr('bpmn.standardLoopLoopConditionShouldLookLike', [node.label]),
         );
       }
     }
     if (['signalStart', 'signalCatch', 'signalThrow', 'boundarySignal']
       .includes(node.type) && !node.props.signalName) {
-      problems.push(`Signal "${node.label}" chưa có tên signal.`);
+      problems.push(tr('bpmn.signalHasNoSignalName', [node.label]));
     }
     if (['escalationStart', 'boundaryEscalation', 'escalationThrow']
       .includes(node.type) && !node.props.escalationCode) {
-      problems.push(`Escalation "${node.label}" chưa có mã escalation.`);
+      problems.push(tr('bpmn.escalationHasNoEscalationCode', [node.label]));
     }
     if (node.type === 'escalationStart') {
       const parent = graph.nodes.find((n) => n.id === node.props.parentId);
       if (parent?.type !== 'subProcess' || !parent.props.eventSubProcess) {
         problems.push(
-          `Escalation start "${node.label}" chỉ hợp lệ trong event subprocess.`,
+          tr('bpmn.escalationStartIsOnlyValidInAn', [node.label]),
         );
       }
     }
     if (['conditionalStart', 'conditionalCatch', 'boundaryConditional']
       .includes(node.type) && !node.props.conditionExpression) {
-      problems.push(`Conditional "${node.label}" chưa có điều kiện.`);
+      problems.push(tr('bpmn.conditionalHasNoCondition', [node.label]));
     }
     if ((node.type === 'linkCatch' || node.type === 'linkThrow')
       && !node.props.linkName) {
-      problems.push(`Link "${node.label}" chưa có tên link.`);
+      problems.push(tr('bpmn.linkHasNoLinkName', [node.label]));
     }
     if (node.type === 'linkThrow' && node.props.linkName
       && !graph.nodes.some((n) => n.type === 'linkCatch'
         && n.props.linkName === node.props.linkName)) {
       problems.push(
-        `Link throw "${node.label}" (${node.props.linkName}) chưa có link catch cùng tên.`,
+        tr('bpmn.linkThrowHasNoLinkCatchWith', [node.label, node.props.linkName]),
       );
     }
     if (node.type === 'linkCatch' && node.props.linkName
       && !graph.nodes.some((n) => n.type === 'linkThrow'
         && n.props.linkName === node.props.linkName)) {
       problems.push(
-        `Link catch "${node.label}" (${node.props.linkName}) chưa có link throw cùng tên.`,
+        tr('bpmn.linkCatchHasNoLinkThrowWith', [node.label, node.props.linkName]),
       );
     }
     if (node.type === 'linkThrow'
       && graph.edges.some((e) => e.source === node.id && !e.kind)) {
-      problems.push(`Link throw "${node.label}" không được có outgoing flow.`);
+      problems.push(tr('bpmn.linkThrowMustNotHaveAnOutgoing', [node.label]));
     }
     if (node.type === 'linkCatch'
       && graph.edges.some((e) => e.target === node.id && !e.kind)) {
-      problems.push(`Link catch "${node.label}" không được có incoming flow.`);
+      problems.push(tr('bpmn.linkCatchMustNotHaveAnIncoming', [node.label]));
     }
     if (BPMN_MODELING_ONLY_TYPES.includes(node.type)) {
       problems.push(
-        `"${node.label}" (${BPMN_NODE_TYPES[node.type].label}) là modeling-only: `
-        + 'engine không execute, deploy sẽ bị chặn.',
+        tr('bpmn.isModelingOnly', [node.label, BPMN_NODE_TYPES[node.type].label])
+        + tr('bpmn.theEngineDoesNotExecuteItDeploy'),
       );
     }
     if (BPMN_CONVERSATION_TYPES.includes(node.type)
@@ -2136,15 +2137,15 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
         && n.type !== 'pool' && n.type !== 'lane'
         && n.type !== 'textAnnotation' && n.type !== 'group')) {
       problems.push(
-        `Conversation "${node.label}" là pure conversation diagram: `
-        + 'conversation chỉ nhóm message exchange, cần process/'
-        + 'choreography executable bên dưới thì deploy mới chạy được.',
+        tr('bpmn.conversationIsAPureConversationDiagram', [node.label])
+        + tr('bpmn.aConversationOnlyGroupsMessageExchangeA')
+        + tr('bpmn.executableChoreographyBelowForDeployToRun'),
       );
     }
     if (BPMN_ENGINE_UNSUPPORTED_TYPES.includes(node.type)) {
       problems.push(
-        `"${node.label}" (${BPMN_NODE_TYPES[node.type].label}) engine không `
-        + 'execute (complex gateway / business rule cần Drools) — deploy bị chặn.',
+        tr('bpmn.engineDoesNot', [node.label, BPMN_NODE_TYPES[node.type].label])
+        + tr('bpmn.executeComplexGatewayBusinessRuleNeedsDrools'),
       );
     }
     if (BPMN_MULTIPLE_TYPES.includes(node.type)) {
@@ -2152,7 +2153,7 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
         .split(';').map((entry) => entry.trim()).filter(Boolean);
       if (entries.length < 2) {
         problems.push(
-          `Multiple event "${node.label}" cần ít nhất 2 event definition `
+          tr('bpmn.multipleEventNeedsAtLeast2Event', [node.label])
           + '(vd message:...; timer:PT4H).',
         );
       }
@@ -2161,7 +2162,7 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
       const host = graph.nodes.find((n) => n.id === node.props.hostId);
       if (host && !(host.type === 'subProcess' && host.props.transaction)) {
         problems.push(
-          `Boundary cancel "${node.label}" chỉ gắn được vào transaction subprocess.`,
+          tr('bpmn.boundaryCancelCanOnlyAttachToA', [node.label]),
         );
       }
     }
@@ -2169,21 +2170,21 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
       const parent = graph.nodes.find((n) => n.id === node.props.parentId);
       if (!parent || parent.type !== 'subProcess' || !parent.props.transaction) {
         problems.push(
-          `Cancel end "${node.label}" chỉ hợp lệ bên trong transaction subprocess.`,
+          tr('bpmn.cancelEndIsOnlyValidInsideA', [node.label]),
         );
       }
     }
     if (['dataStore', 'dataInput', 'dataOutput'].includes(node.type)
       && !node.props.dataName) {
       problems.push(
-        `${BPMN_NODE_TYPES[node.type].label} "${node.label}" chưa có tên dữ liệu.`,
+        tr('bpmn.hasNoDataName', [BPMN_NODE_TYPES[node.type].label, node.label]),
       );
     }
     if ((node.type === 'callChoreography' || node.type === 'callConversation')
       && !node.props.calledElement) {
       problems.push(
-        `"${node.label}" chưa chọn ${node.type === 'callChoreography'
-          ? 'choreography' : 'collaboration'} đích.`,
+        tr('bpmn.hasNoTargetSelected', [node.label, node.type === 'callChoreography'
+          ? 'choreography' : 'collaboration']),
       );
     }
     if (!isContainer(node.type) && !connected.has(node.id)
@@ -2191,15 +2192,15 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
       && !BPMN_DATA_TYPES.includes(node.type)
       && !BPMN_CONVERSATION_TYPES.includes(node.type)
       && node.type !== 'group' && node.type !== 'textAnnotation') {
-      problems.push(`Node "${node.label}" chưa nối sequence flow.`);
+      problems.push(tr('bpmn.nodeHasNoSequenceFlowConnected', [node.label]));
     }
   }
   for (const node of graph.nodes) {
     if (BPMN_CHOREOGRAPHY_TYPES.includes(node.type)
       && !node.props.nonInitiatingParticipantName) {
       problems.push(
-        `Choreography "${node.label}" chưa có non-initiating participant `
-        + '(band dưới).',
+        tr('bpmn.choreographyHasNoNonInitiatingParticipant', [node.label])
+        + tr('bpmn.lowerBand'),
       );
     }
     if (node.type === 'pool') {
@@ -2209,7 +2210,7 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
         if (value && (!/^\d+$/.test(value.trim()))) {
           problems.push(
             `Pool "${node.label}" multiplicity ${label} "${value}" `
-            + 'phải là số nguyên không âm.',
+            + tr('bpmn.mustBeANonNegativeInteger'),
           );
         }
       }
@@ -2229,8 +2230,8 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
     if (!validSide(sourceType) || !validSide(targetType)
       || (sourceType === 'pool' && targetType === 'pool')) {
       problems.push(
-        `Conversation link "${edge.label || edge.id}" chỉ nối conversation `
-        + 'với participant (pool)/conversation.',
+        tr('bpmn.conversationLinkOnlyConnectsConversation', [edge.label || edge.id])
+        + tr('bpmn.withAParticipantPoolConversation'),
       );
     }
   }
@@ -2238,7 +2239,7 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
     const sourcePool = poolOf(graph, edge.source);
     const targetPool = poolOf(graph, edge.target);
     if (sourcePool && targetPool && sourcePool === targetPool) {
-      problems.push(`Message flow "${edge.label || edge.id}" nằm trong cùng một pool.`);
+      problems.push(tr('bpmn.messageFlowIsInsideTheSamePool', [edge.label || edge.id]));
     }
   }
   return problems;
@@ -2271,25 +2272,25 @@ export function bpmnLocalProblemItems(graph: BpmnGraph): BpmnProblemItem[] {
     if (node.type === 'userTask' && node.props.assignee
       && (node.props.candidateUsers || node.props.candidateGroups)) {
       items.push({
-        message: `User task "${node.label}" có cả assignee và candidate.`,
+        message: tr('bpmn.userTaskHasBothAssigneeAndCandidate', [node.label]),
         nodeId: node.id,
       });
     }
     if (node.props.priority && Number.isNaN(Number(node.props.priority))) {
       items.push({
-        message: `Priority "${node.label}" phải là số.`, nodeId: node.id,
+        message: tr('bpmn.priorityMustBeANumber', [node.label]), nodeId: node.id,
       });
     }
     if (node.props.multiInstance && node.props.multiInstance !== 'none'
       && !node.props.miCollection) {
       items.push({
-        message: `Multi-instance "${node.label}" chưa có collection.`,
+        message: tr('bpmn.multiInstanceHasNoCollection', [node.label]),
         nodeId: node.id,
       });
     }
     if (node.type === 'dataObject' && !node.props.dataObjectName) {
       items.push({
-        message: `Data object "${node.label}" chưa có tên biến.`,
+        message: tr('bpmn.dataObjectHasNoVariableName', [node.label]),
         nodeId: node.id,
       });
     }

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import type { SlaDashboard } from '../api/types';
 
 /** KPI cards for the SLA dashboard: short label + value, icon chosen by key. */
@@ -11,11 +12,11 @@ export interface SlaKpiCard {
 export function slaKpiCards(dashboard: SlaDashboard): SlaKpiCard[] {
   const { kpis } = dashboard;
   return [
-    { key: 'total', label: 'Total', value: kpis.total, tone: 'neutral' },
-    { key: 'active', label: 'Active', value: kpis.active, tone: 'ok' },
-    { key: 'atRisk', label: 'At risk', value: kpis.atRisk, tone: kpis.atRisk > 0 ? 'warn' : 'neutral' },
-    { key: 'breached', label: 'Breached', value: kpis.breached, tone: kpis.breached > 0 ? 'danger' : 'neutral' },
-    { key: 'completed', label: 'Done', value: kpis.completed, tone: 'neutral' },
+    { key: 'total', get label() { return tr('common.total'); }, value: kpis.total, tone: 'neutral' },
+    { key: 'active', get label() { return tr('common.active'); }, value: kpis.active, tone: 'ok' },
+    { key: 'atRisk', get label() { return tr('common.atRisk'); }, value: kpis.atRisk, tone: kpis.atRisk > 0 ? 'warn' : 'neutral' },
+    { key: 'breached', get label() { return tr('common.breached'); }, value: kpis.breached, tone: kpis.breached > 0 ? 'danger' : 'neutral' },
+    { key: 'completed', get label() { return tr('common.done'); }, value: kpis.completed, tone: 'neutral' },
   ];
 }
 

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import type {
   CasePlanItemKind, CaseViewPlanItem, LatestStartedCase,
 } from '../api/modeling';
@@ -45,25 +46,25 @@ export function caseStateTone(state?: string): CaseStateTone {
 }
 
 const STATE_LABELS: Record<string, string> = {
-  active: 'Đang chạy',
-  running: 'Đang chạy',
-  in_progress: 'Đang chạy',
-  available: 'Sẵn sàng',
-  enabled: 'Sẵn sàng',
-  ready: 'Sẵn sàng',
+  active: tr('common.running'),
+  running: tr('common.running'),
+  in_progress: tr('common.running'),
+  available: tr('caseViewLogic.ready'),
+  enabled: tr('caseViewLogic.ready'),
+  ready: tr('caseViewLogic.ready'),
   completed: 'Xong',
   complete: 'Xong',
   done: 'Xong',
   finished: 'Xong',
-  terminated: 'Đã dừng',
-  failed: 'Lỗi',
-  cancelled: 'Đã hủy',
-  canceled: 'Đã hủy',
-  waiting: 'Chờ',
-  suspended: 'Tạm dừng',
-  disabled: 'Tắt',
-  pending: 'Chờ',
-  created: 'Mới',
+  terminated: tr('caseViewLogic.stopped'),
+  failed: tr('common.error'),
+  cancelled: tr('caseViewLogic.cancelled'),
+  canceled: tr('caseViewLogic.cancelled'),
+  waiting: tr('caseViewLogic.waiting'),
+  suspended: tr('sla.suspend'),
+  disabled: tr('caseViewLogic.off'),
+  pending: tr('caseViewLogic.waiting'),
+  created: tr('caseViewLogic.new'),
 };
 
 export function caseStateLabel(state?: string): string {

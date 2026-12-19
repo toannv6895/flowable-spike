@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   AutoComplete, Button, Checkbox, DatePicker, Input, InputNumber, Radio,
@@ -80,7 +81,7 @@ function DueField({ label, mode, value, expression, unit, disabled, onChange }: 
         <Segmented size="small" disabled={disabled} value={mode}
           aria-label={`${label} mode`}
           options={[
-            { value: 'value', label: 'Value' },
+            { value: 'value', label: tr('common.value') },
             { value: 'expression', label: '${}' },
           ]}
           onChange={(m) => onChange({ mode: m as 'value' | 'expression' })} />
@@ -90,7 +91,7 @@ function DueField({ label, mode, value, expression, unit, disabled, onChange }: 
             onChange={(e) => onChange({ value: e.target.value })} />
         ) : (
           <Input aria-label={`${label} expression`} disabled={disabled}
-            value={expression} placeholder="${dueHours}"
+            value={expression} placeholder={tr('sla.dueHours')}
             onChange={(e) => onChange({ expression: e.target.value })} />
         )}
         <Select aria-label={`${label} unit`} disabled={disabled}
@@ -141,31 +142,31 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
 
   const definitionTab = (
     <div className="sla-form-grid">
-      <Field label="Key">
-        <Input aria-label="Key" value={docString(doc, 'key')}
+      <Field label={tr('common.key')}>
+        <Input aria-label={tr('common.key')} value={docString(doc, 'key')}
           placeholder="loanApplicationSLA"
           onChange={(e) => onChange(setTextField(doc, 'key', e.target.value))} />
       </Field>
-      <Field label="Name">
-        <Input aria-label="Name" value={docString(doc, 'name')}
+      <Field label={tr('common.name60f6')}>
+        <Input aria-label={tr('common.name60f6')} value={docString(doc, 'name')}
           onChange={(e) => onChange(setTextField(doc, 'name', e.target.value))} />
       </Field>
-      <Field label="Description" wide>
-        <Input.TextArea aria-label="Description" rows={2}
+      <Field label={tr('common.description')} wide>
+        <Input.TextArea aria-label={tr('common.description')} rows={2}
           value={docString(doc, 'description')}
           onChange={(e) => onChange(
             setTextField(doc, 'description', e.target.value))} />
       </Field>
-      <Field label="Type" wide>
-        <Radio.Group aria-label="SLA type" value={slaType}
+      <Field label={tr('common.type')} wide>
+        <Radio.Group aria-label={tr('sla.sLAType')} value={slaType}
           onChange={(e) => onChange(setField(doc, 'slaType', e.target.value))}>
           {SLA_TYPES.map((t) => (
             <Radio key={t} value={t}>{SLA_TYPE_LABELS[t]}</Radio>
           ))}
         </Radio.Group>
       </Field>
-      <Field label="Calendar" wide>
-        <Radio.Group aria-label="Business calendar" value={calendarType}
+      <Field label={tr('sla.calendar')} wide>
+        <Radio.Group aria-label={tr('sla.businessCalendar')} value={calendarType}
           onChange={(e) => onChange(setCalendarType(doc, e.target.value))}>
           {CALENDAR_TYPES.map((t) => (
             <Radio key={t} value={t}>{CALENDAR_TYPE_LABELS[t]}</Radio>
@@ -176,25 +177,25 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
         <WorkingWeekFields doc={doc} onChange={onChange} />
       )}
       {calendarType === 'custom' && (
-        <Field label="Calendar bean">
-          <Input aria-label="Custom calendar"
+        <Field label={tr('sla.calendarBean')}>
+          <Input aria-label={tr('sla.customCalendar')}
             value={docString(doc, 'businessCalendarValue')}
             onChange={(e) => onChange(setTextField(
               doc, 'businessCalendarValue', e.target.value))} />
         </Field>
       )}
-      <Field label="Holidays">
-        <AutoComplete aria-label="Holiday calendar" allowClear
+      <Field label={tr('sla.holidays')}>
+        <AutoComplete aria-label={tr('sla.holidayCalendar')} allowClear
           value={docString(doc, 'holidayCalendarKey') || undefined}
           options={holidayCalendars.map((k) => ({ value: k }))}
-          placeholder="vn-holidays"
+          placeholder={tr('sla.vnHolidays')}
           onChange={(v) => onChange(setTextField(doc, 'holidayCalendarKey', v ?? ''))} />
       </Field>
-      <Field label="Timezone">
-        <AutoComplete aria-label="Timezone" allowClear
+      <Field label={tr('sla.timezone')}>
+        <AutoComplete aria-label={tr('sla.timezone')} allowClear
           value={docString(doc, 'timezone') || undefined}
           options={TIMEZONES.map((tz) => ({ value: tz }))}
-          placeholder="Asia/Ho_Chi_Minh"
+          placeholder={tr('sla.asiaHoChiMinh')}
           onChange={(v) => onChange(setTextField(doc, 'timezone', v ?? ''))} />
       </Field>
       {(['completion', 'reaction'] as DueKind[]).map((kind) => {
@@ -210,25 +211,25 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
         );
       })}
       {tracksReaction(slaType) && (
-        <Field label="Start on claim">
-          <Switch aria-label="Start on claim"
+        <Field label={tr('sla.startOnClaim')}>
+          <Switch aria-label={tr('sla.startOnClaim')}
             checked={docBool(doc, 'inProgressStartOnClaim')}
             onChange={(v) => onChange(
               setField(doc, 'inProgressStartOnClaim', v))} />
         </Field>
       )}
       <div className="sla-preview wide">
-        <DatePicker showTime format="DD/MM/YYYY HH:mm" aria-label="Preview start" value={previewStart}
-          placeholder="Start"
+        <DatePicker showTime format="DD/MM/YYYY HH:mm" aria-label={tr('sla.previewStart')} value={previewStart}
+          placeholder={tr('common.start')}
           onChange={(v) => setPreviewStart(v)} />
         <Button icon={<EyeOutlined />} loading={previewing}
           onClick={() => void runPreview()}>
-          Preview
+          {tr('common.preview')}
         </Button>
         {preview && (
           <span className="sla-preview-result">
-            <span>Reaction: <strong>{fmt(preview.reactionDue)}</strong></span>
-            <span>Completion: <strong>{fmt(preview.completionDue)}</strong></span>
+            <span>{tr('sla.reaction')} <strong>{fmt(preview.reactionDue)}</strong></span>
+            <span>{tr('sla.completiond665')} <strong>{fmt(preview.completionDue)}</strong></span>
             <span className="muted">
               {[preview.businessCalendarType, preview.businessCalendarValue]
                 .filter(Boolean).join('/')}
@@ -262,18 +263,18 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
   const suspension = suspendConfig(doc);
   const suspensionTab = (
     <div className="sla-form-grid">
-      <Field label="Allow suspension">
-        <Switch aria-label="Allow suspension" checked={suspension.allowed}
+      <Field label={tr('sla.allowSuspension')}>
+        <Switch aria-label={tr('sla.allowSuspension')} checked={suspension.allowed}
           onChange={(v) => onChange(setSuspendConfig(doc, { allowed: v }))} />
       </Field>
-      <Field label="Allowed for" wide>
-        <Checkbox.Group aria-label="Suspend roles" value={suspension.roles}
+      <Field label={tr('sla.allowedFor')} wide>
+        <Checkbox.Group aria-label={tr('sla.suspendRoles')} value={suspension.roles}
           options={SUSPEND_ROLES.map((r) => ({ value: r, label: r }))}
           onChange={(roles) => onChange(
             setSuspendConfig(doc, { roles: roles as string[] }))} />
       </Field>
-      <Field label="Maximum suspension">
-        <Select aria-label="Suspend limit type" value={suspension.limitType}
+      <Field label={tr('sla.maximumSuspension')}>
+        <Select aria-label={tr('sla.suspendLimitType')} value={suspension.limitType}
           style={{ width: '100%' }}
           options={SUSPEND_LIMIT_TYPES.map((t) => ({
             value: t, label: SUSPEND_LIMIT_LABELS[t],
@@ -281,13 +282,13 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
           onChange={(t) => onChange(setSuspendConfig(doc, { limitType: t }))} />
       </Field>
       {suspension.limitType.startsWith('related') && (
-        <Field label="Limit">
+        <Field label={tr('sla.limit')}>
           <span className="sla-due-row">
-            <Input aria-label="Suspend limit value" inputMode="decimal"
+            <Input aria-label={tr('sla.suspendLimitValue')} inputMode="decimal"
               value={suspension.limitValue} placeholder="2"
               onChange={(e) => onChange(setSuspendConfig(
                 doc, { limitValue: e.target.value }))} />
-            <Select aria-label="Suspend limit unit" value={suspension.limitUnit}
+            <Select aria-label={tr('sla.suspendLimitUnit')} value={suspension.limitUnit}
               options={unitOptions} style={{ width: 96 }}
               onChange={(u) => onChange(
                 setSuspendConfig(doc, { limitUnit: u }))} />
@@ -309,7 +310,7 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
 
   const jsonTab = (
     <div>
-      <Input.TextArea aria-label="SLA JSON" rows={20} value={jsonText}
+      <Input.TextArea aria-label={tr('sla.sLAJSON')} rows={20} value={jsonText}
         onChange={(e) => setJsonText(e.target.value)}
         style={{ fontFamily: 'monospace' }} />
       {jsonError && (
@@ -317,29 +318,29 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
           <span className="inline-error-text">{jsonError}</span>
         </div>
       )}
-      <Button style={{ marginTop: 8 }} onClick={applyJson}>Apply</Button>
+      <Button style={{ marginTop: 8 }} onClick={applyJson}>{tr('sla.apply')}</Button>
     </div>
   );
 
   const items = [
-    { key: 'definition', label: 'Definition', children: definitionTab },
+    { key: 'definition', get label() { return tr('common.definition'); }, children: definitionTab },
     {
-      key: 'initialization', label: 'Initialization',
+      key: 'initialization', label: tr('sla.initialization'),
       children: stepsTab('initializationDefinitions'),
     },
     {
-      key: 'assignment', label: 'Assignment',
+      key: 'assignment', label: tr('common.assignment'),
       children: stepsTab('assignmentDefinitions'),
     },
     ...(showEscalation ? [{
-      key: 'escalation', label: 'Escalation',
+      key: 'escalation', label: tr('sla.escalation'),
       children: stepsTab('escalationDefinitions'),
     }] : []),
     {
-      key: 'completion', label: 'Completion',
+      key: 'completion', label: tr('sla.completion'),
       children: stepsTab('completionDefinitions'),
     },
-    { key: 'suspension', label: 'Suspension', children: suspensionTab },
+    { key: 'suspension', get label() { return tr('sla.suspension'); }, children: suspensionTab },
     {
       key: 'json',
       label: <span><CodeOutlined aria-hidden /> JSON</span>,
@@ -368,8 +369,8 @@ function WorkingWeekFields({ doc, onChange }: {
     onChange(setDayIntervals(doc, day, list));
   return (
     <>
-      <Field label="Working week">
-        <Select aria-label="Working week preset" disabled={custom}
+      <Field label={tr('sla.workingWeek')}>
+        <Select aria-label={tr('sla.workingWeekPreset')} disabled={custom}
           value={docString(doc, 'businessCalendarValue') || 'standard'}
           style={{ width: '100%' }}
           options={CALENDAR_PRESETS.map((p) => ({
@@ -378,8 +379,8 @@ function WorkingWeekFields({ doc, onChange }: {
           onChange={(v) => onChange(
             setField(doc, 'businessCalendarValue', v))} />
       </Field>
-      <Field label="Custom week">
-        <Switch aria-label="Custom working week" checked={custom}
+      <Field label={tr('sla.customWeek')}>
+        <Switch aria-label={tr('sla.customWorkingWeek')} checked={custom}
           onChange={(v) => onChange(
             v ? enableCustomWeek(doc) : disableCustomWeek(doc))} />
       </Field>
@@ -435,7 +436,7 @@ function StepsEditor({ identity, doc, section, onChange }: {
           step={step} index={index} total={steps.length} onChange={onChange} />
       ))}
       <Button icon={<PlusOutlined />} onClick={() => onChange(addStep(doc, section))}>
-        Step
+        {tr('formBuilder.step')}
       </Button>
     </div>
   );
@@ -469,44 +470,44 @@ function StepCard({ identity, doc, section, step, index, total, onChange }: {
   return (
     <section className="sla-step" aria-label={`Step ${index + 1}`}>
       <div className="sla-step-head">
-        <Select aria-label="Action" value={action || undefined}
+        <Select aria-label={tr('common.action')} value={action || undefined}
           options={actionOptions} style={{ width: 170 }}
           onChange={(a) => onChange(setStepAction(doc, section, index, a))} />
-        <Input aria-label="Condition" placeholder="Condition ${...}"
+        <Input aria-label={tr('common.condition')} placeholder={tr('sla.condition')}
           value={docString(step, 'condition')}
           onChange={(e) => patch({ condition: e.target.value })} />
         <Button size="small" type="text" icon={<ArrowUpOutlined />}
-          aria-label="Move step up" disabled={index === 0}
+          aria-label={tr('sla.moveStepUp')} disabled={index === 0}
           onClick={() => onChange(moveStep(doc, section, index, -1))} />
         <Button size="small" type="text" icon={<ArrowDownOutlined />}
-          aria-label="Move step down" disabled={index === total - 1}
+          aria-label={tr('sla.moveStepDown')} disabled={index === total - 1}
           onClick={() => onChange(moveStep(doc, section, index, 1))} />
         <Button size="small" type="text" danger icon={<DeleteOutlined />}
-          aria-label="Remove step"
+          aria-label={tr('sla.removeStep')}
           onClick={() => onChange(removeStep(doc, section, index))} />
       </div>
       {section === 'escalationDefinitions' && (
         <div className="sla-step-esc">
-          <Input aria-label="Step id" placeholder="step1" style={{ width: 110 }}
+          <Input aria-label={tr('sla.stepId')} placeholder="step1" style={{ width: 110 }}
             value={docString(step, 'stepId')}
             onChange={(e) => patch({ stepId: e.target.value })} />
-          <Select aria-label="Escalation type"
+          <Select aria-label={tr('sla.escalationType')}
             value={docString(step, 'escalationType') || 'completion'}
             options={ESCALATION_TYPES.map((t) => ({
               value: t,
               label: t === 'completion' ? 'Completion' : 'Reaction',
             }))}
             onChange={(t) => patch({ escalationType: t })} />
-          <Select aria-label="Escalation relative"
+          <Select aria-label={tr('sla.escalationRelative')}
             value={docString(step, 'escalationRelativeType') || 'before'}
             options={ESCALATION_RELATIVE_TYPES.map((t) => ({
               value: t, label: t,
             }))}
             onChange={(t) => patch({ escalationRelativeType: t })} />
           <Segmented size="small" value={escalationTimeMode}
-            aria-label="Escalation time mode"
+            aria-label={tr('sla.escalationTimeMode')}
             options={[
-              { value: 'value', label: 'Value' },
+              { value: 'value', label: tr('common.value') },
               { value: 'expression', label: '${}' },
             ]}
             onChange={(m) => patch(m === 'expression'
@@ -515,18 +516,18 @@ function StepCard({ identity, doc, section, step, index, total, onChange }: {
               : { escalationTimeValue: docString(step, 'escalationTimeExpression'),
                   escalationTimeExpression: undefined })} />
           {escalationTimeMode === 'value' ? (
-            <Input aria-label="Escalation time" inputMode="decimal"
+            <Input aria-label={tr('sla.escalationTime')} inputMode="decimal"
               style={{ width: 80 }}
               value={docString(step, 'escalationTimeValue')}
               onChange={(e) => patch({ escalationTimeValue: e.target.value })} />
           ) : (
-            <Input aria-label="Escalation time expression" style={{ width: 160 }}
-              placeholder="${hours}"
+            <Input aria-label={tr('sla.escalationTimeExpression')} style={{ width: 160 }}
+              placeholder={tr('sla.hours')}
               value={docString(step, 'escalationTimeExpression')}
               onChange={(e) => patch(
                 { escalationTimeExpression: e.target.value })} />
           )}
-          <Select aria-label="Escalation unit"
+          <Select aria-label={tr('sla.escalationUnit')}
             value={docString(step, 'escalationTimeUnit') || 'hour'}
             options={unitOptions} style={{ width: 96 }}
             onChange={(u) => patch({ escalationTimeUnit: u })} />
@@ -555,9 +556,9 @@ function StepPayload({ identity, doc, section, step, index, onChange, payload }:
       ? 'expression' : 'value';
     return (
       <div className="sla-payload-row">
-        <Segmented size="small" value={mode} aria-label="Priority mode"
+        <Segmented size="small" value={mode} aria-label={tr('sla.priorityMode')}
           options={[
-            { value: 'value', label: 'Value' },
+            { value: 'value', label: tr('common.value') },
             { value: 'expression', label: '${}' },
           ]}
           onChange={(m) => {
@@ -573,11 +574,11 @@ function StepPayload({ identity, doc, section, step, index, onChange, payload }:
             }
           }} />
         {mode === 'value' ? (
-          <InputNumber aria-label="Priority value"
+          <InputNumber aria-label={tr('sla.priorityValue')}
             value={typeof data.value === 'number' ? data.value : undefined}
             onChange={(v) => payload('value', v ?? undefined)} />
         ) : (
-          <Input aria-label="Priority expression" placeholder="${priority}"
+          <Input aria-label={tr('sla.priorityExpression')} placeholder={tr('sla.priority')}
             value={payloadString(step, 'expression')}
             onChange={(e) => payload('expression', e.target.value)} />
         )}
@@ -604,7 +605,7 @@ function StepPayload({ identity, doc, section, step, index, onChange, payload }:
       <div className="sla-payload-col">
         {locations.map((location) => (
           <div key={location.entryIndex} className="sla-assignment-row">
-            <Select<SlaAssignmentKind> aria-label="Assignment kind"
+            <Select<SlaAssignmentKind> aria-label={tr('sla.assignmentKind')}
               value={location.kind}
               options={ASSIGNMENT_KINDS.map((k) => ({ value: k, label: k }))}
               onChange={(kind) => location.target && onChange(
@@ -615,12 +616,12 @@ function StepPayload({ identity, doc, section, step, index, onChange, payload }:
               onChange={(target) => target && onChange(
                 setSlaAssignment(doc, location, location.kind, target))} />
             <Button size="small" type="text" danger icon={<DeleteOutlined />}
-              aria-label="Remove assignment"
+              aria-label={tr('sla.removeAssignment')}
               onClick={() => onChange(removeSlaAssignment(doc, location))} />
           </div>
         ))}
         <Button size="small" icon={<PlusOutlined />} onClick={addEntry}>
-          Assignment
+          {tr('common.assignment')}
         </Button>
       </div>
     );
@@ -633,28 +634,28 @@ function StepPayload({ identity, doc, section, step, index, onChange, payload }:
     const setParams = (next: SlaDoc[]) => payload('inParameters', next);
     return (
       <div className="sla-payload-col">
-        <Input aria-label="Definition key" placeholder="Key"
+        <Input aria-label={tr('common.definitionKey')} placeholder={tr('common.key')}
           value={payloadString(step, 'key')}
           onChange={(e) => payload('key', e.target.value)} />
         {params.map((param, i) => (
           <div key={i} className="sla-param-row">
-            <Input aria-label="Source variable" placeholder="sourceVariable"
+            <Input aria-label={tr('sla.sourceVariable')} placeholder="sourceVariable"
               value={typeof param.sourceVariable === 'string'
                 ? param.sourceVariable : ''}
               onChange={(e) => setParams(params.map((p, j) => j === i
                 ? { ...p, sourceVariable: e.target.value } : p))} />
-            <Input aria-label="Source expression" placeholder="${...}"
+            <Input aria-label={tr('sla.sourceExpression')} placeholder="${...}"
               value={typeof param.sourceExpression === 'string'
                 ? param.sourceExpression : ''}
               onChange={(e) => setParams(params.map((p, j) => j === i
                 ? { ...p, sourceExpression: e.target.value } : p))} />
-            <Input aria-label="Target variable" placeholder="targetVariable"
+            <Input aria-label={tr('sla.targetVariable')} placeholder="targetVariable"
               value={typeof param.targetVariable === 'string'
                 ? param.targetVariable : ''}
               onChange={(e) => setParams(params.map((p, j) => j === i
                 ? { ...p, targetVariable: e.target.value } : p))} />
             <Button size="small" type="text" danger icon={<DeleteOutlined />}
-              aria-label="Remove parameter"
+              aria-label={tr('sla.removeParameter')}
               onClick={() => setParams(params.filter((_, j) => j !== i))} />
           </div>
         ))}
@@ -662,7 +663,7 @@ function StepPayload({ identity, doc, section, step, index, onChange, payload }:
           onClick={() => setParams([...params, {
             sourceVariable: '', sourceExpression: '', targetVariable: '',
           }])}>
-          Parameter
+          {tr('sla.parameter')}
         </Button>
       </div>
     );
@@ -670,7 +671,7 @@ function StepPayload({ identity, doc, section, step, index, onChange, payload }:
 
   if (action === 'expression') {
     return (
-      <Input.TextArea aria-label="Expression" rows={2} placeholder="${...}"
+      <Input.TextArea aria-label={tr('common.expression')} rows={2} placeholder="${...}"
         value={payloadString(step, 'value')}
         onChange={(e) => payload('value', e.target.value)} />
     );
@@ -679,10 +680,10 @@ function StepPayload({ identity, doc, section, step, index, onChange, payload }:
   if (action === 'variable') {
     return (
       <div className="sla-payload-row">
-        <Input aria-label="Variable name" placeholder="name"
+        <Input aria-label={tr('sla.variableName')} placeholder="name"
           value={payloadString(step, 'name')}
           onChange={(e) => payload('name', e.target.value)} />
-        <Input aria-label="Variable value expression" placeholder="${...}"
+        <Input aria-label={tr('sla.variableValueExpression')} placeholder="${...}"
           value={payloadString(step, 'valueExpression')}
           onChange={(e) => payload('valueExpression', e.target.value)} />
       </div>
@@ -693,28 +694,28 @@ function StepPayload({ identity, doc, section, step, index, onChange, payload }:
     const bodyType = payloadString(step, 'bodyType') || 'text';
     return (
       <div className="sla-payload-col">
-        <Select aria-label="Email to" mode="tags" placeholder="To"
+        <Select aria-label={tr('sla.emailTo')} mode="tags" placeholder={tr('common.to')}
           value={payloadStringList(step, 'to')}
           onChange={(v) => payload('to', v)} />
-        <Select aria-label="Email cc" mode="tags" placeholder="Cc"
+        <Select aria-label={tr('sla.emailCc')} mode="tags" placeholder={tr('sla.cc')}
           value={payloadStringList(step, 'cc')}
           onChange={(v) => payload('cc', v)} />
-        <Input aria-label="Email subject" placeholder="Subject"
+        <Input aria-label={tr('sla.emailSubject')} placeholder={tr('common.subject')}
           value={payloadString(step, 'subject')}
           onChange={(e) => payload('subject', e.target.value)} />
         <div className="sla-payload-row">
-          <Select aria-label="Email body type" value={bodyType}
+          <Select aria-label={tr('sla.emailBodyType')} value={bodyType}
             options={['text', 'html', 'template'].map((t) => ({
               value: t, label: t,
             }))}
             onChange={(t) => payload('bodyType', t)} />
           {bodyType === 'template' && (
-            <Input aria-label="Email template" placeholder="Template key"
+            <Input aria-label={tr('sla.emailTemplate')} placeholder={tr('sla.templateKey')}
               value={payloadString(step, 'bodyTemplateModel')}
               onChange={(e) => payload('bodyTemplateModel', e.target.value)} />
           )}
         </div>
-        <Input.TextArea aria-label="Email body" rows={3} placeholder="Body"
+        <Input.TextArea aria-label={tr('sla.emailBody')} rows={3} placeholder={tr('common.body')}
           value={payloadString(step, 'body')}
           onChange={(e) => payload('body', e.target.value)} />
       </div>
@@ -724,10 +725,10 @@ function StepPayload({ identity, doc, section, step, index, onChange, payload }:
   if (action === 'sendconversationmessage') {
     return (
       <div className="sla-payload-col">
-        <Input aria-label="Conversation id" placeholder="${conversationId}"
+        <Input aria-label={tr('sla.conversationId5106')} placeholder={tr('sla.conversationId')}
           value={payloadString(step, 'conversationId')}
           onChange={(e) => payload('conversationId', e.target.value)} />
-        <Input.TextArea aria-label="Message text" rows={2} placeholder="Message"
+        <Input.TextArea aria-label={tr('sla.messageText')} rows={2} placeholder={tr('common.message')}
           value={payloadString(step, 'messageText')}
           onChange={(e) => payload('messageText', e.target.value)} />
       </div>

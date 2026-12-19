@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Drawer, Input, Segmented, Select, Tag } from 'antd';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
@@ -89,24 +90,24 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
   };
 
   return (
-    <section className="hub-panel" aria-label="Instances">
+    <section className="hub-panel" aria-label={tr('common.instances')}>
       <div className="hub-filters">
-        <Segmented value={type} options={INSTANCE_TYPES}
+        <Segmented value={type} options={INSTANCE_TYPES.map((o) => ({ ...o }))}
           onChange={(value) => { setType(value as InstanceType); setPage(0); }} />
         <Select className="hub-filter" value={status}
-          options={INSTANCE_STATUS_OPTIONS} aria-label="Status"
+          options={INSTANCE_STATUS_OPTIONS.map((o) => ({ ...o }))} aria-label={tr('common.status')}
           onChange={(value) => { setStatus(value); setPage(0); }} />
-        <Input className="hub-filter" placeholder="Definition"
-          aria-label="Definition" value={definitionKey}
+        <Input className="hub-filter" placeholder={tr('common.definition')}
+          aria-label={tr('common.definition')} value={definitionKey}
           onChange={(event) => { setDefinitionKey(event.target.value); setPage(0); }} />
-        <Input className="hub-search" placeholder="Search" aria-label="Search"
+        <Input className="hub-search" placeholder={tr('form.search')} aria-label={tr('form.search')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
-        <input type="date" className="hub-date" aria-label="From" value={from}
+        <input type="date" className="hub-date" aria-label={tr('common.from')} value={from}
           onChange={(event) => { setFrom(event.target.value); setPage(0); }} />
-        <input type="date" className="hub-date" aria-label="To" value={to}
+        <input type="date" className="hub-date" aria-label={tr('common.to')} value={to}
           onChange={(event) => { setTo(event.target.value); setPage(0); }} />
-        <IconBtn label="Reload" onClick={() => setNonce((n) => n + 1)}>
+        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
           <ReloadOutlined aria-hidden />
         </IconBtn>
       </div>
@@ -158,24 +159,24 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
                 ))}
               </span>
             </div>
-            <MetaRow label="Started">
+            <MetaRow label={tr('common.started')}>
               {formatDateTime(detail.startTime)}
               {detail.startedBy ? ` · ${detail.startedBy}` : ''}
             </MetaRow>
             {detail.endTime && (
-              <MetaRow label="Ended">{formatDateTime(detail.endTime)}</MetaRow>
+              <MetaRow label={tr('hub.ended')}>{formatDateTime(detail.endTime)}</MetaRow>
             )}
             {detail.businessStatus && (
-              <MetaRow label="Business status">{detail.businessStatus}</MetaRow>
+              <MetaRow label={tr('hub.businessStatus')}>{detail.businessStatus}</MetaRow>
             )}
             {(detail.currentActivities?.length ?? 0) > 0 && (
-              <MetaRow label="Current">
+              <MetaRow label={tr('common.current')}>
                 {detail.currentActivities!.map((name) => (
                   <Tag key={name} color="blue">{name}</Tag>
                 ))}
               </MetaRow>
             )}
-            <h4>Variables</h4>
+            <h4>{tr('common.variables')}</h4>
             {Object.keys(detail.variables ?? {}).length === 0
               ? <HubEmpty text="—" />
               : Object.entries(detail.variables ?? {}).map(([key, value]) => (
@@ -183,7 +184,7 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
               ))}
             {(detail.tasks?.length ?? 0) > 0 && (
               <>
-                <h4>Tasks</h4>
+                <h4>{tr('common.tasks')}</h4>
                 {detail.tasks!.map((task) => (
                   <div key={task.id} className="hub-mini-row">
                     <span>{instanceTitle(task)}</span>
@@ -195,7 +196,7 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
             )}
             {(detail.documents?.length ?? 0) > 0 && (
               <>
-                <h4>Documents</h4>
+                <h4>{tr('common.documents')}</h4>
                 {detail.documents!.map((doc) => (
                   <div key={doc.id} className="hub-mini-row">
                     <span>{doc.name}</span>
@@ -208,7 +209,7 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
             )}
             {(detail.history?.length ?? 0) > 0 && (
               <>
-                <h4>History</h4>
+                <h4>{tr('common.history')}</h4>
                 {detail.history!.map((activity) => (
                   <div key={activity.id} className="hub-mini-row">
                     <span>{activity.name ?? activity.elementId ?? '—'}</span>

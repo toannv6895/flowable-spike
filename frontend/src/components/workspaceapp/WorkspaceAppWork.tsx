@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppstoreOutlined, BankOutlined, DashboardOutlined, FileOutlined, FolderOutlined,
@@ -99,9 +100,9 @@ export function WorkspaceAppWork(props: {
         setResolved(null);
         setPage(null);
         setPageError(error instanceof FormApiError && error.status === 403
-          ? (locale === 'vi' ? 'Không có quyền xem trang này.' : 'No access to this page.')
+          ? (tr('workspaceApp.noAccessToThisPage'))
           : error instanceof FormApiError && error.status === 404
-            ? (locale === 'vi' ? 'Trang không tồn tại.' : 'Page not found.')
+            ? (tr('workspaceApp.pageNotFound'))
             : describeError(error));
       })
       .finally(() => {
@@ -154,16 +155,16 @@ export function WorkspaceAppWork(props: {
         '--wa-header-bg': theme.headerBg,
         '--wa-active-bg': theme.activeBg,
       } as React.CSSProperties}>
-      {route !== null && (<nav className="card workspace-app-menu" aria-label="Workspace App">
+      {route !== null && (<nav className="card workspace-app-menu" aria-label={tr('common.workspaceApp')}>
         <button type="button"
           className={`workspace-app-item${route === null ? ' active' : ''}`}
           onClick={() => props.onNavigate(WORK_HASH)}>
-          <InboxOutlined aria-hidden /> Inbox
+          <InboxOutlined aria-hidden /> {tr('workspaceApp.inbox')}
         </button>
         {favorites.length > 0 && (
           <>
             <div className="workspace-app-group">
-              <StarFilled aria-hidden /> {locale === 'vi' ? 'Yêu thích' : 'Favorites'}
+              <StarFilled aria-hidden /> {tr('workspaceApp.favorites')}
             </div>
             {favorites.map((favorite) => (
               <button key={`${favorite.appUrl}/${favorite.pageUrl}`} type="button"
@@ -215,16 +216,16 @@ export function WorkspaceAppWork(props: {
                   <>
                     <IconBtn
                       label={resolved.page.favorite
-                        ? (locale === 'vi' ? 'Bỏ yêu thích' : 'Remove favorite')
-                        : (locale === 'vi' ? 'Yêu thích' : 'Favorite')}
+                        ? (tr('workspaceApp.removeFavorite'))
+                        : (tr('common.favorite'))}
                       active={Boolean(resolved.page.favorite)}
                       onClick={() => void toggleFavorite()}>
                       {resolved.page.favorite ? <StarFilled /> : <StarOutlined />}
                     </IconBtn>
                     <IconBtn
                       label={resolved.homepage
-                        ? (locale === 'vi' ? 'Bỏ trang chủ' : 'Clear homepage')
-                        : (locale === 'vi' ? 'Đặt trang chủ' : 'Set homepage')}
+                        ? (tr('workspaceApp.clearHomepage'))
+                        : (tr('workspaceApp.setHomepage'))}
                       active={resolved.homepage}
                       onClick={() => void toggleHomepage()}>
                       {resolved.homepage ? <PushpinFilled /> : <PushpinOutlined />}
@@ -233,13 +234,13 @@ export function WorkspaceAppWork(props: {
                 )}
               </span>
             </div>
-            {loadingPage && <p className="muted">Loading…</p>}
+            {loadingPage && <p className="muted">{tr('common.loading01fc')}</p>}
             {pageError && (
               <div className="alert error" style={{ marginTop: 12 }}>
                 {pageError}{' '}
                 <button type="button" className="btn"
                   onClick={() => props.onNavigate(WORK_HASH)}>
-                  Inbox
+                  {tr('workspaceApp.inbox')}
                 </button>
               </div>
             )}

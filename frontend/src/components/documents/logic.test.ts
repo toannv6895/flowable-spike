@@ -107,18 +107,18 @@ describe('documents normalizers', () => {
     expect(folder?.content?.map((i) => i.id)).toEqual(['personal', 'f1']);
     expect(folder?.content?.[1].size).toBe(2048);
     expect(folder?.content?.[1].permissions).toEqual(['document.view']);
-    expect(buildBreadcrumb(folder)).toEqual([{ id: 'top', name: 'Top' }]);
+    expect(buildBreadcrumb(folder)).toEqual([{ id: 'top', name: 'Gốc' }]);
     expect(normalizeFolder(null)).toBeNull();
   });
 
   it('builds breadcrumb fallbacks', () => {
     expect(buildBreadcrumb({ id: 'p', name: 'Personal' }))
-      .toEqual([{ id: 'top', name: 'Top' }, { id: 'p', name: 'Personal' }]);
+      .toEqual([{ id: 'top', name: 'Gốc' }, { id: 'p', name: 'Personal' }]);
     expect(buildBreadcrumb({
       id: 'sub', name: 'Sub',
       path: [{ id: 'top', name: 'Top' }, { id: 'p', name: 'Personal' }],
     })).toEqual([
-      { id: 'top', name: 'Top' },
+      { id: 'top', name: 'Gốc' },
       { id: 'p', name: 'Personal' },
       { id: 'sub', name: 'Sub' },
     ]);

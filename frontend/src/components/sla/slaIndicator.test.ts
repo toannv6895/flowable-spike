@@ -60,21 +60,21 @@ describe('slaChipLabel / tooltip', () => {
       suspendedTotalSeconds: 5400,
     }, NOW);
     expect(lines[0]).toBe('SLA loanApplicationSLA v3');
-    expect(lines).toContain('Suspended');
-    expect(lines.some((l) => l.startsWith('Completion:'))).toBe(true);
-    expect(lines.some((l) => l.startsWith('Reaction:'))).toBe(true);
-    expect(lines).toContain('Calendar: working_week/standard');
-    expect(lines).toContain('Holidays: vn-holidays');
+    expect(lines).toContain('Đã tạm dừng');
+    expect(lines.some((l) => l.startsWith('Hoàn thành:'))).toBe(true);
+    expect(lines.some((l) => l.startsWith('Phản ứng:'))).toBe(true);
+    expect(lines).toContain('Lịch: working_week/standard');
+    expect(lines).toContain('Ngày lễ: vn-holidays');
     expect(lines).toContain('Asia/Ho_Chi_Minh');
-    expect(lines.some((l) => l.startsWith('Suspended:'))).toBe(true);
-    expect(lines).toContain('Suspended total: 1h 30m');
+    expect(lines.some((l) => l.startsWith('Đã tạm dừng:'))).toBe(true);
+    expect(lines).toContain('Tổng tạm dừng: 1h 30m');
   });
 
   it('target label follows dueAt', () => {
     expect(slaTargetLabel({
       dueAt: '2026-12-18T11:00:00Z', reactionDue: '2026-12-18T11:00:00Z',
       completionDue: '2026-12-18T14:00:00Z',
-    })).toBe('Reaction');
+    })).toBe('Phản ứng');
     expect(slaTargetLabel({ dueAt: '2026-12-18T12:00:00Z' })).toBeNull();
   });
 });

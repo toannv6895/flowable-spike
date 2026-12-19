@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useEffect, useState } from 'react';
 import { Button, Input, Select } from 'antd';
 import {
@@ -26,7 +27,7 @@ function EntryList({ title, entries, dmnKeys, onChange }: {
     <div style={{ marginTop: 12 }}>
       <div className="row" style={{ gap: 8 }}>
         <strong>{title}</strong>
-        <IconBtn label={`Thêm ${title}`} onClick={() => onChange([
+        <IconBtn label={tr('common.add7904', [title])} onClick={() => onChange([
           ...entries,
           { decisionKey: dmnKeys[0] ?? 'loanDecision',
             inputMappings: [], outputMappings: [] },
@@ -39,7 +40,7 @@ function EntryList({ title, entries, dmnKeys, onChange }: {
           aria-label={`${title} ${index + 1}`}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <strong>{entry.decisionKey || '—'}</strong>
-            <IconBtn label={`Xoá ${title} ${index + 1}`} danger
+            <IconBtn label={tr('modelTypes.delete', [title, index + 1])} danger
               onClick={() => onChange(
                 entries.filter((_, i) => i !== index))}>
               <DeleteOutlined />
@@ -56,25 +57,25 @@ function EntryList({ title, entries, dmnKeys, onChange }: {
                   decisionKey: decisionKey ?? '',
                 })} />
             </Field>
-            <Field label="Decision">
+            <Field label={tr('common.decision')}>
               <Input aria-label={`Decision ${title} ${index + 1}`}
-                value={entry.decisionId ?? ''} placeholder="toàn bảng"
+                value={entry.decisionId ?? ''} placeholder={tr('modelTypes.wholeTable')}
                 onChange={(e) => patch(index, {
                   decisionId: e.target.value || undefined,
                 })} />
             </Field>
-            <Field label="Input mapping">
+            <Field label={tr('common.inputMapping')}>
               <Input aria-label={`Input mapping ${title} ${index + 1}`}
                 value={mappingsToText(entry.inputMappings)}
-                placeholder="salary=salary"
+                placeholder={tr('modelTypes.salarySalary')}
                 onChange={(e) => patch(index, {
                   inputMappings: textToMappings(e.target.value),
                 })} />
             </Field>
-            <Field label="Output mapping">
+            <Field label={tr('modelTypes.outputMapping')}>
               <Input aria-label={`Output mapping ${title} ${index + 1}`}
                 value={mappingsToText(entry.outputMappings)}
-                placeholder="score=score"
+                placeholder={tr('modelTypes.scoreScore')}
                 onChange={(e) => patch(index, {
                   outputMappings: textToMappings(e.target.value),
                 })} />
@@ -135,31 +136,31 @@ export function DecisionServiceModelEditor({ identity, modelKey, modelName,
       extra={(
         <Button icon={<PlayCircleOutlined aria-hidden />} loading={running}
           onClick={() => void run()}>
-          Chạy thử
+          {tr('modelTypes.testRun')}
         </Button>
       )}>
       <div className="doc-model-fields">
-        <Field label="Tên">
-          <Input aria-label="Tên" value={c.name}
+        <Field label={tr('common.name60f6')}>
+          <Input aria-label={tr('common.name60f6')} value={c.name}
             onChange={(e) => state.patch({ name: e.target.value })} />
         </Field>
-        <Field label="Biến chạy thử (JSON)">
-          <Input aria-label="Biến chạy thử" value={variables}
+        <Field label={tr('modelTypes.testVariablesJSON')}>
+          <Input aria-label={tr('modelTypes.testVariables')} value={variables}
             onChange={(e) => setVariables(e.target.value)} />
         </Field>
       </div>
 
-      <EntryList title="Encapsulated decisions"
+      <EntryList title={tr('modelTypes.encapsulatedDecisions')}
         entries={c.encapsulatedDecisions ?? []} dmnKeys={dmnKeys}
         onChange={(encapsulatedDecisions) =>
           state.patch({ encapsulatedDecisions })} />
-      <EntryList title="Output decisions"
+      <EntryList title={tr('modelTypes.outputDecisions')}
         entries={c.outputDecisions ?? []} dmnKeys={dmnKeys}
         onChange={(outputDecisions) =>
           state.patch({ outputDecisions })} />
 
       {outputs !== null && (
-        <div style={{ marginTop: 12 }} aria-label="Kết quả">
+        <div style={{ marginTop: 12 }} aria-label={tr('common.result')}>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             {Object.entries(outputs).map(([name, value]) => (
               <span key={name} className="badge">

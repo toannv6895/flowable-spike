@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Button, message, notification, Spin, Tooltip } from 'antd';
 import type { Locale } from '../formspike/schema';
@@ -54,19 +55,19 @@ export function BuilderCanvasControls({ leftCollapsed, rightCollapsed,
 }) {
   return (
     <span className="builder-canvas-controls">
-      <IconBtn label={leftCollapsed ? 'Mở panel trái' : 'Thu gọn panel trái'}
+      <IconBtn label={leftCollapsed ? tr('common.openLeftPanel') : tr('common.collapseLeftPanel')}
         active={leftCollapsed} onClick={onToggleLeft}>
         {leftCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
       </IconBtn>
-      <IconBtn label={rightCollapsed ? 'Mở panel phải' : 'Thu gọn panel phải'}
+      <IconBtn label={rightCollapsed ? tr('common.openRightPanel') : tr('common.collapseRightPanel')}
         active={rightCollapsed} onClick={onToggleRight}>
         {rightCollapsed ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />}
       </IconBtn>
       <label className="builder-zoom-label">
-        <select aria-label="Zoom canvas" title="Zoom canvas" value={String(zoom)}
+        <select aria-label={tr('common.zoomCanvas')} title={tr('common.zoomCanvas')} value={String(zoom)}
           onChange={(event) => onZoom(event.target.value === 'fit'
             ? 'fit' : Number(event.target.value) as CanvasZoom)}>
-          <option value="fit">Fit</option>
+          <option value="fit">{tr('common.fit')}</option>
           <option value="0.5">50%</option>
           <option value="0.75">75%</option>
           <option value="1">100%</option>
@@ -96,9 +97,9 @@ export function BuilderModeToggle({ mode, onMode }: {
   onMode: (mode: 'drag' | 'json') => void;
 }) {
   return (
-    <span className="builder-mode-toggle" role="group" aria-label="Chế độ sửa">
-      <Tooltip title="Kéo-thả">
-        <button type="button" aria-label="Kéo-thả" aria-pressed={mode === 'drag'}
+    <span className="builder-mode-toggle" role="group" aria-label={tr('common.editMode')}>
+      <Tooltip title={tr('common.dragAndDrop')}>
+        <button type="button" aria-label={tr('common.dragAndDrop')} aria-pressed={mode === 'drag'}
           className={mode === 'drag' ? 'active' : ''}
           onClick={() => onMode('drag')}>
           <DragOutlined aria-hidden />
@@ -116,7 +117,7 @@ export function BuilderModeToggle({ mode, onMode }: {
 }
 
 /** Locale VI/EN dạng combobox chọn 1 thay 2 button (Work; builder tạm bỏ). */
-export function LocaleSelect({ value, onChange, label = 'Ngôn ngữ' }: {
+export function LocaleSelect({ value, onChange, label = tr('common.language') }: {
   value: Locale; onChange: (locale: Locale) => void; label?: string;
 }) {
   return (
@@ -135,8 +136,8 @@ export function StatusDot({ dirty, deployedVersion }: {
 }) {
   const state = dirty ? 'dirty' : deployedVersion != null ? 'clean' : 'new';
   const label = dirty
-    ? `Chưa lưu thay đổi${deployedVersion != null ? ` (đã deploy v${deployedVersion})` : ' · chưa deploy'}`
-    : deployedVersion != null ? `Đã lưu · đã deploy v${deployedVersion}` : 'Chưa deploy lần nào';
+    ? tr('common.unsavedChanges', [deployedVersion != null ? tr('common.deployedV', [deployedVersion]) : tr('common.notDeployed')])
+    : deployedVersion != null ? tr('common.savedDeployedV', [deployedVersion]) : tr('common.neverDeployed');
   return (
     <Tooltip title={label}>
       <span className={`status-dot ${state}`} role="img" aria-label={label} title={label} />
@@ -195,23 +196,23 @@ export function InlineError({ error, onRetry, onDismiss }: {
         {friendly}
         {friendly !== error && (
           <details className="inline-error-details">
-            <summary>Chi tiết</summary>
+            <summary>{tr('formBuilder.detail')}</summary>
             <code>{error}</code>
           </details>
         )}
       </span>
       {onRetry && (
-        <IconBtn label="Thử lại" onClick={onRetry}><ReloadOutlined /></IconBtn>
+        <IconBtn label={tr('common.retry')} onClick={onRetry}><ReloadOutlined /></IconBtn>
       )}
       {onDismiss && (
-        <IconBtn label="Đóng" onClick={onDismiss}><CloseOutlined /></IconBtn>
+        <IconBtn label={tr('common.close')} onClick={onDismiss}><CloseOutlined /></IconBtn>
       )}
     </div>
   );
 }
 
 /** Loading gọn một pattern cho editor/panel (thay text trần mỗi nơi một kiểu). */
-export function EditorLoading({ label = 'Đang tải…' }: { label?: string }) {
+export function EditorLoading({ label = tr('common.loading01fc') }: { label?: string }) {
   return (
     <div className="editor-loading" role="status" aria-label={label}>
       <Spin size="small" /> <span>{label}</span>

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { FormProblem } from '../formspike/normalize';
 
 // Validation problems từ submit: chỉ message người dùng hiểu được,
@@ -12,8 +13,8 @@ export function FormProblems({ problems }: { problems: FormProblem[] }) {
         <li key={index}>
           {problem.description
             ?? (problem.variable
-              ? `Trường ${problem.variable} chưa hợp lệ`
-              : 'Dữ liệu chưa hợp lệ')}
+              ? tr('formProblems.fieldIsInvalid', [problem.variable])
+              : tr('formProblems.invalidData'))}
         </li>
       ))}
     </ul>

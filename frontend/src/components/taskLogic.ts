@@ -1,16 +1,17 @@
 // Tasks T1-T10 semantics (research demo 2026-12-18): filter chính
 // thức mine/unassigned/open/completed/all — không có "Created by
 // me" cho tasks. Logic thuần để test không cần browser.
+import { t as tr } from '../i18n';
 import type { WorkTask } from '../formspike/normalize';
 
 export type TaskFilter = 'mine' | 'unassigned' | 'open' | 'completed' | 'all';
 
 export const TASK_FILTERS: { value: TaskFilter; label: string }[] = [
-  { value: 'mine', label: 'For me' },
-  { value: 'unassigned', label: 'Unassigned' },
-  { value: 'open', label: 'Open' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'all', label: 'All' },
+  { value: 'mine', get label() { return tr('common.forMe'); } },
+  { value: 'unassigned', get label() { return tr('common.unassigned'); } },
+  { value: 'open', get label() { return tr('common.open'); } },
+  { value: 'completed', get label() { return tr('common.completed'); } },
+  { value: 'all', get label() { return tr('common.all'); } },
 ];
 
 /** Chip hiện trực tiếp; Completed/All nằm trong chevron như demo. */

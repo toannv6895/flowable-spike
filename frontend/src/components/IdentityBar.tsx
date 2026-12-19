@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useState } from 'react';
 import { Popover } from 'antd';
 import { LoginOutlined, LogoutOutlined } from '@ant-design/icons';
@@ -30,11 +31,11 @@ export function IdentityBar({ identity, onChange, session }: Props) {
   const [hint, setHint] = useState('');
   if (oidc && !session.authenticated) {
     const loginForm = (
-      <div className="identity-popover" aria-label="Đăng nhập">
+      <div className="identity-popover" aria-label={tr('identity.signIn')}>
         <div className="field">
-          <label htmlFor="login-hint">Email / tổ chức</label>
-          <input id="login-hint" aria-label="Email hoặc tổ chức"
-            placeholder="name@company.com"
+          <label htmlFor="login-hint">{tr('identity.emailOrganization')}</label>
+          <input id="login-hint" aria-label={tr('identity.emailOrOrganization')}
+            placeholder={tr('identity.nameCompanyCom')}
             value={hint} onChange={(e) => setHint(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -42,13 +43,13 @@ export function IdentityBar({ identity, onChange, session }: Props) {
               }
             }} />
         </div>
-        <button type="button" aria-label="Tiếp tục đăng nhập"
+        <button type="button" aria-label={tr('identity.continueSignIn')}
           disabled={!session.bffLogin}
           onClick={() => startLogin(window.location.pathname, hint)}>
-          <LoginOutlined aria-hidden /> Đăng nhập
+          <LoginOutlined aria-hidden /> {tr('identity.signIn')}
         </button>
         {session.samlLogin && (
-          <button type="button" aria-label="Đăng nhập SAML"
+          <button type="button" aria-label={tr('identity.sAMLSignIn')}
             onClick={() => startSamlLogin(window.location.pathname)}>
             <LoginOutlined aria-hidden /> SAML
           </button>
@@ -62,8 +63,8 @@ export function IdentityBar({ identity, onChange, session }: Props) {
           <button
             type="button"
             className="identity-avatar"
-            aria-label="Đăng nhập"
-            title="Đăng nhập"
+            aria-label={tr('identity.signIn')}
+            title={tr('identity.signIn')}
             aria-haspopup="dialog"
             aria-expanded={open}
           >
@@ -85,7 +86,7 @@ export function IdentityBar({ identity, onChange, session }: Props) {
   const initial = ((displayName || '?').trim()[0] ?? '?').toUpperCase();
 
   const form = oidc ? (
-    <div className="identity-popover" aria-label="Danh tính đăng nhập">
+    <div className="identity-popover" aria-label={tr('identity.signInIdentity')}>
       <div className="field">
         <span>{session?.name || session?.userId}</span>
         {session?.email && <span className="muted">{session.email}</span>}
@@ -98,28 +99,28 @@ export function IdentityBar({ identity, onChange, session }: Props) {
       </div>
       <button
         type="button"
-        aria-label="Đăng xuất"
-        title="Đăng xuất"
+        aria-label={tr('identity.signOut')}
+        title={tr('identity.signOut')}
         onClick={() => void logout()}
       >
-        <LogoutOutlined aria-hidden /> Đăng xuất
+        <LogoutOutlined aria-hidden /> {tr('identity.signOut')}
       </button>
     </div>
   ) : (
-    <div className="identity-popover" aria-label="Danh tính gọi API">
+    <div className="identity-popover" aria-label={tr('identity.aPICallerIdentity')}>
       <div className="field">
-        <label htmlFor="tenant">Tenant</label>
-        <input id="tenant" aria-label="Tenant" placeholder="Tenant"
+        <label htmlFor="tenant">{tr('common.tenant')}</label>
+        <input id="tenant" aria-label={tr('common.tenant')} placeholder={tr('common.tenant')}
           value={identity.tenant} onChange={(e) => set({ tenant: e.target.value })} />
       </div>
       <div className="field">
-        <label htmlFor="user">User</label>
-        <input id="user" aria-label="User" placeholder="User"
+        <label htmlFor="user">{tr('common.user')}</label>
+        <input id="user" aria-label={tr('common.user')} placeholder={tr('common.user')}
           value={identity.user} onChange={(e) => set({ user: e.target.value })} />
       </div>
       <div className="field">
-        <label htmlFor="groups">Groups</label>
-        <input id="groups" aria-label="Groups" placeholder="group-a,group-b"
+        <label htmlFor="groups">{tr('common.groups')}</label>
+        <input id="groups" aria-label={tr('common.groups')} placeholder={tr('identity.groupAGroupB')}
           value={identity.groups} onChange={(e) => set({ groups: e.target.value })} />
       </div>
     </div>
@@ -130,7 +131,7 @@ export function IdentityBar({ identity, onChange, session }: Props) {
       <Popover content={form} trigger="click" placement="bottomRight"
         open={open} onOpenChange={setOpen}>
         <button type="button" className="identity-avatar"
-          aria-label={`Danh tính: ${label}`} aria-haspopup="dialog"
+          aria-label={tr('identity.identity', [label])} aria-haspopup="dialog"
           aria-expanded={open} title={label}>
           <span aria-hidden>{initial}</span>
           <span aria-hidden

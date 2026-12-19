@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import {
   ReactNode, useCallback, useEffect, useRef, useState,
 } from 'react';
@@ -91,7 +92,7 @@ export function useModelEditor<T extends { key: string; name: string }>(
       setView(saved);
       setContentState({ ...saved.content, key: modelKey });
       markDirty(false);
-      toastSuccess(`Lưu v${saved.version}`);
+      toastSuccess(tr('modelTypes.saveV', [saved.version]));
     } catch (e) {
       setError(describeError(e));
       throw e;
@@ -104,15 +105,15 @@ export function useModelEditor<T extends { key: string; name: string }>(
 
   const remove = useCallback(() => {
     Modal.confirm({
-      title: `Xoá ${content.name}?`,
-      okText: 'Xoá', cancelText: 'Huỷ',
+      title: tr('modelTypes.delete555e', [content.name]),
+      okText: tr('form.clear'), cancelText: tr('common.cancela4b6'),
       okButtonProps: { danger: true },
       onOk: async () => {
         try {
           await modelTypesApi.remove(identity, type, modelKey);
           setView(null);
           markDirty(false);
-          toastSuccess('Đã xoá');
+          toastSuccess(tr('common.deleted'));
         } catch (e) {
           // 409 đang được tham chiếu: InlineError trong panel (message
           // thân thiện, chi tiết gập), không toast trùng.
@@ -140,29 +141,29 @@ export function EditorShell<T extends { key: string; name: string }>({
     <section className="card" aria-label={state.content.name}>
       <div className="editor-action-row">
         <span className="editor-action-meta">
-          {state.loading && <Spin size="small" aria-label="Đang tải" />}
+          {state.loading && <Spin size="small" aria-label={tr('common.loading')} />}
           {state.view && (state.view.usageCount ?? 0) > 0 && (
-            <span className="badge">Đang dùng {state.view.usageCount}</span>
+            <span className="badge">{tr('modelTypes.inUse')} {state.view.usageCount}</span>
           )}
           {state.dirty && (
             <span className="status-dot dirty" role="img"
-              aria-label="Chưa lưu" title="Chưa lưu" />
+              aria-label={tr('modelTypes.unsaved')} title={tr('modelTypes.unsaved')} />
           )}
         </span>
         <span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
           {extra}
-          <IconBtn label="Tải lại" onClick={() => void state.reload()}>
+          <IconBtn label={tr('common.refresh')} onClick={() => void state.reload()}>
             <ReloadOutlined />
           </IconBtn>
           {state.view && (
-            <IconBtn label="Xoá" danger onClick={state.remove}>
+            <IconBtn label={tr('form.clear')} danger onClick={state.remove}>
               <DeleteOutlined />
             </IconBtn>
           )}
           <Button type="primary" icon={<SaveOutlined aria-hidden />}
             loading={state.saving}
             onClick={() => void state.save().catch(() => undefined)}>
-            Lưu
+            {tr('common.save')}
           </Button>
         </span>
       </div>

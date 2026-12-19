@@ -1,3 +1,4 @@
+import { formatDate as formatDateIntl, t as tr } from '../../i18n';
 import {
   ReactElement, useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
@@ -38,7 +39,7 @@ function formatDate(value?: string | null): string {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value
-    : date.toLocaleDateString('vi-VN');
+    : formatDateIntl(date);
 }
 
 export function ReportsPanel({ identity, onOpenItem }: {
@@ -151,16 +152,16 @@ export function ReportsPanel({ identity, onOpenItem }: {
   return (
     <section className="card reports-panel" style={{ marginBottom: 16 }}>
       <div className="reports-head">
-        <h2 style={{ margin: 0 }}><BarChartOutlined aria-hidden /> Reports</h2>
+        <h2 style={{ margin: 0 }}><BarChartOutlined aria-hidden /> {tr('reports.reports')}</h2>
         <span className="reports-head-actions">
           {rebuildMsg && <span className="muted">{rebuildMsg}</span>}
           {canRebuild(identity.groups) && (
-            <IconBtn label="Rebuild index" disabled={rebuilding}
+            <IconBtn label={tr('reports.rebuildIndex')} disabled={rebuilding}
               onClick={() => void rebuild()}>
               <SyncOutlined spin={rebuilding} />
             </IconBtn>
           )}
-          <IconBtn label="Tải lại" onClick={() => setNonce((n) => n + 1)}>
+          <IconBtn label={tr('common.refresh')} onClick={() => setNonce((n) => n + 1)}>
             <ReloadOutlined spin={loading} />
           </IconBtn>
         </span>
@@ -179,50 +180,50 @@ export function ReportsPanel({ identity, onOpenItem }: {
       </div>
 
       <div className="reports-filters">
-        <Segmented size="small" value={preset} options={RANGE_PRESETS}
+        <Segmented size="small" value={preset} options={RANGE_PRESETS.map((o) => ({ ...o }))}
           onChange={(value) => setPreset(value as RangePreset)} />
         {preset === 'custom' && (
           <>
-            <input type="date" className="reports-date" aria-label="From"
+            <input type="date" className="reports-date" aria-label={tr('common.from')}
               value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
-            <input type="date" className="reports-date" aria-label="To"
+            <input type="date" className="reports-date" aria-label={tr('common.to')}
               value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
           </>
         )}
-        <Select size="small" className="reports-filter" aria-label="Group by"
-          value={groupBy} options={GROUP_BY_OPTIONS}
+        <Select size="small" className="reports-filter" aria-label={tr('common.groupBy')}
+          value={groupBy} options={GROUP_BY_OPTIONS.map((o) => ({ ...o }))}
           onChange={setGroupBy} />
         {selected === 'heat-map' && (
           <>
             <Segmented size="small" value={bucket}
-              options={[{ value: 'day', label: 'Day' },
-                { value: 'week', label: 'Week' }]}
+              options={[{ value: 'day', label: tr('reports.day') },
+                { value: 'week', label: tr('reports.week') }]}
               onChange={(value) => setBucket(String(value))} />
-            <Select size="small" className="reports-filter" aria-label="Type"
+            <Select size="small" className="reports-filter" aria-label={tr('common.type')}
               value={heatType} onChange={setHeatType}
-              options={[{ value: 'all', label: 'All' },
-                { value: 'case', label: 'Case' },
-                { value: 'process', label: 'Process' },
-                { value: 'task', label: 'Task' }]} />
+              options={[{ value: 'all', label: tr('common.all') },
+                { value: 'case', label: tr('common.case') },
+                { value: 'process', label: tr('common.process') },
+                { value: 'task', label: tr('common.task') }]} />
           </>
         )}
         <Input size="small" allowClear className="reports-filter"
-          placeholder="Definition" aria-label="Definition"
+          placeholder={tr('common.definition')} aria-label={tr('common.definition')}
           value={definitionKey}
           onChange={(e) => setDefinitionKey(e.target.value)} />
-        <Select size="small" className="reports-filter" aria-label="Status"
-          value={status} options={STATUS_OPTIONS} onChange={setStatus} />
+        <Select size="small" className="reports-filter" aria-label={tr('common.status')}
+          value={status} options={STATUS_OPTIONS.map((o) => ({ ...o }))} onChange={setStatus} />
         <Input size="small" allowClear className="reports-filter"
-          placeholder="State" aria-label="State"
+          placeholder={tr('reports.state')} aria-label={tr('reports.state')}
           value={stateFilter}
           onChange={(e) => setStateFilter(e.target.value)} />
         <Input size="small" allowClear className="reports-filter"
-          placeholder="Assignee" aria-label="Assignee"
+          placeholder={tr('common.assignee')} aria-label={tr('common.assignee')}
           value={assignee} onChange={(e) => setAssignee(e.target.value)} />
       </div>
 
       {error && <div className="alert error" style={{ marginTop: 12 }}>{error}</div>}
-      {loading && !result && <p className="muted">Loading…</p>}
+      {loading && !result && <p className="muted">{tr('common.loading01fc')}</p>}
 
       {result && selected === 'heat-map' && (
         <HeatMap result={result} bucket={bucket} />
@@ -235,11 +236,11 @@ export function ReportsPanel({ identity, onOpenItem }: {
               <thead>
                 <tr>
                   <th>{GROUP_BY_OPTIONS.find((o) => o.value === groupBy)?.label}</th>
-                  <th className="num">Count</th>
+                  <th className="num">{tr('reports.count')}</th>
                   {selected === 'human-tasks' && (<>
-                    <th className="num">Open</th>
-                    <th className="num">Done</th>
-                    <th className="num">Overdue</th>
+                    <th className="num">{tr('common.open')}</th>
+                    <th className="num">{tr('common.done')}</th>
+                    <th className="num">{tr('reports.overdue')}</th>
                   </>)}
                   <th className="reports-bar-col" aria-hidden />
                 </tr>

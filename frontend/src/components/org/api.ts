@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { Identity } from '../../api/types';
 import { identityHeaders } from '../../formspike/api';
 import {
@@ -41,7 +42,7 @@ async function request<T>(
       },
     });
   } catch {
-    throw new OrgApiError('NETWORK_ERROR', 'Không kết nối được backend Organization.', 0);
+    throw new OrgApiError('NETWORK_ERROR', tr('org.cannotConnectToTheOrganizationBackend'), 0);
   }
   if (response.status === 204) return undefined as T;
   const text = await response.text();

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, slaApi } from '../api/client';
 import {
@@ -108,7 +109,10 @@ const IdentityAdminPanel = lazy(() =>
 
 export type UtilityView = 'models' | 'org' | 'identity' | 'logs' | 'import';
 
-const TYPE_LABEL = new Map(MODEL_TYPES.map((t) => [t.type, t.label]));
+// Đọc label mỗi lần gọi để đổi VI/EN không bị đóng băng lúc load module.
+const TYPE_LABEL = {
+  get: (type: ModelType) => MODEL_TYPES.find((t) => t.type === type)?.label,
+};
 
 type Screen = 'home' | 'scope' | 'app' | 'editor';
 
@@ -129,9 +133,9 @@ const QUICK_CREATE: { type: ModelType; label: string }[] = [
   { type: 'bpmn', label: 'BPMN' },
   { type: 'cmmn', label: 'CMMN' },
   { type: 'dmn', label: 'DMN' },
-  { type: 'form', label: 'Form' },
-  { type: 'page', label: 'Page' },
-  { type: 'service', label: 'Service' },
+  { type: 'form', get label() { return tr('common.form'); } },
+  { type: 'page', get label() { return tr('common.page'); } },
+  { type: 'service', get label() { return tr('common.service'); } },
 ];
 
 function describe(e: unknown): string {
@@ -172,9 +176,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
         : await designApi.rollbackAppPackage(identity, appKey, workspaceKey);
       const count = result.deployed?.length;
       toastSuccess(action === 'deploy'
-        ? `Đã deploy app package v${result.packageVersion}`
+        ? tr('design.appPackageDeployedV', [result.packageVersion])
           + (count != null ? ` (${count} model)` : '')
-        : `Đã rollback app package về v${result.packageVersion}`);
+        : tr('design.appPackageRolledBackToV', [result.packageVersion]));
       setPackageInfo((current) => ({
         currentVersion: result.packageVersion,
         versions: current?.versions ?? [],
@@ -186,7 +190,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
     } catch (e) {
       // 403 = thiếu quyền deploy/rollback: toast riêng, không nuốt lỗi.
       if (e instanceof FormApiError && e.status === 403) {
-        toastError(`Không có quyền ${action === 'deploy' ? 'deploy' : 'rollback'}`
+        toastError(tr('design.noPermission', [action === 'deploy' ? 'deploy' : 'rollback'])
           + ` app package (403): ${e.message}`);
       } else {
         toastError(describe(e));
@@ -250,15 +254,15 @@ export function DesignShell({ identity, utility, onUtilityChange,
     try {
       const result = await saveAllDirty();
       const parts: string[] = [];
-      if (result.saved.length) parts.push(`Đã lưu ${result.saved.length} tab`);
+      if (result.saved.length) parts.push(tr('design.savedTabs', [result.saved.length]));
       if (result.failed.length) {
-        parts.push(`lỗi: ${result.failed.map((f) => `${f.label} (${f.message})`).join('; ')}`);
+        parts.push(tr('design.error', [result.failed.map((f) => `${f.label} (${f.message})`).join('; ')]));
       }
       if (unregisteredDirty.length) {
-        parts.push(`chưa save-all được: ${unregisteredDirty.map((m) => m.name).join(', ')}`);
+        parts.push(tr('design.couldNotSaveAll', [unregisteredDirty.map((m) => m.name).join(', ')]));
       }
       if (result.failed.length) toastError(parts.join(' · '));
-      else toastSuccess(parts.join(' · ') || 'Không có tab dirty.');
+      else toastSuccess(parts.join(' · ') || tr('design.noDirtyTabs'));
     } finally {
       setSavingAll(false);
     }
@@ -278,7 +282,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
   }, [recordRecent]);
   const closeTab = (model: DesignModel) => {
     if (dirtyTabs[tabId(model)]
-      && !window.confirm(`Model ${model.name} có thay đổi chưa deploy. Đóng tab?`)) {
+      && !window.confirm(tr('design.modelHasUndeployedChangesCloseTheTab', [model.name]))) {
       return;
     }
     setOpenTabs((tabs) => {
@@ -377,13 +381,13 @@ export function DesignShell({ identity, utility, onUtilityChange,
   const createScope = async () => {
     const key = scopeKey.trim();
     const name = scopeName.trim() || key;
-    if (!key) { toastWarning('Nhập key.'); return; }
+    if (!key) { toastWarning(tr('design.enterAKey')); return; }
     if (creatingScope === 'workspace'
       && workspaces.some((w) => w.key === key)) {
-      toastWarning(`Workspace "${key}" đã tồn tại.`); return;
+      toastWarning(tr('design.workspaceAlreadyExists', [key])); return;
     }
     if (creatingScope === 'app' && apps.some((a) => a.key === key)) {
-      toastWarning(`Application "${key}" đã tồn tại.`); return;
+      toastWarning(tr('design.applicationAlreadyExists', [key])); return;
     }
     setScopeBusy(true);
     try {
@@ -454,7 +458,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
     const key = newKey.trim();
     const name = newName.trim() || key;
     if (!key || !workspaceKey || !appKey) {
-      toastWarning('Thiếu workspace/app/key.');
+      toastWarning(tr('design.missingWorkspaceAppKey'));
       return;
     }
     try {
@@ -471,7 +475,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
       openModel(created);
       setCreating(false);
       if (warning) toastWarning(`${key} · ${warning}`);
-      else toastSuccess(`Đã tạo ${name}`);
+      else toastSuccess(tr('design.created', [name]));
     } catch (e) {
       toastApiError(e);
     }
@@ -480,7 +484,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
   return (
     <div>
       <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 8 }}>
-        <IconBtn label="Tải lại" disabled={loading} onClick={() => void refresh()}>
+        <IconBtn label={tr('common.refresh')} disabled={loading} onClick={() => void refresh()}>
           <ReloadOutlined spin={loading} />
         </IconBtn>
       </div>
@@ -492,16 +496,16 @@ export function DesignShell({ identity, utility, onUtilityChange,
       )}
 
       {utility !== 'models' && (
-        <div className="design-breadcrumb" aria-label="Breadcrumb">
+        <div className="design-breadcrumb" aria-label={tr('design.breadcrumb')}>
           <button type="button" onClick={() => { setUtility('models'); setScreen('home'); }}>
-            <HomeOutlined aria-hidden /> Home
+            <HomeOutlined aria-hidden /> {tr('common.home')}
           </button>
           <span aria-hidden>/</span>
           <button type="button" className="current">
             {{ org: 'Organization', identity: 'Identity', logs: 'Logs', import: 'Import OpenAPI' }[utility]}
           </button>
           <span className="design-quick-btn">
-            <IconBtn label="Quick Search (Ctrl+K)" onClick={() => setQuickOpen(true)}>
+            <IconBtn label={tr('design.quickSearchCtrlK')} onClick={() => setQuickOpen(true)}>
               <SearchOutlined />
             </IconBtn>
           </span>
@@ -522,7 +526,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
         <OpenApiImport
           identity={identity}
           onImported={(definition) => {
-            toastSuccess(`${definition.key} v${definition.version} · tạo model service cùng key ở Models.`);
+            toastSuccess(tr('design.vCreateAServiceModelWithThe', [definition.key, definition.version]));
             setUtility('models');
             setScreen('app');
           }}
@@ -540,10 +544,10 @@ export function DesignShell({ identity, utility, onUtilityChange,
           open={workspaceAppOpen}
           onClose={() => setWorkspaceAppOpen(false)}
         />
-        <div className="design-breadcrumb" aria-label="Breadcrumb">
-          <button type="button" aria-label="Home" title="Home"
+        <div className="design-breadcrumb" aria-label={tr('design.breadcrumb')}>
+          <button type="button" aria-label={tr('common.home')} title={tr('common.home')}
             className={screen === 'home' ? 'current' : ''}
-            onClick={() => setScreen('home')}><HomeOutlined aria-hidden /> Home</button>
+            onClick={() => setScreen('home')}><HomeOutlined aria-hidden /> {tr('common.home')}</button>
           {screen !== 'home' && (<>
             <span aria-hidden>/</span>
             <button type="button" className={screen === 'scope' ? 'current' : ''}
@@ -559,47 +563,47 @@ export function DesignShell({ identity, utility, onUtilityChange,
             </button>
           </>)}
           <span className="design-quick-btn">
-            <IconBtn label="Quick Search (Ctrl+K)" onClick={() => setQuickOpen(true)}>
+            <IconBtn label={tr('design.quickSearchCtrlK')} onClick={() => setQuickOpen(true)}>
               <SearchOutlined />
             </IconBtn>
           </span>
         </div>
 
         {screen === 'home' && (
-          <section className="design-home" aria-label="Design Home">
+          <section className="design-home" aria-label={tr('design.designHome')}>
             <div className="design-home-grid">
               <button type="button" className="design-home-tile"
                 onClick={() => setScreen('scope')}>
                 <AppstoreOutlined aria-hidden />
-                <span>Workspace</span>
-                <small>{workspaces.length} workspace · {apps.length} application</small>
+                <span>{tr('design.workspace')}</span>
+                <small>{workspaces.length} {tr('design.workspaceec4f')} {apps.length} application</small>
               </button>
               <button type="button" className="design-home-tile"
                 onClick={() => setUtility('org')}>
-                <ApartmentOutlined aria-hidden /><span>Organization</span>
+                <ApartmentOutlined aria-hidden /><span>{tr('common.organization')}</span>
               </button>
               <button type="button" className="design-home-tile"
                 onClick={() => setUtility('identity')}>
-                <SafetyCertificateOutlined aria-hidden /><span>Identity</span>
+                <SafetyCertificateOutlined aria-hidden /><span>{tr('common.identity')}</span>
               </button>
               <button type="button" className="design-home-tile"
                 onClick={() => setUtility('logs')}>
-                <UnorderedListOutlined aria-hidden /><span>Logs</span>
+                <UnorderedListOutlined aria-hidden /><span>{tr('common.logs')}</span>
               </button>
               <button type="button" className="design-home-tile"
-                title="Tạo Service từ OpenAPI"
+                title={tr('common.createServiceFromOpenAPI')}
                 onClick={() => setUtility('import')}>
-                <ImportOutlined aria-hidden /><span>Import OpenAPI</span>
+                <ImportOutlined aria-hidden /><span>{tr('design.importOpenAPI')}</span>
               </button>
               <button type="button" className="design-home-tile"
                 onClick={() => setQuickOpen(true)}>
-                <SearchOutlined aria-hidden /><span>Tìm nhanh</span>
-                <small>Ctrl K</small>
+                <SearchOutlined aria-hidden /><span>{tr('design.quickSearch')}</span>
+                <small>{tr('common.ctrlK')}</small>
               </button>
             </div>
             <div className="design-empty-section">
               <div className="design-empty-label">
-                <ClockCircleOutlined aria-hidden /> Gần đây
+                <ClockCircleOutlined aria-hidden /> {tr('design.recent')}
               </div>
               <div className="design-recent-models">
                 {(recent.length > 0 ? recent : recentModels.map((model) => ({
@@ -625,7 +629,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                   </button>
                 ))}
                 {recent.length === 0 && recentModels.length === 0 && (
-                  <p className="muted">{loading ? 'Đang tải…' : 'Chưa có mục nào.'}</p>
+                  <p className="muted">{loading ? tr('common.loading01fc') : tr('common.noItemsYet')}</p>
                 )}
               </div>
             </div>
@@ -633,12 +637,12 @@ export function DesignShell({ identity, utility, onUtilityChange,
         )}
 
         {screen === 'scope' && (
-          <section className="design-scope" aria-label="Workspace và Application">
+          <section className="design-scope" aria-label={tr('design.workspacesAndApplications')}>
             <div className="design-scope-head">
-              <h2>Workspace</h2>
+              <h2>{tr('design.workspace')}</h2>
               <button type="button" className="btn"
                 onClick={() => { setCreatingScope('workspace'); setScopeKey(''); setScopeName(''); }}>
-                <PlusOutlined aria-hidden /> Workspace
+                <PlusOutlined aria-hidden /> {tr('design.workspace')}
               </button>
             </div>
             <div className="design-home-grid">
@@ -654,10 +658,10 @@ export function DesignShell({ identity, utility, onUtilityChange,
               ))}
             </div>
             <div className="design-scope-head">
-              <h2>Application</h2>
+              <h2>{tr('design.application')}</h2>
               <button type="button" className="btn" disabled={!workspaceKey}
                 onClick={() => { setCreatingScope('app'); setScopeKey(''); setScopeName(''); }}>
-                <PlusOutlined aria-hidden /> Application
+                <PlusOutlined aria-hidden /> {tr('design.application')}
               </button>
             </div>
             <div className="design-home-grid">
@@ -670,23 +674,23 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 </button>
               ))}
               {visibleApps.length === 0 && (
-                <p className="muted">Chưa có application.</p>
+                <p className="muted">{tr('design.noApplicationsYet')}</p>
               )}
             </div>
             {creatingScope && (
               <div className="field design-scope-create">
                 <input aria-label={creatingScope === 'workspace'
-                  ? 'Key workspace mới' : 'Key application mới'}
-                  placeholder="Key" value={scopeKey} autoFocus
+                  ? tr('design.newWorkspaceKey') : tr('design.newApplicationKey')}
+                  placeholder={tr('common.key')} value={scopeKey} autoFocus
                   onChange={(e) => setScopeKey(e.target.value)} />
                 <input aria-label={creatingScope === 'workspace'
-                  ? 'Tên workspace mới' : 'Tên application mới'}
-                  placeholder="Tên" value={scopeName}
+                  ? tr('design.newWorkspaceName') : tr('design.newApplicationName')}
+                  placeholder={tr('common.name60f6')} value={scopeName}
                   onChange={(e) => setScopeName(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') void createScope(); }} />
                 <button type="button" className="btn" disabled={scopeBusy}
-                  onClick={() => void createScope()}>Tạo</button>
-                <IconBtn label="Hủy tạo" onClick={() => setCreatingScope(null)}>
+                  onClick={() => void createScope()}>{tr('common.create')}</button>
+                <IconBtn label={tr('design.cancelCreation')} onClick={() => setCreatingScope(null)}>
                   <CloseOutlined /></IconBtn>
               </div>
             )}
@@ -697,11 +701,11 @@ export function DesignShell({ identity, utility, onUtilityChange,
           <div className="design-app-screen">
           <section className="card design-models">
             <div className="design-models-head">
-              <strong>Models</strong>
+              <strong>{tr('design.models')}</strong>
               {!creating && (
                 <button type="button" className="btn design-add-model"
                   onClick={() => setCreating(true)}>
-                  <PlusOutlined aria-hidden /> Model
+                  <PlusOutlined aria-hidden /> {tr('design.model')}
                 </button>
               )}
             </div>
@@ -709,11 +713,11 @@ export function DesignShell({ identity, utility, onUtilityChange,
               <div style={{ marginTop: 8 }}>
                 <div className="field">
                   <div className="create-type-grid" role="radiogroup"
-                    aria-label="Loại model">
+                    aria-label={tr('design.modelType')}>
                     {MODEL_TYPES.map(({ type, label }) => (
                       <button key={type} type="button" role="radio"
                         aria-checked={newType === type}
-                        aria-label={`Tạo ${label}`}
+                        aria-label={tr('design.create', [label])}
                         className={`create-type-tile${newType === type ? ' active' : ''}`}
                         onClick={() => setNewType(type)}>
                         <span className="create-type-icon" aria-hidden>
@@ -723,61 +727,61 @@ export function DesignShell({ identity, utility, onUtilityChange,
                       </button>
                     ))}
                   </div>
-                  <Hint text="Form và Page phân biệt ngay lúc tạo; vào edit không chuyển type." />
+                  <Hint text={tr('design.formAndPageAreDistinguishedAtCreation')} />
                 </div>
                 <div className="field">
-                  <input id="new-model-key" aria-label="Key" value={newKey}
-                    placeholder="Key · vd: creditCheckForm"
+                  <input id="new-model-key" aria-label={tr('common.key')} value={newKey}
+                    placeholder={tr('design.keyVdCreditCheckForm')}
                     onChange={(e) => setNewKey(e.target.value)} />
                 </div>
                 <div className="field">
-                  <input id="new-model-name" aria-label="Tên" value={newName}
-                    placeholder="Tên"
+                  <input id="new-model-name" aria-label={tr('common.name60f6')} value={newName}
+                    placeholder={tr('common.name60f6')}
                     onChange={(e) => setNewName(e.target.value)} />
                 </div>
                 <div className="row">
                   <button type="button" className="btn" onClick={() => void createModel()}>
-                    Tạo
+                    {tr('common.create')}
                   </button>
-                  <IconBtn label="Hủy" onClick={() => setCreating(false)}>
+                  <IconBtn label={tr('common.cancel')} onClick={() => setCreating(false)}>
                     <CloseOutlined />
                   </IconBtn>
                 </div>
-                <Hint text="Form/Page/Service/SLA/Event/Channel/BPMN/CMMN/DMN/Document/Template/Action/Query/Security/Sequence tạo kèm definition tối thiểu ở module gốc." />
+                <Hint text={tr('design.formPageServiceSLAEventChannelBPMN')} />
               </div>
             )}
             
             <div className="field design-package-actions">
-              <IconBtn label="Deploy app package"
+              <IconBtn label={tr('design.deployAppPackage')}
                 disabled={!appKey || packageBusy}
                 onClick={() => void runPackageAction('deploy')}>
                 <RocketOutlined /></IconBtn>
-              <IconBtn label="Rollback app package"
+              <IconBtn label={tr('design.rollbackAppPackage')}
                 disabled={!appKey || packageBusy
                   || (packageInfo !== null
                     && packageInfo.currentVersion == null)}
                 onClick={() => void runPackageAction('rollback')}>
                 <RollbackOutlined /></IconBtn>
-              <IconBtn label="Workspace App"
+              <IconBtn label={tr('common.workspaceApp')}
                 disabled={!appKey}
                 onClick={() => setWorkspaceAppOpen(true)}>
                 <LayoutOutlined /></IconBtn>
-              <span className="muted" aria-label="App package version">
+              <span className="muted" aria-label={tr('design.appPackageVersion')}>
                 {packageInfo?.currentVersion != null
                   ? `package v${packageInfo.currentVersion}` : 'package —'}
               </span>
-              <Hint text="Deploy toàn bộ model của app thành một package version; rollback về version trước. Thiếu quyền sẽ báo 403." />
+              <Hint text={tr('design.deployAllAppModelsAsOnePackage')} />
             </div>
             <div className="field">
-              <input id="design-search" aria-label="Tìm model" value={query}
-                placeholder="Tìm model…"
+              <input id="design-search" aria-label={tr('design.searchModels')} value={query}
+                placeholder={tr('design.searchModels9c81')}
                 onChange={(e) => setQuery(e.target.value)} />
             </div>
             <div className="field">
-              <select id="design-type-filter" aria-label="Loại model" title="Loại model"
+              <select id="design-type-filter" aria-label={tr('design.modelType')} title={tr('design.modelType')}
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}>
-                <option value="all">Tất cả ({models.length})</option>
+                <option value="all">{tr('design.all')}{models.length})</option>
                 {MODEL_TYPES.map(({ type, label }) => (
                   <option key={type} value={type}>
                     {label} ({models.filter((m) => m.type === type).length})
@@ -788,7 +792,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
 
             <div className="design-model-list">
               {visibleModels.length === 0 && (
-                <p className="muted">{loading ? 'Đang tải…' : 'Không có model.'}</p>
+                <p className="muted">{loading ? tr('common.loading01fc') : tr('design.noModels')}</p>
               )}
               {visibleModels.map((model) => (
                 <button key={`${model.type}/${model.key}`} type="button"
@@ -811,9 +815,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
         )}
 
         {screen === 'editor' && openTabs.length > 0 && (
-          <div className="design-model-tabs" role="tablist" aria-label="Model đang mở">
+          <div className="design-model-tabs" role="tablist" aria-label={tr('design.openModels')}>
             <IconBtn
-              label={`Save-all tab dirty (${registeredDirty.length})${unregisteredDirty.length ? ` · ${unregisteredDirty.length} tab chưa hỗ trợ` : ''}`}
+              label={`Save-all tab dirty (${registeredDirty.length})${unregisteredDirty.length ? tr('design.unsupportedTabs', [unregisteredDirty.length]) : ''}`}
               disabled={savingAll || registeredDirty.length === 0}
               onClick={() => void onSaveAll()}>
               <SaveOutlined />
@@ -827,10 +831,10 @@ export function DesignShell({ identity, utility, onUtilityChange,
                   <span aria-hidden>{TYPE_ICON[model.type] ?? <AppstoreOutlined />}</span>
                   {model.name}
                   <span aria-hidden className={`status-dot ${dirtyTabs[tabId(model)] ? 'dirty' : 'clean'}`}
-                    title={dirtyTabs[tabId(model)] ? 'Chưa deploy' : 'Đã lưu'} />
+                    title={dirtyTabs[tabId(model)] ? tr('design.notDeployed') : tr('common.saved')} />
                 </button>
-                <button type="button" aria-label={`Đóng tab ${model.name}`}
-                  title={`Đóng tab ${model.name}`}
+                <button type="button" aria-label={tr('design.closeTab', [model.name])}
+                  title={tr('design.closeTab', [model.name])}
                   onClick={() => closeTab(model)}><CloseOutlined aria-hidden /></button>
               </span>
             ))}
@@ -853,33 +857,33 @@ export function DesignShell({ identity, utility, onUtilityChange,
               </div>
             )) : (
               <section className="card empty-state design-empty-state"
-                aria-label="Chọn model">
+                aria-label={tr('design.selectAModel')}>
                 <div className="design-empty-panel">
                   <div className="design-empty-head">
                     <span className="design-empty-mark" aria-hidden>
                       <AppstoreOutlined />
                     </span>
                     <span className="design-empty-title">
-                      <strong>{apps.find((a) => a.key === appKey)?.name ?? 'Chọn model'}</strong>
+                      <strong>{apps.find((a) => a.key === appKey)?.name ?? tr('design.selectAModel')}</strong>
                       <span>{loading && models.length === 0
-                        ? 'Đang tải…'
+                        ? tr('common.loading01fc')
                         : `${models.length} model`}</span>
                     </span>
                     <button type="button" className="design-empty-search"
-                      aria-label="Tìm model (Ctrl+K)" title="Tìm model (Ctrl+K)"
+                      aria-label={tr('design.searchModelsCtrlK')} title={tr('design.searchModelsCtrlK')}
                       onClick={() => setQuickOpen(true)}>
-                      <SearchOutlined aria-hidden /><kbd>Ctrl K</kbd>
+                      <SearchOutlined aria-hidden /><kbd>{tr('common.ctrlK')}</kbd>
                     </button>
                   </div>
 
                   <div className="design-empty-section">
                     <div className="design-empty-label">
-                      <PlusOutlined aria-hidden /> Tạo mới
+                      <PlusOutlined aria-hidden /> {tr('design.createNew')}
                     </div>
                     <div className="design-quick-create">
                       {QUICK_CREATE.map(({ type, label }) => (
                         <button key={type} type="button"
-                          aria-label={`Tạo ${TYPE_LABEL.get(type) ?? label}`}
+                          aria-label={tr('design.create', [TYPE_LABEL.get(type) ?? label])}
                           disabled={!workspaceKey || !appKey}
                           onClick={() => startCreate(type)}>
                           <span aria-hidden>{TYPE_ICON[type]}</span>
@@ -892,7 +896,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                   {recentModels.length > 0 && (
                     <div className="design-empty-section">
                       <div className="design-empty-label">
-                        <ClockCircleOutlined aria-hidden /> Gần đây
+                        <ClockCircleOutlined aria-hidden /> {tr('design.recent')}
                       </div>
                       <div className="design-recent-models">
                         {recentModels.map((model) => (
@@ -997,9 +1001,9 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
             // Không nuốt im lặng: 404 nghĩa là model chưa có definition
             // trên server (Save trong editor để tạo), lỗi khác báo rõ.
             toastWarning(isNotFound(e)
-              ? 'Chưa có definition trên server — chưa có version nào. '
-                + 'Save trong editor để tạo mới.'
-              : `Không tải được danh sách version: ${describeError(e)}`);
+              ? tr('design.noDefinitionOnTheServerNoVersions')
+                + tr('design.saveInTheEditorToCreateNew')
+              : tr('design.couldNotLoadVersionList', [describeError(e)]));
             return null;
           });
         // list null = chưa có definition/lỗi tải: bảng rỗng, không bịa
@@ -1034,23 +1038,23 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
         <strong title={model.name}>{model.name}</strong>
         <code title={model.key}>{model.key}</code>
         {version != null && (
-          <span className="badge" title="Version definition">v{version}</span>
+          <span className="badge" title={tr('design.versionDefinition')}>v{version}</span>
         )}
         <span className="editor-shell-spacer" />
-        <IconBtn label="Where-used trong app" active={whereUsed !== null}
+        <IconBtn label={tr('design.whereUsedTrongApp')} active={whereUsed !== null}
           disabled={panelBusy !== null}
           onClick={() => void loadWhereUsed()}>
           <LinkOutlined /></IconBtn>
-        <IconBtn label="Versions" active={versions !== null}
+        <IconBtn label={tr('common.versions')} active={versions !== null}
           disabled={panelBusy !== null}
           onClick={() => void loadVersions()}>
           <HistoryOutlined /></IconBtn>
-        <IconBtn label="Chi tiết model" active={detailsOpen}
+        <IconBtn label={tr('design.modelDetails')} active={detailsOpen}
           onClick={() => setDetailsOpen((open) => !open)}>
           <InfoCircleOutlined /></IconBtn>
       </div>
       {detailsOpen && (
-        <section className="card editor-shell-details" aria-label="Chi tiết model">
+        <section className="card editor-shell-details" aria-label={tr('design.modelDetails')}>
           <div className="props-grid">
             {rows.map(([label, value]) => (
               <div key={label}>
@@ -1060,8 +1064,8 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
             ))}
           </div>
           {model.description && <p className="muted">{model.description}</p>}
-          <div className="model-hierarchy" aria-label="Model hierarchy">
-            <div className="model-hierarchy-head">Hierarchy</div>
+          <div className="model-hierarchy" aria-label={tr('design.modelHierarchy')}>
+            <div className="model-hierarchy-head">{tr('design.hierarchy')}</div>
             <div className="model-hierarchy-app">{appName}</div>
             {MODEL_TYPES.filter(({ type }) => models.some((m) => m.type === type))
               .map(({ type, label }) => (
@@ -1079,11 +1083,11 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
               ))}
           </div>
           <div className="model-refs">
-            {panelBusy && <EditorLoading label="Đang quét…" />}
+            {panelBusy && <EditorLoading label={tr('design.scanning')} />}
             {whereUsed && (
-              <div aria-label="Where-used">
+              <div aria-label={tr('common.whereUsed')}>
                 {whereUsed.hits.length === 0 && (
-                  <p className="muted">Không model nào tham chiếu.</p>)}
+                  <p className="muted">{tr('design.noModelsReferenceIt')}</p>)}
                 {whereUsed.hits.map((hit) => (
                   <button key={`${hit.model.type}/${hit.model.key}`} type="button"
                     className="model-hierarchy-item"
@@ -1097,15 +1101,15 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
                 ))}
                 {whereUsed.errors.length > 0 && (
                   <p className="muted" title={whereUsed.errors.join(', ')}>
-                    Chưa quét được: {whereUsed.errors.join(', ')}
+                    {tr('design.couldNotScan')} {whereUsed.errors.join(', ')}
                   </p>)}
               </div>
             )}
             {versions && versions.length === 0 && (
-              <p className="muted">Chưa có version.</p>)}
+              <p className="muted">{tr('design.noVersionsYet')}</p>)}
             {versions && versions.length > 0 && (
-              <table aria-label="Versions">
-                <thead><tr><th>v</th><th>Tác giả</th><th>Thời gian</th></tr></thead>
+              <table aria-label={tr('common.versions')}>
+                <thead><tr><th>v</th><th>{tr('design.author')}</th><th>{tr('common.time')}</th></tr></thead>
                 <tbody>
                   {versions.map((row) => (
                     <tr key={row.version}>
@@ -1283,7 +1287,7 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
       setDefinition(deployed);
       setMode('view');
       onDirtyChange?.(false);
-      toastSuccess(`Đã lưu ${deployed.key} v${deployed.version}`);
+      toastSuccess(tr('design.savedV', [deployed.key, deployed.version]));
     } catch (e) {
       setError(describe(e));
       throw e;
@@ -1294,11 +1298,11 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
 
   const remove = async () => {
     if (!definition) return;
-    if (!window.confirm(`Xóa mọi version của ${definition.key} trong tenant ${identity.tenant}?`)) return;
+    if (!window.confirm(tr('design.deleteAllVersionsOfInTenant', [definition.key, identity.tenant]))) return;
     try {
       await api.deleteDefinition(identity, definition.key);
       setDefinition(null);
-      toastSuccess(`Đã xóa ${definition.key} · model vẫn còn.`);
+      toastSuccess(tr('design.deletedTheModelRemains', [definition.key]));
     } catch (e) {
       setError(describe(e));
     }
@@ -1319,7 +1323,7 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
       ) : mode === 'test' && definition ? (
         <>
           <div className="row" style={{ marginBottom: 12 }}>
-            <IconBtn label="Quay lại" onClick={() => setMode('view')}>
+            <IconBtn label={tr('common.back')} onClick={() => setMode('view')}>
               <ArrowLeftOutlined />
             </IconBtn>
           </div>
@@ -1332,8 +1336,8 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
           onTest={(operationKey) => { setTestOperation(operationKey); setMode('test'); }} />
       ) : (
         <section className="card empty-state">
-          <ApiOutlined aria-hidden /><span>Chưa có definition <code>{model.refKey}</code></span>
-          <IconBtn label="Tải lại" onClick={() => void load()}><ReloadOutlined /></IconBtn>
+          <ApiOutlined aria-hidden /><span>{tr('design.noDefinitionYet')} <code>{model.refKey}</code></span>
+          <IconBtn label={tr('common.refresh')} onClick={() => void load()}><ReloadOutlined /></IconBtn>
         </section>
       )}
     </div>
@@ -1356,14 +1360,14 @@ function PlaceholderEditor({ identity, model }: { identity: Identity; model: Des
 
   return (
     <section className="card">
-      <Hint text="Chưa có visual editor; chỉ xem metadata/nội dung seed. Runtime chạy definition đã deploy." />
+      <Hint text={tr('design.noVisualEditorYetViewSeedMetadata')} />
       {error && (
         <InlineError error={error}
           onRetry={() => { setError(null); setLoadTick((t) => t + 1); }}
           onDismiss={() => setError(null)} />
       )}
       {content ? <pre>{content}</pre>
-        : !error && <p className="muted">Chưa có nội dung.</p>}
+        : !error && <p className="muted">{tr('design.noContentYet')}</p>}
     </section>
   );
 }
@@ -1394,7 +1398,7 @@ async function createUnderlyingDefinition(
         datasource: { type: 'slaDefinitions', url: `/api/pages/${key}/data` },
         filterField: 'keyword',
         columns: [
-          { name: 'key', label: 'Key', sortable: true },
+          { name: 'key', label: tr('common.key'), sortable: true },
           { name: 'name', label: { vi: 'Tên', en: 'Name' }, sortable: true },
         ],
       } as never);
@@ -1470,7 +1474,7 @@ async function createUnderlyingDefinition(
     }
     return null;
   } catch (e) {
-    return `chưa có definition gốc (${describe(e)}) · mở editor tạo thủ công, kiểm tra groups.`;
+    return tr('design.noRootDefinitionYetOpenTheEditor', [describe(e)]);
   }
 }
 
@@ -1532,15 +1536,15 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(needle);
   type Item = { kind: string; label: string; hint: string; run: () => void };
   const sections: { view: UtilityView | 'home'; label: string }[] = [
-    { view: 'home', label: 'Home' },
-    { view: 'org', label: 'Organization' },
-    { view: 'identity', label: 'Identity' },
-    { view: 'logs', label: 'Logs' },
-    { view: 'import', label: 'Import OpenAPI' },
+    { view: 'home', get label() { return tr('common.home'); } },
+    { view: 'org', get label() { return tr('common.organization'); } },
+    { view: 'identity', get label() { return tr('common.identity'); } },
+    { view: 'logs', get label() { return tr('common.logs'); } },
+    { view: 'import', get label() { return tr('design.importOpenAPI'); } },
   ];
   const items: Item[] = [
     ...sections.filter((sec) => match(sec.label)).map((sec) => ({
-      kind: 'Phần', label: sec.label, hint: 'Design',
+      kind: tr('design.section'), label: sec.label, hint: tr('common.design'),
       run: () => onOpenSection(sec.view),
     })),
     ...workspaces.filter((w) => match(`${w.name} ${w.key}`)).map((w) => ({
@@ -1592,10 +1596,10 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
   return (
     <div className="quick-search-backdrop" role="presentation"
       onClick={onClose}>
-      <div className="quick-search" role="dialog" aria-label="Quick Search"
+      <div className="quick-search" role="dialog" aria-label={tr('design.quickSearch99cc')}
         onClick={(event) => event.stopPropagation()}>
-        <input autoFocus aria-label="Quick Search" value={query}
-          placeholder="Workspace, application, model, document…"
+        <input autoFocus aria-label={tr('design.quickSearch99cc')} value={query}
+          placeholder={tr('design.workspaceApplicationModelDocument')}
           onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') onClose();
@@ -1610,7 +1614,7 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
             if (event.key === 'Enter' && items[index]) items[index].run();
           }} />
         <div className="quick-search-list">
-          {items.length === 0 && <p className="muted">Không thấy.</p>}
+          {items.length === 0 && <p className="muted">{tr('design.notFound')}</p>}
           {items.map((item, i) => (
             <button key={`${item.kind}/${item.label}/${item.hint}/${i}`} type="button"
               className={`quick-search-item${i === index ? ' active' : ''}`}

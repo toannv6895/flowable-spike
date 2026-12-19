@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Checkbox, Drawer, Input, Select, Tag } from 'antd';
 import {
@@ -81,17 +82,17 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
     confirmWithReason({
       title: `Delete ${deploymentTitle(deployment)}?`,
       danger: true,
-      okText: 'Delete',
+      okText: tr('common.deleteb1cb'),
       extra: (
         <Checkbox onChange={(event) => { cascade = event.target.checked; }}>
-          Cascade (instances)
+          {tr('hub.cascadeInstances')}
         </Checkbox>
       ),
       onOk: async (reason) => {
         try {
           await hubApi.deploymentDelete(identity, deployment.engine,
             deployment.id, cascade, reason || undefined);
-          toastSuccess('Delete ✓');
+          toastSuccess(tr('hub.delete'));
           setDetail(null);
           setNonce((n) => n + 1);
         } catch (actionError) {
@@ -114,19 +115,19 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
   };
 
   return (
-    <section className="hub-panel" aria-label="Deployments">
+    <section className="hub-panel" aria-label={tr('hub.deployments')}>
       <div className="hub-filters">
-        <Select className="hub-filter" value={engine} aria-label="Engine"
+        <Select className="hub-filter" value={engine} aria-label={tr('common.engine')}
           options={[
-            { value: '', label: 'Engine' },
+            { value: '', label: tr('common.engine') },
             { value: 'bpmn', label: 'BPMN' },
             { value: 'cmmn', label: 'CMMN' },
           ]}
           onChange={(value) => { setEngine(value); setPage(0); }} />
-        <Input className="hub-search" placeholder="Search" aria-label="Search"
+        <Input className="hub-search" placeholder={tr('form.search')} aria-label={tr('form.search')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
-        <IconBtn label="Reload" onClick={() => setNonce((n) => n + 1)}>
+        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
           <ReloadOutlined aria-hidden />
         </IconBtn>
       </div>
@@ -154,7 +155,7 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
                 }}>
                 <CodeOutlined aria-hidden />
               </IconBtn>
-              <IconBtn label="Delete" danger
+              <IconBtn label={tr('common.deleteb1cb')} danger
                 onClick={() => deleteDeployment(deployment)}>
                 <DeleteOutlined aria-hidden />
               </IconBtn>
@@ -184,12 +185,12 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
                 <Button size="small" danger
                   icon={<DeleteOutlined aria-hidden />}
                   onClick={() => deleteDeployment(detail)}>
-                  Delete
+                  {tr('common.deleteb1cb')}
                 </Button>
               </span>
             </div>
-            <MetaRow label="Running">{detail.runningInstances ?? 0}</MetaRow>
-            <h4>Definitions</h4>
+            <MetaRow label={tr('common.running')}>{detail.runningInstances ?? 0}</MetaRow>
+            <h4>{tr('hub.definitions')}</h4>
             {(detail.definitions ?? []).map((definition) => (
               <div key={definition.id} className="hub-mini-row">
                 <span>
@@ -198,7 +199,7 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
                     {definition.key} v{definition.version}
                   </span>
                 </span>
-                {definition.suspended && <Tag color="gold">Suspended</Tag>}
+                {definition.suspended && <Tag color="gold">{tr('common.suspended')}</Tag>}
                 {detail.engine === 'bpmn' && (
                   <IconBtn
                     label={definition.suspended ? 'Activate' : 'Suspend'}
@@ -215,7 +216,7 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
             ))}
             {(detail.resources?.length ?? 0) > 0 && (
               <>
-                <h4>Resources</h4>
+                <h4>{tr('hub.resources')}</h4>
                 <div className="hub-chips">
                   {detail.resources!.map((name) => (
                     <button key={name} type="button" className="hub-chip"
@@ -233,7 +234,7 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
               </>
             )}
             <details className="hub-tech">
-              <summary>Deployment ID</summary>
+              <summary>{tr('hub.deploymentID')}</summary>
               <code>{detail.id}</code>
             </details>
           </div>

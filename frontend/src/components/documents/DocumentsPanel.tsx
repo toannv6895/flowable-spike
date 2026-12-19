@@ -435,7 +435,7 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
             onChange={(value) => setFilters((current) => ({
               ...current, mimeType: value,
             }))}
-            options={DOC_SEARCH_FILE_TYPES}
+            options={DOC_SEARCH_FILE_TYPES.map((o) => ({ ...o }))}
           />
           <Select
             allowClear
@@ -446,7 +446,7 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
             onChange={(value) => setFilters((current) => ({
               ...current, scopeType: value,
             }))}
-            options={DOC_SEARCH_SCOPES}
+            options={DOC_SEARCH_SCOPES.map((o) => ({ ...o }))}
           />
           <Input
             type="date"

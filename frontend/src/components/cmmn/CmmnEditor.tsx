@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
@@ -130,7 +131,7 @@ function CmmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
   const sorted = [...graph.nodes].sort((a, b) => (
     nodeSize(b).w * nodeSize(b).h - nodeSize(a).w * nodeSize(a).h));
   return (
-    <svg className="bpmn-minimap" aria-label="Minimap" role="img"
+    <svg className="bpmn-minimap" aria-label={tr('common.minimap')} role="img"
       viewBox={`${minX} ${minY} ${boundsW} ${boundsH}`}
       preserveAspectRatio="xMidYMid meet"
       onPointerDown={(event) => {
@@ -185,7 +186,7 @@ function CmmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
         );
       })}
       {viewport && (
-        <rect className="bpmn-minimap-viewport" aria-label="Viewport"
+        <rect className="bpmn-minimap-viewport" aria-label={tr('common.viewport')}
           x={viewport.x} y={viewport.y}
           width={viewport.width} height={viewport.height}
           fill="rgba(14,116,144,0.08)" stroke="#0e7490"
@@ -277,8 +278,8 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
   useToastNotice(notice, error, 'success', warning);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
 
-  const missingDefinitionWarning = `Chưa có definition CMMN '${key}' trên server (404)`
-    + ' — đang hiển thị graph mặc định chưa lưu. Bấm Save để tạo definition mới.';
+  const missingDefinitionWarning = tr('cmmn.noCMMNDefinitionOnTheServer404', [key])
+    + tr('common.showingTheUnsavedDefaultGraphClickSave');
 
   useEffect(() => {
     let cancelled = false;
@@ -321,13 +322,13 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
         // nuốt im lặng (cùng text với getDefinition nên toast không trùng).
         setWarning(isNotFound(e)
           ? missingDefinitionWarning
-          : `Không tải được danh sách version CMMN '${key}': ${describeError(e)}`);
+          : tr('cmmn.couldNotLoadCMMNVersionList', [key, describeError(e)]));
       });
     modelingApi.acquireLock(identityRef.current, 'cmmn', key)
       .then((v) => { if (!cancelled) setLock(v); })
       .catch((e: unknown) => {
         if (!cancelled) setError(e instanceof FormApiError && e.status === 409
-          ? `Model đang bị khóa: ${e.message}` : describeError(e));
+          ? tr('cmmn.modelIsLocked', [e.message]) : describeError(e));
       });
     return () => {
       cancelled = true;
@@ -403,7 +404,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
     else if (mode === 'xml') void run(async () => {
       const parsed = await applyXml();
       initialRef.current = parsed; setEpoch((v) => v + 1);
-      setMode(next); setNotice('Đã áp XML.');
+      setMode(next); setNotice(tr('cmmn.xMLApplied'));
     });
     else {
       // Lifecycle sửa graph state; Diagram cần dựng lại từ graph mới nhất.
@@ -442,13 +443,13 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
       .filter((n) => n.type === 'caseFileItem');
     if (caseFile.length > 0) {
       throw new Error(
-        `Không deploy được: case file item (${caseFile.map((n) => n.label).join(', ')}) `
-        + 'không được engine OSS hỗ trợ. Xóa case file item hoặc chỉ Save.');
+        tr('cmmn.cannotDeployCaseFileItem', [caseFile.map((n) => n.label).join(', ')])
+        + tr('cmmn.isNotSupportedByTheOSSEngine'));
     }
     if (dirty || version == null || !hasXml) await save();
     const result = await modelingApi.deployCmmn(identity, key);
     setDeployedVersion(result.version);
-    setNotice(`Đã deploy ${result.key} v${result.version}.`);
+    setNotice(tr('common.deployedVcfec', [result.key, result.version]));
   };
   const applyDiffMarkers = (items: CmmnDiffItem[]) => {
     editorRef.current?.setDiffMarkers(
@@ -470,12 +471,12 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
     const graphB = normalizeCmmnGraph(parseContent(b.content))
       ?? (b.xml ? await cmmnXmlToGraph(b.xml) : null);
     if (!graphA || !graphB) {
-      throw new Error('Version server không có graph content để diff.');
+      throw new Error(tr('common.theServerVersionHasNoGraphContent'));
     }
     const items = cmmnDetailedDiff(graphA, graphB);
     setServerDiff(items);
     applyDiffMarkers(items);
-    setNotice(`Diff v${diffA} → v${diffB}: ${items.length} thay đổi.`);
+    setNotice(tr('cmmn.diffVVChanges', [diffA, diffB, items.length]));
   });
   const applySim = (state: CmmnSimState) => {
     setSimState({ ...state, log: [...state.log], status: { ...state.status } });
@@ -556,7 +557,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
   return (
     <section className="card modeling-editor">
       <div className="modeling-toolbar">
-        <span className="builder-mode-toggle" role="group" aria-label="Chế độ sửa CMMN">
+        <span className="builder-mode-toggle" role="group" aria-label={tr('cmmn.cMMNEditMode')}>
           {([['lifecycle', 'Lifecycle'], ['canvas', 'Diagram'], ['xml', 'XML']] as const)
             .map(([value, label]) => (
               <button key={value} type="button" aria-label={label}
@@ -565,37 +566,37 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 onClick={() => switchMode(value)}>{label}</button>
             ))}
         </span>
-        <IconBtn label="Undo" disabled={!undoRedo.undo || mode === 'xml'}
+        <IconBtn label={tr('common.undo')} disabled={!undoRedo.undo || mode === 'xml'}
           onClick={() => editorRef.current?.undo()}><UndoOutlined /></IconBtn>
-        <IconBtn label="Redo" disabled={!undoRedo.redo}
+        <IconBtn label={tr('common.redo')} disabled={!undoRedo.redo}
           onClick={() => editorRef.current?.redo()}><RedoOutlined /></IconBtn>
-        <IconBtn label="Zoom fit" onClick={() => editorRef.current?.zoomFit()}>
+        <IconBtn label={tr('common.zoomFit')} onClick={() => editorRef.current?.zoomFit()}>
           <ExpandOutlined /></IconBtn>
-        <IconBtn label="Zoom in" onClick={() => editorRef.current?.zoomBy(1.2)}>
+        <IconBtn label={tr('common.zoomIn')} onClick={() => editorRef.current?.zoomBy(1.2)}>
           <ZoomInOutlined /></IconBtn>
-        <IconBtn label="Zoom out" onClick={() => editorRef.current?.zoomBy(1 / 1.2)}>
+        <IconBtn label={tr('common.zoomOut')} onClick={() => editorRef.current?.zoomBy(1 / 1.2)}>
           <ZoomOutOutlined /></IconBtn>
-        <IconBtn label="Xóa phần tử" danger disabled={!selection}
+        <IconBtn label={tr('cmmn.deleteElement')} danger disabled={!selection}
           onClick={() => editorRef.current?.removeSelected()}><DeleteOutlined /></IconBtn>
-        <IconBtn label="Lasso" onClick={() => editorRef.current?.startLasso()}>
+        <IconBtn label={tr('cmmn.lasso')} onClick={() => editorRef.current?.startLasso()}>
           <SelectOutlined /></IconBtn>
-        <IconBtn label="Căn trái" onClick={() => editorRef.current?.alignSelected('left')}>
+        <IconBtn label={tr('cmmn.alignLeft')} onClick={() => editorRef.current?.alignSelected('left')}>
           <AlignLeftOutlined /></IconBtn>
-        <IconBtn label="Căn giữa" onClick={() => editorRef.current?.alignSelected('center')}>
+        <IconBtn label={tr('cmmn.center')} onClick={() => editorRef.current?.alignSelected('center')}>
           <AlignCenterOutlined /></IconBtn>
-        <IconBtn label="Căn phải" onClick={() => editorRef.current?.alignSelected('right')}>
+        <IconBtn label={tr('common.alignRight')} onClick={() => editorRef.current?.alignSelected('right')}>
           <AlignRightOutlined /></IconBtn>
-        <IconBtn label="Căn giữa ngang" onClick={() => editorRef.current?.alignSelected('middle')}>
+        <IconBtn label={tr('common.alignCenterHorizontally')} onClick={() => editorRef.current?.alignSelected('middle')}>
           <VerticalAlignMiddleOutlined /></IconBtn>
-        <IconBtn label="Phân bố đều" onClick={() => editorRef.current?.distributeSelected('x')}>
+        <IconBtn label={tr('cmmn.distributeEvenly')} onClick={() => editorRef.current?.distributeSelected('x')}>
           <ColumnWidthOutlined /></IconBtn>
-        <IconBtn label="Auto-layout" onClick={() => {
+        <IconBtn label={tr('common.autoLayout')} onClick={() => {
           editorRef.current?.autoLayout();
-          setNotice('Đã auto-layout stage/container/sentry.');
+          setNotice(tr('cmmn.autoLayoutDoneForStageContainerSentry'));
         }}><LayoutOutlined /></IconBtn>
         <span className="bpmn-search">
           <SearchOutlined aria-hidden />
-          <input value={search} aria-label="Tìm element" placeholder="Tìm…"
+          <input value={search} aria-label={tr('common.searchElements')} placeholder={tr('common.search7bed')}
             onChange={(e) => setSearch(e.target.value)} />
           {searchResults.length > 0 && (
             <span className="bpmn-search-results">
@@ -611,14 +612,14 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
             </span>
           )}
         </span>
-        <IconBtn label="Minimap" active={showMinimap}
+        <IconBtn label={tr('common.minimap')} active={showMinimap}
           onClick={() => setShowMinimap((v) => !v)}><ExpandOutlined /></IconBtn>
         <IconBtn label={`Diff (${localDiff.length} local)`} active={showDiff}
           onClick={() => {
             setShowDiff((v) => !v);
             if (showDiff) editorRef.current?.setDiffMarkers([], []);
           }}><SwapOutlined /></IconBtn>
-        <IconBtn label="Case simulation" active={showSim}
+        <IconBtn label={tr('cmmn.caseSimulation')} active={showSim}
           onClick={() => {
             setShowSim((v) => !v);
             if (!showSim) resetSim();
@@ -637,11 +638,11 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               ? await modelingApi.releaseLock(identity, 'cmmn', key)
               : await modelingApi.acquireLock(identity, 'cmmn', key));
           })} />
-        <IconBtn label="Lưu" disabled={busy || loading}
-          onClick={() => void run(async () => setNotice(`Đã lưu ${key} v${await save()}.`))}>
+        <IconBtn label={tr('common.save')} disabled={busy || loading}
+          onClick={() => void run(async () => setNotice(tr('common.savedV', [key, await save()])))}>
           <SaveOutlined /></IconBtn>
         <button type="button" className="btn secondary builder-mini"
-          disabled={busy || loading} aria-label="Validate"
+          disabled={busy || loading} aria-label={tr('common.validate')}
           onClick={() => void run(async () => {
             const current = await applyXml();
             const xml = await cmmnGraphToXml(current, key, model.name);
@@ -649,45 +650,45 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               { content: current, xml });
             setProblems(result.problems ?? []); setShowProblems(true);
             const localCount = cmmnLocalProblemItems(current).length;
-            if (result.valid && localCount === 0) toastSuccess('Validate OK.');
+            if (result.valid && localCount === 0) toastSuccess(tr('common.validateOK'));
             else toastWarning(
               `Validate: ${localCount} client + ${result.problems?.length ?? 0} server problem.`);
           })}>
-          <CheckCircleOutlined aria-hidden /> Validate
+          <CheckCircleOutlined aria-hidden /> {tr('common.validate')}
           {problemCount > 0 && <span className="problem-badge">{problemCount}</span>}
         </button>
         <button type="button" className="btn builder-mini"
-          disabled={busy || loading} aria-label="Deploy"
+          disabled={busy || loading} aria-label={tr('common.deploy')}
           onClick={() => void run(deploy)}>
-          <RocketOutlined aria-hidden /> Deploy</button>
-        <IconBtn label="Start case thử" active={showStart}
+          <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
+        <IconBtn label={tr('cmmn.testStartCase')} active={showStart}
           onClick={() => setShowStart((v) => !v)}><PlayCircleOutlined /></IconBtn>
-        <IconBtn label="Export CMMN XML" disabled={busy}
+        <IconBtn label={tr('cmmn.exportCMMNXML')} disabled={busy}
           onClick={() => void run(async () => downloadText(`${key}.cmmn`,
             modeRef.current === 'xml' ? xmlRef.current
               : await cmmnGraphToXml(graph, key, model.name)))}>
           <DownloadOutlined /></IconBtn>
-        <IconBtn label="Import CMMN XML" onClick={() => fileRef.current?.click()}>
+        <IconBtn label={tr('cmmn.importCMMNXML')} onClick={() => fileRef.current?.click()}>
           <UploadOutlined /></IconBtn>
         <input ref={fileRef} type="file" accept=".cmmn,.xml" hidden
-          aria-label="Import CMMN XML"
+          aria-label={tr('cmmn.importCMMNXML')}
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) void run(async () => {
               const imported = await cmmnXmlToGraph(await readFileText(file));
               initialRef.current = imported; setGraph(imported);
               setSelection(null); setEpoch((v) => v + 1);
-              setNotice(`Đã import ${file.name} — Save/Deploy.`);
+              setNotice(tr('common.importedSaveDeploy', [file.name]));
             });
             e.target.value = '';
           }} />
       </div>
 
       {showProblems && problemCount > 0 && (
-        <ul className="modeling-problems" aria-label="Problems">
+        <ul className="modeling-problems" aria-label={tr('common.problems')}>
           <li className="modeling-problems-head">
-            <span>Problems ({problemCount})</span>
-            <IconBtn label="Đóng problems" onClick={() => setShowProblems(false)}>
+            <span>{tr('common.problems7f58')}{problemCount})</span>
+            <IconBtn label={tr('common.closeProblems')} onClick={() => setShowProblems(false)}>
               <CloseOutlined /></IconBtn>
           </li>
           {localProblems.map((item, i) => (
@@ -720,7 +721,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
       <div className="bpmn-layout" style={mode !== 'canvas' ? { display: 'none' } : undefined}>
         <ModelingPalette ariaLabel="Palette CMMN"
           dragMime="application/x-cmmn-node"
-          hint="Nối sentry: chọn node, kéo icon nối. Kéo node vào stage để đổi cha."
+          hint={tr('cmmn.connectSentrySelectANodeDragThe')}
           groups={CMMN_PALETTE_GROUPS.map((group) => ({
             name: group,
             items: (Object.keys(CMMN_NODE_TYPES) as CmmnNodeType[])
@@ -747,52 +748,52 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               editorRef.current?.removeSelected();
             }
           }}>
-          {loading ? <p className="muted">Đang tải…</p>
+          {loading ? <p className="muted">{tr('common.loading01fc')}</p>
             : <div ref={canvasRef} className="bpmn-canvas" tabIndex={0}
-              aria-label="Canvas CMMN" />}
+              aria-label={tr('cmmn.canvasCMMN')} />}
           {showDiff && (
-            <div className="bpmn-diff-panel" aria-label="Revision diff">
+            <div className="bpmn-diff-panel" aria-label={tr('common.revisionDiff')}>
               <div className="bpmn-diff-controls">
                 <SwapOutlined aria-hidden />
-                <select aria-label="Diff từ version" value={diffA ?? ''}
+                <select aria-label={tr('common.diffFromVersion')} value={diffA ?? ''}
                   onChange={(e) => setDiffA(Number(e.target.value))}>
                   {serverVersions.map((v) => (
                     <option key={v} value={v}>v{v}</option>
                   ))}
                 </select>
                 <span aria-hidden>→</span>
-                <select aria-label="Diff tới version" value={diffB ?? ''}
+                <select aria-label={tr('common.diffToVersion')} value={diffB ?? ''}
                   onChange={(e) => setDiffB(Number(e.target.value))}>
                   {serverVersions.map((v) => (
                     <option key={v} value={v}>v{v}</option>
                   ))}
                 </select>
-                <IconBtn label="So sánh hai version"
+                <IconBtn label={tr('common.compareTwoVersions')}
                   disabled={busy || serverVersions.length === 0}
                   onClick={() => void loadServerDiff()}>
                   <PlayCircleOutlined /></IconBtn>
-                <span className="bpmn-diff-counts" aria-label="Tóm tắt diff">
+                <span className="bpmn-diff-counts" aria-label={tr('common.diffSummary')}>
                   <span className="add">+{serverDiff?.filter((i) => i.kind === 'add').length ?? 0}</span>
                   <span className="change">~{serverDiff?.filter((i) => i.kind === 'change').length ?? 0}</span>
                   <span className="remove">−{serverDiff?.filter((i) => i.kind === 'remove').length ?? 0}</span>
                 </span>
-                <IconBtn label="Đóng diff" onClick={() => {
+                <IconBtn label={tr('common.closeDiff')} onClick={() => {
                   setShowDiff(false);
                   editorRef.current?.setDiffMarkers([], []);
                 }}><CloseOutlined /></IconBtn>
               </div>
-              <div className="bpmn-diff-legend" aria-label="Chú thích diff">
-                <span><i className="bpmn-diff-badge add">+</i> thêm</span>
-                <span><i className="bpmn-diff-badge change">~</i> đổi</span>
-                <span><i className="bpmn-diff-badge remove">−</i> xóa</span>
+              <div className="bpmn-diff-legend" aria-label={tr('common.diffLegend')}>
+                <span><i className="bpmn-diff-badge add">+</i> {tr('common.add')}</span>
+                <span><i className="bpmn-diff-badge change">~</i> {tr('common.change')}</span>
+                <span><i className="bpmn-diff-badge remove">−</i> {tr('common.delete')}</span>
               </div>
-              <div className="bpmn-diff-list" aria-label="Diff hai version server">
+              <div className="bpmn-diff-list" aria-label={tr('common.diffHaiVersionServer')}>
                 {serverVersions.length === 0
-                  ? <span className="muted">Chưa có version</span>
+                  ? <span className="muted">{tr('common.noVersionsYet')}</span>
                   : serverDiff === null
-                    ? <span className="muted">Chọn version → ▶</span>
+                    ? <span className="muted">{tr('common.selectVersion')}</span>
                     : serverDiff.length === 0
-                      ? <span className="muted">Giống nhau</span>
+                      ? <span className="muted">{tr('common.same')}</span>
                       : serverDiff.map((item, index) => (
                         <button key={`${item.label}-${index}`} type="button"
                           title={item.label}
@@ -811,8 +812,8 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               </div>
               {localDiff.length > 0 && (
                 <details className="bpmn-diff-local" open>
-                  <summary>Local ({localDiff.length})</summary>
-                  <div className="bpmn-diff-list" aria-label="Diff bản đã lưu">
+                  <summary>{tr('common.local')}{localDiff.length})</summary>
+                  <div className="bpmn-diff-list" aria-label={tr('common.diffSavedVersion')}>
                     {localDiff.map((item, index) => (
                       <button key={`${item.label}-${index}`} type="button"
                         title={item.label}
@@ -844,95 +845,95 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               onPan={(x, y) => editorRef.current?.setViewportCenter(x, y)} />
           )}
         </div>
-        <aside className="bpmn-properties" aria-label="Properties CMMN">
+        <aside className="bpmn-properties" aria-label={tr('cmmn.propertiesCMMN')}>
           {selectedNode ? (
             <>
               <div className="bpmn-properties-title">
                 <span>{CMMN_NODE_TYPES[selectedNode.type].label}</span>
                 <code>{selectedNode.id}</code>
               </div>
-              {field('Label', 'Tên hiển thị.', selectedNode.label,
+              {field('Label', tr('cmmn.displayName'), selectedNode.label,
                 (v) => patchNode({}, v))}
               {selectedNode.type === 'stage' && <>
-                {flag('Alternate stage', 'Stage + entry criterion (sentry) rẽ nhánh.', selectedNode.props.lifecycleKind === 'alternate',
+                {flag('Alternate stage', tr('cmmn.stageEntryCriterionSentryBranching'), selectedNode.props.lifecycleKind === 'alternate',
                   (v) => patchLifecycle({ lifecycleKind: v ? 'alternate' : 'primary' }))}
                 {selectedNode.props.lifecycleKind === 'alternate' && <>
-                  {field('Entry criterion (sentry)', 'Entry criterion rẽ vào alternate stage.',
+                  {field('Entry criterion (sentry)', tr('cmmn.entryCriterionBranchingIntoTheAlternateStage'),
                     selectedNode.props.lifecycleEntryCondition,
                     (v) => patchLifecycle({ lifecycleEntryCondition: v || undefined }), '${missingDocuments}')}
                   <div className="field">
-                    <label>Return stage <Hint text="Primary stage quay lại sau alternate." /></label>
-                    <select aria-label="Return stage" value={selectedNode.props.lifecycleReturnStageId ?? ''}
+                    <label>{tr('cmmn.returnStage')} <Hint text={tr('cmmn.primaryStageToReturnToAfterThe')} /></label>
+                    <select aria-label={tr('cmmn.returnStage')} value={selectedNode.props.lifecycleReturnStageId ?? ''}
                       onChange={(e) => patchLifecycle({ lifecycleReturnStageId: e.target.value || undefined })}>
                       <option value="">—</option>
                       {graph.nodes.filter((n) => n.type === 'stage' && n.props.lifecycleKind !== 'alternate' && n.id !== selectedNode.id)
                         .map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
                     </select>
                   </div>
-                  {field('Return condition', 'Điều kiện kết thúc alternate để quay lại.',
+                  {field('Return condition', tr('cmmn.alternateExitConditionToReturn'),
                     selectedNode.props.lifecycleReturnCondition,
                     (v) => patchLifecycle({ lifecycleReturnCondition: v || undefined }), '${documentsComplete}')}
                 </>}
               </>}
               {selectedNode.type === 'stage' && (
                 <div className="field">
-                  <label>Stage transition <Hint text="Auto/User event/Resolve case." /></label>
-                  <select aria-label="Stage transition"
+                  <label>{tr('cmmn.stageTransition')} <Hint text={tr('cmmn.hintAutoUserEvent')} /></label>
+                  <select aria-label={tr('cmmn.stageTransition')}
                     value={selectedNode.props.lifecycleTransition ?? 'auto'}
                     onChange={(e) => patchLifecycle({
                       lifecycleTransition: e.target.value as 'auto' | 'user' | 'resolve',
                     })}>
-                    <option value="auto">Auto</option>
-                    <option value="user">User event</option>
-                    <option value="resolve">Resolve case</option>
+                    <option value="auto">{tr('cmmn.auto')}</option>
+                    <option value="user">{tr('cmmn.userEvent')}</option>
+                    <option value="resolve">{tr('cmmn.resolveCase')}</option>
                   </select>
                 </div>
               )}
               {selectedNode.props.lifecyclePreset === 'approval' && <>
                 <div className="field">
-                  <label>On approve <Hint text="Entry criterion outcome=approve." /></label>
-                  <select aria-label="On approve" value={selectedNode.props.approvalApproveStageId ?? ''}
+                  <label>{tr('cmmn.onApprove')} <Hint text={tr('cmmn.hintEntryApprove')} /></label>
+                  <select aria-label={tr('cmmn.onApprove')} value={selectedNode.props.approvalApproveStageId ?? ''}
                     onChange={(e) => patchLifecycle({ approvalApproveStageId: e.target.value || undefined })}>
                     <option value="">—</option>
                     {graph.nodes.filter((n) => n.type === 'stage').map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
                   </select>
                 </div>
                 <div className="field">
-                  <label>On reject <Hint text="Entry criterion outcome=reject." /></label>
-                  <select aria-label="On reject" value={selectedNode.props.approvalRejectStageId ?? ''}
+                  <label>{tr('cmmn.onReject')} <Hint text={tr('cmmn.hintEntryReject')} /></label>
+                  <select aria-label={tr('cmmn.onReject')} value={selectedNode.props.approvalRejectStageId ?? ''}
                     onChange={(e) => patchLifecycle({ approvalRejectStageId: e.target.value || undefined })}>
                     <option value="">—</option>
                     {graph.nodes.filter((n) => n.type === 'stage').map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
                   </select>
                 </div>
-                {flag('Approval link', 'Duyệt qua link email/mobile.',
+                {flag('Approval link', tr('cmmn.approveViaEmailMobileLink'),
                   selectedNode.props.approvalLinkEnabled,
                   (v) => patchLifecycle({ approvalLinkEnabled: v }))}
               </>}
               {(selectedNode.props.automationKind === 'email'
                 || selectedNode.props.lifecyclePreset === 'email') && <>
-                {field('To', 'Người nhận email.', selectedNode.props.emailTo,
+                {field('To', tr('cmmn.emailRecipient'), selectedNode.props.emailTo,
                   (v) => patchLifecycle({ emailTo: v || undefined }))}
-                {field('Subject', 'Tiêu đề email.', selectedNode.props.emailSubject,
+                {field('Subject', tr('cmmn.emailSubject'), selectedNode.props.emailSubject,
                   (v) => patchLifecycle({ emailSubject: v || undefined }))}
-                {field('Body', 'Nội dung email, dùng ${biến}.', selectedNode.props.emailBody,
+                {field('Body', tr('cmmn.emailContentUseVariable'), selectedNode.props.emailBody,
                   (v) => patchLifecycle({ emailBody: v || undefined }))}
               </>}
               {selectedNode.type === 'serviceTask'
                 && selectedNode.props.automationKind && <>
                 <div className="field">
-                  <label>Automation <Hint text="Delegate lifecycleAutomationTask." /></label>
-                  <select aria-label="Automation kind"
+                  <label>{tr('cmmn.automation')} <Hint text={tr('cmmn.hintDelegateLifecycle')} /></label>
+                  <select aria-label={tr('cmmn.automationKind')}
                     value={selectedNode.props.automationKind}
                     onChange={(e) => patchLifecycle({
                       automationKind: e.target.value as
                         NonNullable<CmmnNodeProps['automationKind']>,
                       delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
                     })}>
-                    <option value="email">Send email</option>
-                    <option value="generateDocument">Generate document</option>
-                    <option value="searchDuplicate">Search duplicate</option>
-                    <option value="updateVariables">Update variables</option>
+                    <option value="email">{tr('cmmn.sendEmail')}</option>
+                    <option value="generateDocument">{tr('cmmn.generateDocument')}</option>
+                    <option value="searchDuplicate">{tr('cmmn.searchDuplicate')}</option>
+                    <option value="updateVariables">{tr('cmmn.updateVariables')}</option>
                   </select>
                 </div>
                 {selectedNode.props.automationKind === 'generateDocument' && (
@@ -953,30 +954,30 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 )}
                 {selectedNode.props.automationKind === 'searchDuplicate'
                   && field('Duplicate key fields',
-                    'Field khóa tìm trùng, cách nhau dấu phẩy.',
+                    tr('cmmn.duplicateCheckKeyFieldsCommaSeparated'),
                     selectedNode.props.duplicateKeyFields,
                     (v) => patchLifecycle({ duplicateKeyFields: v || undefined }),
                     'customerId, loanId')}
                 {selectedNode.props.automationKind === 'updateVariables'
                   && field('Update variables',
-                    'name=value; a=b — value có thể là ${biến}.',
+                    tr('cmmn.nameValueABValueCanBe'),
                     selectedNode.props.updateVariables,
                     (v) => patchLifecycle({ updateVariables: v || undefined }),
                     'status=updated')}
               </>}
               {selectedNode.type !== 'stage' && <>
-                {selectedNode.type !== 'humanTask' && field('Assignee', 'Người xử lý plan item.',
+                {selectedNode.type !== 'humanTask' && field('Assignee', tr('cmmn.planItemAssignee'),
                   selectedNode.props.assignee, (v) => patchLifecycle({ assignee: v || undefined }))}
-                {field('Entry criterion (sentry)', 'Sentry ifPart ${...} để plan item bắt đầu.',
+                {field('Entry criterion (sentry)', tr('cmmn.sentryIfPartForThePlanItemTo'),
                   selectedNode.props.lifecycleCondition,
                   (v) => patchLifecycle({ lifecycleCondition: v || undefined }), '${approved}')}
-                {field('Plan fragment', 'CMMN planFragment/stage grouping.',
+                {field(tr('cmmn.planFragment'), tr('cmmn.hintPlanFragment'),
                   selectedNode.props.lifecycleProcess,
                   (v) => patchLifecycle({ lifecycleProcess: v || undefined }), 'Steps')}
               </>}
               {selectedNode.type === 'humanTask' && <>
                 <div className="field">
-                  <label>Assignee <Hint text="AssignmentTarget: user/group/role/org unit/position/manager/authority/case role/expression. Diagram/Lifecycle/XML cùng data." /></label>
+                  <label>{tr('common.assignee')} <Hint text={tr('cmmn.assignmentTargetUserGroupRoleOrgUnitPosition')} /></label>
                   <AssignmentTargetPicker
                     identity={identity}
                     caseRoles={parseCaseRoles(graph.caseProps?.caseRoles)
@@ -1001,13 +1002,13 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                       routingDecisionKey: v || undefined,
                     }), 'routingDecision'))}
                 {selectedNode.props.lifecyclePreset !== 'approval'
-                  && flag('Approval link', 'Duyệt qua link email/mobile.',
+                  && flag('Approval link', tr('cmmn.approveViaEmailMobileLink'),
                     selectedNode.props.approvalLinkEnabled,
                     (v) => patchLifecycle({ approvalLinkEnabled: v }))}
-                {field('Form', 'Form key gắn task.', selectedNode.props.formKey,
+                {field('Form', tr('cmmn.formKeyAttachedToTheTask'), selectedNode.props.formKey,
                   (v) => patchNode({ formKey: v }), 'loanApplication')}
                 <div className="field">
-                  <label>SLA <Hint text="SLA gắn task (sla:reference)." /></label>
+                  <label>SLA <Hint text={tr('cmmn.sLAAttachedToTheTaskSlaReference')} /></label>
                   <SlaDefinitionPicker identity={identity}
                     value={selectedNode.props.slaKey}
                     onChange={(slaKey) => patchNode({ slaKey })} />
@@ -1017,11 +1018,11 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 'BPMN process key.', selectedNode.props.processKey,
                 (v) => patchNode({ processKey: v }), 'loanApproval')}
               {selectedNode.type === 'caseTask' && <>
-                {field('Case key', 'CMMN case key của case con.',
+                {field('Case key', tr('cmmn.cMMNCaseKeyOfTheChildCase'),
                   selectedNode.props.caseKey,
                   (v) => patchNode({ caseKey: v }))}
                 {flag('Wait for child case',
-                  'Blocking: chờ case con hoàn thành.',
+                  tr('cmmn.blockingWaitForTheChildCaseTo'),
                   selectedNode.props.waitForChild
                     ?? selectedNode.props.blocking !== false,
                   (v) => patchLifecycle({ waitForChild: v }))}
@@ -1047,10 +1048,10 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   selectedNode.props.notificationKey,
                   (v) => patchNode({ notificationKey: v }),
                   'loanTaskNotification')}
-                {field('Custom event', 'Entry custom cần raise.',
+                {field('Custom event', tr('common.customEntryNeedsRaise'),
                   selectedNode.props.customEventKey,
                   (v) => patchNode({ customEventKey: v }), 'loanReminder')}
-                {field('Delegate', 'flowable:delegateExpression, vd ${myDelegate}. Trống + có Service thì dùng serviceRegistryTask.',
+                {field('Delegate', tr('cmmn.flowableDelegateExpressionEGMyDelegateBlankA'),
                   selectedNode.props.delegateExpression,
                   (v) => patchNode({ delegateExpression: v }), '${myDelegate}')}
                 {field('Class', 'flowable:class — FQCN PlanItemJavaDelegate.',
@@ -1065,52 +1066,52 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   selectedNode.props.scriptFormat,
                   (v) => patchNode({ scriptFormat: v }), 'groovy')}
                 <div className="field">
-                  <label>Script <Hint text="Nội dung script chạy khi task active." /></label>
-                  <textarea rows={4} aria-label="Script"
+                  <label>{tr('common.script')} <Hint text={tr('cmmn.scriptContentRunWhenTheTaskIs')} /></label>
+                  <textarea rows={4} aria-label={tr('common.script')}
                     value={selectedNode.props.script ?? ''}
                     onChange={(e) => patchNode({ script: e.target.value })} />
                 </div>
               </>}
               {selectedNode.type === 'httpTask' && <>
                 <div className="field">
-                  <label>Method <Hint text="HTTP method của request." /></label>
+                  <label>{tr('common.method')} <Hint text={tr('cmmn.hTTPMethodOfTheRequest')} /></label>
                   <select value={selectedNode.props.httpMethod ?? 'GET'}
-                    aria-label="HTTP method"
+                    aria-label={tr('cmmn.hTTPMethod')}
                     onChange={(e) => patchNode({ httpMethod: e.target.value })}>
                     {['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].map((m) => (
                       <option key={m} value={m}>{m}</option>
                     ))}
                   </select>
                 </div>
-                {field('URL', 'URL request, có thể chứa ${biến}.',
+                {field('URL', tr('cmmn.requestURLMayContainVariable'),
                   selectedNode.props.httpUrl,
                   (v) => patchNode({ httpUrl: v }), 'https://…')}
-                {field('Headers', 'Mỗi dòng "Name: value".',
+                {field('Headers', tr('cmmn.oneNameValuePerLine'),
                   selectedNode.props.httpHeaders,
                   (v) => patchNode({ httpHeaders: v }))}
-                {field('Body', 'Request body, có thể chứa ${biến}.',
+                {field('Body', tr('cmmn.requestBodyMayContainVariable'),
                   selectedNode.props.httpBody,
                   (v) => patchNode({ httpBody: v }))}
               </>}
               {selectedNode.type === 'signalEventListener'
-                && field('Signal', 'Tên signal chờ (flowable:signalRef).',
+                && field('Signal', tr('cmmn.awaitedSignalNameFlowableSignalRef'),
                   selectedNode.props.signalRef,
                   (v) => patchNode({ signalRef: v }))}
               {selectedNode.type === 'variableEventListener' && <>
-                {field('Variable', 'Tên biến theo dõi thay đổi.',
+                {field('Variable', tr('cmmn.variableNameTrackingChanges'),
                   selectedNode.props.variableName,
                   (v) => patchNode({ variableName: v }))}
                 <div className="field">
-                  <label>Change type <Hint text="Loại thay đổi kích hoạt listener." /></label>
+                  <label>{tr('cmmn.changeType')} <Hint text={tr('cmmn.changeTypeThatTriggersTheListener')} /></label>
                   <select value={selectedNode.props.variableChangeType ?? ''}
-                    aria-label="Variable change type"
+                    aria-label={tr('cmmn.variableChangeType')}
                     onChange={(e) => patchNode({
                       variableChangeType: e.target.value || undefined,
                     })}>
-                    <option value="">Mọi thay đổi</option>
-                    <option value="create">Create only</option>
-                    <option value="update">Update only</option>
-                    <option value="createAndUpdate">Create and update</option>
+                    <option value="">{tr('cmmn.allChanges')}</option>
+                    <option value="create">{tr('cmmn.createOnly')}</option>
+                    <option value="update">{tr('cmmn.updateOnly')}</option>
+                    <option value="createAndUpdate">{tr('cmmn.createAndUpdate')}</option>
                   </select>
                 </div>
               </>}
@@ -1118,21 +1119,21 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 {field('Channel', 'Inbound channel key (Event Registry).',
                   selectedNode.props.channelKey,
                   (v) => patchNode({ channelKey: v }))}
-                {field('Correlation', 'name=${expr}; a=${b} — khớp payload event với biến case.',
+                {field('Correlation', tr('cmmn.nameExprABMatchEventPayload'),
                   selectedNode.props.correlation,
                   (v) => patchNode({ correlation: v }), 'loanId=${loanId}')}
-                {field('Mapping out', 'source=target; a=b — payload event vào biến case.',
+                {field('Mapping out', tr('cmmn.sourceTargetABEventPayloadInto'),
                   selectedNode.props.mappingOut,
                   (v) => patchNode({ mappingOut: v }))}
               </>}
               {selectedNode.type === 'caseFileItem' && <>
-                {field('Definition type', 'definitionType của case file item definition.',
+                {field('Definition type', tr('cmmn.definitionTypeOfTheCaseFileItemDefinition'),
                   selectedNode.props.definitionType,
                   (v) => patchNode({ definitionType: v }))}
                 <div className="field">
-                  <label>Multiplicity <Hint text="Số lượng item (OMG). Engine OSS không chạy case file — deploy bị chặn." /></label>
+                  <label>{tr('cmmn.multiplicity')} <Hint text={tr('cmmn.itemQuantityOMGTheOSSEngineDoes')} /></label>
                   <select value={selectedNode.props.multiplicity ?? 'ExactlyOne'}
-                    aria-label="Multiplicity"
+                    aria-label={tr('cmmn.multiplicity')}
                     onChange={(e) => patchNode({ multiplicity: e.target.value })}>
                     {['ExactlyOne', 'ZeroOrOne', 'ZeroOrMore', 'OneOrMore',
                       'Unspecified'].map((m) => (
@@ -1159,64 +1160,64 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 {field('Timer', 'ISO-8601 duration, vd PT4H.',
                   selectedNode.props.timerDuration,
                   (v) => patchNode({ timerDuration: v }), 'PT4H')}
-                {field('Timer cycle', 'Chu kỳ lặp ISO-8601, vd R3/PT1H (lưu sr:reference).',
+                {field('Timer cycle', tr('cmmn.iSO8601RepeatCycleEGR3'),
                   selectedNode.props.timerCycle,
                   (v) => patchNode({ timerCycle: v }), 'R3/PT1H')}
               </>}
               {(selectedNode.type === 'stage' || selectedNode.type === 'planFragment') && <>
-                {field('Completion', 'Điều kiện hoàn thành, vd ${approved}.',
+                {field('Completion', tr('cmmn.completionConditionEGApproved'),
                   selectedNode.props.completionCondition,
                   (v) => patchNode({ completionCondition: v }))}
-                {flag('Auto complete', 'Stage tự hoàn thành khi hết item bắt buộc.',
+                {flag('Auto complete', tr('cmmn.stageAutoCompletesWhenRequiredItemsAre'),
                   selectedNode.props.autoComplete, (v) => patchNode({ autoComplete: v }))}
               </>}
               {['humanTask', 'task', 'serviceTask', 'scriptTask', 'httpTask',
                 'processTask', 'caseTask', 'decisionTask']
                 .includes(selectedNode.type)
-                && flag('Blocking', 'Blocking: stage chờ task xong. Bỏ chọn = non-blocking (∥).',
+                && flag('Blocking', tr('cmmn.blockingTheStageWaitsForTasksTo'),
                   selectedNode.props.blocking ?? true,
                   (v) => patchNode({ blocking: v }))}
-              {flag('Repeatable', 'Lặp lại được.', selectedNode.props.repeatable,
+              {flag('Repeatable', tr('cmmn.repeatable6f17'), selectedNode.props.repeatable,
                 (v) => patchNode({ repeatable: v }))}
-              {flag('Required', 'Bắt buộc hoàn thành.', selectedNode.props.required,
+              {flag('Required', tr('cmmn.mustComplete'), selectedNode.props.required,
                 (v) => patchNode({ required: v }))}
-              {flag('Manual activation', 'Kích hoạt thủ công.',
+              {flag('Manual activation', tr('cmmn.manualActivation'),
                 selectedNode.props.manualActivation,
                 (v) => patchNode({ manualActivation: v }))}
               {field('Completion-neutral',
-                'Điều kiện ${...}: đúng thì item không chặn stage/case hoàn thành (completionNeutralRule).',
+                tr('cmmn.conditionWhenTrueTheItemDoesNot'),
                 selectedNode.props.completionNeutralRule,
                 (v) => patchNode({ completionNeutralRule: v }), '${optional}')}
-              {flag('Discretionary', 'Item tùy chọn trong planning table.',
+              {flag('Discretionary', tr('cmmn.optionalItemInThePlanningTable'),
                 selectedNode.props.discretionary,
                 (v) => patchNode({ discretionary: v }))}
-              {field('Security policy', 'Security policy key áp cho item.',
+              {field('Security policy', tr('cmmn.securityPolicyKeyAppliedToTheItem'),
                 selectedNode.props.securityPolicyKey,
                 (v) => patchNode({ securityPolicyKey: v }))}
-              {field('Sequence', 'Sequence key đánh số.',
+              {field('Sequence', tr('cmmn.sequenceKeyForNumbering'),
                 selectedNode.props.sequenceKey,
                 (v) => patchNode({ sequenceKey: v }))}
-              {field('Business status', 'Trạng thái nghiệp vụ khi item chạy/xong.',
+              {field('Business status', tr('cmmn.businessStateWhileTheItemRunsCompletes'),
                 selectedNode.props.businessStatus,
                 (v) => patchNode({ businessStatus: v }))}
-              {field('Case view page', 'Page key hiển thị case view.',
+              {field('Case view page', tr('cmmn.pageKeyShowingTheCaseView'),
                 selectedNode.props.caseViewPageKey,
                 (v) => patchNode({ caseViewPageKey: v }))}
-              {field('Category', 'Phân loại item.', selectedNode.props.category,
+              {field('Category', tr('cmmn.itemClassification'), selectedNode.props.category,
                 (v) => patchNode({ category: v }))}
               {selectedNode.props.discretionary && (<>
                 {field('Applicability',
-                  'Điều kiện ${...} để item hiện/áp dụng được trong planning table (applicabilityRule).',
+                  tr('cmmn.conditionForTheItemToShowApply'),
                   selectedNode.props.applicabilityRule,
                   (v) => patchNode({ applicabilityRule: v }), '${amount > 1000}')}
                 <div className="field">
-                  <label>Planning table <Hint text="Stage hoặc human task chứa discretionary item này." /></label>
+                  <label>{tr('cmmn.planningTable')} <Hint text={tr('cmmn.stageOrHumanTaskContainingThisDiscretionary')} /></label>
                   <select value={selectedNode.props.discretionaryParentId ?? ''}
-                    aria-label="Planning table owner"
+                    aria-label={tr('cmmn.planningTableOwner')}
                     onChange={(e) => patchNode({
                       discretionaryParentId: e.target.value || undefined,
                     })}>
-                    <option value="">Stage bao gần nhất</option>
+                    <option value="">{tr('cmmn.nearestEnclosingStage')}</option>
                     {graph.nodes
                       .filter((n) => (n.type === 'stage' || n.type === 'humanTask')
                         && n.id !== selectedNode.id)
@@ -1228,17 +1229,17 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   </select>
                 </div>
                 {field('Planning group',
-                  'Nhóm planning table lồng (planningTableId); trống = nằm trực tiếp trong table của owner.',
+                  tr('cmmn.nestedPlanningTableGroupPlanningTableIdBlankDirectly'),
                   selectedNode.props.planningTableId,
                   (v) => patchNode({ planningTableId: v || undefined }),
                   'vd: docsGroup')}
                 {field('Group parent',
-                  'Parent của nhóm: planning group cha hoặc id stage/human task owner; trống = cấp đầu.',
+                  tr('cmmn.groupParentParentPlanningGroupOrOwner'),
                   selectedNode.props.planningTableParentId,
                   (v) => patchNode({ planningTableParentId: v || undefined }),
                   'vd: reviewStage')}
               </>)}
-              {field('Documentation', 'Mô tả element.', selectedNode.props.documentation,
+              {field('Documentation', tr('cmmn.elementDescription'), selectedNode.props.documentation,
                 (v) => patchNode({ documentation: v }))}
             </>
           ) : selectedEdge ? (
@@ -1248,18 +1249,18 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 <code>{selectedEdge.id}</code>
               </div>
               <div className="field">
-                <label>Kind <Hint text="Entry kích hoạt target; exit kết thúc target." /></label>
-                <select value={selectedEdge.kind} aria-label="Sentry kind"
+                <label>{tr('common.kind')} <Hint text={tr('cmmn.entryActivatesTheTargetExitEndsThe')} /></label>
+                <select value={selectedEdge.kind} aria-label={tr('cmmn.sentryKind')}
                   onChange={(e) => editorRef.current?.updateEdge(selectedEdge.id,
                     { kind: e.target.value as 'entry' | 'exit' })}>
-                  <option value="entry">Entry</option>
-                  <option value="exit">Exit</option>
+                  <option value="entry">{tr('cmmn.entry')}</option>
+                  <option value="exit">{tr('cmmn.exit')}</option>
                 </select>
               </div>
               <div className="field">
-                <label>On <Hint text="Sự kiện của source kích hoạt sentry." /></label>
+                <label>{tr('common.on')} <Hint text={tr('cmmn.sourceEventTriggeringTheSentry')} /></label>
                 <select value={selectedEdge.standardEvent ?? 'complete'}
-                  aria-label="Standard event"
+                  aria-label={tr('cmmn.standardEvent')}
                   onChange={(e) => editorRef.current?.updateEdge(selectedEdge.id,
                     { standardEvent: e.target.value })}>
                   {CMMN_STANDARD_EVENTS.map((event) => (
@@ -1270,7 +1271,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               {field('Condition', 'ifPart, vd ${approved}.', selectedEdge.condition,
                 (v) => editorRef.current?.updateEdge(selectedEdge.id, { condition: v }),
                 '${approved}')}
-              {field('Label', 'Nhãn sentry.', selectedEdge.label,
+              {field('Label', tr('cmmn.sentryLabel'), selectedEdge.label,
                 (v) => editorRef.current?.updateEdge(selectedEdge.id, { label: v }))}
               <p className="muted">
                 {selectedEdge.source} → {selectedEdge.target}
@@ -1279,9 +1280,9 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           ) : (
             <>
               <div className="bpmn-properties-title">
-                <span>Case</span><code>{key}</code>
+                <span>{tr('common.case')}</span><code>{key}</code>
               </div>
-              {field('Security policy', 'Security policy key của case.',
+              {field('Security policy', tr('cmmn.caseSecurityPolicyKey'),
                 graph.caseProps?.securityPolicyKey,
                 (v) => patchCase({ securityPolicyKey: v }))}
               <div className="field">
@@ -1298,46 +1299,46 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   }}
                 />
               </div>
-              {field('Sequence', 'Sequence key đánh số case.',
+              {field('Sequence', tr('cmmn.sequenceKeyNumberingCases'),
                 graph.caseProps?.sequenceKey,
                 (v) => patchCase({ sequenceKey: v }))}
-              {field('Sequence variable', 'Biến nhận số đã format.',
+              {field('Sequence variable', tr('cmmn.variableReceivingTheFormattedNumber'),
                 graph.caseProps?.sequenceVariable,
                 (v) => patchCase({ sequenceVariable: v }))}
-              {field('Business status', 'Trạng thái nghiệp vụ mặc định.',
+              {field('Business status', tr('cmmn.defaultBusinessState'),
                 graph.caseProps?.businessStatus,
                 (v) => patchCase({ businessStatus: v }))}
-              {field('Case view page', 'Page key hiển thị case view.',
+              {field('Case view page', tr('cmmn.pageKeyShowingTheCaseView'),
                 graph.caseProps?.caseViewPageKey,
                 (v) => patchCase({ caseViewPageKey: v }))}
-              {field('Initiator', 'Biến lưu người khởi tạo, vd initiator.',
+              {field('Initiator', tr('cmmn.variableStoringTheInitiatorEGInitiator'),
                 graph.caseProps?.initiator,
                 (v) => patchCase({ initiator: v }), 'initiator')}
-              {field('Candidate starters', 'Group được start case, cách nhau dấu phẩy.',
+              {field('Candidate starters', tr('cmmn.groupsAllowedToStartTheCaseComma'),
                 graph.caseProps?.candidateStarterGroups,
                 (v) => patchCase({ candidateStarterGroups: v }))}
               {field('Case roles',
-                'role:group1,group2; role2 — XML cmmn:caseRoles/role, group giữ ở sr:reference.',
+                tr('cmmn.roleGroup1Group2Role2XMLCmmnCaseRoles'),
                 graph.caseProps?.caseRoles,
                 (v) => patchCase({ caseRoles: v }),
                 'reviewer:loan-reviewers; approver')}
-              {field('Category', 'Phân loại case.', graph.caseProps?.category,
+              {field('Category', tr('cmmn.caseClassification'), graph.caseProps?.category,
                 (v) => patchCase({ category: v }))}
               {flag('Documents on root only',
-                'Tài liệu của case con/task gắn vào root case; root hiện ở con.',
+                tr('cmmn.childCaseTaskDocumentsAttachToThe'),
                 graph.caseProps?.documentsOnlyOnRootInstance === true
                   || String(graph.caseProps?.documentsOnlyOnRootInstance) === 'true',
                 (v) => patchCase({ documentsOnlyOnRootInstance: v || undefined }))}
               {field('Document folder path',
-                'Thư mục con cho file upload, vd Hồ sơ/Gốc.',
+                tr('cmmn.subfolderForUploadedFilesEGRecords'),
                 graph.caseProps?.documentFolderPath,
-                (v) => patchCase({ documentFolderPath: v }), 'Hồ sơ/Gốc')}
-              {field('Documentation', 'Mô tả case.',
+                (v) => patchCase({ documentFolderPath: v }), tr('cmmn.recordsRoot'))}
+              {field('Documentation', tr('cmmn.caseDescription'),
                 graph.caseProps?.documentation,
                 (v) => patchCase({ documentation: v }))}
               <div className="field">
-                <label>Data contract <Hint text="Mỗi dòng name:type, * cuối = bắt buộc. Vd approved:boolean*" /></label>
-                <textarea rows={4} aria-label="Data contract"
+                <label>{tr('common.dataContract')} <Hint text={tr('cmmn.oneNameTypePerLineTrailingRequired')} /></label>
+                <textarea rows={4} aria-label={tr('common.dataContract')}
                   value={formatDataContract(graph.variables)}
                   onChange={(e) => {
                     const variables = parseDataContract(e.target.value);
@@ -1347,9 +1348,9 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     });
                   }} />
               </div>
-              <div className="bpmn-properties-title">Where-used</div>
+              <div className="bpmn-properties-title">{tr('common.whereUsed')}</div>
               {whereUsed.length === 0 && <p className="muted">—</p>}
-              <div className="bpmn-where-used" aria-label="Where used">
+              <div className="bpmn-where-used" aria-label={tr('cmmn.whereUsed')}>
                 {whereUsed.map((item) => (
                   <button key={`${item.kind}-${item.key}`} type="button"
                     title={item.nodeIds.length
@@ -1364,16 +1365,16 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 ))}
               </div>
               <p className="muted">
-                <LayoutOutlined aria-hidden /> Chọn element/sentry
+                <LayoutOutlined aria-hidden /> {tr('cmmn.selectElementSentry')}
               </p>
             </>
           )}
         </aside>
       </div>
       {showSim && (
-        <div className="modeling-run-panel" aria-label="Case simulation">
+        <div className="modeling-run-panel" aria-label={tr('cmmn.caseSimulation')}>
           <div className="bpmn-sim-controls">
-            <IconBtn label="Step simulation"
+            <IconBtn label={tr('common.stepSimulation')}
               onClick={() => simRef.current && applySim(simRef.current.step())}>
               <StepForwardOutlined /></IconBtn>
             <IconBtn label={simPlaying ? 'Pause simulation' : 'Play simulation'}
@@ -1381,7 +1382,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               onClick={() => setSimPlaying((v) => !v)}>
               {simPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
             </IconBtn>
-            <IconBtn label="Reset simulation" onClick={resetSim}>
+            <IconBtn label={tr('common.resetSimulation')} onClick={resetSim}>
               <ReloadOutlined /></IconBtn>
             <span className="badge">
               step {simState?.stepCount ?? 0}
@@ -1394,11 +1395,11 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     .filter((v) => v === status).length}
                 </span>
               ))}
-            <Hint text="Click user/timer event trên canvas để trigger; item available click để plan/start; sentry condition xét biến dưới." />
+            <Hint text={tr('cmmn.clickAUserTimerEventOnThe')} />
           </div>
           <div className="field">
-            <label>Variables <Hint text="JSON biến case cho sentry condition/completion." /></label>
-            <textarea value={variablesText} aria-label="Simulation variables JSON"
+            <label>{tr('common.variables')} <Hint text={tr('cmmn.caseVariablesJSONForSentryConditionCompletion')} /></label>
+            <textarea value={variablesText} aria-label={tr('cmmn.simulationVariablesJSON')}
               rows={3}
               onChange={(e) => {
                 setVariablesText(e.target.value);
@@ -1412,7 +1413,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           </div>
           {simState && graph.nodes.some(
             (n) => simState.status[n.id] === 'available') && (
-            <div className="bpmn-sim-choices" aria-label="Trigger available">
+            <div className="bpmn-sim-choices" aria-label={tr('cmmn.triggerAvailable')}>
               {graph.nodes
                 .filter((n) => simState.status[n.id] === 'available')
                 .map((node) => (
@@ -1426,7 +1427,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
             </div>
           )}
           {simState && simState.log.length > 0 && (
-            <ol className="bpmn-sim-log" aria-label="Simulation log">
+            <ol className="bpmn-sim-log" aria-label={tr('common.simulationLog')}>
               {simState.log.map((entry, index) => (
                 <li key={index}>
                   <button type="button" className="bpmn-problem-link"
@@ -1444,8 +1445,8 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
       {showStart && (
         <div className="modeling-run-panel">
           <div className="field">
-            <label>Variables <Hint text="JSON biến case khi start." /></label>
-            <textarea value={variablesText} aria-label="Variables JSON" rows={4}
+            <label>{tr('common.variables')} <Hint text={tr('cmmn.caseVariablesJSONAtStart')} /></label>
+            <textarea value={variablesText} aria-label={tr('cmmn.variablesJSON')} rows={4}
               onChange={(e) => setVariablesText(e.target.value)} />
           </div>
           <button type="button" className="btn" disabled={busy || loading}
@@ -1454,9 +1455,9 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               if (dirty || deployedVersion == null) await deploy();
               const result = await modelingApi.startCmmn(identity, key, variables);
               setStartResult(JSON.stringify(result, null, 2));
-              setNotice(`Đã start ${result.caseDefinitionKey}: ${result.caseInstanceId}`);
+              setNotice(tr('common.startedfa5d', [result.caseDefinitionKey, result.caseInstanceId]));
             })}>
-            <PlayCircleOutlined aria-hidden /> Start case
+            <PlayCircleOutlined aria-hidden /> {tr('cmmn.startCase')}
           </button>
           {startResult && <pre>{startResult}</pre>}
         </div>

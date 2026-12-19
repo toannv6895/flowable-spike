@@ -1,3 +1,4 @@
+import { formatDateTime, t as tr } from '../../i18n';
 import type { ReactNode } from 'react';
 import { Tooltip } from 'antd';
 import {
@@ -36,7 +37,7 @@ export function SlaChip({ sla }: { sla?: SlaWorkIndicator | null }) {
 const fmt = (value?: string | null): string => {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('vi-VN');
+  return Number.isNaN(date.getTime()) ? value : formatDateTime(date);
 };
 
 /** Khối SLA trong detail: chip + reaction/completion due + suspended. */
@@ -52,13 +53,13 @@ export function SlaDetail({ sla }: { sla?: SlaWorkIndicator | null }) {
           {sla.definitionVersion != null ? ` v${sla.definitionVersion}` : ''}
         </span>
       )}
-      {sla.reactionDue && <span>Reaction: {fmt(sla.reactionDue)}</span>}
-      {sla.completionDue && <span>Completion: {fmt(sla.completionDue)}</span>}
+      {sla.reactionDue && <span>{tr('sla.reaction')} {fmt(sla.reactionDue)}</span>}
+      {sla.completionDue && <span>{tr('sla.completiond665')} {fmt(sla.completionDue)}</span>}
       {status === 'suspended' && sla.suspendedAt && (
-        <span>Suspended: {fmt(sla.suspendedAt)}</span>
+        <span>{tr('sla.suspended')} {fmt(sla.suspendedAt)}</span>
       )}
       {sla.suspendedTotalSeconds ? (
-        <span>Paused: {formatDurationSeconds(sla.suspendedTotalSeconds)}</span>
+        <span>{tr('sla.paused')} {formatDurationSeconds(sla.suspendedTotalSeconds)}</span>
       ) : null}
       {sla.timezone && <span className="muted">{sla.timezone}</span>}
     </div>

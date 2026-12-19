@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import {
   ComponentValidation, FormComponent, isDisplayComponent, Locale,
   resolveLabel,
@@ -20,17 +21,17 @@ export interface FieldValidationError {
 
 const MESSAGES = {
   vi: {
-    required: (label: string) => `${label} là bắt buộc.`,
-    pattern: (label: string) => `${label} không đúng định dạng.`,
-    min: (label: string, value: number) => `${label} phải >= ${value}.`,
-    max: (label: string, value: number) => `${label} phải <= ${value}.`,
+    required: (label: string) => tr('form.isRequired', [label]),
+    pattern: (label: string) => tr('form.isNotInTheCorrectFormat', [label]),
+    min: (label: string, value: number) => tr('form.mustBe0dd8', [label, value]),
+    max: (label: string, value: number) => tr('form.mustBe', [label, value]),
     minLength: (label: string, value: number) =>
-      `${label} phải có ít nhất ${value} ký tự.`,
+      tr('form.mustHaveAtLeastCharacters', [label, value]),
     maxLength: (label: string, value: number) =>
-      `${label} không được quá ${value} ký tự.`,
-    email: (label: string) => `${label} phải là email hợp lệ.`,
-    url: (label: string) => `${label} phải là URL hợp lệ.`,
-    custom: (label: string) => `${label} không hợp lệ.`,
+      tr('form.mustNotExceedCharacters', [label, value]),
+    email: (label: string) => tr('form.mustBeAValidEmail', [label]),
+    url: (label: string) => tr('form.mustBeAValidURL', [label]),
+    custom: (label: string) => tr('form.isInvalid', [label]),
   },
   en: {
     required: (label: string) => `${label} is required.`,
@@ -255,7 +256,7 @@ export function validateComponents(
           if (row && typeof row === 'object' && !Array.isArray(row)) {
             walk(component.components ?? [],
               { ...scope, ...(row as Record<string, unknown>) },
-              `${label} · ${locale === 'vi' ? 'Dòng' : 'Row'} ${index + 1}: `);
+              `${label} · ${tr('common.row')} ${index + 1}: `);
           }
         });
         continue;

@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ApartmentOutlined, ArrowRightOutlined, BranchesOutlined,
@@ -26,12 +27,12 @@ import { AccessPanel } from '../AccessPanel';
 type View = OrgResource | 'resolve' | 'access';
 
 const VIEW_TABS: { view: View; label: string; icon: React.ReactNode }[] = [
-  { view: 'units', label: 'Units', icon: <ApartmentOutlined aria-hidden /> },
-  { view: 'positions', label: 'Positions', icon: <IdcardOutlined aria-hidden /> },
-  { view: 'users', label: 'Users', icon: <TeamOutlined aria-hidden /> },
-  { view: 'delegates', label: 'Delegates', icon: <SwapOutlined aria-hidden /> },
-  { view: 'resolve', label: 'Resolve', icon: <BranchesOutlined aria-hidden /> },
-  { view: 'access', label: 'Groups/Roles', icon: <SafetyCertificateOutlined aria-hidden /> },
+  { view: 'units', get label() { return tr('org.units'); }, icon: <ApartmentOutlined aria-hidden /> },
+  { view: 'positions', get label() { return tr('org.positions'); }, icon: <IdcardOutlined aria-hidden /> },
+  { view: 'users', get label() { return tr('common.users'); }, icon: <TeamOutlined aria-hidden /> },
+  { view: 'delegates', get label() { return tr('org.delegates'); }, icon: <SwapOutlined aria-hidden /> },
+  { view: 'resolve', get label() { return tr('common.resolve'); }, icon: <BranchesOutlined aria-hidden /> },
+  { view: 'access', get label() { return tr('org.groupsRoles'); }, icon: <SafetyCertificateOutlined aria-hidden /> },
 ];
 
 interface FormState {
@@ -92,7 +93,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
           tree: partial.tree ?? null,
         });
         setSource('api');
-        if (failures.length > 0) toastWarning(`Thiếu: ${failures.join(', ')}`);
+        if (failures.length > 0) toastWarning(tr('org.missing', [failures.join(', ')]));
       }
     } finally {
       setLoading(false);
@@ -142,7 +143,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
 
   if (!data) {
     return <section className="card empty-state"><ApartmentOutlined aria-hidden />
-      <span>Loading…</span></section>;
+      <span>{tr('common.loading01fc')}</span></section>;
   }
 
   const matches = (text: string) => text.toLowerCase()
@@ -222,13 +223,13 @@ export function OrgPanel({ identity }: { identity: Identity }) {
       const payload = payloadOf(form);
       if (form.id) await orgApi.update(identity, form.kind, form.id, payload);
       else await orgApi.create(identity, form.kind, payload);
-      toastSuccess('Đã lưu');
+      toastSuccess(tr('common.saved'));
       setForm(null);
       await load();
     } catch (error) {
       if (source === 'seed' && isOrgFallbackError(error)) {
         applyLocal(form);
-        toastInfo('Đã lưu · seed');
+        toastInfo(tr('org.savedSeed'));
         setForm(null);
       } else {
         toastError(describe(error));
@@ -239,10 +240,10 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   };
 
   const removeRow = async (kind: OrgResource, id: string, label: string) => {
-    if (!window.confirm(`Xóa ${label}?`)) return;
+    if (!window.confirm(tr('org.delete', [label]))) return;
     try {
       await orgApi.remove(identity, kind, id);
-      toastSuccess('Đã xóa');
+      toastSuccess(tr('org.deleted'));
       if (form?.id === id) setForm(null);
       await load();
     } catch (error) {
@@ -266,7 +267,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
         return next;
       });
       if (form?.id === id) setForm(null);
-      toastInfo('Đã xóa · seed');
+      toastInfo(tr('org.deletedSeed'));
     }
   };
 
@@ -328,43 +329,43 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   const fieldsOf = (current: FormState): FieldDef[] => {
     switch (current.kind) {
       case 'units': return [
-        { name: 'code', label: 'Code', type: 'text', required: true },
-        { name: 'name', label: 'Tên', type: 'text', required: true },
-        { name: 'parentId', label: 'Parent unit', type: 'select', options: unitOptions },
-        { name: 'managerUserId', label: 'Manager', type: 'select', options: userOptions },
+        { name: 'code', label: tr('org.code'), type: 'text', required: true },
+        { name: 'name', label: tr('common.name60f6'), type: 'text', required: true },
+        { name: 'parentId', label: tr('org.parentUnit'), type: 'select', options: unitOptions },
+        { name: 'managerUserId', label: tr('org.manager'), type: 'select', options: userOptions },
       ];
       case 'positions': return [
-        { name: 'code', label: 'Code', type: 'text', required: true },
-        { name: 'name', label: 'Tên', type: 'text', required: true },
-        { name: 'unitId', label: 'Unit', type: 'select', options: unitOptions },
-        { name: 'level', label: 'Level', type: 'number' },
-        { name: 'authorityLimit', label: 'Authority limit', type: 'number', required: true },
+        { name: 'code', label: tr('org.code'), type: 'text', required: true },
+        { name: 'name', label: tr('common.name60f6'), type: 'text', required: true },
+        { name: 'unitId', label: tr('common.unit'), type: 'select', options: unitOptions },
+        { name: 'level', label: tr('common.level'), type: 'number' },
+        { name: 'authorityLimit', label: tr('org.authorityLimit'), type: 'number', required: true },
       ];
       case 'users': return [
-        { name: 'id', label: 'User ID', type: 'text', required: true },
-        { name: 'name', label: 'Tên', type: 'text', required: true },
-        { name: 'email', label: 'Email', type: 'text' },
-        { name: 'unitId', label: 'Unit', type: 'select', options: unitOptions },
-        { name: 'positionCode', label: 'Position', type: 'select', options: positionOptions },
-        { name: 'managerUserId', label: 'Manager', type: 'select', options: userOptions },
+        { name: 'id', label: tr('org.userID'), type: 'text', required: true },
+        { name: 'name', label: tr('common.name60f6'), type: 'text', required: true },
+        { name: 'email', label: tr('common.email'), type: 'text' },
+        { name: 'unitId', label: tr('common.unit'), type: 'select', options: unitOptions },
+        { name: 'positionCode', label: tr('common.position893e'), type: 'select', options: positionOptions },
+        { name: 'managerUserId', label: tr('org.manager'), type: 'select', options: userOptions },
       ];
       case 'delegates': return [
-        { name: 'delegatorUserId', label: 'User', type: 'select', options: userOptions, required: true },
-        { name: 'delegateUserId', label: 'Delegate', type: 'select', options: userOptions, required: true },
-        { name: 'scope', label: 'Scope', type: 'select', options: [
+        { name: 'delegatorUserId', label: tr('common.user'), type: 'select', options: userOptions, required: true },
+        { name: 'delegateUserId', label: tr('common.delegate'), type: 'select', options: userOptions, required: true },
+        { name: 'scope', label: tr('common.scope'), type: 'select', options: [
           { value: 'ALL', label: 'ALL' },
           { value: 'APPROVAL', label: 'APPROVAL' },
           { value: 'ASSIGNMENT', label: 'ASSIGNMENT' },
         ] },
-        { name: 'startsAt', label: 'Từ', type: 'date' },
-        { name: 'endsAt', label: 'Đến', type: 'date' },
-        { name: 'reason', label: 'Lý do', type: 'text' },
+        { name: 'startsAt', label: tr('common.from'), type: 'date' },
+        { name: 'endsAt', label: tr('common.to'), type: 'date' },
+        { name: 'reason', label: tr('common.reason'), type: 'text' },
       ];
     }
   };
 
   const formTitle = form
-    ? `${form.id ? 'Sửa' : 'Thêm'} ${{
+    ? `${form.id ? tr('common.edit') : tr('common.add9b1c')} ${{
       units: 'unit', positions: 'position', users: 'user', delegates: 'delegate',
     }[form.kind]}`
     : '';
@@ -382,7 +383,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
               style={{ paddingLeft: 6 + depth * 18 }}>
               {node.children.length > 0 ? (
                 <button type="button" className="org-tree-toggle"
-                  aria-label={isCollapsed ? `Mở ${node.name}` : `Thu ${node.name}`}
+                  aria-label={isCollapsed ? tr('org.open', [node.name]) : `Thu ${node.name}`}
                   aria-expanded={!isCollapsed}
                   onClick={() => setCollapsed((prev) => {
                     const next = new Set(prev);
@@ -405,11 +406,11 @@ export function OrgPanel({ identity }: { identity: Identity }) {
               </button>
               {selectedUnitId === node.id && (
                 <span className="org-row-actions">
-                  <IconBtn label={`Thêm unit con của ${node.name}`}
+                  <IconBtn label={tr('org.addChildUnitOf', [node.name])}
                     onClick={() => newUnit(node.id)}><PlusOutlined /></IconBtn>
-                  <IconBtn label={`Sửa ${node.name}`}
+                  <IconBtn label={tr('common.edit6d35', [node.name])}
                     onClick={() => editUnit(node.id)}><EditOutlined /></IconBtn>
-                  <IconBtn label={`Xóa ${node.name}`} danger
+                  <IconBtn label={tr('common.delete0514', [node.name])} danger
                     onClick={() => void removeRow('units', node.id, node.name)}>
                     <DeleteOutlined /></IconBtn>
                 </span>
@@ -459,8 +460,8 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   const rowActions = (kind: OrgResource, id: string, label: string,
     onEdit: () => void) => (
     <span className="org-row-actions">
-      <IconBtn label={`Sửa ${label}`} onClick={onEdit}><EditOutlined /></IconBtn>
-      <IconBtn label={`Xóa ${label}`} danger
+      <IconBtn label={tr('common.edit6d35', [label])} onClick={onEdit}><EditOutlined /></IconBtn>
+      <IconBtn label={tr('common.delete0514', [label])} danger
         onClick={() => void removeRow(kind, id, label)}><DeleteOutlined /></IconBtn>
     </span>
   );
@@ -485,7 +486,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   return (
     <div className="org-panel">
       <div className="org-toolbar">
-        <div className="tabs org-tabs" role="tablist" aria-label="Organization">
+        <div className="tabs org-tabs" role="tablist" aria-label={tr('common.organization')}>
           {VIEW_TABS.map(({ view: tabView, label, icon }) => (
             <button key={tabView} type="button" role="tab"
               aria-selected={view === tabView}
@@ -501,7 +502,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
         {view !== 'resolve' && view !== 'access' && (
           <span className="org-search">
             <SearchOutlined aria-hidden />
-            <input aria-label="Tìm" placeholder="Tìm…" value={query}
+            <input aria-label={tr('common.search')} placeholder={tr('common.search7bed')} value={query}
               onChange={(e) => setQuery(e.target.value)} />
           </span>
         )}
@@ -509,7 +510,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
           <span aria-hidden className={`status-dot ${source === 'api' ? 'clean' : 'dirty'}`} />
           {source === 'api' ? 'API' : 'seed'}
         </span>
-        <IconBtn label="Tải lại" disabled={loading} onClick={() => void load()}>
+        <IconBtn label={tr('common.refresh')} disabled={loading} onClick={() => void load()}>
           <ReloadOutlined spin={loading} />
         </IconBtn>
         {addButton}
@@ -523,7 +524,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
 
           {view === 'units' && (
             <div className="org-units">
-              <section className="card org-tree-card" aria-label="Org unit tree">
+              <section className="card org-tree-card" aria-label={tr('org.orgUnitTree')}>
                 {tree.length === 0
                   ? <p className="muted">—</p> : renderTree(tree, 0)}
               </section>
@@ -534,12 +535,12 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                       {selectedUnit.code && <> <code>{selectedUnit.code}</code></>}
                     </h2>
                     <div className="props-grid">
-                      <div><label>Manager</label>
+                      <div><label>{tr('org.manager')}</label>
                         <div>{userLabel(selectedUnit.managerUserId)}</div></div>
-                      <div><label>Parent</label>
+                      <div><label>{tr('org.parent')}</label>
                         <div>{unitName(selectedUnit.parentId)}</div></div>
                     </div>
-                    <h3><IdcardOutlined aria-hidden /> Positions</h3>
+                    <h3><IdcardOutlined aria-hidden /> {tr('org.positions')}</h3>
                     <div className="org-chips">
                       {data.positions.filter((p) => p.unitId === selectedUnit.id)
                         .map((p) => (
@@ -550,8 +551,8 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                       {data.positions.every((p) => p.unitId !== selectedUnit.id)
                         && <span className="muted">—</span>}
                     </div>
-                    <h3><TeamOutlined aria-hidden /> Users</h3>
-                    <table aria-label="Users in unit">
+                    <h3><TeamOutlined aria-hidden /> {tr('common.users')}</h3>
+                    <table aria-label={tr('org.usersInUnit')}>
                       <tbody>
                         {data.users.filter((u) => u.unitId === selectedUnit.id)
                           .map((u) => (
@@ -573,10 +574,10 @@ export function OrgPanel({ identity }: { identity: Identity }) {
 
           {view === 'positions' && (
             <section className="card org-table-card">
-              <table aria-label="Positions">
+              <table aria-label={tr('org.positions')}>
                 <thead><tr>
-                  <th>Position</th><th>Unit</th><th>Level</th>
-                  <th>Authority limit</th><th aria-label="Actions" />
+                  <th>{tr('common.position893e')}</th><th>{tr('common.unit')}</th><th>{tr('common.level')}</th>
+                  <th>{tr('org.authorityLimit')}</th><th aria-label={tr('common.actions')} />
                 </tr></thead>
                 <tbody>
                   {data.positions
@@ -604,10 +605,10 @@ export function OrgPanel({ identity }: { identity: Identity }) {
 
           {view === 'users' && (
             <section className="card org-table-card">
-              <table aria-label="Users">
+              <table aria-label={tr('common.users')}>
                 <thead><tr>
-                  <th>User</th><th>Email</th><th>Unit</th><th>Position</th>
-                  <th>Manager</th><th aria-label="Actions" />
+                  <th>{tr('common.user')}</th><th>{tr('common.email')}</th><th>{tr('common.unit')}</th><th>{tr('common.position893e')}</th>
+                  <th>{tr('org.manager')}</th><th aria-label={tr('common.actions')} />
                 </tr></thead>
                 <tbody>
                   {data.users
@@ -638,10 +639,10 @@ export function OrgPanel({ identity }: { identity: Identity }) {
 
           {view === 'delegates' && (
             <section className="card org-table-card">
-              <table aria-label="Delegates">
+              <table aria-label={tr('org.delegates')}>
                 <thead><tr>
-                  <th>User</th><th aria-label="Delegate to" /><th>Delegate</th>
-                  <th>Scope</th><th>Từ</th><th>Đến</th><th>Lý do</th><th aria-label="Actions" />
+                  <th>{tr('common.user')}</th><th aria-label={tr('org.delegateTo')} /><th>{tr('common.delegate')}</th>
+                  <th>{tr('common.scope')}</th><th>{tr('common.from')}</th><th>{tr('common.to')}</th><th>{tr('common.reason')}</th><th aria-label={tr('common.actions')} />
                 </tr></thead>
                 <tbody>
                   {data.delegates
@@ -676,13 +677,13 @@ export function OrgPanel({ identity }: { identity: Identity }) {
           {view === 'resolve' && (
             <div className="grid-2 org-resolve">
               <section className="card">
-                <h2><BranchesOutlined aria-hidden /> Resolve
+                <h2><BranchesOutlined aria-hidden /> {tr('common.resolve')}
                   {steps && <span className="org-source">
                     <span aria-hidden className={`status-dot ${stepsSource === 'api' ? 'clean' : 'dirty'}`} />
                     {stepsSource === 'api' ? 'API' : 'seed'}</span>}
                 </h2>
                 <div className="field">
-                  <label htmlFor="org-rule">Rule</label>
+                  <label htmlFor="org-rule">{tr('common.rule')}</label>
                   <select id="org-rule" value={rule}
                     onChange={(e) => setRule(e.target.value)}>
                     {RESOLVE_RULES.map((r) => (
@@ -691,7 +692,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="org-resolve-user">User</label>
+                  <label htmlFor="org-resolve-user">{tr('common.user')}</label>
                   <select id="org-resolve-user" value={resolveUserId}
                     onChange={(e) => setResolveUserId(e.target.value)}>
                     {userOptions.map((option) => (
@@ -702,7 +703,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 </div>
                 {rule === 'position' && (
                   <div className="field">
-                    <label htmlFor="org-resolve-position">Position</label>
+                    <label htmlFor="org-resolve-position">{tr('common.position893e')}</label>
                     <select id="org-resolve-position" value={resolvePositionCode}
                       onChange={(e) => setResolvePositionCode(e.target.value)}>
                       {positionOptions.map((option) => (
@@ -714,7 +715,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 )}
                 {rule === 'authority' && (
                   <div className="field">
-                    <label htmlFor="org-resolve-amount">Amount</label>
+                    <label htmlFor="org-resolve-amount">{tr('org.amount')}</label>
                     <input id="org-resolve-amount" type="number" min="0"
                       value={resolveAmount}
                       onChange={(e) => setResolveAmount(e.target.value)} />
@@ -726,19 +727,19 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                     || (rule === 'authority' && (resolveAmount.trim() === ''
                       || !Number.isFinite(Number(resolveAmount))))}
                   onClick={() => void runResolve()}>
-                  <BranchesOutlined aria-hidden /> Resolve
+                  <BranchesOutlined aria-hidden /> {tr('common.resolve')}
                 </button>
                 {steps && <div className="org-result">{chainView(steps)}</div>}
               </section>
 
               <section className="card">
-                <h2><SafetyCertificateOutlined aria-hidden /> Approval
+                <h2><SafetyCertificateOutlined aria-hidden /> {tr('common.approval')}
                   {approval && <span className="org-source">
                     <span aria-hidden className={`status-dot ${approvalSource === 'api' ? 'clean' : 'dirty'}`} />
                     {approvalSource === 'api' ? 'API' : 'seed'}</span>}
                 </h2>
                 <div className="field">
-                  <label htmlFor="org-approver">Approver</label>
+                  <label htmlFor="org-approver">{tr('org.approver')}</label>
                   <select id="org-approver" value={approverId}
                     onChange={(e) => setApproverId(e.target.value)}>
                     {userOptions.map((option) => (
@@ -748,7 +749,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="org-initiator">Initiator</label>
+                  <label htmlFor="org-initiator">{tr('org.initiator')}</label>
                   <select id="org-initiator" value={initiatorId}
                     onChange={(e) => setInitiatorId(e.target.value)}>
                     {userOptions.map((option) => (
@@ -758,14 +759,14 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="org-amount">Amount</label>
+                  <label htmlFor="org-amount">{tr('org.amount')}</label>
                   <input id="org-amount" type="number" min="0" value={amount}
                     onChange={(e) => setAmount(e.target.value)} />
                 </div>
                 <button type="button" className="btn"
                   disabled={busy || !approverId || !initiatorId || amount.trim() === ''}
                   onClick={() => void runApproval()}>
-                  <SafetyCertificateOutlined aria-hidden /> Check
+                  <SafetyCertificateOutlined aria-hidden /> {tr('org.check')}
                 </button>
                 {approval && (
                   <div className="org-result">
@@ -813,7 +814,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
           <section className="card org-form" aria-label={formTitle}>
             <div className="org-form-head">
               <h2>{formTitle}</h2>
-              <IconBtn label="Đóng" onClick={() => setForm(null)}>
+              <IconBtn label={tr('common.close')} onClick={() => setForm(null)}>
                 <CloseOutlined /></IconBtn>
             </div>
             {fieldsOf(form).map((field) => (
@@ -851,9 +852,9 @@ export function OrgPanel({ identity }: { identity: Identity }) {
             ))}
             <div className="row">
               <button type="button" className="btn" disabled={busy || !formValid}
-                onClick={() => void saveForm()}>Lưu</button>
+                onClick={() => void saveForm()}>{tr('common.save')}</button>
               <button type="button" className="btn secondary"
-                onClick={() => setForm(null)}>Hủy</button>
+                onClick={() => setForm(null)}>{tr('common.cancel')}</button>
             </div>
           </section>
         )}

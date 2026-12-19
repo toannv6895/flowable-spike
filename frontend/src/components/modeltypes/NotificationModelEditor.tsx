@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useState } from 'react';
 import { Button, Checkbox, Input, Select } from 'antd';
 import {
@@ -68,7 +69,7 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
         : await modelTypesApi.notificationPreview(
           identity, modelKey, body);
       setResult(outcome.items);
-      if (send) toastSuccess('Đã xếp hàng (QUEUED)');
+      if (send) toastSuccess(tr('modelTypes.queuedQUEUED'));
     } catch (e) {
       toastError(describeError(e));
     } finally {
@@ -83,21 +84,21 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
         <>
           <Button icon={<EyeOutlined aria-hidden />} loading={busy}
             onClick={() => void run(false)}>
-            Xem thử
+            {tr('common.preview')}
           </Button>
           <Button icon={<SendOutlined aria-hidden />} loading={busy}
             onClick={() => void run(true)}>
-            Gửi thử
+            {tr('modelTypes.sendTest')}
           </Button>
         </>
       )}>
       <div className="doc-model-fields">
-        <Field label="Tên">
-          <Input aria-label="Tên" value={c.name}
+        <Field label={tr('common.name60f6')}>
+          <Input aria-label={tr('common.name60f6')} value={c.name}
             onChange={(e) => state.patch({ name: e.target.value })} />
         </Field>
-        <Field label="Biến xem thử (JSON)">
-          <Input aria-label="Biến xem thử" value={variables}
+        <Field label={tr('modelTypes.previewVariablesJSON')}>
+          <Input aria-label={tr('modelTypes.previewVariables')} value={variables}
             onChange={(e) => setVariables(e.target.value)} />
         </Field>
       </div>
@@ -106,8 +107,8 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
         onChange={(inputParameters) => state.patch({ inputParameters })} />
 
       <div className="row" style={{ gap: 8, marginTop: 12 }}>
-        <strong>Entries</strong>
-        <IconBtn label="Thêm entry" onClick={() => state.patch({
+        <strong>{tr('modelTypes.entries')}</strong>
+        <IconBtn label={tr('modelTypes.addEntry')} onClick={() => state.patch({
           entries: [...c.entries, newEntry()],
         })}>
           <PlusOutlined />
@@ -119,7 +120,7 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
           <div className="row"
             style={{ justifyContent: 'space-between' }}>
             <strong>{entry.event}</strong>
-            <IconBtn label={`Xoá entry ${index + 1}`} danger
+            <IconBtn label={tr('modelTypes.deleteEntry', [index + 1])} danger
               onClick={() => state.patch({
                 entries: c.entries.filter((_, i) => i !== index),
               })}>
@@ -127,14 +128,14 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
             </IconBtn>
           </div>
           <div className="doc-model-fields">
-            <Field label="Event">
+            <Field label={tr('common.event')}>
               <Select aria-label={`Event ${index + 1}`}
-                value={entry.event} options={EVENTS}
+                value={entry.event} options={EVENTS.map((o) => ({ ...o }))}
                 style={{ width: '100%' }}
                 onChange={(event) => patchEntry(index, { event })} />
             </Field>
             {entry.event === 'custom' && (
-              <Field label="Custom event">
+              <Field label={tr('modelTypes.customEvent')}>
                 <Input aria-label={`Custom event ${index + 1}`}
                   value={entry.customEventKey ?? ''}
                   onChange={(e) => patchEntry(index, {
@@ -142,32 +143,32 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
                   })} />
               </Field>
             )}
-            <Field label="Recipients">
+            <Field label={tr('modelTypes.recipients')}>
               <Select aria-label={`Recipients ${index + 1}`}
                 mode="multiple" value={entry.recipients}
-                options={RECIPIENTS} style={{ width: '100%' }}
+                options={RECIPIENTS.map((o) => ({ ...o }))} style={{ width: '100%' }}
                 onChange={(recipients) => patchEntry(index, {
                   recipients,
                 })} />
             </Field>
-            <Field label="Users">
+            <Field label={tr('common.users')}>
               <Input aria-label={`Users ${index + 1}`}
                 value={listToCsv(entry.users)}
                 onChange={(e) => patchEntry(index, {
                   users: csvToList(e.target.value),
                 })} />
             </Field>
-            <Field label="Groups">
+            <Field label={tr('common.groups')}>
               <Input aria-label={`Groups ${index + 1}`}
                 value={listToCsv(entry.groups)}
                 onChange={(e) => patchEntry(index, {
                   groups: csvToList(e.target.value),
                 })} />
             </Field>
-            <Field label="Condition">
+            <Field label={tr('common.condition')}>
               <Input aria-label={`Condition ${index + 1}`}
                 value={entry.condition ?? ''}
-                placeholder="${amount > 0}"
+                placeholder={tr('modelTypes.amount0')}
                 onChange={(e) => patchEntry(index, {
                   condition: e.target.value || undefined,
                 })} />
@@ -181,7 +182,7 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
                   ? [...entry.deliveryMethods, 'email']
                   : entry.deliveryMethods.filter((m) => m !== 'email'),
               })}>
-              Email
+              {tr('common.email')}
             </Checkbox>
             <Checkbox aria-label={`Teams ${index + 1}`}
               checked={entry.deliveryMethods.includes('teams')}
@@ -190,28 +191,28 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
                   ? [...entry.deliveryMethods, 'teams']
                   : entry.deliveryMethods.filter((m) => m !== 'teams'),
               })}>
-              Teams
+              {tr('modelTypes.teams')}
             </Checkbox>
           </div>
           <div className="doc-model-fields">
-            <Field label="Tiêu đề">
-              <Input aria-label={`Tiêu đề ${index + 1}`}
+            <Field label={tr('common.title')}>
+              <Input aria-label={tr('modelTypes.title', [index + 1])}
                 value={entry.title ?? ''}
                 onChange={(e) => patchEntry(index, {
                   title: e.target.value,
                 })} />
             </Field>
-            <Field label="Title source">
+            <Field label={tr('modelTypes.titleSource')}>
               <Select aria-label={`Title source ${index + 1}`}
-                value={entry.titleSource ?? 'text'} options={SOURCES}
+                value={entry.titleSource ?? 'text'} options={SOURCES.map((o) => ({ ...o }))}
                 style={{ width: '100%' }}
                 onChange={(titleSource) => patchEntry(index, {
                   titleSource,
                 })} />
             </Field>
-            <Field label="Body source">
+            <Field label={tr('modelTypes.bodySource')}>
               <Select aria-label={`Body source ${index + 1}`}
-                value={entry.bodySource ?? 'text'} options={SOURCES}
+                value={entry.bodySource ?? 'text'} options={SOURCES.map((o) => ({ ...o }))}
                 style={{ width: '100%' }}
                 onChange={(bodySource) => patchEntry(index, {
                   bodySource,
@@ -219,7 +220,7 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
             </Field>
             {(entry.bodySource === 'template'
               || entry.titleSource === 'template') && (
-              <Field label="Template">
+              <Field label={tr('common.template')}>
                 <Input aria-label={`Template ${index + 1}`}
                   value={entry.templateKey ?? ''}
                   onChange={(e) => patchEntry(index, {
@@ -229,8 +230,8 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
               </Field>
             )}
           </div>
-          <Field label="Nội dung">
-            <Input.TextArea aria-label={`Nội dung ${index + 1}`} rows={3}
+          <Field label={tr('common.body')}>
+            <Input.TextArea aria-label={tr('modelTypes.content', [index + 1])} rows={3}
               value={entry.body ?? ''}
               onChange={(e) => patchEntry(index, {
                 body: e.target.value,
@@ -240,7 +241,7 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
       ))}
 
       {result !== null && (
-        <div style={{ marginTop: 12 }} aria-label="Kết quả">
+        <div style={{ marginTop: 12 }} aria-label={tr('common.result')}>
           {result.map((item, index) => (
             <div key={index} className="row" style={{ gap: 8 }}>
               <span className="badge">{String(item.status ?? '')}</span>
@@ -252,7 +253,7 @@ export function NotificationModelEditor({ identity, modelKey, modelName,
             </div>
           ))}
           {result.length === 0 && (
-            <span className="muted">Không có entry khớp</span>
+            <span className="muted">{tr('modelTypes.noMatchingEntries')}</span>
           )}
         </div>
       )}

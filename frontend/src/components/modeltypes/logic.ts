@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 // Model types đợt 1 (action/query/security/sequence) — pure logic.
 // Schema theo demo observed 2026-12-18; editor UI inferred/own-decision.
 
@@ -171,13 +172,13 @@ export function defaultContent(
       return {
         key, name,
         inputParameters: [{
-          name: 'customerName', label: 'Customer',
+          name: 'customerName', label: tr('modelTypes.customer'),
           type: 'string', required: false,
         }],
         entries: [{
           event: 'taskCreated', deliveryMethods: ['email'],
           recipients: ['taskAssignee'], users: [], groups: [],
-          title: 'New task for ${customerName}',
+          title: tr('modelTypes.newTaskForCustomerName'),
           body: 'A task was created for ${customerName}.',
           titleSource: 'text', bodySource: 'text',
         }],

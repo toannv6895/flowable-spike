@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Input, Modal, Segmented, Spin } from 'antd';
 import {
@@ -222,7 +223,7 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
       {/* Tên/key/version ở shell header; ở đây chỉ usage + action. */}
       <div className="editor-action-row">
         <span className="editor-action-meta">
-          {loading && <Spin size="small" aria-label="Đang tải" />}
+          {loading && <Spin size="small" aria-label={tr('common.loading')} />}
           {model && (model.usageCount ?? 0) > 0 && (
             <span className="badge">{DOC_LABELS.inUse} {model.usageCount}</span>
           )}

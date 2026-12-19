@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Identity } from '../api/types';
 import { describeError, FormApiError, workApi } from '../formspike/api';
@@ -133,7 +134,7 @@ export function WorkFormPane({ identity, locale, target, handlers,
   if (noForm || !schema) {
     return (
       <p className="muted work-empty">
-        {locale === 'en' ? 'No form attached' : 'Chưa gắn form'}
+        {tr('work.noFormAttached')}
       </p>
     );
   }

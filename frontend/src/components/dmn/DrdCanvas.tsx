@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useRef, useState } from 'react';
 import { Input, Select } from 'antd';
 import {
@@ -94,15 +95,15 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
   return (
     <div>
       <div className="row" style={{ gap: 4, alignItems: 'center', marginBottom: 8 }}>
-        <IconBtn label="Thêm decision" onClick={onAddDecision}>
+        <IconBtn label={tr('dmn.addDecision')} onClick={onAddDecision}>
           <PlusOutlined /><TableOutlined /></IconBtn>
-        <IconBtn label="Thêm input data" onClick={() => addNode('inputData')}>
+        <IconBtn label={tr('dmn.addInputData')} onClick={() => addNode('inputData')}>
           <PlusOutlined /><ImportOutlined /></IconBtn>
-        <IconBtn label="Thêm knowledge source"
+        <IconBtn label={tr('dmn.addKnowledgeSource')}
           onClick={() => addNode('knowledgeSource')}>
           <PlusOutlined /><BookOutlined /></IconBtn>
         <span style={{ width: 8 }} />
-        <IconBtn label="Nối requirement (click nguồn → đích)"
+        <IconBtn label={tr('dmn.connectRequirementClickSourceTarget')}
           active={connectKind !== null}
           onClick={() => {
             setConnectKind(connectKind ? null : 'information');
@@ -110,19 +111,19 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
           }}><LinkOutlined /></IconBtn>
         {connectKind && (
           <Select<RequirementKind> value={connectKind} size="small"
-            aria-label="Loại requirement" style={{ width: 140 }}
+            aria-label={tr('dmn.requirementType')} style={{ width: 140 }}
             options={REQUIREMENT_KINDS.map((k) => ({ value: k, label: k }))}
             onChange={(kind) => { setConnectKind(kind); setConnectFrom(null); }} />
         )}
-        <Hint text={'Information: input/decision → decision (liền). '
-          + 'Knowledge: knowledge source → decision (đứt). '
-          + 'Authority: nguồn bất kỳ (chấm). Double-click decision mở bảng.'} />
+        <Hint text={tr('dmn.informationInputDecisionDecisionSolid')
+          + tr('dmn.knowledgeKnowledgeSourceDecisionDashed')
+          + tr('dmn.authorityAnySourceDotDoubleClickA')} />
         <span className="modeling-toolbar-spacer" />
         <ApartmentOutlined aria-hidden style={{ color: 'var(--muted)' }} />
       </div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
         <div
-          role="application" aria-label="DRD canvas"
+          role="application" aria-label={tr('dmn.dRDCanvas')}
           style={{
             position: 'relative', flex: 1, overflow: 'auto', maxHeight: 560,
             border: '1px solid var(--border)', borderRadius: 8,
@@ -187,7 +188,7 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
                   role="button" tabIndex={0}
                   aria-label={`${KIND_LABEL[node.kind]} ${node.name}`}
                   title={node.kind === 'decision'
-                    ? `${node.name} — double-click mở bảng` : node.name}
+                    ? tr('dmn.doubleClickToOpenTheTable', [node.name]) : node.name}
                   style={{
                     position: 'absolute', left: node.x, top: node.y,
                     width: size.width, height: size.height,
@@ -255,26 +256,26 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
             <div>
               <div className="field">
                 <label>{KIND_LABEL[selected.kind]} · <code>{selected.id}</code></label>
-                <Input value={selected.name} size="small" aria-label="Tên node"
+                <Input value={selected.name} size="small" aria-label={tr('dmn.nodeName')}
                   onChange={(e) => patchNode(selected.id, { name: e.target.value })} />
               </div>
               {selected.kind === 'inputData' && (
                 <div className="field">
-                  <label>Type</label>
+                  <label>{tr('common.type')}</label>
                   <Select value={selected.typeRef ?? 'string'} size="small"
-                    style={{ width: '100%' }} aria-label="Type input data"
+                    style={{ width: '100%' }} aria-label={tr('dmn.typeInputData')}
                     options={DMN_TYPE_REFS.map((t) => ({ value: t, label: t }))}
                     onChange={(typeRef) => patchNode(selected.id, { typeRef })} />
                 </div>
               )}
               <div className="row" style={{ gap: 4 }}>
                 {selected.kind === 'decision' && (
-                  <IconBtn label="Mở decision table"
+                  <IconBtn label={tr('dmn.openDecisionTable')}
                     onClick={() => onOpenDecision(
                       selected.decisionId ?? selected.id,
                     )}><TableOutlined /></IconBtn>
                 )}
-                <IconBtn label={`Xóa ${KIND_LABEL[selected.kind]}`} danger
+                <IconBtn label={tr('common.delete0514', [KIND_LABEL[selected.kind]])} danger
                   disabled={selected.kind === 'decision'
                     && model.decisions.length <= 1}
                   onClick={() => {
@@ -289,7 +290,7 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
                   <div key={req.id} className="row"
                     style={{ gap: 4, alignItems: 'center', marginTop: 6 }}>
                     <Select<RequirementKind> value={req.kind} size="small"
-                      aria-label={`Loại requirement ${req.id}`}
+                      aria-label={tr('dmn.requirementTyped1d6', [req.id])}
                       style={{ width: 118 }}
                       options={REQUIREMENT_KINDS.map(
                         (k) => ({ value: k, label: k }),
@@ -307,7 +308,7 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
                       {nodeById.get(req.sourceId)?.name} →{' '}
                       {nodeById.get(req.targetId)?.name}
                     </span>
-                    <IconBtn label="Xóa requirement" danger onClick={() => onChange({
+                    <IconBtn label={tr('dmn.deleteRequirement')} danger onClick={() => onChange({
                       ...model,
                       drd: {
                         ...model.drd,
@@ -322,9 +323,9 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
           {selectedReq && !selected && (
             <div>
               <div className="field">
-                <label>Requirement</label>
+                <label>{tr('dmn.requirement')}</label>
                 <Select<RequirementKind> value={selectedReq.kind} size="small"
-                  style={{ width: '100%' }} aria-label="Loại requirement"
+                  style={{ width: '100%' }} aria-label={tr('dmn.requirementType')}
                   options={REQUIREMENT_KINDS.map((k) => ({ value: k, label: k }))}
                   onChange={(kind) => onChange({
                     ...model,
@@ -340,7 +341,7 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
                 {nodeById.get(selectedReq.sourceId)?.name} →{' '}
                 {nodeById.get(selectedReq.targetId)?.name}
               </p>
-              <IconBtn label="Xóa requirement" danger onClick={() => {
+              <IconBtn label={tr('dmn.deleteRequirement')} danger onClick={() => {
                 onChange({
                   ...model,
                   drd: {
@@ -355,11 +356,11 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
           )}
           {!selected && !selectedReq && (
             <p style={{ fontSize: 12, color: 'var(--muted)' }}>
-              {model.decisions.length} decision ·{' '}
+              {model.decisions.length} {tr('dmn.decision')}{' '}
               {model.drd.nodes.filter((n) => n.kind === 'inputData').length}{' '}
-              input ·{' '}
+              {tr('dmn.input')}{' '}
               {model.drd.nodes.filter((n) => n.kind === 'knowledgeSource').length}{' '}
-              knowledge · {model.drd.requirements.length} requirement
+              {tr('dmn.knowledge')} {model.drd.requirements.length} requirement
             </p>
           )}
         </div>

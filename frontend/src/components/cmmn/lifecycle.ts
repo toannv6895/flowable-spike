@@ -4,6 +4,7 @@
 // card/badge Advanced và giữ nguyên trong graph; chỉ sửa sâu ở Diagram.
 // Thứ tự step sinh sentry entry generated (đánh dấu generated=true) nối
 // step trước -> step sau; sentry tay (không generated) không bị đụng.
+import { t as tr } from '../../i18n';
 import {
   CmmnEdge, CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType, LifecyclePreset,
   defaultStandardEvent, isContainer, nextCmmnId,
@@ -88,7 +89,7 @@ export function projectLifecycle(graph: CmmnGraph): LifecycleProjection {
       }
     }
     if (direct.length > 0 || processes.length === 0) {
-      processes.unshift({ id: `${stage.id}:steps`, label: 'Steps', steps: direct });
+      processes.unshift({ id: `${stage.id}:steps`, label: tr('cmmn.steps'), steps: direct });
     }
     return processes.sort((a, b) => (
       (a.fragment?.props.lifecycleOrder ?? -1)
@@ -150,7 +151,7 @@ export function regenerateLifecycleSentries(graph: CmmnGraph): CmmnGraph {
     if (!next.nodes.some((node) => node.id === id)) {
       const prev = primaryStages[index];
       next.nodes.push({
-        id, type: 'userEventListener', label: `Chuyển ${stage.label}`,
+        id, type: 'userEventListener', label: tr('cmmn.move', [stage.label]),
         x: prev.x + 40, y: prev.y + prev.h! - 90,
         props: { parentId: prev.id, lifecycleOrder: 999 },
       });
@@ -174,7 +175,7 @@ export function regenerateLifecycleSentries(graph: CmmnGraph): CmmnGraph {
         id: `lifecycle_${source.id}_${step.node.id}`,
         kind: 'entry', source: source.id, target: step.node.id,
         standardEvent: index === 0 ? 'start' : defaultStandardEvent(source.type),
-        condition, label: 'Lifecycle', generated: true,
+        condition, label: tr('cmmn.lifecycle'), generated: true,
       });
     });
   }
@@ -187,7 +188,7 @@ export function regenerateLifecycleSentries(graph: CmmnGraph): CmmnGraph {
         id: `lifecycle_transition_entry_${stage.node.id}`, kind: 'entry',
         source: `lifecycle_transition_${stage.node.id}`,
         target: stage.node.id, standardEvent: 'occur',
-        label: 'Stage transition', generated: true,
+        label: tr('cmmn.stageTransition'), generated: true,
       });
       return;
     }
@@ -214,7 +215,7 @@ export function regenerateLifecycleSentries(graph: CmmnGraph): CmmnGraph {
       pushGenerated({
         id: `lifecycle_stage_entry_${stage.node.id}`, kind: 'entry',
         source: prev.node.id, target: stage.node.id,
-        standardEvent: 'complete', label: 'Stage transition', generated: true,
+        standardEvent: 'complete', label: tr('cmmn.stageTransition'), generated: true,
       });
     }
   });
@@ -246,7 +247,7 @@ export function regenerateLifecycleSentries(graph: CmmnGraph): CmmnGraph {
       pushGenerated({
         id: `lifecycle_resolve_exit_${stage.node.id}_${other.node.id}`,
         kind: 'exit', source: stage.node.id, target: other.node.id,
-        standardEvent: 'complete', label: 'Resolve', generated: true,
+        standardEvent: 'complete', label: tr('common.resolve'), generated: true,
       });
     }
   }
@@ -259,7 +260,7 @@ export function regenerateLifecycleSentries(graph: CmmnGraph): CmmnGraph {
         id: `lifecycle_alt_entry_${stage.node.id}`, kind: 'entry',
         source: returnStage.id, target: stage.node.id,
         standardEvent: 'start', condition: entry,
-        label: 'Alternate entry', generated: true,
+        label: tr('cmmn.alternateEntry'), generated: true,
       });
     }
   }
@@ -307,7 +308,7 @@ export function addLifecycleStep(
   const siblings = next.nodes.filter((n) => n.props.parentId === stageId);
   const id = nextCmmnId(type);
   next.nodes.push({
-    id, type, label: type === 'humanTask' ? 'Step mới' : type === 'processTask' ? 'Process task' : 'Automation step',
+    id, type, label: type === 'humanTask' ? tr('cmmn.newStep') : type === 'processTask' ? 'Process task' : 'Automation step',
     x: stage.x + 40, y: stage.y + 70 + siblings.length * 95,
     props: { parentId: stageId, lifecycleOrder: siblings.length },
   });
@@ -381,12 +382,12 @@ export function insertEmailVariable(text: string | undefined, variable: string):
 const LIFECYCLE_PRESETS: Record<LifecyclePreset, {
   type: CmmnNodeType; label: string; props: Partial<CmmnNodeProps>;
 }> = {
-  humanForm: { type: 'humanTask', label: 'Human task', props: { formKey: 'loanApplication' } },
-  approval: { type: 'humanTask', label: 'Approval', props: { formKey: 'loanApplication', assigneeType: 'user' } },
-  service: { type: 'serviceTask', label: 'Service task', props: { serviceKey: 'customerService' } },
-  decision: { type: 'decisionTask', label: 'Decision task', props: { decisionKey: 'loanDecision' } },
+  humanForm: { type: 'humanTask', label: tr('cmmn.humanTask'), props: { formKey: 'loanApplication' } },
+  approval: { type: 'humanTask', label: tr('common.approval'), props: { formKey: 'loanApplication', assigneeType: 'user' } },
+  service: { type: 'serviceTask', label: tr('common.serviceTask'), props: { serviceKey: 'customerService' } },
+  decision: { type: 'decisionTask', label: tr('cmmn.decisionTask'), props: { decisionKey: 'loanDecision' } },
   email: {
-    type: 'serviceTask', label: 'Send email',
+    type: 'serviceTask', label: tr('cmmn.sendEmail'),
     props: {
       automationKind: 'email',
       delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
@@ -394,7 +395,7 @@ const LIFECYCLE_PRESETS: Record<LifecyclePreset, {
     },
   },
   generateDocument: {
-    type: 'serviceTask', label: 'Generate document',
+    type: 'serviceTask', label: tr('cmmn.generateDocument'),
     props: {
       automationKind: 'generateDocument',
       delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
@@ -403,7 +404,7 @@ const LIFECYCLE_PRESETS: Record<LifecyclePreset, {
     },
   },
   searchDuplicate: {
-    type: 'serviceTask', label: 'Search duplicate',
+    type: 'serviceTask', label: tr('cmmn.searchDuplicate'),
     props: {
       automationKind: 'searchDuplicate',
       delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
@@ -411,16 +412,16 @@ const LIFECYCLE_PRESETS: Record<LifecyclePreset, {
     },
   },
   updateVariables: {
-    type: 'serviceTask', label: 'Update variables',
+    type: 'serviceTask', label: tr('cmmn.updateVariables'),
     props: {
       automationKind: 'updateVariables',
       delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
       updateVariables: 'status=updated',
     },
   },
-  process: { type: 'processTask', label: 'Process task', props: { processKey: 'loanApproval' } },
-  case: { type: 'caseTask', label: 'Case task', props: { caseKey: 'loanCase', waitForChild: true, blocking: true } },
-  wait: { type: 'timerEvent', label: 'Wait', props: { timerDuration: 'PT1H' } },
+  process: { type: 'processTask', label: tr('cmmn.processTask'), props: { processKey: 'loanApproval' } },
+  case: { type: 'caseTask', label: tr('cmmn.caseTask'), props: { caseKey: 'loanCase', waitForChild: true, blocking: true } },
+  wait: { type: 'timerEvent', label: tr('cmmn.wait'), props: { timerDuration: 'PT1H' } },
 };
 
 export function addLifecyclePreset(

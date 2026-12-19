@@ -1,3 +1,4 @@
+import { formatNumber, t as tr } from '../../i18n';
 import {
   ApprovalResult, OrgData, OrgDelegate, OrgPosition, OrgResource, OrgTreeNode,
   OrgUnit, OrgUser, ResolveStep,
@@ -525,7 +526,7 @@ export function buildOrgPayload(
 
 export function formatAmount(value: number | null | undefined): string {
   if (value == null) return '—';
-  return new Intl.NumberFormat('vi-VN').format(value);
+  return formatNumber(value);
 }
 
 /** Seed hiển thị khi API chưa có; mutation vẫn gọi API thật trước. */
@@ -541,18 +542,18 @@ export function seedOrgData(): OrgData {
     positions: [
       { id: 'ceo', code: 'ceo', name: 'CEO', unitId: 'hq', level: 5, authorityLimit: 10_000_000_000 },
       { id: 'head', code: 'head', name: 'Head of Department', unitId: 'credit', level: 4, authorityLimit: 2_000_000_000 },
-      { id: 'manager', code: 'manager', name: 'Manager', unitId: 'credit-retail', level: 3, authorityLimit: 500_000_000 },
+      { id: 'manager', code: 'manager', name: tr('org.manager'), unitId: 'credit-retail', level: 3, authorityLimit: 500_000_000 },
       { id: 'officer', code: 'officer', name: 'Officer', unitId: 'credit-retail', level: 2, authorityLimit: 50_000_000 },
       { id: 'risk-head', code: 'risk-head', name: 'Head of Risk', unitId: 'risk', level: 4, authorityLimit: 1_000_000_000 },
       { id: 'ops-manager', code: 'ops-manager', name: 'Operations Manager', unitId: 'ops', level: 3, authorityLimit: 200_000_000 },
     ],
     users: [
-      { id: 'tuan', name: 'Tuấn', email: 'tuan@example.com', unitId: 'hq', positionCode: 'ceo', managerUserId: null, active: true },
+      { id: 'tuan', name: tr('org.tuN'), email: 'tuan@example.com', unitId: 'hq', positionCode: 'ceo', managerUserId: null, active: true },
       { id: 'minh', name: 'Minh', email: 'minh@example.com', unitId: 'credit', positionCode: 'head', managerUserId: 'tuan', active: true },
       { id: 'lan', name: 'Lan', email: 'lan@example.com', unitId: 'credit-retail', positionCode: 'manager', managerUserId: 'minh', active: true },
       { id: 'olivia', name: 'Olivia', email: 'olivia@example.com', unitId: 'credit-retail', positionCode: 'officer', managerUserId: 'lan', active: true },
-      { id: 'ha', name: 'Hà', email: 'ha@example.com', unitId: 'risk', positionCode: 'risk-head', managerUserId: 'tuan', active: true },
-      { id: 'duc', name: 'Đức', email: 'duc@example.com', unitId: 'ops', positionCode: 'ops-manager', managerUserId: 'tuan', active: true },
+      { id: 'ha', name: tr('org.dutch'), email: 'ha@example.com', unitId: 'risk', positionCode: 'risk-head', managerUserId: 'tuan', active: true },
+      { id: 'duc', name: tr('org.german'), email: 'duc@example.com', unitId: 'ops', positionCode: 'ops-manager', managerUserId: 'tuan', active: true },
     ],
     delegates: [
       {

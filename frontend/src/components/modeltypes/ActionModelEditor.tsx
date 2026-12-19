@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useEffect, useState } from 'react';
 import { Checkbox, Input, Select, Switch } from 'antd';
 import { ThunderboltOutlined } from '@ant-design/icons';
@@ -8,13 +9,13 @@ import { EditorShell, Field, useModelEditor } from './shared';
 import { ActionContent, BOT_KEYS, csvToList, listToCsv } from './logic';
 
 const CHANNELS = [
-  { value: 'menu', label: 'Menu' },
-  { value: 'quick-menu', label: 'Quick menu' },
+  { value: 'menu', get label() { return tr('modelTypes.menu'); } },
+  { value: 'quick-menu', get label() { return tr('modelTypes.quickMenu'); } },
 ];
 const SCOPES = [
-  { value: 'cmmn', label: 'Case (CMMN)' },
-  { value: 'bpmn', label: 'Process (BPMN)' },
-  { value: 'task', label: 'Task' },
+  { value: 'cmmn', get label() { return tr('common.caseCMMN'); } },
+  { value: 'bpmn', get label() { return tr('common.processBPMN'); } },
+  { value: 'task', get label() { return tr('common.task'); } },
 ];
 const IDENTITY_LINK_TYPES = [
   'owner', 'assignee', 'candidate', 'participant', 'watcher',
@@ -53,37 +54,37 @@ export function ActionModelEditor({ identity, modelKey, modelName,
     <EditorShell icon={<ThunderboltOutlined aria-hidden />}
       modelKey={modelKey} state={state}>
       <div className="doc-model-fields">
-        <Field label="Tên">
-          <Input aria-label="Tên" value={c.name}
+        <Field label={tr('common.name60f6')}>
+          <Input aria-label={tr('common.name60f6')} value={c.name}
             onChange={(e) => state.patch({ name: e.target.value })} />
         </Field>
-        <Field label="Bot">
-          <Select aria-label="Bot" showSearch value={c.botKey}
+        <Field label={tr('modelTypes.bot')}>
+          <Select aria-label={tr('modelTypes.bot')} showSearch value={c.botKey}
             options={[...new Set([c.botKey, ...BOT_KEYS])]
               .map((value) => ({ value, label: value }))}
             style={{ width: '100%' }}
             onChange={(botKey) => state.patch({ botKey })} />
         </Field>
-        <Field label="Signal / Case key">
-          <Input aria-label="Signal" value={c.signalName ?? ''}
+        <Field label={tr('modelTypes.signalCaseKey')}>
+          <Input aria-label={tr('modelTypes.signal')} value={c.signalName ?? ''}
             onChange={(e) => state.patch({ signalName: e.target.value })} />
         </Field>
-        <Field label="Form">
-          <Select allowClear showSearch aria-label="Form"
-            placeholder="Form" value={c.form?.key}
+        <Field label={tr('common.form')}>
+          <Select allowClear showSearch aria-label={tr('common.form')}
+            placeholder={tr('common.form')} value={c.form?.key}
             options={formOptions} style={{ width: '100%' }}
             onChange={(key) => state.patch({
               form: key ? { key } : undefined,
             })} />
         </Field>
-        <Field label="Scope">
-          <Select allowClear aria-label="Scope" placeholder="Scope"
-            value={c.scopeType} options={SCOPES} style={{ width: '100%' }}
+        <Field label={tr('common.scope')}>
+          <Select allowClear aria-label={tr('common.scope')} placeholder={tr('common.scope')}
+            value={c.scopeType} options={SCOPES.map((o) => ({ ...o }))} style={{ width: '100%' }}
             onChange={(scopeType) => state.patch({ scopeType })} />
         </Field>
-        <Field label="Channel">
-          <Select mode="multiple" aria-label="Channel"
-            value={c.channels ?? []} options={CHANNELS}
+        <Field label={tr('common.channel')}>
+          <Select mode="multiple" aria-label={tr('common.channel')}
+            value={c.channels ?? []} options={CHANNELS.map((o) => ({ ...o }))}
             style={{ width: '100%' }}
             onChange={(channels) => state.patch({ channels })} />
         </Field>
@@ -93,31 +94,31 @@ export function ActionModelEditor({ identity, modelKey, modelName,
           (mappedStates) => state.patch({ mappedStates }))}
         {csvField('Permission groups', c.permissionGroups,
           (permissionGroups) => state.patch({ permissionGroups }))}
-        <Field label="Identity link types">
-          <Select mode="multiple" aria-label="Identity link types"
+        <Field label={tr('modelTypes.identityLinkTypes')}>
+          <Select mode="multiple" aria-label={tr('modelTypes.identityLinkTypes')}
             value={c.permissionUserIdentityLinkTypes ?? []}
-            options={IDENTITY_LINK_TYPES} style={{ width: '100%' }}
+            options={IDENTITY_LINK_TYPES.map((o) => ({ ...o }))} style={{ width: '100%' }}
             onChange={(permissionUserIdentityLinkTypes) =>
               state.patch({ permissionUserIdentityLinkTypes })} />
         </Field>
-        <Field label="Icon">
-          <Select allowClear showSearch aria-label="Icon" placeholder="Icon"
-            value={c.icon} options={ICONS} style={{ width: '100%' }}
+        <Field label={tr('common.icon')}>
+          <Select allowClear showSearch aria-label={tr('common.icon')} placeholder={tr('common.icon')}
+            value={c.icon} options={ICONS.map((o) => ({ ...o }))} style={{ width: '100%' }}
             onChange={(icon) => state.patch({ icon })} />
         </Field>
-        <Field label="Global">
-          <Switch aria-label="Global" checked={Boolean(c.global)}
+        <Field label={tr('modelTypes.global')}>
+          <Switch aria-label={tr('modelTypes.global')} checked={Boolean(c.global)}
             onChange={(global) => state.patch({ global })} />
         </Field>
-        <Field label="Bỏ qua xác nhận">
-          <Checkbox aria-label="Bỏ qua xác nhận"
+        <Field label={tr('modelTypes.skipConfirmation')}>
+          <Checkbox aria-label={tr('modelTypes.skipConfirmation')}
             checked={Boolean(c.ignoreConfirmationMessage)}
             onChange={(e) => state.patch({
               ignoreConfirmationMessage: e.target.checked,
             })} />
         </Field>
         {state.view?.supported === false && (
-          <span className="badge">Bot chưa hỗ trợ chạy</span>
+          <span className="badge">{tr('modelTypes.botDoesNotSupportRunningYet')}</span>
         )}
       </div>
     </EditorShell>

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import {
   PageBlock,
   PageBlockType,
@@ -148,6 +149,8 @@ export function withDatasourceType(
         query: { source: 'dataObject', definitionKey: '', filters: [] },
         url: datasource.url,
       };
+    case 'queryModel':
+      return { type, queryKey: '', url: datasource.url };
     case 'tasks':
     case 'cases':
     case 'processes':
@@ -201,54 +204,54 @@ export function pageDefinitionPayload(page: PageSchema): Record<string, unknown>
 export function localPageProblems(page: PageSchema): string[] {
   const problems: string[] = [];
   if (!page.key.trim()) {
-    problems.push('Key page không được trống.');
+    problems.push(tr('form.pageKeyMustNotBeBlank'));
   }
   if (page.columns.length === 0) {
-    problems.push('Page cần ít nhất một cột.');
+    problems.push(tr('form.pageNeedsAtLeastOneColumn'));
   }
   const names = new Set<string>();
   for (const column of page.columns) {
     if (!column.name.trim()) {
-      problems.push('Có cột chưa đặt name (field).');
+      problems.push(tr('form.aColumnHasNoNameField'));
     } else if (names.has(column.name)) {
-      problems.push(`Cột "${column.name}" bị trùng name.`);
+      problems.push(tr('form.columnHasADuplicateName', [column.name]));
     }
     names.add(column.name);
   }
   const sortFields = new Set<string>();
   for (const sort of page.sorts ?? []) {
     if (!page.columns.some((column) => column.name === sort.field)) {
-      problems.push(`Cột sort phụ "${sort.field}" không có trong danh sách cột.`);
+      problems.push(tr('form.secondarySortColumnIsNotInThe', [sort.field]));
     } else if (sortFields.has(sort.field)) {
-      problems.push(`Cột sort phụ "${sort.field}" bị trùng.`);
+      problems.push(tr('form.secondarySortColumnIsDuplicated', [sort.field]));
     }
     sortFields.add(sort.field);
   }
   const ds = page.datasource;
   if (ds.type === 'masterData' && !ds.collectionKey.trim()) {
-    problems.push('Datasource masterData cần collectionKey.');
+    problems.push(tr('form.datasourceMasterDataNeedsCollectionKey'));
   }
   if (ds.type === 'serviceRegistry' && (!ds.serviceKey.trim() || !ds.operationKey.trim())) {
-    problems.push('Datasource serviceRegistry cần serviceKey và operationKey.');
+    problems.push(tr('form.datasourceServiceRegistryNeedsServiceKeyAndOperation'));
   }
   if (ds.type === 'dataObject' && !ds.definitionKey.trim()) {
-    problems.push('Datasource dataObject cần definitionKey.');
+    problems.push(tr('form.datasourceDataObjectNeedsDefinitionKey'));
   }
   const ids = new Set<string>();
   for (const block of effectiveBlocks(page)) {
-    if (ids.has(block.id)) problems.push(`Block "${block.id}" bị trùng id.`);
+    if (ids.has(block.id)) problems.push(tr('form.blockHasADuplicateId', [block.id]));
     ids.add(block.id);
     const span = block.span ?? 12;
     const offset = block.offset ?? 0;
     if (span < 1 || span > 12 || offset < 0 || offset > 11 || span + offset > 12) {
-      problems.push(`Block "${block.id}" span/offset không hợp lệ (lưới 12 cột).`);
+      problems.push(tr('form.blockHasAnInvalidSpanOffset12', [block.id]));
     }
     if (['datatable', 'chart', 'kpi', 'list'].includes(block.type) && !block.datasource) {
-      problems.push(`Block "${block.id}" cần datasource.`);
+      problems.push(tr('form.blockNeedsADatasource', [block.id]));
     }
     if (block.type === 'kpi' && block.aggregate && block.aggregate !== 'count'
       && !block.valueField?.trim()) {
-      problems.push(`Block KPI "${block.id}" sum/avg cần valueField.`);
+      problems.push(tr('form.kPIBlockSumAvgNeedsAValueField', [block.id]));
     }
   }
   return problems;
@@ -264,13 +267,13 @@ export function parseJsonObject(
   try {
     const parsed: unknown = JSON.parse(text);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      return { value: null, error: 'Phải là JSON object {…}.' };
+      return { value: null, error: tr('form.mustBeAJSONObject') };
     }
     return { value: parsed as Record<string, unknown>, error: null };
   } catch (error) {
     return {
       value: null,
-      error: `JSON sai cú pháp: ${error instanceof Error ? error.message : String(error)}`,
+      error: tr('form.jSONSyntaxError', [error instanceof Error ? error.message : String(error)]),
     };
   }
 }
@@ -285,13 +288,13 @@ export function parseStaticItems(
     const parsed: unknown = JSON.parse(text);
     if (!Array.isArray(parsed)
       || parsed.some((item) => typeof item !== 'object' || item === null || Array.isArray(item))) {
-      return { value: null, error: 'Phải là JSON array các object [{…}, …].' };
+      return { value: null, error: tr('form.mustBeAJSONArrayOfObjects') };
     }
     return { value: parsed as Record<string, unknown>[], error: null };
   } catch (error) {
     return {
       value: null,
-      error: `JSON sai cú pháp: ${error instanceof Error ? error.message : String(error)}`,
+      error: tr('form.jSONSyntaxError', [error instanceof Error ? error.message : String(error)]),
     };
   }
 }
@@ -442,7 +445,7 @@ export function chartPoints(
 ): { label: string; value: number }[] {
   const totals = new Map<string, number>();
   for (const row of rows) {
-    const label = String(pathValue(row, labelField ?? 'name') ?? '(trống)');
+    const label = String(pathValue(row, labelField ?? 'name') ?? tr('common.empty'));
     const raw = valueField ? Number(pathValue(row, valueField)) : 1;
     totals.set(label, (totals.get(label) ?? 0) + (Number.isFinite(raw) ? raw : 0));
   }

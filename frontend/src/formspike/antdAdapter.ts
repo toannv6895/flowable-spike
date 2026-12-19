@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import {
   Datasource, FormComponent, FormSchema, isDisplayComponent, LegacyDatasource,
   Locale, PageSort, resolveLabel,
@@ -25,11 +26,11 @@ export function parseFormDefinition(
   try {
     const parsed: unknown = JSON.parse(text);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { schema: null, error: 'Definition phải là JSON object.' };
+      return { schema: null, error: tr('form.definitionMustBeAJSONObject') };
     }
     const record = parsed as Record<string, unknown>;
     if (typeof record.key !== 'string' || !Array.isArray(record.components)) {
-      return { schema: null, error: 'Definition thiếu key hoặc components[].' };
+      return { schema: null, error: tr('form.definitionIsMissingKeyOrComponents') };
     }
     // Giữ nguyên components (field mới không bị strip) + metadata schema
     // để JSON toggle round-trip không mất modelType/scope/favorite.

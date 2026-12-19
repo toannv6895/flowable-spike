@@ -1,3 +1,4 @@
+import { formatDateTime, t as tr } from '../../i18n';
 import type {
   DocumentDefinition, DocumentFolder, DocumentItem, DocumentPermission,
   DocumentSearchQuery,
@@ -81,7 +82,7 @@ export function formatDocDate(value?: string | null): string {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString('vi-VN', {
+  return formatDateTime(date, {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit',
   });
@@ -114,15 +115,18 @@ export interface BreadcrumbEntry { id: string; name: string }
 export function buildBreadcrumb(
   folder: DocumentFolder | null | undefined,
 ): BreadcrumbEntry[] {
-  if (!folder) return [{ id: 'top', name: 'Top' }];
-  const path = (folder.path ?? []).filter((entry) => entry.id && entry.name);
+  if (!folder) return [{ id: 'top', name: tr('documents.top') }];
+  const path = (folder.path ?? [])
+    .filter((entry) => entry.id && entry.name)
+    .map((entry) => (entry.id === 'top'
+      ? { ...entry, name: tr('documents.top') } : entry));
   if (path.length > 0) {
     return path[path.length - 1].id === folder.id
       ? path : [...path, { id: folder.id, name: folder.name }];
   }
   return folder.id === 'top'
-    ? [{ id: 'top', name: folder.name || 'Top' }]
-    : [{ id: 'top', name: 'Top' }, { id: folder.id, name: folder.name }];
+    ? [{ id: 'top', name: tr('documents.top') }]
+    : [{ id: 'top', name: tr('documents.top') }, { id: folder.id, name: folder.name }];
 }
 
 // ---------- Defensive normalizers ----------
@@ -466,9 +470,9 @@ export const DOC_SEARCH_FILE_TYPES: { value: string; label: string }[] = [
   { value: 'image/jpeg', label: 'JPEG' },
   {
     value: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    label: 'Word',
+    get label() { return tr('documents.word'); },
   },
-  { value: 'text/plain', label: 'Text' },
+  { value: 'text/plain', get label() { return tr('formBuilder.text'); } },
 ];
 
 /** Scope filter options (scopeType values of the content store). */

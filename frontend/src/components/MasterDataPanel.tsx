@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { masterDataApi } from '../api/client';
 import { ApiError, Identity, MasterDataCollection, MasterDataItem } from '../api/types';
@@ -12,9 +13,9 @@ const SAMPLE_IMPORT = JSON.stringify(
     tenantId: 'default',
     version: 0,
     items: [
-      { id: 'T12', label: '12 tháng', value: '12', sortOrder: 1, favorite: false, attributes: {} },
-      { id: 'T24', label: '24 tháng', value: '24', sortOrder: 2, favorite: false, attributes: {} },
-      { id: 'T36', label: '36 tháng', value: '36', sortOrder: 3, favorite: true, attributes: {} },
+      { id: 'T12', get label() { return tr('masterData.msg12Months'); }, value: '12', sortOrder: 1, favorite: false, attributes: {} },
+      { id: 'T24', get label() { return tr('masterData.msg24Months'); }, value: '24', sortOrder: 2, favorite: false, attributes: {} },
+      { id: 'T36', get label() { return tr('masterData.msg36Months'); }, value: '36', sortOrder: 3, favorite: true, attributes: {} },
     ],
   },
   null, 2,
@@ -76,7 +77,7 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
     const text = editorRef.current;
     const imported = await masterDataApi.importCollection(
       identity, JSON.parse(text), modeRef.current);
-    setNotice(`Đã import ${imported.key} v${imported.version} (${imported.items.length} item).`);
+    setNotice(tr('masterData.importedVItems', [imported.key, imported.version, imported.items.length]));
     setBaseline(text);
     await load();
     setSelected(imported);
@@ -88,7 +89,7 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
     try {
       await importCore();
     } catch (e) {
-      setError(e instanceof SyntaxError ? 'JSON không hợp lệ: ' + e.message : describe(e));
+      setError(e instanceof SyntaxError ? tr('common.invalidJSON') + e.message : describe(e));
     }
   };
 
@@ -108,12 +109,12 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
     <div className="layout">
       <section className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2>Master data</h2>
-          <IconBtn label="Tải lại" onClick={() => void load()} disabled={loading}>
+          <h2>{tr('common.masterData')}</h2>
+          <IconBtn label={tr('common.refresh')} onClick={() => void load()} disabled={loading}>
             <ReloadOutlined spin={loading} />
           </IconBtn>
         </div>
-        {collections.length === 0 && <p className="muted">Chưa có collection.</p>}
+        {collections.length === 0 && <p className="muted">{tr('masterData.noCollectionsYet')}</p>}
         {collections.map((collection) => (
           <button
             key={collection.key}
@@ -127,17 +128,17 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
             </span>
           </button>
         ))}
-        <h3>Import JSON</h3>
+        <h3>{tr('masterData.importJSON')}</h3>
         <div className="field">
-          <label>Mode<Hint text="Replace: thay toàn bộ. Merge: gộp theo id." /></label>
+          <label>{tr('common.mode')}<Hint text={tr('masterData.replaceReplaceAllMergeMergeById')} /></label>
           <select value={mode} onChange={(e) => setMode(e.target.value)}>
-            <option value="replace">Replace</option>
-            <option value="merge">Merge</option>
+            <option value="replace">{tr('masterData.replace')}</option>
+            <option value="merge">{tr('masterData.merge')}</option>
           </select>
         </div>
-        <textarea rows={14} aria-label="Collection JSON" value={editor} onChange={(e) => setEditor(e.target.value)} />
+        <textarea rows={14} aria-label={tr('masterData.collectionJSON')} value={editor} onChange={(e) => setEditor(e.target.value)} />
         <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn" onClick={() => void importCollection()}>Import</button>
+          <button className="btn" onClick={() => void importCollection()}>{tr('common.import')}</button>
         </div>
       </section>
 
@@ -147,10 +148,10 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
             onDismiss={() => setError(null)} />
         )}
         <section className="card">
-          <h2>Items{selected ? ` · ${selected.key}` : ''}</h2>
+          <h2>{tr('common.items')}{selected ? ` · ${selected.key}` : ''}</h2>
           {selected && selected.items.length > 0 ? (
             <table>
-              <thead><tr><th>#</th><th>ID</th><th>Nhãn</th><th>Giá trị</th><th><StarOutlined aria-label="Yêu thích" /></th></tr></thead>
+              <thead><tr><th>#</th><th>ID</th><th>{tr('common.label')}</th><th>{tr('common.value')}</th><th><StarOutlined aria-label={tr('common.favorite')} /></th></tr></thead>
               <tbody>
                 {selected.items.map((item) => (
                   <tr key={item.id}>
@@ -159,7 +160,7 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
                     <td>{item.label}</td>
                     <td>{item.value ?? '—'}</td>
                     <td>
-                      <IconBtn label={item.favorite ? 'Bỏ yêu thích' : 'Yêu thích'}
+                      <IconBtn label={item.favorite ? tr('masterData.removeFromFavorites') : tr('common.favorite')}
                         active={item.favorite} onClick={() => void toggleFavorite(item)}>
                         {item.favorite ? <StarFilled /> : <StarOutlined />}
                       </IconBtn>
@@ -169,25 +170,25 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
               </tbody>
             </table>
           ) : (
-            <p className="muted">Chưa có item.</p>
+            <p className="muted">{tr('masterData.noItemsYet')}</p>
           )}
         </section>
         <section className="card" style={{ marginTop: 18 }}>
-          <h2>Autocomplete<Hint text="Mô phỏng form select." /></h2>
+          <h2>{tr('masterData.autocomplete')}<Hint text={tr('masterData.simulateAFormSelect')} /></h2>
           <div className="field">
-            <input placeholder="Tìm…" aria-label="Tìm gợi ý" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input placeholder={tr('common.search7bed')} aria-label={tr('masterData.searchSuggestions')} value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           {suggestions.length === 0 ? (
-            <p className="muted">Không có gợi ý.</p>
+            <p className="muted">{tr('masterData.noSuggestions')}</p>
           ) : (
             <table>
-              <thead><tr><th>Nhãn</th><th>Giá trị</th><th /></tr></thead>
+              <thead><tr><th>{tr('common.label')}</th><th>{tr('common.value')}</th><th /></tr></thead>
               <tbody>
                 {suggestions.map((item) => (
                   <tr key={item.id}>
                     <td>{item.label}</td>
                     <td><code>{item.value ?? item.id}</code></td>
-                    <td>{item.favorite ? <StarFilled aria-label="Yêu thích" title="Yêu thích" /> : null}</td>
+                    <td>{item.favorite ? <StarFilled aria-label={tr('common.favorite')} title={tr('common.favorite')} /> : null}</td>
                   </tr>
                 ))}
               </tbody>

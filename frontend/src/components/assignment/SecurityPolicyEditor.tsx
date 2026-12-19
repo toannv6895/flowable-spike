@@ -1,6 +1,7 @@
 // ABAC policy editor ít chữ: action + allow/deny + relation + subject
 // AssignmentTarget + SoD/authority. Rules lưu JSON cạnh securityPolicyKey
 // trong model và sync lên registry backend (POST security-policies {rules}).
+import { t as tr } from '../../i18n';
 import { Checkbox, Input, Select } from 'antd';
 import {
   DeleteOutlined, PlusOutlined, SafetyCertificateOutlined,
@@ -46,11 +47,11 @@ export function SecurityPolicyEditor({ identity, value, onChange, caseRoles }: {
     update(rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
 
   return (
-    <div className="security-policy-editor" aria-label="Security policy rules">
+    <div className="security-policy-editor" aria-label={tr('assignment.securityPolicyRules')}>
       <div className="security-policy-head">
-        <SafetyCertificateOutlined aria-hidden /> Policy
+        <SafetyCertificateOutlined aria-hidden /> {tr('assignment.policy')}
         <button type="button" className="assignment-add-fallback"
-          aria-label="Add security policy rule"
+          aria-label={tr('assignment.addSecurityPolicyRule')}
           onClick={() => update([
             ...rules, { action: 'view', relation: 'candidate' },
           ])}>
@@ -81,7 +82,7 @@ export function SecurityPolicyEditor({ identity, value, onChange, caseRoles }: {
             />
             <button type="button" className="assignment-clear"
               aria-label={`Remove security policy rule ${index + 1}`}
-              title="Remove rule"
+              title={tr('assignment.removeRule')}
               onClick={() => update(rules.filter((_, i) => i !== index))}>
               <DeleteOutlined aria-hidden />
             </button>
@@ -103,14 +104,14 @@ export function SecurityPolicyEditor({ identity, value, onChange, caseRoles }: {
               onChange={(e) => patchRule(index, {
                 sod: e.target.checked || undefined,
               })}
-            >SoD</Checkbox>
+            >{tr('assignment.soD')}</Checkbox>
             <Checkbox
               aria-label={`Security policy authority ${index + 1}`}
               checked={Boolean(rule.authority)}
               onChange={(e) => patchRule(index, {
                 authority: e.target.checked || undefined,
               })}
-            >Authority</Checkbox>
+            >{tr('assignment.authority')}</Checkbox>
           </div>
           {rule.authority && (
             <Input

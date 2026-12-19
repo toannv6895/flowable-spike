@@ -3,6 +3,7 @@
 // canvas-spike/diagram-js/src/diagram.js, palette chuyển sang React để
 // nhóm icon Events/Tasks/Gateways theo ui-ux-notes.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { t as tr } from '../../i18n';
 import Diagram from 'diagram-js';
 import ModelingModule from 'diagram-js/lib/features/modeling/index.js';
 import MoveModule from 'diagram-js/lib/features/move/index.js';
@@ -739,7 +740,7 @@ export function createBpmnEditor(
       const entries: any = {
         connect: {
           group: 'connect', className: 'bpmn-pad bpmn-pad-connect',
-          title: 'Nối flow (kéo)',
+          title: tr('bpmn.connectFlowDrag'),
           action: {
             dragstart: (event: Event) => connect.start(event, element),
             click: (event: Event) => connect.start(event, element, null, true),
@@ -747,21 +748,21 @@ export function createBpmnEditor(
         },
         appendTask: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-task',
-          title: 'Thêm user task nối tiếp',
+          title: tr('bpmn.addSequentialUserTask'),
           action: { click: () => append(element, 'userTask') },
         },
         appendGateway: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-gateway',
-          title: 'Thêm gateway nối tiếp',
+          title: tr('bpmn.addSequentialGateway'),
           action: { click: () => append(element, 'exclusiveGateway') },
         },
         appendEnd: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-end',
-          title: 'Thêm end nối tiếp',
+          title: tr('bpmn.addSequentialEnd'),
           action: { click: () => append(element, 'endEvent') },
         },
         duplicate: {
-          group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate', title: 'Nhân bản',
+          group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate', title: tr('common.duplicate'),
           action: {
             click: () => {
               const copy = elementFactory.createShape({
@@ -778,7 +779,7 @@ export function createBpmnEditor(
           },
         },
         delete: {
-          group: 'edit', className: 'bpmn-pad bpmn-pad-delete', title: 'Xóa',
+          group: 'edit', className: 'bpmn-pad bpmn-pad-delete', title: tr('common.deletec58b'),
           action: { click: () => modeling.removeElements([element]) },
         },
       };

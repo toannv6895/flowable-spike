@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { ReactElement, useEffect, useState } from 'react';
 import {
   CloudUploadOutlined, DatabaseOutlined, FileOutlined, InboxOutlined,
@@ -50,7 +51,7 @@ export function HubShell({ identity }: { identity: Identity }) {
       <div className="hub-forbidden" role="alert">
         <SafetyCertificateOutlined aria-hidden />
         <strong>403</strong>
-        <span className="muted">access-hub</span>
+        <span className="muted">{tr('hub.accessHub')}</span>
       </div>
     );
   }
@@ -75,7 +76,7 @@ export function HubShell({ identity }: { identity: Identity }) {
 
   return (
     <div className="hub-shell">
-      <nav className="hub-sidebar" aria-label="Hub">
+      <nav className="hub-sidebar" aria-label={tr('common.hub')}>
         {HUB_SECTIONS.map((value) => {
           const count = badge(value);
           return (

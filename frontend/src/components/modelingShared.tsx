@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Tooltip } from 'antd';
 import {
@@ -35,7 +36,7 @@ export function ProblemsList({ problems, local }: {
 }) {
   if (problems.length === 0 && local.length === 0) return null;
   return (
-    <ul className="modeling-problems" aria-label="Problems">
+    <ul className="modeling-problems" aria-label={tr('common.problems')}>
       {local.map((message) => (
         <li key={`local-${message}`} className="warning">
           <span className="badge">client</span> {message}
@@ -84,16 +85,16 @@ export function useModelingLock(
             if (cancelled) return;
             setLock(current);
             const text = conflict
-              ? `Đang khóa bởi ${current.owner ?? 'người khác'}`
-              : `Không lấy được lock: ${describeError(e)}`;
+              ? tr('modeling.lockedBy', [current.owner ?? tr('modeling.someoneElse')])
+              : tr('common.couldNotAcquireLock', [describeError(e)]);
             setLockError(text);
             toastError(text);
           })
           .catch(() => {
             if (cancelled) return;
             const text = conflict
-              ? 'Model đang bị khóa'
-              : `Không lấy được lock: ${describeError(e)}`;
+              ? tr('modeling.modelIsLocked')
+              : tr('common.couldNotAcquireLock', [describeError(e)]);
             setLockError(text);
             toastError(text);
           });
@@ -115,7 +116,7 @@ export function useModelingLock(
       modelingApi.acquireLock(identityRef.current, type, key)
         .then(setLock)
         .catch((e: unknown) => {
-          const text = `Mất lock: ${describeError(e)}`;
+          const text = tr('common.lockLost', [describeError(e)]);
           setLockError(text);
           toastError(text);
         });
@@ -129,15 +130,15 @@ export function useModelingLock(
       if (current?.locked
         && current.owner === (identityRef.current.user || 'anonymous')) {
         setLock(await modelingApi.releaseLock(identityRef.current, type, key));
-        toastSuccess('Đã nhả lock.');
+        toastSuccess(tr('common.lockReleased'));
       } else {
         setLock(await modelingApi.acquireLock(identityRef.current, type, key));
         setLockError(null);
-        toastSuccess('Đã giữ lock.');
+        toastSuccess(tr('modeling.lockHeld'));
       }
     } catch (e) {
       const text = e instanceof FormApiError && e.status === 409
-        ? 'Đang khóa bởi người khác'
+        ? tr('modeling.lockedBySomeoneElse')
         : describeError(e);
       setLockError(text);
       toastError(text);
@@ -169,9 +170,9 @@ export function ModelingLockButton({ lock, me, disabled, onToggle }: {
   const heldByMe = Boolean(lock?.locked && lock.owner === me);
   const label = lock?.locked
     ? `Lock: ${lock.owner ?? '—'}${lock.expiresAt
-      ? ` · hết hạn ${new Date(lock.expiresAt).toLocaleTimeString()}` : ''}`
-      + (heldByMe ? ' · click nhả' : '')
-    : 'Giữ lock';
+      ? tr('modeling.expires', [new Date(lock.expiresAt).toLocaleTimeString()]) : ''}`
+      + (heldByMe ? tr('modeling.clickToRelease') : '')
+    : tr('modeling.holdLock');
   return (
     <IconBtn label={label} active={heldByMe}
       danger={Boolean(lock?.locked && !heldByMe)}
@@ -187,7 +188,7 @@ export function parseVariables(text: string): Record<string, unknown> {
   if (!trimmed) return {};
   const parsed: unknown = JSON.parse(trimmed);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('Variables phải là JSON object, vd {"salary": 6000}.');
+    throw new Error(tr('modeling.variablesMustBeAJSONObjectE'));
   }
   return parsed as Record<string, unknown>;
 }
@@ -249,8 +250,8 @@ export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd }: {
     <div className="bpmn-palette" aria-label={ariaLabel}>
       <div className="bpmn-palette-search">
         <SearchOutlined aria-hidden />
-        <input type="search" aria-label="Tìm trong palette"
-          placeholder="Tìm…" value={query}
+        <input type="search" aria-label={tr('modeling.searchInPalette')}
+          placeholder={tr('common.search7bed')} value={query}
           onChange={(e) => setQuery(e.target.value)} />
       </div>
       {visible.map((group) => {
@@ -267,8 +268,8 @@ export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd }: {
             {expanded && group.items.map((item) => (
               <button key={item.type} type="button" draggable
                 className="bpmn-palette-item"
-                title={`${item.label} — kéo vào canvas hoặc click`}
-                aria-label={`Thêm ${item.label}`}
+                title={tr('modeling.dragIntoTheCanvasOrClick', [item.label])}
+                aria-label={tr('common.add7904', [item.label])}
                 onDragStart={(e) => {
                   e.dataTransfer.setData(dragMime, item.type);
                   e.dataTransfer.effectAllowed = 'copy';
@@ -283,7 +284,7 @@ export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd }: {
           </div>
         );
       })}
-      {visible.length === 0 && <p className="muted">Không có mục khớp.</p>}
+      {visible.length === 0 && <p className="muted">{tr('modeling.noMatchingItems')}</p>}
       {hint && <p className="bpmn-palette-hint">{hint}</p>}
     </div>
   );
@@ -298,7 +299,7 @@ export function CanvasXmlToggle({ mode, onMode, canvasLabel = 'Canvas' }: {
   canvasLabel?: string;
 }) {
   return (
-    <span className="builder-mode-toggle" role="group" aria-label="Chế độ sửa">
+    <span className="builder-mode-toggle" role="group" aria-label={tr('common.editMode')}>
       <Tooltip title={canvasLabel}>
         <button type="button" aria-label={canvasLabel}
           aria-pressed={mode === 'canvas'}

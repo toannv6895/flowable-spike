@@ -1,3 +1,4 @@
+import { formatDateTime, t as tr } from '../i18n';
 import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { Button, Dropdown, Input, Modal, Select, Tabs, Tag } from 'antd';
 import {
@@ -103,7 +104,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
   const fmt = (v: unknown) => {
     if (v == null || v === '') return '—';
     const d = new Date(String(v));
-    return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('vi-VN');
+    return Number.isNaN(d.getTime()) ? String(v) : formatDateTime(d);
   };
   const can = (permission: string) =>
     canTask(permissions, permission, completed);
@@ -136,8 +137,8 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
 
   const claim = () => {
     Modal.confirm({
-      title: 'Claim task?',
-      okText: 'Claim',
+      title: tr('work.claimTask'),
+      okText: tr('work.claim'),
       onOk: async () => {
         setBusy(true);
         try {
@@ -165,8 +166,8 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       return;
     }
     Modal.confirm({
-      title: 'Complete task?',
-      okText: 'Complete',
+      title: tr('work.completeTask'),
+      okText: tr('common.complete'),
       onOk: () => act({ action: 'complete' }, (result) => {
         const nextTaskId = typeof result.nextTaskId === 'string'
           ? result.nextTaskId : null;
@@ -210,7 +211,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
     .find((value) => typeof value === 'string') as string | undefined;
 
   const tabItems = [
-    { key: 'form', label: 'Form', children: formContent },
+    { key: 'form', get label() { return tr('common.form'); }, children: formContent },
     ...(can('task.comment.view') ? [{
       key: 'comments', label: `Comments (${comments.length})`,
       children: (
@@ -222,11 +223,11 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
               {!completed && text(c.userId) === identity.user && (
                 <>
                   {' '}
-                  <IconBtn label="Sửa comment" onClick={() => {
+                  <IconBtn label={tr('work.editComment')} onClick={() => {
                     setEditingComment(text(c.id));
                     setComment(text(c.message));
                   }}><EditOutlined /></IconBtn>
-                  <IconBtn label="Xoá comment" danger onClick={() => void guard(async () => {
+                  <IconBtn label={tr('work.deleteComment')} danger onClick={() => void guard(async () => {
                     await workApi.deleteTaskComment(
                       identity, task.taskId, text(c.id));
                     await load();
@@ -236,14 +237,14 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
             </p>
           ))}
           {comments.length === 0 && !loading && (
-            <p className="muted work-empty">There are no comments yet.</p>
+            <p className="muted work-empty">{tr('work.thereAreNoCommentsYet')}</p>
           )}
           {can('task.comment.create') && (
             <div className="row">
               <Input value={comment}
                 onChange={(e) => setComment(e.target.value)}
-                placeholder="Type your comment here ..."
-                aria-label="Comment" />
+                placeholder={tr('work.typeYourCommentHere')}
+                aria-label={tr('work.comment')} />
               <Button icon={<PlusOutlined />} disabled={!comment.trim()}
                 onClick={() => void guard(async () => {
                   if (editingComment) {
@@ -263,20 +264,20 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       ),
     }] : []),
     ...(can('task.identitylink.view') ? [{
-      key: 'people', label: 'People', children: (
+      key: 'people', label: tr('work.people'), children: (
         <div>
           <p>
-            Assignee: <b>{assignee ?? 'nobody'}</b>
-            {' · '}Owner: {text(people.owner)}
+            {tr('work.assignee')} <b>{assignee ?? 'nobody'}</b>
+            {' · '}{tr('work.owner')} {text(people.owner)}
           </p>
           <p>
-            Candidate: {[
+            {tr('work.candidate4b16')} {[
               ...list(people.candidateUsers),
               ...list(people.candidateGroups),
             ].join(', ') || '—'}
           </p>
           <p>
-            Participants: {list(people.participants ?? people.watchers)
+            {tr('work.participants')} {list(people.participants ?? people.watchers)
               .map((personId) => (
                 <Tag key={personId}
                   closable={!completed && can('task.identitylink.delete')}
@@ -290,7 +291,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
           {can('task.identitylink.create') && (
             <div className="row">
               <Select showSearch allowClear value={person}
-                placeholder="Select..." aria-label="Add person"
+                placeholder={tr('work.select')} aria-label={tr('work.addPerson')}
                 options={userOptions} style={{ minWidth: 220 }}
                 onChange={(value) => setPerson(value)} />
               <Button icon={<PlusOutlined />} disabled={!person}
@@ -299,7 +300,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                     identity, task.taskId,
                     { userId: person, type: 'participant' }));
                   setPerson(undefined);
-                })}>Add</Button>
+                })}>{tr('common.add9b1c')}</Button>
             </div>
           )}
         </div>
@@ -323,26 +324,26 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                       identity, text(s.taskId), { action: 'complete' });
                     await load();
                     onChanged();
-                  })}>Complete</Button>
+                  })}>{tr('common.complete')}</Button>
               )}
             </div>
           ))}
           {subtasks.length === 0 && !loading && (
-            <p className="muted work-empty">No tasks to show.</p>
+            <p className="muted work-empty">{tr('work.noTasksToShow')}</p>
           )}
           {!completed && (
             <div className="doc-model-fields" style={{ marginTop: 10 }}>
-              <Input value={subName} placeholder="Name" aria-label="Subtask"
+              <Input value={subName} placeholder={tr('common.name60f6')} aria-label={tr('work.subtask')}
                 onChange={(e) => setSubName(e.target.value)} />
               <Select showSearch allowClear value={subAssignee}
-                placeholder="Assignee" aria-label="Subtask assignee"
+                placeholder={tr('common.assignee')} aria-label={tr('work.subtaskAssignee')}
                 options={userOptions}
                 onChange={(value) => setSubAssignee(value)} />
               <Input type="datetime-local" value={subDue}
-                aria-label="Subtask due date"
+                aria-label={tr('work.subtaskDueDate')}
                 onChange={(e) => setSubDue(e.target.value)} />
               <Input.TextArea value={subDescription}
-                placeholder="Description" aria-label="Subtask description"
+                placeholder={tr('common.description')} aria-label={tr('work.subtaskDescription')}
                 onChange={(e) => setSubDescription(e.target.value)} />
               <Button icon={<PlusOutlined />} disabled={!subName.trim()}
                 onClick={() => void guard(async () => {
@@ -360,7 +361,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                   setSubDescription('');
                   await load();
                   onChanged();
-                })}>Create subtask</Button>
+                })}>{tr('work.createSubtask')}</Button>
             </div>
           )}
         </div>
@@ -373,8 +374,8 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
           <div className="row" style={{ marginBottom: 8 }}>
             {can('task.document.create') && (
               <label className="btn">
-                <UploadOutlined /> Upload file
-                <input type="file" hidden aria-label="Upload document"
+                <UploadOutlined /> {tr('work.uploadFile')}
+                <input type="file" hidden aria-label={tr('work.uploadDocument')}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) void upload(f);
@@ -387,12 +388,12 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                   saveBlob(
                     await documentsApi.downloadFolderZip(identity, folderId),
                     `${name}.zip`);
-                })}>Download all</Button>
+                })}>{tr('work.downloadAll')}</Button>
             )}
           </div>
           {documents.length === 0 && !loading
             ? <p className="muted work-empty">
-                No documents available in this folder
+                {tr('work.noDocumentsAvailableInThisFolder')}
               </p>
             : (
               <table className="task-doc-table">
@@ -400,12 +401,12 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                   <tr>
                     <th>
                       <button type="button"
-                        onClick={() => setDocSort('name')}>Name</button>
+                        onClick={() => setDocSort('name')}>{tr('common.name60f6')}</button>
                     </th>
-                    <th>By</th><th>Type</th>
+                    <th>{tr('work.by')}</th><th>{tr('common.type')}</th>
                     <th>
                       <button type="button"
-                        onClick={() => setDocSort('date')}>Date</button>
+                        onClick={() => setDocSort('date')}>{tr('work.date')}</button>
                     </th>
                   </tr>
                 </thead>
@@ -432,7 +433,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       ),
     }] : []),
     {
-      key: 'history', label: 'History', children: (
+      key: 'history', label: tr('common.history'), children: (
         <div>
           {history.map((h, i) => (
             <p key={i}>
@@ -442,7 +443,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
             </p>
           ))}
           {history.length === 0 && !loading && (
-            <p className="muted work-empty">Chưa có history.</p>
+            <p className="muted work-empty">{tr('work.noHistoryYet')}</p>
           )}
         </div>
       ),
@@ -451,7 +452,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
 
   return (
     <section className="card work-detail-card" style={{ marginBottom: 16 }}
-      aria-label="Task detail">
+      aria-label={tr('work.taskDetail')}>
       {(rootName !== '—' || parentName !== '—') && (
         <div className="task-breadcrumb">
           {[rootName, parentName].filter((part) => part !== '—')
@@ -464,31 +465,31 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
         <div className="row" style={{ flexWrap: 'wrap' }}>
           {!completed && unassigned && (
             <Button type="primary" loading={busy} onClick={claim}>
-              Claim
+              {tr('work.claim')}
             </Button>
           )}
           {!completed && !unassigned && activeTab === 'form' && (
             <>
               <Button icon={<SaveOutlined />} loading={busy}
                 onClick={saveDraft}>
-                Save
+                {tr('common.save')}
               </Button>
               <Button type="primary" icon={<CheckOutlined />} loading={busy}
                 onClick={complete}>
-                Complete
+                {tr('common.complete')}
               </Button>
             </>
           )}
           {!completed && (
             <Dropdown trigger={['click']} menu={{
               items: [
-                { key: 'rename', label: 'Rename…' },
-                { key: 'unclaim', label: 'Unclaim' },
-                { key: 'delegate', label: 'Delegate…' },
-                { key: 'priority', label: 'Priority…' },
+                { key: 'rename', label: tr('work.rename') },
+                { key: 'unclaim', label: tr('work.unclaim') },
+                { key: 'delegate', label: tr('work.delegate') },
+                { key: 'priority', label: tr('work.priorityff08') },
                 { type: 'divider' },
                 {
-                  key: 'abandon', label: 'Abandon…', danger: true,
+                  key: 'abandon', label: tr('work.abandon8da1'), danger: true,
                   icon: <DeleteOutlined />,
                 },
               ],
@@ -503,14 +504,14 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                 }
               },
             }}>
-              <Button icon={<MoreOutlined />}>More Actions</Button>
+              <Button icon={<MoreOutlined />}>{tr('work.moreActions')}</Button>
             </Dropdown>
           )}
-          <IconBtn label="Đóng" onClick={onClose}><CloseOutlined /></IconBtn>
+          <IconBtn label={tr('common.close')} onClick={onClose}><CloseOutlined /></IconBtn>
         </div>
       </div>
       <div className="work-detail-meta">
-        <span className="badge">Task</span>
+        <span className="badge">{tr('common.task')}</span>
         <span className={`task-badge task-badge-${taskBadge({
           state: completed ? 'completed' : 'open',
           endTime: task.endTime, dueDate: task.dueDate,
@@ -522,27 +523,27 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
             overdue: task.overdue,
           })}
         </span>
-        <span title="Assignee">
+        <span title={tr('common.assignee')}>
           <UserOutlined aria-hidden />{' '}
           {completed || !can('task.change-assignee')
             ? (assignee ?? 'nobody')
             : (
               <Select showSearch allowClear size="small"
                 value={assignee ?? undefined} placeholder="nobody"
-                aria-label="Assignee" options={userOptions}
+                aria-label={tr('common.assignee')} options={userOptions}
                 style={{ minWidth: 150 }}
                 onChange={(value) => void act({
                   action: 'reassign', assignee: value ?? null,
                 })} />
             )}
         </span>
-        <span title="Due">
+        <span title={tr('form.due')}>
           <CalendarOutlined aria-hidden />{' '}
           {completed || !can('task.edit')
             ? (task.dueDate ? fmt(task.dueDate) : 'No due date')
             : (
               <Input type="datetime-local" size="small"
-                aria-label="Due date" style={{ width: 190 }}
+                aria-label={tr('common.dueDate')} style={{ width: 190 }}
                 value={task.dueDate
                   ? new Date(task.dueDate).toISOString().slice(0, 16) : ''}
                 onChange={(e) => void act({
@@ -553,12 +554,12 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
             )}
         </span>
         {completed && detailTask.endTime != null && (
-          <span title="Completed">
+          <span title={tr('common.completed')}>
             <CheckOutlined aria-hidden /> {fmt(detailTask.endTime)}
           </span>
         )}
         {priority != null && priority !== '' && (
-          <span title="Priority">
+          <span title={tr('work.priority')}>
             <FlagOutlined aria-hidden /> {text(priority)}
           </span>
         )}

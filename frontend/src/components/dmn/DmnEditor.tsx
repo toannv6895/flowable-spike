@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Popover, Select, Tooltip } from 'antd';
 import {
@@ -119,9 +120,9 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           setSelectedId(primaryDecision(fallback, key).id);
           setSavedSnapshot(null);
           setVersion(null);
-          setWarning(`Chưa có definition DMN '${key}' trên server (404)`
-            + ' — đang hiển thị bảng mặc định chưa lưu.'
-            + ' Bấm Save để tạo definition mới.');
+          setWarning(tr('dmn.noDMNDefinitionOnTheServer404', [key])
+            + tr('dmn.showingTheUnsavedDefaultTable')
+            + tr('dmn.clickSaveToCreateANewDefinition'));
         } else {
           setError(describeError(e));
         }
@@ -155,7 +156,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     if (viewRef.current !== 'xml') return modelRef.current;
     const parsed = dmnXmlToModel(xmlTextRef.current, key, model.name);
     if (!parsed) {
-      throw new Error('XML không chứa decision/decisionTable đọc được.');
+      throw new Error(tr('dmn.xMLContainsNoReadableDecisionDecisionTable'));
     }
     modelRef.current = parsed;
     setDmnModel(parsed);
@@ -175,7 +176,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
       void run(async () => {
         applyXml();
         setView(next);
-        setNotice('Đã áp XML vào model.');
+        setNotice(tr('dmn.xMLAppliedToTheModel'));
       });
     } else {
       setView(next);
@@ -198,7 +199,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     } catch (e) {
       if (e instanceof FormApiError && e.status === 409) {
         modelingLock.refresh();
-        throw new Error(`Xung đột khi lưu (${e.errorCode}): ${e.message}`);
+        throw new Error(tr('dmn.saveConflict', [e.errorCode, e.message]));
       }
       throw e;
     }
@@ -227,7 +228,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
 
   const onSave = () => run(async () => {
     const savedVersion = await save();
-    setNotice(`Đã lưu ${key} v${savedVersion}.`);
+    setNotice(tr('common.savedV', [key, savedVersion]));
   });
 
   const onValidate = () => run(async () => {
@@ -240,7 +241,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     setShowProblems(true);
     setNotice(result.valid
       ? 'Validate OK.'
-      : `Validate có ${result.problems?.length ?? 0} problem.`);
+      : tr('common.validateFoundProblems', [result.problems?.length ?? 0]));
   });
 
   const deploy = async (): Promise<void> => {
@@ -248,10 +249,10 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     const result = await modelingApi.deployDmn(identity, key);
     setDeployedVersion(result.version);
     const count = modelRef.current.decisions.length;
-    setNotice(`Đã deploy ${result.key} v${result.version} (${result.deploymentId})`
+    setNotice(tr('dmn.deployedV', [result.key, result.version, result.deploymentId])
       + (count > 1
-        ? ` — XML gồm ${count} decision; engine evaluate theo key chỉ chạy `
-          + 'decision chính, decision service chạy ở frontend.'
+        ? tr('dmn.xMLContainsDecisionsTheEngineEvaluatesBy', [count])
+          + tr('dmn.mainDecisionTheDecisionServiceRunsIn')
         : '.'));
   };
 
@@ -275,12 +276,12 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     const xml = await readFileText(file);
     const imported = dmnXmlToModel(xml, key, model.name);
     if (!imported) {
-      setError('File không chứa decision/decisionTable đọc được.');
+      setError(tr('dmn.theFileContainsNoReadableDecisionDecisionTable'));
       return;
     }
     updateModel(imported);
     setSelectedId(primaryDecision(imported, key).id);
-    setNotice(`Đã import ${file.name} (${imported.decisions.length} decision)`
+    setNotice(tr('dmn.importedDecisions', [file.name, imported.decisions.length])
       + ' — Save/Deploy.');
   };
 
@@ -311,7 +312,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   const addInput = () => update({
     ...content,
     inputs: [...content.inputs, {
-      id: nextDmnId('input'), label: 'Input', expression: '', typeRef: 'string',
+      id: nextDmnId('input'), label: tr('common.input'), expression: '', typeRef: 'string',
     }],
     rules: content.rules.map((r) => ({
       ...r, inputEntries: [...r.inputEntries, ''],
@@ -320,7 +321,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   const addOutput = () => update({
     ...content,
     outputs: [...content.outputs, {
-      id: nextDmnId('output'), label: 'Output', name: '', typeRef: 'string',
+      id: nextDmnId('output'), label: tr('common.output'), name: '', typeRef: 'string',
     }],
     rules: content.rules.map((r) => ({
       ...r, outputEntries: [...r.outputEntries, ''],
@@ -394,20 +395,20 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         </div>
       ))}
       <div className="field">
-        <label>Type</label>
+        <label>{tr('common.type')}</label>
         <Select value={typeRef} size="small" style={{ width: '100%' }}
           options={DMN_TYPE_REFS.map((t) => ({ value: t, label: t }))}
           onChange={onTypeRef} />
       </div>
-      <IconBtn label="Xóa cột" danger onClick={onRemove}>
+      <IconBtn label={tr('dmn.deleteColumn')} danger onClick={onRemove}>
         <DeleteOutlined /></IconBtn>
     </div>
   );
 
   const viewToggle = (
-    <span className="builder-mode-toggle" role="group" aria-label="Chế độ sửa">
+    <span className="builder-mode-toggle" role="group" aria-label={tr('common.editMode')}>
       {([
-        ['table', 'Bảng', <TableOutlined key="t" aria-hidden />],
+        ['table', tr('common.table'), <TableOutlined key="t" aria-hidden />],
         ['drd', 'DRD', <ApartmentOutlined key="d" aria-hidden />],
         ['xml', 'XML', <CodeOutlined key="x" aria-hidden />],
       ] as [DmnView, string, React.ReactNode][]).map(([value, label, icon]) => (
@@ -428,20 +429,20 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
       <div className="modeling-toolbar">
         {viewToggle}
         <Select<string> disabled={view === 'xml'} value={content.id} size="small"
-          aria-label="Decision" title="Decision" style={{ width: 170 }}
+          aria-label={tr('common.decision')} title={tr('common.decision')} style={{ width: 170 }}
           options={dmnModel.decisions.map((d) => ({
             value: d.id, label: `${d.name} (${d.id})`,
           }))}
           onChange={(id) => { setSelectedId(id); setView('table'); }} />
-        <IconBtn label="Thêm decision" disabled={view === 'xml'}
+        <IconBtn label={tr('dmn.addDecision')} disabled={view === 'xml'}
           onClick={() => onAddDecision(true)}><PlusOutlined /></IconBtn>
-        <IconBtn label="Xóa decision đang chọn" danger
+        <IconBtn label={tr('dmn.deleteSelectedDecision')} danger
           disabled={view === 'xml' || dmnModel.decisions.length <= 1}
           onClick={onRemoveDecision}><DeleteOutlined /></IconBtn>
         {view === 'table' && (
           <>
             <Input value={content.name} size="small" style={{ width: 150 }}
-              aria-label="Tên decision" title={`Decision id: ${content.id}`}
+              aria-label={tr('dmn.decisionName')} title={`Decision id: ${content.id}`}
               onChange={(e) => updateModel({
                 ...dmnModel,
                 decisions: dmnModel.decisions.map((d) => (d.id === content.id
@@ -455,7 +456,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                 },
               })} />
             <Select<HitPolicy> value={content.hitPolicy} size="small"
-              aria-label="Hit policy" title="Hit policy" style={{ width: 150 }}
+              aria-label={tr('dmn.hitPolicy')} title={tr('dmn.hitPolicy')} style={{ width: 150 }}
               options={HIT_POLICIES.map((p) => ({ value: p, label: p }))}
               onChange={(hitPolicy) => update({
                 ...content, hitPolicy,
@@ -464,11 +465,11 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
               })} />
             {content.hitPolicy === 'COLLECT' && (
               <Select<Aggregation> value={content.aggregation ?? 'SUM'} size="small"
-                aria-label="Aggregation" title="Aggregation" style={{ width: 110 }}
+                aria-label={tr('dmn.aggregation')} title={tr('dmn.aggregation')} style={{ width: 110 }}
                 options={AGGREGATIONS.map((a) => ({ value: a, label: a }))}
                 onChange={(aggregation) => update({ ...content, aggregation })} />
             )}
-            <Hint text="Hit policy: cách chọn rule khớp. Ô input rỗng = khớp mọi giá trị; chuỗi viết trong ngoặc kép." />
+            <Hint text={tr('dmn.hitPolicyHowMatchingRulesArePicked')} />
           </>
         )}
         <span className="modeling-toolbar-spacer" />
@@ -476,32 +477,32 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         <ModelingLockButton lock={modelingLock.lock}
           me={identity.user || 'anonymous'} disabled={busy || loading}
           onToggle={() => void modelingLock.toggle()} />
-        <IconBtn label="Lưu definition" disabled={busy || loading}
+        <IconBtn label={tr('common.saveDefinition')} disabled={busy || loading}
           onClick={() => void onSave()}><SaveOutlined /></IconBtn>
         <button type="button" className="btn secondary builder-mini"
-          disabled={busy || loading} aria-label="Validate"
+          disabled={busy || loading} aria-label={tr('common.validate')}
           onClick={() => void onValidate()}>
-          <CheckCircleOutlined aria-hidden /> Validate
+          <CheckCircleOutlined aria-hidden /> {tr('common.validate')}
           {(problems.length + localProblems.length) > 0 && (
             <span className="problem-badge">
               {problems.length + localProblems.length}
             </span>
           )}</button>
         <button type="button" className="btn builder-mini"
-          disabled={busy || loading} aria-label="Deploy"
+          disabled={busy || loading} aria-label={tr('common.deploy')}
           onClick={() => void run(deploy)}>
-          <RocketOutlined aria-hidden /> Deploy</button>
-        <IconBtn label="Evaluate decision service" active={showEvaluate}
+          <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
+        <IconBtn label={tr('dmn.evaluateDecisionService')} active={showEvaluate}
           onClick={() => setShowEvaluate((v) => !v)}><PlayCircleOutlined /></IconBtn>
-        <IconBtn label="Export DMN XML (đủ decision + DRD DI)"
+        <IconBtn label={tr('dmn.exportDMNXMLAllDecisionsDRDDI')}
           onClick={() => downloadText(
             `${key}.dmn`,
             view === 'xml' ? xmlText : dmnModelToXml(dmnModel, key, model.name),
           )}><DownloadOutlined /></IconBtn>
-        <IconBtn label="Import DMN XML"
+        <IconBtn label={tr('dmn.importDMNXML')}
           onClick={() => fileRef.current?.click()}><UploadOutlined /></IconBtn>
         <input ref={fileRef} type="file" accept=".dmn,.xml" hidden
-          aria-label="Import DMN XML"
+          aria-label={tr('dmn.importDMNXML')}
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) void onImport(file);
@@ -528,24 +529,24 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         <table className="dmn-table">
           <thead>
             <tr>
-              <th aria-label="Rule" />
+              <th aria-label={tr('common.rule')} />
               {content.inputs.map((input) => (
                 <th key={input.id} className="dmn-input-col">
                   <span className="dmn-col-head">
                     <Input value={input.label} size="small" variant="borderless"
                       aria-label={`Label input ${input.id}`}
                       onChange={(e) => patchInput(input.id, { label: e.target.value })} />
-                    <Popover trigger="click" title="Input"
+                    <Popover trigger="click" title={tr('common.input')}
                       content={columnSettings(
                         [
                           {
-                            label: 'Label', value: input.label,
-                            hint: 'Tên hiển thị của cột.',
+                            label: tr('common.label'), value: input.label,
+                            hint: tr('dmn.columnDisplayName'),
                             onChange: (label) => patchInput(input.id, { label }),
                           },
                           {
-                            label: 'Expression', value: input.expression,
-                            hint: 'Biến/biểu thức JUEL, vd salary. Trùng tên output của decision khác = dependency.',
+                            label: tr('common.expression'), value: input.expression,
+                            hint: tr('dmn.jUELVariableExpressionEGSalaryMatching'),
                             onChange: (expression) => patchInput(input.id, { expression }),
                           },
                         ],
@@ -553,7 +554,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                         (typeRef) => patchInput(input.id, { typeRef }),
                         () => removeInput(input.id),
                       )}>
-                      <span><IconBtn label={`Cài đặt input ${input.label || input.id}`}>
+                      <span><IconBtn label={tr('dmn.configureInput', [input.label || input.id])}>
                         <SettingOutlined />
                       </IconBtn></span>
                     </Popover>
@@ -562,7 +563,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                 </th>
               ))}
               <th className="dmn-add-col">
-                <IconBtn label="Thêm input" onClick={addInput}><PlusOutlined /></IconBtn>
+                <IconBtn label={tr('dmn.addInput')} onClick={addInput}><PlusOutlined /></IconBtn>
               </th>
               {content.outputs.map((output) => (
                 <th key={output.id} className="dmn-output-col">
@@ -570,17 +571,17 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                     <Input value={output.label} size="small" variant="borderless"
                       aria-label={`Label output ${output.id}`}
                       onChange={(e) => patchOutput(output.id, { label: e.target.value })} />
-                    <Popover trigger="click" title="Output"
+                    <Popover trigger="click" title={tr('common.output')}
                       content={columnSettings(
                         [
                           {
-                            label: 'Label', value: output.label,
-                            hint: 'Tên hiển thị của cột.',
+                            label: tr('common.label'), value: output.label,
+                            hint: tr('dmn.columnDisplayName'),
                             onChange: (label) => patchOutput(output.id, { label }),
                           },
                           {
-                            label: 'Name', value: output.name,
-                            hint: 'Tên biến kết quả, vd approved. Decision sau dùng làm input được.',
+                            label: tr('common.name60f6'), value: output.name,
+                            hint: tr('dmn.resultVariableNameEGApprovedLater'),
                             onChange: (name) => patchOutput(output.id, { name }),
                           },
                         ],
@@ -588,7 +589,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                         (typeRef) => patchOutput(output.id, { typeRef }),
                         () => removeOutput(output.id),
                       )}>
-                      <span><IconBtn label={`Cài đặt output ${output.label || output.id}`}>
+                      <span><IconBtn label={tr('dmn.configureOutput', [output.label || output.id])}>
                         <SettingOutlined />
                       </IconBtn></span>
                     </Popover>
@@ -597,9 +598,9 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                 </th>
               ))}
               <th className="dmn-add-col">
-                <IconBtn label="Thêm output" onClick={addOutput}><PlusOutlined /></IconBtn>
+                <IconBtn label={tr('dmn.addOutput')} onClick={addOutput}><PlusOutlined /></IconBtn>
               </th>
-              <th aria-label="Thao tác rule" />
+              <th aria-label={tr('dmn.ruleActions')} />
             </tr>
           </thead>
           <tbody>
@@ -630,9 +631,9 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                 <td className="dmn-add-col" />
                 <td>
                   <span className="row" style={{ flexWrap: 'nowrap', gap: 4 }}>
-                    <IconBtn label={`Nhân bản rule ${ruleIndex + 1}`}
+                    <IconBtn label={tr('dmn.duplicateRule', [ruleIndex + 1])}
                       onClick={() => addRule(ruleIndex)}><CopyOutlined /></IconBtn>
-                    <IconBtn label={`Xóa rule ${ruleIndex + 1}`} danger
+                    <IconBtn label={tr('dmn.deleteRule', [ruleIndex + 1])} danger
                       onClick={() => update({
                         ...content,
                         rules: content.rules.filter((r) => r.id !== rule.id),
@@ -645,7 +646,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         </table>
       </div>
       {view === 'table' && (
-        <IconBtn label="Thêm rule" onClick={() => addRule()}>
+        <IconBtn label={tr('common.addRule')} onClick={() => addRule()}>
           <PlusOutlined /></IconBtn>
       )}
 
@@ -653,12 +654,12 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         <div className="modeling-run-panel">
           <div className="field">
             <label>
-              Output decision{' '}
-              <Hint text="Decision xuất output của service; dependency tự chạy trước theo DRD/input mapping. Rỗng = mọi decision." />
+              {tr('dmn.outputDecision')}{' '}
+              <Hint text={tr('dmn.decisionExportingTheServiceOutputDependenciesRun')} />
             </label>
             <Select<string[]> mode="multiple" size="small"
               style={{ width: '100%', maxWidth: 520 }}
-              aria-label="Output decision"
+              aria-label={tr('dmn.outputDecision')}
               value={dmnModel.decisionService.outputDecisionIds}
               options={dmnModel.decisions.map((d) => ({
                 value: d.id, label: `${d.name} (${d.id})`,
@@ -672,14 +673,14 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           </div>
           <div className="field">
             <label>
-              Input mapping{' '}
-              <Hint text="Gán biến nguồn trong pool (input hoặc output decision trước) vào biến đích trước khi evaluate decision đích." />
+              {tr('common.inputMapping')}{' '}
+              <Hint text={tr('dmn.assignASourceVariableInThePool')} />
             </label>
             {dmnModel.decisionService.inputMappings.map((mapping) => (
               <div key={mapping.id} className="row"
                 style={{ gap: 4, alignItems: 'center', marginBottom: 4 }}>
                 <Select<string> size="small" style={{ width: 170 }}
-                  aria-label="Decision đích mapping"
+                  aria-label={tr('dmn.mappingTargetDecision')}
                   value={mapping.targetDecisionId}
                   options={dmnModel.decisions.map((d) => ({
                     value: d.id, label: d.name,
@@ -694,7 +695,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                     },
                   })} />
                 <Input size="small" style={{ width: 140 }}
-                  aria-label="Biến đích mapping" placeholder="biến đích"
+                  aria-label={tr('dmn.mappingTargetVariable')} placeholder={tr('dmn.targetVariable')}
                   value={mapping.targetVariable}
                   onChange={(e) => updateModel({
                     ...dmnModel,
@@ -707,7 +708,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                   })} />
                 <span aria-hidden>←</span>
                 <Input size="small" style={{ width: 140 }}
-                  aria-label="Biến nguồn mapping" placeholder="biến nguồn"
+                  aria-label={tr('dmn.mappingSourceVariable')} placeholder={tr('dmn.sourceVariable')}
                   value={mapping.sourceVariable}
                   onChange={(e) => updateModel({
                     ...dmnModel,
@@ -718,7 +719,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                           ? { ...m, sourceVariable: e.target.value } : m)),
                     },
                   })} />
-                <IconBtn label="Xóa mapping" danger onClick={() => updateModel({
+                <IconBtn label={tr('dmn.deleteMapping')} danger onClick={() => updateModel({
                   ...dmnModel,
                   decisionService: {
                     ...dmnModel.decisionService,
@@ -728,7 +729,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                 })}><DeleteOutlined /></IconBtn>
               </div>
             ))}
-            <IconBtn label="Thêm input mapping" onClick={() => updateModel({
+            <IconBtn label={tr('dmn.addInputMapping')} onClick={() => updateModel({
               ...dmnModel,
               decisionService: {
                 ...dmnModel.decisionService,
@@ -742,8 +743,8 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           </div>
           <div className="field">
             <label htmlFor="dmn-variables">
-              Variables{' '}
-              <Hint text="Service evaluate ở frontend theo thứ tự dependency. Engine chỉ chạy decision chính (tự Save+Deploy trước nếu đang sửa dở)." />
+              {tr('common.variables')}{' '}
+              <Hint text={tr('dmn.theServiceEvaluatesInTheFrontendIn')} />
             </label>
             <textarea id="dmn-variables" rows={5} value={variablesText}
               onChange={(e) => setVariablesText(e.target.value)} />
@@ -751,12 +752,12 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           <div className="row" style={{ gap: 8 }}>
             <button type="button" className="btn" disabled={busy}
               onClick={() => void onEvaluateService()}>
-              <PlayCircleOutlined aria-hidden /> Evaluate service
+              <PlayCircleOutlined aria-hidden /> {tr('dmn.evaluateService')}
             </button>
             <button type="button" className="btn secondary" disabled={busy}
-              title="Backend /evaluate theo key: chỉ decision chính trên engine"
+              title={tr('dmn.backendEvaluateByKeyOnlyTheMain')}
               onClick={() => void onEvaluateEngine()}>
-              Engine (chính)
+              {tr('dmn.engineMain')}
             </button>
           </div>
           {serviceResult && (
@@ -766,12 +767,12 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                   <strong>{i + 1}. {step.name}</strong>{' '}
                   <code>{step.decisionId}</code>{' '}
                   <span style={{ color: 'var(--muted)', fontSize: 12 }}>
-                    rule khớp: {step.matchedRuleIds.join(', ') || '—'}
+                    {tr('dmn.matchingRules')} {step.matchedRuleIds.join(', ') || '—'}
                   </span>
                   <pre>{JSON.stringify(step.outputs, null, 2)}</pre>
                 </div>
               ))}
-              <strong>Output gộp</strong>
+              <strong>{tr('dmn.mergedOutput')}</strong>
               <pre>{JSON.stringify(serviceResult.outputs, null, 2)}</pre>
             </div>
           )}

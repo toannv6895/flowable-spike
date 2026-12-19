@@ -4,6 +4,7 @@
 // diamond nhỏ ở đầu target (entry: trắng, exit: đen) + label
 // standardEvent/condition. Palette để React (nhóm icon như BPMN).
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { t as tr } from '../../i18n';
 import Diagram from 'diagram-js';
 import ModelingModule from 'diagram-js/lib/features/modeling/index.js';
 import MoveModule from 'diagram-js/lib/features/move/index.js';
@@ -383,7 +384,7 @@ export function createCmmnEditor(
           toggleKind: {
             group: 'edit', className: 'bpmn-pad bpmn-pad-connect',
             title: element.kind === 'exit'
-              ? 'Đổi thành entry sentry' : 'Đổi thành exit sentry',
+              ? tr('cmmn.convertToEntrySentry') : tr('cmmn.convertToExitSentry'),
             action: {
               click: () => modeling.updateProperties(element, {
                 kind: element.kind === 'exit' ? 'entry' : 'exit',
@@ -391,7 +392,7 @@ export function createCmmnEditor(
             },
           },
           delete: {
-            group: 'edit', className: 'bpmn-pad bpmn-pad-delete', title: 'Xóa',
+            group: 'edit', className: 'bpmn-pad bpmn-pad-delete', title: tr('common.deletec58b'),
             action: { click: () => modeling.removeElements([element]) },
           },
         };
@@ -399,7 +400,7 @@ export function createCmmnEditor(
       return {
         connect: {
           group: 'connect', className: 'bpmn-pad bpmn-pad-connect',
-          title: 'Nối sentry (kéo)',
+          title: tr('cmmn.connectSentryDrag'),
           action: {
             dragstart: (event: Event) => connect.start(event, element),
             click: (event: Event) => connect.start(event, element, null, true),
@@ -407,16 +408,16 @@ export function createCmmnEditor(
         },
         appendTask: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-task',
-          title: 'Thêm human task + entry sentry',
+          title: tr('cmmn.addHumanTaskEntrySentry'),
           action: { click: () => append(element, 'humanTask') },
         },
         appendMilestone: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-gateway',
-          title: 'Thêm milestone + entry sentry',
+          title: tr('cmmn.addMilestoneEntrySentry'),
           action: { click: () => append(element, 'milestone') },
         },
         duplicate: {
-          group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate', title: 'Nhân bản',
+          group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate', title: tr('common.duplicate'),
           action: {
             click: () => {
               const copy = elementFactory.createShape({
@@ -433,7 +434,7 @@ export function createCmmnEditor(
           },
         },
         delete: {
-          group: 'edit', className: 'bpmn-pad bpmn-pad-delete', title: 'Xóa',
+          group: 'edit', className: 'bpmn-pad bpmn-pad-delete', title: tr('common.deletec58b'),
           action: { click: () => modeling.removeElements([element]) },
         },
       };

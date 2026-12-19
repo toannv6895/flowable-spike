@@ -4,6 +4,7 @@
 // bao gần nhất (planFragment không có planItemDefinitions), planItem +
 // sentry nằm ở fragment cha trực tiếp. Discretionary -> planningTable
 // của stage bao gần nhất. Sentry là edge entry|exit của graph.
+import { t as tr } from '../../i18n';
 import CmmnModdle, { ModdleElement } from './vendor/cmmnModdle';
 import {
   CMMN_CASE_PROP_FIELDS, CMMN_NODE_TYPES, CMMN_STANDARD_EVENTS, CmmnEdge,
@@ -949,7 +950,7 @@ export async function cmmnXmlToGraph(xml: string): Promise<CmmnGraph> {
   const { rootElement: definitions } = await m.fromXML(xml);
   const caseEl = (definitions.cases || [])[0];
   const planModel = caseEl?.casePlanModel;
-  if (!planModel) throw new Error('XML không có cmmn:Case/casePlanModel.');
+  if (!planModel) throw new Error(tr('cmmn.xMLHasNoCmmnCaseCasePlanModel'));
 
   const diBounds = new Map<string, El>();
   const diWaypoints = new Map<string, { x: number; y: number }[]>();
@@ -1262,13 +1263,13 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
   const add = (message: string, nodeId?: string, edgeId?: string) => {
     problems.push({ message, nodeId, edgeId });
   };
-  if (graph.nodes.length === 0) add('Case chưa có plan item nào.');
+  if (graph.nodes.length === 0) add(tr('cmmn.theCaseHasNoPlanItemsYet'));
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const seenIds = new Set<string>();
   const checkKey = (label: string, value: string | undefined, node: CmmnNode) => {
     if (value && !CMMN_KEY_PATTERN.test(value.trim())) {
       add(`"${node.label}" ${label} "${value}" sai format key `
-        + '(chữ đầu, không khoảng trắng).', node.id);
+        + tr('cmmn.firstCharacterNoSpaces'), node.id);
     }
   };
   const checkCondition = (label: string, value: string | undefined,
@@ -1276,7 +1277,7 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     if (!value) return;
     const trimmed = value.trim();
     if (!(/^\$\{[\s\S]+\}$/.test(trimmed) || IDENT_PATTERN.test(trimmed))) {
-      add(`${label} "${value}" sai format điều kiện (vd \${approved}).`,
+      add(tr('cmmn.hasABadConditionFormatEG', [label, value]),
         nodeId, edgeId);
     }
   };
@@ -1285,69 +1286,69 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     if (!value) return;
     for (const part of value.split(',').map((v) => v.trim()).filter(Boolean)) {
       if (!IDENT_PATTERN.test(part) && !/^\$\{[\s\S]+\}$/.test(part)) {
-        add(`${label} "${part}" sai format (user/group hoặc \${biến}).`, nodeId);
+        add(tr('cmmn.hasABadFormatUserGroupOr', [label, part]), nodeId);
       }
     }
   };
 
   for (const node of graph.nodes) {
-    if (seenIds.has(node.id)) add(`Node id "${node.id}" bị trùng.`, node.id);
+    if (seenIds.has(node.id)) add(tr('cmmn.nodeIdIsDuplicated', [node.id]), node.id);
     seenIds.add(node.id);
     if (!CMMN_KEY_PATTERN.test(node.id)) {
       add(`Node id "${node.id}" sai format key.`, node.id);
     }
     const p = node.props;
     if (node.type === 'processTask' && !p.processKey) {
-      add(`Process task "${node.label}" chưa chọn process đích.`, node.id);
+      add(tr('cmmn.processTaskHasNoTargetProcessSelected', [node.label]), node.id);
     }
     if (node.type === 'caseTask' && !p.caseKey) {
-      add(`Case task "${node.label}" chưa chọn case đích.`, node.id);
+      add(tr('cmmn.caseTaskHasNoTargetCaseSelected', [node.label]), node.id);
     }
     if (node.type === 'decisionTask' && !p.decisionKey
       && !p.decisionServiceKey) {
-      add(`Decision task "${node.label}" chưa chọn decision.`, node.id);
+      add(tr('cmmn.decisionTaskHasNoDecisionSelected', [node.label]), node.id);
     }
     if (p.decisionKey && p.decisionServiceKey) {
-      add(`Task "${node.label}" chỉ chọn decision hoặc decision service.`,
+      add(tr('common.taskSelectsOnlyADecisionOrDecision', [node.label]),
         node.id);
     }
     if (node.type === 'serviceTask' && !p.serviceKey && !p.delegateExpression
       && !p.automationKind && !p.className && !p.expression
       && !p.notificationKey) {
-      add(`Service task "${node.label}" chưa có service/delegate/class/expression.`,
+      add(tr('cmmn.serviceTaskHasNoServiceDelegateClass', [node.label]),
         node.id);
     }
     if (node.type === 'scriptTask' && !p.script) {
-      add(`Script task "${node.label}" chưa có script.`, node.id);
+      add(tr('cmmn.scriptTaskHasNoScript', [node.label]), node.id);
     }
     if (node.type === 'httpTask' && !p.httpUrl) {
-      add(`HTTP task "${node.label}" chưa có URL.`, node.id);
+      add(tr('cmmn.hTTPTaskHasNoURL', [node.label]), node.id);
     }
     if (node.type === 'signalEventListener' && !p.signalRef) {
-      add(`Signal event "${node.label}" chưa có signal reference.`, node.id);
+      add(tr('cmmn.signalEventHasNoSignalReference', [node.label]), node.id);
     }
     if (node.type === 'variableEventListener' && !p.variableName) {
-      add(`Variable event "${node.label}" chưa có tên biến.`, node.id);
+      add(tr('cmmn.variableEventHasNoVariableName', [node.label]), node.id);
     }
     if (node.type === 'genericEventListener' && !p.eventKey) {
-      add(`Event listener "${node.label}" chưa chọn event (Event Registry).`,
+      add(tr('cmmn.eventListenerHasNoEventSelectedEvent', [node.label]),
         node.id);
     }
     if (node.type === 'caseFileItem') {
-      add(`Case file item "${node.label}": engine OSS không chạy case file `
-        + '— chỉ modeling/XML, deploy sẽ bị chặn.', node.id);
+      add(tr('cmmn.caseFileItemTheOSSEngineDoes', [node.label])
+        + tr('cmmn.modelingXMLOnlyDeployWillBeBlocked'), node.id);
     }
     if (node.type === 'timerEvent') {
       if (!p.timerDuration) {
-        add(`Timer event "${node.label}" chưa có thời lượng.`, node.id);
+        add(tr('cmmn.timerEventHasNoDuration', [node.label]), node.id);
       } else if (!DURATION_PATTERN.test(p.timerDuration.trim())
         || p.timerDuration.trim() === 'P' || p.timerDuration.trim() === 'PT') {
         add(`Timer event "${node.label}" duration "${p.timerDuration}" `
-          + 'không phải ISO-8601 (vd PT4H, P1D).', node.id);
+          + tr('cmmn.isNotISO8601EGPT4H'), node.id);
       }
       if (p.timerCycle && !/^R\d*\//.test(p.timerCycle.trim())) {
         add(`Timer event "${node.label}" cycle "${p.timerCycle}" `
-          + 'không phải ISO-8601 repeating interval (vd R3/PT1H).', node.id);
+          + tr('cmmn.isNotAnISO8601RepeatingInterval'), node.id);
       }
     }
     for (const [label, value] of [
@@ -1360,11 +1361,11 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
       ['sequence', p.sequenceKey], ['case view page', p.caseViewPageKey],
     ] as [string, string | undefined][]) checkKey(label, value, node);
     if (p.assigneeType === 'decision' && !p.routingDecisionKey) {
-      add(`"${node.label}" routing theo decision nhưng chưa chọn `
+      add(tr('cmmn.routesByDecisionButHasNotSelected', [node.label])
         + 'routing decision key.', node.id);
     }
     if (p.assigneeType === 'expression' && !p.assigneeExpression) {
-      add(`"${node.label}" routing theo expression nhưng chưa nhập `
+      add(tr('cmmn.routesByExpressionButHasNotEntered', [node.label])
         + 'assignee expression.', node.id);
     }
     if (node.type === 'humanTask') {
@@ -1379,7 +1380,7 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     checkCondition(`"${node.label}" applicability`, p.applicabilityRule,
       node.id);
     if (p.applicabilityRule && !p.discretionary) {
-      add(`"${node.label}" có applicability rule nhưng chưa bật `
+      add(tr('cmmn.hasAnApplicabilityRuleButHasNot', [node.label])
         + 'Discretionary (planning table).', node.id);
     }
     for (const [label, mapping] of [['mapping in', p.mappingIn],
@@ -1397,31 +1398,31 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     if (p.parentId) {
       const parent = byId.get(p.parentId);
       if (!parent || !isContainer(parent.type)) {
-        add(`"${node.label}" nằm trong container không tồn tại.`, node.id);
+        add(tr('cmmn.isInsideAContainerThatDoesNot', [node.label]), node.id);
       }
     }
     if (p.discretionaryParentId) {
       const owner = byId.get(p.discretionaryParentId);
       if (!owner || (owner.type !== 'stage' && owner.type !== 'humanTask')) {
-        add(`"${node.label}" planning table owner không phải stage/human task.`,
+        add(tr('cmmn.planningTableOwnerIsNotAStage', [node.label]),
           node.id);
       }
       if (!p.discretionary) {
-        add(`"${node.label}" có planning table owner nhưng chưa bật `
+        add(tr('cmmn.hasAPlanningTableOwnerButHas', [node.label])
           + 'Discretionary.', node.id);
       }
     }
     if (p.planningTableId && !p.discretionary) {
-      add(`"${node.label}" có planning table group nhưng chưa bật `
+      add(tr('cmmn.hasAPlanningTableGroupButHas', [node.label])
         + 'Discretionary.', node.id);
     }
     if (p.planningTableId && p.planningTableParentId === p.planningTableId) {
-      add(`"${node.label}" planning table group tự làm parent của chính nó.`,
+      add(tr('cmmn.planningTableGroupIsItsOwnParent', [node.label]),
         node.id);
     }
     if (p.planningTableId && byId.has(p.planningTableId)) {
       add(`"${node.label}" planning table group id `
-        + `"${p.planningTableId}" trùng id node.`, node.id);
+        + tr('cmmn.hasADuplicateNodeId', [p.planningTableId]), node.id);
     }
     if (p.planningTableParentId) {
       // Parent chain của nhóm không được vòng tròn.
@@ -1429,8 +1430,8 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
       let cursor: string | undefined = p.planningTableParentId;
       while (cursor && !byId.has(cursor)) {
         if (seenGroups.has(cursor)) {
-          add(`"${node.label}" planning table group parent chain vòng tròn `
-            + `tại "${cursor}".`, node.id);
+          add(tr('cmmn.planningTableGroupParentChainIsCircular', [node.label])
+            + tr('cmmn.at', [cursor]), node.id);
           break;
         }
         seenGroups.add(cursor);
@@ -1444,11 +1445,11 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
         (n) => n.props.planningTableId === p.planningTableParentId,
       )) {
       add(`"${node.label}" planning table parent `
-        + `"${p.planningTableParentId}" không phải group/owner nào.`, node.id);
+        + tr('cmmn.isNotAGroupOwner', [p.planningTableParentId]), node.id);
     }
     if (isContainer(node.type)
       && !graph.nodes.some((n) => n.props.parentId === node.id)) {
-      add(`Stage "${node.label}" chưa có plan item bên trong.`, node.id);
+      add(tr('cmmn.stageHasNoPlanItemsInside', [node.label]), node.id);
     }
   }
 
@@ -1463,7 +1464,7 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     }
   }
   if (cp.initiator && !IDENT_PATTERN.test(cp.initiator.trim())) {
-    add(`Case initiator "${cp.initiator}" sai format tên biến.`);
+    add(tr('cmmn.caseInitiatorHasABadVariableName', [cp.initiator]));
   }
   checkPeople('Case candidate starter groups', cp.candidateStarterGroups);
   for (const role of parseCaseRoles(cp.caseRoles)) {
@@ -1478,14 +1479,14 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
   const seenVars = new Set<string>();
   for (const variable of graph.variables || []) {
     if (!IDENT_PATTERN.test(variable.name)) {
-      add(`Data contract biến "${variable.name}" sai format tên.`);
+      add(tr('cmmn.dataContractVariableHasABadName', [variable.name]));
     }
     if (seenVars.has(variable.name)) {
-      add(`Data contract biến "${variable.name}" bị trùng.`);
+      add(tr('cmmn.dataContractVariableIsDuplicated', [variable.name]));
     }
     seenVars.add(variable.name);
     if (variable.type && !CONTRACT_TYPES.has(variable.type.toLowerCase())) {
-      add(`Data contract "${variable.name}:${variable.type}" type lạ `
+      add(tr('cmmn.dataContractHasAnUnknownType', [variable.name, variable.type])
         + `(${[...CONTRACT_TYPES].join('/')}).`);
     }
   }
@@ -1495,22 +1496,22 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     const source = byId.get(edge.source);
     const target = byId.get(edge.target);
     if (!source || !target) {
-      add(`Sentry "${edge.id}" trỏ tới node không tồn tại.`, undefined, edge.id);
+      add(tr('cmmn.sentryPointsToANodeThatDoes', [edge.id]), undefined, edge.id);
       continue;
     }
     if (edge.source === edge.target) {
-      add(`Sentry "${source.label}" tự nối chính nó.`, source.id, edge.id);
+      add(tr('cmmn.sentryConnectsToItself', [source.label]), source.id, edge.id);
     }
     const key = `${edge.kind}:${edge.source}->${edge.target}`;
     if (seenEdges.has(key)) {
-      add(`Sentry ${edge.kind} "${source.label}" → "${target.label}" bị trùng.`,
+      add(tr('cmmn.sentryIsDuplicated', [edge.kind, source.label, target.label]),
         target.id, edge.id);
     }
     seenEdges.add(key);
     if (edge.standardEvent
       && !(CMMN_STANDARD_EVENTS as readonly string[]).includes(edge.standardEvent)) {
       add(`Sentry "${source.label}" → "${target.label}" standardEvent `
-        + `"${edge.standardEvent}" không hợp lệ.`, target.id, edge.id);
+        + tr('cmmn.isInvalid', [edge.standardEvent]), target.id, edge.id);
     }
     checkCondition(`Sentry "${source.label}" → "${target.label}" condition`,
       edge.condition, target.id, edge.id);
@@ -1606,8 +1607,8 @@ export function cmmnDetailedDiff(
     ) !== JSON.stringify((b as Record<string, unknown>)[k]));
   };
   const friendly = (fields: string[]) => [...new Set(fields.map((f) => (
-    f === 'x' || f === 'y' || f === 'w' || f === 'h' ? 'vị trí'
-      : f === 'label' ? 'tên' : f.replace(/^props\./, '')
+    f === 'x' || f === 'y' || f === 'w' || f === 'h' ? tr('common.position')
+      : f === 'label' ? tr('common.name') : f.replace(/^props\./, '')
   )))].join(', ');
   const beforeNodes = new Map(before.nodes.map((n) => [n.id, n]));
   const afterNodes = new Map(after.nodes.map((n) => [n.id, n]));
@@ -1628,7 +1629,7 @@ export function cmmnDetailedDiff(
       ];
       items.push({
         kind: 'change',
-        label: `${node.label || node.id}: ${friendly(fields) || 'thuộc tính'}`,
+        label: `${node.label || node.id}: ${friendly(fields) || tr('common.properties')}`,
         nodeId: node.id,
       });
     }
@@ -1670,7 +1671,7 @@ export function cmmnDetailedDiff(
     items.push({ kind: 'change', label: `Case: ${friendly(caseFields)}` });
   }
   if (JSON.stringify(before.variables || []) !== JSON.stringify(after.variables || [])) {
-    items.push({ kind: 'change', label: 'Case: data contract' });
+    items.push({ kind: 'change', label: tr('cmmn.caseDataContract') });
   }
   return items;
 }

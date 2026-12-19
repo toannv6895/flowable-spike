@@ -1,3 +1,4 @@
+import { formatDateTime, t as tr } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApartmentOutlined, AppstoreOutlined, BarChartOutlined,
@@ -59,12 +60,12 @@ type WorkItem = WorkInstance & { kind: 'Case' | 'Process' };
 function formatDate(value?: string | null): string {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('vi-VN');
+  return Number.isNaN(date.getTime()) ? value : formatDateTime(date);
 }
 
 export function WorkPanel({ identity, locale, pendingDocument = null,
   onPendingDocumentConsumed }: {
-  identity: Identity; locale: Locale; onLocaleChange: (locale: Locale) => void;
+  identity: Identity; locale: Locale;
   /** Ctrl+K document hit from Design: jump to Documents + drawer. */
   pendingDocument?: DocumentItem | null;
   onPendingDocumentConsumed?: () => void;
@@ -324,7 +325,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     if (initialTaskAppliedRef.current || !initialTaskLink?.taskId) return;
     initialTaskAppliedRef.current = true;
     const task: WorkTask = {
-      taskId: initialTaskLink.taskId, name: 'Task',
+      taskId: initialTaskLink.taskId, name: tr('common.task'),
       candidateUsers: [], candidateGroups: [],
     };
     setExtraTask(task);
@@ -530,15 +531,15 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       onNavigate={navigateHash}
     >
     <div className="work-shell">
-      <aside className="work-sidebar" aria-label="Work">
+      <aside className="work-sidebar" aria-label={tr('common.work')}>
         <button type="button" className="btn work-create"
           onClick={() => setCreateOpen(true)}>
-          <PlusOutlined aria-hidden /> Create New
+          <PlusOutlined aria-hidden /> {tr('work.createNew')}
         </button>
         <button type="button" className="work-nav"
           onClick={() => setSearchOpen(true)}>
-          <SearchOutlined aria-hidden /> Search
-          <kbd className="work-nav-kbd">Ctrl K</kbd>
+          <SearchOutlined aria-hidden /> {tr('form.search')}
+          <kbd className="work-nav-kbd">{tr('common.ctrlK')}</kbd>
         </button>
         <div className="work-sidebar-actions">
           <WorkActions identity={identity} locale={locale}
@@ -547,9 +548,9 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
         <button type="button"
           className={`work-nav${section === 'home' ? ' active' : ''}`}
           onClick={() => { setPinnedKey(null); setSection('home'); }}>
-          <HomeOutlined aria-hidden /> Home
+          <HomeOutlined aria-hidden /> {tr('common.home')}
         </button>
-        {apps.length > 0 && <div className="work-nav-group">APPS</div>}
+        {apps.length > 0 && <div className="work-nav-group">{tr('work.apps')}</div>}
         {apps.map((app) => (
           <button key={app.appKey} type="button" className="work-nav"
             onClick={() => {
@@ -559,12 +560,12 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             <AppstoreOutlined aria-hidden /> {app.appName}
           </button>
         ))}
-        <div className="work-nav-group">GENERAL</div>
+        <div className="work-nav-group">{tr('work.general')}</div>
         {([['work', <InboxOutlined aria-hidden />, 'Work'],
-           ['tasks', <CheckSquareOutlined aria-hidden />, 'Tasks'],
-           ['reports', <BarChartOutlined aria-hidden />, 'Reports'],
-           ['dashboards', <DashboardOutlined aria-hidden />, 'Dashboards'],
-           ['documents', <FolderOutlined aria-hidden />, 'Documents']] as const)
+           ['tasks', <CheckSquareOutlined aria-hidden />, tr('common.tasks')],
+           ['reports', <BarChartOutlined aria-hidden />, tr('reports.reports')],
+           ['dashboards', <DashboardOutlined aria-hidden />, tr('dashboards.dashboards')],
+           ['documents', <FolderOutlined aria-hidden />, tr('common.documents')]] as const)
           .map(([key, icon, label]) => (
             <button key={key} type="button"
               className={`work-nav${section === key ? ' active' : ''}`}
@@ -602,11 +603,11 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           onClose={() => setSearchOpen(false)} onOpenItem={openSearchItem} />
         {section === 'home' && (
           <section className="card" style={{ marginBottom: 16 }}>
-            <h2>Home</h2>
+            <h2>{tr('common.home')}</h2>
             <div className="work-report-grid">
               <button type="button" className="work-report-card"
                 onClick={() => setSection('tasks')}>
-                <CheckSquareOutlined aria-hidden /><span>Tasks</span>
+                <CheckSquareOutlined aria-hidden /><span>{tr('common.tasks')}</span>
                 <strong>{taskCounts.open ?? tasks.length}</strong>
               </button>
               <button type="button" className="work-report-card"
@@ -614,17 +615,17 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                   setTaskFilter('mine');
                   setSection('tasks');
                 }}>
-                <UserOutlined aria-hidden /><span>For me</span>
+                <UserOutlined aria-hidden /><span>{tr('common.forMe')}</span>
                 <strong>{taskCounts.mine ?? 0}</strong>
               </button>
               <button type="button" className="work-report-card"
                 onClick={() => setSection('work')}>
-                <ApartmentOutlined aria-hidden /><span>Case</span>
+                <ApartmentOutlined aria-hidden /><span>{tr('common.case')}</span>
                 <strong>{displayedCaseInstances.length}</strong>
               </button>
               <button type="button" className="work-report-card"
                 onClick={() => setSection('work')}>
-                <RocketOutlined aria-hidden /><span>Process</span>
+                <RocketOutlined aria-hidden /><span>{tr('common.process')}</span>
                 <strong>{processInstances.length}</strong>
               </button>
             </div>
@@ -635,9 +636,9 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           <div className="work-listcol">
             <div className="work-list-search">
               <Input allowClear prefix={<SearchOutlined aria-hidden />}
-                placeholder="Search" value={listSearch}
+                placeholder={tr('form.search')} value={listSearch}
                 onChange={(e) => setListSearch(e.target.value)} />
-              <IconBtn label="Tải lại"
+              <IconBtn label={tr('common.refresh')}
                 onClick={() => { void refreshTasks(); void refreshInstances(); }}>
                 <ReloadOutlined spin={loadingTasks || loadingInstances} />
               </IconBtn>
@@ -657,7 +658,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                 })),
                 onClick: ({ key }) => setTaskFilter(key as TaskFilter),
               }}>
-                <button type="button" aria-label="Thêm bộ lọc"
+                <button type="button" aria-label={tr('work.addFilterSet')}
                   className={`work-chip work-chip-more${TASK_FILTER_MORE.some((f) => f.value === taskFilter) ? ' active' : ''}`}>
                   {TASK_FILTER_MORE.find((f) => f.value === taskFilter)
                     ? `${TASK_FILTER_MORE.find((f) => f.value === taskFilter)?.label} (${taskCounts[taskFilter] ?? 0})`
@@ -669,16 +670,16 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             <div className="work-list-sortrow">
               <select value={listSort}
                 onChange={(e) => setListSort(e.target.value)}
-                className="work-list-sort" aria-label="Sắp xếp">
-                <option value="default">Sort by: Default</option>
-                <option value="newest">Sort by: Newest</option>
-                <option value="oldest">Sort by: Oldest</option>
-                <option value="name">Sort by: Name</option>
-                <option value="slaDue">Sort by: SLA due</option>
+                className="work-list-sort" aria-label={tr('common.sort')}>
+                <option value="default">{tr('work.sortByDefault')}</option>
+                <option value="newest">{tr('work.sortByNewest')}</option>
+                <option value="oldest">{tr('work.sortByOldest')}</option>
+                <option value="name">{tr('work.sortByName')}</option>
+                <option value="slaDue">{tr('work.sortBySLADue')}</option>
               </select>
               <select value={slaFilter}
                 onChange={(e) => setSlaFilter(e.target.value as SlaStatusFilter)}
-                className="work-list-sort work-sla-filter" aria-label="Lọc SLA">
+                className="work-list-sort work-sla-filter" aria-label={tr('work.filterSLA')}>
                 {SLA_FILTER_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
@@ -738,13 +739,13 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       {i.sla && <span><SlaChip sla={i.sla} /></span>}
                     </button>))}
               {listEmpty && !listLoading && (
-                <p className="muted work-empty">Chưa có mục nào.</p>
+                <p className="muted work-empty">{tr('common.noItemsYet')}</p>
               )}
               {section === 'tasks' && tasks.length < taskTotal && (
                 <button type="button" className="btn"
                   disabled={loadingTasks}
                   onClick={() => void refreshTasks(tasks.length, true)}>
-                  Tải thêm ({tasks.length}/{taskTotal})
+                  {tr('work.loadMore')}{tasks.length}/{taskTotal})
                 </button>
               )}
             </div>
@@ -757,10 +758,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                   ? <EditorLoading />
                   : (
                     <div>
-                      <p className="muted">Chưa có mục nào.</p>
+                      <p className="muted">{tr('common.noItemsYet')}</p>
                       <button type="button" className="btn"
                         onClick={() => setCreateOpen(true)}>
-                        <PlusOutlined aria-hidden /> Create New
+                        <PlusOutlined aria-hidden /> {tr('work.createNew')}
                       </button>
                     </div>
                   )}
@@ -770,7 +771,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
               <section className="card work-empty-detail">
                 {loadingTasks
                   ? <EditorLoading />
-                  : <p className="muted">Chưa có task nào.</p>}
+                  : <p className="muted">{tr('work.noTasksYet')}</p>}
               </section>
             )}
             {section === 'tasks' && detailTask && (
@@ -858,24 +859,24 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             )}
             {section === 'work' && selectedProcess && (
               <section className="card work-detail-card"
-                style={{ marginBottom: 16 }} aria-label="Process detail">
+                style={{ marginBottom: 16 }} aria-label={tr('work.processDetail')}>
                 <div className="row"
                   style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
                   <h2 style={{ margin: 0 }}>{selectedProcess.name}</h2>
-                  <IconBtn label="Đóng" onClick={closeWorkDetail}>
+                  <IconBtn label={tr('common.close')} onClick={closeWorkDetail}>
                     <CloseOutlined />
                   </IconBtn>
                 </div>
                 <div className="work-detail-meta">
                   <span className="badge">
-                    <RocketOutlined aria-hidden /> Process
+                    <RocketOutlined aria-hidden /> {tr('common.process')}
                   </span>
                   {selectedProcess.startedBy && (
-                    <span title="Started by">
+                    <span title={tr('work.startedBy')}>
                       <UserOutlined aria-hidden /> {selectedProcess.startedBy}
                     </span>
                   )}
-                  <span title="Started">
+                  <span title={tr('common.started')}>
                     <CalendarOutlined aria-hidden />
                     {' '}{formatDate(selectedProcess.startTime)}
                   </span>

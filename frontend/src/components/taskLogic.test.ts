@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setLocale } from '../i18n';
 import type { WorkTask } from '../formspike/normalize';
 import {
   TASK_FILTERS, canTask, isUnassignedTask, nextInvolvedTask,
@@ -13,8 +14,16 @@ const task = (partial: Partial<WorkTask>): WorkTask => ({
 describe('taskLogic T1-T10', () => {
   it('filters are the demo five, no Created by me', () => {
     expect(TASK_FILTERS.map((f) => f.label)).toEqual([
-      'For me', 'Unassigned', 'Open', 'Completed', 'All',
+      'Cho tôi', 'Chưa giao', 'Mở', 'Đã hoàn thành', 'Tất cả',
     ]);
+    setLocale('en');
+    try {
+      expect(TASK_FILTERS.map((f) => f.label)).toEqual([
+        'For me', 'Unassigned', 'Open', 'Completed', 'All',
+      ]);
+    } finally {
+      setLocale('vi');
+    }
   });
 
   it('badge overdue/completed/open', () => {

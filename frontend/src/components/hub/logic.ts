@@ -1,3 +1,4 @@
+import { formatDateTime as formatDateTimeIntl, t as tr } from '../../i18n';
 // Logic thuần cho Hub phase 1: quyền, section, nhãn trạng thái,
 // action khả dụng theo loại instance/job. Test ở logic.test.ts.
 
@@ -9,13 +10,13 @@ export const HUB_SECTIONS = [
 export type HubSection = typeof HUB_SECTIONS[number];
 
 export const HUB_SECTION_LABELS: Record<HubSection, string> = {
-  instances: 'Instances',
-  jobs: 'Jobs',
-  deployments: 'Deployments',
-  content: 'Content',
-  indexes: 'Indexes',
-  identity: 'Identity',
-  audit: 'Audit',
+  get instances() { return tr('hub.sectionInstances'); },
+  get jobs() { return tr('hub.sectionJobs'); },
+  get deployments() { return tr('hub.sectionDeployments'); },
+  get content() { return tr('hub.sectionContent'); },
+  get indexes() { return tr('hub.sectionIndexes'); },
+  get identity() { return tr('hub.sectionIdentity'); },
+  get audit() { return tr('hub.sectionAudit'); },
 };
 
 export function parseGroups(groups: string): Set<string> {
@@ -31,19 +32,19 @@ export function canAccessHub(groups: string): boolean {
 export type InstanceType = 'case' | 'process' | 'task';
 
 export const INSTANCE_TYPES: { value: InstanceType; label: string }[] = [
-  { value: 'case', label: 'Case' },
-  { value: 'process', label: 'Process' },
-  { value: 'task', label: 'Task' },
+  { value: 'case', get label() { return tr('common.case'); } },
+  { value: 'process', get label() { return tr('common.process'); } },
+  { value: 'task', get label() { return tr('common.task'); } },
 ];
 
 export const INSTANCE_STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: 'Status' },
-  { value: 'running', label: 'Running' },
-  { value: 'suspended', label: 'Suspended' },
-  { value: 'assigned', label: 'Assigned' },
-  { value: 'unassigned', label: 'Unassigned' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'terminated', label: 'Terminated' },
+  { value: '', get label() { return tr('common.status'); } },
+  { value: 'running', get label() { return tr('common.running'); } },
+  { value: 'suspended', get label() { return tr('common.suspended'); } },
+  { value: 'assigned', get label() { return tr('common.assigned'); } },
+  { value: 'unassigned', get label() { return tr('common.unassigned'); } },
+  { value: 'completed', get label() { return tr('common.completed'); } },
+  { value: 'terminated', get label() { return tr('common.terminated'); } },
 ];
 
 export function statusLabel(status?: string | null): string {
@@ -118,11 +119,11 @@ export const JOB_KINDS = [
 export type JobKind = typeof JOB_KINDS[number];
 
 export const JOB_KIND_LABELS: Record<string, string> = {
-  deadletter: 'Dead letter',
-  executable: 'Executable',
-  timer: 'Timer',
-  suspended: 'Suspended',
-  history: 'History',
+  get deadletter() { return tr('hub.jobKindDeadletter'); },
+  get executable() { return tr('hub.jobKindExecutable'); },
+  get timer() { return tr('hub.jobKindTimer'); },
+  get suspended() { return tr('hub.jobKindSuspended'); },
+  get history() { return tr('hub.jobKindHistory'); },
 };
 
 export type JobAction = 'execute' | 'retry' | 'reschedule' | 'delete';
@@ -155,7 +156,7 @@ export function formatDateTime(value?: string | null): string {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value
-    : date.toLocaleString('vi-VN', {
+    : formatDateTimeIntl(date, {
       day: '2-digit', month: '2-digit', year: 'numeric',
       hour: '2-digit', minute: '2-digit',
     });
