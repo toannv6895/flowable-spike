@@ -16,6 +16,9 @@ const PATHS: Record<ModelType1, string> = {
     '/api/platform-api/dashboard-component-models',
   notification: '/api/platform-api/notification-models',
   decisionService: '/api/platform-api/decision-service-models',
+  user: '/api/platform-api/user-models',
+  businessApi: '/api/platform-api/business-api-models',
+  test: '/api/platform-api/test-models',
 };
 
 export const modelTypesApi = {
@@ -99,6 +102,22 @@ export const modelTypesApi = {
     }>(identity,
       `/api/platform-api/decision-service-models/${encodeURIComponent(key)}/evaluate`,
       { method: 'POST', body: JSON.stringify({ variables }) }),
+
+  // Đợt 3 runtime: user resolve, businessApi invoke, test run.
+  userResolve: (identity: Identity, key: string, action?: string) =>
+    requestJson<Record<string, unknown>>(identity,
+      `/api/platform-api/user-models/${encodeURIComponent(key)}/resolve`,
+      { method: 'POST', body: JSON.stringify({ action }) }),
+  businessApiInvoke: (identity: Identity, key: string,
+    endpointKey: string, body: Record<string, unknown>) =>
+    requestJson<Record<string, unknown>>(identity,
+      `/api/platform-api/business-api-models/${encodeURIComponent(key)}`
+      + `/invoke/${encodeURIComponent(endpointKey)}`,
+      { method: 'POST', body: JSON.stringify(body) }),
+  testRun: (identity: Identity, key: string) =>
+    requestJson<Record<string, unknown>>(identity,
+      `/api/platform-api/test-models/${encodeURIComponent(key)}/run`,
+      { method: 'POST', body: JSON.stringify({}) }),
 
   sequenceNext: (identity: Identity, key: string, count = 1) =>
     requestJson<{ formattedValue?: string; formattedValues?: string[] }>(

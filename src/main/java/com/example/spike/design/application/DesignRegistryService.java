@@ -320,6 +320,12 @@ public class DesignRegistryService {
                 "Loan Task Notification", null);
         seedModel(ModelTypes.DECISION_SERVICE, "loanDecisionService",
                 "Loan Decision Service", null);
+        // Model types đợt 3: registry references owning-module seeds.
+        seedModel(ModelTypes.USER, "defaultUser", "Default User", null);
+        seedModel(ModelTypes.BUSINESS_API, "loanBusinessApi",
+                "Loan Business API", null);
+        seedModel(ModelTypes.TEST, "loanDecisionTest",
+                "Loan Decision Test", null);
     }
 
     private void seedModel(String type, String key, String name, String content) {

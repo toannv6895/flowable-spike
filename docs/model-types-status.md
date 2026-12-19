@@ -405,3 +405,132 @@ Credential field trong content bị từ chối trừ `secret://...`
   PostgreSQL 17.9 thật; action/decision-service/notification models
   smoke 200 qua CloudFront. Chi tiết ở
   `docs/platform-aws-status.md` mục khôi phục 2026-12-19.
+
+## Đợt 3 — user + businessApi + test (2026-12-19)
+
+Bằng chứng demo observed 2026-12-19 (cookie mới, model test tự tạo
+trong app `test` rồi xoá sạch, inventory về 2 model + test-sets 0):
+- `user`: tạo 201, content rỗng, validation `unavailable`; field
+  editor từ docs công khai (initial state/sub-state/user
+  type/sub-type, icon, forms, member/lookup groups, dynamic lookup
+  variable, allowed features, action permissions/handlers, initial
+  values, REST accessible variables, conversation/contact filters);
+  content PUT/GET round-trip verbatim [observed+docs].
+- `businessApi`: tạo 201, default `{"endpoints":[]}`, validation
+  `valid`; validator problemId observed: missingEndpointKey/Path/
+  Method, missingOperation/Type, invalidOperationType (hợp lệ:
+  `startInstance`/`getInstance`/`search`/`executeAction`),
+  missing/invalidTargetScopeKey/Type (cmmn/bpmn cho
+  start/get/search, action cho executeAction),
+  missingResponseStatus, input parameter ở endpoint
+  (name/displayName/type/source body|query|path|header/target
+  {type:variable|correlation|paging|sorting,value}), output source
+  {type:variable,value}, correlation bắt buộc + instanceId/
+  businessKey, search cần đúng 1 paging start/size + sorting
+  property/order, path variable khớp input, body cấm trên GET
+  [observed].
+- `test`: KHÔNG phải Design ModelType (tạo → 400 liệt kê enum
+  không có `test`); demo lưu test-set theo model
+  (`.../models/{type}/{key}/test-sets` GET/POST/PUT/DELETE,
+  revision, content `{tests:[{key,name,steps:[{activityId,
+  actions}]}]}`, server tự chèn step start `startCaseInstance`),
+  chạy qua Inspect (403 tenant demo) [observed+docs]. Local: type
+  `test` là **own-decision** đóng gói 1 test-set cho target
+  bpmn/cmmn/dmn/form, chạy trên engine local thật.
+- Residue dashboardComponent đợt 2: **BLOCKED, còn nguyên** trong
+  catalog Work (39 component, `zzTestMt2DashboardComponent`).
+  Thử mọi đường hợp lệ bằng cookie mới: DELETE/GET
+  `/work/platform-api/dashboard-component-definitions/{key}` 404
+  "No endpoint" (cả CSRF Work lẫn Hub), `/work/platform-api/
+  deployments|app-definitions` 404, `/hub-api/dashboard-component-
+  definitions` GET/DELETE 404 (hub current-user 200 chỉ Design+
+  Work), content/document repository 200 rỗng không chứa nó,
+  Design model trong app `test` GET/DELETE 404 (model đã xoá từ
+  đợt 2, definition đã deploy ở lại). Không có endpoint xoá
+  definition đã deploy bằng quyền user demo; cần hub/admin.
+
+Registry 21 → **24 type**. Pattern đợt 1/2: module `modeltypes3`,
+`GET/PUT/DELETE /api/platform-api/{user,business-api,test}-models
+[/{key}]`, versioned soft-delete unique `(tenant,key,version)`,
+content verbatim unknown-field round-trip, credential guard,
+Design gate, tenant khác 404, delete 409 qua
+`ModelReferenceScanner` (mở rộng nguồn user/businessApi/test),
+seed `defaultUser`/`loanBusinessApi`/`loanDecisionTest`, app
+package snapshot/deploy (order: … → bpmn → cmmn → user →
+businessApi → test). Flyway **V11** 3 bảng definition. Locale
+VI/EN: 43 key mới đủ hai ngôn ngữ trong dictionary tập trung.
+
+### user — done (core)
+- Validate initialUserType default|external|bot, forms
+  action+form.key, actionHandlers type process|case,
+  restAccessibleVariables name create|edit|all [docs].
+- Runtime `POST .../user-models/{key}/resolve` (Work gate):
+  state/sub-state/type/sub-type/icon, memberGroups gộp vào groups
+  caller, lookupGroups, allowedFeatures, initialValues, forms,
+  restAccessibleVariables, filters, actionAllowed theo
+  actionPermissions + actionHandler [resolve semantics
+  own-decision].
+- Editor Design đầy đủ field docs, list CSV + entry text gọn,
+  nút Resolve hiện kết quả.
+
+### businessApi — done (core)
+- Validate mirror problemId observed (422 + errorCode =
+  problemId); target chưa tồn tại deploy được (demo warning),
+  invoke mới lỗi.
+- Invoke thật: `POST .../business-api-models/{key}/invoke/
+  {endpointKey}` + route theo method+path
+  `/api/business-api/{apiKey}/**` (path tĩnh thắng `{variable}`),
+  responseStatus thành HTTP status. Input body/query/path/header
+  coerce type + required + map variable/correlation/paging/
+  sorting; output project variable. Operation: startInstance
+  (cmmn/bpmn engine thật), getInstance (correlation
+  instanceId/businessKey, tenant-scoped), search (filter variable
+  + paging/sorting trên instance đang chạy), executeAction (qua
+  action runtime, permission enforce).
+- Editor endpoints + input/output parameters + Gọi thử.
+
+### test — done (core)
+- Content `{targetType,targetKey,tests:[{key,name,skip,outcome?,
+  variables,steps,assertions}]}`; assertion operator
+  equals/notEquals/contains/greaterThan/lessThan/between/matches/
+  exists/notExists [docs].
+- Run `POST .../test-models/{key}/run` (Design write gate):
+  dmn evaluate thật, form submission validator thật, bpmn/cmmn
+  start instance thật + step action setVariable/completeTask/
+  assertVariable/assertState/assertTaskExists, xong terminate/
+  delete instance (không rò dữ liệu test vào Work). Kết quả
+  passed/failed/skipped + expected/actual từng assertion + log.
+- Editor target + tests/assertions + Chạy test hiện kết quả.
+
+### Verify đợt 3 (số thật, 2026-12-19)
+- Backend `ModelTypesBatch3Test` **4/4 PASS**: user
+  resolve/gate/tenant/409/credential; businessApi
+  start 201/get/search/executeAction/validation problemId/tenant;
+  test DMN passed+failed+skipped, CMMN assert+cleanup, form
+  validator; seeds + registry 24 type.
+- Regression **23/23 PASS**: ModelTypesBatch 7, Batch2 5,
+  DesignHttp 5, DesignMustBatch 6.
+- Frontend vitest **456/456 PASS** (47 file), `tsc --noEmit` 0 lỗi,
+  build vite PASS.
+- Browser Chromium thật (`docs/evidence-model-types-3/`, 5
+  screenshot): seed 3 type trong app, user editor + Resolve
+  `active · default · Được phép`, businessApi editor + Gọi thử
+  startInstance tạo case thật, test editor + Chạy test Đạt 2
+  (APPROVE/MANUAL_REVIEW), Ctrl+K, mobile 390 overflow 0,
+  **pageerror 0**. Stack đã tắt sau test.
+
+### Partial / nợ đợt 3 (ghi thẳng)
+- `test` local là model type own-decision; demo là test-set gắn
+  model + Inspect execute — chưa có Tests overview/import/export/
+  publish/bulk-run như docs, step action chưa đủ bộ Inspect
+  (event listener, switch user, skip automated task).
+- user resolve chưa nối vào Work shell/identity thật (allowed
+  features chưa gate UI, actionHandler chưa tự start khi resolve).
+- businessApi search chỉ instance đang chạy (chưa historic/index),
+  output source chỉ variable (chưa instanceId/businessKey/state —
+  demo cũng reject các source đó), chưa auth riêng cho route
+  invoke ngoài Work gate.
+- Không editor lock (như đợt 1/2). Flyway V11 chưa validate trên
+  Postgres thật (nợ V11; V1–V10 đã validate 19/12). Không
+  redeploy AWS.
+- Residue dashboardComponent demo BLOCKED như trên.

@@ -11,6 +11,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import com.example.spike.action.application.ActionDefinitionService;
 import com.example.spike.dashboardcomponent.application.DashboardComponentDefinitionService;
 import com.example.spike.decisionservice.application.DecisionServiceDefinitionService;
+import com.example.spike.modeltypes3.application.BusinessApiDefinitionService;
+import com.example.spike.modeltypes3.application.TestModelDefinitionService;
+import com.example.spike.modeltypes3.application.UserModelDefinitionService;
 import com.example.spike.notification.application.NotificationDefinitionService;
 import com.example.spike.content.application.ContentDefinitionService;
 import com.example.spike.query.application.QueryDefinitionService;
@@ -117,7 +120,11 @@ public class AppPackageService {
             ModelTypes.DASHBOARD_COMPONENT, ModelTypes.FORM,
             ModelTypes.DOCUMENT, ModelTypes.TEMPLATE, ModelTypes.PAGE,
             ModelTypes.DMN, ModelTypes.DECISION_SERVICE, ModelTypes.BPMN,
-            ModelTypes.CMMN);
+            ModelTypes.CMMN,
+            // Đợt 3: businessApi/test last (they reference
+            // bpmn/cmmn/action and the tested models); user with them
+            // (nothing deploys against it at package time).
+            ModelTypes.USER, ModelTypes.BUSINESS_API, ModelTypes.TEST);
 
     private final DesignAppRepository apps;
     private final DesignModelRepository models;
@@ -145,6 +152,9 @@ public class AppPackageService {
     private final DashboardComponentDefinitionService dashboardComponents;
     private final NotificationDefinitionService notifications;
     private final DecisionServiceDefinitionService decisionServices;
+    private final UserModelDefinitionService userModels;
+    private final BusinessApiDefinitionService businessApis;
+    private final TestModelDefinitionService testModels;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public AppPackageService(DesignAppRepository apps,
@@ -172,7 +182,10 @@ public class AppPackageService {
                              SequenceService sequenceDefinitions,
                              DashboardComponentDefinitionService dashboardComponents,
                              NotificationDefinitionService notifications,
-                             DecisionServiceDefinitionService decisionServices) {
+                             DecisionServiceDefinitionService decisionServices,
+                             UserModelDefinitionService userModels,
+                             BusinessApiDefinitionService businessApis,
+                             TestModelDefinitionService testModels) {
         this.apps = apps;
         this.models = models;
         this.packages = packages;
@@ -199,6 +212,9 @@ public class AppPackageService {
         this.dashboardComponents = dashboardComponents;
         this.notifications = notifications;
         this.decisionServices = decisionServices;
+        this.userModels = userModels;
+        this.businessApis = businessApis;
+        this.testModels = testModels;
     }
 
     /** Deploys the app's current models as a new package version. */
@@ -537,6 +553,15 @@ public class AppPackageService {
             case ModelTypes.DECISION_SERVICE -> new Snapshot(
                     decisionServices.modelSnapshot(tenant, refKey),
                     decisionServices.modelVersion(tenant, refKey));
+            case ModelTypes.USER -> new Snapshot(
+                    userModels.modelSnapshot(tenant, refKey),
+                    userModels.modelVersion(tenant, refKey));
+            case ModelTypes.BUSINESS_API -> new Snapshot(
+                    businessApis.modelSnapshot(tenant, refKey),
+                    businessApis.modelVersion(tenant, refKey));
+            case ModelTypes.TEST -> new Snapshot(
+                    testModels.modelSnapshot(tenant, refKey),
+                    testModels.modelVersion(tenant, refKey));
             case ModelTypes.SERVICE -> {
                 ServiceDefinition definition =
                         serviceDefinitions.getRequired(tenant, refKey);
@@ -659,6 +684,15 @@ public class AppPackageService {
                             snapshot.deepCopy()).version(), null);
             case ModelTypes.DECISION_SERVICE -> new DeployOutcome(
                     decisionServices.deployModel(tenant, refKey,
+                            snapshot.deepCopy()).version(), null);
+            case ModelTypes.USER -> new DeployOutcome(
+                    userModels.deployModel(tenant, refKey,
+                            snapshot.deepCopy()).version(), null);
+            case ModelTypes.BUSINESS_API -> new DeployOutcome(
+                    businessApis.deployModel(tenant, refKey,
+                            snapshot.deepCopy()).version(), null);
+            case ModelTypes.TEST -> new DeployOutcome(
+                    testModels.deployModel(tenant, refKey,
                             snapshot.deepCopy()).version(), null);
             case ModelTypes.SERVICE -> new DeployOutcome(serviceDefinitions
                     .deploy(objectMapper.convertValue(
