@@ -398,3 +398,10 @@ Credential field trong content bị từ chối trừ `secret://...`
 - Seed `ensureSeed` race khi 2 request đầu tiên đồng thời (lộ ở
   action seed đợt 1: unique violation 500 một lần, sau seed xong
   không lặp) — chưa sửa, ghi nợ chung pattern.
+
+## Cập nhật 2026-12-19: đã redeploy AWS + validate Postgres
+
+- Flyway V8 + V10 (trong V1–V10) đã apply + validate trên RDS
+  PostgreSQL 17.9 thật; action/decision-service/notification models
+  smoke 200 qua CloudFront. Chi tiết ở
+  `docs/platform-aws-status.md` mục khôi phục 2026-12-19.

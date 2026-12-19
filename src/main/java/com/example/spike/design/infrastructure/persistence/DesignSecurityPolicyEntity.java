@@ -43,8 +43,7 @@ public class DesignSecurityPolicyEntity {
      * {key, definition:{label, permissionValues:{owner, assignee,
      * candidate, participant, watcher}}}. Null on legacy policies.
      */
-    @jakarta.persistence.Lob
-    @Column(name = "permission_mappings_json")
+    @Column(name = "permission_mappings_json", columnDefinition = "text")
     private String permissionMappingsJson;
     @Column(name = "validate_read_in_parent", nullable = false)
     private boolean validateReadInParent;

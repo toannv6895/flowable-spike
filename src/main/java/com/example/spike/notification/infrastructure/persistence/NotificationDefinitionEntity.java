@@ -5,7 +5,6 @@ import java.time.Instant;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
@@ -35,9 +34,7 @@ public class NotificationDefinitionEntity {
 
     @Column(name = "version", nullable = false)
     private int version;
-
-    @Lob
-    @Column(name = "content_json", nullable = false)
+    @Column(name = "content_json", nullable = false, columnDefinition = "text")
     private String contentJson;
 
     @Column(name = "deleted", nullable = false)

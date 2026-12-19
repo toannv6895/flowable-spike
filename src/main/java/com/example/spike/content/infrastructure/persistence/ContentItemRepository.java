@@ -74,10 +74,10 @@ public interface ContentItemRepository extends JpaRepository<ContentItemEntity, 
                    or c.metadataJson like :metadataPatternA escape '\\'
                    or c.metadataJson like :metadataPatternB escape '\\')
               and (:createdBy is null or c.createdBy = :createdBy)
-              and (:createdFrom is null or c.createdAt >= :createdFrom)
-              and (:createdTo is null or c.createdAt <= :createdTo)
-              and (:modifiedFrom is null or c.lastModifiedAt >= :modifiedFrom)
-              and (:modifiedTo is null or c.lastModifiedAt <= :modifiedTo)
+              and c.createdAt >= :createdFrom
+              and c.createdAt <= :createdTo
+              and c.lastModifiedAt >= :modifiedFrom
+              and c.lastModifiedAt <= :modifiedTo
             """)
     List<ContentItemEntity> searchLatest(
             @Param("tenantId") String tenantId,

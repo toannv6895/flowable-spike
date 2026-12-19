@@ -14,8 +14,8 @@ create table dashboard_component_definition (
     version integer not null,
     content_json text not null,
     deleted boolean not null default false,
-    created_at timestamp not null,
-    updated_at timestamp not null,
+    created_at timestamp(6) with time zone not null,
+    updated_at timestamp(6) with time zone not null,
     constraint uq_dashboard_component_version
         unique (tenant_id, component_key, version)
 );
@@ -28,8 +28,8 @@ create table notification_definition (
     version integer not null,
     content_json text not null,
     deleted boolean not null default false,
-    created_at timestamp not null,
-    updated_at timestamp not null,
+    created_at timestamp(6) with time zone not null,
+    updated_at timestamp(6) with time zone not null,
     constraint uq_notification_definition_version
         unique (tenant_id, notification_key, version)
 );
@@ -42,8 +42,8 @@ create table decision_service_definition (
     version integer not null,
     content_json text not null,
     deleted boolean not null default false,
-    created_at timestamp not null,
-    updated_at timestamp not null,
+    created_at timestamp(6) with time zone not null,
+    updated_at timestamp(6) with time zone not null,
     constraint uq_decision_service_version
         unique (tenant_id, decision_service_key, version)
 );
