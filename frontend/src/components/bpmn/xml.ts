@@ -72,6 +72,9 @@ function referenceAttrs(node: BpmnNode): Record<string, string> {
   if (p.eventKey) attrs.eventKey = p.eventKey;
   if (p.dataObjectKey) attrs.dataObjectKey = p.dataObjectKey;
   if (p.decisionKey) attrs.decisionKey = p.decisionKey;
+  if (p.decisionServiceKey) attrs.decisionServiceKey = p.decisionServiceKey;
+  if (p.notificationKey) attrs.notificationKey = p.notificationKey;
+  if (p.customEventKey) attrs.customEventKey = p.customEventKey;
   if (p.decisionMapping) attrs.decisionMapping = p.decisionMapping;
   if (p.assignmentTarget) attrs.assignmentTarget = p.assignmentTarget;
   if (p.authorityEnforce !== undefined) {
@@ -1592,6 +1595,9 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         props.eventKey = reference.eventKey || undefined;
         props.dataObjectKey = reference.dataObjectKey || undefined;
         props.decisionKey = reference.decisionKey || undefined;
+        props.decisionServiceKey = reference.decisionServiceKey || undefined;
+        props.notificationKey = reference.notificationKey || undefined;
+        props.customEventKey = reference.customEventKey || undefined;
         props.decisionMapping = reference.decisionMapping || undefined;
         props.assignmentTarget = reference.assignmentTarget || undefined;
         if (reference.authorityEnforce != null) {
@@ -2001,8 +2007,13 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
     if (isBoundary(node.type) && !node.props.hostId) {
       problems.push(`Boundary "${node.label}" chưa gắn vào task nào.`);
     }
-    if (node.type === 'dmnTask' && !node.props.decisionKey) {
+    if (node.type === 'dmnTask' && !node.props.decisionKey
+      && !node.props.decisionServiceKey) {
       problems.push(`DMN task "${node.label}" chưa chọn decision.`);
+    }
+    if (node.props.decisionKey && node.props.decisionServiceKey) {
+      problems.push(
+        `Task "${node.label}" chỉ chọn decision hoặc decision service.`);
     }
     if (node.type === 'callActivity' && !node.props.calledElement) {
       problems.push(`Call activity "${node.label}" chưa chọn process đích.`);

@@ -313,6 +313,13 @@ public class DesignRegistryService {
                 "Default Security Policy", null);
         seedModel(ModelTypes.SEQUENCE, "caseSequence",
                 "Case Sequence", null);
+        // Model types đợt 2: registry references owning-module seeds.
+        seedModel(ModelTypes.DASHBOARD_COMPONENT, "loanCasesByStatus",
+                "Loan Cases by Status", null);
+        seedModel(ModelTypes.NOTIFICATION, "loanTaskNotification",
+                "Loan Task Notification", null);
+        seedModel(ModelTypes.DECISION_SERVICE, "loanDecisionService",
+                "Loan Decision Service", null);
     }
 
     private void seedModel(String type, String key, String name, String content) {

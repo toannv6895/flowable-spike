@@ -81,9 +81,9 @@ module "backend" {
   desired_count       = var.desired_count
   autoscaling_enabled = var.autoscaling_enabled
   autoscaling_max     = var.autoscaling_max
-  extra_environment   = merge(var.extra_environment, module.channel_test.ecs_environment)
-  extra_secrets       = module.channel_test.ecs_secrets
-  extra_secret_arns   = module.channel_test.ecs_secret_arns
+  extra_environment   = merge(var.extra_environment, module.channel_test.ecs_environment, length(module.ses_mail) > 0 ? module.ses_mail[0].ecs_environment : {})
+  extra_secrets       = merge(module.channel_test.ecs_secrets, length(module.ses_mail) > 0 ? module.ses_mail[0].ecs_secrets : {})
+  extra_secret_arns   = concat(module.channel_test.ecs_secret_arns, length(module.ses_mail) > 0 ? module.ses_mail[0].ecs_secret_arns : [])
   extra_kms_key_arns  = module.channel_test.ecs_kms_key_arns
   alarm_email         = var.alarm_email
   # Phuc hoi sau khi bi xoa ngoai Terraform (nuke): cho phep don sach
@@ -119,4 +119,16 @@ module "channel_test" {
   ecs_security_group_id = module.backend.ecs_security_group_id
   task_role_name        = module.backend.task_role_name
   tags                  = local.tags
+}
+
+# Amazon SES SMTP sender for the notification module. Sandbox limits
+# sending to verified identities until production access is granted.
+module "ses_mail" {
+  source = "../../modules/ses-mail"
+  count  = var.ses_sender_email != "" ? 1 : 0
+
+  name         = local.name
+  region       = var.region
+  sender_email = var.ses_sender_email
+  tags         = local.tags
 }

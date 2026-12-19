@@ -40,6 +40,11 @@ export interface CmmnNodeProps {
   caseKey?: string;
   /** decisionTask: key của DMN decision đích (cmmn decisionRef). */
   decisionKey?: string;
+  /** Decision service model (loại trừ decisionKey). */
+  decisionServiceKey?: string;
+  /** Notification model cho service/task. */
+  notificationKey?: string;
+  customEventKey?: string;
   /** Mapping biến vào, text "source=target; a=b" (flowable:in). */
   mappingIn?: string;
   /** Mapping biến ra, text "source=target; a=b" (flowable:out). */
@@ -424,7 +429,8 @@ export function defaultCmmnGraph(): CmmnGraph {
 
 const PROP_FIELDS = [
   'assignee', 'candidates', 'formKey', 'slaKey', 'serviceKey', 'operationKey', 'eventKey',
-  'dataObjectKey', 'processKey', 'caseKey', 'decisionKey', 'mappingIn',
+  'dataObjectKey', 'processKey', 'caseKey', 'decisionKey',
+  'decisionServiceKey', 'notificationKey', 'customEventKey', 'mappingIn',
   'mappingOut', 'completionCondition', 'completionNeutralRule',
   'applicabilityRule', 'timerDuration', 'parentId',
   'documentation', 'securityPolicyKey', 'sequenceKey', 'businessStatus',
@@ -587,6 +593,9 @@ export const SR_CMMN_MODDLE = {
       { name: 'processKey', isAttr: true, type: 'String' },
       { name: 'caseKey', isAttr: true, type: 'String' },
       { name: 'decisionKey', isAttr: true, type: 'String' },
+      { name: 'decisionServiceKey', isAttr: true, type: 'String' },
+      { name: 'notificationKey', isAttr: true, type: 'String' },
+      { name: 'customEventKey', isAttr: true, type: 'String' },
       { name: 'mappingIn', isAttr: true, type: 'String' },
       { name: 'mappingOut', isAttr: true, type: 'String' },
       { name: 'completionCondition', isAttr: true, type: 'String' },

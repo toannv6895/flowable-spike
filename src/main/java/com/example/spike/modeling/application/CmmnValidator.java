@@ -232,12 +232,26 @@ public class CmmnValidator {
                         ProblemIds.CMMN_CASE_REFERENCE_MISSING,
                         ProblemIds.CMMN_CASE_REFERENCE_NOT_FOUND,
                         referenceChecker::caseExists, problems);
-                case DECISION_TASK -> checkReference(tenantId, id, node, "decision",
-                        new String[]{"decisionKey", "decisionTableKey", "decisionRef",
-                                "decisionTableReferenceKey", "refKey", "referenceKey"},
-                        ProblemIds.CMMN_DECISION_REFERENCE_MISSING,
-                        ProblemIds.CMMN_DECISION_REFERENCE_NOT_FOUND,
-                        referenceChecker::decisionExists, problems);
+                case DECISION_TASK -> {
+                    // Decision service excludes a decision table [observed].
+                    if (propsText(node, "decisionServiceKey") != null
+                            && propsText(node, "decisionKey") != null) {
+                        problems.add(ValidationProblem.error(
+                                ProblemIds.CMMN_DECISION_REFERENCE_MISSING,
+                                "Decision task '" + id + "' references both "
+                                        + "a decision table and a decision "
+                                        + "service; choose one"));
+                    } else if (propsText(node, "decisionServiceKey") == null) {
+                        checkReference(tenantId, id, node, "decision",
+                                new String[]{"decisionKey", "decisionTableKey",
+                                        "decisionRef",
+                                        "decisionTableReferenceKey", "refKey",
+                                        "referenceKey"},
+                                ProblemIds.CMMN_DECISION_REFERENCE_MISSING,
+                                ProblemIds.CMMN_DECISION_REFERENCE_NOT_FOUND,
+                                referenceChecker::decisionExists, problems);
+                    }
+                }
                 case TIMER_EVENT -> {
                     if (propsText(node, "timerDuration", "duration", "timeDuration",
                             "timerExpression", "timerDate", "timeDate",

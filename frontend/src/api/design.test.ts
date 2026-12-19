@@ -39,6 +39,7 @@ describe('designApi', () => {
       'form', 'page', 'service', 'dataDictionary', 'dataObject',
       'masterData', 'sla', 'bpmn', 'cmmn', 'dmn', 'event', 'channel', 'document',
       'template', 'action', 'query', 'security', 'sequence',
+      'dashboardComponent', 'notification', 'decisionService',
     ]);
   });
 });

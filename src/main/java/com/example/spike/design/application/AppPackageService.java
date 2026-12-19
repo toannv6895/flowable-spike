@@ -9,6 +9,9 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.spike.action.application.ActionDefinitionService;
+import com.example.spike.dashboardcomponent.application.DashboardComponentDefinitionService;
+import com.example.spike.decisionservice.application.DecisionServiceDefinitionService;
+import com.example.spike.notification.application.NotificationDefinitionService;
 import com.example.spike.content.application.ContentDefinitionService;
 import com.example.spike.query.application.QueryDefinitionService;
 import com.example.spike.content.application.TemplateService;
@@ -100,14 +103,20 @@ public class AppPackageService {
     /** Dependency-first deploy order across model types. */
     private static final List<String> DEPLOY_ORDER = List.of(
             ModelTypes.DATA_DICTIONARY, ModelTypes.DATA_OBJECT,
-            ModelTypes.MASTER_DATA, ModelTypes.SERVICE, ModelTypes.SLA,
+            ModelTypes.MASTER_DATA, ModelTypes.SERVICE,
+            // Đợt 2: notification before the sla/bpmn/cmmn that
+            // reference it; dashboardComponent before form/page;
+            // decisionService after dmn, before bpmn/cmmn.
+            ModelTypes.NOTIFICATION, ModelTypes.SLA,
             ModelTypes.EVENT, ModelTypes.CHANNEL,
             // Đợt 1: security/sequence before the bpmn/cmmn that
             // reference them; query/action before the form/page that
             // reference them.
             ModelTypes.SECURITY, ModelTypes.SEQUENCE,
-            ModelTypes.QUERY, ModelTypes.ACTION, ModelTypes.FORM,
-            ModelTypes.DOCUMENT, ModelTypes.TEMPLATE, ModelTypes.PAGE, ModelTypes.DMN, ModelTypes.BPMN,
+            ModelTypes.QUERY, ModelTypes.ACTION,
+            ModelTypes.DASHBOARD_COMPONENT, ModelTypes.FORM,
+            ModelTypes.DOCUMENT, ModelTypes.TEMPLATE, ModelTypes.PAGE,
+            ModelTypes.DMN, ModelTypes.DECISION_SERVICE, ModelTypes.BPMN,
             ModelTypes.CMMN);
 
     private final DesignAppRepository apps;
@@ -133,6 +142,9 @@ public class AppPackageService {
     private final QueryDefinitionService queryDefinitions;
     private final SecurityPolicyService securityPolicies;
     private final SequenceService sequenceDefinitions;
+    private final DashboardComponentDefinitionService dashboardComponents;
+    private final NotificationDefinitionService notifications;
+    private final DecisionServiceDefinitionService decisionServices;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public AppPackageService(DesignAppRepository apps,
@@ -157,7 +169,10 @@ public class AppPackageService {
                              ActionDefinitionService actionDefinitions,
                              QueryDefinitionService queryDefinitions,
                              SecurityPolicyService securityPolicies,
-                             SequenceService sequenceDefinitions) {
+                             SequenceService sequenceDefinitions,
+                             DashboardComponentDefinitionService dashboardComponents,
+                             NotificationDefinitionService notifications,
+                             DecisionServiceDefinitionService decisionServices) {
         this.apps = apps;
         this.models = models;
         this.packages = packages;
@@ -181,6 +196,9 @@ public class AppPackageService {
         this.queryDefinitions = queryDefinitions;
         this.securityPolicies = securityPolicies;
         this.sequenceDefinitions = sequenceDefinitions;
+        this.dashboardComponents = dashboardComponents;
+        this.notifications = notifications;
+        this.decisionServices = decisionServices;
     }
 
     /** Deploys the app's current models as a new package version. */
@@ -510,6 +528,15 @@ public class AppPackageService {
             case ModelTypes.SEQUENCE -> new Snapshot(
                     sequenceDefinitions.modelSnapshot(tenant, refKey),
                     sequenceDefinitions.modelVersion(tenant, refKey));
+            case ModelTypes.DASHBOARD_COMPONENT -> new Snapshot(
+                    dashboardComponents.modelSnapshot(tenant, refKey),
+                    dashboardComponents.modelVersion(tenant, refKey));
+            case ModelTypes.NOTIFICATION -> new Snapshot(
+                    notifications.modelSnapshot(tenant, refKey),
+                    notifications.modelVersion(tenant, refKey));
+            case ModelTypes.DECISION_SERVICE -> new Snapshot(
+                    decisionServices.modelSnapshot(tenant, refKey),
+                    decisionServices.modelVersion(tenant, refKey));
             case ModelTypes.SERVICE -> {
                 ServiceDefinition definition =
                         serviceDefinitions.getRequired(tenant, refKey);
@@ -623,6 +650,15 @@ public class AppPackageService {
                             snapshot.deepCopy(), actor).version(), null);
             case ModelTypes.SEQUENCE -> new DeployOutcome(
                     sequenceDefinitions.deployModel(tenant, refKey,
+                            snapshot.deepCopy()).version(), null);
+            case ModelTypes.DASHBOARD_COMPONENT -> new DeployOutcome(
+                    dashboardComponents.deployModel(tenant, refKey,
+                            snapshot.deepCopy()).version(), null);
+            case ModelTypes.NOTIFICATION -> new DeployOutcome(
+                    notifications.deployModel(tenant, refKey,
+                            snapshot.deepCopy()).version(), null);
+            case ModelTypes.DECISION_SERVICE -> new DeployOutcome(
+                    decisionServices.deployModel(tenant, refKey,
                             snapshot.deepCopy()).version(), null);
             case ModelTypes.SERVICE -> new DeployOutcome(serviceDefinitions
                     .deploy(objectMapper.convertValue(

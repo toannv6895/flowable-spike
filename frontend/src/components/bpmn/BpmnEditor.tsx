@@ -1160,6 +1160,14 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   {propField('Operation', 'Operation key trong service (sr:reference operationKey).',
                     selectedNode.props.operationKey,
                     (operationKey) => patchNode({ operationKey }))}
+                  {propField('Notification', 'Notification model key.',
+                    selectedNode.props.notificationKey,
+                    (notificationKey) => patchNode({ notificationKey }),
+                    'loanTaskNotification')}
+                  {propField('Custom event', 'Entry custom cần raise.',
+                    selectedNode.props.customEventKey,
+                    (customEventKey) => patchNode({ customEventKey }),
+                    'loanReminder')}
                   <GenerateDocumentFields identity={identity}
                     value={selectedNode.props}
                     onChange={(patch) => patchNode({
@@ -1238,9 +1246,21 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {selectedNode.type === 'dmnTask' && (
                 <>
                   {propField('Decision key',
-                    'Decision table key (flowable:decisionTableReferenceKey), vd loanDecision.',
+                    'Decision table key, vd loanDecision.',
                     selectedNode.props.decisionKey,
-                    (decisionKey) => patchNode({ decisionKey }), 'loanDecision')}
+                    (decisionKey) => patchNode({
+                      decisionKey,
+                      decisionServiceKey: decisionKey
+                        ? undefined
+                        : selectedNode.props.decisionServiceKey,
+                    }), 'loanDecision')}
+                  {propField('Decision service', 'Thay decision table.',
+                    selectedNode.props.decisionServiceKey,
+                    (decisionServiceKey) => patchNode({
+                      decisionServiceKey,
+                      decisionKey: decisionServiceKey
+                        ? undefined : selectedNode.props.decisionKey,
+                    }), 'loanDecisionService')}
                   {propField('Mapping',
                     'Mapping biến vào/ra dạng salary=salary; approved=approved (sr:reference).',
                     selectedNode.props.decisionMapping,
@@ -1265,9 +1285,21 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {selectedNode.type === 'businessRuleTask' && (
                 <>
                   {propField('Rule key',
-                    'Business rule/decision key (implementation). Cần Drools/KIE — engine hiện tại không execute, deploy bị chặn; DMN dùng DMN task.',
+                    'Cần Drools/KIE, deploy bị chặn nếu không có decision service.',
                     selectedNode.props.decisionKey,
-                    (decisionKey) => patchNode({ decisionKey }), 'vd: loanRules')}
+                    (decisionKey) => patchNode({
+                      decisionKey,
+                      decisionServiceKey: decisionKey
+                        ? undefined
+                        : selectedNode.props.decisionServiceKey,
+                    }), 'vd: loanRules')}
+                  {propField('Decision service', 'Thay rule key.',
+                    selectedNode.props.decisionServiceKey,
+                    (decisionServiceKey) => patchNode({
+                      decisionServiceKey,
+                      decisionKey: decisionServiceKey
+                        ? undefined : selectedNode.props.decisionKey,
+                    }), 'loanDecisionService')}
                   {propField('Result var', 'Biến chứa kết quả rule.',
                     selectedNode.props.resultVariable,
                     (resultVariable) => patchNode({ resultVariable }))}
@@ -1433,6 +1465,18 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 && propField('Message', 'Tên message gửi/nhận.',
                   selectedNode.props.messageName,
                   (messageName) => patchNode({ messageName }))}
+              {selectedNode.type === 'sendTask' && (
+                <>
+                  {propField('Notification', 'Notification model key.',
+                    selectedNode.props.notificationKey,
+                    (notificationKey) => patchNode({ notificationKey }),
+                    'loanTaskNotification')}
+                  {propField('Custom event', 'Entry custom cần raise.',
+                    selectedNode.props.customEventKey,
+                    (customEventKey) => patchNode({ customEventKey }),
+                    'loanReminder')}
+                </>
+              )}
               {(selectedNode.type === 'timerStart'
                 || selectedNode.type === 'intermediateTimer')
                 && propField('Timer', 'ISO-8601 duration, vd PT4H.',

@@ -1,0 +1,223 @@
+package com.example.spike.decisionservice.application;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.example.spike.decisionservice.application.DecisionServiceDefinitionService.Entry;
+import com.example.spike.decisionservice.application.DecisionServiceDefinitionService.Mapping;
+import com.example.spike.decisionservice.domain.DecisionServiceConstants;
+import com.example.spike.decisionservice.domain.DecisionServiceException;
+import com.example.spike.modeling.application.DmnRuntimeService;
+import org.springframework.stereotype.Service;
+
+/**
+ * Decision service orchestration: encapsulated decisions run before
+ * output decisions, refined by mapping dependencies (an input mapping
+ * whose source is another entry's output variable, or
+ * {@code decisionKey.field}). A dependency cycle is a 422. Each entry
+ * evaluates through the real DMN engine
+ * ({@link DmnRuntimeService#evaluateDecision}); output mappings write
+ * result fields back to variables, unmapped single-row results merge,
+ * multi-row (COLLECT) results land in {@code <decisionKey>Results}.
+ * Returns the output decisions' outputs plus per-step detail.
+ */
+@Service
+public class DecisionServiceExecutionService {
+
+    /** One executed decision step. */
+    public record Step(String decisionKey, String decisionId,
+                       boolean output, Map<String, Object> inputs,
+                       List<Map<String, Object>> results,
+                       Map<String, Object> outputs) {
+    }
+
+    public record Result(String key, int version,
+                         Map<String, Object> outputs, List<Step> steps) {
+    }
+
+    private final DecisionServiceDefinitionService definitions;
+    private final DmnRuntimeService dmnRuntime;
+
+    public DecisionServiceExecutionService(
+            DecisionServiceDefinitionService definitions,
+            DmnRuntimeService dmnRuntime) {
+        this.definitions = definitions;
+        this.dmnRuntime = dmnRuntime;
+    }
+
+    public Result evaluate(String tenant, String key,
+                           Map<String, Object> variables) {
+        var model = definitions.getModel(tenant, key);
+        List<Entry> entries = DecisionServiceDefinitionService.entries(
+                model.content());
+        if (entries.isEmpty()) {
+            throw new DecisionServiceException(
+                    DecisionServiceConstants.ERR_NO_DECISION_SERVICE, 400,
+                    "noDecisionService: " + key + " has no decisions");
+        }
+        Map<String, Object> scope = new LinkedHashMap<>(
+                variables == null ? Map.of() : variables);
+        // Global input mappings rename caller variables into scope.
+        for (Mapping mapping : DecisionServiceDefinitionService
+                .mappings(model.content().get("inputMappings"))) {
+            Object value = resolve(mapping.source(), scope, Map.of());
+            if (value != null) {
+                scope.put(mapping.target(), value);
+            }
+        }
+        List<Entry> ordered = order(entries);
+        Map<String, Map<String, Object>> outputsByDecision =
+                new LinkedHashMap<>();
+        Map<String, Object> finalOutputs = new LinkedHashMap<>();
+        List<Step> steps = new ArrayList<>();
+        for (Entry entry : ordered) {
+            Map<String, Object> inputs = new LinkedHashMap<>(scope);
+            for (Mapping mapping : entry.inputMappings()) {
+                Object value = resolve(mapping.source(), scope,
+                        outputsByDecision);
+                if (value != null) {
+                    inputs.put(mapping.target(), value);
+                }
+            }
+            var evaluated = dmnRuntime.evaluateDecision(tenant,
+                    entry.decisionKey(), entry.decisionId(), inputs);
+            Map<String, Object> outputs = new LinkedHashMap<>();
+            List<Map<String, Object>> results = evaluated.results();
+            if (!entry.outputMappings().isEmpty()) {
+                Map<String, Object> row = results.isEmpty()
+                        ? Map.of() : results.get(0);
+                for (Mapping mapping : entry.outputMappings()) {
+                    Object value = resolve(mapping.source(), row,
+                            outputsByDecision);
+                    if (value != null) {
+                        outputs.put(mapping.target(), value);
+                    }
+                }
+            } else if (results.size() == 1) {
+                outputs.putAll(results.get(0));
+            } else if (results.size() > 1) {
+                outputs.put(entry.decisionKey() + "Results", results);
+            }
+            scope.putAll(outputs);
+            outputsByDecision.put(entry.decisionKey(), outputs);
+            if (entry.decisionId() != null) {
+                outputsByDecision.put(entry.decisionId(), outputs);
+            }
+            if (entry.output()) {
+                finalOutputs.putAll(outputs);
+            }
+            steps.add(new Step(entry.decisionKey(), entry.decisionId(),
+                    entry.output(), inputs, results, outputs));
+        }
+        // Global output mappings pick/rename final outputs.
+        List<Mapping> globalOutputs = DecisionServiceDefinitionService
+                .mappings(model.content().get("outputMappings"));
+        if (!globalOutputs.isEmpty()) {
+            Map<String, Object> mapped = new LinkedHashMap<>();
+            for (Mapping mapping : globalOutputs) {
+                Object value = resolve(mapping.source(), scope,
+                        outputsByDecision);
+                if (value != null) {
+                    mapped.put(mapping.target(), value);
+                }
+            }
+            finalOutputs = mapped;
+        }
+        return new Result(key, model.version(), finalOutputs, steps);
+    }
+
+    /**
+     * Topological order: encapsulated before output as the base, with
+     * mapping dependencies respected; cycle -> 422.
+     */
+    private List<Entry> order(List<Entry> entries) {
+        Map<String, Set<String>> dependencies = new LinkedHashMap<>();
+        // Output variable -> producing entry id (declared mappings;
+        // unmapped outputs are unknown until runtime, so the
+        // encapsulated-before-output base order covers those).
+        Map<String, String> producer = new LinkedHashMap<>();
+        for (Entry entry : entries) {
+            for (Mapping mapping : entry.outputMappings()) {
+                producer.put(mapping.target(), entry.id());
+            }
+        }
+        for (Entry entry : entries) {
+            Set<String> deps = new LinkedHashSet<>();
+            for (Mapping mapping : entry.inputMappings()) {
+                String source = mapping.source();
+                String head = source.contains(".")
+                        ? source.substring(0, source.indexOf('.'))
+                        : source;
+                for (Entry other : entries) {
+                    if (other.id().equals(entry.id())) {
+                        continue;
+                    }
+                    if (head.equals(other.decisionKey())
+                            || head.equals(other.decisionId())) {
+                        deps.add(other.id());
+                    }
+                }
+                String producedBy = producer.get(source);
+                if (producedBy != null
+                        && !producedBy.equals(entry.id())) {
+                    deps.add(producedBy);
+                }
+            }
+            dependencies.put(entry.id(), deps);
+        }
+        List<Entry> ordered = new ArrayList<>();
+        Set<String> done = new LinkedHashSet<>();
+        // Stable passes in base order (encapsulated, then output).
+        boolean progressed = true;
+        while (ordered.size() < entries.size() && progressed) {
+            progressed = false;
+            for (Entry entry : entries) {
+                if (done.contains(entry.id())) {
+                    continue;
+                }
+                if (done.containsAll(dependencies.get(entry.id()))) {
+                    ordered.add(entry);
+                    done.add(entry.id());
+                    progressed = true;
+                }
+            }
+        }
+        if (ordered.size() < entries.size()) {
+            List<String> cyclic = entries.stream()
+                    .filter(e -> !done.contains(e.id()))
+                    .map(Entry::id).toList();
+            throw DecisionServiceException.unprocessable(
+                    DecisionServiceConstants.ERR_CYCLE,
+                    "Decision service dependency cycle among " + cyclic);
+        }
+        return ordered;
+    }
+
+    /** Dotted-path lookup in scope, then per-decision outputs. */
+    private Object resolve(String source, Map<String, Object> scope,
+                           Map<String, Map<String, Object>> byDecision) {
+        if (source == null) {
+            return null;
+        }
+        String[] parts = source.split("\\.");
+        Object current = scope.get(parts[0]);
+        int index = 1;
+        if (current == null && byDecision.containsKey(parts[0])) {
+            Map<String, Object> outputs = byDecision.get(parts[0]);
+            if (parts.length == 1) {
+                return outputs;
+            }
+            current = outputs.get(parts[1]);
+            index = 2;
+        }
+        for (int i = index; i < parts.length && current != null; i++) {
+            current = current instanceof Map<?, ?> map
+                    ? map.get(parts[i]) : null;
+        }
+        return current;
+    }
+}

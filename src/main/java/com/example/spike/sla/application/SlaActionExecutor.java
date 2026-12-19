@@ -9,6 +9,7 @@ import java.util.Map;
 import com.example.spike.assignment.api.AssignmentModels.AssignmentContext;
 import com.example.spike.assignment.api.AssignmentModels.AssignmentTarget;
 import com.example.spike.assignment.application.AssignmentTargetService;
+import com.example.spike.notification.application.NotificationRuntimeService;
 import com.example.spike.org.application.OrgRoutingService;
 import com.example.spike.org.domain.OrgDefaults;
 import com.example.spike.sla.domain.ActionTypes;
@@ -44,6 +45,7 @@ public class SlaActionExecutor {
     private final SlaAuditRepository auditRepository;
     private final OrgRoutingService orgRouting;
     private final AssignmentTargetService assignmentTargets;
+    private final NotificationRuntimeService notificationRuntime;
 
     public SlaActionExecutor(TaskService taskService, CmmnTaskService cmmnTaskService,
                              RuntimeService runtimeService, CmmnRuntimeService cmmnRuntimeService,
@@ -51,7 +53,8 @@ public class SlaActionExecutor {
                              SlaNotificationSender notificationSender,
                              SlaAuditRepository auditRepository,
                              OrgRoutingService orgRouting,
-                             AssignmentTargetService assignmentTargets) {
+                             AssignmentTargetService assignmentTargets,
+                             NotificationRuntimeService notificationRuntime) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.runtimeService = runtimeService;
@@ -61,6 +64,7 @@ public class SlaActionExecutor {
         this.auditRepository = auditRepository;
         this.orgRouting = orgRouting;
         this.assignmentTargets = assignmentTargets;
+        this.notificationRuntime = notificationRuntime;
     }
 
     /** Builds the expression context: scope variables + task attributes. */
@@ -333,11 +337,52 @@ public class SlaActionExecutor {
         if (payload == null) {
             return;
         }
+        // Đợt 2: notificationKey delegates the whole mail (recipients,
+        // title, body) to the notification model; customEventKey picks
+        // its custom entry, otherwise every entry fires [own].
+        String notificationKey = text(payload, "notificationKey");
+        if (notificationKey != null && !notificationKey.isBlank()) {
+            String customEventKey = text(payload, "customEventKey");
+            Task task = findTask(instance);
+            var notificationContext = NotificationRuntimeService.Context
+                    .builder(instance.getTenantId(),
+                            customEventKey == null ? null : "custom")
+                    .customEventKey(customEventKey)
+                    .variables(context)
+                    .taskAssignee(task == null ? null : task.getAssignee())
+                    .taskOwner(task == null ? null : task.getOwner())
+                    .initiator(context.get("initiator") == null ? actor
+                            : String.valueOf(context.get("initiator")))
+                    .caseInstanceId(instance.getCaseInstanceId())
+                    .processInstanceId(instance.getProcessInstanceId())
+                    .taskId(instance.getTaskId())
+                    .build();
+            var outcomes = notificationRuntime.trigger(
+                    instance.getTenantId(), notificationKey,
+                    notificationContext);
+            auditRepository.save(new SlaAuditEntity(
+                    instance.getTenantId(), instance.getId(),
+                    AuditEventTypes.EMAIL_QUEUED, actor,
+                    "notificationKey=" + notificationKey
+                            + " outcomes=" + outcomes));
+            return;
+        }
         List<String> to = resolveRecipients(instance, payload.get("to"), context, actor);
         List<String> cc = resolveRecipients(instance, payload.get("cc"), context, actor);
         String subject = expressions.renderTemplate(text(payload, "subject"), context);
-        String body = expressions.renderTemplate(text(payload, "body"), context);
         String bodyType = text(payload, "bodyType");
+        String bodyTemplateModel = text(payload, "bodyTemplateModel");
+        String body;
+        if ("template".equals(bodyType) && bodyTemplateModel != null
+                && !bodyTemplateModel.isBlank()) {
+            // bodyType=template + bodyTemplateModel: render the text
+            // template model (previously ignored by the backend).
+            body = notificationRuntime.renderTemplateBody(
+                    instance.getTenantId(), bodyTemplateModel, context);
+            bodyType = "text";
+        } else {
+            body = expressions.renderTemplate(text(payload, "body"), context);
+        }
         notificationSender.sendEmail(instance.getTenantId(), instance.getId(), to, cc, subject, body,
                 bodyType == null ? "text" : bodyType);
     }

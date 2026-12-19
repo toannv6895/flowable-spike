@@ -27,6 +27,9 @@ import { ActionModelEditor } from './modeltypes/ActionModelEditor';
 import { QueryModelEditor } from './modeltypes/QueryModelEditor';
 import { SecurityModelEditor } from './modeltypes/SecurityModelEditor';
 import { SequenceModelEditor } from './modeltypes/SequenceModelEditor';
+import { DashboardComponentModelEditor } from './modeltypes/DashboardComponentModelEditor';
+import { NotificationModelEditor } from './modeltypes/NotificationModelEditor';
+import { DecisionServiceModelEditor } from './modeltypes/DecisionServiceModelEditor';
 import { modelTypesApi } from './modeltypes/api';
 import { defaultContent } from './modeltypes/logic';
 import { eventApi } from './eventregistry/api';
@@ -41,7 +44,7 @@ import {
   HistoryOutlined, LinkOutlined, SafetyCertificateOutlined, SearchOutlined,
   ThunderboltOutlined, UnorderedListOutlined, ApartmentOutlined,
   ImportOutlined, FileTextOutlined, SnippetsOutlined, NumberOutlined,
-  InfoCircleOutlined,
+  InfoCircleOutlined, BarChartOutlined, BellOutlined, SwapOutlined,
 } from '@ant-design/icons';
 import {
   EditorLoading, Hint, IconBtn, InlineError, toastApiError, toastError,
@@ -70,6 +73,9 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   template: <SnippetsOutlined />, action: <ThunderboltOutlined />,
   query: <SearchOutlined />, security: <SafetyCertificateOutlined />,
   sequence: <NumberOutlined />,
+  dashboardComponent: <BarChartOutlined />,
+  notification: <BellOutlined />,
+  decisionService: <SwapOutlined />,
 };
 
 const FormSpikePanel = lazy(() =>
@@ -948,6 +954,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
 const DEFINITION_VERSION_TYPES = new Set([
   'bpmn', 'cmmn', 'dmn', 'form', 'page', 'document', 'template',
   'action', 'query', 'security', 'sequence', 'sla', 'service',
+  'dashboardComponent', 'notification', 'decisionService',
 ]);
 
 /**
@@ -1175,6 +1182,27 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel }: {
           modelName={model.name} saveTabId={`${model.type}/${model.key}`}
           onDirtyChange={onDirtyChange} />
       );
+    case 'dashboardComponent':
+      return (
+        <DashboardComponentModelEditor identity={identity}
+          modelKey={model.refKey} modelName={model.name}
+          saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
+    case 'notification':
+      return (
+        <NotificationModelEditor identity={identity}
+          modelKey={model.refKey} modelName={model.name}
+          saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
+    case 'decisionService':
+      return (
+        <DecisionServiceModelEditor identity={identity}
+          modelKey={model.refKey} modelName={model.name}
+          saveTabId={`${model.type}/${model.key}`}
+          onDirtyChange={onDirtyChange} />
+      );
     case 'dataDictionary':
       return <DataDictionaryPanel identity={identity} saveTabId={`${model.type}/${model.key}`} saveLabel={model.name} onDirtyChange={onDirtyChange} />;
     case 'dataObject':
@@ -1383,7 +1411,9 @@ async function createUnderlyingDefinition(
       await templatesApi.deploy(
         identity, key, defaultTemplateModelInput(key, name));
     } else if (type === 'action' || type === 'query'
-      || type === 'security' || type === 'sequence') {
+      || type === 'security' || type === 'sequence'
+      || type === 'dashboardComponent' || type === 'notification'
+      || type === 'decisionService') {
       await modelTypesApi.deploy(
         identity, type, key, defaultContent(type, key, name));
     } else if (type === 'event') {

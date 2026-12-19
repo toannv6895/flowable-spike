@@ -68,6 +68,9 @@ function referenceAttrs(node: CmmnNode): Record<string, string> {
   put('processKey', p.processKey);
   put('caseKey', p.caseKey);
   put('decisionKey', p.decisionKey);
+  put('decisionServiceKey', p.decisionServiceKey);
+  put('notificationKey', p.notificationKey);
+  put('customEventKey', p.customEventKey);
   put('mappingIn', p.mappingIn);
   put('mappingOut', p.mappingOut);
   put('completionCondition', p.completionCondition);
@@ -212,8 +215,10 @@ export async function cmmnGraphToXml(
     }
     if (node.type === 'caseTask') attrs.caseRef = p.caseKey || undefined;
     if (node.type === 'decisionTask') {
-      attrs.decisionRef = p.decisionKey || undefined;
-      attrs.decisionTableReferenceKey = p.decisionKey || undefined;
+      attrs.decisionRef = p.decisionServiceKey
+        ? undefined : p.decisionKey || undefined;
+      attrs.decisionTableReferenceKey = p.decisionServiceKey
+        ? undefined : p.decisionKey || undefined;
     }
     if (node.type === 'timerEvent') {
       attrs.timerExpression = create('cmmn:Expression', {
@@ -741,6 +746,9 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
     props.processKey = reference.processKey || undefined;
     props.caseKey = reference.caseKey || undefined;
     props.decisionKey = reference.decisionKey || undefined;
+    props.decisionServiceKey = reference.decisionServiceKey || undefined;
+    props.notificationKey = reference.notificationKey || undefined;
+    props.customEventKey = reference.customEventKey || undefined;
     props.mappingIn = reference.mappingIn || undefined;
     props.mappingOut = reference.mappingOut || undefined;
     props.completionCondition = reference.completionCondition || undefined;
@@ -1295,11 +1303,17 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     if (node.type === 'caseTask' && !p.caseKey) {
       add(`Case task "${node.label}" chưa chọn case đích.`, node.id);
     }
-    if (node.type === 'decisionTask' && !p.decisionKey) {
+    if (node.type === 'decisionTask' && !p.decisionKey
+      && !p.decisionServiceKey) {
       add(`Decision task "${node.label}" chưa chọn decision.`, node.id);
     }
+    if (p.decisionKey && p.decisionServiceKey) {
+      add(`Task "${node.label}" chỉ chọn decision hoặc decision service.`,
+        node.id);
+    }
     if (node.type === 'serviceTask' && !p.serviceKey && !p.delegateExpression
-      && !p.automationKind && !p.className && !p.expression) {
+      && !p.automationKind && !p.className && !p.expression
+      && !p.notificationKey) {
       add(`Service task "${node.label}" chưa có service/delegate/class/expression.`,
         node.id);
     }

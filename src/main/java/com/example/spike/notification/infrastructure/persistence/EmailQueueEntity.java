@@ -64,6 +64,16 @@ public class EmailQueueEntity {
     @Column(name = "process_instance_id")
     private String processInstanceId;
 
+    /** Notification model that produced this mail (đợt 2), if any. */
+    @Column(name = "notification_key")
+    private String notificationKey;
+
+    @Column(name = "notification_version")
+    private Integer notificationVersion;
+
+    @Column(name = "task_id")
+    private String taskId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -115,6 +125,17 @@ public class EmailQueueEntity {
     public String getSource() { return source; }
     public String getCaseInstanceId() { return caseInstanceId; }
     public String getProcessInstanceId() { return processInstanceId; }
+    public String getNotificationKey() { return notificationKey; }
+    public Integer getNotificationVersion() {
+        return notificationVersion;
+    }
+    public String getTaskId() { return taskId; }
+    public void setNotificationRef(String key, Integer version,
+                                   String taskId) {
+        this.notificationKey = key;
+        this.notificationVersion = version;
+        this.taskId = taskId;
+    }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getSentAt() { return sentAt; }
 }

@@ -22,6 +22,8 @@ import com.example.spike.page.domain.PageDefaults;
 import com.example.spike.page.domain.PageException;
 import com.example.spike.page.domain.PageFields;
 import com.example.spike.page.domain.ProblemIds;
+import com.example.spike.query.application.QueryExecutionService;
+import com.example.spike.query.domain.QueryException;
 import com.example.spike.sla.application.SlaDefinitionService;
 import com.example.spike.sla.domain.SlaDefinition;
 import tools.jackson.databind.JsonNode;
@@ -58,6 +60,7 @@ public class PageDataService {
     private final FormQueryTableService queryTableService;
     private final WorkTaskService workTaskService;
     private final WorkInstanceService workInstanceService;
+    private final QueryExecutionService queryExecution;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public PageDataService(PageDefinitionService definitionService,
@@ -67,7 +70,8 @@ public class PageDataService {
                            PageRowQuery rowQuery,
                            FormQueryTableService queryTableService,
                            WorkTaskService workTaskService,
-                           WorkInstanceService workInstanceService) {
+                           WorkInstanceService workInstanceService,
+                           QueryExecutionService queryExecution) {
         this.definitionService = definitionService;
         this.masterDataService = masterDataService;
         this.slaDefinitionService = slaDefinitionService;
@@ -76,6 +80,7 @@ public class PageDataService {
         this.queryTableService = queryTableService;
         this.workTaskService = workTaskService;
         this.workInstanceService = workInstanceService;
+        this.queryExecution = queryExecution;
     }
 
     public Map<String, Object> data(String userId, String tenantId, Set<String> groups,
@@ -564,6 +569,8 @@ public class PageDataService {
             case DatasourceTypes.STATIC -> staticRows(datasource.get(PageFields.OPTIONS));
             case DatasourceTypes.DATA_OBJECT -> dataObjectRows(userId, tenantId, groups, datasource);
             case DatasourceTypes.QUERY -> queryRows(userId, tenantId, groups, datasource);
+            case DatasourceTypes.QUERY_MODEL -> queryModelRows(userId,
+                    tenantId, groups, datasource);
             case DatasourceTypes.TASKS -> itemsRows(workTaskService.tasks(
                     tenantId, null, false, userId, groups));
             case DatasourceTypes.CASES -> itemsRows(workInstanceService.caseInstances(tenantId));
@@ -659,6 +666,50 @@ public class PageDataService {
             }
             return rows;
         } catch (FormException e) {
+            throw datasourceError(e.getStatus(), e.getMessage());
+        }
+    }
+
+    /**
+     * Query model datasource (đợt 2 dashboardComponent + page datatable):
+     * datasource {type:queryModel, queryKey, parameters:{...}} executes
+     * the query model through QueryExecutionService; its {@code data}
+     * rows become the datasource rows. Work-instances endpoint semantics
+     * (case + process) unless datasource.workInstances=false.
+     */
+    private ArrayNode queryModelRows(String userId, String tenantId,
+                                     Set<String> groups,
+                                     JsonNode datasource) {
+        String queryKey = text(datasource, "queryKey");
+        if (queryKey == null || queryKey.isBlank()) {
+            JsonNode queryModel = datasource.get("queryModel");
+            queryKey = queryModel == null ? null
+                    : text(queryModel, "key");
+        }
+        if (queryKey == null || queryKey.isBlank()) {
+            throw datasourceError(400,
+                    "queryModel datasource needs queryKey");
+        }
+        ObjectNode body = objectMapper.createObjectNode();
+        JsonNode parameters = datasource.get("parameters");
+        body.set("parameters", parameters != null && parameters.isObject()
+                ? parameters.deepCopy()
+                : objectMapper.createObjectNode());
+        body.put("page", 0);
+        body.put("perPage", 200);
+        boolean workInstances = !datasource.has("workInstances")
+                || datasource.get("workInstances").asBoolean(true);
+        try {
+            Map<String, Object> result = queryExecution.execute(
+                    tenantId, userId, groups, queryKey, workInstances,
+                    body);
+            JsonNode data = objectMapper.valueToTree(result.get("data"));
+            ArrayNode rows = objectMapper.createArrayNode();
+            if (data != null && data.isArray()) {
+                data.forEach(row -> rows.add(row.deepCopy()));
+            }
+            return rows;
+        } catch (QueryException e) {
             throw datasourceError(e.getStatus(), e.getMessage());
         }
     }

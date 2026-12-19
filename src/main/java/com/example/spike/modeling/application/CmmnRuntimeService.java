@@ -107,6 +107,7 @@ public class CmmnRuntimeService {
     private final CaseRoleEnforcer caseRoleEnforcer;
     private final GenericEventListenerRegistrar eventListenerRegistrar;
     private final HttpTaskCompiler httpTaskCompiler;
+    private final ModelTypeTaskCompiler modelTypeTaskCompiler;
     private final ModelingValidationService validationService;
     private final SequenceService sequenceService;
     private final AbacResourceService abacResources;
@@ -122,6 +123,7 @@ public class CmmnRuntimeService {
                               CaseRoleEnforcer caseRoleEnforcer,
                               GenericEventListenerRegistrar eventListenerRegistrar,
                               HttpTaskCompiler httpTaskCompiler,
+                              ModelTypeTaskCompiler modelTypeTaskCompiler,
                               ModelingValidationService validationService,
                               SequenceService sequenceService,
                               AbacResourceService abacResources) {
@@ -136,6 +138,7 @@ public class CmmnRuntimeService {
         this.caseRoleEnforcer = caseRoleEnforcer;
         this.eventListenerRegistrar = eventListenerRegistrar;
         this.httpTaskCompiler = httpTaskCompiler;
+        this.modelTypeTaskCompiler = modelTypeTaskCompiler;
         this.validationService = validationService;
         this.sequenceService = sequenceService;
         this.abacResources = abacResources;
@@ -153,9 +156,10 @@ public class CmmnRuntimeService {
         try {
             var builder = cmmnRepositoryService.createDeployment()
                     .name(key)
-                    .addString(key + ".cmmn", httpTaskCompiler.compile(
-                            discretionaryItemCompiler.compile(
-                                    caseFileCompiler.compile(xml))));
+                    .addString(key + ".cmmn", modelTypeTaskCompiler.compile(
+                            httpTaskCompiler.compile(
+                                    discretionaryItemCompiler.compile(
+                                            caseFileCompiler.compile(xml)))));
             // Explicit engine tenant (incl. "default"): event-registry
             // subscriptions are tenant-scoped and channels publish
             // under the named tenant, so a blank-tenant case would

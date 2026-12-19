@@ -100,6 +100,12 @@ variable "alarm_email" {
   default = ""
 }
 
+variable "ses_sender_email" {
+  description = "SES sender identity for notification mail; empty disables SES mail"
+  type        = string
+  default     = "tona6895@gmail.com"
+}
+
 variable "enable_channel_test" {
   description = "Bat SQS/SNS test resources + IAM + app aws.enabled (mac dinh false)"
   type        = bool

@@ -1,7 +1,8 @@
 // Model types đợt 1 (action/query/security/sequence) — pure logic.
 // Schema theo demo observed 2026-12-18; editor UI inferred/own-decision.
 
-export type ModelType1 = 'action' | 'query' | 'security' | 'sequence';
+export type ModelType1 = 'action' | 'query' | 'security' | 'sequence'
+  | 'dashboardComponent' | 'notification' | 'decisionService';
 
 export interface ActionContent {
   key: string; name: string; botKey: string;
@@ -121,7 +122,9 @@ export const BOT_KEYS = [
 
 export function defaultContent(
   type: ModelType1, key: string, name: string,
-): ActionContent | QueryContent | SecurityContent | SequenceContent {
+): ActionContent | QueryContent | SecurityContent | SequenceContent
+  | DashboardComponentContent | NotificationContent
+  | DecisionServiceContent {
   switch (type) {
     case 'action':
       return {
@@ -151,6 +154,43 @@ export function defaultContent(
       return {
         key, name, start: 1, increment: 1, max: 9999, cycle: true,
         format: { digits: 4, prefix: 'Case-' },
+      };
+    case 'dashboardComponent':
+      return {
+        key, name, type: 'barChart', category: 'case',
+        inputParameters: [],
+        configuration: {
+          source: 'cases', labelField: 'status', aggregate: 'count',
+        },
+        options: {},
+        queryResultMapping: {
+          aggregationDefinitions: [{ name: 'count' }],
+        },
+      };
+    case 'notification':
+      return {
+        key, name,
+        inputParameters: [{
+          name: 'customerName', label: 'Customer',
+          type: 'string', required: false,
+        }],
+        entries: [{
+          event: 'taskCreated', deliveryMethods: ['email'],
+          recipients: ['taskAssignee'], users: [], groups: [],
+          title: 'New task for ${customerName}',
+          body: 'A task was created for ${customerName}.',
+          titleSource: 'text', bodySource: 'text',
+        }],
+      };
+    case 'decisionService':
+      return {
+        key, name,
+        outputDecisions: [{
+          decisionKey: 'loanDecision',
+          inputMappings: [], outputMappings: [],
+        }],
+        encapsulatedDecisions: [],
+        inputMappings: [], outputMappings: [],
       };
   }
 }
@@ -217,4 +257,113 @@ export function normalizeWorkActions(raw: unknown): WorkAction[] {
         content,
       };
     });
+}
+
+// --- Model types đợt 2 (dashboardComponent/notification/decisionService) ---
+// Schema theo demo observed 2026-12-18 tối; editor UI own-decision.
+
+export type ModelType2 = 'dashboardComponent' | 'notification'
+  | 'decisionService';
+
+export interface InputParameter {
+  name: string; label?: string; type: string; required?: boolean;
+  description?: string;
+  [extra: string]: unknown;
+}
+
+export interface DashboardComponentContent {
+  key: string; name: string; description?: string;
+  type: 'value' | 'pieChart' | 'barChart' | 'lineChart' | 'table';
+  subType?: string | null;
+  category?: 'agent' | 'case' | 'process' | 'task' | null;
+  inputParameters: InputParameter[];
+  queryModel?: { key: string } | null;
+  configuration: {
+    source?: string; labelField?: string; valueField?: string;
+    aggregate?: string; filterField?: string; filterValue?: string;
+    columns?: { field: string; label: string }[];
+    [extra: string]: unknown;
+  };
+  options?: Record<string, unknown>;
+  queryResultMapping?: {
+    aggregationDefinitions?: { name: string }[];
+    [extra: string]: unknown;
+  };
+  previewData?: unknown;
+  [extra: string]: unknown;
+}
+
+export const NOTIFICATION_EVENTS = [
+  'taskCreated', 'taskAssigned', 'taskCompleted', 'taskCancelled',
+  'instanceCreated', 'instanceCompleted', 'instanceCancelled',
+  'businessStatusChanged', 'stageStarted', 'stageCompleted',
+  'milestoneReached', 'identityLinkAdded', 'identityLinkRemoved',
+  'custom',
+] as const;
+export const NOTIFICATION_RECIPIENTS = [
+  'taskAssignee', 'taskOwner', 'candidateUsers', 'candidateGroupMembers',
+  'taskParticipants', 'taskWatchers', 'initiator', 'involvedUsers',
+  'participants', 'watchers', 'instanceOwner', 'instanceAssignee',
+  'users', 'groups', 'linkedUser',
+] as const;
+
+export interface NotificationEntry {
+  event: string; customEventKey?: string; condition?: string;
+  deliveryMethods: string[]; recipients: string[];
+  users?: string[]; groups?: string[];
+  title?: string; body?: string;
+  titleSource?: string; bodySource?: string;
+  templateKey?: string; titleTemplateKey?: string;
+  botRegistrationKey?: string;
+  [extra: string]: unknown;
+}
+export interface NotificationContent {
+  key: string; name: string; description?: string;
+  inputParameters: InputParameter[];
+  entries: NotificationEntry[];
+  links?: { scopeType?: string; definitionKey: string }[];
+  [extra: string]: unknown;
+}
+
+export interface DecisionMapping { source: string; target: string }
+export interface DecisionEntry {
+  decisionKey: string; decisionId?: string;
+  inputMappings?: DecisionMapping[];
+  outputMappings?: DecisionMapping[];
+  [extra: string]: unknown;
+}
+export interface DecisionServiceContent {
+  key: string; name: string; description?: string;
+  outputDecisions: DecisionEntry[];
+  encapsulatedDecisions: DecisionEntry[];
+  inputMappings?: DecisionMapping[];
+  outputMappings?: DecisionMapping[];
+  [extra: string]: unknown;
+}
+
+/** Mapping text "source=target; a=b" <-> DecisionMapping[]. */
+export function mappingsToText(mappings?: DecisionMapping[]): string {
+  return (mappings ?? []).map((m) => `${m.source}=${m.target}`).join('; ');
+}
+export function textToMappings(text: string): DecisionMapping[] {
+  return text.split(';').map((part) => part.trim()).filter(Boolean)
+    .flatMap((part) => {
+      const eq = part.indexOf('=');
+      if (eq < 0) return [];
+      const source = part.slice(0, eq).trim();
+      const target = part.slice(eq + 1).trim();
+      return source && target ? [{ source, target }] : [];
+    });
+}
+
+/** Widget render kind cho dashboard component instance. */
+export function componentRenderKind(type?: string):
+  'kpi' | 'bar' | 'pie' | 'line' | 'table' {
+  switch (type) {
+    case 'pieChart': return 'pie';
+    case 'lineChart': return 'line';
+    case 'barChart': return 'bar';
+    case 'table': return 'table';
+    default: return 'kpi';
+  }
 }

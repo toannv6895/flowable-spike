@@ -1026,10 +1026,30 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     ?? selectedNode.props.blocking !== false,
                   (v) => patchLifecycle({ waitForChild: v }))}
               </>}
-              {selectedNode.type === 'decisionTask' && field('Decision',
-                'DMN decision key.', selectedNode.props.decisionKey,
-                (v) => patchNode({ decisionKey: v }), 'loanDecision')}
+              {selectedNode.type === 'decisionTask' && <>
+                {field('Decision', 'DMN decision key.',
+                  selectedNode.props.decisionKey,
+                  (v) => patchNode({
+                    decisionKey: v,
+                    decisionServiceKey: v ? undefined
+                      : selectedNode.props.decisionServiceKey,
+                  }), 'loanDecision')}
+                {field('Decision service', 'Thay decision table.',
+                  selectedNode.props.decisionServiceKey,
+                  (v) => patchNode({
+                    decisionServiceKey: v,
+                    decisionKey: v ? undefined
+                      : selectedNode.props.decisionKey,
+                  }), 'loanDecisionService')}
+              </>}
               {selectedNode.type === 'serviceTask' && <>
+                {field('Notification', 'Notification model key.',
+                  selectedNode.props.notificationKey,
+                  (v) => patchNode({ notificationKey: v }),
+                  'loanTaskNotification')}
+                {field('Custom event', 'Entry custom cần raise.',
+                  selectedNode.props.customEventKey,
+                  (v) => patchNode({ customEventKey: v }), 'loanReminder')}
                 {field('Delegate', 'flowable:delegateExpression, vd ${myDelegate}. Trống + có Service thì dùng serviceRegistryTask.',
                   selectedNode.props.delegateExpression,
                   (v) => patchNode({ delegateExpression: v }), '${myDelegate}')}
