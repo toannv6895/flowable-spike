@@ -1,3 +1,4 @@
+import { t as tr, useLocale } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Identity } from '../api/types';
 import { describeError, workApi } from '../formspike/api';
@@ -12,7 +13,6 @@ import {
 } from '../formspike/normalize';
 import {
   FormSchema,
-  Locale,
   loanForm,
   UnifiedPageSchema,
 } from '../formspike/schema';
@@ -51,7 +51,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   /** Tab id ở Design shell (type/modelKey) cho save-all. */
   saveTabId?: string;
 }) {
-  const [locale] = useState<Locale>('vi');
+  const locale = useLocale();
   const [mode] = useState<'run' | 'builder' | 'page'>(initialMode);
   // Preview duy nhất qua nút eye trong toolbar FormBuilder; không còn
   // section preview phía dưới editor (tránh duplicate layout).
@@ -67,7 +67,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
         outcomes: [],
       };
   const [formSchema, setFormSchema] = useState<FormSchema>(initialForm);
-  const [formSource, setFormSource] = useState('hardcoded fallback (chưa tải backend)');
+  const [formSource, setFormSource] = useState(tr('formBuilder.hardcodedFallbackBackendNotLoadedYet'));
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [submitProblems, setSubmitProblems] = useState<FormProblem[]>([]);
   const [uploadedFiles, setUploadedFiles] = useState<FileRef[]>([]);
@@ -102,12 +102,12 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
             setBuilderSchema(content);
           }
         } else if (!cancelled) {
-          setFormSource('hardcoded fallback (backend trả definition không có components[])');
+          setFormSource(tr('formBuilder.hardcodedFallbackBackendReturnedADefinitionWithout'));
         }
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setFormSource(`hardcoded fallback (lỗi tải backend: ${describeError(error)})`);
+          setFormSource(tr('formBuilder.hardcodedFallbackBackendLoadError', [describeError(error)]));
         }
       });
     return () => { cancelled = true; };
@@ -244,7 +244,7 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
         {submission && (
           <details className="inline-error-details" style={{ marginTop: 12 }}>
             <summary>
-              Đã submit{submission.outcome ? ` · ${submission.outcome}` : ''}
+              {tr('formBuilder.submitted')}{submission.outcome ? ` · ${submission.outcome}` : ''}
             </summary>
             <pre style={{ marginTop: 8 }}>
               {JSON.stringify(submission.variables ?? {}, null, 2)}

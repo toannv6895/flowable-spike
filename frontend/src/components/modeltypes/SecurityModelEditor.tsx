@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useMemo, useState } from 'react';
 import { Checkbox, Input, Segmented, Switch } from 'antd';
 import { SafetyCertificateOutlined } from '@ant-design/icons';
@@ -62,26 +63,26 @@ export function SecurityModelEditor({ identity, modelKey, modelName,
     <EditorShell icon={<SafetyCertificateOutlined aria-hidden />}
       modelKey={modelKey} state={state}>
       <div className="doc-model-fields">
-        <Field label="Tên">
-          <Input aria-label="Tên" value={c.name}
+        <Field label={tr('common.name60f6')}>
+          <Input aria-label={tr('common.name60f6')} value={c.name}
             onChange={(e) => state.patch({ name: e.target.value })} />
         </Field>
-        <Field label="Validate read in parent">
-          <Switch aria-label="Validate read in parent"
+        <Field label={tr('modelTypes.validateReadInParent')}>
+          <Switch aria-label={tr('modelTypes.validateReadInParent')}
             checked={Boolean(c.validateReadPermissionInParent)}
             onChange={(v) => state.patch({
               validateReadPermissionInParent: v,
             })} />
         </Field>
-        <Field label="Validate write in parent">
-          <Switch aria-label="Validate write in parent"
+        <Field label={tr('modelTypes.validateWriteInParent')}>
+          <Switch aria-label={tr('modelTypes.validateWriteInParent')}
             checked={Boolean(c.validateWritePermissionInParent)}
             onChange={(v) => state.patch({
               validateWritePermissionInParent: v,
             })} />
         </Field>
-        <Field label="Validate delete in parent">
-          <Switch aria-label="Validate delete in parent"
+        <Field label={tr('modelTypes.validateDeleteInParent')}>
+          <Switch aria-label={tr('modelTypes.validateDeleteInParent')}
             checked={Boolean(c.validateDeletePermissionInParent)}
             onChange={(v) => state.patch({
               validateDeletePermissionInParent: v,
@@ -89,7 +90,7 @@ export function SecurityModelEditor({ identity, modelKey, modelName,
         </Field>
       </div>
 
-      <Segmented aria-label="Scope" style={{ marginTop: 12 }}
+      <Segmented aria-label={tr('common.scope')} style={{ marginTop: 12 }}
         value={scope} onChange={(v) => setScope(String(v))}
         options={PERMISSION_SCOPES.map((s) => ({
           value: s, label: s[0].toUpperCase() + s.slice(1),
@@ -99,10 +100,10 @@ export function SecurityModelEditor({ identity, modelKey, modelName,
         <table className="security-matrix">
           <thead>
             <tr>
-              <th aria-label="Permission" />
+              <th aria-label={tr('modelTypes.permission')} />
               {RELATIONS.map((relation) => (
                 <th key={relation}>
-                  <Checkbox aria-label={`Tất cả ${relation}`}
+                  <Checkbox aria-label={tr('modelTypes.all', [relation])}
                     checked={rows.every(
                       (m) => m.definition.permissionValues[relation])}
                     onChange={(e) => toggleColumn(relation, e.target.checked)} />

@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useState } from 'react';
 import { Button, Input, InputNumber, Switch } from 'antd';
 import { NumberOutlined, PlayCircleOutlined } from '@ant-design/icons';
@@ -28,7 +29,7 @@ export function SequenceModelEditor({ identity, modelKey, modelName,
     setIssuing(true);
     try {
       const result = await modelTypesApi.sequenceNext(identity, modelKey);
-      toastSuccess(result.formattedValue ?? 'Đã cấp số');
+      toastSuccess(result.formattedValue ?? tr('modelTypes.numberAssigned'));
       await state.reload();
     } catch (e) {
       toastError(describeError(e));
@@ -43,48 +44,48 @@ export function SequenceModelEditor({ identity, modelKey, modelName,
       extra={state.view ? (
         <Button icon={<PlayCircleOutlined aria-hidden />} loading={issuing}
           onClick={() => void issueNext()}>
-          Cấp số tiếp
+          {tr('modelTypes.nextNumber')}
         </Button>
       ) : undefined}>
       <div className="doc-model-fields">
-        <Field label="Tên">
-          <Input aria-label="Tên" value={c.name}
+        <Field label={tr('common.name60f6')}>
+          <Input aria-label={tr('common.name60f6')} value={c.name}
             onChange={(e) => state.patch({ name: e.target.value })} />
         </Field>
-        <Field label="Start">
-          <InputNumber aria-label="Start" value={c.start}
+        <Field label={tr('common.start')}>
+          <InputNumber aria-label={tr('common.start')} value={c.start}
             style={{ width: '100%' }}
             onChange={(v) => state.patch({ start: v ?? 1 })} />
         </Field>
-        <Field label="Increment">
-          <InputNumber aria-label="Increment" min={1} value={c.increment}
+        <Field label={tr('modelTypes.increment')}>
+          <InputNumber aria-label={tr('modelTypes.increment')} min={1} value={c.increment}
             style={{ width: '100%' }}
             onChange={(v) => state.patch({ increment: v ?? 1 })} />
         </Field>
-        <Field label="Max">
-          <InputNumber aria-label="Max" value={c.max ?? undefined}
+        <Field label={tr('common.max')}>
+          <InputNumber aria-label={tr('common.max')} value={c.max ?? undefined}
             style={{ width: '100%' }} placeholder="—"
             onChange={(v) => state.patch({ max: v ?? null })} />
         </Field>
-        <Field label="Cycle">
-          <Switch aria-label="Cycle" checked={Boolean(c.cycle)}
+        <Field label={tr('modelTypes.cycle')}>
+          <Switch aria-label={tr('modelTypes.cycle')} checked={Boolean(c.cycle)}
             onChange={(cycle) => state.patch({ cycle })} />
         </Field>
-        <Field label="Prefix">
-          <Input aria-label="Prefix" value={format.prefix ?? ''}
+        <Field label={tr('modelTypes.prefix')}>
+          <Input aria-label={tr('modelTypes.prefix')} value={format.prefix ?? ''}
             onChange={(e) => state.patch({
               format: { ...format, prefix: e.target.value },
             })} />
         </Field>
-        <Field label="Digits">
-          <InputNumber aria-label="Digits" min={0} max={18}
+        <Field label={tr('modelTypes.digits')}>
+          <InputNumber aria-label={tr('modelTypes.digits')} min={0} max={18}
             value={format.digits ?? undefined} style={{ width: '100%' }}
             onChange={(v) => state.patch({
               format: { ...format, digits: v ?? null },
             })} />
         </Field>
-        <Field label="Hiện tại">
-          <span className="badge" aria-label="Giá trị hiện tại">
+        <Field label={tr('common.current')}>
+          <span className="badge" aria-label={tr('modelTypes.currentValue')}>
             {current != null
               ? formatSequenceValue(current, format.prefix, format.digits)
               : '—'}
@@ -92,7 +93,7 @@ export function SequenceModelEditor({ identity, modelKey, modelName,
         </Field>
       </div>
       <div className="row" style={{ gap: 8, marginTop: 12 }}
-        aria-label="Preview">
+        aria-label={tr('common.preview')}>
         {preview.map((value) => (
           <code key={value} className="sequence-preview">{value}</code>
         ))}

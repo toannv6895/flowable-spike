@@ -1,3 +1,4 @@
+import { formatDate as formatDateIntl, t as tr } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { Input, Modal, Segmented } from 'antd';
 import {
@@ -21,7 +22,7 @@ function formatDate(value?: string | null): string {
   if (!value) return '';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? ''
-    : date.toLocaleDateString('vi-VN');
+    : formatDateIntl(date);
 }
 
 export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
@@ -71,22 +72,22 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
 
   return (
     <Modal open={open} onCancel={onClose} footer={null} width={640}
-      title={<><SearchOutlined aria-hidden /> Search</>}
+      title={<><SearchOutlined aria-hidden /> {tr('form.search')}</>}
       destroyOnHidden>
       <div className="gsearch-controls">
         <Input autoFocus allowClear prefix={<SearchOutlined aria-hidden />}
-          placeholder="Search" aria-label="Search"
+          placeholder={tr('form.search')} aria-label={tr('form.search')}
           value={q} onChange={(e) => setQ(e.target.value)}
           onPressEnter={() => { if (items[0]) pick(items[0]); }} />
         <Segmented size="small" value={type}
-          options={[{ value: 'all', label: 'All' },
-            { value: 'case', label: 'Case' },
-            { value: 'process', label: 'Process' },
-            { value: 'task', label: 'Task' }]}
+          options={[{ value: 'all', get label() { return tr('common.all'); } },
+            { value: 'case', label: tr('common.case') },
+            { value: 'process', label: tr('common.process') },
+            { value: 'task', label: tr('common.task') }]}
           onChange={(value) => setType(String(value))} />
       </div>
       {error && <div className="alert error" style={{ marginTop: 10 }}>{error}</div>}
-      <div className="gsearch-results" role="listbox" aria-label="Kết quả">
+      <div className="gsearch-results" role="listbox" aria-label={tr('common.result')}>
         {items.map((item) => (
           <button key={`${item.type}-${item.id}`} type="button" role="option"
             aria-selected={false} className="reports-item"

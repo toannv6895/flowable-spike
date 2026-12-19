@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import type { ReportResult, SearchItem, WorkItemType } from './api';
 
 // Logic thuần cho Reports + global search: preset ngày, group-by theo
@@ -26,13 +27,13 @@ export function isInstancesReport(key: string): boolean {
 }
 
 export const GROUP_BY_OPTIONS: { value: string; label: string }[] = [
-  { value: 'definition', label: 'Definition' },
-  { value: 'status', label: 'Status' },
-  { value: 'state', label: 'State' },
-  { value: 'assignee', label: 'Assignee' },
-  { value: 'day', label: 'Day' },
-  { value: 'week', label: 'Week' },
-  { value: 'type', label: 'Type' },
+  { value: 'definition', get label() { return tr('common.definition'); } },
+  { value: 'status', get label() { return tr('common.status'); } },
+  { value: 'state', get label() { return tr('reports.state'); } },
+  { value: 'assignee', get label() { return tr('common.assignee'); } },
+  { value: 'day', get label() { return tr('reports.day'); } },
+  { value: 'week', get label() { return tr('reports.week'); } },
+  { value: 'type', get label() { return tr('common.type'); } },
 ];
 
 export function defaultGroupBy(key: string): string {
@@ -47,8 +48,8 @@ export const RANGE_PRESETS: { value: RangePreset; label: string }[] = [
   { value: '7d', label: '7d' },
   { value: '30d', label: '30d' },
   { value: '90d', label: '90d' },
-  { value: 'all', label: 'All' },
-  { value: 'custom', label: 'Custom' },
+  { value: 'all', get label() { return tr('common.all'); } },
+  { value: 'custom', get label() { return tr('reports.custom'); } },
 ];
 
 function isoDate(date: Date): string {
@@ -67,13 +68,13 @@ export function presetRange(preset: RangePreset, today = new Date()):
 }
 
 export const STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: 'Status' },
-  { value: 'running', label: 'Running' },
-  { value: 'suspended', label: 'Suspended' },
-  { value: 'assigned', label: 'Assigned' },
-  { value: 'unassigned', label: 'Unassigned' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'terminated', label: 'Terminated' },
+  { value: '', get label() { return tr('common.status'); } },
+  { value: 'running', get label() { return tr('common.running'); } },
+  { value: 'suspended', get label() { return tr('common.suspended'); } },
+  { value: 'assigned', get label() { return tr('common.assigned'); } },
+  { value: 'unassigned', get label() { return tr('common.unassigned'); } },
+  { value: 'completed', get label() { return tr('common.completed'); } },
+  { value: 'terminated', get label() { return tr('common.terminated'); } },
 ];
 
 export function statusLabel(status?: string | null): string {

@@ -50,7 +50,7 @@ describe('reports logic', () => {
       .toBe(6);
     expect(colLabel('2026-12-18', 'day')).toBe('12-18');
     expect(colLabel('2026-W51', 'week')).toBe('2026-W51');
-    expect(statusLabel('running')).toBe('Running');
+    expect(statusLabel('running')).toBe('Đang chạy');
     expect(statusLabel(null)).toBe('—');
   });
 });

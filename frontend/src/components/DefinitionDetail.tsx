@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { ParameterDef, ServiceDefinition } from '../api/types';
 import { CheckOutlined, DeleteOutlined, EditOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import { IconBtn } from './ui';
@@ -23,14 +24,14 @@ function ParameterTable({ title, parameters }: { title: string; parameters: Para
       <h3>{title}</h3>
       <table>
         <thead>
-          <tr><th>Tên</th><th>Kiểu</th><th>Bắt buộc</th><th>Path</th></tr>
+          <tr><th>{tr('common.name60f6')}</th><th>{tr('common.typec407')}</th><th>{tr('common.required')}</th><th>{tr('serviceRegistry.path')}</th></tr>
         </thead>
         <tbody>
           {parameters.map((param) => (
             <tr key={param.name}>
               <td><code>{param.name}</code></td>
               <td>{param.type}</td>
-              <td>{param.required ? <CheckOutlined aria-label="Bắt buộc" /> : '—'}</td>
+              <td>{param.required ? <CheckOutlined aria-label={tr('common.required')} /> : '—'}</td>
               <td>{param.path ? <code>{param.path}</code> : '—'}</td>
             </tr>
           ))}
@@ -48,15 +49,15 @@ export function DefinitionDetail({ definition, onEdit, onDelete, onTest }: Props
         <span className="editor-action-meta">
           <span className={`badge ${definition.type.toLowerCase()}`}>{definition.type}</span>
         </span>
-        <IconBtn label="Sửa (deploy version mới)" onClick={onEdit}><EditOutlined /></IconBtn>
-        <IconBtn label="Xóa" danger onClick={onDelete}><DeleteOutlined /></IconBtn>
+        <IconBtn label={tr('serviceRegistry.editDeployNewVersion')} onClick={onEdit}><EditOutlined /></IconBtn>
+        <IconBtn label={tr('common.deletec58b')} danger onClick={onDelete}><DeleteOutlined /></IconBtn>
       </div>
       <table>
         <tbody>
-          <tr><th>Tenant</th><td>{definition.tenantId ?? 'default'}</td></tr>
-          {definition.baseUrl && <tr><th>Base URL</th><td><code>{definition.baseUrl}</code></td></tr>}
-          <tr><th>Auth</th><td>{definition.auth?.type ?? 'NONE'}{definition.auth?.secretRef ? <> · <code>{definition.auth.secretRef}</code></> : null}</td></tr>
-          <tr><th>Groups</th><td>{definition.allowedGroups.length ? definition.allowedGroups.join(', ') : 'Tất cả'}</td></tr>
+          <tr><th>{tr('common.tenant')}</th><td>{definition.tenantId ?? 'default'}</td></tr>
+          {definition.baseUrl && <tr><th>{tr('serviceRegistry.baseURL')}</th><td><code>{definition.baseUrl}</code></td></tr>}
+          <tr><th>{tr('common.auth')}</th><td>{definition.auth?.type ?? 'NONE'}{definition.auth?.secretRef ? <> · <code>{definition.auth.secretRef}</code></> : null}</td></tr>
+          <tr><th>{tr('common.groups')}</th><td>{definition.allowedGroups.length ? definition.allowedGroups.join(', ') : tr('common.all')}</td></tr>
         </tbody>
       </table>
 
@@ -67,17 +68,17 @@ export function DefinitionDetail({ definition, onEdit, onDelete, onTest }: Props
               {operation.method && <span className="badge method">{operation.method}</span>}{' '}
               <code>{operation.key}</code> <span className="badge">{operation.type}</span>
             </h3>
-            <button className="btn" onClick={() => onTest(operation.key)}><PlayCircleOutlined /> Test</button>
+            <button className="btn" onClick={() => onTest(operation.key)}><PlayCircleOutlined /> {tr('common.test')}</button>
           </div>
-          {operation.pathTemplate && <p className="muted">Path: <code>{operation.pathTemplate}</code></p>}
-          {operation.bodyTemplate && <p className="muted">Body: <code>{operation.bodyTemplate}</code></p>}
-          {operation.script && <p className="muted">Script: <code>{operation.script}</code></p>}
-          {operation.sql && <p className="muted">SQL: <code>{operation.sql}</code></p>}
-          {operation.beanName && <p className="muted">Bean: <code>{operation.beanName}</code></p>}
-          <ParameterTable title="Input" parameters={operation.inputParameters} />
-          <ParameterTable title="Output" parameters={operation.outputParameters} />
+          {operation.pathTemplate && <p className="muted">{tr('common.path')} <code>{operation.pathTemplate}</code></p>}
+          {operation.bodyTemplate && <p className="muted">{tr('serviceRegistry.body')} <code>{operation.bodyTemplate}</code></p>}
+          {operation.script && <p className="muted">{tr('serviceRegistry.script')} <code>{operation.script}</code></p>}
+          {operation.sql && <p className="muted">{tr('serviceRegistry.sQL')} <code>{operation.sql}</code></p>}
+          {operation.beanName && <p className="muted">{tr('serviceRegistry.beanca85')} <code>{operation.beanName}</code></p>}
+          <ParameterTable title={tr('common.input')} parameters={operation.inputParameters} />
+          <ParameterTable title={tr('common.output')} parameters={operation.outputParameters} />
           {operation.errorParameters.length > 0 && (
-            <ParameterTable title="Error" parameters={operation.errorParameters} />
+            <ParameterTable title={tr('common.error')} parameters={operation.errorParameters} />
           )}
         </div>
       ))}

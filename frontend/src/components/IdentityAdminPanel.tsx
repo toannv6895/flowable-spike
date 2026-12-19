@@ -1,3 +1,4 @@
+import { formatDateTime, t as tr } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined,
@@ -39,7 +40,7 @@ const shortTime = (value?: string | null): string => {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value
-    : date.toLocaleString('vi-VN', {
+    : formatDateTime(date, {
       day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
     });
 };
@@ -63,23 +64,23 @@ function SyncRunIcon({ status }: { status: string }) {
 
 const PRESETS = ['generic', 'entra', 'keycloak', 'okta', 'wso2', 'cognito'];
 const FIELDS: { key: string; label: string; ph?: string }[] = [
-  { key: 'issuerUri', label: 'Issuer', ph: 'https://…' },
-  { key: 'discoveryUri', label: 'Discovery' },
-  { key: 'clientId', label: 'Client ID' },
-  { key: 'clientSecretRef', label: 'Secret ref', ph: 'secret://…' },
-  { key: 'redirectUri', label: 'Redirect URI' },
-  { key: 'postLogoutRedirectUri', label: 'Post-logout URI' },
-  { key: 'scopes', label: 'Scopes', ph: 'openid profile email' },
-  { key: 'defaultTenant', label: 'Default tenant' },
-  { key: 'audience', label: 'Audience' },
-  { key: 'jwkSetUri', label: 'JWKS URI' },
-  { key: 'authorizationUri', label: 'Authorization URI' },
-  { key: 'tokenUri', label: 'Token URI' },
-  { key: 'userInfoUri', label: 'UserInfo URI' },
-  { key: 'endSessionUri', label: 'End-session URI' },
-  { key: 'introspectionUri', label: 'Introspection URI' },
-  { key: 'emailDomains', label: 'Email domains', ph: 'company.com, corp.vn' },
-  { key: 'orgHandle', label: 'Org handle', ph: 'acme' },
+  { key: 'issuerUri', get label() { return tr('identity.issuer'); }, ph: 'https://…' },
+  { key: 'discoveryUri', get label() { return tr('identity.discovery'); } },
+  { key: 'clientId', get label() { return tr('common.clientID'); } },
+  { key: 'clientSecretRef', get label() { return tr('common.secretRef'); }, ph: 'secret://…' },
+  { key: 'redirectUri', get label() { return tr('identity.redirectURI'); } },
+  { key: 'postLogoutRedirectUri', get label() { return tr('identity.postLogoutURI'); } },
+  { key: 'scopes', get label() { return tr('identity.scopes'); }, ph: 'openid profile email' },
+  { key: 'defaultTenant', get label() { return tr('identity.defaultTenant'); } },
+  { key: 'audience', get label() { return tr('common.audience'); } },
+  { key: 'jwkSetUri', get label() { return tr('identity.jWKSURI'); } },
+  { key: 'authorizationUri', get label() { return tr('identity.authorizationURI'); } },
+  { key: 'tokenUri', get label() { return tr('identity.tokenURI'); } },
+  { key: 'userInfoUri', get label() { return tr('identity.userInfoURI'); } },
+  { key: 'endSessionUri', get label() { return tr('identity.endSessionURI'); } },
+  { key: 'introspectionUri', get label() { return tr('identity.introspectionURI'); } },
+  { key: 'emailDomains', get label() { return tr('identity.emailDomains'); }, ph: 'company.com, corp.vn' },
+  { key: 'orgHandle', get label() { return tr('identity.orgHandle'); }, ph: 'acme' },
 ];
 const DIRECTORY_TYPES = ['', 'local', 'microsoft-graph', 'wso2-scim', 'ldap',
   'scim', 'keycloak', 'okta', 'cognito'];
@@ -88,12 +89,12 @@ interface GroupMapping {
   displayName?: string | null; enabled: boolean; autoCreated: boolean;
 }
 const CLAIMS: { key: string; label: string }[] = [
-  { key: 'userClaim', label: 'User' },
-  { key: 'groupsClaim', label: 'Groups' },
-  { key: 'rolesClaim', label: 'Roles' },
-  { key: 'tenantClaim', label: 'Tenant' },
-  { key: 'nameClaim', label: 'Name' },
-  { key: 'emailClaim', label: 'Email' },
+  { key: 'userClaim', get label() { return tr('common.user'); } },
+  { key: 'groupsClaim', get label() { return tr('common.groups'); } },
+  { key: 'rolesClaim', get label() { return tr('identity.roles'); } },
+  { key: 'tenantClaim', get label() { return tr('common.tenant'); } },
+  { key: 'nameClaim', get label() { return tr('common.name60f6'); } },
+  { key: 'emailClaim', get label() { return tr('common.email'); } },
 ];
 
 async function callBase<T>(identity: Identity, base: string, path: string,
@@ -212,7 +213,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
       if (result.warnings?.length) {
         toastWarning(`Sync xong · ${result.warnings.length} warning`);
       } else {
-        toastSuccess('Sync xong');
+        toastSuccess(tr('identity.syncXong'));
       }
     } catch (e) {
       toastError(e instanceof Error ? e.message : String(e));
@@ -242,13 +243,13 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
       <section className="card empty-state">
         <SafetyCertificateOutlined aria-hidden />
         <span>{error}</span>
-        <span className="muted">admin / access-identity-admin</span>
+        <span className="muted">{tr('identity.adminAccessIdentityAdmin')}</span>
       </section>
     );
   }
   if (!view) {
     return <section className="card empty-state">
-      <SafetyCertificateOutlined aria-hidden /><span>Loading…</span>
+      <SafetyCertificateOutlined aria-hidden /><span>{tr('common.loading01fc')}</span>
     </section>;
   }
 
@@ -263,20 +264,20 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
   const counts = sync?.counts ?? {};
 
   return (
-    <section className="identity-admin" aria-label="Identity provider">
+    <section className="identity-admin" aria-label={tr('identity.identityProvider')}>
       <div className="identity-admin-head">
-        <h2><SafetyCertificateOutlined aria-hidden /> Identity</h2>
-        <span className="org-count" title="Active">
+        <h2><SafetyCertificateOutlined aria-hidden /> {tr('common.identity')}</h2>
+        <span className="org-count" title={tr('common.active')}>
           <span aria-hidden className="status-dot clean" />
           {String(active.preset ?? 'generic')} · {String(active.mode ?? 'dev-header')}
           {' · '}{view.source} v{view.version}
         </span>
         <span className="identity-admin-actions">
-          <IconBtn label="Tải lại" disabled={busy}
+          <IconBtn label={tr('common.refresh')} disabled={busy}
             onClick={() => { void load(); void loadSync(); }}>
             <ReloadOutlined spin={busy} />
           </IconBtn>
-          <IconBtn label="Lưu draft" disabled={busy} onClick={() => void run('Đã lưu draft', async () => {
+          <IconBtn label={tr('identity.saveDraft')} disabled={busy} onClick={() => void run(tr('identity.draftSaved'), async () => {
             setView(await call<View>(identity, '', {
               method: 'PUT', body: JSON.stringify(form),
             }));
@@ -289,10 +290,10 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               setChecks(result.checks);
               if (!result.ok) throw new Error('Test failed');
             })}>
-            <ApiOutlined aria-hidden /> Test
+            <ApiOutlined aria-hidden /> {tr('common.test')}
           </button>
           <button type="button" className="primary" disabled={busy}
-            onClick={() => void run('Đã activate', async () => {
+            onClick={() => void run(tr('identity.activated'), async () => {
               const next = await call<View & { test?: { checks: Check[] } }>(
                 identity, '/activate',
                 { method: 'POST', body: JSON.stringify(form) });
@@ -300,9 +301,9 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               setForm({ ...next.draft });
               setChecks(next.test?.checks ?? []);
             })}>
-            <RocketOutlined aria-hidden /> Activate
+            <RocketOutlined aria-hidden /> {tr('common.activate')}
           </button>
-          <IconBtn label="Rollback" disabled={busy} onClick={() => void run('Đã rollback', async () => {
+          <IconBtn label={tr('identity.rollback')} disabled={busy} onClick={() => void run(tr('identity.rolledBack'), async () => {
             const next = await call<View>(identity, '/rollback',
               { method: 'POST' });
             setView(next);
@@ -314,21 +315,21 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
       <div className="identity-admin-grid">
         <div className="card">
           <div className="identity-admin-row">
-            <label>Mode
-              <select aria-label="Mode" value={String(form.mode ?? 'dev-header')}
+            <label>{tr('common.mode')}
+              <select aria-label={tr('common.mode')} value={String(form.mode ?? 'dev-header')}
                 onChange={(e) => set('mode', e.target.value)}>
-                <option value="dev-header">dev-header</option>
+                <option value="dev-header">{tr('identity.devHeader')}</option>
                 <option value="oidc">oidc</option>
               </select>
             </label>
-            <label>Preset
-              <select aria-label="Preset" value={String(form.preset ?? 'generic')}
+            <label>{tr('identity.preset')}
+              <select aria-label={tr('identity.preset')} value={String(form.preset ?? 'generic')}
                 onChange={(e) => set('preset', e.target.value)}>
                 {PRESETS.map((p) => <option key={p} value={p}>{p}</option>)}
               </select>
             </label>
-            <label>Directory
-              <select aria-label="Directory source"
+            <label>{tr('identity.directory')}
+              <select aria-label={tr('identity.directorySource')}
                 value={String(form.directoryType ?? '')}
                 onChange={(e) => set('directoryType', e.target.value)}>
                 {DIRECTORY_TYPES.map((t) => (
@@ -339,7 +340,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               <input type="checkbox"
                 checked={Boolean(form.opaqueTokenIntrospection)}
                 onChange={(e) => set('opaqueTokenIntrospection', e.target.checked)} />
-              Opaque introspection
+              {tr('identity.opaqueIntrospection')}
             </label>
           </div>
           <div className="identity-admin-fields">
@@ -351,7 +352,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               </label>
             ))}
           </div>
-          <h3><KeyOutlined aria-hidden /> Claims</h3>
+          <h3><KeyOutlined aria-hidden /> {tr('identity.claims')}</h3>
           <div className="identity-admin-fields claims">
             {CLAIMS.map((f) => (
               <label key={f.key}>{f.label}
@@ -366,7 +367,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
 
         <div className="identity-admin-side">
           <div className="card">
-            <h3>Test</h3>
+            <h3>{tr('common.test')}</h3>
             {checks.length === 0
               ? <p className="muted">—</p>
               : checks.map((c, i) => (
@@ -379,9 +380,9 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                 </p>
               ))}
           </div>
-          <div className="card" aria-label="Dry-run login">
-            <h3><ApiOutlined aria-hidden /> Dry-run</h3>
-            <textarea aria-label="Sample claims" rows={3} value={dryClaims}
+          <div className="card" aria-label={tr('identity.dryRunLogin')}>
+            <h3><ApiOutlined aria-hidden /> {tr('identity.dryRun')}</h3>
+            <textarea aria-label={tr('identity.sampleClaims')} rows={3} value={dryClaims}
               onChange={(e) => setDryClaims(e.target.value)}
               style={{ width: '100%' }} />
             <button type="button" disabled={busy}
@@ -394,7 +395,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                       sampleClaims: JSON.parse(dryClaims),
                     }),
                   }));
-              })}><ApiOutlined aria-hidden /> Preview</button>
+              })}><ApiOutlined aria-hidden /> {tr('common.preview')}</button>
             {dryResult && (
               <pre className="access-pre">{JSON.stringify(
                 dryResult.identity ?? dryResult, null, 1)}</pre>
@@ -410,16 +411,16 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
           <div className="card">
             <AuditPanel identity={identity} />
           </div>
-          <div className="card identity-sync" aria-label="Directory sync">
+          <div className="card identity-sync" aria-label={tr('identity.directorySync')}>
             <div className="identity-sync-head">
-              <h3><SyncOutlined aria-hidden /> Sync</h3>
+              <h3><SyncOutlined aria-hidden /> {tr('identity.sync')}</h3>
               <span className="identity-sync-actions">
                 <button type="button"
                   disabled={!sync?.enabled || syncRunning}
                   onClick={() => void runSync('incremental')}>
-                  <SyncOutlined aria-hidden spin={syncRunning} /> Sync
+                  <SyncOutlined aria-hidden spin={syncRunning} /> {tr('identity.sync')}
                 </button>
-                <IconBtn label="Full reconcile"
+                <IconBtn label={tr('identity.fullReconcile')}
                   disabled={!sync?.enabled || syncRunning}
                   onClick={() => void runSync('full')}>
                   <RetweetOutlined />
@@ -439,17 +440,17 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               <p className="identity-sync-error" title={syncError}>
                 <CloseCircleOutlined aria-hidden />
                 <span className="identity-sync-msg">{syncError}</span>
-                <IconBtn label="Tải lại sync" onClick={() => void loadSync()}>
+                <IconBtn label={tr('identity.refreshSync')} onClick={() => void loadSync()}>
                   <ReloadOutlined />
                 </IconBtn>
               </p>
             )}
             <p className="identity-sync-counts">
               {[
-                { label: 'Users', icon: <UserOutlined aria-hidden />, value: counts.users },
-                { label: 'Groups', icon: <TeamOutlined aria-hidden />, value: counts.groups },
-                { label: 'Roles', icon: <KeyOutlined aria-hidden />, value: counts.roles },
-                { label: 'Members', icon: <LinkOutlined aria-hidden />, value: counts.members },
+                { label: tr('common.users'), icon: <UserOutlined aria-hidden />, value: counts.users },
+                { label: tr('common.groups'), icon: <TeamOutlined aria-hidden />, value: counts.groups },
+                { label: tr('identity.roles'), icon: <KeyOutlined aria-hidden />, value: counts.roles },
+                { label: tr('common.members'), icon: <LinkOutlined aria-hidden />, value: counts.members },
               ].map((c) => (
                 <span key={c.label} className="identity-sync-count"
                   title={c.label} aria-label={`${c.label}: ${c.value ?? 0}`}>
@@ -486,7 +487,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                     {shortTime(r.startedAt)}
                   </span>
                   <span className="identity-sync-nums"
-                    title="users/groups/members seen · upserted · tombstoned · deprovisioned">
+                    title={tr('identity.usersGroupsMembersSeenUpsertedTombstonedDeprovisione')}>
                     U{r.usersSeen ?? 0} G{r.groupsSeen ?? 0} M{r.membersSeen ?? 0}
                     {' '}+{r.upserted ?? 0}
                     {(r.tombstoned ?? 0) > 0 && ` −${r.tombstoned}`}
@@ -495,10 +496,10 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                 </p>
               ))}
           </div>
-          <div className="card identity-mapping" aria-label="Group mapping">
+          <div className="card identity-mapping" aria-label={tr('identity.groupMapping')}>
             <div className="identity-sync-head">
-              <h3><TeamOutlined aria-hidden /> Group mapping</h3>
-              <IconBtn label="Tải lại mapping" onClick={() => void loadMappings()}>
+              <h3><TeamOutlined aria-hidden /> {tr('identity.groupMapping')}</h3>
+              <IconBtn label={tr('identity.refreshMapping')} onClick={() => void loadMappings()}>
                 <ReloadOutlined />
               </IconBtn>
             </div>
@@ -514,17 +515,17 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                     value={mappingDraft[m.id] ?? m.groupKey}
                     onChange={(e) => setMappingDraft((d) => ({
                       ...d, [m.id]: e.target.value }))} />
-                  <input type="checkbox" aria-label="Enabled"
+                  <input type="checkbox" aria-label={tr('identity.enabled')}
                     checked={m.enabled}
-                    onChange={(e) => void run('Đã lưu mapping', async () => {
+                    onChange={(e) => void run(tr('identity.mappingSaved'), async () => {
                       await mappingCall(identity, '', {
                         method: 'PUT',
                         body: JSON.stringify({ ...m, enabled: e.target.checked }),
                       });
                       void loadMappings();
                     })} />
-                  <IconBtn label="Lưu mapping" onClick={() => void run(
-                    'Đã lưu mapping', async () => {
+                  <IconBtn label={tr('identity.saveMapping')} onClick={() => void run(
+                    tr('identity.mappingSaved'), async () => {
                       await mappingCall(identity, '', {
                         method: 'PUT',
                         body: JSON.stringify({

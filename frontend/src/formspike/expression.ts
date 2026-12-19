@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { Condition, ConditionNode } from './schema';
 
 // Biểu thức an toàn dùng chung (computed/defaultValue/assign/custom
@@ -44,7 +45,7 @@ function tokenize(text: string): Token[] {
     if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') { i += 1; continue; }
     if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(text[i + 1] ?? ''))) {
       const match = /^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(text.slice(i));
-      if (!match) throw new ExpressionError(`Số không hợp lệ tại ${i}.`);
+      if (!match) throw new ExpressionError(tr('form.invalidNumberAt', [i]));
       tokens.push({ kind: 'number', value: Number(match[0]) });
       i += match[0].length;
       continue;
@@ -69,7 +70,7 @@ function tokenize(text: string): Token[] {
           i += 1;
         }
       }
-      if (!closed) throw new ExpressionError('Chuỗi chưa đóng ngoặc nháy.');
+      if (!closed) throw new ExpressionError(tr('form.unclosedStringQuote'));
       tokens.push({ kind: 'string', value });
       continue;
     }
@@ -97,7 +98,7 @@ function tokenize(text: string): Token[] {
       continue;
     }
     // ';', '=', '[', ']', '{', '}', '`', '&', '|', ... đều bị chặn.
-    throw new ExpressionError(`Ký tự không được phép: ${ch}`);
+    throw new ExpressionError(tr('form.characterNotAllowed', [ch]));
   }
   tokens.push({ kind: 'end' });
   return tokens;
@@ -124,27 +125,27 @@ class Parser {
   private expectOp(op: string): void {
     const token = this.next();
     if (token.kind !== 'op' || token.value !== op) {
-      throw new ExpressionError(`Thiếu '${op}'.`);
+      throw new ExpressionError(tr('form.missing', [op]));
     }
   }
 
   private count(): void {
     this.nodes += 1;
     if (this.nodes > MAX_NODES) {
-      throw new ExpressionError('Biểu thức quá phức tạp.');
+      throw new ExpressionError(tr('form.expressionTooComplex'));
     }
   }
 
   parse(): Node {
     const node = this.parseTernary(0);
     if (this.peek().kind !== 'end') {
-      throw new ExpressionError('Biểu thức thừa ký tự ở cuối.');
+      throw new ExpressionError(tr('form.trailingCharactersInExpression'));
     }
     return node;
   }
 
   private parseTernary(depth: number): Node {
-    if (depth > MAX_DEPTH) throw new ExpressionError('Biểu thức lồng quá sâu.');
+    if (depth > MAX_DEPTH) throw new ExpressionError(tr('form.expressionNestedTooDeeply'));
     const cond = this.parseOr(depth);
     const token = this.peek();
     if (token.kind === 'op' && token.value === '?') {
@@ -198,7 +199,7 @@ class Parser {
   }
 
   private parseUnary(depth: number): Node {
-    if (depth > MAX_DEPTH) throw new ExpressionError('Biểu thức lồng quá sâu.');
+    if (depth > MAX_DEPTH) throw new ExpressionError(tr('form.expressionNestedTooDeeply'));
     const token = this.peek();
     if (token.kind === 'op' && (token.value === '!' || token.value === '-'
       || token.value === '+')) {
@@ -223,7 +224,7 @@ class Parser {
     if (token.kind === 'ident') {
       const name = token.value;
       if (RESERVED_IDENTS.has(name)) {
-        throw new ExpressionError(`Từ khóa bị chặn: ${name}`);
+        throw new ExpressionError(tr('form.blockedKeyword', [name]));
       }
       if (name === 'true') return { kind: 'literal', value: true };
       if (name === 'false') return { kind: 'literal', value: false };
@@ -231,7 +232,7 @@ class Parser {
       const after = this.peek();
       if (after.kind === 'op' && after.value === '(') {
         if (!FUNCTIONS.has(name)) {
-          throw new ExpressionError(`Hàm không được phép: ${name}`);
+          throw new ExpressionError(tr('form.functionNotAllowed', [name]));
         }
         this.next();
         const args: Node[] = [];
@@ -257,18 +258,18 @@ class Parser {
         this.next();
         const segment = this.next();
         if (segment.kind !== 'ident') {
-          throw new ExpressionError('Đường dẫn biến không hợp lệ.');
+          throw new ExpressionError(tr('form.invalidVariablePath'));
         }
         parts.push(segment.value);
       }
       for (const part of parts) {
         if (FORBIDDEN_SEGMENTS.has(part)) {
-          throw new ExpressionError(`Thuộc tính bị chặn: ${part}`);
+          throw new ExpressionError(tr('form.blockedProperty', [part]));
         }
       }
       return { kind: 'path', parts };
     }
-    throw new ExpressionError('Biểu thức không hợp lệ.');
+    throw new ExpressionError(tr('form.invalidExpression'));
   }
 }
 
@@ -347,7 +348,7 @@ function evalNode(node: Node, scope: ExprScope): unknown {
         case 'abs': return Math.abs(toNumber(args[0]));
         case 'min': return Math.min(...args.map(toNumber));
         case 'max': return Math.max(...args.map(toNumber));
-        default: throw new ExpressionError(`Hàm không được phép: ${node.name}`);
+        default: throw new ExpressionError(tr('form.functionNotAllowed', [node.name]));
       }
     }
     case 'binary': {
@@ -383,10 +384,10 @@ function evalNode(node: Node, scope: ExprScope): unknown {
           if (node.op === '<') return a < b;
           return a <= b;
         }
-        default: throw new ExpressionError(`Toán tử không hỗ trợ: ${node.op}`);
+        default: throw new ExpressionError(tr('form.unsupportedOperator', [node.op]));
       }
     }
-    default: throw new ExpressionError('Biểu thức không hợp lệ.');
+    default: throw new ExpressionError(tr('form.invalidExpression'));
   }
 }
 
@@ -394,10 +395,10 @@ const astCache = new Map<string, Node>();
 
 function parseExpression(text: string): Node {
   if (typeof text !== 'string' || text.trim() === '') {
-    throw new ExpressionError('Biểu thức rỗng.');
+    throw new ExpressionError(tr('form.emptyExpression'));
   }
   if (text.length > MAX_EXPRESSION_LENGTH) {
-    throw new ExpressionError('Biểu thức quá dài.');
+    throw new ExpressionError(tr('form.expressionTooLong'));
   }
   const cached = astCache.get(text);
   if (cached) return cached;

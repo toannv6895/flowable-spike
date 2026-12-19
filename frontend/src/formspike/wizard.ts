@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import {
   FormComponent,
   isDisplayComponent,
@@ -23,13 +24,13 @@ export interface StepValidationError {
 
 const MESSAGES = {
   vi: {
-    required: 'Trường này là bắt buộc.',
-    number: 'Phải là số hợp lệ.',
-    date: 'Ngày không hợp lệ (YYYY-MM-DD).',
-    option: 'Giá trị không nằm trong danh sách lựa chọn.',
-    array: 'Phải là danh sách.',
-    range: (min: number, max: number) => `Giá trị phải trong khoảng ${min}–${max}.`,
-    row: (index: number) => `Dòng ${index + 1}: `,
+    required: tr('form.thisFieldIsRequired'),
+    number: tr('form.mustBeAValidNumber'),
+    date: tr('form.invalidDateYYYYMMDD'),
+    option: tr('form.valueIsNotInTheOptionList'),
+    array: tr('form.mustBeAList'),
+    range: (min: number, max: number) => tr('form.valueMustBeWithin', [min, max]),
+    row: (index: number) => tr('form.row', [index + 1]),
   },
   en: {
     required: 'This field is required.',

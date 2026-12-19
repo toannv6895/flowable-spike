@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ApartmentOutlined, AppstoreOutlined, ArrowLeftOutlined,
@@ -109,8 +110,7 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
         const payload = await workApi.getStartForm(identity, item.key);
         const { schema, variables } = normalizeRuntimeForm(payload, item.key);
         if (!schema) {
-          toastError(locale === 'en'
-            ? 'Start form is empty' : 'Start form trống');
+          toastError(tr('design.startFormIsEmpty'));
           return;
         }
         setStartForm({ item, schema, variables, problems: [] });
@@ -161,12 +161,12 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
       {startForm ? (
         <div>
           <div className="row" style={{ marginBottom: 8 }}>
-            <IconBtn label={locale === 'en' ? 'Back' : 'Quay lại'}
+            <IconBtn label={tr('common.back')}
               onClick={() => setStartForm(null)}>
               <ArrowLeftOutlined />
             </IconBtn>
             <span className="badge">
-              <FormOutlined aria-hidden /> Start form
+              <FormOutlined aria-hidden /> {tr('design.startForm')}
             </span>
           </div>
           <AntdFormView
@@ -186,23 +186,23 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
         </div>
       ) : adHocOpen ? (
         <div className="doc-model-fields">
-          <Input autoFocus value={adHoc.name} placeholder="Name"
-            aria-label="Task name"
+          <Input autoFocus value={adHoc.name} placeholder={tr('common.name60f6')}
+            aria-label={tr('design.taskName')}
             onChange={(e) => setAdHoc({ ...adHoc, name: e.target.value })} />
-          <Input value={adHoc.assignee} placeholder="Assignee"
-            aria-label="Task assignee"
+          <Input value={adHoc.assignee} placeholder={tr('common.assignee')}
+            aria-label={tr('design.taskAssignee')}
             onChange={(e) => setAdHoc({ ...adHoc, assignee: e.target.value })} />
           <Input type="datetime-local" value={adHoc.dueDate}
-            aria-label="Task due date"
+            aria-label={tr('design.taskDueDate')}
             onChange={(e) => setAdHoc({ ...adHoc, dueDate: e.target.value })} />
           <Input.TextArea value={adHoc.description}
-            placeholder="Description" aria-label="Task description"
+            placeholder={tr('common.description')} aria-label={tr('design.taskDescription')}
             onChange={(e) => setAdHoc({
               ...adHoc, description: e.target.value,
             })} />
           <div className="row">
             <Button onClick={() => setAdHocOpen(false)}>
-              {locale === 'en' ? 'Back' : 'Quay lại'}
+              {tr('common.back')}
             </Button>
             <Button type="primary" disabled={!adHoc.name.trim()}
               loading={busyId === 'adhoc'}
@@ -227,7 +227,7 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
                 }).catch((e) => toastError(describeError(e)))
                   .finally(() => setBusyId(null));
               }}>
-              Create task
+              {tr('design.createTask')}
             </Button>
           </div>
         </div>
@@ -240,22 +240,22 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
               <FormOutlined aria-hidden />
             </span>
             <span className="work-create-text">
-              <strong>Task</strong>
+              <strong>{tr('common.task')}</strong>
               <span className="muted">
-                {locale === 'en' ? 'Standalone task' : 'Task độc lập'}
+                {tr('design.standaloneTask')}
               </span>
             </span>
           </button>
           <Input allowClear autoFocus prefix={<SearchOutlined aria-hidden />}
-            placeholder="Search" value={query} aria-label="Search"
+            placeholder={tr('form.search')} value={query} aria-label={tr('form.search')}
             onChange={(e) => setQuery(e.target.value)} />
           <Segmented size="small" value={filter} className="work-create-filter"
-            aria-label="Filter"
+            aria-label={tr('common.filter')}
             options={[
-              { label: 'All', value: 'all' },
-              { label: 'Case', value: 'case' },
-              { label: 'Process', value: 'process' },
-              { label: 'App', value: 'app' },
+              { label: tr('common.all'), value: 'all' },
+              { label: tr('common.case'), value: 'case' },
+              { label: tr('common.process'), value: 'process' },
+              { label: tr('common.app'), value: 'app' },
             ]}
             onChange={(value) => setFilter(value as CreateFilter)} />
           {error && (
@@ -266,8 +266,7 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
             ? <EditorLoading />
             : items.length === 0
               ? <p className="muted work-empty">
-                  {locale === 'en' ? 'Nothing to create yet'
-                    : 'Chưa có mục nào để tạo'}
+                  {tr('design.nothingToCreateYet')}
                 </p>
               : (
                 <div className="work-create-list" role="list">
@@ -283,7 +282,7 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
                       </span>
                       {item.hasStartForm && (
                         <span className="badge">
-                          <FormOutlined aria-hidden /> Form
+                          <FormOutlined aria-hidden /> {tr('common.form')}
                         </span>
                       )}
                       {busyId === item.id && (

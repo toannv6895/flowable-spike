@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert, Button, Input, Modal, Progress, Select, Space, Spin, Tag,
@@ -59,9 +60,6 @@ function loadDefinitions(identity: Identity): Promise<DocumentDefinition[]> {
   }
   return promise;
 }
-
-const t = (locale: Locale, vi: string, en: string) =>
-  (locale === 'vi' ? vi : en);
 
 function fileKindOf(ref: Pick<AttachmentRef, 'name' | 'contentType'>):
   'pdf' | 'image' | 'file' {
@@ -327,9 +325,7 @@ export function AttachmentField(props: AttachmentFieldProps) {
         }
         const staged = stagedFiles.get(ref.localId);
         if (!staged) {
-          throw new Error(t(locale,
-            `Tệp ${ref.name ?? ''} không còn trong phiên, chọn lại tệp.`,
-            `File ${ref.name ?? ''} is no longer staged, select it again.`));
+          throw new Error(tr('form.fileIsNoLongerStagedSelectIt', [ref.name ?? '']));
         }
         const uploadedRef = await uploadOne(
           staged.file, ref.localId,
@@ -360,9 +356,7 @@ export function AttachmentField(props: AttachmentFieldProps) {
       const projected = (config.multiple ? refsRef.current.length : 0)
         + inFlight + accepted.length + 1;
       if (config.maxFiles !== null && projected > config.maxFiles) {
-        errors.push(t(locale,
-          `Tối đa ${config.maxFiles} tệp.`,
-          `At most ${config.maxFiles} file(s).`));
+        errors.push(tr('form.atMostFileS', [config.maxFiles]));
         continue;
       }
       accepted.push(file);
@@ -414,7 +408,7 @@ export function AttachmentField(props: AttachmentFieldProps) {
   const refActions = (ref: AttachmentRef) => (
     <Space size={2}>
       {!ref.pending && ref.fileId ? (
-        <Button size="small" type="text" aria-label={t(locale, 'Tải xuống', 'Download')}
+        <Button size="small" type="text" aria-label={tr('common.download')}
           icon={<DownloadOutlined aria-hidden />}
           onClick={() => downloadFile(identity, {
             fileId: ref.fileId, name: ref.name,
@@ -422,7 +416,7 @@ export function AttachmentField(props: AttachmentFieldProps) {
       ) : null}
       {canDeleteAttachment(config, ref) && !props.disabled ? (
         <Button size="small" type="text" danger
-          aria-label={`${t(locale, 'Xoá', 'Delete')} ${ref.name ?? ref.fileId}`}
+          aria-label={`${tr('common.deleteb1cb')} ${ref.name ?? ref.fileId}`}
           loading={deletingId === ref.fileId}
           icon={<DeleteOutlined aria-hidden />}
           onClick={() => void deleteRef(ref)} />
@@ -438,7 +432,7 @@ export function AttachmentField(props: AttachmentFieldProps) {
       {ref.definitionKey
         ? <Tag>{definitionName(ref.definitionKey)}</Tag> : null}
       {ref.pending
-        ? <Tag color="gold">{t(locale, 'Chờ gửi', 'Pending')}</Tag> : null}
+        ? <Tag color="gold">{tr('form.pending')}</Tag> : null}
     </Space>
   );
 
@@ -538,7 +532,7 @@ export function AttachmentField(props: AttachmentFieldProps) {
         }}
       >
         <UploadOutlined aria-hidden />
-        <span>{t(locale, 'Tải tệp lên', 'Upload')}</span>
+        <span>{tr('form.upload')}</span>
         <Tag style={{ margin: 0 }}>{countLabel}</Tag>
         {config.validExtensions.length > 0 ? (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -547,7 +541,7 @@ export function AttachmentField(props: AttachmentFieldProps) {
         ) : null}
       </div>
       <input ref={inputRef} type="file" hidden style={{ display: 'none' }}
-        aria-label={`${t(locale, 'Chọn tệp', 'Select file')} ${resolveLabel(c.label, locale)}`}
+        aria-label={`${tr('form.selectFile')} ${resolveLabel(c.label, locale)}`}
         multiple={config.multiple}
         accept={acceptAttribute(c)}
         disabled={props.disabled}
@@ -658,8 +652,7 @@ function MetadataModal(props: {
 
   const confirm = () => {
     if (props.required && !definitionKey) {
-      setError(t(locale,
-        'Chọn loại tài liệu.', 'Select a document type.'));
+      setError(tr('form.selectADocumentType'));
       return;
     }
     if (schema) {
@@ -677,14 +670,14 @@ function MetadataModal(props: {
 
   return (
     <Modal open title={props.file.name} onCancel={props.onCancel}
-      onOk={confirm} okText={t(locale, 'Tải lên', 'Upload')}
-      cancelText={t(locale, 'Bỏ qua', 'Skip')}
+      onOk={confirm} okText={tr('common.upload')}
+      cancelText={tr('form.skip')}
       style={{ maxWidth: '100vw' }}>
       <div data-testid="attachment-metadata">
         <Select
           allowClear={!props.required}
-          placeholder={t(locale, 'Loại tài liệu', 'Document type')}
-          aria-label={t(locale, 'Loại tài liệu', 'Document type')}
+          placeholder={tr('common.documentType')}
+          aria-label={tr('common.documentType')}
           style={{ width: '100%', marginBottom: 8 }}
           value={definitionKey}
           onChange={(value) => setDefinitionKey(value)}
@@ -702,17 +695,17 @@ function MetadataModal(props: {
             <div>
               {rows.map((row, index) => (
                 <Space key={index} style={{ marginBottom: 6 }} wrap>
-                  <Input placeholder="Key" aria-label="Key" value={row.key}
+                  <Input placeholder={tr('common.key')} aria-label={tr('common.key')} value={row.key}
                     onChange={(event) => setRows((current) => current.map(
                       (entry, i) => i === index
                         ? { ...entry, key: event.target.value } : entry))} />
-                  <Input placeholder="Value" aria-label="Value"
+                  <Input placeholder={tr('common.value')} aria-label={tr('common.value')}
                     value={row.value}
                     onChange={(event) => setRows((current) => current.map(
                       (entry, i) => i === index
                         ? { ...entry, value: event.target.value } : entry))} />
                   <Button size="small" type="text" danger
-                    aria-label={t(locale, 'Xoá dòng', 'Remove row')}
+                    aria-label={tr('form.removeRow98b8')}
                     icon={<DeleteOutlined aria-hidden />}
                     onClick={() => setRows((current) =>
                       current.filter((_, i) => i !== index))} />
@@ -721,7 +714,7 @@ function MetadataModal(props: {
               <Button size="small" icon={<PlusOutlined aria-hidden />}
                 onClick={() => setRows((current) =>
                   [...current, { key: '', value: '' }])}>
-                Metadata
+                {tr('form.metadata')}
               </Button>
             </div>
           ) : null}

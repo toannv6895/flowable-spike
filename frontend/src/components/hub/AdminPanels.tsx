@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Input, Select, Tag } from 'antd';
 import { ReloadOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
@@ -30,8 +31,8 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
 
   const rebuild = () => {
     confirmWithReason({
-      title: 'Rebuild index?',
-      okText: 'Rebuild',
+      title: tr('hub.rebuildIndex'),
+      okText: tr('hub.rebuild'),
       onOk: async () => {
         setRebuilding(true);
         try {
@@ -49,13 +50,13 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
   };
 
   return (
-    <section className="hub-panel" aria-label="Indexes">
+    <section className="hub-panel" aria-label={tr('hub.indexes')}>
       <div className="hub-filters">
         <Button type="primary" icon={<SyncOutlined aria-hidden />}
           loading={rebuilding} onClick={rebuild}>
-          Rebuild
+          {tr('hub.rebuild')}
         </Button>
-        <IconBtn label="Reload" onClick={() => setNonce((n) => n + 1)}>
+        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
           <ReloadOutlined aria-hidden />
         </IconBtn>
       </div>
@@ -63,7 +64,7 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
       {status && (
         <div className="hub-cards">
           <div className="hub-card">
-            <span className="muted">Total</span>
+            <span className="muted">{tr('common.total')}</span>
             <strong>{status.total}</strong>
           </div>
           {Object.entries(status.byType ?? {}).map(([key, value]) => (
@@ -73,14 +74,14 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
             </div>
           ))}
           <div className="hub-card">
-            <span className="muted">Content</span>
+            <span className="muted">{tr('common.content')}</span>
             <strong>{status.contentItems ?? 0}</strong>
           </div>
         </div>
       )}
       {status?.lastRebuild && (
         <div className="hub-detail">
-          <MetaRow label="Last rebuild">
+          <MetaRow label={tr('hub.lastRebuild')}>
             <Tag color={status.lastRebuild.status === 'completed'
               ? 'green' : 'red'}>
               {status.lastRebuild.status}
@@ -88,13 +89,13 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
             {' '}{formatDateTime(status.lastRebuild.finishedAt
               ?? status.lastRebuild.startedAt)}
           </MetaRow>
-          <MetaRow label="Indexed">
+          <MetaRow label={tr('hub.indexed')}>
             case {status.lastRebuild.indexed?.case ?? 0}
             {' · '}process {status.lastRebuild.indexed?.process ?? 0}
             {' · '}task {status.lastRebuild.indexed?.task ?? 0}
           </MetaRow>
           {status.lastRebuild.error && (
-            <MetaRow label="Error">{status.lastRebuild.error}</MetaRow>
+            <MetaRow label={tr('common.error')}>{status.lastRebuild.error}</MetaRow>
           )}
         </div>
       )}
@@ -133,12 +134,12 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
     || `${group.id} ${group.label ?? ''}`.toLowerCase().includes(needle));
 
   return (
-    <section className="hub-panel" aria-label="Identity">
+    <section className="hub-panel" aria-label={tr('common.identity')}>
       <div className="hub-filters">
-        <Input className="hub-search" placeholder="Search" aria-label="Search"
+        <Input className="hub-search" placeholder={tr('form.search')} aria-label={tr('form.search')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => setQuery(event.target.value)} />
-        <IconBtn label="Reload" onClick={() => setNonce((n) => n + 1)}>
+        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
           <ReloadOutlined aria-hidden />
         </IconBtn>
       </div>
@@ -150,7 +151,7 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
               <span key={tenant.id} className="hub-chip">{tenant.label}</span>
             ))}
           </div>
-          <h4>Users</h4>
+          <h4>{tr('common.users')}</h4>
           <div className="hub-list">
             {users.map((user) => (
               <div key={user.id} className="hub-row">
@@ -165,12 +166,12 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
                     <span key={group} className="hub-chip">{group}</span>
                   ))}
                 </span>
-                {user.active === false && <Tag color="red">Inactive</Tag>}
+                {user.active === false && <Tag color="red">{tr('hub.inactive')}</Tag>}
               </div>
             ))}
             {users.length === 0 && <HubEmpty text="—" />}
           </div>
-          <h4>Groups</h4>
+          <h4>{tr('common.groups')}</h4>
           <div className="hub-list">
             {groups.map((group) => (
               <div key={`${group.kind ?? ''}-${group.id}`} className="hub-row">
@@ -221,18 +222,18 @@ export function AuditPanel({ identity }: { identity: Identity }) {
   }, [load, nonce]);
 
   return (
-    <section className="hub-panel" aria-label="Audit">
+    <section className="hub-panel" aria-label={tr('common.audit')}>
       <div className="hub-filters">
-        <Select className="hub-filter" value={category} aria-label="Category"
+        <Select className="hub-filter" value={category} aria-label={tr('common.category')}
           options={[
-            { value: '', label: 'Category' },
+            { value: '', label: tr('common.category') },
             ...categories.map((value) => ({ value, label: value })),
           ]}
           onChange={setCategory} />
-        <Input className="hub-search" placeholder="Action" aria-label="Action"
+        <Input className="hub-search" placeholder={tr('common.action')} aria-label={tr('common.action')}
           prefix={<SearchOutlined aria-hidden />} value={action}
           onChange={(event) => setAction(event.target.value)} />
-        <IconBtn label="Reload" onClick={() => setNonce((n) => n + 1)}>
+        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
           <ReloadOutlined aria-hidden />
         </IconBtn>
       </div>

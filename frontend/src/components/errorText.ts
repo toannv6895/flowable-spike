@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 // Chuẩn hoá text lỗi cho UI thường: bỏ errorCode/HTTP status/UUID thô,
 // giữ message người dùng hiểu được. Chi tiết kỹ thuật gốc vẫn giữ ở
 // errorDetail() để console hoặc <details> gập, không hiện mặc định.
@@ -16,18 +17,18 @@ const HTTP_BARE_RE = /\bHTTP\s*[45]\d{2}\b/g;
 const CODE_PAREN_RE = /\s*\([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\)/g;
 
 const STATUS_FALLBACK: Record<number, string> = {
-  400: 'Dữ liệu chưa hợp lệ.',
-  401: 'Chưa đăng nhập hoặc phiên đã hết hạn.',
-  403: 'Không có quyền thực hiện thao tác này.',
-  404: 'Không tìm thấy dữ liệu.',
-  409: 'Xung đột với dữ liệu hiện tại. Tải lại rồi thử lại.',
-  422: 'Dữ liệu chưa hợp lệ.',
+  400: tr('common.invalidData'),
+  401: tr('common.notSignedInOrSessionExpired'),
+  403: tr('common.youDoNotHavePermissionForThis'),
+  404: tr('common.dataNotFound'),
+  409: tr('common.conflictWithCurrentDataReloadAndTry'),
+  422: tr('common.invalidData'),
 };
 
 export function statusFallback(status?: number): string {
   if (status != null && STATUS_FALLBACK[status]) return STATUS_FALLBACK[status];
-  if (status != null && status >= 500) return 'Máy chủ đang lỗi. Thử lại sau.';
-  return 'Có lỗi xảy ra. Thử lại sau.';
+  if (status != null && status >= 500) return tr('common.serverErrorTryAgainLater');
+  return tr('common.somethingWentWrongTryAgainLater');
 }
 
 /** Bỏ phần kỹ thuật thô khỏi một chuỗi lỗi đã format sẵn. */

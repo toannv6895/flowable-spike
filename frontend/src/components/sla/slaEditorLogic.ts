@@ -1,6 +1,7 @@
 // Logic thuần cho SLA definition editor: đọc/ghi document JSON mà không
 // làm mất field lạ (mọi setter clone sâu rồi chỉ đụng field của mình).
 // Không fetch, không React — unit test trực tiếp.
+import { t as tr } from '../../i18n';
 import type { SlaStepSection } from '../assignment/slaAssignment';
 
 export type { SlaStepSection };
@@ -9,17 +10,17 @@ export type SlaStepDoc = Record<string, unknown>;
 
 export const SLA_TYPES = ['none', 'completion', 'inProgressStart', 'all'] as const;
 export const SLA_TYPE_LABELS: Record<string, string> = {
-  none: 'None',
-  completion: 'Completion',
-  inProgressStart: 'Reaction',
-  all: 'All',
+  get none() { return tr('sla.typeNone'); },
+  get completion() { return tr('sla.typeCompletion'); },
+  get inProgressStart() { return tr('sla.typeInProgressStart'); },
+  get all() { return tr('sla.typeAll'); },
 };
 
 export const CALENDAR_TYPES = ['24_7', 'working_week', 'custom'] as const;
 export const CALENDAR_TYPE_LABELS: Record<string, string> = {
-  '24_7': '24/7',
-  working_week: 'Working week',
-  custom: 'Custom',
+  get 24_7() { return tr('sla.calendarType24_7'); },
+  get working_week() { return tr('sla.calendarTypeWorking_week'); },
+  get custom() { return tr('sla.calendarTypeCustom'); },
 };
 
 export interface CalendarPreset {
@@ -35,20 +36,25 @@ const MON_SAT = [...MON_FRI, 'SATURDAY'];
 const SUN_THU = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY'];
 
 export const CALENDAR_PRESETS: CalendarPreset[] = [
-  { value: 'standard', label: 'Mon–Fri 8–17', days: MON_FRI, start: '08:00', end: '17:00' },
-  { value: 'extended', label: 'Mon–Fri 7–19', days: MON_FRI, start: '07:00', end: '19:00' },
-  { value: 'plus', label: 'Mon–Sat 8–17', days: MON_SAT, start: '08:00', end: '17:00' },
-  { value: 'plus_extended', label: 'Mon–Sat 7–19', days: MON_SAT, start: '07:00', end: '19:00' },
-  { value: 'sunday', label: 'Sun–Thu 8–17', days: SUN_THU, start: '08:00', end: '17:00' },
-  { value: 'sunday_extended', label: 'Sun–Thu 7–19', days: SUN_THU, start: '07:00', end: '19:00' },
+  { value: 'standard', get label() { return tr('sla.monFri817'); }, days: MON_FRI, start: '08:00', end: '17:00' },
+  { value: 'extended', get label() { return tr('sla.monFri719'); }, days: MON_FRI, start: '07:00', end: '19:00' },
+  { value: 'plus', get label() { return tr('sla.monSat817'); }, days: MON_SAT, start: '08:00', end: '17:00' },
+  { value: 'plus_extended', get label() { return tr('sla.monSat719'); }, days: MON_SAT, start: '07:00', end: '19:00' },
+  { value: 'sunday', get label() { return tr('sla.sunThu817'); }, days: SUN_THU, start: '08:00', end: '17:00' },
+  { value: 'sunday_extended', get label() { return tr('sla.sunThu719'); }, days: SUN_THU, start: '07:00', end: '19:00' },
 ];
 
 export const WEEKDAYS = [
   'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY',
 ] as const;
 export const WEEKDAY_LABELS: Record<string, string> = {
-  MONDAY: 'Mon', TUESDAY: 'Tue', WEDNESDAY: 'Wed', THURSDAY: 'Thu',
-  FRIDAY: 'Fri', SATURDAY: 'Sat', SUNDAY: 'Sun',
+  get MONDAY() { return tr('sla.weekdayMONDAY'); },
+  get TUESDAY() { return tr('sla.weekdayTUESDAY'); },
+  get WEDNESDAY() { return tr('sla.weekdayWEDNESDAY'); },
+  get THURSDAY() { return tr('sla.weekdayTHURSDAY'); },
+  get FRIDAY() { return tr('sla.weekdayFRIDAY'); },
+  get SATURDAY() { return tr('sla.weekdaySATURDAY'); },
+  get SUNDAY() { return tr('sla.weekdaySUNDAY'); },
 };
 
 export const TIME_UNITS = ['second', 'minute', 'hour', 'day'] as const;
@@ -58,14 +64,14 @@ export const SLA_ACTIONS = [
   'expression', 'variable', 'email', 'sendconversationmessage',
 ] as const;
 export const SLA_ACTION_LABELS: Record<string, string> = {
-  priority: 'Priority',
-  assignment: 'Assignment',
-  startProcess: 'Start process',
-  startCase: 'Start case',
-  expression: 'Expression',
-  variable: 'Variable',
-  email: 'Email',
-  sendconversationmessage: 'Message',
+  get priority() { return tr('sla.actionPriority'); },
+  get assignment() { return tr('sla.actionAssignment'); },
+  get startProcess() { return tr('sla.actionStartProcess'); },
+  get startCase() { return tr('sla.actionStartCase'); },
+  get expression() { return tr('sla.actionExpression'); },
+  get variable() { return tr('sla.actionVariable'); },
+  get email() { return tr('sla.actionEmail'); },
+  get sendconversationmessage() { return tr('sla.actionSendconversationmessage'); },
 };
 
 /** action -> khoá payload trong actionConfig. */
@@ -95,11 +101,11 @@ export const SUSPEND_LIMIT_TYPES = [
   'relatedToCompletion', 'relatedToInProgressStart',
 ] as const;
 export const SUSPEND_LIMIT_LABELS: Record<string, string> = {
-  unlimited: 'Unlimited',
-  completion: 'Completion',
-  inProgressStart: 'Reaction',
-  relatedToCompletion: 'Related to completion',
-  relatedToInProgressStart: 'Related to reaction',
+  get unlimited() { return tr('sla.suspendLimitUnlimited'); },
+  get completion() { return tr('sla.suspendLimitCompletion'); },
+  get inProgressStart() { return tr('sla.suspendLimitInProgressStart'); },
+  get relatedToCompletion() { return tr('sla.suspendLimitRelatedToCompletion'); },
+  get relatedToInProgressStart() { return tr('sla.suspendLimitRelatedToInProgressStart'); },
 };
 
 export const ESCALATION_TYPES = ['completion', 'inProgressStart'] as const;
@@ -465,7 +471,7 @@ export function jsonToDoc(
 ): { doc: SlaDoc } | { error: string } {
   try {
     const parsed: unknown = JSON.parse(text);
-    if (!isRecord(parsed)) return { error: 'JSON phải là object.' };
+    if (!isRecord(parsed)) return { error: tr('sla.jSONMustBeAnObject') };
     return { doc: parsed };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };

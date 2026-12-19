@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, DatePicker, Input, Select, Switch, Tabs } from 'antd';
 import dayjs from 'dayjs';
@@ -128,7 +129,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
       setLoadError(null);
     } catch (e) {
       const hint = e instanceof ApiError && e.status === 403
-        ? ' (cần group "access-slas")' : '';
+        ? tr('sla.requiresGroupAccessSlas') : '';
       setLoadError(`${describe(e)}${hint}`);
     } finally {
       setLoading(false);
@@ -169,7 +170,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
       const result = await slaApi.validateDefinition(
         identity, docString(doc, 'key') || 'x', doc);
       setProblems(result.validations);
-      setNotice(result.validationStatus === 'valid' ? 'Hợp lệ.' : null);
+      setNotice(result.validationStatus === 'valid' ? tr('common.valid') : null);
     } catch (e) {
       setError(describe(e));
     }
@@ -185,7 +186,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
     if (saveTabId && deployed.key === modelKey) {
       publishEditorVersion(saveTabId, deployed.version);
     }
-    setNotice(`Đã deploy ${deployed.key} v${deployed.version}.`);
+    setNotice(tr('common.deployedVcfec', [deployed.key, deployed.version]));
     setProblems([]);
     setBaseline(docToJson(current));
     await load();
@@ -209,11 +210,11 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   const saveHolidays = async () => {
     const key = holidayKey.trim();
     if (!key) {
-      toastWarning('Nhập key lịch lễ.');
+      toastWarning(tr('sla.enterTheHolidayCalendarKey'));
       return;
     }
     if (invalidHolidayRows(holidayDraft).length > 0) {
-      toastWarning('Có ngày lễ chưa hợp lệ.');
+      toastWarning(tr('sla.anInvalidHolidayExists'));
       return;
     }
     setError(null);
@@ -226,7 +227,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
       setHolidayDraft(calendar.holidays);
       setHolidayBaseline(holidaysToImportContent(calendar.holidays));
       setHolidayBaselineKey(calendar.key);
-      setNotice(`Đã lưu ${calendar.holidays.length} ngày lễ · ${calendar.key} v${calendar.version}.`);
+      setNotice(tr('sla.savedHolidaysV', [calendar.holidays.length, calendar.key, calendar.version]));
       await load();
     } catch (e) {
       setError(describe(e));
@@ -264,8 +265,8 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   const editorTab = (
     <div>
       <div className="sla-toolbar">
-        <Select aria-label="Chọn SLA" className="sla-definition-select"
-          placeholder={definitions.length === 0 ? 'Chưa có SLA' : 'Chọn SLA'}
+        <Select aria-label={tr('sla.selectSLA')} className="sla-definition-select"
+          placeholder={definitions.length === 0 ? tr('sla.noSLAYet') : tr('sla.selectSLA')}
           value={definitions.some((d) => d.key === docKey) ? docKey : undefined}
           options={definitions.map((d) => ({
             value: d.key,
@@ -275,7 +276,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
             const found = definitions.find((d) => d.key === key);
             if (found) openDefinition(found as SlaDoc);
           }} />
-        <IconBtn label="SLA mới" onClick={() => openDefinition(SAMPLE_DEFINITION)}>
+        <IconBtn label={tr('sla.newSLA')} onClick={() => openDefinition(SAMPLE_DEFINITION)}>
           <PlusOutlined />
         </IconBtn>
       </div>
@@ -290,16 +291,16 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
         </div>
       )}
       <div className="sla-action-row">
-        <button className="btn secondary" onClick={() => void validate()}>Validate</button>
-        <button className="btn" onClick={() => void deploy()}>Deploy</button>
+        <button className="btn secondary" onClick={() => void validate()}>{tr('common.validate')}</button>
+        <button className="btn" onClick={() => void deploy()}>{tr('common.deploy')}</button>
       </div>
     </div>
   );
 
   const dashboardTab = loading && !dashboard ? <EditorLoading /> : !dashboard ? (
-    <p className="muted">Chưa có dữ liệu.</p>
+    <p className="muted">{tr('sla.noDataYet')}</p>
   ) : (
-    <section aria-label="SLA dashboard" className="sla-dashboard">
+    <section aria-label={tr('sla.sLADashboard')} className="sla-dashboard">
       <div className="sla-kpis">
         {slaKpiCards(dashboard).map((card) => (
           <div key={card.key} className={`sla-kpi ${card.tone}`} title={card.label}>
@@ -308,17 +309,17 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
             <span className="sla-kpi-label">{card.label}</span>
           </div>
         ))}
-        <div className="sla-kpi neutral" title="Breach rate">
+        <div className="sla-kpi neutral" title={tr('sla.breachRate')}>
           <span className="sla-kpi-icon"><WarningOutlined /></span>
           <span className="sla-kpi-value">{dashboard.kpis.breachRatePercent}%</span>
-          <span className="sla-kpi-label">Breach</span>
+          <span className="sla-kpi-label">{tr('sla.breach')}</span>
         </div>
       </div>
       {dashboard.byDefinition.length > 0 && (
         <div className="sla-table-wrap">
-          <table aria-label="SLA by definition">
+          <table aria-label={tr('sla.sLAByDefinition')}>
             <thead>
-              <tr><th>SLA</th><th>Total</th><th>Active</th><th>At risk</th><th>Breached</th><th>Done</th></tr>
+              <tr><th>SLA</th><th>{tr('common.total')}</th><th>{tr('common.active')}</th><th>{tr('common.atRisk')}</th><th>{tr('common.breached')}</th><th>{tr('common.done')}</th></tr>
             </thead>
             <tbody>
               {dashboard.byDefinition.map((row) => (
@@ -335,7 +336,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
         </div>
       )}
       {dashboard.atRisk.length > 0 && (
-        <ul className="sla-atrisk" aria-label="At risk">
+        <ul className="sla-atrisk" aria-label={tr('common.atRisk')}>
           {dashboard.atRisk.map((risk) => (
             <li key={risk.instanceId}>
               <WarningOutlined aria-hidden />
@@ -361,26 +362,26 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   const holidaysTab = (
     <div>
       {calendars.length > 0 && (
-        <div className="sla-calendar-chips" role="group" aria-label="Lịch lễ">
+        <div className="sla-calendar-chips" role="group" aria-label={tr('sla.holidayCalendar')}>
           {calendars.map((c) => (
             <button key={c.key} type="button"
               className={`sla-calendar-chip${c.key === holidayKey ? ' active' : ''}`}
               aria-pressed={c.key === holidayKey}
               onClick={() => selectCalendar(c)}>
               {c.name?.trim() ? c.name : c.key}
-              <span className="muted">v{c.version} · {c.holidays.length} ngày</span>
+              <span className="muted">v{c.version} · {c.holidays.length} {tr('sla.days')}</span>
             </button>
           ))}
         </div>
       )}
       <div className="sla-toolbar">
-        <Input aria-label="Calendar key" className="sla-calendar-key"
-          value={holidayKey} placeholder="vn-holidays"
+        <Input aria-label={tr('sla.calendarKey')} className="sla-calendar-key"
+          value={holidayKey} placeholder={tr('sla.vnHolidays')}
           onChange={(e) => {
             holidayTouched.current = true;
             setHolidayKey(e.target.value);
           }} />
-        <IconBtn label="Lịch lễ mới" onClick={() => {
+        <IconBtn label={tr('sla.newHolidayCalendar')} onClick={() => {
           holidayTouched.current = true;
           setHolidayKey('');
           setHolidayDraft([]);
@@ -393,7 +394,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
       {loading && calendars.length === 0 && !holidayTouched.current
         ? <EditorLoading />
         : holidayDraft.length === 0 && (
-          <p className="muted">Chưa có ngày lễ.</p>
+          <p className="muted">{tr('sla.noHolidaysYet')}</p>
         )}
       <ul className="sla-holiday-list">
         {holidayDraft.map((holiday, index) => {
@@ -401,7 +402,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
           return (
             <li key={index}
               className={`sla-holiday-row${invalidRows.has(index) ? ' invalid' : ''}`}>
-              <DatePicker aria-label="Ngày lễ" allowClear={false}
+              <DatePicker aria-label={tr('sla.holiday')} allowClear={false}
                 className="sla-holiday-date"
                 format={recurring ? 'DD/MM' : 'DD/MM/YYYY'}
                 value={dayjs(new Date(
@@ -415,30 +416,30 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
                     day: picked.date(),
                   }));
                 }} />
-              <Input aria-label="Tên lễ" className="sla-holiday-name"
-                value={holiday.name} placeholder="Tên lễ"
+              <Input aria-label={tr('sla.holidayName')} className="sla-holiday-name"
+                value={holiday.name} placeholder={tr('sla.holidayName')}
                 onChange={(e) => editHoliday(
                   index, { ...holiday, name: e.target.value })} />
               <label className="sla-holiday-recurring">
-                <Switch size="small" aria-label="Hằng năm" checked={recurring}
+                <Switch size="small" aria-label={tr('sla.yearly')} checked={recurring}
                   onChange={(v) => editHoliday(
                     index, withHolidayRecurring(holiday, v, currentYear))} />
-                <span>Hằng năm</span>
+                <span>{tr('sla.yearly')}</span>
               </label>
               <span className="sla-holiday-off">
-                <Input aria-label="Nghỉ từ" type="time"
+                <Input aria-label={tr('sla.oOOFrom')} type="time"
                   value={holiday.offStart ?? ''}
                   onChange={(e) => editHoliday(index, {
                     ...holiday, offStart: e.target.value || null,
                   })} />
                 <span aria-hidden>–</span>
-                <Input aria-label="Nghỉ đến" type="time"
+                <Input aria-label={tr('sla.oOOUntil')} type="time"
                   value={holiday.offEnd ?? ''}
                   onChange={(e) => editHoliday(index, {
                     ...holiday, offEnd: e.target.value || null,
                   })} />
               </span>
-              <IconBtn label="Xoá ngày lễ" danger onClick={() => {
+              <IconBtn label={tr('sla.deleteHoliday')} danger onClick={() => {
                 holidayTouched.current = true;
                 setHolidayDraft((draft) => draft.filter((_, i) => i !== index));
               }}>
@@ -453,19 +454,19 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
           holidayTouched.current = true;
           setHolidayDraft((draft) => [...draft, newHoliday(new Date())]);
         }}>
-          Ngày lễ
+          {tr('sla.holiday')}
         </Button>
         <span className="sla-action-spacer" />
         <button className="btn" disabled={savingHolidays || !holidayDirty}
           onClick={() => void saveHolidays()}>
-          {savingHolidays ? 'Đang lưu…' : 'Lưu'}
+          {savingHolidays ? tr('sla.saving') : tr('common.save')}
         </button>
       </div>
     </div>
   );
 
   const instancesTab = loading && instances.length === 0 ? <EditorLoading />
-    : instances.length === 0 ? <p className="muted">Chưa có instance.</p> : (
+    : instances.length === 0 ? <p className="muted">{tr('common.noInstancesYet')}</p> : (
       <ul className="sla-instance-list">
         {instances.map((i) => (
           <li key={i.id} className="sla-instance">
@@ -483,32 +484,32 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
               {(i.reactionBreached || i.completionBreached) && (
                 <span className="sla-instance-breach"
                   title={[i.reactionBreached && 'reaction', i.completionBreached && 'completion'].filter(Boolean).join(', ')}
-                  aria-label="Breached"><WarningOutlined /></span>
+                  aria-label={tr('common.breached')}><WarningOutlined /></span>
               )}
               <span className="sla-instance-actions">
-                <IconBtn label="Start" disabled={busyInstance === i.id}
+                <IconBtn label={tr('common.start')} disabled={busyInstance === i.id}
                   onClick={() => void instanceAction('start', i.id)}>
                   <PlayCircleOutlined />
                 </IconBtn>
-                <IconBtn label="Suspend" disabled={busyInstance === i.id}
+                <IconBtn label={tr('sla.suspend')} disabled={busyInstance === i.id}
                   onClick={() => void instanceAction('suspend', i.id)}>
                   <PauseCircleOutlined />
                 </IconBtn>
-                <IconBtn label="Resume" disabled={busyInstance === i.id}
+                <IconBtn label={tr('sla.resume')} disabled={busyInstance === i.id}
                   onClick={() => void instanceAction('resume', i.id)}>
                   <RedoOutlined />
                 </IconBtn>
               </span>
             </div>
             <div className="sla-instance-meta muted">
-              <span>React {formatViDateTime(i.reactionDue)}</span>
-              <span>Complete {formatViDateTime(i.completionDue)}</span>
+              <span>{tr('sla.react')} {formatViDateTime(i.reactionDue)}</span>
+              <span>{tr('common.complete')} {formatViDateTime(i.completionDue)}</span>
             </div>
             <details className="sla-tech">
               <summary>ID</summary>
-              <code>Instance {i.id}</code>
+              <code>{tr('sla.instance')} {i.id}</code>
               <code>{i.scopeType} {i.scopeId}</code>
-              {i.taskId && i.taskId !== i.scopeId && <code>Task {i.taskId}</code>}
+              {i.taskId && i.taskId !== i.scopeId && <code>{tr('common.task')} {i.taskId}</code>}
             </details>
           </li>
         ))}
@@ -523,26 +524,26 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
       )}
       <Tabs className="sla-panel-tabs" activeKey={tab} onChange={setTab}
         tabBarExtraContent={(
-          <IconBtn label="Tải lại" onClick={() => void load()} disabled={loading}>
+          <IconBtn label={tr('common.refresh')} onClick={() => void load()} disabled={loading}>
             <ReloadOutlined spin={loading} />
           </IconBtn>
         )}
         items={[
           {
             key: 'editor',
-            label: <span><EditOutlined aria-hidden /> Editor</span>,
+            label: <span><EditOutlined aria-hidden /> {tr('sla.editor')}</span>,
             children: editorTab,
           },
           {
             key: 'dashboard',
-            label: <span><DashboardOutlined aria-hidden /> Dashboard</span>,
+            label: <span><DashboardOutlined aria-hidden /> {tr('sla.dashboard')}</span>,
             children: dashboardTab,
           },
           {
             key: 'instances',
             label: (
               <span>
-                <UnorderedListOutlined aria-hidden /> Instances
+                <UnorderedListOutlined aria-hidden /> {tr('common.instances')}
                 {instances.length > 0 && (
                   <span className="sla-tab-count">{instances.length}</span>
                 )}
@@ -552,7 +553,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
           },
           {
             key: 'holidays',
-            label: <span><CalendarOutlined aria-hidden /> Holidays</span>,
+            label: <span><CalendarOutlined aria-hidden /> {tr('sla.holidays')}</span>,
             children: holidaysTab,
           },
         ]} />

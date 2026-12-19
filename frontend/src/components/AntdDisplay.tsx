@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Drawer, Empty, Image, Input, List, Modal, Popover, Row as AntRow, Space, Spin, Statistic, Tag, Tooltip, Typography, theme } from 'antd';
 import {
@@ -145,9 +146,9 @@ export function renderCell(
       return wrap(formatNumberCell(value, column.format, true, locale));
     case 'boolean':
       return wrap(value === true || value === 'true'
-        ? (locale === 'vi' ? 'Có' : 'Yes')
+        ? (tr('form.yes'))
         : value === false || value === 'false'
-          ? (locale === 'vi' ? 'Không' : 'No') : formatCell(value));
+          ? (tr('common.no')) : formatCell(value));
     default:
       return wrap(formatCell(value));
   }
@@ -185,7 +186,7 @@ export function proColumns(
         <div style={{ padding: 8 }}>
           <Input
             aria-label={`Filter ${column.name}`}
-            placeholder={locale === 'vi' ? 'Lọc…' : 'Filter…'}
+            placeholder={tr('form.filter')}
             defaultValue={options.columnFilters?.[column.name] ?? ''}
             onPressEnter={(event) => {
               options.onColumnFilter?.(column.name,
@@ -200,12 +201,12 @@ export function proColumns(
                 ?.parentElement?.querySelector('input')) as HTMLInputElement | null;
               options.onColumnFilter?.(column.name, input?.value ?? '');
               confirm();
-            }}>{locale === 'vi' ? 'Lọc' : 'Filter'}</Button>
+            }}>{tr('common.filter')}</Button>
             <Button size="small" onClick={() => {
               options.onColumnFilter?.(column.name, '');
               clearFilters?.();
               confirm();
-            }}>{locale === 'vi' ? 'Xoá' : 'Clear'}</Button>
+            }}>{tr('form.clear')}</Button>
           </Space>
         </div>
       ),
@@ -271,9 +272,9 @@ export function WorkListView(props: {
     row.taskId ?? row.processInstanceId ?? row.caseInstanceId ?? row.id);
   const columns: ProColumns<Row>[] = [
     ...proColumns(c.columns?.length ? c.columns : [
-      { name: 'name', label: props.locale === 'vi' ? 'Tên' : 'Name' },
-      { name: 'assignee', label: props.locale === 'vi' ? 'Người xử lý' : 'Assignee' },
-      { name: 'dueDate', label: props.locale === 'vi' ? 'Hạn' : 'Due' },
+      { name: 'name', get label() { return tr('common.name60f6'); } },
+      { name: 'assignee', get label() { return tr('common.assignee'); } },
+      { name: 'dueDate', get label() { return tr('form.due'); } },
     ], props.locale),
     {
       title: '', key: 'open', search: false,
@@ -291,7 +292,7 @@ export function WorkListView(props: {
             }
           }}
         >
-          {props.locale === 'vi' ? 'Mở' : 'Open'}
+          {tr('common.open')}
         </Button>
       ),
     },
@@ -306,7 +307,7 @@ export function WorkListView(props: {
             columns={columns} dataSource={rows} loading={loading}
             search={false} options={false} pagination={{ pageSize: 5 }}
             scroll={{ x: 'max-content' }}
-            locale={{ emptyText: props.locale === 'vi' ? 'Không có dữ liệu.' : 'No data.' }}
+            locale={{ emptyText: tr('form.noData') }}
           />
         )}
     </Card>
@@ -398,8 +399,8 @@ export function MasterDetailView(props: {
           <ProTable<Row>
             rowKey={(_row, index) => String(index)}
             columns={proColumns(c.columns?.length ? c.columns : [
-              { name: 'label', label: props.locale === 'vi' ? 'Tên' : 'Name' },
-              { name: 'value', label: props.locale === 'vi' ? 'Giá trị' : 'Value' },
+              { name: 'label', label: tr('common.name60f6') },
+              { name: 'value', label: tr('common.value') },
             ], props.locale)}
             dataSource={rows.slice(0, max)} loading={loading}
             search={false} options={false} pagination={false}
@@ -421,8 +422,7 @@ export function MasterDetailView(props: {
             </Descriptions>
           ) : (
             <Typography.Text type="secondary">
-              {props.locale === 'vi'
-                ? 'Chọn một dòng để xem chi tiết.' : 'Select a row to see details.'}
+              {tr('form.selectARowToSeeDetails')}
             </Typography.Text>
           )}
         </Space>
@@ -679,8 +679,7 @@ export function DocumentGalleryView(props: {
           style={{ marginBottom: 8 }} />
       ) : null}
       {loading ? <Spin /> : items.length === 0 ? (
-        <Empty description={props.locale === 'vi'
-          ? 'Chưa có tài liệu.' : 'No documents.'} />
+        <Empty description={tr('form.noDocuments')} />
       ) : previewType === 'none' ? (
         <Space wrap size={[4, 4]}>
           {items.map((ref) => (
@@ -695,12 +694,12 @@ export function DocumentGalleryView(props: {
             openDocument ? (
               <Button key="open" size="small" type="link"
                 onClick={() => setOpenRef(ref)}>
-                {props.locale === 'vi' ? 'Mở' : 'Open'}
+                {tr('common.open')}
               </Button>
             ) : null,
             <Button key="download" size="small" type="link"
               onClick={() => download(ref)}>
-              {props.locale === 'vi' ? 'Tải xuống' : 'Download'}
+              {tr('common.download')}
             </Button>,
           ]}>
             <List.Item.Meta
@@ -733,7 +732,7 @@ export function DocumentGalleryView(props: {
                 {itemMeta(ref)}
                 <Button size="small" type="link"
                   onClick={() => download(ref)}>
-                  {props.locale === 'vi' ? 'Tải' : 'Download'}
+                  {tr('form.download')}
                 </Button>
               </div>
             </div>
@@ -749,7 +748,7 @@ export function DocumentGalleryView(props: {
             <GalleryPreview identity={props.identity} fileRef={openRef}
               height={500} large />
             <Button onClick={() => download(openRef)}>
-              {props.locale === 'vi' ? 'Tải xuống' : 'Download'}
+              {tr('common.download')}
             </Button>
           </Space>
         ) : null}
@@ -793,12 +792,11 @@ export function PdfViewerView(props: {
               </Typography.Text>
             ) : null}
             <a href={src} target="_blank" rel="noreferrer">
-              {props.locale === 'vi' ? 'Mở / tải PDF' : 'Open / download PDF'}
+              {tr('form.openDownloadPDF')}
             </a>
           </Space>
         ) : (
-          <Empty description={props.locale === 'vi'
-            ? 'Chưa cấu hình PDF (src hoặc file).' : 'No PDF configured (src or file).'} />
+          <Empty description={tr('form.noPDFConfiguredSrcOrFile')} />
         )}
     </Card>
     </AntdLocale>
@@ -921,7 +919,7 @@ export function AntdPageView(props: {
       toolBarRender={() => [
         <Input.Search
           key="keyword"
-          placeholder={locale === 'vi' ? 'Tìm kiếm' : 'Search'}
+          placeholder={tr('form.search')}
           className="datatable-toolbar-search"
           style={{ width: 220 }}
           onSearch={(value) => {
@@ -932,7 +930,7 @@ export function AntdPageView(props: {
         />,
         ...(page.exportCsv ? [
           <Button key="export" onClick={() => void exportCsv()}>
-            {locale === 'vi' ? 'Xuất CSV' : 'Export CSV'}
+            {tr('common.exportCSV')}
           </Button>,
         ] : []),
       ]}
@@ -1036,7 +1034,7 @@ export function ListView(props: {
         loading={Boolean(ds) && loading}
         dataSource={entries}
         locale={{
-          emptyText: props.locale === 'vi' ? 'Không có dữ liệu.' : 'No data.',
+          emptyText: tr('form.noData'),
         }}
         renderItem={(entry) => <List.Item>{entry}</List.Item>}
       />
@@ -1068,7 +1066,7 @@ export function ServiceModelTableView(props: {
             search={false} options={false} pagination={{ pageSize: 5 }}
             scroll={{ x: 'max-content' }}
             locale={{
-              emptyText: props.locale === 'vi' ? 'Không có dữ liệu.' : 'No data.',
+              emptyText: tr('form.noData'),
             }}
           />
         )}
@@ -1110,8 +1108,7 @@ export function AttachmentListView(props: {
       <Card size="small" title={resolveLabel(c.label, props.locale)}>
         {error ? <Alert type="error" message={error} /> : null}
         {refs.length === 0 ? (
-          <Empty description={props.locale === 'vi'
-            ? 'Chưa có tệp đính kèm.' : 'No attachments.'} />
+          <Empty description={tr('form.noAttachments')} />
         ) : (
           <List
             size="small"
@@ -1129,7 +1126,7 @@ export function AttachmentListView(props: {
                           e instanceof Error ? e.message : String(e)));
                     }}
                   >
-                    {props.locale === 'vi' ? 'Tải xuống' : 'Download'}
+                    {tr('common.download')}
                   </Button>,
                 ]}
               >
@@ -1183,8 +1180,7 @@ export function ImageGalleryView(props: {
     <AntdLocale locale={props.locale}>
       <Card size="small" title={resolveLabel(c.label, props.locale)}>
         {refs.length === 0 && urls.length === 0 ? (
-          <Empty description={props.locale === 'vi'
-            ? 'Chưa có ảnh.' : 'No images.'} />
+          <Empty description={tr('form.noImages')} />
         ) : (
           <Image.PreviewGroup>
             <Space wrap>
@@ -1256,7 +1252,7 @@ function BlockChart(props: { block: PageBlock; rows: Row[] }) {
     });
     return (
       <Space align="center" size={16}>
-        <div aria-label="pie chart" style={{
+        <div aria-label={tr('form.pieChart')} style={{
           width: 140, height: 140, borderRadius: '50%',
           background: `conic-gradient(${slices.join(',')})`,
         }} />
@@ -1273,7 +1269,7 @@ function BlockChart(props: { block: PageBlock; rows: Row[] }) {
     ]);
     return (
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%' }} role="img"
-        aria-label="line chart">
+        aria-label={tr('form.lineChart')}>
         <polyline fill="none" stroke="#0e7490" strokeWidth="2"
           points={coords.map(([x, y]) => `${x},${y}`).join(' ')} />
         {coords.map(([x, y], index) => (
@@ -1347,7 +1343,7 @@ function PageBlockView(props: {
     case 'filterBar':
       body = (
         <Input.Search
-          placeholder={locale === 'vi' ? 'Lọc toàn trang…' : 'Filter page…'}
+          placeholder={tr('form.filterPage')}
           allowClear
           onSearch={props.onKeyword}
           onChange={(event) => {
@@ -1373,10 +1369,10 @@ function PageBlockView(props: {
         <List
           size="small"
           dataSource={rows.slice(0, 10)}
-          locale={{ emptyText: locale === 'vi' ? 'Chưa có dữ liệu' : 'No data' }}
+          locale={{ emptyText: tr('common.noData') }}
           renderItem={(row) => (
             <List.Item>
-              {(block.columns?.length ? block.columns : [{ name: 'name', label: 'Name' }])
+              {(block.columns?.length ? block.columns : [{ name: 'name', label: tr('common.name60f6') }])
                 .map((column) => formatCell(row[column.name]))
                 .filter(Boolean).join(' · ')}
             </List.Item>
@@ -1396,7 +1392,7 @@ function PageBlockView(props: {
           )
           : (
             <Alert type="info" showIcon message={locale === 'vi'
-              ? 'Mở page kèm scopeId (case/process) để xem biến và form scope'
+              ? tr('form.openThePageWithScopeIdCaseProcess')
                 + (props.page.scopeFormKey ? ` (${props.page.scopeFormKey})` : '')
               : 'Open this page with a scopeId to see scope variables'} />
           );
@@ -1574,10 +1570,10 @@ export function UnifiedPageDataView(props: {
       <Card size="small" title={resolveLabel(c.label, props.locale)}>
         {error ? <Alert type="error" message={error} /> : (
           <List size="small" dataSource={listRows}
-            locale={{ emptyText: props.locale === 'vi' ? 'Chưa có dữ liệu' : 'No data' }}
+            locale={{ emptyText: tr('common.noData') }}
             renderItem={(row) => (
               <List.Item>
-                {(c.columns?.length ? c.columns : [{ name: 'name', label: 'Name' }])
+                {(c.columns?.length ? c.columns : [{ name: 'name', label: tr('common.name60f6') }])
                   .map((column) => formatCell(row[column.name]))
                   .filter(Boolean).join(' · ')}
               </List.Item>
@@ -1781,7 +1777,7 @@ function RichDataTable(props: {
             display: 'flex', alignItems: 'center', gap: 6, padding: '2px 0',
           }}>
             <Checkbox
-              aria-label={`Hiện cột ${name}`}
+              aria-label={tr('form.showColumn', [name])}
               checked={config.visible.includes(name)}
               onChange={(event) => setConfig({
                 ...config,
@@ -1791,16 +1787,16 @@ function RichDataTable(props: {
               })}
             />
             <span style={{ flex: 1 }}>{resolveLabel(column.label, locale)}</span>
-            <Button size="small" type="text" aria-label={`Cột ${name} lên`}
+            <Button size="small" type="text" aria-label={tr('form.columnUp', [name])}
               icon={<ArrowUpOutlined />} onClick={() => moveColumn(name, -1)} />
-            <Button size="small" type="text" aria-label={`Cột ${name} xuống`}
+            <Button size="small" type="text" aria-label={tr('form.columnDown', [name])}
               icon={<ArrowDownOutlined />} onClick={() => moveColumn(name, 1)} />
           </div>
         );
       })}
       <Button size="small" style={{ marginTop: 8 }} onClick={() => {
         savePreference({ ...preference, columns: undefined });
-      }}>{locale === 'vi' ? 'Mặc định' : 'Reset'}</Button>
+      }}>{tr('form.reset')}</Button>
     </div>
   );
 
@@ -1813,7 +1809,7 @@ function RichDataTable(props: {
           <Button size="small" type="link" style={{ flex: 1, textAlign: 'left' }}
             onClick={() => applyFavorite(favorite)}>{favorite.name}</Button>
           <Button size="small" type="text" danger
-            aria-label={`Xoá favorite ${favorite.name}`}
+            aria-label={tr('form.deleteFavorite', [favorite.name])}
             icon={<DeleteOutlined />}
             onClick={() => savePreference({
               ...preference,
@@ -1823,9 +1819,9 @@ function RichDataTable(props: {
         </div>
       ))}
       <Space.Compact style={{ width: '100%', marginTop: 8 }}>
-        <Input aria-label="Tên favorite" placeholder={locale === 'vi' ? 'Tên view' : 'View name'}
+        <Input aria-label={tr('form.favoriteName')} placeholder={tr('form.viewName')}
           value={favName} onChange={(e) => setFavName(e.target.value)} />
-        <Button onClick={saveFavorite}>{locale === 'vi' ? 'Lưu' : 'Save'}</Button>
+        <Button onClick={saveFavorite}>{tr('common.save')}</Button>
       </Space.Compact>
     </div>
   );
@@ -1850,7 +1846,7 @@ function RichDataTable(props: {
         locale={{
           emptyText: c.noDataMessage
             ? resolveLabel(c.noDataMessage, locale)
-            : locale === 'vi' ? 'Chưa có dữ liệu' : 'No data',
+            : tr('common.noData'),
         }}
         pagination={c.infiniteScroll ? false : {
           current: page, pageSize, total,
@@ -1858,7 +1854,7 @@ function RichDataTable(props: {
           pageSizeOptions: (c.pageSizeOptions ?? [5, 10, 20, 50]).map(String),
           responsive: true,
           showTotal: c.showTotal
-            ? (count) => locale === 'vi' ? `Tổng ${count}` : `Total ${count}`
+            ? (count) => tr('form.total', [count])
             : undefined,
           onChange: (next, size) => { setPage(next); setPageSize(size); },
         }}
@@ -1913,8 +1909,8 @@ function RichDataTable(props: {
         }}
         toolBarRender={() => [
           <Input.Search
-            key="keyword" aria-label="Tìm trong bảng"
-            placeholder={locale === 'vi' ? 'Tìm kiếm' : 'Search'}
+            key="keyword" aria-label={tr('form.searchInTable')}
+            placeholder={tr('form.search')}
             className="datatable-toolbar-search"
             style={{ width: 200 }} allowClear
             value={keyword}
@@ -1923,38 +1919,37 @@ function RichDataTable(props: {
           />,
           ...(c.showTotal ? [
             <Typography.Text key="total" type="secondary">
-              {locale === 'vi' ? `Tổng ${total}` : `Total ${total}`}
+              {tr('form.total', [total])}
             </Typography.Text>,
           ] : []),
           <Popover key="columns" trigger="click" content={columnConfigPanel}
-            title={locale === 'vi' ? 'Cột' : 'Columns'}>
-            <Tooltip title={locale === 'vi' ? 'Cấu hình cột' : 'Columns'}>
-              <Button aria-label="Cấu hình cột" icon={<SettingOutlined />} />
+            title={tr('form.columns')}>
+            <Tooltip title={tr('form.columnsd966')}>
+              <Button aria-label={tr('form.columnsd966')} icon={<SettingOutlined />} />
             </Tooltip>
           </Popover>,
           <Popover key="favorites" trigger="click" content={favoritePanel}
-            title="Favorite">
-            <Tooltip title="Favorite">
-              <Button aria-label="Favorite" icon={<StarOutlined />} />
+            title={tr('common.favorite')}>
+            <Tooltip title={tr('common.favorite')}>
+              <Button aria-label={tr('common.favorite')} icon={<StarOutlined />} />
             </Tooltip>
           </Popover>,
           ...(c.showRefresh !== false ? [
-            <Tooltip key="refresh" title={locale === 'vi' ? 'Tải lại' : 'Refresh'}>
-              <Button aria-label="Tải lại" icon={<ReloadOutlined />}
+            <Tooltip key="refresh" title={tr('common.refresh')}>
+              <Button aria-label={tr('common.refresh')} icon={<ReloadOutlined />}
                 onClick={() => setReloadTick((tick) => tick + 1)} />
             </Tooltip>,
           ] : []),
           ...(c.exportCsv ? [
             <Button key="export" onClick={() => void exportCsv()}>
-              {locale === 'vi' ? 'Xuất CSV' : 'Export CSV'}
+              {tr('common.exportCSV')}
             </Button>,
           ] : []),
         ]}
       />
       {c.infiniteScroll && rows.length < total ? (
         <Button block onClick={() => setPage(page + 1)}>
-          {locale === 'vi' ? `Tải thêm (${rows.length}/${total})`
-            : `Load more (${rows.length}/${total})`}
+          {tr('form.loadMoredd5d', [rows.length, total])}
         </Button>
       ) : null}
       {c.rowClickScopeType && (
@@ -1984,9 +1979,7 @@ function RowDetailDrawer(props: {
     if (!props.row) return;
     setVars(null); setError('');
     if (!id) {
-      setError(props.locale === 'vi'
-        ? 'Dòng này không có id để mở chi tiết.'
-        : 'This row has no id to open.');
+      setError(tr('form.thisRowHasNoIdToOpen'));
       return;
     }
     const url = props.scopeType === 'case'
@@ -1999,9 +1992,7 @@ function RowDetailDrawer(props: {
       .then((body) => {
         setVars(isRecord(body.variables) ? body.variables : body);
       })
-      .catch(() => setError(props.locale === 'vi'
-        ? 'Không mở được chi tiết (không có quyền hoặc không tồn tại).'
-        : 'Cannot open detail (no permission or not found).'))
+      .catch(() => setError(tr('form.cannotOpenDetailNoPermissionOrNot')))
       .finally(() => setLoading(false));
   }, [props.row, props.scopeType, props.identity, props.locale, id]);
   const title = props.row
@@ -2024,7 +2015,7 @@ function RowDetailDrawer(props: {
         ? <Alert type="warning" showIcon message={error} />
         : vars && Object.keys(vars).length > 0 ? (
           <Descriptions size="small" column={1} bordered
-            title={props.locale === 'vi' ? 'Biến' : 'Variables'}
+            title={tr('common.variables')}
             items={Object.entries(vars).map(([key, value]) => ({
               key, label: key, children: formatCell(value),
             }))} />
@@ -2062,9 +2053,7 @@ function ScopeDetailView(props: {
               key, label: key, children: formatCell(value),
             }))} />
         ) : (
-          <Alert type="info" showIcon message={props.locale === 'vi'
-            ? 'Mở page kèm scopeId để xem biến của case/process.'
-            : 'Open this page with a scopeId to see scope variables.'} />
+          <Alert type="info" showIcon message={tr('form.openThisPageWithAScopeIdTo')} />
         )}
     </Card>
   );

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { Identity } from '../api/types';
 import { csrfHeaders } from '../api/identitySession';
 import {
@@ -104,7 +105,7 @@ export async function requestJson<T>(
   } catch {
     throw new FormApiError(
       'NETWORK_ERROR',
-      'Không kết nối được backend. Kiểm tra ứng dụng Spring Boot ở cổng 8080.',
+      tr('common.cannotConnectToTheBackendCheckThe'),
       0,
     );
   }
@@ -280,12 +281,12 @@ export async function downloadFile(identity: Identity, file: FileRef): Promise<v
       headers: identityHeaders(identity),
     });
   } catch {
-    throw new FormApiError('NETWORK_ERROR', 'Không kết nối được backend để tải file.', 0);
+    throw new FormApiError('NETWORK_ERROR', tr('form.cannotConnectToTheBackendToDownload'), 0);
   }
   if (!response.ok) {
     throw new FormApiError(
       `HTTP_${response.status}`,
-      `Tải file ${file.name ?? file.fileId} thất bại.`,
+      tr('form.downloadingFileFailed', [file.name ?? file.fileId]),
       response.status,
     );
   }
@@ -352,7 +353,7 @@ export function uploadFormFile(
       }
     };
     xhr.onerror = () => reject(new FormApiError(
-      'NETWORK_ERROR', 'Không kết nối được backend để tải file.', 0));
+      'NETWORK_ERROR', tr('form.cannotConnectToTheBackendToDownload'), 0));
     xhr.onload = () => {
       let body: unknown = null;
       try { body = xhr.responseText ? JSON.parse(xhr.responseText) : null; }
@@ -363,7 +364,7 @@ export function uploadFormFile(
           typeof record.errorCode === 'string'
             ? record.errorCode : `HTTP_${xhr.status}`,
           typeof record.message === 'string'
-            ? record.message : `Upload thất bại (HTTP ${xhr.status})`,
+            ? record.message : tr('form.uploadFailedHTTP', [xhr.status]),
           xhr.status, extractProblems(body)));
         return;
       }
@@ -489,7 +490,7 @@ export async function fetchBlob(identity: Identity, url: string): Promise<Blob> 
       headers: identityHeaders(identity),
     });
   } catch {
-    throw new FormApiError('NETWORK_ERROR', 'Không kết nối được backend.', 0);
+    throw new FormApiError('NETWORK_ERROR', tr('form.cannotConnectToTheBackend'), 0);
   }
   if (!response.ok) {
     const text = await response.text().catch(() => '');

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useMemo, useState } from 'react';
 import { api } from '../api/client';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
@@ -54,9 +55,9 @@ export function TestPanel({ identity, definition, initialOperation }: Props) {
 
   return (
     <section className="card">
-      <h2>Test</h2>
+      <h2>{tr('common.test')}</h2>
       <div className="field">
-        <label>Operation</label>
+        <label>{tr('common.operation')}</label>
         <select value={operationKey} onChange={(e) => setOperationKey(e.target.value)}>
           {operationKeys.map((key) => <option key={key}>{key}</option>)}
         </select>
@@ -81,7 +82,7 @@ export function TestPanel({ identity, definition, initialOperation }: Props) {
           )}
         </div>
       ))}
-      {(operation?.inputParameters ?? []).length === 0 && <p className="muted">Không có input.</p>}
+      {(operation?.inputParameters ?? []).length === 0 && <p className="muted">{tr('serviceRegistry.noInputs')}</p>}
       <button className="btn" onClick={run} disabled={running}>
         <><PlayCircleOutlined /> {running ? 'Run…' : 'Run'}</>
       </button>
@@ -91,7 +92,7 @@ export function TestPanel({ identity, definition, initialOperation }: Props) {
       )}
       {result !== null && (
         <>
-          <h3>Kết quả</h3>
+          <h3>{tr('common.result')}</h3>
           <pre>{JSON.stringify(result, null, 2)}</pre>
         </>
       )}

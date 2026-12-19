@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dataObjectApi } from '../api/client';
 import {
@@ -78,25 +79,25 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
       const data = JSON.parse(editor);
       if (editing?.id != null) {
         await dataObjectApi.updateInstance(identity, selected.key, editing.id, data);
-        setNotice(`Đã lưu #${editing.id}.`);
+        setNotice(tr('dataObject.saved', [editing.id]));
       } else {
         const created = await dataObjectApi.createInstance(identity, selected.key, data);
-        setNotice(`Đã tạo ${created.externalId ?? created.id}.`);
+        setNotice(tr('dataObject.created', [created.externalId ?? created.id]));
       }
       setEditing(null);
       await loadInstances();
     } catch (e) {
-      setError(e instanceof SyntaxError ? 'JSON không hợp lệ: ' + e.message : describe(e));
+      setError(e instanceof SyntaxError ? tr('common.invalidJSON') + e.message : describe(e));
     }
   };
 
   const removeInstance = async (instance: DataObjectInstance) => {
     if (!selected || instance.id == null) return;
-    if (!window.confirm(`Xóa instance ${instance.externalId ?? instance.id}?`)) return;
+    if (!window.confirm(tr('dataObject.deleteInstance', [instance.externalId ?? instance.id]))) return;
     setError(null);
     try {
       await dataObjectApi.deleteInstance(identity, selected.key, instance.id);
-      setNotice('Đã xóa.');
+      setNotice(tr('dataObject.deleted'));
       await loadInstances();
     } catch (e) {
       setError(describe(e));
@@ -123,7 +124,7 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
     const text = definitionEditorRef.current;
     const deployed = await dataObjectApi.deployDefinition(
       identity, JSON.parse(text));
-    setNotice(`Đã deploy ${deployed.key} v${deployed.version}.`);
+    setNotice(tr('common.deployedVcfec', [deployed.key, deployed.version]));
     setDefinitionBaseline(text);
     await loadDefinitions();
     setSelected(deployed);
@@ -135,7 +136,7 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
     try {
       await deployCore();
     } catch (e) {
-      setError(e instanceof SyntaxError ? 'JSON không hợp lệ: ' + e.message : describe(e));
+      setError(e instanceof SyntaxError ? tr('common.invalidJSON') + e.message : describe(e));
     }
   };
 
@@ -143,12 +144,12 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
     <div className="layout">
       <section className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2>Data objects</h2>
-          <IconBtn label="Tải lại" onClick={() => void loadDefinitions()} disabled={loading}>
+          <h2>{tr('dataObject.dataObjects')}</h2>
+          <IconBtn label={tr('common.refresh')} onClick={() => void loadDefinitions()} disabled={loading}>
             <ReloadOutlined spin={loading} />
           </IconBtn>
         </div>
-        {definitions.length === 0 && <p className="muted">Chưa có data object.</p>}
+        {definitions.length === 0 && <p className="muted">{tr('dataObject.noDataObjectsYet')}</p>}
         {definitions.map((definition) => (
           <button
             key={definition.key}
@@ -161,14 +162,14 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
             <span className="meta">
               <span>{definition.name ?? '—'}</span>
               {definition.dictionaryKey && <span>{definition.dictionaryKey}/{definition.typeName}</span>}
-              {definition.serviceKey && <span title="Service">{definition.serviceKey}</span>}
+              {definition.serviceKey && <span title={tr('common.service')}>{definition.serviceKey}</span>}
             </span>
           </button>
         ))}
-        <h3>Editor JSON</h3>
-        <textarea rows={14} aria-label="Definition JSON" value={definitionEditor} onChange={(e) => setDefinitionEditor(e.target.value)} />
+        <h3>{tr('common.editorJSON')}</h3>
+        <textarea rows={14} aria-label={tr('dataObject.definitionJSON')} value={definitionEditor} onChange={(e) => setDefinitionEditor(e.target.value)} />
         <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn" onClick={() => void deployDefinition()}>Deploy</button>
+          <button className="btn" onClick={() => void deployDefinition()}>{tr('common.deploy')}</button>
         </div>
       </section>
 
@@ -178,18 +179,18 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
             onDismiss={() => setError(null)} />
         )}
         <section className="card">
-          <h2>Instances{selected ? ` · ${selected.key}` : ''}</h2>
+          <h2>{tr('common.instances')}{selected ? ` · ${selected.key}` : ''}</h2>
           <div className="row">
             <div style={{ flex: 1 }}>
-              <input placeholder="Tìm…" aria-label="Tìm instance" value={query}
+              <input placeholder={tr('common.search7bed')} aria-label={tr('dataObject.searchInstances')} value={query}
                 onChange={(e) => { setQuery(e.target.value); setPageIndex(0); }} />
             </div>
-            <IconBtn label="Tìm" onClick={() => void loadInstances()}><SearchOutlined /></IconBtn>
+            <IconBtn label={tr('common.search')} onClick={() => void loadInstances()}><SearchOutlined /></IconBtn>
           </div>
-          {page && page.items.length === 0 && <p className="muted" style={{ marginTop: 12 }}>Chưa có instance.</p>}
+          {page && page.items.length === 0 && <p className="muted" style={{ marginTop: 12 }}>{tr('common.noInstancesYet')}</p>}
           {page && page.items.length > 0 && (
             <table style={{ marginTop: 12 }}>
-              <thead><tr><th>ID</th><th>Ext ID</th><th>Data</th><th>v</th><th /></tr></thead>
+              <thead><tr><th>ID</th><th>{tr('dataObject.extID')}</th><th>{tr('dataObject.data')}</th><th>v</th><th /></tr></thead>
               <tbody>
                 {page.items.map((instance, index) => (
                   <tr key={instance.id ?? index}>
@@ -199,11 +200,11 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
                     <td>v{instance.version}</td>
                     <td>
                       <div className="row">
-                        <IconBtn label="Sửa" onClick={() => {
+                        <IconBtn label={tr('common.edit')} onClick={() => {
                           setEditing(instance);
                           setEditor(JSON.stringify(instance.data, null, 2));
                         }}><EditOutlined /></IconBtn>
-                        <IconBtn label="Xóa" danger onClick={() => void removeInstance(instance)}><DeleteOutlined /></IconBtn>
+                        <IconBtn label={tr('common.deletec58b')} danger onClick={() => void removeInstance(instance)}><DeleteOutlined /></IconBtn>
                       </div>
                     </td>
                   </tr>
@@ -213,11 +214,11 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
           )}
           {page && (
             <div className="row" style={{ marginTop: 12 }}>
-              <span className="muted">{page.total} · trang {page.page + 1}</span>
+              <span className="muted">{page.total} {tr('dataObject.trang')} {page.page + 1}</span>
               <span style={{ flex: 1 }} />
-              <IconBtn label="Trang trước" disabled={pageIndex === 0}
+              <IconBtn label={tr('common.previousPage')} disabled={pageIndex === 0}
                 onClick={() => setPageIndex(pageIndex - 1)}><LeftOutlined /></IconBtn>
-              <IconBtn label="Trang sau"
+              <IconBtn label={tr('common.trangSau')}
                 disabled={(pageIndex + 1) * PAGE_SIZE >= page.total}
                 onClick={() => setPageIndex(pageIndex + 1)}><RightOutlined /></IconBtn>
             </div>
@@ -225,21 +226,21 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
         </section>
 
         <section className="card" style={{ marginTop: 18 }}>
-          <h2>{editing ? `Sửa #${editing.id}` : 'Tạo instance'}</h2>
-          <textarea rows={8} aria-label="Instance JSON" value={editor} onChange={(e) => setEditor(e.target.value)} />
+          <h2>{editing ? tr('dataObject.edit', [editing.id]) : tr('dataObject.createInstance')}</h2>
+          <textarea rows={8} aria-label={tr('dataObject.instanceJSON')} value={editor} onChange={(e) => setEditor(e.target.value)} />
           <div className="row" style={{ marginTop: 12 }}>
             <button className="btn" onClick={() => void saveInstance()} disabled={!selected}>
-              {editing ? 'Lưu' : 'Tạo'}
+              {editing ? tr('common.save') : tr('common.create')}
             </button>
-            {editing && <IconBtn label="Hủy sửa" onClick={() => setEditing(null)}><CloseOutlined /></IconBtn>}
+            {editing && <IconBtn label={tr('dataObject.cancelEditing')} onClick={() => setEditing(null)}><CloseOutlined /></IconBtn>}
           </div>
-          <h3>Lookup</h3>
+          <h3>{tr('dataObject.lookup')}</h3>
           <div className="row">
             <div style={{ flex: 1 }}>
-              <input placeholder="Ext ID" aria-label="External ID" value={lookupId} onChange={(e) => setLookupId(e.target.value)} />
+              <input placeholder={tr('dataObject.extID')} aria-label={tr('dataObject.externalID')} value={lookupId} onChange={(e) => setLookupId(e.target.value)} />
             </div>
             <button className="btn secondary" onClick={() => void lookup()} disabled={!selected || !lookupId}>
-              Lookup
+              {tr('dataObject.lookup')}
             </button>
           </div>
           {lookupResult && <pre style={{ marginTop: 12 }}>{lookupResult}</pre>}

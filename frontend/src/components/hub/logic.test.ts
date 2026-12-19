@@ -48,7 +48,7 @@ describe('hub logic', () => {
   });
 
   it('nhãn/màu/format phụ', () => {
-    expect(statusLabel('running')).toBe('Running');
+    expect(statusLabel('running')).toBe('Đang chạy');
     expect(statusLabel(null)).toBe('—');
     expect(statusColor('terminated')).toBe('red');
     expect(formatBytes(512)).toBe('512 B');

@@ -2,6 +2,7 @@
 // icon+nhãn ngắn, search options kèm badge nguồn/memberCount/cảnh báo
 // trống, expression/amount khi cần, fallback một cấp, preview resolve
 // với initiator mẫu. Dùng chung BPMN/CMMN/Lifecycle/SLA/security/form.
+import { t as tr } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Select, Switch, Tooltip } from 'antd';
 import {
@@ -21,16 +22,16 @@ import {
 export const ASSIGNMENT_TYPE_META: Record<AssignmentTargetType, {
   label: string; icon: React.ReactNode;
 }> = {
-  user: { label: 'Người dùng', icon: <UserOutlined aria-hidden /> },
-  group: { label: 'Nhóm', icon: <TeamOutlined aria-hidden /> },
-  role: { label: 'Vai trò', icon: <IdcardOutlined aria-hidden /> },
-  orgUnit: { label: 'Đơn vị', icon: <ApartmentOutlined aria-hidden /> },
-  position: { label: 'Vị trí', icon: <ContactsOutlined aria-hidden /> },
-  managerOf: { label: 'Quản lý của', icon: <UserSwitchOutlined aria-hidden /> },
-  orgUnitManager: { label: 'Trưởng đơn vị', icon: <ApartmentOutlined aria-hidden /> },
-  authority: { label: 'Hạn mức duyệt', icon: <DollarCircleOutlined aria-hidden /> },
-  caseRole: { label: 'Vai trò case', icon: <TagsOutlined aria-hidden /> },
-  expression: { label: 'Biểu thức', icon: <FunctionOutlined aria-hidden /> },
+  user: { get label() { return tr('common.user'); }, icon: <UserOutlined aria-hidden /> },
+  group: { get label() { return tr('common.groups'); }, icon: <TeamOutlined aria-hidden /> },
+  role: { get label() { return tr('identity.roles'); }, icon: <IdcardOutlined aria-hidden /> },
+  orgUnit: { get label() { return tr('common.unit'); }, icon: <ApartmentOutlined aria-hidden /> },
+  position: { get label() { return tr('common.position893e'); }, icon: <ContactsOutlined aria-hidden /> },
+  managerOf: { get label() { return tr('assignment.managerOf'); }, icon: <UserSwitchOutlined aria-hidden /> },
+  orgUnitManager: { get label() { return tr('assignment.unitManager'); }, icon: <ApartmentOutlined aria-hidden /> },
+  authority: { get label() { return tr('assignment.approvalLimit'); }, icon: <DollarCircleOutlined aria-hidden /> },
+  caseRole: { get label() { return tr('assignment.caseRole'); }, icon: <TagsOutlined aria-hidden /> },
+  expression: { get label() { return tr('common.expression'); }, icon: <FunctionOutlined aria-hidden /> },
 };
 
 const KEY_PLACEHOLDER: Partial<Record<AssignmentTargetType, string>> = {
@@ -153,13 +154,13 @@ export function AssignmentTargetPicker({
           <span className="assignment-option-label">{option.label}</span>
           {option.label !== option.key && <code>{option.key}</code>}
           {option.memberCount != null && (
-            <span className="badge" title="Members">
+            <span className="badge" title={tr('common.members')}>
               <TeamOutlined aria-hidden /> {option.memberCount}
             </span>
           )}
           {option.empty && (
-            <Tooltip title="Trống — không có người nhận">
-              <WarningOutlined className="assignment-empty" aria-label="Empty" />
+            <Tooltip title={tr('assignment.emptyNoRecipients')}>
+              <WarningOutlined className="assignment-empty" aria-label={tr('common.empty8fc0')} />
             </Tooltip>
           )}
         </span>
@@ -210,13 +211,13 @@ export function AssignmentTargetPicker({
           />
         )}
         {selectedOption?.empty && (
-          <Tooltip title="Trống — không có người nhận">
-            <WarningOutlined className="assignment-empty" aria-label="Empty target" />
+          <Tooltip title={tr('assignment.emptyNoRecipients')}>
+            <WarningOutlined className="assignment-empty" aria-label={tr('assignment.emptyTarget')} />
           </Tooltip>
         )}
         {allowClear && value && depth === 0 && (
           <button type="button" className="assignment-clear"
-            aria-label="Clear assignment target" title="Clear"
+            aria-label={tr('assignment.clearAssignmentTarget')} title={tr('form.clear')}
             onClick={() => onChange(null)}>
             <CloseOutlined aria-hidden />
           </button>
@@ -227,7 +228,7 @@ export function AssignmentTargetPicker({
         <Input
           aria-label={`${ariaLabel} expression`}
           value={target.expression ?? ''}
-          placeholder="${managerId}"
+          placeholder={tr('assignment.managerId')}
           onChange={(e) => patch({ expression: e.target.value || undefined })}
         />
       )}
@@ -245,7 +246,7 @@ export function AssignmentTargetPicker({
             aria-label={`${ariaLabel} amount`}
             type="number"
             value={target.amount ?? ''}
-            placeholder="≤ limit"
+            placeholder={tr('assignment.limit')}
             onChange={(e) => patch({
               amount: e.target.value ? Number(e.target.value) : undefined,
             })}
@@ -257,9 +258,9 @@ export function AssignmentTargetPicker({
         showFallback || target.fallback ? (
           <div className="assignment-fallback">
             <span className="assignment-fallback-label">
-              Nếu trống, giao cho
+              {tr('assignment.ifEmptyAssignTo')}
               <button type="button" className="assignment-clear"
-                aria-label="Bỏ phương án dự phòng" title="Bỏ phương án dự phòng"
+                aria-label={tr('assignment.dropFallback')} title={tr('assignment.dropFallback')}
                 onClick={() => {
                   setShowFallback(false);
                   patch({ fallback: undefined });
@@ -284,42 +285,42 @@ export function AssignmentTargetPicker({
         ) : (
           <button type="button" className="assignment-add-fallback"
             onClick={() => setShowFallback(true)}>
-            <PlusOutlined aria-hidden /> Nếu trống…
+            <PlusOutlined aria-hidden /> {tr('assignment.ifEmpty')}
           </button>
         )
       )}
 
       {showPreview && depth === 0 && (
-        <div className="assignment-preview" aria-label="Xem trước người nhận">
+        <div className="assignment-preview" aria-label={tr('assignment.previewRecipients')}>
           <span className="assignment-preview-label">
-            <EyeOutlined aria-hidden /> Người nhận
+            <EyeOutlined aria-hidden /> {tr('assignment.recipient')}
           </span>
           <Input
-            aria-label="Người khởi tạo mẫu để xem trước"
+            aria-label={tr('assignment.sampleInitiatorForPreview')}
             size="small"
             value={initiator}
-            placeholder="Người khởi tạo mẫu"
+            placeholder={tr('assignment.sampleInitiator')}
             onChange={(e) => setInitiator(e.target.value)}
           />
           <span className="assignment-preview-result">
             {preview?.assignee && (
-              <span className="badge" title="Assignee">
+              <span className="badge" title={tr('common.assignee')}>
                 <UserOutlined aria-hidden /> {preview.assignee}
               </span>
             )}
             {preview?.candidateGroups.map((group) => (
-              <span key={group} className="badge" title="Candidate group">
+              <span key={group} className="badge" title={tr('assignment.candidateGroup')}>
                 <TeamOutlined aria-hidden /> {group}
               </span>
             ))}
             {preview?.candidateUsers.map((user) => (
-              <span key={user} className="badge" title="Candidate user">
+              <span key={user} className="badge" title={tr('assignment.candidateUser')}>
                 <UserOutlined aria-hidden /> {user}
               </span>
             ))}
             {preview?.empty && (
               <span className="badge warning">
-                <WarningOutlined aria-hidden /> chưa có người nhận
+                <WarningOutlined aria-hidden /> {tr('assignment.noRecipientsYet')}
               </span>
             )}
             {preview?.warnings.map((warning) => (
@@ -344,16 +345,16 @@ export function AuthorityFields({ value, onChange }: {
       <label className="authority-check">
         <Switch
           size="small"
-          aria-label="Authority enforce"
+          aria-label={tr('assignment.authorityEnforce')}
           checked={Boolean(value.authorityEnforce)}
           onChange={(checked) => onChange({ authorityEnforce: checked })}
         />
-        Authority
-        <Hint text="Chặn complete khi approver vượt hạn mức phê duyệt (approvalLimit của position)." />
+        {tr('assignment.authority')}
+        <Hint text={tr('assignment.blockCompletionWhenTheApproverExceedsThe')} />
       </label>
       {value.authorityEnforce && (
         <Input
-          aria-label="Authority amount variable"
+          aria-label={tr('assignment.authorityAmountVariable')}
           value={value.authorityAmountVariable ?? ''}
           placeholder="amount"
           onChange={(e) => onChange({
@@ -364,12 +365,12 @@ export function AuthorityFields({ value, onChange }: {
       <label className="authority-check">
         <Switch
           size="small"
-          aria-label="Segregation of duties"
+          aria-label={tr('assignment.segregationOfDuties')}
           checked={Boolean(value.segregationOfDuties)}
           onChange={(checked) => onChange({ segregationOfDuties: checked })}
         />
-        SoD
-        <Hint text="Segregation of duties: initiator không tự duyệt việc của mình." />
+        {tr('assignment.soD')}
+        <Hint text={tr('assignment.segregationOfDutiesTheInitiatorCannotApprove')} />
       </label>
     </div>
   );

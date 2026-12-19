@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useState } from 'react';
 import { api } from '../api/client';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
@@ -11,7 +12,7 @@ interface Props {
 const SAMPLE = JSON.stringify(
   {
     openapi: '3.0.0',
-    info: { title: 'Customer API', version: '1.0.0' },
+    info: { title: tr('serviceRegistry.customerAPI'), version: '1.0.0' },
     servers: [{ url: 'http://localhost:18080' }],
     paths: {
       '/customers/search': {
@@ -46,9 +47,9 @@ export function OpenApiImport({ identity, onImported }: Props) {
 
   return (
     <section className="card">
-      <h2>OpenAPI<Hint text="Mỗi path/method thành một operation; deploy ngay sau import." /></h2>
+      <h2>{tr('serviceRegistry.openAPI')}<Hint text={tr('serviceRegistry.eachPathMethodBecomesAnOperationDeploys')} /></h2>
       <div className="field">
-        <label>Key *</label>
+        <label>{tr('serviceRegistry.key')}</label>
         <input value={key} onChange={(e) => setKey(e.target.value)} placeholder="customerApiService" />
       </div>
       <div className="field">

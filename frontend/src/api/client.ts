@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import {
   ApiError,
   DataDictionaryDefinition,
@@ -47,7 +48,7 @@ async function request<T>(
   try {
     response = await fetch(`${base}${path}`, { ...init, headers, credentials: 'same-origin' });
   } catch {
-    throw new ApiError('NETWORK_ERROR', 'Không kết nối được backend. Kiểm tra ứng dụng Spring Boot ở cổng 8080.', 0);
+    throw new ApiError('NETWORK_ERROR', tr('common.cannotConnectToTheBackendCheckThe'), 0);
   }
   if (response.status === 204) {
     return undefined as T;

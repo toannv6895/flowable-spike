@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import {
   memo, useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
@@ -96,8 +97,6 @@ interface Ctx {
     componentId: string, uploader: PendingUploader | null,
   ) => void;
 }
-
-const t = (locale: Locale, vi: string, en: string) => (locale === 'vi' ? vi : en);
 
 function useOptions(
   _identity: Identity,
@@ -228,12 +227,12 @@ function PickerField(props: {
                 setPage(next);
                 void fetchPage(query, next, true);
               }}>
-              {t(ctx.locale, 'Tải thêm', 'Load more')}
+              {tr('form.loadMore')}
             </Button>
           )}
         </>
       )}
-      placeholder={t(ctx.locale, 'Vui lòng chọn', 'Please select')}
+      placeholder={tr('form.pleaseSelect')}
       data-testid="antd-user-picker"
     />
   );
@@ -259,7 +258,7 @@ function RichTextField(props: {
         <Button size="small" disabled={props.disabled} onClick={() => exec('bold')}><b>B</b></Button>
         <Button size="small" disabled={props.disabled} onClick={() => exec('italic')}><i>I</i></Button>
         <Button size="small" disabled={props.disabled} onClick={() => exec('underline')}><u>U</u></Button>
-        <Button size="small" disabled={props.disabled} onClick={() => exec('insertUnorderedList')}>• List</Button>
+        <Button size="small" disabled={props.disabled} onClick={() => exec('insertUnorderedList')}>{tr('form.list')}</Button>
       </Space>
       <div
         ref={ref} contentEditable={!props.disabled} suppressContentEditableWarning
@@ -335,7 +334,7 @@ function SignatureField(props: {
             props.onChange?.('');
           }}
         >
-          {t(props.locale, 'Xóa chữ ký', 'Clear signature')}
+          {tr('form.clearSignature')}
         </Button>
       </div>
     </div>
@@ -437,13 +436,9 @@ function ActionButtonView(props: {
   const actions = componentActions(c);
   const problem = actionConfigProblem(c, actions);
   const tooltip = problem === 'unsupported'
-    ? t(ctx.locale,
-      'Script/biểu thức không hỗ trợ.',
-      'Unsupported script/expression.')
+    ? tr('form.unsupportedScriptExpression')
     : problem === 'missing'
-      ? t(ctx.locale,
-        'Chưa cấu hình đủ cho nút này.',
-        'This button is not fully configured.')
+      ? tr('form.thisButtonIsNotFullyConfigured')
       : c.tooltip === undefined
         ? undefined : resolveLabel(c.tooltip, ctx.locale);
   const fail = (error: unknown) => {
@@ -456,9 +451,7 @@ function ActionButtonView(props: {
     const values = { ...ctx.values, ...ctx.form.getFieldsValue(true), ...scope };
     const payload = userEventPayload(c, values);
     if (!payload) {
-      fail(new Error(t(ctx.locale,
-        'Thiếu caseInstanceId (biến cấu hình hoặc biến caseInstanceId) hoặc planItemDefinitionId.',
-        'Missing caseInstanceId (configured variable or caseInstanceId variable) or planItemDefinitionId.')));
+      fail(new Error(tr('form.missingCaseInstanceIdConfiguredVariableOrCaseInstanc')));
       return;
     }
     await requestJson(ctx.identity, USER_EVENT_ACTION_URL, {
@@ -474,9 +467,7 @@ function ActionButtonView(props: {
     });
     setStatus({
       type: 'success',
-      text: t(ctx.locale,
-        'Đã kích hoạt user event listener.',
-        'User event listener triggered.'),
+      text: tr('form.userEventListenerTriggered'),
     });
   };
 
@@ -527,11 +518,11 @@ function ActionButtonView(props: {
         { ...ctx.pageContext, temp: values }, values);
       Modal.confirm({
         title: resolveText(resolveLabel(c.confirm.title, ctx.locale))
-          || t(ctx.locale, 'Xác nhận', 'Confirm'),
+          || tr('common.confirm'),
         content: resolveText(resolveLabel(c.confirm.message, ctx.locale))
           || undefined,
-        okText: t(ctx.locale, 'Đồng ý', 'OK'),
-        cancelText: t(ctx.locale, 'Hủy', 'Cancel'),
+        okText: tr('form.oK'),
+        cancelText: tr('common.cancel'),
         onOk: () => run(),
       });
       return;
@@ -564,7 +555,7 @@ function ActionButtonView(props: {
 }
 
 function successMessage(
-  locale: Locale,
+  _locale: Locale,
   component: FormComponent,
   actions: FormAction[],
   results: unknown[],
@@ -578,17 +569,13 @@ function successMessage(
         ?? body.caseInstanceId ?? body.id;
       const kind = (action.instanceKind ?? component.instanceKind) === 'case'
         ? 'case' : 'process';
-      return t(locale,
-        `Đã tạo ${kind} instance${id ? ` ${String(id)}` : ''}.`,
-        `Created ${kind} instance${id ? ` ${String(id)}` : ''}.`);
+      return tr('form.createdInstance', [kind, id ? ` ${String(id)}` : '']);
     }
     if (action.kind === 'event') {
-      return t(locale,
-        `Đã publish event ${String(body.eventKey ?? action.eventKey ?? '')} (${String(body.status ?? '')}).`,
-        `Published event ${String(body.eventKey ?? action.eventKey ?? '')} (${String(body.status ?? '')}).`);
+      return tr('form.publishedEvent', [String(body.eventKey ?? action.eventKey ?? ''), String(body.status ?? '')]);
     }
     if (action.kind === 'service' && component.type === 'serviceButton') {
-      return t(locale, 'Đã gọi service.', 'Service called.');
+      return tr('form.serviceCalled');
     }
   }
   return null;
@@ -608,9 +595,7 @@ function LinkView(props: { ctx: Ctx; component: FormComponent; scope: Values }) 
       {disabled ? (
         <Typography.Text
           type="secondary" tabIndex={c.tabIndex}
-          title={href ? undefined : t(ctx.locale,
-            'Chưa cấu hình href hợp lệ (http/https/mailto/tel hoặc đường dẫn tương đối).',
-            'No valid href configured (http/https/mailto/tel or a relative path).')}
+          title={href ? undefined : tr('form.noValidHrefConfiguredHttpHttpsMailto')}
         >
           {label}
         </Typography.Text>
@@ -654,7 +639,7 @@ function WizardView(props: {
       <div key={current}>{props.renderList(steps[current].components, ctx.values)}</div>
       <Space style={{ marginTop: 12 }}>
         <Button disabled={current === 0} onClick={() => setStep(current - 1)}>
-          {t(ctx.locale, 'Quay lại', 'Back')}
+          {tr('common.back')}
         </Button>
         {current < steps.length - 1 ? (
           <Button
@@ -672,13 +657,11 @@ function WizardView(props: {
                 setStepErrors([]);
                 setStep(current + 1);
               } catch {
-                setStepErrors([t(ctx.locale,
-                  'Bước hiện tại còn lỗi validation.',
-                  'Current step has validation errors.')]);
+                setStepErrors([tr('form.currentStepHasValidationErrors')]);
               }
             }}
           >
-            {t(ctx.locale, 'Tiếp theo', 'Next')}
+            {tr('form.next')}
           </Button>
         ) : null}
       </Space>
@@ -703,8 +686,8 @@ function ModalView(props: {
         open={open} forceRender
         title={resolveLabel(c.label, ctx.locale)}
         onOk={() => setOpen(false)} onCancel={() => setOpen(false)}
-        okText={t(ctx.locale, 'Lưu', 'Save')}
-        cancelText={t(ctx.locale, 'Đóng', 'Close')}
+        okText={tr('common.save')}
+        cancelText={tr('common.close')}
       >
         {props.renderList(c.components ?? [], ctx.values)}
       </Modal>
@@ -926,9 +909,7 @@ function renderComponent(
           style={{ width: '100%', height: c.height ?? 400, border: 0 }}
         />
       ) : (
-        <Alert type="warning" message={t(ctx.locale,
-          'Chưa cấu hình URL iframe hợp lệ (http/https).',
-          'No valid iframe URL configured (http/https).')} />
+        <Alert type="warning" message={tr('form.noValidIframeURLConfiguredHttpHttps')} />
       );
     }
     case 'datatable':
@@ -980,10 +961,10 @@ function renderComponent(
       return (
         <Alert
           type={messages.length > 0 ? 'error' : 'info'} showIcon
-          message={label || t(ctx.locale, 'Lỗi validation', 'Validation errors')}
+          message={label || tr('form.validationErrors')}
           description={messages.length > 0
             ? messages.join(' ')
-            : t(ctx.locale, 'Chưa có lỗi validation.', 'No validation errors.')}
+            : tr('form.noValidationErrors')}
         />
       );
     }
@@ -1153,7 +1134,7 @@ function renderComponent(
                       extra={(
                         <Button size="small" danger type="link"
                           onClick={() => remove(field.name)}>
-                          {t(ctx.locale, 'Xóa dòng', 'Remove row')}
+                          {tr('form.removeRow')}
                         </Button>
                       )}
                     >
@@ -1169,7 +1150,7 @@ function renderComponent(
                   );
                 })}
                 <Button type="dashed" onClick={() => add({})}>
-                  {t(ctx.locale, 'Thêm dòng', 'Add row')}
+                  {tr('common.addRow')}
                 </Button>
               </Space>
             )}
@@ -1386,8 +1367,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       case 'script': {
         const assignments = parseAssignments(action.script, scope);
         if (!assignments) {
-          throw new Error(t(props.locale,
-            'Script không hỗ trợ.', 'Unsupported script.'));
+          throw new Error(tr('form.unsupportedScript'));
         }
         await applyAssignments(assignments, component.id);
         return assignments;
@@ -1396,8 +1376,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         const target = (action.targetVariable ?? '').replace(/^\$temp\./, '');
         if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(target)
           || target.startsWith('$') || !action.expression) {
-          throw new Error(t(props.locale,
-            'Assign chưa cấu hình đủ.', 'Assign is not fully configured.'));
+          throw new Error(tr('form.assignIsNotFullyConfigured'));
         }
         const value = evaluateExpression(action.expression, scope);
         await applyAssignments({ [target]: value }, component.id);
@@ -1405,8 +1384,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       }
       case 'service': {
         if (!action.serviceKey?.trim() || !action.operationKey?.trim()) {
-          throw new Error(t(props.locale,
-            'Chưa cấu hình service/operation.', 'Service/operation not configured.'));
+          throw new Error(tr('form.serviceOperationNotConfigured'));
         }
         const body = await requestJson<Record<string, unknown>>(
           props.identity, SERVICE_REGISTRY_DATASOURCE_URL, {
@@ -1426,8 +1404,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       }
       case 'event': {
         if (!action.channelKey?.trim()) {
-          throw new Error(t(props.locale,
-            'Chưa cấu hình channel.', 'Channel not configured.'));
+          throw new Error(tr('form.channelNotConfigured'));
         }
         const variables = collectPayload(
           props.schema, vals, props.identity.user);
@@ -1443,9 +1420,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
             }),
           });
         if (body?.status === 'FAILED') {
-          throw new Error(t(props.locale,
-            `Publish event thất bại (${String(body.eventKey ?? action.eventKey ?? '')}).`,
-            `Event publish failed (${String(body.eventKey ?? action.eventKey ?? '')}).`));
+          throw new Error(tr('form.eventPublishFailed', [String(body.eventKey ?? action.eventKey ?? '')]));
         }
         await applyAssignments(
           applyResponseMapping(mappingOf(), body), component.id);
@@ -1455,8 +1430,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         const definitionKey = (action.definitionKey
           ?? component.definitionKey)?.trim();
         if (!definitionKey) {
-          throw new Error(t(props.locale,
-            'Chưa cấu hình definitionKey.', 'definitionKey not configured.'));
+          throw new Error(tr('form.definitionKeyNotConfigured'));
         }
         const variables = collectPayload(
           props.schema, vals, props.identity.user);
@@ -1480,8 +1454,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       }
       case 'navigation': {
         if (!action.navigationUrl) {
-          throw new Error(t(props.locale,
-            'Chưa cấu hình URL.', 'URL not configured.'));
+          throw new Error(tr('form.uRLNotConfigured'));
         }
         navigate(action.navigationUrl, vals);
         return action.navigationUrl;
@@ -1489,8 +1462,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       case 'reload': {
         const targetId = action.targetComponentId?.trim();
         if (!targetId) {
-          throw new Error(t(props.locale,
-            'Chưa cấu hình component đích.', 'Target component not configured.'));
+          throw new Error(tr('form.targetComponentNotConfigured'));
         }
         setReloadKeys((prev) => ({
           ...prev, [targetId]: (prev[targetId] ?? 0) + 1,
@@ -1498,8 +1470,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         return targetId;
       }
       default:
-        throw new Error(t(props.locale,
-          'Action không hỗ trợ.', 'Unsupported action.'));
+        throw new Error(tr('form.unsupportedAction'));
     }
   }, [applyAssignments, componentRefOf, currentValues, navigate,
     props.identity, props.locale, props.schema, scopeOf]);
@@ -1664,7 +1635,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         problems: response.ok ? [] : (problems.length > 0 ? problems : [{
           problemId: `HTTP_${response.status}`,
           description: isRecord(body) && typeof body.message === 'string'
-            ? body.message : `Request thất bại (HTTP ${response.status})`,
+            ? body.message : tr('form.requestFailedHTTP', [response.status]),
         }]),
       });
     } catch {
@@ -1673,7 +1644,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         url, ok: false, status: 0, body: null,
         problems: [{
           problemId: 'NETWORK_ERROR',
-          description: 'Không kết nối được backend. Kiểm tra ứng dụng Spring Boot ở cổng 8080.',
+          description: tr('common.cannotConnectToTheBackendCheckThe'),
         }],
       });
     } finally {

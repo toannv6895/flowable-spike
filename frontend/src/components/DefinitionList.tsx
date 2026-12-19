@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useMemo, useState } from 'react';
 import { ServiceDefinition } from '../api/types';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -27,18 +28,18 @@ export function DefinitionList({ definitions, selectedKey, loading, onSelect, on
   return (
     <section className="card">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2>Services</h2>
+        <h2>{tr('serviceRegistry.services')}</h2>
         <div className="row">
-          <IconBtn label="Tải lại" onClick={onRefresh} disabled={loading}>
+          <IconBtn label={tr('common.refresh')} onClick={onRefresh} disabled={loading}>
             <ReloadOutlined spin={loading} />
           </IconBtn>
-          <button className="btn" onClick={onCreate}><PlusOutlined /> Tạo</button>
+          <button className="btn" onClick={onCreate}><PlusOutlined /> {tr('common.create')}</button>
         </div>
       </div>
       <div className="field">
-        <input placeholder="Tìm key/tên…" aria-label="Tìm service" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input placeholder={tr('serviceRegistry.searchKeyName')} aria-label={tr('serviceRegistry.searchServices')} value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
-      {filtered.length === 0 && <p className="muted">Chưa có service.</p>}
+      {filtered.length === 0 && <p className="muted">{tr('serviceRegistry.noServicesYet')}</p>}
       {filtered.map((definition) => (
         <button
           key={definition.key}
@@ -51,7 +52,7 @@ export function DefinitionList({ definitions, selectedKey, loading, onSelect, on
           <span className="meta">
             <span>{definition.name ?? '—'}</span>
             <span>{Object.keys(definition.operations).length} op</span>
-            {definition.allowedGroups.length > 0 && <span title="Groups">{definition.allowedGroups.join(', ')}</span>}
+            {definition.allowedGroups.length > 0 && <span title={tr('common.groups')}>{definition.allowedGroups.join(', ')}</span>}
           </span>
         </button>
       ))}

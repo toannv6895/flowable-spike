@@ -1,3 +1,4 @@
+import { formatDateTime, t as tr } from '../i18n';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApartmentOutlined, CalendarOutlined, CheckCircleOutlined,
@@ -41,7 +42,7 @@ const TONE_COLORS: Record<CaseStateTone, string> = {
 function formatDate(value?: string): string {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('vi-VN');
+  return Number.isNaN(date.getTime()) ? value : formatDateTime(date);
 }
 
 function kindIcon(kind: CasePlanItemKind) {
@@ -107,7 +108,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       if (seq !== loadSeq.current) return;
       setView(next);
       setError(null);
-      if (manual) toastSuccess('✓ Case view');
+      if (manual) toastSuccess(tr('work.caseView'));
     } catch (loadError) {
       if (seq !== loadSeq.current) return;
       setError(describeError(loadError));
@@ -182,9 +183,9 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
   // Một hành động hủy duy nhất: Abandon trong More Actions (Cancel
   // Case action seed cùng semantics terminate bị ẩn qua excludeKeys).
   const abandon = () => Modal.confirm({
-    title: 'Abandon case?',
-    okText: 'Abandon', okButtonProps: { danger: true },
-    cancelText: 'Cancel',
+    title: tr('work.abandonCase'),
+    okText: tr('work.abandon'), okButtonProps: { danger: true },
+    cancelText: tr('common.cancel'),
     onOk: async () => {
       try {
         await modelingApi.terminateCase(identity, instance.id);
@@ -192,7 +193,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
         toastApiError(e);
         throw e;
       }
-      toastSuccess('✓ Abandoned');
+      toastSuccess(tr('work.abandoned'));
       onChanged?.();
       onClose();
     },
@@ -237,7 +238,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
   const stages = view?.planItems.filter((item) => item.kind === 'stage') ?? [];
   const planTasks = view?.planItems.filter((item) => item.kind === 'task') ?? [];
   const variablesTable = variables.length === 0
-    ? <p className="muted">Chưa có biến.</p>
+    ? <p className="muted">{tr('work.noVariablesYet')}</p>
     : (
       <div style={{ overflowX: 'auto' }}>
         <table><tbody>
@@ -255,7 +256,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
     <div>
       {audit && (
         <Select allowClear size="small" value={auditType}
-          placeholder="All types" aria-label="Audit type"
+          placeholder={tr('work.allTypes')} aria-label={tr('work.auditType')}
           style={{ minWidth: 220, marginBottom: 8 }}
           options={auditTypes.map((type) => ({ value: type, label: type }))}
           onChange={(value) => setAuditType(value)} />
@@ -278,24 +279,24 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
 
   return (
     <section className="card work-detail-card" style={{ marginBottom: 16 }}
-      aria-label="Case detail">
+      aria-label={tr('work.caseDetail')}>
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <h2 style={{ margin: 0 }}>{title}</h2>
         <div className="row" style={{ gap: 4 }}>
-          <IconBtn label="Tải lại" disabled={loading || busy}
+          <IconBtn label={tr('common.refresh')} disabled={loading || busy}
             onClick={() => void load(true)}>
             <ReloadOutlined spin={loading} />
           </IconBtn>
-          <IconBtn label="Đóng" onClick={onClose}><CloseOutlined /></IconBtn>
+          <IconBtn label={tr('common.close')} onClick={onClose}><CloseOutlined /></IconBtn>
         </div>
       </div>
       <div className="work-detail-meta">
-        <span className="badge"><ApartmentOutlined aria-hidden /> Case</span>
-        <span title="Started by">
+        <span className="badge"><ApartmentOutlined aria-hidden /> {tr('common.case')}</span>
+        <span title={tr('work.startedBy')}>
           <UserOutlined aria-hidden /> {textOf(startedBy)}
         </span>
         {dueDate && (
-          <span title="Due">
+          <span title={tr('form.due')}>
             <CalendarOutlined aria-hidden /> {formatDate(dueDate)}
           </span>
         )}
@@ -306,7 +307,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       </div>
 
       {stages.length > 0 && (
-        <div className="work-stage-stepper" role="list" aria-label="Stages">
+        <div className="work-stage-stepper" role="list" aria-label={tr('work.stages')}>
           {stages.map((item, index) => (
             <div key={`${item.planItemDefinitionId}-${index}`} role="listitem"
               className={`work-stage ${caseStateTone(item.state)}`}
@@ -333,11 +334,11 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
               label: `Plan: ${item.name}`,
               disabled: busy || !canAddDiscretionary(item),
             })),
-            { key: 'refresh', icon: <ReloadOutlined aria-hidden />, label: 'Refresh' },
+            { key: 'refresh', icon: <ReloadOutlined aria-hidden />, label: tr('common.refresh') },
             { type: 'divider' },
             {
               key: 'abandon', icon: <DeleteOutlined aria-hidden />,
-              label: 'Abandon case…', danger: true, disabled: loading || busy,
+              label: tr('work.abandonCase7412'), danger: true, disabled: loading || busy,
             },
           ],
           onClick: ({ key }) => {
@@ -351,7 +352,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
             else if (key === 'abandon') abandon();
           },
         }}>
-          <Button>More Actions</Button>
+          <Button>{tr('work.moreActions')}</Button>
         </Dropdown>
         <WorkActions identity={identity} locale="vi" scopeType="cmmn"
           scopeId={instance.id} definitionKey={definitionKey}
@@ -382,13 +383,13 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
                   <StateBadge state={item.state} /></p>
               ))}
               {tasks.length === 0 && planTasks.length === 0
-                && <p className="muted">Chưa có task đang mở.</p>}
+                && <p className="muted">{tr('work.noOpenTasks')}</p>}
             </div>) },
-          { key: 'form', label: 'Form', children: (
+          { key: 'form', label: tr('common.form'), children: (
             <div>
               {formContent}
               <details className="work-variables">
-                <summary>Variables</summary>
+                <summary>{tr('common.variables')}</summary>
                 {variablesTable}
               </details>
             </div>) },
@@ -398,24 +399,24 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
                 <p key={i}><b>{textOf(c.userId)}</b> · {textOf(c.message)}
                   <span className="muted"> {formatDate(textOf(c.time))}</span></p>
               ))}
-              {comments.length === 0 && <p className="muted">Chưa có comment.</p>}
+              {comments.length === 0 && <p className="muted">{tr('work.noCommentsYet')}</p>}
               {tasks.length > 0 && (
                 <div className="row">
                   <Input value={comment} onChange={(e) => setComment(e.target.value)}
-                    placeholder="@user …" aria-label="Comment" />
+                    placeholder={tr('work.user')} aria-label={tr('work.comment')} />
                   <Button icon={<PlusOutlined />} disabled={!comment.trim()}
-                    onClick={() => void addComment()}>Add</Button>
+                    onClick={() => void addComment()}>{tr('common.add9b1c')}</Button>
                 </div>
               )}
             </div>) },
-          { key: 'people', label: 'People', children: (
+          { key: 'people', label: tr('work.people'), children: (
             <div className="work-people-grid">
-              <p><b>Started By</b><br />{textOf(startedBy)}</p>
-              <p><b>Assignee</b><br />{assignees.join(', ') || '—'}</p>
-              <p><b>Candidate</b><br />{candidates.join(', ') || '—'}</p>
-              <p><b>Watchers</b><br />{watchers.join(', ') || '—'}</p>
+              <p><b>{tr('work.startedByc5a7')}</b><br />{textOf(startedBy)}</p>
+              <p><b>{tr('common.assignee')}</b><br />{assignees.join(', ') || '—'}</p>
+              <p><b>{tr('work.candidate')}</b><br />{candidates.join(', ') || '—'}</p>
+              <p><b>{tr('work.watchers')}</b><br />{watchers.join(', ') || '—'}</p>
             </div>) },
-          { key: 'sub-items', label: 'Sub-items', children: (
+          { key: 'sub-items', label: tr('work.subItems'), children: (
             <div>
               {buildCasePlanTree(view.planItems).map((node, index) => (
                 <PlanNode key={`${node.item.id ?? node.item.planItemDefinitionId}-${index}`}
@@ -428,7 +429,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
                   <span className="muted"> {textOf(task.assignee)}</span></p>
               ))}
               {view.planItems.length === 0 && subtasks.length === 0
-                && <p className="muted">Chưa có sub-item.</p>}
+                && <p className="muted">{tr('work.noSubItemsYet')}</p>}
             </div>) },
           { key: 'documents', label: `Documents (${documents.length})`, children: (
             <div>
@@ -439,11 +440,11 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
                   <span className="muted"> {textOf(doc.type)} · {textOf(doc.userId)}</span>
                 </p>
               ))}
-              {documents.length === 0 && <p className="muted">Chưa có document.</p>}
+              {documents.length === 0 && <p className="muted">{tr('work.noDocumentsYet')}</p>}
               {tasks.length > 0 && (
                 <label className="btn">
-                  <PlusOutlined /> Upload
-                  <input type="file" hidden aria-label="Upload document"
+                  <PlusOutlined /> {tr('form.upload')}
+                  <input type="file" hidden aria-label={tr('work.uploadDocument')}
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (file) void uploadDocument(file);
@@ -451,8 +452,8 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
                 </label>
               )}
             </div>) },
-          { key: 'audit', label: 'Audit trail', children: historyList(true) },
-          { key: 'history', label: 'History', children: historyList(false) },
+          { key: 'audit', label: tr('work.auditTrail'), children: historyList(true) },
+          { key: 'history', label: tr('common.history'), children: historyList(false) },
         ]} />
       )}
     </section>
@@ -493,24 +494,24 @@ function PlanNode({ node, depth, busy, triggerable, onTrigger }: {
           {item.name}
         </span>
         {item.lifecyclePreset === 'email' && (
-          <span className="badge">Email</span>
+          <span className="badge">{tr('common.email')}</span>
         )}
         {item.lifecyclePreset === 'approval' && (
-          <span className="badge">Approval</span>
+          <span className="badge">{tr('common.approval')}</span>
         )}
         {item.discretionary && (
-          <span className="badge" title="Discretionary">
+          <span className="badge" title={tr('common.discretionary')}>
             <PlusOutlined aria-hidden />
           </span>
         )}
         <span style={{ marginLeft: 'auto' }} className="row">
           {item.assignee && (
-            <span className="muted" title="Assignee">
+            <span className="muted" title={tr('common.assignee')}>
               <UserOutlined aria-hidden /> {item.assignee}
             </span>
           )}
           {item.dueDate && (
-            <span className="muted" title="Due">
+            <span className="muted" title={tr('form.due')}>
               <CalendarOutlined aria-hidden /> {formatDate(item.dueDate)}
             </span>
           )}

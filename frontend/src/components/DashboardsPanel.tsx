@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Drawer, Input, Modal, Select, Space, Tooltip, message } from 'antd';
 import {
@@ -27,13 +28,13 @@ export interface Dashboard {
 }
 
 const SOURCES = [
-  { value: 'cases', label: 'Case' }, { value: 'processes', label: 'Process' },
-  { value: 'tasks', label: 'Task' }, { value: 'slaDefinitions', label: 'SLA' },
+  { value: 'cases', get label() { return tr('common.case'); } }, { value: 'processes', get label() { return tr('common.process'); } },
+  { value: 'tasks', get label() { return tr('common.task'); } }, { value: 'slaDefinitions', label: 'SLA' },
 ];
 const TYPES = [
-  { value: 'kpi', label: 'KPI' }, { value: 'chart', label: 'Biểu đồ' },
-  { value: 'datatable', label: 'Bảng' }, { value: 'list', label: 'Danh sách' },
-  { value: 'component', label: 'Component' },
+  { value: 'kpi', label: 'KPI' }, { value: 'chart', get label() { return tr('common.chart'); } },
+  { value: 'datatable', get label() { return tr('common.table'); } }, { value: 'list', get label() { return tr('dashboards.list'); } },
+  { value: 'component', get label() { return tr('common.component'); } },
 ];
 const FIELDS: Record<string, string[]> = {
   cases: ['name', 'definitionKey', 'status', 'assignee', 'startDay', 'startMonth'],
@@ -88,16 +89,16 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
         <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {widget.title}</strong>
         <span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
-          <IconBtn label="Yêu thích" onClick={onToggleFavorite}>
+          <IconBtn label={tr('common.favorite')} onClick={onToggleFavorite}>
             {widget.favorite ? <StarFilled /> : <StarOutlined />}</IconBtn>
-          <IconBtn label="Tải lại" onClick={() => void load()}><ReloadOutlined /></IconBtn>
-          {editing && <IconBtn label="Xoá widget" danger onClick={onRemove}><DeleteOutlined /></IconBtn>}
+          <IconBtn label={tr('common.refresh')} onClick={() => void load()}><ReloadOutlined /></IconBtn>
+          {editing && <IconBtn label={tr('dashboards.deleteWidget')} danger onClick={onRemove}><DeleteOutlined /></IconBtn>}
         </span>
       </div>
       {(widget.updateAvailable || data?.updateAvailable) && (
-        <span className="badge">Có bản mới</span>)}
+        <span className="badge">{tr('dashboards.newVersionAvailable')}</span>)}
       {widget.componentMissing && (
-        <span className="badge">Component đã bị xoá</span>)}
+        <span className="badge">{tr('dashboards.componentDeleted')}</span>)}
       {(widget.type === 'kpi'
         || (widget.type === 'component'
           && (data?.type ?? widget.componentType) === 'value')) && (
@@ -124,15 +125,15 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
           && (data?.type ?? widget.componentType) === 'table')) && (
         <>
           <div className="row" style={{ gap: 6, marginBottom: 8 }}>
-            <Input.Search size="small" placeholder="Lọc" style={{ width: 150 }}
+            <Input.Search size="small" placeholder={tr('common.filter')} style={{ width: 150 }}
               onSearch={setKeyword} allowClear />
-            <Select size="small" placeholder="Sắp xếp" style={{ width: 150 }} allowClear
+            <Select size="small" placeholder={tr('common.sort')} style={{ width: 150 }} allowClear
               options={allCols.flatMap((c) => [
                 { value: `${c.field}:asc`, label: `${c.label} ↑` },
                 { value: `${c.field}:desc`, label: `${c.label} ↓` }])}
               onChange={setSort} />
             {widget.type === 'datatable' && (
-              <Select size="small" mode="multiple" placeholder="Cột" style={{ minWidth: 130 }}
+              <Select size="small" mode="multiple" placeholder={tr('form.columns')} style={{ minWidth: 130 }}
                 options={allCols.map((c) => ({ value: c.field, label: c.label }))}
                 onChange={(v) => setVisibleCols(v.length ? v : undefined)} />)}
           </div>
@@ -148,7 +149,7 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
                     <td key={c.field}>{String(row[c.field] ?? '—')}</td>))}</tr>))}
                 </tbody></table>)}
           </div>
-          <div className="muted">{data?.total ?? 0} dòng</div>
+          <div className="muted">{data?.total ?? 0} {tr('common.rows')}</div>
         </>)}
     </div>
   );
@@ -181,7 +182,7 @@ function PiePoints({ points }: {
   return (
     <div className="row" style={{ gap: 12, flexWrap: 'nowrap' }}>
       <svg viewBox="0 0 100 100" width={110} height={110} role="img"
-        aria-label="Pie chart">
+        aria-label={tr('dashboards.pieChart')}>
         {slices.map((slice) => (
           <path key={slice.label} d={slice.path} fill={slice.color} />))}
       </svg>
@@ -208,7 +209,7 @@ function LinePoints({ points }: {
   return (
     <div>
       <svg viewBox="0 0 100 60" width="100%" height={110}
-        preserveAspectRatio="none" role="img" aria-label="Line chart">
+        preserveAspectRatio="none" role="img" aria-label={tr('dashboards.lineChart')}>
         <polyline points={coords} fill="none" stroke="#0f766e"
           strokeWidth={2} vectorEffect="non-scaling-stroke" />
       </svg>
@@ -260,29 +261,29 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
   return (
     <section className="card" style={{ marginBottom: 16 }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 style={{ margin: 0 }}><BarChartOutlined /> Dashboards</h2>
+        <h2 style={{ margin: 0 }}><BarChartOutlined /> {tr('dashboards.dashboards')}</h2>
         <Space wrap>
-          <Select style={{ minWidth: 200 }} value={selectedKey} placeholder="Chọn dashboard"
+          <Select style={{ minWidth: 200 }} value={selectedKey} placeholder={tr('dashboards.selectADashboard')}
             options={dashboards.map((d) => ({
               value: d.key, label: `${d.favorite ? '★ ' : ''}${d.name}` }))}
             onChange={setSelectedKey} />
-          <Tooltip title="Dashboard mới"><Button icon={<PlusOutlined />}
+          <Tooltip title={tr('dashboards.newDashboard')}><Button icon={<PlusOutlined />}
             onClick={() => setCreateOpen(true)} /></Tooltip>
           {selected && <>
-            <Tooltip title="Yêu thích"><Button
+            <Tooltip title={tr('common.favorite')}><Button
               icon={selected.favorite ? <StarFilled /> : <StarOutlined />}
               onClick={() => void save({ ...selected, favorite: !selected.favorite })} /></Tooltip>
-            <Tooltip title="Nhân bản"><Button icon={<CopyOutlined />} onClick={async () => {
+            <Tooltip title={tr('common.duplicate')}><Button icon={<CopyOutlined />} onClick={async () => {
               const copy = await api(identity, `/api/dashboards/${selected.key}/duplicate`,
                 { method: 'POST' });
               await load(); setSelectedKey(copy.key);
             }} /></Tooltip>
-            <Tooltip title="Tải lại"><Button icon={<ReloadOutlined />}
+            <Tooltip title={tr('common.refresh')}><Button icon={<ReloadOutlined />}
               onClick={() => setRefreshKey((k) => k + 1)} /></Tooltip>
-            {selected.mine && <Tooltip title="Sửa"><Button icon={<EditOutlined />}
+            {selected.mine && <Tooltip title={tr('common.edit')}><Button icon={<EditOutlined />}
               type={editing ? 'primary' : 'default'}
               onClick={() => setEditing(!editing)} /></Tooltip>}
-            {selected.mine && editing && <Tooltip title="Xoá dashboard"><Button danger
+            {selected.mine && editing && <Tooltip title={tr('dashboards.deleteDashboard')}><Button danger
               icon={<DeleteOutlined />} onClick={async () => {
                 await api(identity, `/api/dashboards/${selected.key}`, { method: 'DELETE' });
                 setEditing(false); await load();
@@ -291,7 +292,7 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
         </Space>
       </div>
 
-      {!selected && <p className="muted">Chưa có dashboard. Bấm + để tạo.</p>}
+      {!selected && <p className="muted">{tr('dashboards.noDashboardsYetClickToCreate')}</p>}
       {selected && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0,1fr))',
           gap: 12, marginTop: 12 }}>
@@ -305,30 +306,30 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
           ))}
           {editing && selected.mine && (
             <Button type="dashed" icon={<PlusOutlined />} style={{ gridColumn: 'span 4', minHeight: 90 }}
-              onClick={() => setWidgetOpen(true)}>Widget</Button>)}
+              onClick={() => setWidgetOpen(true)}>{tr('dashboards.widget')}</Button>)}
         </div>)}
 
-      <Modal title="Dashboard mới" open={createOpen} onCancel={() => setCreateOpen(false)}
+      <Modal title={tr('dashboards.newDashboard')} open={createOpen} onCancel={() => setCreateOpen(false)}
         onOk={async () => {
           const created = await api(identity, '/api/dashboards',
             { method: 'POST', body: JSON.stringify({ name, widgets: [] }) });
           setCreateOpen(false); setName(''); await load();
           setSelectedKey(created.key); setEditing(true);
         }}>
-        <Input placeholder="Tên dashboard" value={name}
+        <Input placeholder={tr('dashboards.dashboardName')} value={name}
           onChange={(e) => setName(e.target.value)} />
       </Modal>
 
-      <Drawer title="Widget" open={widgetOpen} onClose={() => setWidgetOpen(false)} width={340}>
+      <Drawer title={tr('dashboards.widget')} open={widgetOpen} onClose={() => setWidgetOpen(false)} width={340}>
         <Space direction="vertical" style={{ width: '100%' }}>
-          <Input placeholder="Tiêu đề" value={draft.title}
+          <Input placeholder={tr('common.title')} value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
-          <Select style={{ width: '100%' }} value={draft.type} options={TYPES}
+          <Select style={{ width: '100%' }} value={draft.type} options={TYPES.map((o) => ({ ...o }))}
             onChange={(type) => setDraft({ ...draft, type })} />
           {draft.type === 'component' ? (
             <>
-              <Select style={{ width: '100%' }} placeholder="Component"
-                aria-label="Component" value={draft.componentKey}
+              <Select style={{ width: '100%' }} placeholder={tr('common.component')}
+                aria-label={tr('common.component')} value={draft.componentKey}
                 options={catalog.map((c) => ({
                   value: c.key, label: `${c.name} (${c.type})`,
                 }))}
@@ -337,8 +338,8 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
                   title: draft.title || catalog.find(
                     (c) => c.key === componentKey)?.name || '',
                 })} />
-              <Input placeholder="Ghim version (trống = mới nhất)"
-                aria-label="Ghim version" inputMode="numeric"
+              <Input placeholder={tr('dashboards.pinVersionBlankLatest')}
+                aria-label={tr('dashboards.ghimVersion')} inputMode="numeric"
                 onChange={(e) => setDraft({
                   ...draft,
                   pinnedVersion: e.target.value
@@ -346,18 +347,18 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
                 })} />
             </>
           ) : (
-            <Select style={{ width: '100%' }} value={draft.source} options={SOURCES}
+            <Select style={{ width: '100%' }} value={draft.source} options={SOURCES.map((o) => ({ ...o }))}
               onChange={(source) => setDraft({ ...draft, source })} />
           )}
-          <Select style={{ width: '100%' }} placeholder="Nhóm theo" allowClear
+          <Select style={{ width: '100%' }} placeholder={tr('common.groupBy')} allowClear
             options={(FIELDS[draft.source ?? 'cases']).map((f) => ({ value: f, label: f }))}
             onChange={(labelField) => setDraft({ ...draft, labelField })} />
-          <Select style={{ width: '100%' }} placeholder="Chiều rộng" value={draft.span}
+          <Select style={{ width: '100%' }} placeholder={tr('dashboards.width')} value={draft.span}
             options={[3, 4, 6, 8, 12].map((s) => ({ value: s, label: `${s}/12` }))}
             onChange={(span) => setDraft({ ...draft, span })} />
-          <Input placeholder="Trường lọc (vd status)"
+          <Input placeholder={tr('dashboards.filterFieldEGStatus')}
             onChange={(e) => setDraft({ ...draft, filterField: e.target.value })} />
-          <Input placeholder="Giá trị lọc"
+          <Input placeholder={tr('common.filterValue')}
             onChange={(e) => setDraft({ ...draft, filterValue: e.target.value })} />
           <Button type="primary" block onClick={async () => {
             if (!selected) return;
@@ -380,7 +381,7 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
               };
             await save({ ...selected, widgets: [...selected.widgets, widget] });
             setWidgetOpen(false);
-          }}>Thêm</Button>
+          }}>{tr('common.add9b1c')}</Button>
         </Space>
       </Drawer>
     </section>

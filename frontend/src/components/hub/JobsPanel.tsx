@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Checkbox, Drawer, Input, Segmented, Select, Tag } from 'antd';
 import {
@@ -77,11 +78,11 @@ export function JobsPanel({ identity }: { identity: Identity }) {
       let dueDate = '';
       confirmWithReason({
         title: `Reschedule ${jobTitle(job)}?`,
-        okText: 'Reschedule',
+        okText: tr('hub.reschedule'),
         extra: <DueDateInput onChange={(iso) => { dueDate = iso; }} />,
         onOk: async (reason) => {
           if (!dueDate) {
-            toastError('Due date');
+            toastError(tr('common.dueDate'));
             throw new Error('dueDate required');
           }
           try {
@@ -98,11 +99,11 @@ export function JobsPanel({ identity }: { identity: Identity }) {
       let executeNow = true;
       confirmWithReason({
         title: `Retry ${jobTitle(job)}?`,
-        okText: 'Retry',
+        okText: tr('common.retry'),
         extra: (
           <Checkbox defaultChecked
             onChange={(event) => { executeNow = event.target.checked; }}>
-            Execute now
+            {tr('hub.executeNow')}
           </Checkbox>
         ),
         onOk: async (reason) => {
@@ -132,7 +133,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
   };
 
   return (
-    <section className="hub-panel" aria-label="Jobs">
+    <section className="hub-panel" aria-label={tr('hub.jobs')}>
       <div className="hub-filters">
         <Segmented value={kind}
           options={JOB_KINDS.map((value) => ({
@@ -142,23 +143,23 @@ export function JobsPanel({ identity }: { identity: Identity }) {
               : JOB_KIND_LABELS[value],
           }))}
           onChange={(value) => { setKind(value as JobKind); setPage(0); }} />
-        <Select className="hub-filter" value={engine} aria-label="Engine"
+        <Select className="hub-filter" value={engine} aria-label={tr('common.engine')}
           options={[
-            { value: '', label: 'Engine' },
+            { value: '', label: tr('common.engine') },
             { value: 'bpmn', label: 'BPMN' },
             { value: 'cmmn', label: 'CMMN' },
           ]}
           onChange={(value) => { setEngine(value); setPage(0); }} />
-        <Input className="hub-search" placeholder="Search" aria-label="Search"
+        <Input className="hub-search" placeholder={tr('form.search')} aria-label={tr('form.search')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
         <Checkbox checked={onlyException}
           onChange={(event) => {
             setOnlyException(event.target.checked); setPage(0);
           }}>
-          Exception
+          {tr('hub.exception')}
         </Checkbox>
-        <IconBtn label="Reload" onClick={() => setNonce((n) => n + 1)}>
+        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
           <ReloadOutlined aria-hidden />
         </IconBtn>
       </div>
@@ -222,26 +223,26 @@ export function JobsPanel({ identity }: { identity: Identity }) {
                 ))}
               </span>
             </div>
-            <MetaRow label="Handler">{detail.handlerType ?? '—'}</MetaRow>
-            <MetaRow label="Retries">{detail.retries ?? 0}</MetaRow>
-            <MetaRow label="Due">{formatDateTime(detail.dueDate)}</MetaRow>
-            <MetaRow label="Created">{formatDateTime(detail.createTime)}</MetaRow>
-            <MetaRow label="Lock">
+            <MetaRow label={tr('hub.handler')}>{detail.handlerType ?? '—'}</MetaRow>
+            <MetaRow label={tr('hub.retries')}>{detail.retries ?? 0}</MetaRow>
+            <MetaRow label={tr('form.due')}>{formatDateTime(detail.dueDate)}</MetaRow>
+            <MetaRow label={tr('hub.created')}>{formatDateTime(detail.createTime)}</MetaRow>
+            <MetaRow label={tr('hub.lock')}>
               {detail.lockOwner
                 ? `${detail.lockOwner} · ${formatDateTime(detail.lockExpirationTime)}`
                 : '—'}
             </MetaRow>
             {detail.exceptionMessage && (
-              <MetaRow label="Exception">{detail.exceptionMessage}</MetaRow>
+              <MetaRow label={tr('hub.exception')}>{detail.exceptionMessage}</MetaRow>
             )}
             {detail.stacktrace && (
               <>
-                <h4>Stacktrace</h4>
+                <h4>{tr('hub.stacktrace')}</h4>
                 <pre className="hub-code">{detail.stacktrace}</pre>
               </>
             )}
             <details className="hub-tech">
-              <summary>Job ID</summary>
+              <summary>{tr('hub.jobID')}</summary>
               <code>{detail.id}</code>
               {detail.processInstanceId && (
                 <code>{detail.processInstanceId}</code>

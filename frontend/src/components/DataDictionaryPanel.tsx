@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dictionaryApi } from '../api/client';
 import { ApiError, DataDictionaryDefinition, Identity } from '../api/types';
@@ -59,7 +60,7 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
   const deployCore = async () => {
     const text = editorRef.current;
     const deployed = await dictionaryApi.deploy(identity, JSON.parse(text));
-    setResult(`Đã deploy ${deployed.key} v${deployed.version}.`);
+    setResult(tr('common.deployedVcfec', [deployed.key, deployed.version]));
     setBaseline(text);
     await load();
     setSelected(deployed);
@@ -71,7 +72,7 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
     try {
       await deployCore();
     } catch (e) {
-      setError(e instanceof SyntaxError ? 'JSON không hợp lệ: ' + e.message : describe(e));
+      setError(e instanceof SyntaxError ? tr('common.invalidJSON') + e.message : describe(e));
     }
   };
 
@@ -80,9 +81,9 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
     setError(null);
     try {
       const outcome = await dictionaryApi.validate(identity, selected.key, typeName, JSON.parse(value));
-      setResult(outcome.valid ? 'Hợp lệ.' : 'Không hợp lệ:\n' + outcome.errors.join('\n'));
+      setResult(outcome.valid ? tr('common.valid') : tr('dataDictionary.invalidN') + outcome.errors.join('\n'));
     } catch (e) {
-      setError(e instanceof SyntaxError ? 'JSON không hợp lệ: ' + e.message : describe(e));
+      setError(e instanceof SyntaxError ? tr('common.invalidJSON') + e.message : describe(e));
     }
   };
 
@@ -90,8 +91,8 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
     <div className="layout">
       <section className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2>Dictionaries</h2>
-          <IconBtn label="Tải lại" onClick={() => void load()} disabled={loading}>
+          <h2>{tr('dataDictionary.dictionaries')}</h2>
+          <IconBtn label={tr('common.refresh')} onClick={() => void load()} disabled={loading}>
             <ReloadOutlined spin={loading} />
           </IconBtn>
         </div>
@@ -99,7 +100,7 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
           <InlineError error={error} onRetry={() => void load()}
             onDismiss={() => setError(null)} />
         )}
-        {definitions.length === 0 && <p className="muted">Chưa có dictionary.</p>}
+        {definitions.length === 0 && <p className="muted">{tr('dataDictionary.noDictionariesYet')}</p>}
         {definitions.map((definition) => (
           <button
             key={definition.key}
@@ -115,9 +116,9 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
         ))}
         {selected && (
           <>
-            <h3>Types · {selected.key}</h3>
+            <h3>{tr('dataDictionary.types')} {selected.key}</h3>
             <table>
-              <thead><tr><th>Type</th><th>Kind</th><th>Fields</th></tr></thead>
+              <thead><tr><th>{tr('common.type')}</th><th>{tr('common.kind')}</th><th>{tr('dataDictionary.fields')}</th></tr></thead>
               <tbody>
                 {selected.types.map((type) => (
                   <tr key={type.name}>
@@ -140,21 +141,21 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
 
       <div>
         <section className="card">
-          <h2>Editor JSON<Hint text="Deploy tạo version mới. Type: object/array/enum/contentItem; field có required, pattern." /></h2>
-          <textarea rows={16} aria-label="Dictionary JSON" value={editor} onChange={(e) => setEditor(e.target.value)} />
+          <h2>{tr('common.editorJSON')}<Hint text={tr('dataDictionary.deployCreatesANewVersionTypesObject')} /></h2>
+          <textarea rows={16} aria-label={tr('dataDictionary.dictionaryJSON')} value={editor} onChange={(e) => setEditor(e.target.value)} />
           <div className="row" style={{ marginTop: 12 }}>
-            <button className="btn" onClick={() => void deploy()}>Deploy</button>
+            <button className="btn" onClick={() => void deploy()}>{tr('common.deploy')}</button>
           </div>
         </section>
         <section className="card" style={{ marginTop: 18 }}>
-          <h2>Validate</h2>
+          <h2>{tr('common.validate')}</h2>
           <div className="field">
-            <label>Type</label>
+            <label>{tr('common.type')}</label>
             <input value={typeName} onChange={(e) => setTypeName(e.target.value)} />
           </div>
-          <textarea rows={8} aria-label="Giá trị JSON" placeholder="JSON" value={value} onChange={(e) => setValue(e.target.value)} />
+          <textarea rows={8} aria-label={tr('dataDictionary.jSONValue')} placeholder="JSON" value={value} onChange={(e) => setValue(e.target.value)} />
           <div className="row" style={{ marginTop: 12 }}>
-            <button className="btn" onClick={() => void validate()} disabled={!selected}>Validate</button>
+            <button className="btn" onClick={() => void validate()} disabled={!selected}>{tr('common.validate')}</button>
           </div>
           {result && <pre style={{ marginTop: 14 }}>{result}</pre>}
         </section>

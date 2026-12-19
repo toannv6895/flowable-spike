@@ -1,5 +1,9 @@
+import { t as tr } from './i18n';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ConfigProvider } from 'antd';
+import viVN from 'antd/locale/vi_VN';
+import enUS from 'antd/locale/en_US';
+import { setLocale, useLocale } from './i18n';
 import { Identity } from './api/types';
 import { DesignShell, UtilityView } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
@@ -17,7 +21,6 @@ import {
 import { parsePageHash } from './components/workspaceapp/logic';
 import { LocaleSelect } from './components/ui';
 import type { DocumentItem } from './formspike/api';
-import type { Locale } from './formspike/schema';
 
 const WorkPanel = lazy(() =>
   import('./components/WorkPanel').then((m) => ({ default: m.WorkPanel })),
@@ -65,7 +68,7 @@ function loadIdentity(): Identity {
 
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(loadIdentity);
-  const [locale, setLocale] = useState<Locale>('vi');
+  const locale = useLocale();
   // Deep-link #/<appUrl>/<pageUrl> opens straight into Work.
   const [area, setArea] = useState<Area>(
     () => (parsePageHash(window.location.hash) ? 'work' : 'design'));
@@ -145,18 +148,19 @@ export default function App() {
     const failed = new URLSearchParams(window.location.search)
       .has('identity_error');
     return (
-      <ConfigProvider theme={{ token: { colorPrimary: '#0e7490', borderRadius: 4 } }}>
+      <ConfigProvider locale={locale === 'vi' ? viVN : enUS}
+        theme={{ token: { colorPrimary: '#0e7490', borderRadius: 4 } }}>
       <div className="app">
         <div className="empty-state">
           {failed ? (
             <>
-              <p>Đăng nhập thất bại.</p>
+              <p>{tr('app.signInFailed')}</p>
               <button type="button" onClick={() => startLogin('/')}>
-                Thử lại
+                {tr('common.retry')}
               </button>
             </>
           ) : (
-            <p className="muted">Loading…</p>
+            <p className="muted">{tr('common.loading01fc')}</p>
           )}
         </div>
       </div>
@@ -165,13 +169,14 @@ export default function App() {
   }
 
   return (
-    <ConfigProvider theme={{ token: { colorPrimary: '#0e7490', borderRadius: 4 } }}>
+    <ConfigProvider locale={locale === 'vi' ? viVN : enUS}
+        theme={{ token: { colorPrimary: '#0e7490', borderRadius: 4 } }}>
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <h1><PartitionOutlined aria-hidden /> Orchestrate Studio</h1>
+          <h1><PartitionOutlined aria-hidden /> {tr('app.orchestrateStudio')}</h1>
         </div>
-        <nav className="tabs topbar-nav" aria-label="Khu vực chính">
+        <nav className="tabs topbar-nav" aria-label={tr('app.mainArea')}>
           <div className="design-menu-wrap" ref={designMenuRef}>
             <button type="button" className={`tab${area === 'design' ? ' active' : ''}`}
               aria-haspopup="menu" aria-expanded={designMenuOpen}
@@ -179,16 +184,16 @@ export default function App() {
                 if (area !== 'design') setArea('design');
                 setDesignMenuOpen((open) => !open);
               }}>
-              <AppstoreOutlined aria-hidden /> Design <DownOutlined aria-hidden />
+              <AppstoreOutlined aria-hidden /> {tr('common.design')} <DownOutlined aria-hidden />
             </button>
             {designMenuOpen && (
-              <div className="design-menu" role="menu" aria-label="Menu Design">
+              <div className="design-menu" role="menu" aria-label={tr('app.menuDesign')}>
                 {([
-                  ['models', 'Models', <AppstoreOutlined key="m" aria-hidden />, undefined],
-                  ['org', 'Organization', <ApartmentOutlined key="o" aria-hidden />, undefined],
-                  ['identity', 'Identity', <SafetyCertificateOutlined key="i" aria-hidden />, undefined],
-                  ['logs', 'Logs', <UnorderedListOutlined key="l" aria-hidden />, undefined],
-                  ['import', 'Import OpenAPI', <ImportOutlined key="p" aria-hidden />, 'Tạo Service từ OpenAPI'],
+                  ['models', tr('design.models'), <AppstoreOutlined key="m" aria-hidden />, undefined],
+                  ['org', tr('common.organization'), <ApartmentOutlined key="o" aria-hidden />, undefined],
+                  ['identity', tr('common.identity'), <SafetyCertificateOutlined key="i" aria-hidden />, undefined],
+                  ['logs', tr('common.logs'), <UnorderedListOutlined key="l" aria-hidden />, undefined],
+                  ['import', tr('design.importOpenAPI'), <ImportOutlined key="p" aria-hidden />, tr('common.createServiceFromOpenAPI')],
                 ] as const).map(([view, label, icon, hint]) => (
                   <button key={view} type="button" role="menuitem" title={hint}
                     className={designView === view ? 'active' : ''}
@@ -207,11 +212,11 @@ export default function App() {
           </div>
           <button type="button" className={`tab${area === 'work' ? ' active' : ''}`}
             onClick={() => setArea('work')}>
-            <InboxOutlined aria-hidden /> Work
+            <InboxOutlined aria-hidden /> {tr('common.work')}
           </button>
           <button type="button" className={`tab${area === 'hub' ? ' active' : ''}`}
             onClick={() => setArea('hub')}>
-            <ToolOutlined aria-hidden /> Hub
+            <ToolOutlined aria-hidden /> {tr('common.hub')}
           </button>
         </nav>
         <div className="row topbar-actions">
@@ -229,15 +234,14 @@ export default function App() {
           }} />
       )}
       {area === 'work' && (
-        <Suspense fallback={<p className="muted">Loading…</p>}>
+        <Suspense fallback={<p className="muted">{tr('common.loading01fc')}</p>}>
           <WorkPanel identity={identity} locale={locale}
-            onLocaleChange={setLocale}
             pendingDocument={pendingDocument}
             onPendingDocumentConsumed={() => setPendingDocument(null)} />
         </Suspense>
       )}
       {area === 'hub' && (
-        <Suspense fallback={<p className="muted">Loading…</p>}>
+        <Suspense fallback={<p className="muted">{tr('common.loading01fc')}</p>}>
           <HubShell identity={identity} />
         </Suspense>
       )}

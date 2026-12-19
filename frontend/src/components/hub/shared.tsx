@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { ReactNode, useState } from 'react';
 import { Input, Modal, Tag } from 'antd';
 import {
@@ -25,12 +26,12 @@ export function HubPager({ page, perPage, total, onPage }: {
   }
   return (
     <div className="hub-pager">
-      <IconBtn label="Trang trước" disabled={page <= 0}
+      <IconBtn label={tr('common.previousPage')} disabled={page <= 0}
         onClick={() => onPage(page - 1)}>
         <LeftOutlined aria-hidden />
       </IconBtn>
       <span>{page + 1}/{pages} · {total}</span>
-      <IconBtn label="Trang sau" disabled={page + 1 >= pages}
+      <IconBtn label={tr('common.trangSau')} disabled={page + 1 >= pages}
         onClick={() => onPage(page + 1)}>
         <RightOutlined aria-hidden />
       </IconBtn>
@@ -72,12 +73,12 @@ export function confirmWithReason(options: {
   Modal.confirm({
     title: options.title,
     okText: options.okText ?? 'OK',
-    cancelText: 'Huỷ',
+    cancelText: tr('common.cancela4b6'),
     okButtonProps: options.danger ? { danger: true } : undefined,
     content: (
       <div className="hub-confirm">
         {options.extra}
-        <Input placeholder="Reason" aria-label="Reason"
+        <Input placeholder={tr('common.reason')} aria-label={tr('common.reason')}
           onChange={(event) => { reason = event.target.value; }} />
       </div>
     ),
@@ -95,13 +96,13 @@ export const ACTION_ICONS: Record<string, ReactNode> = {
 };
 
 export const ACTION_LABELS: Record<string, string> = {
-  suspend: 'Suspend',
-  activate: 'Activate',
-  terminate: 'Terminate',
-  delete: 'Delete',
-  execute: 'Execute',
-  retry: 'Retry',
-  reschedule: 'Reschedule',
+  get suspend() { return tr('hub.actionSuspend'); },
+  get activate() { return tr('hub.actionActivate'); },
+  get terminate() { return tr('hub.actionTerminate'); },
+  get delete() { return tr('hub.actionDelete'); },
+  get execute() { return tr('hub.actionExecute'); },
+  get retry() { return tr('hub.actionRetry'); },
+  get reschedule() { return tr('hub.actionReschedule'); },
 };
 
 /** Input ngày-giờ gọn cho reschedule timer. */
@@ -111,7 +112,7 @@ export function DueDateInput({ onChange }: {
   const [value, setValue] = useState('');
   return (
     <input type="datetime-local" className="hub-datetime" value={value}
-      aria-label="Due date"
+      aria-label={tr('common.dueDate')}
       onChange={(event) => {
         setValue(event.target.value);
         const date = new Date(event.target.value);

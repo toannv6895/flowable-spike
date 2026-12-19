@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 // AssignmentTarget: một selector thống nhất cho mọi bề mặt giao việc
 // (BPMN user task, CMMN human/approval, SLA assignment/escalation,
 // security policy, form picker). Model props giữ JSON string
@@ -625,10 +626,10 @@ export function localAssignmentPreview(
   const candidateUsers = splitList(compiled.candidateUsers);
   const warnings: string[] = [];
   if (KEY_TARGET_TYPES.includes(target.type) && !target.key) {
-    warnings.push('Chưa chọn');
+    warnings.push(tr('assignment.notSelected'));
   }
   if (target.type === 'expression' && !target.expression) {
-    warnings.push('Chưa có expression');
+    warnings.push(tr('assignment.noExpressionYet'));
   }
   return {
     assignee: compiled.assignee ?? null,
@@ -644,12 +645,12 @@ export function localAssignmentPreview(
 export function assignmentTargetProblem(raw: unknown): string | null {
   if (raw == null || raw === '') return null;
   const target = parseAssignmentTarget(raw);
-  if (!target) return 'assignmentTarget không hợp lệ';
+  if (!target) return tr('assignment.assignmentTargetIsInvalid');
   if (KEY_TARGET_TYPES.includes(target.type) && !target.key) {
-    return `Assignment ${target.type} chưa chọn`;
+    return tr('assignment.assignmentNotSelected', [target.type]);
   }
   if (target.type === 'expression' && !target.expression && !target.key) {
-    return 'Assignment expression chưa nhập';
+    return tr('assignment.assignmentExpressionNotEntered');
   }
   if (target.fallback) {
     return assignmentTargetProblem(JSON.stringify(target.fallback));

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { Identity } from './types';
 import { FormApiError, requestJson } from '../formspike/api';
 
@@ -11,27 +12,27 @@ export type ModelType =
   | 'dashboardComponent' | 'notification' | 'decisionService';
 
 export const MODEL_TYPES: { type: ModelType; label: string }[] = [
-  { type: 'form', label: 'Form' },
-  { type: 'page', label: 'Page' },
-  { type: 'service', label: 'Service' },
-  { type: 'dataDictionary', label: 'Data Dictionary' },
-  { type: 'dataObject', label: 'Data Object' },
-  { type: 'masterData', label: 'Master Data' },
+  { type: 'form', get label() { return tr('common.form'); } },
+  { type: 'page', get label() { return tr('common.page'); } },
+  { type: 'service', get label() { return tr('common.service'); } },
+  { type: 'dataDictionary', get label() { return tr('api.dataDictionary'); } },
+  { type: 'dataObject', get label() { return tr('api.dataObject'); } },
+  { type: 'masterData', get label() { return tr('api.masterData'); } },
   { type: 'sla', label: 'SLA' },
-  { type: 'bpmn', label: 'Process (BPMN)' },
-  { type: 'cmmn', label: 'Case (CMMN)' },
-  { type: 'dmn', label: 'Decision (DMN)' },
-  { type: 'event', label: 'Event' },
-  { type: 'channel', label: 'Channel' },
-  { type: 'document', label: 'Document' },
-  { type: 'template', label: 'Template' },
-  { type: 'action', label: 'Action' },
-  { type: 'query', label: 'Query' },
-  { type: 'security', label: 'Security' },
-  { type: 'sequence', label: 'Sequence' },
-  { type: 'dashboardComponent', label: 'Dashboard Component' },
-  { type: 'notification', label: 'Notification' },
-  { type: 'decisionService', label: 'Decision Service' },
+  { type: 'bpmn', get label() { return tr('common.processBPMN'); } },
+  { type: 'cmmn', get label() { return tr('common.caseCMMN'); } },
+  { type: 'dmn', get label() { return tr('api.decisionDMN'); } },
+  { type: 'event', get label() { return tr('common.event'); } },
+  { type: 'channel', get label() { return tr('common.channel'); } },
+  { type: 'document', get label() { return tr('api.document'); } },
+  { type: 'template', get label() { return tr('common.template'); } },
+  { type: 'action', get label() { return tr('common.action'); } },
+  { type: 'query', get label() { return tr('api.query'); } },
+  { type: 'security', get label() { return tr('api.security'); } },
+  { type: 'sequence', get label() { return tr('api.sequence'); } },
+  { type: 'dashboardComponent', get label() { return tr('api.dashboardComponent'); } },
+  { type: 'notification', get label() { return tr('api.notification'); } },
+  { type: 'decisionService', get label() { return tr('api.decisionService'); } },
 ];
 
 export interface DesignWorkspace {

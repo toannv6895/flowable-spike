@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Drawer, Input, Select } from 'antd';
 import {
@@ -16,11 +17,11 @@ import {
 
 const PER_PAGE = 20;
 const SCOPE_OPTIONS = [
-  { value: '', label: 'Scope' },
-  { value: 'user', label: 'Personal' },
-  { value: 'cmmn', label: 'Case' },
-  { value: 'bpmn', label: 'Process' },
-  { value: 'task', label: 'Task' },
+  { value: '', get label() { return tr('common.scope'); } },
+  { value: 'user', get label() { return tr('hub.personal'); } },
+  { value: 'cmmn', get label() { return tr('common.case'); } },
+  { value: 'bpmn', get label() { return tr('common.process'); } },
+  { value: 'task', get label() { return tr('common.task'); } },
 ];
 
 export function ContentPanel({ identity }: { identity: Identity }) {
@@ -87,11 +88,11 @@ export function ContentPanel({ identity }: { identity: Identity }) {
     confirmWithReason({
       title: `Delete ${item.name}?`,
       danger: true,
-      okText: 'Delete',
+      okText: tr('common.deleteb1cb'),
       onOk: async (reason) => {
         try {
           await hubApi.contentDelete(identity, item.id, reason || undefined);
-          toastSuccess('Delete ✓');
+          toastSuccess(tr('hub.delete'));
           setDetail(null);
           setNonce((n) => n + 1);
         } catch (actionError) {
@@ -103,18 +104,18 @@ export function ContentPanel({ identity }: { identity: Identity }) {
   };
 
   return (
-    <section className="hub-panel" aria-label="Content">
+    <section className="hub-panel" aria-label={tr('common.content')}>
       <div className="hub-filters">
-        <Select className="hub-filter" value={scopeType} aria-label="Scope"
-          options={SCOPE_OPTIONS}
+        <Select className="hub-filter" value={scopeType} aria-label={tr('common.scope')}
+          options={SCOPE_OPTIONS.map((o) => ({ ...o }))}
           onChange={(value) => { setScopeType(value); setPage(0); }} />
-        <Input className="hub-filter" placeholder="Type" aria-label="Type"
+        <Input className="hub-filter" placeholder={tr('common.type')} aria-label={tr('common.type')}
           value={mimeType}
           onChange={(event) => { setMimeType(event.target.value); setPage(0); }} />
-        <Input className="hub-search" placeholder="Search" aria-label="Search"
+        <Input className="hub-search" placeholder={tr('form.search')} aria-label={tr('form.search')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
-        <IconBtn label="Reload" onClick={() => setNonce((n) => n + 1)}>
+        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
           <ReloadOutlined aria-hidden />
         </IconBtn>
       </div>
@@ -135,10 +136,10 @@ export function ContentPanel({ identity }: { identity: Identity }) {
               {formatBytes(item.size)} · {formatDateTime(item.lastModifiedAt)}
             </span>
             <span className="hub-row-actions">
-              <IconBtn label="Download" onClick={() => { void download(item); }}>
+              <IconBtn label={tr('common.download')} onClick={() => { void download(item); }}>
                 <DownloadOutlined aria-hidden />
               </IconBtn>
-              <IconBtn label="Delete" danger onClick={() => deleteItem(item)}>
+              <IconBtn label={tr('common.deleteb1cb')} danger onClick={() => deleteItem(item)}>
                 <DeleteOutlined aria-hidden />
               </IconBtn>
             </span>
@@ -160,12 +161,12 @@ export function ContentPanel({ identity }: { identity: Identity }) {
               <span className="hub-row-actions">
                 <Button size="small" icon={<DownloadOutlined aria-hidden />}
                   onClick={() => { void download(detail); }}>
-                  Download
+                  {tr('common.download')}
                 </Button>
                 <Button size="small" danger
                   icon={<DeleteOutlined aria-hidden />}
                   onClick={() => deleteItem(detail)}>
-                  Delete
+                  {tr('common.deleteb1cb')}
                 </Button>
               </span>
             </div>
@@ -173,18 +174,18 @@ export function ContentPanel({ identity }: { identity: Identity }) {
               <img className="doc-preview" src={previewUrl}
                 alt={detail.name} />
             )}
-            <MetaRow label="Scope">
+            <MetaRow label={tr('common.scope')}>
               {detail.scopeType ?? '—'}
               {detail.scopeId ? ` · ${detail.scopeId}` : ''}
             </MetaRow>
-            <MetaRow label="Created">
+            <MetaRow label={tr('hub.created')}>
               {formatDateTime(detail.createdAt)}
               {detail.createdBy ? ` · ${detail.createdBy}` : ''}
             </MetaRow>
             {detail.description && (
-              <MetaRow label="Description">{detail.description}</MetaRow>
+              <MetaRow label={tr('common.description')}>{detail.description}</MetaRow>
             )}
-            <h4>Versions</h4>
+            <h4>{tr('common.versions')}</h4>
             {(detail.versions ?? []).map((version) => (
               <div key={version.id} className="hub-mini-row">
                 <span>v{version.version ?? 1}</span>
@@ -197,7 +198,7 @@ export function ContentPanel({ identity }: { identity: Identity }) {
             ))}
             {(detail.renditions?.length ?? 0) > 0 && (
               <>
-                <h4>Renditions</h4>
+                <h4>{tr('hub.renditions')}</h4>
                 {detail.renditions!.map((rendition) => (
                   <div key={rendition.id} className="hub-mini-row">
                     <span>{rendition.kind}</span>
@@ -209,7 +210,7 @@ export function ContentPanel({ identity }: { identity: Identity }) {
               </>
             )}
             <details className="hub-tech">
-              <summary>Content ID</summary>
+              <summary>{tr('hub.contentID')}</summary>
               <code>{detail.id}</code>
               {detail.definitionId && <code>{detail.definitionId}</code>}
             </details>

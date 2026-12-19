@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { useEffect, useMemo, useState } from 'react';
 import {
   AuthType,
@@ -79,26 +80,26 @@ function ParameterEditor({
       <h3>{title}</h3>
       {parameters.map((param, index) => (
         <div className="param-row" key={index}>
-          <div><label>Tên</label><input value={param.name} onChange={(e) => update(index, { name: e.target.value })} /></div>
+          <div><label>{tr('common.name60f6')}</label><input value={param.name} onChange={(e) => update(index, { name: e.target.value })} /></div>
           <div>
-            <label>Kiểu</label>
+            <label>{tr('common.typec407')}</label>
             <select value={param.type} onChange={(e) => update(index, { type: e.target.value })}>
               {PARAMETER_TYPES.map((t) => <option key={t}>{t}</option>)}
             </select>
           </div>
           <div>
-            <label>Bắt buộc</label>
+            <label>{tr('common.required')}</label>
             <select value={param.required ? 'yes' : 'no'} onChange={(e) => update(index, { required: e.target.value === 'yes' })}>
               <option value="no">—</option>
               <option value="yes">✓</option>
             </select>
           </div>
-          <div><label>Path</label><input value={param.path ?? ''} placeholder="risk.tier" onChange={(e) => update(index, { path: e.target.value })} /></div>
-          <IconBtn label="Xóa parameter" danger onClick={() => onChange(parameters.filter((_, i) => i !== index))}><DeleteOutlined /></IconBtn>
+          <div><label>{tr('serviceRegistry.path')}</label><input value={param.path ?? ''} placeholder={tr('serviceRegistry.riskTier')} onChange={(e) => update(index, { path: e.target.value })} /></div>
+          <IconBtn label={tr('serviceRegistry.deleteParameter')} danger onClick={() => onChange(parameters.filter((_, i) => i !== index))}><DeleteOutlined /></IconBtn>
         </div>
       ))}
       <button className="btn secondary" onClick={() => onChange([...parameters, emptyParameter()])}>
-        <PlusOutlined /> Param
+        <PlusOutlined /> {tr('serviceRegistry.param')}
       </button>
     </>
   );
@@ -145,91 +146,91 @@ export function DefinitionEditor({
 
   return (
     <section className="card">
-      <h2>{initial.key ? `Sửa ${initial.key}` : 'Tạo service'}<Hint text="Deploy tạo version mới." /></h2>
+      <h2>{initial.key ? tr('common.edit6d35', [initial.key]) : tr('serviceRegistry.createService')}<Hint text={tr('serviceRegistry.deployCreatesANewVersion')} /></h2>
       <div className="grid-3">
-        <div className="field"><label>Key *</label><input value={definition.key} onChange={(e) => set({ key: e.target.value })} placeholder="customerService" /></div>
-        <div className="field"><label>Tên</label><input value={definition.name ?? ''} onChange={(e) => set({ name: e.target.value })} /></div>
+        <div className="field"><label>{tr('serviceRegistry.key')}</label><input value={definition.key} onChange={(e) => set({ key: e.target.value })} placeholder="customerService" /></div>
+        <div className="field"><label>{tr('common.name60f6')}</label><input value={definition.name ?? ''} onChange={(e) => set({ name: e.target.value })} /></div>
         <div className="field">
-          <label>Loại</label>
+          <label>{tr('common.kind')}</label>
           <select value={definition.type} onChange={(e) => set({ type: e.target.value as ServiceType })}>
             {SERVICE_TYPES.map((t) => <option key={t}>{t}</option>)}
           </select>
         </div>
       </div>
       <div className="grid-2">
-        <div className="field"><label>Tenant</label><input value={definition.tenantId ?? 'default'} onChange={(e) => set({ tenantId: e.target.value })} /></div>
-        <div className="field"><label>Groups<Hint text="Phân tách bằng dấu phẩy. Trống = tất cả." /></label>
-          <input value={definition.allowedGroups.join(',')} onChange={(e) => set({ allowedGroups: e.target.value.split(',').map((s) => s.trim()) })} placeholder="finance,sales" />
+        <div className="field"><label>{tr('common.tenant')}</label><input value={definition.tenantId ?? 'default'} onChange={(e) => set({ tenantId: e.target.value })} /></div>
+        <div className="field"><label>{tr('common.groups')}<Hint text={tr('serviceRegistry.commaSeparatedBlankAll')} /></label>
+          <input value={definition.allowedGroups.join(',')} onChange={(e) => set({ allowedGroups: e.target.value.split(',').map((s) => s.trim()) })} placeholder={tr('serviceRegistry.financeSales')} />
         </div>
       </div>
       {definition.type === 'REST' && (
-        <div className="field"><label>Base URL *</label><input value={definition.baseUrl ?? ''} onChange={(e) => set({ baseUrl: e.target.value })} placeholder="http://localhost:18080" /></div>
+        <div className="field"><label>{tr('serviceRegistry.baseURLeaf5')}</label><input value={definition.baseUrl ?? ''} onChange={(e) => set({ baseUrl: e.target.value })} placeholder="http://localhost:18080" /></div>
       )}
 
-      <h3>Xác thực</h3>
+      <h3>{tr('common.auth')}</h3>
       <div className="grid-3">
         <div className="field">
-          <label>Auth type</label>
+          <label>{tr('serviceRegistry.authType')}</label>
           <select value={definition.auth?.type ?? 'NONE'} onChange={(e) => setAuth({ type: e.target.value as AuthType })}>
             {AUTH_TYPES.map((t) => <option key={t}>{t}</option>)}
           </select>
         </div>
         {(definition.auth?.type === 'BASIC') && (
-          <div className="field"><label>Username</label><input value={definition.auth?.username ?? ''} onChange={(e) => setAuth({ username: e.target.value })} /></div>
+          <div className="field"><label>{tr('serviceRegistry.username')}</label><input value={definition.auth?.username ?? ''} onChange={(e) => setAuth({ username: e.target.value })} /></div>
         )}
         {definition.auth && definition.auth.type !== 'NONE' && definition.auth.type !== 'OAUTH2' && (
-          <div className="field"><label>Secret ref</label><input value={definition.auth?.secretRef ?? ''} onChange={(e) => setAuth({ secretRef: e.target.value })} placeholder="secret://api-token" /></div>
+          <div className="field"><label>{tr('common.secretRef')}</label><input value={definition.auth?.secretRef ?? ''} onChange={(e) => setAuth({ secretRef: e.target.value })} placeholder={tr('serviceRegistry.secretApiToken')} /></div>
         )}
         {(definition.auth?.type === 'API_KEY' || definition.auth?.type === 'CUSTOM_HEADER') && (
-          <div className="field"><label>Header</label><input value={definition.auth?.headerName ?? ''} onChange={(e) => setAuth({ headerName: e.target.value })} placeholder="X-Api-Key" /></div>
+          <div className="field"><label>{tr('common.header')}</label><input value={definition.auth?.headerName ?? ''} onChange={(e) => setAuth({ headerName: e.target.value })} placeholder={tr('serviceRegistry.xApiKey')} /></div>
         )}
       </div>
       {definition.auth?.type === 'OAUTH2' && (
         <div className="grid-2">
-          <div className="field"><label>Token URL</label><input value={definition.auth?.tokenUrl ?? ''} onChange={(e) => setAuth({ tokenUrl: e.target.value })} /></div>
-          <div className="field"><label>Client ID</label><input value={definition.auth?.clientId ?? ''} onChange={(e) => setAuth({ clientId: e.target.value })} /></div>
-          <div className="field"><label>Client secret ref</label><input value={definition.auth?.clientSecretRef ?? ''} onChange={(e) => setAuth({ clientSecretRef: e.target.value })} placeholder="secret://oauth-secret" /></div>
-          <div className="field"><label>Scope</label><input value={definition.auth?.scope ?? ''} onChange={(e) => setAuth({ scope: e.target.value })} /></div>
-          <div className="field"><label>Propagation</label>
-            <select aria-label="Token propagation"
+          <div className="field"><label>{tr('serviceRegistry.tokenURL')}</label><input value={definition.auth?.tokenUrl ?? ''} onChange={(e) => setAuth({ tokenUrl: e.target.value })} /></div>
+          <div className="field"><label>{tr('common.clientID')}</label><input value={definition.auth?.clientId ?? ''} onChange={(e) => setAuth({ clientId: e.target.value })} /></div>
+          <div className="field"><label>{tr('serviceRegistry.clientSecretRef')}</label><input value={definition.auth?.clientSecretRef ?? ''} onChange={(e) => setAuth({ clientSecretRef: e.target.value })} placeholder={tr('serviceRegistry.secretOauthSecret')} /></div>
+          <div className="field"><label>{tr('common.scope')}</label><input value={definition.auth?.scope ?? ''} onChange={(e) => setAuth({ scope: e.target.value })} /></div>
+          <div className="field"><label>{tr('serviceRegistry.propagation')}</label>
+            <select aria-label={tr('serviceRegistry.tokenPropagation')}
               value={definition.auth?.propagationMode ?? 'NONE'}
               onChange={(e) => setAuth({
                 propagationMode: e.target.value as
                   NonNullable<typeof definition.auth>['propagationMode'],
               })}>
-              <option value="NONE">Client credentials</option>
-              <option value="ON_BEHALF_OF">On-behalf-of</option>
-              <option value="TOKEN_EXCHANGE">Token exchange</option>
-              <option value="PASSTHROUGH">Passthrough</option>
+              <option value="NONE">{tr('serviceRegistry.clientCredentials')}</option>
+              <option value="ON_BEHALF_OF">{tr('serviceRegistry.onBehalfOf')}</option>
+              <option value="TOKEN_EXCHANGE">{tr('serviceRegistry.tokenExchange')}</option>
+              <option value="PASSTHROUGH">{tr('serviceRegistry.passthrough')}</option>
             </select>
           </div>
-          <div className="field"><label>Audience</label><input value={definition.auth?.audience ?? ''} onChange={(e) => setAuth({ audience: e.target.value })} placeholder="api://…" /></div>
-          <div className="field"><label>Exchange URL</label><input value={definition.auth?.tokenExchangeUrl ?? ''} onChange={(e) => setAuth({ tokenExchangeUrl: e.target.value })} /></div>
+          <div className="field"><label>{tr('common.audience')}</label><input value={definition.auth?.audience ?? ''} onChange={(e) => setAuth({ audience: e.target.value })} placeholder={tr('serviceRegistry.api')} /></div>
+          <div className="field"><label>{tr('serviceRegistry.exchangeURL')}</label><input value={definition.auth?.tokenExchangeUrl ?? ''} onChange={(e) => setAuth({ tokenExchangeUrl: e.target.value })} /></div>
         </div>
       )}
 
       {operations.map((operation, index) => (
         <div key={index} style={{ borderTop: '1px solid var(--border)', marginTop: 18, paddingTop: 6 }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h3>Operation {index + 1}</h3>
+            <h3>{tr('common.operation')} {index + 1}</h3>
             {operations.length > 1 && (
-              <IconBtn label="Xóa operation" danger onClick={() => {
+              <IconBtn label={tr('serviceRegistry.deleteOperation')} danger onClick={() => {
                 const next = operations.filter((_, i) => i !== index);
                 set({ operations: Object.fromEntries(next.map((op) => [op.key, op])) });
               }}><DeleteOutlined /></IconBtn>
             )}
           </div>
           <div className="grid-3">
-            <div className="field"><label>Key *</label><input value={operation.key} onChange={(e) => setOperation(index, { key: e.target.value })} /></div>
+            <div className="field"><label>{tr('serviceRegistry.key')}</label><input value={operation.key} onChange={(e) => setOperation(index, { key: e.target.value })} /></div>
             <div className="field">
-              <label>Loại</label>
+              <label>{tr('common.kind')}</label>
               <select value={operation.type} onChange={(e) => setOperation(index, { type: e.target.value as OperationType })}>
                 {OPERATION_TYPES.map((t) => <option key={t}>{t}</option>)}
               </select>
             </div>
             {definition.type === 'REST' && (
               <div className="field">
-                <label>Method</label>
+                <label>{tr('common.method')}</label>
                 <select value={operation.method ?? 'GET'} onChange={(e) => setOperation(index, { method: e.target.value })}>
                   {METHODS.map((m) => <option key={m}>{m}</option>)}
                 </select>
@@ -238,27 +239,27 @@ export function DefinitionEditor({
           </div>
           {definition.type === 'REST' && (
             <>
-              <div className="field"><label>Path</label><input value={operation.pathTemplate ?? ''} onChange={(e) => setOperation(index, { pathTemplate: e.target.value })} placeholder="/customers/{customerId}" /></div>
-              <div className="field"><label>Body</label><textarea rows={3} value={operation.bodyTemplate ?? ''} onChange={(e) => setOperation(index, { bodyTemplate: e.target.value })} placeholder={'{"customerId":"{{customerId}}"}'} /></div>
+              <div className="field"><label>{tr('serviceRegistry.path')}</label><input value={operation.pathTemplate ?? ''} onChange={(e) => setOperation(index, { pathTemplate: e.target.value })} placeholder="/customers/{customerId}" /></div>
+              <div className="field"><label>{tr('common.body')}</label><textarea rows={3} value={operation.bodyTemplate ?? ''} onChange={(e) => setOperation(index, { bodyTemplate: e.target.value })} placeholder={'{"customerId":"{{customerId}}"}'} /></div>
             </>
           )}
           {definition.type === 'SCRIPT' && (
-            <div className="field"><label>Script<Hint text="SpEL, biến dạng #name." /></label><textarea rows={3} value={operation.script ?? ''} onChange={(e) => setOperation(index, { script: e.target.value })} placeholder="{'total': #amount * 1.21}" /></div>
+            <div className="field"><label>{tr('common.script')}<Hint text={tr('serviceRegistry.spELVariablesAsName')} /></label><textarea rows={3} value={operation.script ?? ''} onChange={(e) => setOperation(index, { script: e.target.value })} placeholder={tr('serviceRegistry.totalAmount121')} /></div>
           )}
           {definition.type === 'DATABASE' && (
-            <div className="field"><label>SQL<Hint text="Chỉ SELECT, tham số :name." /></label><textarea rows={3} value={operation.sql ?? ''} onChange={(e) => setOperation(index, { sql: e.target.value })} /></div>
+            <div className="field"><label>SQL<Hint text={tr('serviceRegistry.sELECTOnlyNameParameters')} /></label><textarea rows={3} value={operation.sql ?? ''} onChange={(e) => setOperation(index, { sql: e.target.value })} /></div>
           )}
           {definition.type === 'BEAN' && (
-            <div className="field"><label>Bean</label><input value={operation.beanName ?? ''} onChange={(e) => setOperation(index, { beanName: e.target.value })} /></div>
+            <div className="field"><label>{tr('serviceRegistry.bean')}</label><input value={operation.beanName ?? ''} onChange={(e) => setOperation(index, { beanName: e.target.value })} /></div>
           )}
           {definition.type === 'EXPRESSION' && (
-            <div className="field"><label>Expression</label><textarea rows={2} value={operation.script ?? ''} onChange={(e) => setOperation(index, { script: e.target.value })} /></div>
+            <div className="field"><label>{tr('common.expression')}</label><textarea rows={2} value={operation.script ?? ''} onChange={(e) => setOperation(index, { script: e.target.value })} /></div>
           )}
-          <ParameterEditor title="Input" parameters={operation.inputParameters}
+          <ParameterEditor title={tr('common.input')} parameters={operation.inputParameters}
             onChange={(inputParameters) => setOperation(index, { inputParameters })} />
-          <ParameterEditor title="Output" parameters={operation.outputParameters}
+          <ParameterEditor title={tr('common.output')} parameters={operation.outputParameters}
             onChange={(outputParameters) => setOperation(index, { outputParameters })} />
-          <ParameterEditor title="Error" parameters={operation.errorParameters}
+          <ParameterEditor title={tr('common.error')} parameters={operation.errorParameters}
             onChange={(errorParameters) => setOperation(index, { errorParameters })} />
         </div>
       ))}
@@ -266,9 +267,9 @@ export function DefinitionEditor({
         <button className="btn secondary" onClick={() => {
           const next = [...operations, { ...emptyOperation(), key: `operation${operations.length + 1}` }];
           set({ operations: Object.fromEntries(next.map((op) => [op.key, op])) });
-        }}><PlusOutlined /> Operation</button>
+        }}><PlusOutlined /> {tr('common.operation')}</button>
         <span style={{ flex: 1 }} />
-        <button className="btn secondary" onClick={onCancel}>Hủy</button>
+        <button className="btn secondary" onClick={onCancel}>{tr('common.cancel')}</button>
         <button className="btn" onClick={() => void save().catch(() => undefined)} disabled={saving || !definition.key}>
           {saving ? 'Deploy…' : 'Deploy'}
         </button>

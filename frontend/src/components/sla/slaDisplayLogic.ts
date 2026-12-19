@@ -1,18 +1,23 @@
 import type { Holiday, SlaDefinition } from '../../api/types';
 
-// Hiển thị SLA: ngày giờ VI cố định dd/MM/yyyy HH:mm (không phụ thuộc
-// locale máy), UUID thô gập sau details, holidays sửa từng ngày nhưng
+// Hiển thị SLA: ngày giờ theo locale app (VI dd/MM/yyyy, EN MM/dd/yyyy),
+// UUID thô gập sau details, holidays sửa từng ngày nhưng
 // round-trip nguyên dữ liệu backend (import JSON, không qua CSV trần).
+import { getLocale } from '../../i18n';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** dd/MM/yyyy HH:mm theo giờ local; rỗng/sai -> '—'. */
+/** Ngày giờ theo locale app, giờ local; rỗng/sai -> '—'. */
 export function formatViDateTime(value?: string | null): string {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} `
-    + `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const day = pad(date.getDate());
+  const month = pad(date.getMonth() + 1);
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return getLocale() === 'vi'
+    ? `${day}/${month}/${date.getFullYear()} ${time}`
+    : `${month}/${day}/${date.getFullYear()} ${time}`;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useEffect, useState } from 'react';
 import {
   ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined, SaveOutlined,
@@ -122,7 +123,7 @@ export function WorkspaceAppSettings(props: {
         pages: sortPages(config.pages),
       });
       setConfig({ ...saved, pages: sortPages(saved.pages) });
-      toastSuccess('Workspace App ✓');
+      toastSuccess(tr('workspaceApp.workspaceApp'));
     } catch (error) {
       toastError(describeError(error));
     } finally {
@@ -137,17 +138,17 @@ export function WorkspaceAppSettings(props: {
       onClose={props.onClose}
       width={840}
       extra={(
-        <IconBtn label="Lưu" disabled={!config || saving} onClick={() => void save()}>
+        <IconBtn label={tr('common.save')} disabled={!config || saving} onClick={() => void save()}>
           <SaveOutlined />
         </IconBtn>
       )}
     >
-      {!config && <p className="muted">Loading…</p>}
+      {!config && <p className="muted">{tr('common.loading01fc')}</p>}
       {config && (
         <div className="workspace-app-settings">
           <div className="field row" style={{ gap: 10, alignItems: 'center' }}>
             <Switch
-              aria-label="Bật Workspace App"
+              aria-label={tr('workspaceApp.enableWorkspaceApp')}
               checked={config.enabled}
               onChange={(enabled) => patch({ enabled })}
             />
@@ -160,14 +161,14 @@ export function WorkspaceAppSettings(props: {
                 onChange={(e) => patch({ urlSegment: e.target.value })} />
             </div>
             <div className="field">
-              <label htmlFor="wa-icon">Icon</label>
+              <label htmlFor="wa-icon">{tr('common.icon')}</label>
               <select id="wa-icon" value={config.icon}
                 onChange={(e) => patch({ icon: e.target.value })}>
                 {ICONS.map((icon) => <option key={icon} value={icon}>{icon}</option>)}
               </select>
             </div>
             <div className="field">
-              <label htmlFor="wa-theme">Theme</label>
+              <label htmlFor="wa-theme">{tr('workspaceApp.theme')}</label>
               <span className="row">
                 <select id="wa-theme" value={workspaceTheme(config.theme).name}
                   onChange={(e) => patch({ theme: e.target.value })}>
@@ -180,29 +181,29 @@ export function WorkspaceAppSettings(props: {
               </span>
             </div>
             <div className="field">
-              <label htmlFor="wa-order">Order</label>
+              <label htmlFor="wa-order">{tr('workspaceApp.order')}</label>
               <input id="wa-order" type="number" value={config.order}
                 onChange={(e) => patch({ order: Number(e.target.value) || 0 })} />
             </div>
             <div className="field">
-              <label htmlFor="wa-users">Users</label>
-              <input id="wa-users" value={usersAccess} placeholder="user1, user2"
+              <label htmlFor="wa-users">{tr('common.users')}</label>
+              <input id="wa-users" value={usersAccess} placeholder={tr('workspaceApp.user1User2')}
                 onChange={(e) => setUsersAccess(e.target.value)} />
             </div>
             <div className="field">
-              <label htmlFor="wa-groups">Groups</label>
-              <input id="wa-groups" value={groupsAccess} placeholder="managers, approvers"
+              <label htmlFor="wa-groups">{tr('common.groups')}</label>
+              <input id="wa-groups" value={groupsAccess} placeholder={tr('workspaceApp.managersApprovers')}
                 onChange={(e) => setGroupsAccess(e.target.value)} />
             </div>
           </div>
 
-          <h3>Pages</h3>
+          <h3>{tr('workspaceApp.pages')}</h3>
           {config.pages.map((page, index) => (
             <div key={page.pageKey} className="workspace-app-page-row">
               <code title={page.pageKey}>{page.pageKey}</code>
               <input aria-label={`URL ${page.pageKey}`} title="URL" value={page.urlSegment}
                 onChange={(e) => patchPage(index, { urlSegment: e.target.value })} />
-              <input aria-label={`Label VI ${page.pageKey}`} title="Label VI"
+              <input aria-label={`Label VI ${page.pageKey}`} title={tr('common.labelVI')}
                 value={typeof page.label === 'string' ? page.label : page.label.vi ?? ''}
                 onChange={(e) => patchPage(index, {
                   label: {
@@ -210,7 +211,7 @@ export function WorkspaceAppSettings(props: {
                     en: typeof page.label === 'string' ? page.label : page.label.en ?? '',
                   },
                 })} />
-              <input aria-label={`Label EN ${page.pageKey}`} title="Label EN"
+              <input aria-label={`Label EN ${page.pageKey}`} title={tr('common.labelEN')}
                 value={typeof page.label === 'string' ? page.label : page.label.en ?? ''}
                 onChange={(e) => patchPage(index, {
                   label: {
@@ -218,20 +219,20 @@ export function WorkspaceAppSettings(props: {
                     en: e.target.value,
                   },
                 })} />
-              <input aria-label={`Order ${page.pageKey}`} title="Order" type="number"
+              <input aria-label={`Order ${page.pageKey}`} title={tr('workspaceApp.order')} type="number"
                 value={page.order}
                 onChange={(e) => patchPage(index, { order: Number(e.target.value) || 0 })} />
-              <input aria-label={`Groups ${page.pageKey}`} title="Groups"
+              <input aria-label={`Groups ${page.pageKey}`} title={tr('common.groups')}
                 value={csv(page.accessPermissions)} placeholder="groups"
                 onChange={(e) => patchPage(index, {
                   accessPermissions: parseCsv(e.target.value),
                 })} />
               <span className="row">
-                <IconBtn label="Lên" disabled={index === 0}
+                <IconBtn label={tr('common.up')} disabled={index === 0}
                   onClick={() => movePage(index, -1)}><ArrowUpOutlined /></IconBtn>
-                <IconBtn label="Xuống" disabled={index === config.pages.length - 1}
+                <IconBtn label={tr('common.down')} disabled={index === config.pages.length - 1}
                   onClick={() => movePage(index, 1)}><ArrowDownOutlined /></IconBtn>
-                <IconBtn label="Gỡ" danger
+                <IconBtn label={tr('workspaceApp.remove')} danger
                   onClick={() => patch({
                     pages: config.pages.filter((_, i) => i !== index),
                   })}><DeleteOutlined /></IconBtn>
@@ -240,7 +241,7 @@ export function WorkspaceAppSettings(props: {
           ))}
           {available.length > 0 && (
             <div className="row" style={{ marginTop: 10 }}>
-              <select aria-label="Page" title="Page" value={addKey}
+              <select aria-label={tr('common.page')} title={tr('common.page')} value={addKey}
                 onChange={(e) => setAddKey(e.target.value)}>
                 <option value="">{resolveLabel(
                   { vi: 'Chọn page', en: 'Select page' }, 'vi')}</option>
@@ -250,7 +251,7 @@ export function WorkspaceAppSettings(props: {
                   </option>
                 ))}
               </select>
-              <IconBtn label="Thêm page" onClick={addPage}><PlusOutlined /></IconBtn>
+              <IconBtn label={tr('workspaceApp.addPage')} onClick={addPage}><PlusOutlined /></IconBtn>
             </div>
           )}
         </div>

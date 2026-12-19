@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Dropdown, Modal } from 'antd';
 import { MoreOutlined, ThunderboltOutlined } from '@ant-design/icons';
@@ -61,8 +62,8 @@ export function useActionExecutor(identity: Identity, locale: Locale,
     if (action.ignoreConfirmationMessage === false) {
       Modal.confirm({
         title: action.name,
-        okText: locale === 'en' ? 'Run' : 'Chạy',
-        cancelText: locale === 'en' ? 'Cancel' : 'Huỷ',
+        okText: tr('modelTypes.run'),
+        cancelText: tr('common.cancela4b6'),
         onOk: () => execute(action, scope).catch(() => undefined),
       });
       return;
@@ -72,8 +73,8 @@ export function useActionExecutor(identity: Identity, locale: Locale,
 
   const formModal = (
     <Modal open={Boolean(formAction)} title={formAction?.name}
-      okText={locale === 'en' ? 'Run' : 'Chạy'}
-      cancelText={locale === 'en' ? 'Cancel' : 'Huỷ'}
+      okText={tr('modelTypes.run')}
+      cancelText={tr('common.cancela4b6')}
       confirmLoading={busy}
       onCancel={() => { setFormAction(null); setFormSchema(null); }}
       onOk={() => {
@@ -132,7 +133,7 @@ export function WorkActions({ identity, locale, scopeType, scopeId,
   if (menu.length === 0 && quick.length === 0) return formModal;
   const scope = { scopeType, scopeId };
   return (
-    <span className="work-actions-row" aria-label="Actions">
+    <span className="work-actions-row" aria-label={tr('common.actions')}>
       {quick.map((action) => (
         <Button key={action.key} size="small"
           icon={<ThunderboltOutlined aria-hidden />}
@@ -152,7 +153,7 @@ export function WorkActions({ identity, locale, scopeType, scopeId,
             if (action) void run(action, scope).then(load);
           },
         }}>
-          <Button size="small" aria-label="Action menu"
+          <Button size="small" aria-label={tr('modelTypes.actionMenu')}
             icon={<MoreOutlined aria-hidden />} />
         </Dropdown>
       )}

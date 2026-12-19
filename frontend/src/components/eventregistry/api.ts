@@ -1,4 +1,5 @@
 // Client API cho Channel/Event: identity header như các module khác.
+import { t as tr } from '../../i18n';
 import { Identity } from '../../api/types';
 import { identityHeaders } from '../../formspike/api';
 import {
@@ -39,7 +40,7 @@ async function request<T>(
     });
   } catch {
     throw new EventApiError('NETWORK_ERROR',
-      'Không kết nối được backend Channel/Event.', 0);
+      tr('eventRegistry.cannotConnectToTheChannelEventBackend'), 0);
   }
   if (response.status === 204) {
     return undefined as T;

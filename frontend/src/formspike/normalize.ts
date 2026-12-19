@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { fileDownloadUrl, pageDataUrl } from './constants';
 import {
   FormComponent,
@@ -457,7 +458,7 @@ export function normalizeWorkTasks(payload: unknown): WorkTask[] {
       : [];
   return items.filter(isRecord).map((item) => ({
     taskId: String(item.taskId ?? item.id ?? ''),
-    name: asString(item.name) ?? asString(item.taskName) ?? '(không tên)',
+    name: asString(item.name) ?? asString(item.taskName) ?? tr('form.noName'),
     assignee: asString(item.assignee) ?? null,
     createTime: asString(item.createTime) ?? null,
     dueDate: asString(item.dueDate) ?? null,
@@ -699,7 +700,7 @@ export function normalizeWorkInstances(
     id: String(item.id ?? item.instanceId ?? ''),
     scopeType,
     definitionKey: asString(item[keyField]) ?? asString(item.definitionKey) ?? '',
-    name: asString(item.name) ?? asString(item[keyField]) ?? '(không tên)',
+    name: asString(item.name) ?? asString(item[keyField]) ?? tr('form.noName'),
     startTime: asString(item.startTime) ?? asString(item.createTime) ?? null,
     startedBy: asString(item.startedBy) ?? null,
     businessKey: asString(item.businessKey) ?? null,

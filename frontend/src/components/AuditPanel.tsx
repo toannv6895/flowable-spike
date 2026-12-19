@@ -1,5 +1,6 @@
 // Unified audit panel (Hub/Identity) ít chữ: lọc category/actor/action,
 // export CSV/JSON. GET /api/audit, GET /api/audit/export.
+import { formatDateTime, t as tr } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import {
   DownloadOutlined, ReloadOutlined, UnorderedListOutlined,
@@ -24,7 +25,7 @@ const CATEGORIES = [
 const shortTime = (value: string): string => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value
-    : date.toLocaleString('vi-VN', {
+    : formatDateTime(date, {
       day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
     });
 };
@@ -90,30 +91,30 @@ export function AuditPanel({ identity }: { identity: Identity }) {
   };
 
   return (
-    <section className="audit-panel" aria-label="Audit">
+    <section className="audit-panel" aria-label={tr('common.audit')}>
       <div className="assignment-row">
-        <UnorderedListOutlined aria-hidden /> Audit
+        <UnorderedListOutlined aria-hidden /> {tr('common.audit')}
         <Select<string>
-          aria-label="Audit category"
+          aria-label={tr('audit.auditCategory')}
           value={category}
           allowClear
           placeholder="category"
           onChange={setCategory}
           options={CATEGORIES.map((c) => ({ value: c, label: c }))}
         />
-        <Input aria-label="Audit actor" placeholder="actor" value={actor}
+        <Input aria-label={tr('audit.auditActor')} placeholder="actor" value={actor}
           onChange={(e) => setActor(e.target.value)}
           onPressEnter={() => void load()} />
-        <Input aria-label="Audit action" placeholder="action" value={action}
+        <Input aria-label={tr('audit.auditAction')} placeholder="action" value={action}
           onChange={(e) => setAction(e.target.value)}
           onPressEnter={() => void load()} />
-        <IconBtn label="Reload audit" onClick={() => void load()}>
+        <IconBtn label={tr('audit.reloadAudit')} onClick={() => void load()}>
           <ReloadOutlined spin={loading} aria-hidden />
         </IconBtn>
-        <IconBtn label="Export audit CSV" onClick={() => void exportAs('csv')}>
+        <IconBtn label={tr('audit.exportAuditCSV')} onClick={() => void exportAs('csv')}>
           <DownloadOutlined aria-hidden /> CSV
         </IconBtn>
-        <IconBtn label="Export audit JSON"
+        <IconBtn label={tr('audit.exportAuditJSON')}
           onClick={() => void exportAs('json')}>
           <DownloadOutlined aria-hidden /> JSON
         </IconBtn>
@@ -121,8 +122,8 @@ export function AuditPanel({ identity }: { identity: Identity }) {
       <table className="audit-table">
         <thead>
           <tr>
-            <th>Time</th><th>Category</th><th>Action</th><th>Actor</th>
-            <th>Resource</th><th>Outcome</th>
+            <th>{tr('common.time')}</th><th>{tr('common.category')}</th><th>{tr('common.action')}</th><th>{tr('audit.actor')}</th>
+            <th>{tr('audit.resource')}</th><th>{tr('audit.outcome')}</th>
           </tr>
         </thead>
         <tbody>

@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
@@ -147,11 +148,11 @@ function detailedGraphDiff(
         ),
         ...changedFields(old.props, node.props).map((f) => `props.${f}`),
       ];
-      const friendly = fields.map((f) => f === 'x' || f === 'y' ? 'vị trí'
-        : f === 'label' ? 'tên' : f.replace(/^props\./, ''));
+      const friendly = fields.map((f) => f === 'x' || f === 'y' ? tr('common.position')
+        : f === 'label' ? tr('common.name') : f.replace(/^props\./, ''));
       items.push({
         kind: 'change',
-        label: `${node.label || node.id}: ${[...new Set(friendly)].join(', ') || 'thuộc tính'}`,
+        label: `${node.label || node.id}: ${[...new Set(friendly)].join(', ') || tr('common.properties')}`,
         nodeId: node.id,
       });
     }
@@ -250,7 +251,7 @@ function BpmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
   });
 
   return (
-    <svg className="bpmn-minimap" aria-label="Minimap" role="img"
+    <svg className="bpmn-minimap" aria-label={tr('common.minimap')} role="img"
       viewBox={`${minX} ${minY} ${boundsW} ${boundsH}`}
       preserveAspectRatio="xMidYMid meet"
       onPointerDown={(event) => {
@@ -302,7 +303,7 @@ function BpmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
         );
       })}
       {viewport && (
-        <rect className="bpmn-minimap-viewport" aria-label="Viewport"
+        <rect className="bpmn-minimap-viewport" aria-label={tr('common.viewport')}
           x={viewport.x} y={viewport.y}
           width={viewport.width} height={viewport.height}
           fill="rgba(14,116,144,0.08)" stroke="#0e7490"
@@ -392,7 +393,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   useEffect(() => {
     if (lockError && lockToastShown.current !== lockError) {
       lockToastShown.current = lockError;
-      toastActionError(lockError, 'Tải bản mới nhất', () => {
+      toastActionError(lockError, tr('bpmn.loadLatestVersion'), () => {
         void reloadLatestRef.current();
       });
     }
@@ -426,8 +427,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
 
   useEffect(() => { versionRef.current = version; }, [version]);
 
-  const missingDefinitionWarning = `Chưa có definition BPMN '${key}' trên server (404)`
-    + ' — đang hiển thị graph mặc định chưa lưu. Bấm Save để tạo definition mới.';
+  const missingDefinitionWarning = tr('bpmn.noBPMNDefinitionOnTheServer404', [key])
+    + tr('common.showingTheUnsavedDefaultGraphClickSave');
 
   // Load definition theo refKey; 404 -> graph mặc định chưa lưu + warning rõ
   // (không toast success/graph lặng lẽ), Save vẫn tạo mới được.
@@ -473,8 +474,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         if (cancelled) return;
         setLock(null);
         setLockError(e instanceof FormApiError && e.status === 409
-          ? `Model đang bị khóa: ${e.message} Sửa local được nhưng Save sẽ bị chặn.`
-          : `Không lấy được lock: ${describeError(e)}`);
+          ? tr('bpmn.modelIsLockedLocalEditingIsAllowed', [e.message])
+          : tr('common.couldNotAcquireLock', [describeError(e)]));
         modelingApi.getLock(identityRef.current, 'bpmn', key)
           .then((current) => { if (!cancelled) setLock(current); })
           .catch(() => undefined);
@@ -494,7 +495,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         // nuốt im lặng (cùng text với getDefinition nên toast không trùng).
         setWarning(isNotFound(e)
           ? missingDefinitionWarning
-          : `Không tải được danh sách version BPMN '${key}': ${describeError(e)}`);
+          : tr('bpmn.couldNotLoadBPMNVersionList', [key, describeError(e)]));
       });
     return () => {
       cancelled = true;
@@ -516,7 +517,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       modelingApi.acquireLock(identityRef.current, 'bpmn', key)
         .then(setLock)
         .catch((e: unknown) => setLockError(
-          `Mất lock: ${describeError(e)}`));
+          tr('common.lockLost', [describeError(e)])));
     }, 60000);
     return () => window.clearInterval(timer);
   }, [lock?.locked, lock?.owner, identity.user, key]);
@@ -589,7 +590,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       void run(async () => {
         await applyXml();
         setEditMode('canvas');
-        setNotice('Đã áp XML vào canvas.');
+        setNotice(tr('bpmn.xMLAppliedToTheCanvas'));
       });
     }
   };
@@ -619,8 +620,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         modelingApi.getLock(identityRef.current, 'bpmn', key)
           .then(setLock).catch(() => undefined);
         throw new Error(
-          `Xung đột khi lưu (${e.errorCode}): ${e.message} `
-          + 'Mở Diff để so version server, hoặc tải lại bản mới nhất.');
+          tr('bpmn.saveConflict', [e.errorCode, e.message])
+          + tr('bpmn.openDiffToCompareServerVersionsOr'));
       }
       throw e;
     }
@@ -641,11 +642,11 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     const me = identity.user || 'anonymous';
     if (lock?.locked && lock.owner === me) {
       setLock(await modelingApi.releaseLock(identity, 'bpmn', key));
-      setNotice('Đã nhả lock.');
+      setNotice(tr('common.lockReleased'));
     } else {
       setLock(await modelingApi.acquireLock(identity, 'bpmn', key));
       setLockError(null);
-      setNotice('Đã giữ lock model.');
+      setNotice(tr('bpmn.modelLockHeld'));
     }
   });
 
@@ -661,7 +662,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     setWarning(null);
     setSelection(null);
     setCanvasEpoch((epoch) => epoch + 1);
-    setNotice(`Đã tải bản mới nhất v${definition.version} (bỏ sửa local).`);
+    setNotice(tr('bpmn.loadedTheLatestVLocalEditsDiscarded', [definition.version]));
   });
   reloadLatestRef.current = reloadLatest;
 
@@ -677,7 +678,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     const graphA = normalizeBpmnGraph(parseContent(a.content));
     const graphB = normalizeBpmnGraph(parseContent(b.content));
     if (!graphA || !graphB) {
-      throw new Error('Version server không có graph content để diff.');
+      throw new Error(tr('common.theServerVersionHasNoGraphContent'));
     }
     const items = detailedGraphDiff(graphA, graphB);
     setServerDiff(items);
@@ -704,7 +705,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     if (dirty || version == null || !definitionHasXml) await save();
     const result = await modelingApi.deployBpmn(identity, key);
     setDeployedVersion(result.version);
-    setNotice(`Đã deploy ${result.key} v${result.version} (${result.deploymentId}).`);
+    setNotice(tr('bpmn.deployedV', [result.key, result.version, result.deploymentId]));
   };
 
   const onValidate = () => run(async () => {
@@ -715,8 +716,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     });
     setProblems(result.problems ?? []);
     setShowProblems(true);
-    if (result.valid) toastSuccess('Validate OK.');
-    else toastWarning(`Validate có ${result.problems?.length ?? 0} problem.`);
+    if (result.valid) toastSuccess(tr('common.validateOK'));
+    else toastWarning(tr('common.validateFoundProblems', [result.problems?.length ?? 0]));
   });
 
   const onStart = () => run(async () => {
@@ -724,7 +725,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     if (dirty || deployedVersion == null) await deploy();
     const result = await modelingApi.startBpmn(identity, key, variables);
     setStartResult(JSON.stringify(result, null, 2));
-    setNotice(`Đã start ${result.processDefinitionKey}: ${result.processInstanceId}`);
+    setNotice(tr('common.startedfa5d', [result.processDefinitionKey, result.processInstanceId]));
   });
 
   const onExport = () => run(async () => {
@@ -742,9 +743,9 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       setGraph(imported);
       setSelection(null);
       setCanvasEpoch((epoch) => epoch + 1);
-      setNotice(`Đã import ${file.name} — Save/Deploy.`);
+      setNotice(tr('common.importedSaveDeploy', [file.name]));
     } catch (e) {
-      setError(`Import lỗi: ${describeError(e)}`);
+      setError(tr('bpmn.importError', [describeError(e)]));
     }
   };
 
@@ -806,35 +807,35 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     <section className="card modeling-editor">
       <div className="modeling-toolbar">
         <CanvasXmlToggle mode={editMode} onMode={switchMode} />
-        <IconBtn label="Undo" disabled={!canUndoRedo.undo || editMode === 'xml'}
+        <IconBtn label={tr('common.undo')} disabled={!canUndoRedo.undo || editMode === 'xml'}
           onClick={() => editorRef.current?.undo()}><UndoOutlined /></IconBtn>
-        <IconBtn label="Redo" disabled={!canUndoRedo.redo}
+        <IconBtn label={tr('common.redo')} disabled={!canUndoRedo.redo}
           onClick={() => editorRef.current?.redo()}><RedoOutlined /></IconBtn>
-        <IconBtn label="Zoom fit"
+        <IconBtn label={tr('common.zoomFit')}
           onClick={() => editorRef.current?.zoomFit()}><ExpandOutlined /></IconBtn>
-        <IconBtn label="Zoom in"
+        <IconBtn label={tr('common.zoomIn')}
           onClick={() => editorRef.current?.zoomBy(1.2)}><ZoomInOutlined /></IconBtn>
-        <IconBtn label="Zoom out"
+        <IconBtn label={tr('common.zoomOut')}
           onClick={() => editorRef.current?.zoomBy(1 / 1.2)}><ZoomOutOutlined /></IconBtn>
-        <IconBtn label="Xóa phần tử đang chọn" danger disabled={!selection}
+        <IconBtn label={tr('bpmn.deleteSelectedElement')} danger disabled={!selection}
           onClick={() => editorRef.current?.removeSelected()}><DeleteOutlined /></IconBtn>
-        <IconBtn label="Lasso chọn nhiều" onClick={() => editorRef.current?.startLasso()}>
+        <IconBtn label={tr('bpmn.lassoMultiSelect')} onClick={() => editorRef.current?.startLasso()}>
           <SelectOutlined /></IconBtn>
-        <IconBtn label="Căn trái (chọn ≥2)" onClick={() => editorRef.current?.alignSelected('left')}>
+        <IconBtn label={tr('bpmn.alignLeftSelect2')} onClick={() => editorRef.current?.alignSelected('left')}>
           <AlignLeftOutlined /></IconBtn>
-        <IconBtn label="Căn giữa dọc" onClick={() => editorRef.current?.alignSelected('center')}>
+        <IconBtn label={tr('bpmn.alignMiddleVertically')} onClick={() => editorRef.current?.alignSelected('center')}>
           <AlignCenterOutlined /></IconBtn>
-        <IconBtn label="Căn phải" onClick={() => editorRef.current?.alignSelected('right')}>
+        <IconBtn label={tr('common.alignRight')} onClick={() => editorRef.current?.alignSelected('right')}>
           <AlignRightOutlined /></IconBtn>
-        <IconBtn label="Căn giữa ngang" onClick={() => editorRef.current?.alignSelected('middle')}>
+        <IconBtn label={tr('common.alignCenterHorizontally')} onClick={() => editorRef.current?.alignSelected('middle')}>
           <VerticalAlignMiddleOutlined /></IconBtn>
-        <IconBtn label="Phân bố đều ngang (chọn ≥3)" onClick={() => editorRef.current?.distributeSelected('x')}>
+        <IconBtn label={tr('bpmn.distributeEvenlyHorizontallySelect3')} onClick={() => editorRef.current?.distributeSelected('x')}>
           <ColumnWidthOutlined /></IconBtn>
-        <IconBtn label="Auto-layout" onClick={() => editorRef.current?.autoLayout()}>
+        <IconBtn label={tr('common.autoLayout')} onClick={() => editorRef.current?.autoLayout()}>
           <LayoutOutlined /></IconBtn>
         <span className="bpmn-search">
           <SearchOutlined aria-hidden />
-          <input value={search} aria-label="Tìm element" placeholder="Tìm…"
+          <input value={search} aria-label={tr('common.searchElements')} placeholder={tr('common.search7bed')}
             onChange={(e) => setSearch(e.target.value)} />
           {searchResults.length > 0 && (
             <span className="bpmn-search-results">
@@ -850,49 +851,49 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
             </span>
           )}
         </span>
-        <IconBtn label="Minimap" active={showMinimap}
+        <IconBtn label={tr('common.minimap')} active={showMinimap}
           onClick={() => setShowMinimap((v) => !v)}><ExpandOutlined /></IconBtn>
         {hasChoreography && (
-          <IconBtn label="Diagram choreography riêng (lọc choreography/conversation)"
+          <IconBtn label={tr('bpmn.separateChoreographyDiagramFiltersChoreographyConver')}
             active={choreoOnly}
             onClick={() => setChoreoOnly((v) => !v)}><SwapOutlined /></IconBtn>
         )}
-        <IconBtn label={`Diff bản đã lưu (${diff.length})`} active={showDiff}
+        <IconBtn label={tr('bpmn.diffSavedVersion', [diff.length])} active={showDiff}
           onClick={() => setShowDiff((v) => !v)}><ColumnWidthOutlined /></IconBtn>
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         <ModelingLockButton lock={lock} me={identity.user || 'anonymous'}
           disabled={busy || loading} onToggle={() => void toggleLock()} />
-        <IconBtn label="Lưu definition" disabled={busy || loading}
+        <IconBtn label={tr('common.saveDefinition')} disabled={busy || loading}
           onClick={() => void run(async () => {
-            setNotice(`Đã lưu ${key} v${await save()}.`);
+            setNotice(tr('common.savedV', [key, await save()]));
           })}><SaveOutlined /></IconBtn>
         <button type="button" className="btn secondary builder-mini"
-          disabled={busy || loading} aria-label="Validate"
+          disabled={busy || loading} aria-label={tr('common.validate')}
           onClick={() => void onValidate()}>
-          <CheckCircleOutlined aria-hidden /> Validate
+          <CheckCircleOutlined aria-hidden /> {tr('common.validate')}
           {problemCount > 0 && (
             <span className="problem-badge" aria-label={`${problemCount} problem`}>
               {problemCount}
             </span>
           )}</button>
         <button type="button" className="btn builder-mini"
-          disabled={busy || loading} aria-label="Deploy"
+          disabled={busy || loading} aria-label={tr('common.deploy')}
           onClick={() => void run(deploy)}>
-          <RocketOutlined aria-hidden /> Deploy</button>
-        <IconBtn label="Start process thử" active={showStart}
+          <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
+        <IconBtn label={tr('bpmn.testStartProcess')} active={showStart}
           onClick={() => setShowStart((v) => !v)}><PlayCircleOutlined /></IconBtn>
-        <IconBtn label="Token simulation" active={showSim}
+        <IconBtn label={tr('bpmn.tokenSimulation')} active={showSim}
           onClick={() => {
             setShowSim((v) => !v);
             if (!showSim && !simRef.current) resetSim();
           }}><StepForwardOutlined /></IconBtn>
-        <IconBtn label="Export BPMN XML" disabled={busy}
+        <IconBtn label={tr('bpmn.exportBPMNXML')} disabled={busy}
           onClick={() => void onExport()}><DownloadOutlined /></IconBtn>
-        <IconBtn label="Import BPMN XML"
+        <IconBtn label={tr('bpmn.importBPMNXML')}
           onClick={() => fileRef.current?.click()}><UploadOutlined /></IconBtn>
         <input ref={fileRef} type="file" accept=".bpmn,.xml" hidden
-          aria-label="Import BPMN XML"
+          aria-label={tr('bpmn.importBPMNXML')}
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) void onImport(file);
@@ -901,10 +902,10 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       </div>
 
       {showProblems && (localProblemItems.length > 0 || problems.length > 0) && (
-        <ul className="modeling-problems" aria-label="Problems">
+        <ul className="modeling-problems" aria-label={tr('common.problems')}>
           <li className="modeling-problems-head">
-            <span>Problems ({problemCount})</span>
-            <IconBtn label="Đóng problems" onClick={() => setShowProblems(false)}>
+            <span>{tr('common.problems7f58')}{problemCount})</span>
+            <IconBtn label={tr('common.closeProblems')} onClick={() => setShowProblems(false)}>
               <CloseOutlined /></IconBtn>
           </li>
           {localProblemItems.map((item, index) => (
@@ -934,7 +935,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         style={editMode === 'xml' ? { display: 'none' } : undefined}>
         <ModelingPalette ariaLabel="Palette BPMN"
           dragMime="application/x-bpmn-node"
-          hint="Nối flow: chọn node rồi kéo icon nối trên context pad. Boundary kéo thả lên task để gắn."
+          hint={tr('bpmn.connectFlowSelectANodeThenDrag')}
           groups={BPMN_PALETTE_GROUPS.map((group) => ({
             name: group,
             items: (Object.keys(BPMN_NODE_TYPES) as BpmnNodeType[])
@@ -967,52 +968,52 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
             }
           }}>
           {loading
-            ? <p className="muted">Đang tải…</p>
+            ? <p className="muted">{tr('common.loading01fc')}</p>
             : <div ref={canvasRef} className="bpmn-canvas" tabIndex={0}
-              aria-label="Canvas BPMN" />}
+              aria-label={tr('bpmn.canvasBPMN')} />}
           {showDiff && (
-            <div className="bpmn-diff-panel" aria-label="Revision diff">
+            <div className="bpmn-diff-panel" aria-label={tr('common.revisionDiff')}>
               <div className="bpmn-diff-controls">
                 <SwapOutlined aria-hidden />
-                <select aria-label="Diff từ version" value={diffA ?? ''}
+                <select aria-label={tr('common.diffFromVersion')} value={diffA ?? ''}
                   onChange={(e) => setDiffA(Number(e.target.value))}>
                   {serverVersions.map((v) => (
                     <option key={v} value={v}>v{v}</option>
                   ))}
                 </select>
                 <span aria-hidden>→</span>
-                <select aria-label="Diff tới version" value={diffB ?? ''}
+                <select aria-label={tr('common.diffToVersion')} value={diffB ?? ''}
                   onChange={(e) => setDiffB(Number(e.target.value))}>
                   {serverVersions.map((v) => (
                     <option key={v} value={v}>v{v}</option>
                   ))}
                 </select>
-                <IconBtn label="So sánh hai version"
+                <IconBtn label={tr('common.compareTwoVersions')}
                   disabled={busy || serverVersions.length === 0}
                   onClick={() => void loadServerDiff()}>
                   <PlayCircleOutlined /></IconBtn>
-                <span className="bpmn-diff-counts" aria-label="Tóm tắt diff">
+                <span className="bpmn-diff-counts" aria-label={tr('common.diffSummary')}>
                   <span className="add">+{serverDiff?.filter((i) => i.kind === 'add').length ?? 0}</span>
                   <span className="change">~{serverDiff?.filter((i) => i.kind === 'change').length ?? 0}</span>
                   <span className="remove">−{serverDiff?.filter((i) => i.kind === 'remove').length ?? 0}</span>
                 </span>
-                <IconBtn label="Đóng diff" onClick={() => {
+                <IconBtn label={tr('common.closeDiff')} onClick={() => {
                   setShowDiff(false);
                   editorRef.current?.setDiffMarkers([], []);
                 }}><CloseOutlined /></IconBtn>
               </div>
-              <div className="bpmn-diff-legend" aria-label="Chú thích diff">
-                <span><i className="bpmn-diff-badge add">+</i> thêm</span>
-                <span><i className="bpmn-diff-badge change">~</i> đổi</span>
-                <span><i className="bpmn-diff-badge remove">−</i> xóa</span>
+              <div className="bpmn-diff-legend" aria-label={tr('common.diffLegend')}>
+                <span><i className="bpmn-diff-badge add">+</i> {tr('common.add')}</span>
+                <span><i className="bpmn-diff-badge change">~</i> {tr('common.change')}</span>
+                <span><i className="bpmn-diff-badge remove">−</i> {tr('common.delete')}</span>
               </div>
-              <div className="bpmn-diff-list" aria-label="Diff hai version server">
+              <div className="bpmn-diff-list" aria-label={tr('common.diffHaiVersionServer')}>
                 {serverVersions.length === 0
-                  ? <span className="muted">Chưa có version</span>
+                  ? <span className="muted">{tr('common.noVersionsYet')}</span>
                   : serverDiff === null
-                    ? <span className="muted">Chọn version → ▶</span>
+                    ? <span className="muted">{tr('common.selectVersion')}</span>
                     : serverDiff.length === 0
-                      ? <span className="muted">Giống nhau</span>
+                      ? <span className="muted">{tr('common.same')}</span>
                       : serverDiff.map((item, index) => (
                         <button key={`${item.label}-${index}`} type="button"
                           title={item.label}
@@ -1031,8 +1032,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               </div>
               {diff.length > 0 && (
                 <details className="bpmn-diff-local">
-                  <summary>Local ({diff.length})</summary>
-                  <div className="bpmn-diff-list" aria-label="Diff bản đã lưu">
+                  <summary>{tr('common.local')}{diff.length})</summary>
+                  <div className="bpmn-diff-list" aria-label={tr('common.diffSavedVersion')}>
                     {diff.map((item, index) => (
                       <button key={`${item.label}-${index}`} type="button"
                         title={item.label}
@@ -1061,13 +1062,13 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           )}
         </div>
 
-        <aside className="bpmn-properties" aria-label="Properties">
+        <aside className="bpmn-properties" aria-label={tr('bpmn.properties')}>
           {!selectedNode && !selectedEdge && (
             <>
-              <div className="bpmn-properties-title">Process</div>
+              <div className="bpmn-properties-title">{tr('common.process')}</div>
               <div className="field">
-                <label>Data contract <Hint text="Mỗi dòng name:type, dấu * cuối = bắt buộc. Vd salary:number*" /></label>
-                <textarea rows={4} aria-label="Data contract"
+                <label>{tr('common.dataContract')} <Hint text={tr('bpmn.oneNameTypePerLineTrailingRequired')} /></label>
+                <textarea rows={4} aria-label={tr('common.dataContract')}
                   value={(graph.variables || []).map((v) =>
                     `${v.name}${v.type ? `:${v.type}` : ''}${v.required ? '*' : ''}`).join('\n')}
                   onChange={(e) => {
@@ -1080,7 +1081,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     setGraph({ ...graph, variables: variables.length ? variables : undefined });
                   }} />
               </div>
-              <div className="bpmn-properties-title">Where-used</div>
+              <div className="bpmn-properties-title">{tr('common.whereUsed')}</div>
               {whereUsed.length === 0 && <p className="muted">—</p>}
               <div className="bpmn-where-used">
                 {whereUsed.map((entry) => (
@@ -1091,7 +1092,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   </button>
                 ))}
               </div>
-              <p className="muted">Chọn node/flow</p>
+              <p className="muted">{tr('bpmn.selectNodeFlow')}</p>
             </>
           )}
           {selectedNode && (
@@ -1100,13 +1101,13 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 {BPMN_NODE_TYPES[selectedNode.type].label}
                 <code>{selectedNode.id}</code>
               </div>
-              {propField('Label', 'Tên hiển thị trên canvas và trong XML.',
+              {propField('Label', tr('bpmn.displayNameOnTheCanvasAndIn'),
                 selectedNode.label,
                 (label) => patchNode({}, label))}
               {(selectedNode.type === 'userTask') && (
                 <>
                   <div className="field">
-                    <label>Assignee <Hint text="AssignmentTarget: user/group/role/org unit/position/manager/authority/case role/expression. Compile xuống flowable:assignee/candidateGroups." /></label>
+                    <label>{tr('common.assignee')} <Hint text={tr('bpmn.assignmentTargetUserGroupRoleOrgUnitPosition')} /></label>
                     <AssignmentTargetPicker
                       identity={identity}
                       value={effectiveAssignmentTarget(
@@ -1119,11 +1120,11 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                       onChange={(patch) => patchNode(patch)}
                     />
                   </div>
-                  {propField('Form key', 'Form mở khi làm task (sr:reference formKey).',
+                  {propField('Form key', tr('bpmn.formOpenedWhenWorkingTheTaskSr'),
                     selectedNode.props.formKey,
                     (formKey) => patchNode({ formKey }), 'vd: loanApplication')}
                   <div className="field">
-                    <label>SLA <Hint text="SLA áp cho task (sla:reference)." /></label>
+                    <label>SLA <Hint text={tr('bpmn.sLAAppliedToTheTaskSlaReference')} /></label>
                     <SlaDefinitionPicker identity={identity}
                       value={selectedNode.props.slaKey}
                       onChange={(slaKey) => patchNode({ slaKey })} />
@@ -1132,20 +1133,20 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     && !effectiveAssignmentTarget(undefined, selectedNode.props)
                     && (selectedNode.props.candidateUsers
                       || selectedNode.props.candidateGroups) && (<>
-                    {propField('Candidate users', 'Legacy: nhiều candidate, cách nhau dấu phẩy.',
+                    {propField('Candidate users', tr('bpmn.legacyMultipleCandidatesCommaSeparated'),
                       selectedNode.props.candidateUsers,
                       (candidateUsers) => patchNode({ candidateUsers }))}
-                    {propField('Candidate groups', 'Legacy: nhiều candidate, cách nhau dấu phẩy.',
+                    {propField('Candidate groups', tr('bpmn.legacyMultipleCandidatesCommaSeparated'),
                       selectedNode.props.candidateGroups,
                       (candidateGroups) => patchNode({ candidateGroups }))}
                   </>)}
-                  {propField('Due date', 'ISO date hoặc biểu thức, vd ${dueDate}.',
+                  {propField('Due date', tr('bpmn.iSODateOrExpressionEGDueDate'),
                     selectedNode.props.dueDate,
                     (dueDate) => patchNode({ dueDate }))}
-                  {propField('Priority', 'Số ưu tiên task.',
+                  {propField('Priority', tr('bpmn.taskPriorityNumber'),
                     selectedNode.props.priority,
                     (priority) => patchNode({ priority }), '50')}
-                  {propField('Category', 'Nhóm task.',
+                  {propField('Category', tr('bpmn.taskGroup'),
                     selectedNode.props.category,
                     (category) => patchNode({ category }))}
                 </>
@@ -1153,7 +1154,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {selectedNode.type === 'serviceTask' && (
                 <>
                   {propField('Service key',
-                    'Service Registry key; delegate ${serviceRegistryTask} gọi theo key này.',
+                    tr('bpmn.serviceRegistryKeyDelegateServiceRegistryTaskCallsBy'),
                     selectedNode.props.serviceKey,
                     (serviceKey) => patchNode({ serviceKey }),
                     'vd: customerService')}
@@ -1164,7 +1165,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     selectedNode.props.notificationKey,
                     (notificationKey) => patchNode({ notificationKey }),
                     'loanTaskNotification')}
-                  {propField('Custom event', 'Entry custom cần raise.',
+                  {propField('Custom event', tr('common.customEntryNeedsRaise'),
                     selectedNode.props.customEventKey,
                     (customEventKey) => patchNode({ customEventKey }),
                     'loanReminder')}
@@ -1182,43 +1183,43 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {(selectedNode.type === 'userTask'
                 || selectedNode.type === 'serviceTask') && (
                 <>
-                  {propField('Event key', 'Event Registry key liên quan (sr:reference eventKey).',
+                  {propField('Event key', tr('bpmn.relatedEventRegistryKeySrReferenceEventKey'),
                     selectedNode.props.eventKey,
                     (eventKey) => patchNode({ eventKey }))}
-                  {propField('Data key', 'Data Object key liên quan (sr:reference dataObjectKey).',
+                  {propField('Data key', tr('bpmn.relatedDataObjectKeySrReferenceDataObjectKey'),
                     selectedNode.props.dataObjectKey,
                     (dataObjectKey) => patchNode({ dataObjectKey }))}
                 </>
               )}
               {['signalStart', 'signalCatch', 'signalThrow', 'boundarySignal']
                 .includes(selectedNode.type) && propField(
-                'Signal', 'Tên signal (bpmn:Signal) để broadcast/catch.',
+                'Signal', tr('bpmn.signalNameBpmnSignalToBroadcastCatch'),
                 selectedNode.props.signalName,
                 (signalName) => patchNode({ signalName }), 'vd: loanApproved',
               )}
               {['escalationStart', 'boundaryEscalation', 'escalationThrow']
                 .includes(selectedNode.type) && propField(
-                'Escalation code', 'Mã escalation (bpmn:Escalation).',
+                'Escalation code', tr('bpmn.escalationCodeBpmnEscalation'),
                 selectedNode.props.escalationCode,
                 (escalationCode) => patchNode({ escalationCode }), 'vd: SLA_RISK',
               )}
               {['conditionalStart', 'conditionalCatch', 'boundaryConditional']
                 .includes(selectedNode.type) && propField(
-                'Condition', 'Điều kiện kích hoạt, vd ${amount > 1000}.',
+                'Condition', tr('bpmn.activationConditionEGAmount1000'),
                 selectedNode.props.conditionExpression,
                 (conditionExpression) => patchNode({ conditionExpression }),
                 '${amount > 1000}',
               )}
               {['linkCatch', 'linkThrow'].includes(selectedNode.type) && propField(
-                'Link name', 'Tên link ghép cặp catch/throw trong cùng process.',
+                'Link name', tr('bpmn.linkNamePairingCatchThrowInThe'),
                 selectedNode.props.linkName,
                 (linkName) => patchNode({ linkName }), 'vd: toReview',
               )}
               {isBoundary(selectedNode.type)
                 && selectedNode.type !== 'boundaryCancel' && (
                 <div className="field">
-                  <label>Cancel host <Hint text="Bỏ chọn = non-interrupting boundary (cancelActivity=false)." /></label>
-                  <input type="checkbox" aria-label="Cancel host"
+                  <label>{tr('bpmn.cancelHost')} <Hint text={tr('bpmn.uncheckedNonInterruptingBoundaryCancelActivityFalse')} /></label>
+                  <input type="checkbox" aria-label={tr('bpmn.cancelHost')}
                     checked={selectedNode.props.cancelActivity !== false}
                     onChange={(e) => patchNode({ cancelActivity: e.target.checked })} />
                 </div>
@@ -1226,18 +1227,18 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {(selectedNode.type === 'messageStart'
                 || selectedNode.type === 'intermediateMessage'
                 || selectedNode.type === 'boundaryMessage') && propField(
-                'Message', 'Tên message (bpmn:Message) để correlate.',
+                'Message', tr('bpmn.messageNameBpmnMessageToCorrelate'),
                 selectedNode.props.messageName,
                 (messageName) => patchNode({ messageName }), 'vd: loanApproved',
               )}
               {selectedNode.type === 'scriptTask' && (
                 <>
-                  {propField('Format', 'Ngôn ngữ script, vd groovy/javascript.',
+                  {propField('Format', tr('bpmn.scriptLanguageEGGroovyJavascript'),
                     selectedNode.props.scriptFormat,
                     (scriptFormat) => patchNode({ scriptFormat }), 'groovy')}
                   <div className="field">
-                    <label>Script <Hint text="Mã chạy tại script task." /></label>
-                    <textarea rows={4} aria-label="Script"
+                    <label>{tr('common.script')} <Hint text={tr('bpmn.codeRunAtTheScriptTask')} /></label>
+                    <textarea rows={4} aria-label={tr('common.script')}
                       value={selectedNode.props.script ?? ''}
                       onChange={(e) => patchNode({ script: e.target.value })} />
                   </div>
@@ -1262,22 +1263,22 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                         ? undefined : selectedNode.props.decisionKey,
                     }), 'loanDecisionService')}
                   {propField('Mapping',
-                    'Mapping biến vào/ra dạng salary=salary; approved=approved (sr:reference).',
+                    tr('bpmn.inOutVariableMappingLikeSalarySalary'),
                     selectedNode.props.decisionMapping,
                     (decisionMapping) => patchNode({ decisionMapping }))}
-                  {propField('Result var', 'Biến chứa kết quả DMN.',
+                  {propField('Result var', tr('bpmn.variableHoldingTheDMNResult'),
                     selectedNode.props.resultVariable,
                     (resultVariable) => patchNode({ resultVariable }))}
                 </>
               )}
               {selectedNode.type === 'callActivity' && propField(
-                'Called process', 'Process definition key được gọi (calledElement).',
+                'Called process', tr('bpmn.calledProcessDefinitionKeyCalledElement'),
                 selectedNode.props.calledElement,
                 (calledElement) => patchNode({ calledElement }), 'vd: loanApproval',
               )}
               {selectedNode.type === 'complexGateway' && propField(
                 'Activation',
-                'Điều kiện kích hoạt join (activationCondition). Engine không execute complex gateway — deploy bị chặn.',
+                tr('bpmn.joinActivationConditionActivationConditionTheEngineD'),
                 selectedNode.props.activationCondition,
                 (activationCondition) => patchNode({ activationCondition }),
                 '${nrOfCompletedInstances >= 2}',
@@ -1285,7 +1286,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {selectedNode.type === 'businessRuleTask' && (
                 <>
                   {propField('Rule key',
-                    'Cần Drools/KIE, deploy bị chặn nếu không có decision service.',
+                    tr('bpmn.needsDroolsKIEDeployIsBlockedWithout'),
                     selectedNode.props.decisionKey,
                     (decisionKey) => patchNode({
                       decisionKey,
@@ -1300,53 +1301,53 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                       decisionKey: decisionServiceKey
                         ? undefined : selectedNode.props.decisionKey,
                     }), 'loanDecisionService')}
-                  {propField('Result var', 'Biến chứa kết quả rule.',
+                  {propField('Result var', tr('bpmn.variableHoldingTheRuleResult'),
                     selectedNode.props.resultVariable,
                     (resultVariable) => patchNode({ resultVariable }))}
                 </>
               )}
               {['dataStore', 'dataInput', 'dataOutput'].includes(selectedNode.type) && (
                 <>
-                  {propField('Data name', 'Tên biến/kho dữ liệu.',
+                  {propField('Data name', tr('bpmn.dataVariableStoreName'),
                     selectedNode.props.dataName,
                     (dataName) => patchNode({ dataName }), 'vd: loanRecord')}
-                  {propField('State', 'Trạng thái dữ liệu, vd approved.',
+                  {propField('State', tr('bpmn.dataStateEGApproved'),
                     selectedNode.props.dataState,
                     (dataState) => patchNode({ dataState }))}
                   {selectedNode.type === 'dataStore' && propField(
-                    'Capacity', 'Sức chứa kho (số); rỗng = không giới hạn.',
+                    'Capacity', tr('bpmn.storeCapacityNumberBlankUnlimited'),
                     selectedNode.props.capacity,
                     (capacity) => patchNode({ capacity }))}
                   {selectedNode.type === 'dataStore' && propField(
                     'Reference',
-                    'DataStore được tham chiếu (dataStoreRef); nhiều reference dùng chung một store. Rỗng = tự sinh.',
+                    tr('bpmn.referencedDataStoreDataStoreRefMultipleReferencesSha'),
                     selectedNode.props.dataReference,
                     (dataReference) => patchNode({ dataReference }),
                     'vd: loanStore')}
                   {propField('Item type',
-                    'structureRef của bpmn:ItemDefinition (itemSubjectRef), vd xsd:string, com.acme.Loan.',
+                    tr('bpmn.structureRefOfBpmnItemDefinitionItemSubjectRefEG'),
                     selectedNode.props.itemSubjectRef,
                     (itemSubjectRef) => patchNode({ itemSubjectRef }),
                     'vd: com.acme.Loan')}
                   <div className="field">
-                    <label>Collection <Hint text="isCollection — marker ba vạch ở đáy element." /></label>
-                    <input type="checkbox" aria-label="Collection"
+                    <label>{tr('common.collection')} <Hint text={tr('bpmn.isCollectionThreeLineMarkerAtTheElement')} /></label>
+                    <input type="checkbox" aria-label={tr('common.collection')}
                       checked={!!selectedNode.props.isCollection}
                       onChange={(e) => patchNode({ isCollection: e.target.checked })} />
                   </div>
                 </>
               )}
               {selectedNode.type === 'group' && propField(
-                'Category', 'Tên category của group (bpmn:CategoryValue).',
+                'Category', tr('bpmn.groupCategoryNameBpmnCategoryValue'),
                 selectedNode.props.groupCategory,
                 (groupCategory) => patchNode({ groupCategory }), 'vd: Review',
               )}
               {['multipleStart', 'multipleCatch', 'parallelMultipleCatch',
                 'multipleBoundary'].includes(selectedNode.type) && (
                 <div className="field">
-                  <label>Event definitions <Hint text="Mỗi mục kind:value cách nhau ';' — message/timer/signal/error/escalation/conditional. Modeling-only: deploy bị chặn." /></label>
-                  <textarea rows={2} aria-label="Event definitions"
-                    placeholder="message:loanApproved; timer:PT4H"
+                  <label>{tr('bpmn.eventDefinitions')} <Hint text={tr('bpmn.eachKindValueItemSeparatedByMessage')} /></label>
+                  <textarea rows={2} aria-label={tr('bpmn.eventDefinitions')}
+                    placeholder={tr('bpmn.messageLoanApprovedTimerPT4H')}
                     value={selectedNode.props.eventDefinitions ?? ''}
                     onChange={(e) => patchNode({ eventDefinitions: e.target.value })} />
                 </div>
@@ -1355,7 +1356,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 .includes(selectedNode.type) && (
                 <>
                   {propField('Initiating',
-                    'Participant band trên (initiatingParticipantRef). Modeling-only: deploy bị chặn.',
+                    tr('bpmn.upperParticipantBandInitiatingParticipantRefModeling'),
                     selectedNode.props.initiatingParticipantName
                       ?? selectedNode.props.participantName,
                     (initiatingParticipantName) => patchNode({
@@ -1363,24 +1364,24 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                       participantName: initiatingParticipantName,
                     }), 'vd: Customer')}
                   {propField('Non-initiating',
-                    'Participant band dưới (participantRef thứ hai).',
+                    tr('bpmn.lowerParticipantBandSecondParticipantRef'),
                     selectedNode.props.nonInitiatingParticipantName,
                     (nonInitiatingParticipantName) => patchNode({
                       nonInitiatingParticipantName,
                     }), 'vd: Bank')}
                   {selectedNode.type === 'choreographyTask' && propField(
                     'Message',
-                    'Tên message trao đổi (messageFlowRef initiating → non-initiating).',
+                    tr('bpmn.exchangedMessageNameMessageFlowRefInitiatingNonIniti'),
                     selectedNode.props.messageName,
                     (messageName) => patchNode({ messageName }))}
                   {selectedNode.type === 'callChoreography' && propField(
-                    'Called', 'Choreography đích được gọi (calledChoreographyRef).',
+                    'Called', tr('bpmn.targetChoreographyCalledCalledChoreographyRef'),
                     selectedNode.props.calledElement,
                     (calledElement) => patchNode({ calledElement }))}
                   {selectedNode.type === 'subChoreography' && (
                     <div className="field">
-                      <label>Expanded</label>
-                      <input type="checkbox" aria-label="Expanded"
+                      <label>{tr('bpmn.expanded')}</label>
+                      <input type="checkbox" aria-label={tr('bpmn.expanded')}
                         checked={selectedNode.props.expanded !== false}
                         onChange={(e) => patchNode({ expanded: e.target.checked })} />
                     </div>
@@ -1391,13 +1392,13 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 .includes(selectedNode.type) && (
                 <>
                   {propField('Participants',
-                    'Participant (tên pool) cách nhau dấu phẩy; nối conversationLink tới pool. Conversation nhóm message exchange trên process executable, deploy compile thành metadata nhóm.',
+                    tr('bpmn.participantsPoolNamesCommaSeparatedConnectConversati'),
                     selectedNode.props.participantName,
                     (participantName) => patchNode({ participantName }),
                     'vd: Bank, Customer')}
                   <div className="field">
-                    <label>Global conversation <Hint text="bpmn:GlobalConversation thay vì collaboration thường." /></label>
-                    <input type="checkbox" aria-label="Global conversation"
+                    <label>{tr('bpmn.globalConversation')} <Hint text={tr('bpmn.bpmnGlobalConversationInsteadOfANormalCollaboration')} /></label>
+                    <input type="checkbox" aria-label={tr('bpmn.globalConversation')}
                       checked={!!selectedNode.props.globalConversation}
                       onChange={(e) => patchNode({
                         globalConversation: e.target.checked,
@@ -1405,18 +1406,18 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   </div>
                   {selectedNode.type !== 'callConversation' && propField(
                     'Message flows',
-                    'Id message flow được nhóm (messageFlowRef), cách nhau dấu phẩy; exchange đã vẽ chạy thật trong process.',
+                    tr('bpmn.groupedMessageFlowIdsMessageFlowRefCommaSeparated'),
                     selectedNode.props.messageFlowRefs,
                     (messageFlowRefs) => patchNode({ messageFlowRefs }),
                     'vd: mf1, mf2')}
                   {selectedNode.type === 'callConversation' && propField(
-                    'Called', 'Collaboration/global conversation đích (calledCollaborationRef).',
+                    'Called', tr('bpmn.targetCollaborationGlobalConversationCalledCollabora'),
                     selectedNode.props.calledElement,
                     (calledElement) => patchNode({ calledElement }))}
                   {selectedNode.type === 'subConversation' && (
                     <div className="field">
-                      <label>Expanded</label>
-                      <input type="checkbox" aria-label="Expanded"
+                      <label>{tr('bpmn.expanded')}</label>
+                      <input type="checkbox" aria-label={tr('bpmn.expanded')}
                         checked={selectedNode.props.expanded !== false}
                         onChange={(e) => patchNode({ expanded: e.target.checked })} />
                     </div>
@@ -1426,8 +1427,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {(selectedNode.type === 'subProcess'
                 || selectedNode.type === 'adHocSubProcess') && (
                 <div className="field">
-                  <label>Expanded <Hint text="Collapsed ẩn node con trên canvas, XML vẫn giữ." /></label>
-                  <input type="checkbox" aria-label="Expanded"
+                  <label>{tr('bpmn.expanded')} <Hint text={tr('bpmn.collapsedHidesChildNodesOnTheCanvas')} /></label>
+                  <input type="checkbox" aria-label={tr('bpmn.expanded')}
                     checked={selectedNode.props.expanded !== false}
                     onChange={(e) => patchNode({ expanded: e.target.checked })} />
                 </div>
@@ -1435,25 +1436,25 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {selectedNode.type === 'adHocSubProcess' && (
                 <>
                   <div className="field">
-                    <label>Ordering <Hint text="Thứ tự chạy activity ad-hoc (ordering)." /></label>
-                    <select aria-label="Ad-hoc ordering"
+                    <label>{tr('bpmn.ordering')} <Hint text={tr('bpmn.adHocActivityRunOrderOrdering')} /></label>
+                    <select aria-label={tr('bpmn.adHocOrdering')}
                       value={selectedNode.props.adHocOrdering || 'parallel'}
                       onChange={(e) => patchNode({
                         adHocOrdering: e.target.value as 'parallel' | 'sequential',
                       })}>
-                      <option value="parallel">Parallel</option>
-                      <option value="sequential">Sequential</option>
+                      <option value="parallel">{tr('bpmn.parallel')}</option>
+                      <option value="sequential">{tr('bpmn.sequential')}</option>
                     </select>
                   </div>
                   {propField('Complete when',
-                    'Điều kiện kết thúc ad-hoc (completionCondition), vd ${done}.',
+                    tr('bpmn.adHocCompletionConditionCompletionConditionEG'),
                     selectedNode.props.adHocCompletionCondition,
                     (adHocCompletionCondition) => patchNode({
                       adHocCompletionCondition,
                     }), '${done}')}
                   <div className="field">
-                    <label>Cancel remaining <Hint text="Hủy activity còn lại khi completion condition đúng (cancelRemainingInstances)." /></label>
-                    <input type="checkbox" aria-label="Cancel remaining instances"
+                    <label>{tr('bpmn.cancelRemaining')} <Hint text={tr('bpmn.cancelRemainingActivitiesWhenTheCompletionCondition')} /></label>
+                    <input type="checkbox" aria-label={tr('bpmn.cancelRemainingInstances')}
                       checked={selectedNode.props.adHocCancelRemainingInstances !== false}
                       onChange={(e) => patchNode({
                         adHocCancelRemainingInstances: e.target.checked,
@@ -1462,7 +1463,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 </>
               )}
               {(selectedNode.type === 'sendTask' || selectedNode.type === 'receiveTask')
-                && propField('Message', 'Tên message gửi/nhận.',
+                && propField('Message', tr('bpmn.sentReceivedMessageName'),
                   selectedNode.props.messageName,
                   (messageName) => patchNode({ messageName }))}
               {selectedNode.type === 'sendTask' && (
@@ -1471,7 +1472,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     selectedNode.props.notificationKey,
                     (notificationKey) => patchNode({ notificationKey }),
                     'loanTaskNotification')}
-                  {propField('Custom event', 'Entry custom cần raise.',
+                  {propField('Custom event', tr('common.customEntryNeedsRaise'),
                     selectedNode.props.customEventKey,
                     (customEventKey) => patchNode({ customEventKey }),
                     'loanReminder')}
@@ -1483,33 +1484,33 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   selectedNode.props.timerDuration,
                   (timerDuration) => patchNode({ timerDuration }), 'PT4H')}
               {selectedNode.type === 'errorEnd' && propField(
-                'Error code', 'Mã lỗi kết thúc.',
+                'Error code', tr('bpmn.endErrorCode'),
                 selectedNode.props.errorCode,
                 (errorCode) => patchNode({ errorCode }))}
               {selectedNode.type === 'dataObject' && (
                 <>
-                  {propField('Variable', 'Tên biến dữ liệu.',
+                  {propField('Variable', tr('bpmn.dataVariableName'),
                     selectedNode.props.dataObjectName,
                     (dataObjectName) => patchNode({ dataObjectName }))}
-                  {propField('State', 'Trạng thái dữ liệu, vd approved.',
+                  {propField('State', tr('bpmn.dataStateEGApproved'),
                     selectedNode.props.dataState,
                     (dataState) => patchNode({ dataState }))}
-                  {propField('Data key', 'Data Object definition key liên quan.',
+                  {propField('Data key', tr('bpmn.relatedDataObjectDefinitionKey'),
                     selectedNode.props.dataObjectKey,
                     (dataObjectKey) => patchNode({ dataObjectKey }))}
                   {propField('Reference',
-                    'DataObject được tham chiếu (dataObjectRef); nhiều reference dùng chung. Rỗng = tự sinh.',
+                    tr('bpmn.referencedDataObjectDataObjectRefMultipleReferencesS'),
                     selectedNode.props.dataReference,
                     (dataReference) => patchNode({ dataReference }),
                     'vd: loanData')}
                   {propField('Item type',
-                    'structureRef của bpmn:ItemDefinition (itemSubjectRef).',
+                    tr('bpmn.structureRefOfBpmnItemDefinitionItemSubjectRef'),
                     selectedNode.props.itemSubjectRef,
                     (itemSubjectRef) => patchNode({ itemSubjectRef }),
                     'vd: com.acme.Loan')}
                   <div className="field">
-                    <label>Collection <Hint text="isCollection — marker ba vạch ở đáy element." /></label>
-                    <input type="checkbox" aria-label="Collection"
+                    <label>{tr('common.collection')} <Hint text={tr('bpmn.isCollectionThreeLineMarkerAtTheElement')} /></label>
+                    <input type="checkbox" aria-label={tr('common.collection')}
                       checked={!!selectedNode.props.isCollection}
                       onChange={(e) => patchNode({ isCollection: e.target.checked })} />
                   </div>
@@ -1517,8 +1518,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               )}
               {selectedNode.type === 'textAnnotation' && (
                 <div className="field">
-                  <label>Text <Hint text="Nội dung ghi chú; nối association tới node." /></label>
-                  <textarea rows={3} aria-label="Annotation text"
+                  <label>{tr('formBuilder.text')} <Hint text={tr('bpmn.annotationContentConnectAnAssociationToA')} /></label>
+                  <textarea rows={3} aria-label={tr('bpmn.annotationText')}
                     value={selectedNode.props.annotationText ?? selectedNode.label}
                     onChange={(e) => patchNode(
                       { annotationText: e.target.value }, e.target.value.split('\n')[0],
@@ -1527,16 +1528,16 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               )}
               {selectedNode.type === 'subProcess' && (
                 <>
-                  <div className="field"><label>Event subprocess</label>
-                    <input type="checkbox" aria-label="Event subprocess"
+                  <div className="field"><label>{tr('bpmn.eventSubprocess')}</label>
+                    <input type="checkbox" aria-label={tr('bpmn.eventSubprocess')}
                       checked={!!selectedNode.props.eventSubProcess}
                       onChange={(e) => patchNode({ eventSubProcess: e.target.checked })} /></div>
-                  <div className="field"><label>Transaction</label>
-                    <input type="checkbox" aria-label="Transaction"
+                  <div className="field"><label>{tr('bpmn.transaction')}</label>
+                    <input type="checkbox" aria-label={tr('bpmn.transaction')}
                       checked={!!selectedNode.props.transaction}
                       onChange={(e) => patchNode({ transaction: e.target.checked })} /></div>
-                  <div className="field"><label>Compensation</label>
-                    <input type="checkbox" aria-label="Compensation"
+                  <div className="field"><label>{tr('bpmn.compensation')}</label>
+                    <input type="checkbox" aria-label={tr('bpmn.compensation')}
                       checked={!!selectedNode.props.compensation}
                       onChange={(e) => patchNode({ compensation: e.target.checked })} /></div>
                 </>
@@ -1546,8 +1547,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 'subConversation', 'callConversation'].includes(selectedNode.type) && (
                 <>
                   <div className="field">
-                    <label>Multi-instance <Hint text="Lặp task/subprocess theo collection. Loại trừ standard loop." /></label>
-                    <select aria-label="Multi-instance"
+                    <label>{tr('bpmn.multiInstance')} <Hint text={tr('bpmn.repeatTheTaskSubprocessOverACollection')} /></label>
+                    <select aria-label={tr('bpmn.multiInstance')}
                       value={selectedNode.props.multiInstance || 'none'}
                       onChange={(e) => patchNode({
                         multiInstance: e.target.value as BpmnNodeProps['multiInstance'],
@@ -1555,15 +1556,15 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                           ? { loopType: 'none' as const } : {}),
                       })}>
                       <option value="none">—</option>
-                      <option value="parallel">Parallel</option>
-                      <option value="sequential">Sequential</option>
+                      <option value="parallel">{tr('bpmn.parallel')}</option>
+                      <option value="sequential">{tr('bpmn.sequential')}</option>
                     </select>
                   </div>
                   {BPMN_ACTIVITY_TYPES.includes(selectedNode.type) && (
                     <>
                       <div className="field">
-                        <label>Loop <Hint text="Standard loop ↻: lặp activity theo điều kiện/số lần. Loại trừ multi-instance." /></label>
-                        <select aria-label="Standard loop"
+                        <label>{tr('bpmn.loop')} <Hint text={tr('bpmn.standardLoopRepeatTheActivityByCondition')} /></label>
+                        <select aria-label={tr('bpmn.standardLoop')}
                           value={selectedNode.props.loopType || 'none'}
                           onChange={(e) => patchNode({
                             loopType: e.target.value as BpmnNodeProps['loopType'],
@@ -1571,23 +1572,23 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                               ? { multiInstance: 'none' as const } : {}),
                           })}>
                           <option value="none">—</option>
-                          <option value="standard">Standard ↻</option>
+                          <option value="standard">{tr('bpmn.standard')}</option>
                         </select>
                       </div>
                       {selectedNode.props.loopType === 'standard' && (
                         <>
                           {propField('Loop condition',
-                            'Điều kiện lặp tiếp (loopCondition), vd ${retry < 3}.',
+                            tr('bpmn.loopContinuationConditionLoopConditionEGRetry'),
                             selectedNode.props.loopCondition,
                             (loopCondition) => patchNode({ loopCondition }),
                             '${retry < 3}')}
                           {propField('Loop maximum',
-                            'Số lần lặp tối đa (loopMaximum, số nguyên dương).',
+                            tr('bpmn.maximumLoopCountLoopMaximumPositiveInteger'),
                             selectedNode.props.loopMaximum,
                             (loopMaximum) => patchNode({ loopMaximum }), '3')}
                           <div className="field">
-                            <label>Test before <Hint text="Kiểm tra điều kiện trước lần chạy đầu (testBefore); tắt = chạy ít nhất một lần." /></label>
-                            <input type="checkbox" aria-label="Loop test before"
+                            <label>{tr('bpmn.testBefore')} <Hint text={tr('bpmn.checkTheConditionBeforeTheFirstRun')} /></label>
+                            <input type="checkbox" aria-label={tr('bpmn.loopTestBefore')}
                               checked={!!selectedNode.props.loopTestBefore}
                               onChange={(e) => patchNode({
                                 loopTestBefore: e.target.checked,
@@ -1600,27 +1601,27 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   {selectedNode.props.multiInstance
                     && selectedNode.props.multiInstance !== 'none' && (
                     <>
-                      {propField('Collection', 'Biến collection, vd ${approvers}.',
+                      {propField('Collection', tr('bpmn.collectionVariableEGApprovers'),
                         selectedNode.props.miCollection,
                         (miCollection) => patchNode({ miCollection }))}
-                      {propField('Element var', 'Biến từng phần tử.',
+                      {propField('Element var', tr('bpmn.perElementVariable'),
                         selectedNode.props.miElementVariable,
                         (miElementVariable) => patchNode({ miElementVariable }))}
-                      {propField('Complete when', 'Điều kiện hoàn thành sớm.',
+                      {propField('Complete when', tr('bpmn.earlyCompletionCondition'),
                         selectedNode.props.miCompletionCondition,
                         (miCompletionCondition) => patchNode({ miCompletionCondition }))}
                     </>
                   )}
                   <div className="field">
-                    <label>Listeners <Hint text="Mỗi dòng event:class hoặc event:${expression}. User task = task listener, còn lại execution listener." /></label>
-                    <textarea rows={2} aria-label="Listeners"
-                      placeholder="create:com.acme.Listener"
+                    <label>{tr('bpmn.listeners')} <Hint text={tr('bpmn.oneEventClassOrEventExpressionPer')} /></label>
+                    <textarea rows={2} aria-label={tr('bpmn.listeners')}
+                      placeholder={tr('bpmn.createComAcmeListener')}
                       value={selectedNode.props.listeners ?? ''}
                       onChange={(e) => patchNode({ listeners: e.target.value })} />
                   </div>
                   <div className="field">
-                    <label>Documentation <Hint text="Mô tả element trong XML." /></label>
-                    <textarea rows={2} aria-label="Documentation"
+                    <label>{tr('bpmn.documentation')} <Hint text={tr('bpmn.elementDescriptionInXML')} /></label>
+                    <textarea rows={2} aria-label={tr('bpmn.documentation')}
                       value={selectedNode.props.documentation ?? ''}
                       onChange={(e) => patchNode({ documentation: e.target.value })} />
                   </div>
@@ -1629,12 +1630,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {BPMN_ACTIVITY_TYPES.includes(selectedNode.type) && (
                 <>
                   {propField('IO inputs',
-                    'ioSpecification dataInput: mỗi mục name[:itemType][[]] cách nhau ";", vd amount:xsd:double; docs:Loan[].',
+                    tr('bpmn.ioSpecificationDataInputEachItemNameItemTypeSeparate'),
                     selectedNode.props.ioDataInputs,
                     (ioDataInputs) => patchNode({ ioDataInputs }),
                     'vd: amount:xsd:double')}
                   {propField('IO outputs',
-                    'ioSpecification dataOutput: mỗi mục name[:itemType][[]] cách nhau ";".',
+                    tr('bpmn.ioSpecificationDataOutputEachItemNameItemTypeSeparat'),
                     selectedNode.props.ioDataOutputs,
                     (ioDataOutputs) => patchNode({ ioDataOutputs }),
                     'vd: approved:xsd:boolean')}
@@ -1643,7 +1644,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {selectedNode.type === 'pool' && (
                 <>
                   {propField('Multiplicity min',
-                    'participantMultiplicity minimum (số participant tối thiểu).',
+                    tr('bpmn.participantMultiplicityMinimumMinimumParticipantCoun'),
                     selectedNode.props.participantMultiplicityMin,
                     (participantMultiplicityMin) => patchNode({
                       participantMultiplicityMin,
@@ -1660,7 +1661,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     (interfaceName) => patchNode({ interfaceName }),
                     'vd: LoanService')}
                   {propField('Operations',
-                    'Operation của interface: op(inMessage->outMessage); op2.',
+                    tr('bpmn.interfaceOperationsOpInMessageOutMessageOp2'),
                     selectedNode.props.interfaceOperations,
                     (interfaceOperations) => patchNode({ interfaceOperations }),
                     'vd: approve(loanRequested->loanApproved)')}
@@ -1670,24 +1671,24 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 || selectedNode.props.parentId) && (
                 <p className="muted">
                   {selectedNode.props.parentId
-                    ? `Trong: ${selectedNode.props.parentId}` : 'Cấp ngoài'}
+                    ? `Trong: ${selectedNode.props.parentId}` : tr('bpmn.externalLevel')}
                 </p>
               )}
               {selectedNode.type === 'boundaryTimer' && propField(
-                'Timer', 'ISO-8601 duration, vd PT4H = 4 giờ, P1D = 1 ngày.',
+                'Timer', tr('bpmn.iSO8601DurationEGPT4H4'),
                 selectedNode.props.timerDuration,
                 (timerDuration) => patchNode({ timerDuration }), 'PT4H',
               )}
               {selectedNode.type === 'boundaryError' && propField(
-                'Error code', 'Mã lỗi bắt từ task chủ (bpmn:Error errorCode).',
+                'Error code', tr('bpmn.errorCodeCaughtFromTheHostTask'),
                 selectedNode.props.errorCode,
                 (errorCode) => patchNode({ errorCode }), 'vd: LOAN_REJECTED',
               )}
               {isBoundary(selectedNode.type) && (
                 <div className="field">
-                  <label>Task chủ <Hint text="Task mà boundary event gắn vào." /></label>
+                  <label>{tr('bpmn.hostTask')} <Hint text={tr('bpmn.taskTheBoundaryEventAttachesTo')} /></label>
                   <select value={selectedNode.props.hostId ?? ''}
-                    aria-label="Task chủ"
+                    aria-label={tr('bpmn.hostTask')}
                     onChange={(e) => {
                       if (e.target.value) {
                         editorRef.current?.setBoundaryHost(
@@ -1714,16 +1715,16 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               </div>
               <p className="muted">
                 {selectedEdge.source} → {selectedEdge.target}
-                {' · '}bendpoint: {selectedEdge.waypoints?.length ?? 0}
-                {' '}<Hint text="Kéo handle tròn trên flow để uốn; kéo handle + giữa đoạn để thêm bendpoint; double-click bendpoint để xóa." />
+                {' · '}{tr('bpmn.bendpoint')} {selectedEdge.waypoints?.length ?? 0}
+                {' '}<Hint text={tr('bpmn.dragTheRoundHandleOnAFlow')} />
               </p>
-              {propField('Label', 'Tên flow, vd yes/no.',
+              {propField('Label', tr('bpmn.flowNameEGYesNo'),
                 selectedEdge.label,
                 (label) => editorRef.current?.updateEdge(
                   selectedEdge.id, label, selectedEdge.condition ?? '',
                 ))}
               {propField('Condition',
-                'Điều kiện JUEL cho gateway, vd ${approved}. Rỗng = flow mặc định.',
+                tr('bpmn.jUELConditionForTheGatewayEG'),
                 selectedEdge.condition,
                 (condition) => editorRef.current?.updateEdge(
                   selectedEdge.id, selectedEdge.label ?? '', condition,
@@ -1736,9 +1737,9 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       {showSim && (
         <div className="modeling-run-panel bpmn-simulation">
           <div className="bpmn-sim-controls">
-            <IconBtn label="Reset simulation" onClick={resetSim}>
+            <IconBtn label={tr('common.resetSimulation')} onClick={resetSim}>
               <UndoOutlined /></IconBtn>
-            <IconBtn label="Step simulation"
+            <IconBtn label={tr('common.stepSimulation')}
               disabled={!simState || simState.done || !!simState.awaitingChoice}
               onClick={() => simRef.current && applySim(simRef.current.step())}>
               <StepForwardOutlined /></IconBtn>
@@ -1751,12 +1752,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
             <span className="muted">
               {simState
                 ? `Step ${simState.stepCount} · token: ${simState.tokens.join(', ') || '—'}${simState.done ? ' · xong' : ''}`
-                : 'Chưa chạy'}
+                : tr('bpmn.notRunYet')}
             </span>
           </div>
           {simState?.awaitingChoice && (
             <div className="bpmn-sim-choices">
-              <span>Path:</span>
+              <span>{tr('common.path')}</span>
               {simState.awaitingChoice.edgeIds.map((edgeId) => {
                 const edge = graph.edges.find((e) => e.id === edgeId);
                 return (
@@ -1771,7 +1772,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
             </div>
           )}
           {simState && simState.triggers.length > 0 && (
-            <div className="bpmn-sim-choices" aria-label="Trigger">
+            <div className="bpmn-sim-choices" aria-label={tr('bpmn.trigger')}>
               {simState.triggers.map((trigger) => (
                 <button key={trigger.nodeId} type="button"
                   className="btn secondary builder-mini"
@@ -1787,7 +1788,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               ))}
             </div>
           )}
-          <ol className="bpmn-sim-log" aria-label="Simulation log">
+          <ol className="bpmn-sim-log" aria-label={tr('common.simulationLog')}>
             {(simState?.log || []).map((entry, index) => (
               <li key={`${entry.nodeId}-${index}`}>
                 <strong>{entry.label}</strong> — {entry.note}
@@ -1801,14 +1802,14 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         <div className="modeling-run-panel">
           <div className="field">
             <label htmlFor="bpmn-variables">
-              Variables <Hint text="Start tự Save+Deploy trước nếu graph đang sửa dở." />
+              {tr('common.variables')} <Hint text={tr('bpmn.startAutoSaveDeploysFirstIfThe')} />
             </label>
             <textarea id="bpmn-variables" rows={4} value={variablesText}
               onChange={(e) => setVariablesText(e.target.value)} />
           </div>
           <button type="button" className="btn" disabled={busy}
             onClick={() => void onStart()}>
-            <PlayCircleOutlined aria-hidden /> Start
+            <PlayCircleOutlined aria-hidden /> {tr('common.start')}
           </button>
           {startResult && <pre>{startResult}</pre>}
         </div>

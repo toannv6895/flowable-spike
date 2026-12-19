@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { useMemo, useState } from 'react';
 import { Dropdown } from 'antd';
 import {
@@ -39,10 +40,10 @@ import {
 } from './lifecycle';
 
 const AUTOMATION_CHIP: Record<string, { label: string; icon: React.ReactNode }> = {
-  email: { label: 'Email', icon: <MailOutlined aria-hidden /> },
-  generateDocument: { label: 'Generate document', icon: <FileTextOutlined aria-hidden /> },
-  searchDuplicate: { label: 'Search duplicate', icon: <SearchOutlined aria-hidden /> },
-  updateVariables: { label: 'Update variables', icon: <EditOutlined aria-hidden /> },
+  email: { get label() { return tr('common.email'); }, icon: <MailOutlined aria-hidden /> },
+  generateDocument: { get label() { return tr('cmmn.generateDocument'); }, icon: <FileTextOutlined aria-hidden /> },
+  searchDuplicate: { get label() { return tr('cmmn.searchDuplicate'); }, icon: <SearchOutlined aria-hidden /> },
+  updateVariables: { get label() { return tr('cmmn.updateVariables'); }, icon: <EditOutlined aria-hidden /> },
 };
 
 const STEP_ICON: Partial<Record<CmmnNodeType, React.ReactNode>> = {
@@ -121,10 +122,10 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
             {step.node.props.slaKey}</span>
         )}
         {step.node.props.discretionary && (
-          <span className="lifecycle-chip" title="Discretionary plan item">Discretionary</span>
+          <span className="lifecycle-chip" title={tr('cmmn.discretionaryPlanItem')}>{tr('common.discretionary')}</span>
         )}
         {step.node.props.lifecyclePreset === 'approval' && (
-          <span className="lifecycle-chip">Approval</span>
+          <span className="lifecycle-chip">{tr('common.approval')}</span>
         )}
         {AUTOMATION_CHIP[step.node.props.automationKind
           || (step.node.props.lifecyclePreset === 'email' ? 'email' : '')] && (
@@ -136,16 +137,16 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
           </span>
         )}
         {step.node.props.approvalLinkEnabled && (
-          <span className="lifecycle-chip"><MailOutlined aria-hidden />Approval link</span>
+          <span className="lifecycle-chip"><MailOutlined aria-hidden />{tr('cmmn.approvalLink')}</span>
         )}
         {step.node.props.repeatable && (
-          <span className="lifecycle-chip">Repeatable</span>
+          <span className="lifecycle-chip">{tr('cmmn.repeatable')}</span>
         )}
         {step.advanced && (
           <button type="button" className="lifecycle-chip advanced"
-            title="Advanced"
+            title={tr('common.advanced')}
             onClick={(e) => { e.stopPropagation(); onOpenDiagram(step.node.id); }}>
-            Advanced
+            {tr('common.advanced')}
           </button>
         )}
       </div>
@@ -154,23 +155,23 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
 
   const addMenu = (stage: LifecycleStage) => (
     <Dropdown trigger={['click']} menu={{ items: [
-      { type: 'group', label: 'Người', children: [
-        { key: 'humanForm', label: 'Human task · Form' },
-        { key: 'approval', label: 'Approval' },
+      { type: 'group', label: tr('work.people'), children: [
+        { key: 'humanForm', label: tr('cmmn.humanTaskForm') },
+        { key: 'approval', label: tr('common.approval') },
       ] },
-      { type: 'group', label: 'Tự động', children: [
-        { key: 'service', label: 'Service task' },
-        { key: 'decision', label: 'Decision task' },
-        { key: 'email', label: 'Send email' },
-        { key: 'generateDocument', label: 'Generate document' },
-        { key: 'searchDuplicate', label: 'Search duplicate' },
-        { key: 'updateVariables', label: 'Update variables' },
-        { key: 'process', label: 'Process task' },
-        { key: 'case', label: 'Case task' },
-        { key: 'wait', label: 'Wait · Timer' },
+      { type: 'group', label: tr('cmmn.auto'), children: [
+        { key: 'service', label: tr('common.serviceTask') },
+        { key: 'decision', label: tr('cmmn.decisionTask') },
+        { key: 'email', label: tr('cmmn.sendEmail') },
+        { key: 'generateDocument', label: tr('cmmn.generateDocument') },
+        { key: 'searchDuplicate', label: tr('cmmn.searchDuplicate') },
+        { key: 'updateVariables', label: tr('cmmn.updateVariables') },
+        { key: 'process', label: tr('cmmn.processTask') },
+        { key: 'case', label: tr('cmmn.caseTask') },
+        { key: 'wait', label: tr('cmmn.waitTimer') },
       ] },
       { type: 'divider' },
-      { key: 'planFragment', label: 'Plan fragment' },
+      { key: 'planFragment', label: tr('cmmn.planFragment') },
     ], onClick: ({ key }) => {
       const added = key === 'planFragment'
         ? addLifecycleProcess(graph, stage.node.id)
@@ -178,8 +179,8 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
       onChange(added.graph); setSelectedId(added.id); setFormSchema(null);
     } }}>
       <button type="button" className="lifecycle-add"
-        aria-label={`Thêm vào ${stage.node.label}`}>
-        <PlusOutlined aria-hidden /> Step
+        aria-label={tr('cmmn.addTo', [stage.node.label])}>
+        <PlusOutlined aria-hidden /> {tr('formBuilder.step')}
       </button>
     </Dropdown>
   );
@@ -205,7 +206,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
       ))}
       <div className="lifecycle-stage-actions">
         {addMenu(stage)}
-        <IconBtn label={`Xóa stage ${stage.node.label}`} danger
+        <IconBtn label={tr('cmmn.deleteStage', [stage.node.label])} danger
           onClick={() => onChange(deleteLifecycleNode(graph, stage.node.id))}>
           <DeleteOutlined /></IconBtn>
       </div>
@@ -236,7 +237,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
     try {
       const payload = await workApi.getFormDefinition(identity, key);
       const schema = normalizeFormDefinition(payload, key);
-      if (!schema) throw new Error('Form definition không hợp lệ');
+      if (!schema) throw new Error(tr('cmmn.invalidFormDefinition'));
       setFormSchema(schema);
       if (!selected.props.formKey) patch({ formKey: key });
     } catch {
@@ -244,10 +245,10 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
         key, name: selected.label, components: [],
         outcomes: selected.props.lifecyclePreset === 'approval'
           ? [
-            { value: 'approve', label: 'Approve', primary: true },
-            { value: 'reject', label: 'Reject', ignoreValidation: true },
+            { value: 'approve', label: tr('cmmn.approve'), primary: true },
+            { value: 'reject', label: tr('cmmn.reject'), ignoreValidation: true },
           ]
-          : [{ value: 'submit', label: 'Submit', primary: true }],
+          : [{ value: 'submit', label: tr('cmmn.submit'), primary: true }],
       });
       if (!selected.props.formKey) patch({ formKey: key });
     } finally { setFormBusy(false); }
@@ -269,7 +270,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
     if (!formSchema || !fieldDraft.variable.trim()) return;
     const variable = fieldDraft.variable.trim();
     if (formSchema.components.some((c) => c.variable === variable)) {
-      toastError(`Field ${variable} đã có`);
+      toastError(tr('cmmn.fieldAlreadyExists', [variable]));
       return;
     }
     const next: FormSchema = {
@@ -291,9 +292,9 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
 
   return (
     <div className="lifecycle-layout">
-      <div className="lifecycle-board" aria-label="Lifecycle">
+      <div className="lifecycle-board" aria-label={tr('cmmn.lifecycle')}>
        <div className="lifecycle-board-inner">
-        <div className="lifecycle-chevrons" role="list" aria-label="Stage"
+        <div className="lifecycle-chevrons" role="list" aria-label={tr('cmmn.stage')}
           style={{ gridTemplateColumns: `repeat(${Math.max(projection.primary.length, 1)}, 220px) 120px` }}>
           {projection.primary.map((stage, index) => (
             <button key={stage.node.id} type="button" draggable
@@ -307,10 +308,10 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
               onDrop={dropStep(stage.node.id)}>
               <span className="lifecycle-chevron-num"
                 title={stageStatus?.[stage.node.id] === 'completed'
-                  ? 'Stage đã hoàn thành (simulation/runtime) — hiện dấu check'
+                  ? tr('cmmn.stageCompletedSimulationRuntimeShowsACheck')
                   : stageStatus?.[stage.node.id] === 'active'
-                    ? 'Stage đang chạy — hiện số thứ tự, chưa check'
-                    : 'Stage chưa tới — hiện số thứ tự'}>
+                    ? tr('cmmn.stageRunningShowsItsNumberNoCheck')
+                    : tr('cmmn.stageNotReachedShowsItsNumber')}>
                 {stageStatus?.[stage.node.id] === 'completed'
                   ? <CheckCircleOutlined aria-hidden /> : index + 1}
               </span>
@@ -318,12 +319,12 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
             </button>
           ))}
           <button type="button" className="lifecycle-add-stage"
-            aria-label="Thêm stage"
+            aria-label={tr('cmmn.addStage')}
             onClick={() => {
               const added = addLifecycleStage(graph);
               onChange(added.graph); setSelectedId(added.id);
             }}>
-            <PlusOutlined aria-hidden /> Stage
+            <PlusOutlined aria-hidden /> {tr('cmmn.stage')}
           </button>
         </div>
         <div className="lifecycle-cols"
@@ -332,11 +333,11 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
         </div>
         {projection.orphans.length > 0 && (
           <div className="lifecycle-orphans">
-            <div className="lifecycle-process" title="Step chưa thuộc stage nào; kéo vào một stage">Step ngoài stage <Hint text="Step chưa thuộc stage nào; kéo vào một stage." /></div>
+            <div className="lifecycle-process" title={tr('cmmn.stepIsNotInAnyStageDrag')}>{tr('cmmn.stepOutsideStage')} <Hint text={tr('cmmn.stepIsNotInAnyStageDrag3abe')} /></div>
             <div className="lifecycle-orphan-row">
               {projection.orphans.map((step) => (
                 <span key={step.node.id} className="lifecycle-chip advanced"
-                  title="Step chưa thuộc stage nào; kéo vào một stage">
+                  title={tr('cmmn.stepIsNotInAnyStageDrag')}>
                   {step.node.label}
                 </span>
               ))}
@@ -345,9 +346,9 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
         )}
         <div className="lifecycle-alt">
           <div className="lifecycle-process">
-            <SwapOutlined aria-hidden /> Alternate stage
+            <SwapOutlined aria-hidden /> {tr('cmmn.alternateStage')}
             <span className="lifecycle-col-actions">
-              <IconBtn label="Thêm alternate stage"
+              <IconBtn label={tr('cmmn.addAlternateStage')}
                 onClick={() => {
                   const added = addLifecycleStage(graph, true);
                   onChange(added.graph); setSelectedId(added.id);
@@ -368,11 +369,11 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                   <span className="muted"> · {stage.steps.length} step</span>
                 </button>
                 <div className="lifecycle-alt-flow">
-                  <span className="lifecycle-chip" title="Điều kiện rẽ vào alternate stage">
+                  <span className="lifecycle-chip" title={tr('cmmn.conditionToBranchIntoTheAlternateStage')}>
                     ⤵ {stage.node.props.lifecycleEntryCondition || 'entry condition?'}
                   </span>
                   <span aria-hidden>→</span>
-                  <span className="lifecycle-chip" title="Quay lại primary stage">
+                  <span className="lifecycle-chip" title={tr('cmmn.backToPrimaryStage')}>
                     ↩ {graph.nodes.find((n) => n.id
                       === stage.node.props.lifecycleReturnStageId)?.label
                       || 'return stage?'}
@@ -396,11 +397,11 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
        </div>
       </div>
 
-      <aside className="bpmn-properties lifecycle-panel" aria-label="Lifecycle properties">
+      <aside className="bpmn-properties lifecycle-panel" aria-label={tr('cmmn.lifecycleProperties')}>
         {!selected && (
           <>
-            <div className="bpmn-properties-title">Lifecycle</div>
-            <p className="muted">Chọn stage/step để sửa assignee, form, SLA, entry criterion.</p>
+            <div className="bpmn-properties-title">{tr('cmmn.lifecycle')}</div>
+            <p className="muted">{tr('cmmn.selectAStageStepToEditAssignee')}</p>
           </>
         )}
         {selected && (
@@ -409,31 +410,31 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
               <span>{selected.type === 'stage' ? 'Stage' : selected.type === 'planFragment' ? 'Plan fragment' : 'Step'}</span>
               <code>{selected.id}</code>
             </div>
-            {textField('Tên', 'Tên hiển thị trên chevron/card và Diagram.',
+            {textField(tr('common.name60f6'), tr('cmmn.displayNameOnTheChevronCardAnd'),
               selected.label,
               (v) => onChange(renameLifecycleNode(graph, selected.id, v)))}
             {selected.type === 'stage' && (
               <div className="field lifecycle-check">
                 <label>
-                  <input type="checkbox" aria-label="Alternate stage"
+                  <input type="checkbox" aria-label={tr('cmmn.alternateStage')}
                     checked={selected.props.lifecycleKind === 'alternate'}
                     onChange={(e) => patch({
                       lifecycleKind: e.target.checked ? 'alternate' : 'primary',
-                    })} /> Alternate stage
+                    })} /> {tr('cmmn.alternateStage')}
                 </label>
               </div>
             )}
             {selected.type === 'stage' && (
               <div className="field">
-                <label>Stage transition <Hint text="Auto: stage trước complete. User: chờ user event. Resolve: kết thúc case." /></label>
-                <select aria-label="Stage transition"
+                <label>{tr('cmmn.stageTransition')} <Hint text={tr('cmmn.autoPreviousStageCompleteUserWaitFor')} /></label>
+                <select aria-label={tr('cmmn.stageTransition')}
                   value={selected.props.lifecycleTransition ?? 'auto'}
                   onChange={(e) => patch({
                     lifecycleTransition: e.target.value as 'auto' | 'user' | 'resolve',
                   })}>
-                  <option value="auto">Auto</option>
-                  <option value="user">User event</option>
-                  <option value="resolve">Resolve case</option>
+                  <option value="auto">{tr('cmmn.auto')}</option>
+                  <option value="user">{tr('cmmn.userEvent')}</option>
+                  <option value="resolve">{tr('cmmn.resolveCase')}</option>
                 </select>
               </div>
             )}
@@ -441,13 +442,13 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
               && selected.props.lifecycleKind === 'alternate' && (
               <>
                 {textField('Entry criterion (sentry)',
-                  'Stage + entry criterion (sentry) rẽ nhánh.',
+                  tr('cmmn.stageEntryCriterionSentryBranching'),
                   selected.props.lifecycleEntryCondition,
                   (v) => patch({ lifecycleEntryCondition: v || undefined }),
                   '${missingDocuments}')}
                 <div className="field">
-                  <label>Return stage <Hint text="Primary stage quay lại sau alternate." /></label>
-                  <select aria-label="Return stage"
+                  <label>{tr('cmmn.returnStage')} <Hint text={tr('cmmn.primaryStageToReturnToAfterThe')} /></label>
+                  <select aria-label={tr('cmmn.returnStage')}
                     value={selected.props.lifecycleReturnStageId ?? ''}
                     onChange={(e) => patch({
                       lifecycleReturnStageId: e.target.value || undefined,
@@ -461,7 +462,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                   </select>
                 </div>
                 {textField('Return condition',
-                  'Điều kiện kết thúc alternate để quay lại.',
+                  tr('cmmn.alternateExitConditionToReturn'),
                   selected.props.lifecycleReturnCondition,
                   (v) => patch({ lifecycleReturnCondition: v || undefined }),
                   '${documentsComplete}')}
@@ -472,7 +473,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                 {selected.type === 'humanTask' ? (
                   <>
                     <div className="field">
-                      <label>Assignee <Hint text="AssignmentTarget: user/group/role/org unit/position/manager/authority/case role/expression. Lifecycle/Diagram/XML cùng data." /></label>
+                      <label>{tr('common.assignee')} <Hint text={tr('cmmn.assignmentTargetUserGroupRoleOrgUnitPosition7ed6')} /></label>
                       <AssignmentTargetPicker
                         identity={identity}
                         caseRoles={parseCaseRoles(graph.caseProps?.caseRoles)
@@ -498,11 +499,11 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                   </>
                 ) : (
                   <>
-                    {textField('Assignee', 'Người xử lý plan item.',
+                    {textField('Assignee', tr('cmmn.planItemAssignee'),
                       selected.props.assignee,
                       (v) => patch({ assignee: v || undefined }), 'vd olivia')}
                     {textField('Candidate groups',
-                      'flowable:candidateGroups, cách nhau dấu phẩy.',
+                      tr('cmmn.flowableCandidateGroupsCommaSeparated'),
                       selected.props.candidates,
                       (v) => patch({ candidates: v || undefined }))}
                   </>
@@ -514,11 +515,11 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                     ...graph,
                     caseProps: { ...graph.caseProps, caseRoles: v || undefined },
                   }), 'reviewer:loan-reviewers; approver')}
-                {textField('Form', 'Form key gắn với step.',
+                {textField('Form', tr('cmmn.formKeyAttachedToTheStep'),
                   selected.props.formKey,
                   (v) => patch({ formKey: v || undefined }), 'loanApplication')}
                 <div className="field">
-                  <label>SLA <Hint text="SLA gắn với step (sla:reference)." /></label>
+                  <label>SLA <Hint text={tr('cmmn.sLAAttachedToTheStepSlaReference')} /></label>
                   <SlaDefinitionPicker identity={identity}
                     value={selected.props.slaKey}
                     onChange={(slaKey) => patch({ slaKey })} />
@@ -526,8 +527,8 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                 {selected.props.lifecyclePreset === 'approval' && (
                   <>
                     <div className="field">
-                      <label>On approve <Hint text="Entry criterion outcome=approve." /></label>
-                      <select aria-label="On approve"
+                      <label>{tr('cmmn.onApprove')} <Hint text={tr('cmmn.hintEntryApprove')} /></label>
+                      <select aria-label={tr('cmmn.onApprove')}
                         value={selected.props.approvalApproveStageId ?? ''}
                         onChange={(e) => patch({ approvalApproveStageId: e.target.value || undefined })}>
                         <option value="">—</option>
@@ -537,8 +538,8 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                       </select>
                     </div>
                     <div className="field">
-                      <label>On reject <Hint text="Entry criterion outcome=reject." /></label>
-                      <select aria-label="On reject"
+                      <label>{tr('cmmn.onReject')} <Hint text={tr('cmmn.hintEntryReject')} /></label>
+                      <select aria-label={tr('cmmn.onReject')}
                         value={selected.props.approvalRejectStageId ?? ''}
                         onChange={(e) => patch({ approvalRejectStageId: e.target.value || undefined })}>
                         <option value="">—</option>
@@ -549,12 +550,12 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                     </div>
                     <div className="field lifecycle-check">
                       <label>
-                        <input type="checkbox" aria-label="Approval link"
+                        <input type="checkbox" aria-label={tr('cmmn.approvalLink')}
                           checked={Boolean(selected.props.approvalLinkEnabled)}
                           onChange={(e) => patch({
                             approvalLinkEnabled: e.target.checked,
                           })} />
-                        {' '}Approval link <Hint text="Duyệt qua link email/mobile." />
+                        {' '}{tr('cmmn.approvalLink')} <Hint text={tr('cmmn.approveViaEmailMobileLink')} />
                       </label>
                     </div>
                   </>
@@ -562,21 +563,21 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                 {(selected.props.automationKind === 'email'
                   || selected.props.lifecyclePreset === 'email') && (
                   <>
-                    {textField('To', 'Người nhận email.', selected.props.emailTo,
+                    {textField('To', tr('cmmn.emailRecipient'), selected.props.emailTo,
                       (v) => patch({ emailTo: v || undefined }))}
                     <div className="field">
-                      <label>Subject <Hint text="Tiêu đề email." /></label>
+                      <label>{tr('common.subject')} <Hint text={tr('cmmn.emailSubject')} /></label>
                       <input value={selected.props.emailSubject ?? ''}
-                        aria-label="Subject"
+                        aria-label={tr('common.subject')}
                         onFocus={() => setEmailFocus('subject')}
                         onChange={(e) => patch({
                           emailSubject: e.target.value || undefined,
                         })} />
                     </div>
                     <div className="field">
-                      <label>Body <Hint text="Nội dung email, dùng ${biến}." /></label>
+                      <label>{tr('common.body')} <Hint text={tr('cmmn.emailContentUseVariable')} /></label>
                       <textarea rows={3} value={selected.props.emailBody ?? ''}
-                        aria-label="Body"
+                        aria-label={tr('common.body')}
                         onFocus={() => setEmailFocus('body')}
                         onChange={(e) => patch({
                           emailBody: e.target.value || undefined,
@@ -593,8 +594,8 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                           selected.props.emailBody, key) }),
                     }}>
                       <button type="button" className="btn secondary"
-                        aria-label="Insert variable">
-                        <PlusOutlined aria-hidden /> Insert variable
+                        aria-label={tr('cmmn.insertVariable')}>
+                        <PlusOutlined aria-hidden /> {tr('cmmn.insertVariable')}
                       </button>
                     </Dropdown>
                   </>
@@ -606,8 +607,8 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                       selected.props.lifecyclePreset || '')) && (
                   <>
                     <div className="field">
-                      <label>Automation <Hint text="Delegate lifecycleAutomationTask." /></label>
-                      <select aria-label="Automation kind"
+                      <label>{tr('cmmn.automation')} <Hint text={tr('cmmn.hintDelegateLifecycle')} /></label>
+                      <select aria-label={tr('cmmn.automationKind')}
                         value={selected.props.automationKind ?? 'email'}
                         onChange={(e) => patch({
                           automationKind: e.target.value as
@@ -615,10 +616,10 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                           lifecyclePreset: e.target.value as LifecyclePreset,
                           delegateExpression: LIFECYCLE_AUTOMATION_DELEGATE,
                         })}>
-                        <option value="email">Send email</option>
-                        <option value="generateDocument">Generate document</option>
-                        <option value="searchDuplicate">Search duplicate</option>
-                        <option value="updateVariables">Update variables</option>
+                        <option value="email">{tr('cmmn.sendEmail')}</option>
+                        <option value="generateDocument">{tr('cmmn.generateDocument')}</option>
+                        <option value="searchDuplicate">{tr('cmmn.searchDuplicate')}</option>
+                        <option value="updateVariables">{tr('cmmn.updateVariables')}</option>
                       </select>
                     </div>
                     {selected.props.automationKind === 'generateDocument' && (
@@ -639,13 +640,13 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                     )}
                     {selected.props.automationKind === 'searchDuplicate'
                       && textField('Duplicate key fields',
-                        'Field khóa tìm trùng, cách nhau dấu phẩy.',
+                        tr('cmmn.duplicateCheckKeyFieldsCommaSeparated'),
                         selected.props.duplicateKeyFields,
                         (v) => patch({ duplicateKeyFields: v || undefined }),
                         'customerId, loanId')}
                     {selected.props.automationKind === 'updateVariables'
                       && textField('Update variables',
-                        'name=value; a=b — value có thể là ${biến}.',
+                        tr('cmmn.nameValueABValueCanBe'),
                         selected.props.updateVariables,
                         (v) => patch({ updateVariables: v || undefined }),
                         'status=updated')}
@@ -653,24 +654,24 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                 )}
                 {selected.type === 'caseTask' && (
                   <>
-                    {textField('Case key', 'CMMN case key của case con.',
+                    {textField('Case key', tr('cmmn.cMMNCaseKeyOfTheChildCase'),
                       selected.props.caseKey,
                       (v) => patch({ caseKey: v || undefined }), 'loanCase')}
                     <div className="field lifecycle-check">
                       <label>
-                        <input type="checkbox" aria-label="Wait for child case"
+                        <input type="checkbox" aria-label={tr('cmmn.waitForChildCase')}
                           checked={selected.props.waitForChild
                             ?? selected.props.blocking !== false}
                           onChange={(e) => patch({
                             waitForChild: e.target.checked,
                           })} />
-                        {' '}Wait for child case <Hint text="Blocking: chờ case con hoàn thành." />
+                        {' '}{tr('cmmn.waitForChildCase')} <Hint text={tr('cmmn.blockingWaitForTheChildCaseTo')} />
                       </label>
                     </div>
-                    {textField('Data in', 'source=target; a=b — biến cha vào case con.',
+                    {textField('Data in', tr('cmmn.sourceTargetABParentVariablesInto'),
                       selected.props.mappingIn,
                       (v) => patch({ mappingIn: v || undefined }))}
-                    {textField('Data out', 'source=target; a=b — biến case con về cha.',
+                    {textField('Data out', tr('cmmn.sourceTargetABChildCaseVariables'),
                       selected.props.mappingOut,
                       (v) => patch({ mappingOut: v || undefined }))}
                   </>
@@ -678,9 +679,9 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                 {selected.type === 'humanTask' && identity && (
                   <div className="field">
                     <button type="button" className="btn secondary" disabled={formBusy}
-                      aria-label="Configure form"
+                      aria-label={tr('cmmn.configureForm')}
                       onClick={() => void loadStepForm()}>
-                      <FormOutlined aria-hidden /> Configure form
+                      <FormOutlined aria-hidden /> {tr('cmmn.configureForm')}
                     </button>
                     {formSchema && (
                       <div className="lifecycle-form-config">
@@ -689,7 +690,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                             <span key={c.id} className="lifecycle-chip">
                               {resolveLabel(c.label, 'vi')} · {c.type}
                               {c.required ? ' *' : ''}
-                              <button type="button" aria-label={`Xóa field ${c.variable}`}
+                              <button type="button" aria-label={tr('cmmn.deleteField', [c.variable])}
                                 onClick={() => {
                                   const next = { ...formSchema, components: formSchema.components.filter((x) => x.id !== c.id) };
                                   setFormSchema(next); void deployStepForm(next);
@@ -697,37 +698,37 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                             </span>
                           ))}
                         </div>
-                        <input aria-label="Field variable" placeholder="variable"
+                        <input aria-label={tr('cmmn.fieldVariable')} placeholder="variable"
                           value={fieldDraft.variable}
                           onChange={(e) => setFieldDraft({ ...fieldDraft, variable: e.target.value })} />
-                        <input aria-label="Field label" placeholder="Label"
+                        <input aria-label={tr('cmmn.fieldLabel')} placeholder={tr('common.label')}
                           value={fieldDraft.label}
                           onChange={(e) => setFieldDraft({ ...fieldDraft, label: e.target.value })} />
-                        <select aria-label="Field type" value={fieldDraft.type}
+                        <select aria-label={tr('cmmn.fieldType')} value={fieldDraft.type}
                           onChange={(e) => setFieldDraft({ ...fieldDraft, type: e.target.value as ComponentType })}>
                           {(['text', 'number', 'date', 'select', 'checkbox', 'textarea', 'file'] as ComponentType[])
                             .map((type) => <option key={type} value={type}>{type}</option>)}
                         </select>
-                        <label><input type="checkbox" aria-label="Field required"
+                        <label><input type="checkbox" aria-label={tr('cmmn.fieldRequired')}
                           checked={fieldDraft.required}
-                          onChange={(e) => setFieldDraft({ ...fieldDraft, required: e.target.checked })} /> Required</label>
-                        <label><input type="checkbox" aria-label="Field read-only"
+                          onChange={(e) => setFieldDraft({ ...fieldDraft, required: e.target.checked })} /> {tr('common.required')}</label>
+                        <label><input type="checkbox" aria-label={tr('cmmn.fieldReadOnly')}
                           checked={fieldDraft.readOnly}
-                          onChange={(e) => setFieldDraft({ ...fieldDraft, readOnly: e.target.checked })} /> Read-only</label>
+                          onChange={(e) => setFieldDraft({ ...fieldDraft, readOnly: e.target.checked })} /> {tr('cmmn.readOnly')}</label>
                         <div className="row">
                           <button type="button" className="btn secondary" disabled={formBusy}
-                            aria-label="Thêm field" onClick={addFormField}>
-                            <PlusOutlined aria-hidden /> Field
+                            aria-label={tr('cmmn.addField')} onClick={addFormField}>
+                            <PlusOutlined aria-hidden /> {tr('common.field')}
                           </button>
                           <button type="button" className="btn secondary" disabled={formBusy}
-                            aria-label="Lưu form" onClick={() => void deployStepForm(formSchema)}>
-                            Lưu form
+                            aria-label={tr('cmmn.saveForm')} onClick={() => void deployStepForm(formSchema)}>
+                            {tr('cmmn.saveForm')}
                           </button>
                           {onOpenForm && (
                             <button type="button" className="btn secondary"
-                              aria-label="Mở form builder"
+                              aria-label={tr('cmmn.openFormBuilder')}
                               onClick={() => onOpenForm(formSchema.key)}>
-                              Form builder
+                              {tr('cmmn.formBuilder')}
                             </button>
                           )}
                         </div>
@@ -736,13 +737,13 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                   </div>
                 )}
                 {textField('Entry criterion (sentry)',
-                  'Sentry ifPart ${...} để plan item bắt đầu.',
+                  tr('cmmn.sentryIfPartForThePlanItemTo'),
                   selected.props.lifecycleCondition,
                   (v) => patch({ lifecycleCondition: v || undefined }),
                   '${approved}')}
                 <div className="field">
-                  <label>Plan fragment <Hint text="CMMN planFragment/stage grouping." /></label>
-                  <select aria-label="Plan fragment"
+                  <label>{tr('cmmn.planFragment')} <Hint text={tr('cmmn.hintPlanFragment')} /></label>
+                  <select aria-label={tr('cmmn.planFragment')}
                     value={graph.nodes.find((n) => n.id === selected.props.parentId
                       && n.type === 'planFragment')?.id ?? ''}
                     onChange={(e) => {
@@ -760,7 +761,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                         }
                       }
                     }}>
-                    <option value="">Stage</option>
+                    <option value="">{tr('cmmn.stage')}</option>
                     {graph.nodes.filter((n) => n.type === 'planFragment'
                       && [...projection.primary, ...projection.alternate].some(
                         (stage) => stage.node.id === n.props.parentId
@@ -775,31 +776,31 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                 </div>
                 <div className="field lifecycle-check">
                   <label>
-                    <input type="checkbox" aria-label="Discretionary"
+                    <input type="checkbox" aria-label={tr('common.discretionary')}
                       checked={Boolean(selected.props.discretionary)}
                       onChange={(e) => patch({ discretionary: e.target.checked })} />
-                    {' '}Discretionary <Hint text="Discretionary item trong planning table của stage." />
+                    {' '}{tr('common.discretionary')} <Hint text={tr('cmmn.discretionaryItemInTheStagePlanningTable')} />
                   </label>
                 </div>
                 <div className="field lifecycle-check">
                   <label>
-                    <input type="checkbox" aria-label="Repeatable"
+                    <input type="checkbox" aria-label={tr('cmmn.repeatable')}
                       checked={Boolean(selected.props.repeatable)}
                       onChange={(e) => patch({ repeatable: e.target.checked })} />
-                    {' '}Repeatable
+                    {' '}{tr('cmmn.repeatable')}
                   </label>
                 </div>
                 {selectedStep?.advanced && (
                   <p className="lifecycle-note">
-                    <CheckCircleOutlined aria-hidden /> Advanced — sửa sâu ở{' '}
+                    <CheckCircleOutlined aria-hidden /> {tr('cmmn.advancedEditInDepthIn')}{' '}
                     <button type="button" className="lifecycle-link"
-                      onClick={() => onOpenDiagram(selected.id)}>Diagram</button>.
+                      onClick={() => onOpenDiagram(selected.id)}>{tr('cmmn.diagram')}</button>.
                   </p>
                 )}
               </>
             )}
             <details className="lifecycle-full-config" open>
-              <summary>Thêm</summary>
+              <summary>{tr('common.add9b1c')}</summary>
               {([
                 ['Service', 'serviceKey'],
                 ['Operation', 'operationKey'], ['Event', 'eventKey'],
@@ -828,7 +829,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                 .filter(([, key]) => !(selected.type === 'caseTask'
                   && ['caseKey', 'mappingIn', 'mappingOut'].includes(key)))
                 .map(([label, key]) => (
-                <div key={key}>{textField(label, `Thuộc tính ${key} của CMMN node.`,
+                <div key={key}>{textField(label, tr('cmmn.propertyOfTheCMMNNode', [key]),
                   selected.props[key] as string | undefined,
                   (v) => patch({ [key]: v || undefined } as Partial<CmmnNodeProps>))}</div>
               ))}
@@ -852,7 +853,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                 </div>
               ))}
               <div className="lifecycle-sentries">
-                <div className="lifecycle-process">Sentry</div>
+                <div className="lifecycle-process">{tr('cmmn.sentry')}</div>
                 {graph.edges.filter((e) => e.source === selected.id
                   || e.target === selected.id).map((edge) => (
                   <div key={edge.id} className="lifecycle-sentry">
@@ -865,7 +866,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                       {graph.nodes.find((n) => n.id === edge.target)?.label}
                     </span>
                     <input aria-label={`Sentry condition ${edge.id}`}
-                      placeholder="condition ${...}"
+                      placeholder={tr('cmmn.condition')}
                       value={edge.condition ?? ''}
                       onChange={(e) => onChange(patchLifecycleSentry(
                         graph, edge.id, { condition: e.target.value || undefined }))} />
@@ -881,21 +882,21 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                       <option value="entry">entry</option>
                       <option value="exit">exit</option>
                     </select>
-                    <IconBtn label={`Xóa sentry ${edge.id}`} danger
+                    <IconBtn label={tr('cmmn.deleteSentry', [edge.id])} danger
                       onClick={() => onChange(deleteLifecycleSentry(graph, edge.id))}>
                       <DeleteOutlined /></IconBtn>
                   </div>
                 ))}
                 <div className="field">
-                  <label>Thêm sentry từ</label>
-                  <select aria-label="Thêm sentry từ" defaultValue=""
+                  <label>{tr('cmmn.addSentryFrom')}</label>
+                  <select aria-label={tr('cmmn.addSentryFrom')} defaultValue=""
                     onChange={(e) => {
                       if (e.target.value) {
                         onChange(addLifecycleSentry(graph, e.target.value, selected.id));
                       }
                       e.target.value = '';
                     }}>
-                    <option value="">— chọn source —</option>
+                    <option value="">{tr('cmmn.selectSource')}</option>
                     {graph.nodes.filter((n) => n.id !== selected.id).map((n) => (
                       <option key={n.id} value={n.id}>{n.label}</option>
                     ))}
@@ -903,7 +904,7 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
                 </div>
               </div>
             </details>
-            <IconBtn label={`Xóa ${selected.label}`} danger
+            <IconBtn label={tr('common.delete0514', [selected.label])} danger
               onClick={() => {
                 onChange(deleteLifecycleNode(graph, selected.id));
                 setSelectedId(null);

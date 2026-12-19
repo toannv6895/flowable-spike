@@ -5,6 +5,7 @@
 // user trigger thủ công (state.triggers) — interrupting boundary hủy
 // token của host, non-interrupting chạy song song; event gateway
 // catch đầu tiên được trigger thắng, catch còn lại bị hủy.
+import { t as tr } from '../../i18n';
 import {
   BpmnEdge, BpmnGraph, BpmnNode, isBoundary, isContainer, isEndEvent,
   isStartEvent, isSubProcess,
@@ -179,7 +180,7 @@ export class BpmnSimulation {
       const hostId = node.props.hostId as string;
       const interrupting = node.props.cancelActivity !== false;
       this.log(node, interrupting
-        ? `Boundary trigger (interrupting, hủy ${this.byId.get(hostId)?.label ?? hostId})`
+        ? tr('bpmn.boundaryTriggerInterruptingCancels', [this.byId.get(hostId)?.label ?? hostId])
         : 'Boundary trigger (non-interrupting)');
       if (interrupting) {
         this.state.tokens = this.state.tokens.filter(
@@ -297,7 +298,7 @@ export class BpmnSimulation {
     if (this.isWaiting(nodeId)) {
       if (!this.loggedWaiting.has(nodeId)) {
         this.loggedWaiting.add(nodeId);
-        this.log(node, 'Chờ trigger');
+        this.log(node, tr('common.waitingForTrigger'));
       }
       if (!this.state.tokens.includes(nodeId)) this.state.tokens.push(nodeId);
       return;
@@ -309,12 +310,12 @@ export class BpmnSimulation {
         n.props.parentId === node.id && isStartEvent(n.type)
       ));
       if (innerStart) {
-        this.log(innerStart, `Vào subprocess ${node.label}`);
+        this.log(innerStart, tr('bpmn.enterSubprocess', [node.label]));
         this.state.tokens.push(innerStart.id);
         return;
       }
       if (node.type === 'adHocSubProcess') {
-        this.log(node, 'Ad-hoc: activity bên trong chạy tự do');
+        this.log(node, tr('bpmn.adHocInnerActivitiesRunFreely'));
         this.followEdges(node);
         return;
       }
@@ -324,13 +325,13 @@ export class BpmnSimulation {
     if (isEndEvent(node.type) && endParentType !== undefined
       && isSubProcess(endParentType)) {
       const sub = this.byId.get(node.props.parentId as string) as BpmnNode;
-      this.log(sub, `Ra khỏi subprocess ${sub.label}`);
+      this.log(sub, tr('bpmn.exitSubprocess', [sub.label]));
       this.followEdges(sub);
       return;
     }
     if (isEndEvent(node.type) || isContainer(node.type)
       || isBoundary(node.type)) {
-      if (isEndEvent(node.type)) this.log(node, 'Kết thúc nhánh');
+      if (isEndEvent(node.type)) this.log(node, tr('bpmn.endBranch'));
       return;
     }
     // Link throw nhảy tới link catch cùng tên (không có outgoing flow).
@@ -342,7 +343,7 @@ export class BpmnSimulation {
         this.log(target, `Link (${node.props.linkName})`);
         this.state.tokens.push(target.id);
       } else {
-        this.log(node, 'Link throw không có link catch cùng tên');
+        this.log(node, tr('bpmn.linkThrowHasNoLinkCatchWithdc94'));
       }
       return;
     }
@@ -370,7 +371,7 @@ export class BpmnSimulation {
       this.state.awaitingChoice = {
         nodeId: node.id, edgeIds: sequence.map((e) => e.id),
       };
-      this.log(node, 'Chờ chọn path');
+      this.log(node, tr('bpmn.waitingForPathSelection'));
       return;
     }
     for (const edge of sequence) this.moveAlong(edge);

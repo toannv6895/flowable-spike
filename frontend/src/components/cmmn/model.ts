@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 // CMMN graph model của editor (content lưu versioned) + moddle extension
 // schemas sr:/flowable:. Sentry không phải node: nó là edge kind entry|exit
 // (source --onPart/standardEvent + ifPart/condition--> target criterion),
@@ -326,23 +327,23 @@ export const CMMN_NODE_TYPES: Record<CmmnNodeType, {
   label: string; w: number; h: number;
   group: 'Containers' | 'Tasks' | 'Events' | 'Milestones' | 'Data';
 }> = {
-  stage: { label: 'Stage', w: 460, h: 300, group: 'Containers' },
-  planFragment: { label: 'Plan fragment', w: 380, h: 240, group: 'Containers' },
-  humanTask: { label: 'Human task', w: 140, h: 80, group: 'Tasks' },
-  task: { label: 'Task', w: 140, h: 80, group: 'Tasks' },
-  serviceTask: { label: 'Service task', w: 140, h: 80, group: 'Tasks' },
-  scriptTask: { label: 'Script task', w: 140, h: 80, group: 'Tasks' },
-  httpTask: { label: 'HTTP task', w: 140, h: 80, group: 'Tasks' },
-  processTask: { label: 'Process task', w: 140, h: 80, group: 'Tasks' },
-  caseTask: { label: 'Case task', w: 140, h: 80, group: 'Tasks' },
-  decisionTask: { label: 'Decision task', w: 140, h: 80, group: 'Tasks' },
-  userEventListener: { label: 'User event', w: 130, h: 80, group: 'Events' },
-  timerEvent: { label: 'Timer event', w: 130, h: 80, group: 'Events' },
-  signalEventListener: { label: 'Signal event', w: 130, h: 80, group: 'Events' },
-  variableEventListener: { label: 'Variable event', w: 130, h: 80, group: 'Events' },
-  genericEventListener: { label: 'Event listener', w: 130, h: 80, group: 'Events' },
-  milestone: { label: 'Milestone', w: 140, h: 56, group: 'Milestones' },
-  caseFileItem: { label: 'Case file item', w: 140, h: 64, group: 'Data' },
+  stage: { get label() { return tr('cmmn.stage'); }, w: 460, h: 300, group: 'Containers' },
+  planFragment: { get label() { return tr('cmmn.planFragment'); }, w: 380, h: 240, group: 'Containers' },
+  humanTask: { get label() { return tr('cmmn.humanTask'); }, w: 140, h: 80, group: 'Tasks' },
+  task: { get label() { return tr('common.task'); }, w: 140, h: 80, group: 'Tasks' },
+  serviceTask: { get label() { return tr('common.serviceTask'); }, w: 140, h: 80, group: 'Tasks' },
+  scriptTask: { get label() { return tr('common.scriptTask'); }, w: 140, h: 80, group: 'Tasks' },
+  httpTask: { get label() { return tr('cmmn.hTTPTask'); }, w: 140, h: 80, group: 'Tasks' },
+  processTask: { get label() { return tr('cmmn.processTask'); }, w: 140, h: 80, group: 'Tasks' },
+  caseTask: { get label() { return tr('cmmn.caseTask'); }, w: 140, h: 80, group: 'Tasks' },
+  decisionTask: { get label() { return tr('cmmn.decisionTask'); }, w: 140, h: 80, group: 'Tasks' },
+  userEventListener: { get label() { return tr('cmmn.userEvent'); }, w: 130, h: 80, group: 'Events' },
+  timerEvent: { get label() { return tr('cmmn.timerEvent'); }, w: 130, h: 80, group: 'Events' },
+  signalEventListener: { get label() { return tr('cmmn.signalEvent'); }, w: 130, h: 80, group: 'Events' },
+  variableEventListener: { get label() { return tr('cmmn.variableEvent'); }, w: 130, h: 80, group: 'Events' },
+  genericEventListener: { get label() { return tr('cmmn.eventListener'); }, w: 130, h: 80, group: 'Events' },
+  milestone: { get label() { return tr('cmmn.milestone'); }, w: 140, h: 56, group: 'Milestones' },
+  caseFileItem: { get label() { return tr('cmmn.caseFileItem'); }, w: 140, h: 64, group: 'Data' },
 };
 
 export const CMMN_PALETTE_GROUPS: (
@@ -394,15 +395,15 @@ export function defaultCmmnGraph(): CmmnGraph {
   return {
     nodes: [
       {
-        id: 'reviewStage', type: 'stage', label: 'Review', x: 90, y: 80,
+        id: 'reviewStage', type: 'stage', label: tr('cmmn.review'), x: 90, y: 80,
         w: 560, h: 320, props: { autoComplete: true },
       },
       {
-        id: 'startReview', type: 'userEventListener', label: 'Start review',
+        id: 'startReview', type: 'userEventListener', label: tr('cmmn.startReview'),
         x: 140, y: 190, props: { parentId: 'reviewStage' },
       },
       {
-        id: 'reviewLoan', type: 'humanTask', label: 'Review loan',
+        id: 'reviewLoan', type: 'humanTask', label: tr('cmmn.reviewLoan'),
         x: 340, y: 190,
         props: {
           parentId: 'reviewStage', assignee: 'olivia',
@@ -410,7 +411,7 @@ export function defaultCmmnGraph(): CmmnGraph {
         },
       },
       {
-        id: 'reviewed', type: 'milestone', label: 'Reviewed',
+        id: 'reviewed', type: 'milestone', label: tr('cmmn.reviewed'),
         x: 730, y: 202, props: {},
       },
     ],
@@ -670,7 +671,7 @@ export const SR_CMMN_MODDLE = {
     ],
   }, {
     // Extension delegate serviceRegistryTask đọc thật khi chạy.
-    name: 'Service', superClass: ['Element'],
+    name: tr('common.service'), superClass: ['Element'],
     properties: [
       { name: 'key', isAttr: true, type: 'String' },
       { name: 'operation', isAttr: true, type: 'String' },
@@ -687,7 +688,7 @@ export const SR_CMMN_MODDLE = {
 
 // form:reference / sla:reference là extension form + SLA runtime đọc.
 export const FORM_CMMN_MODDLE = {
-  name: 'Form', prefix: 'form', uri: 'http://example.com/form',
+  name: tr('common.form'), prefix: 'form', uri: 'http://example.com/form',
   xml: { tagAlias: 'lowerCase' }, associations: [],
   types: [{
     name: 'Reference', superClass: ['Element'],
@@ -741,7 +742,7 @@ export const FLOWABLE_CMMN_MODDLE = {
     },
     {
       // cmmn:Task + flowable:type phân biệt service/script/http task.
-      name: 'Task', extends: ['cmmn:Task'],
+      name: tr('common.task'), extends: ['cmmn:Task'],
       properties: [
         { name: 'type', isAttr: true, type: 'String' },
         { name: 'class', isAttr: true, type: 'String' },
@@ -768,7 +769,7 @@ export const FLOWABLE_CMMN_MODDLE = {
       properties: [{ name: 'body', isBody: true, type: 'String' }],
     },
     {
-      name: 'Script', superClass: ['Element'],
+      name: tr('common.script'), superClass: ['Element'],
       properties: [{ name: 'body', isBody: true, type: 'String' }],
     },
     {
@@ -790,7 +791,7 @@ export const FLOWABLE_CMMN_MODDLE = {
     {
       // flowable:field của http task (requestMethod/requestUrl/...),
       // dạng attr stringValue/expression mà converter engine đọc.
-      name: 'Field', superClass: ['Element'],
+      name: tr('common.field'), superClass: ['Element'],
       properties: [
         { name: 'name', isAttr: true, type: 'String' },
         { name: 'stringValue', isAttr: true, type: 'String' },

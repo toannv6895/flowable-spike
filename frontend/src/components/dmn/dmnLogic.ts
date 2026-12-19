@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 // DMN decision table: model thuần + sinh/đọc DMN XML (không dmn-js).
 // Content lưu versioned ở /api/modeling; XML sinh từ content để deploy
 // xuống Flowable DMN engine, decision id = key của model.
@@ -55,12 +56,12 @@ export function defaultDmnContent(): DmnContent {
   return {
     hitPolicy: 'FIRST',
     inputs: [
-      { id: 'input_salary', label: 'Salary', expression: 'salary', typeRef: 'number' },
-      { id: 'input_riskTier', label: 'Risk tier', expression: 'riskTier', typeRef: 'string' },
+      { id: 'input_salary', label: tr('dmn.salary'), expression: 'salary', typeRef: 'number' },
+      { id: 'input_riskTier', label: tr('dmn.riskTier'), expression: 'riskTier', typeRef: 'string' },
     ],
     outputs: [
-      { id: 'output_approved', label: 'Approved', name: 'approved', typeRef: 'boolean' },
-      { id: 'output_decision', label: 'Decision', name: 'decision', typeRef: 'string' },
+      { id: 'output_approved', label: tr('dmn.approved'), name: 'approved', typeRef: 'boolean' },
+      { id: 'output_decision', label: tr('common.decision'), name: 'decision', typeRef: 'string' },
     ],
     rules: [
       {
@@ -272,17 +273,17 @@ export function dmnXmlToContent(xml: string): DmnContent | null {
 /** Kiểm tra nhanh phía client trước khi gọi validate backend. */
 export function dmnLocalProblems(content: DmnContent): string[] {
   const problems: string[] = [];
-  if (content.inputs.length === 0) problems.push('Chưa có input nào.');
-  if (content.outputs.length === 0) problems.push('Chưa có output nào.');
-  if (content.rules.length === 0) problems.push('Chưa có rule nào.');
+  if (content.inputs.length === 0) problems.push(tr('dmn.noInputsYet'));
+  if (content.outputs.length === 0) problems.push(tr('dmn.noOutputsYet'));
+  if (content.rules.length === 0) problems.push(tr('dmn.noRulesYet'));
   content.inputs.forEach((input, i) => {
     if (!input.expression.trim()) {
-      problems.push(`Input ${i + 1} (${input.label || input.id}) thiếu expression.`);
+      problems.push(tr('dmn.inputIsMissingAnExpression', [i + 1, input.label || input.id]));
     }
   });
   content.outputs.forEach((output, i) => {
     if (!output.name.trim()) {
-      problems.push(`Output ${i + 1} (${output.label || output.id}) thiếu tên biến.`);
+      problems.push(tr('dmn.outputIsMissingAVariableName', [i + 1, output.label || output.id]));
     }
   });
   return problems;
@@ -543,8 +544,8 @@ export function addDecision(
   const decision: DmnDecision = {
     id, name,
     hitPolicy: 'FIRST',
-    inputs: [{ id: nextDmnId('input'), label: 'Input', expression: '', typeRef: 'string' }],
-    outputs: [{ id: nextDmnId('output'), label: 'Output', name: '', typeRef: 'string' }],
+    inputs: [{ id: nextDmnId('input'), label: tr('common.input'), expression: '', typeRef: 'string' }],
+    outputs: [{ id: nextDmnId('output'), label: tr('common.output'), name: '', typeRef: 'string' }],
     rules: [{
       id: nextDmnId('rule'), inputEntries: [''], outputEntries: [''],
     }],
@@ -1014,7 +1015,7 @@ export function decisionEvaluationOrder(
     if (state.get(id) === 'done') return;
     if (state.get(id) === 'visiting') {
       throw new Error(
-        `Vòng dependency decision: ${[...path, id].join(' → ')}`,
+        tr('dmn.decisionDependencyCycle', [[...path, id].join(' → ')]),
       );
     }
     state.set(id, 'visiting');
@@ -1268,10 +1269,10 @@ export function dmnModelLocalProblems(model: DmnModelContent): string[] {
     const source = nodeById.get(req.sourceId);
     const target = nodeById.get(req.targetId);
     if (!source || !target) {
-      problems.push(`Requirement ${req.id} trỏ tới node không tồn tại.`);
+      problems.push(tr('dmn.requirementPointsToANodeThatDoes', [req.id]));
     } else if (!requirementAllowed(req.kind, source, target)) {
       problems.push(
-        `Requirement ${req.kind} ${source.name} → ${target.name} không hợp lệ.`,
+        tr('dmn.requirementIsInvalid', [req.kind, source.name, target.name]),
       );
     }
   }

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import {
   ComponentType,
   Condition,
@@ -1073,12 +1074,12 @@ export function withSingleText(value: string): LocalizedText {
 export type SimpleConditionOp = 'eq' | 'ne' | 'gt' | 'lt' | 'empty' | 'notEmpty';
 
 export const SIMPLE_CONDITION_OPS: { op: SimpleConditionOp; label: string }[] = [
-  { op: 'eq', label: '= (eq)' },
-  { op: 'ne', label: '≠ (ne)' },
-  { op: 'gt', label: '> (gt)' },
-  { op: 'lt', label: '< (lt)' },
-  { op: 'empty', label: 'rỗng (empty)' },
-  { op: 'notEmpty', label: 'không rỗng (notEmpty)' },
+  { op: 'eq', get label() { return tr('form.eq'); } },
+  { op: 'ne', get label() { return tr('form.ne'); } },
+  { op: 'gt', get label() { return tr('form.gt'); } },
+  { op: 'lt', get label() { return tr('form.lt'); } },
+  { op: 'empty', get label() { return tr('form.emptyEmpty'); } },
+  { op: 'notEmpty', get label() { return tr('form.notEmptyNotEmpty'); } },
 ];
 
 export interface SimpleCondition {
