@@ -4,7 +4,7 @@ import { formatDateTime as formatDateTimeIntl, t as tr } from '../../i18n';
 
 export const HUB_SECTIONS = [
   'instances', 'jobs', 'deployments', 'content', 'indexes',
-  'identity', 'audit',
+  'identity', 'audit', 'logs', 'housekeeping',
 ] as const;
 
 export type HubSection = typeof HUB_SECTIONS[number];
@@ -17,6 +17,8 @@ export const HUB_SECTION_LABELS: Record<HubSection, string> = {
   get indexes() { return tr('hub.sectionIndexes'); },
   get identity() { return tr('hub.sectionIdentity'); },
   get audit() { return tr('hub.sectionAudit'); },
+  get logs() { return tr('hub.sectionLogs'); },
+  get housekeeping() { return tr('hub.sectionHousekeeping'); },
 };
 
 export function parseGroups(groups: string): Set<string> {

@@ -193,6 +193,25 @@ function qs(params: Record<string, string | number | boolean | undefined>):
 
 const enc = encodeURIComponent;
 
+export interface HubAppLog {
+  timestamp?: string | null;
+  level?: string | null;
+  logger?: string | null;
+  message?: string | null;
+  thread?: string | null;
+  tenantId?: string | null;
+  correlationId?: string | null;
+}
+
+export interface HubAppLogResult {
+  items: HubAppLog[];
+  source: string;
+  degraded: boolean;
+  hasMore: boolean;
+  capture?: { captureActive?: boolean; buffered?: number;
+    dropped?: number; ingested?: number };
+}
+
 export const hubApi = {
   overview: (identity: Identity) =>
     requestJson<HubOverview>(identity, '/api/hub/overview'),
@@ -286,6 +305,13 @@ export const hubApi = {
 
   identity: (identity: Identity) =>
     requestJson<HubIdentity>(identity, '/api/hub/identity'),
+
+  appLogs: (identity: Identity, params: {
+    level?: string; logger?: string; q?: string; tenantId?: string;
+    correlationId?: string; from?: string; to?: string;
+    limit?: number; offset?: number;
+  }) => requestJson<HubAppLogResult>(
+    identity, `/api/hub/app-logs${qs({ ...params })}`),
 
   audit: (identity: Identity, params: {
     category?: string; action?: string; limit?: number; offset?: number;

@@ -1,8 +1,9 @@
 import { t as tr } from '../../i18n';
 import { ReactElement, useEffect, useState } from 'react';
 import {
-  CloudUploadOutlined, DatabaseOutlined, FileOutlined, InboxOutlined,
-  SafetyCertificateOutlined, ToolOutlined, UnorderedListOutlined,
+  ClearOutlined, CloudUploadOutlined, DatabaseOutlined, FileOutlined, InboxOutlined,
+  FileTextOutlined, SafetyCertificateOutlined, ToolOutlined,
+  UnorderedListOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { HubOverview, hubApi } from './api';
@@ -14,6 +15,8 @@ import { JobsPanel } from './JobsPanel';
 import { DeploymentsPanel } from './DeploymentsPanel';
 import { ContentPanel } from './ContentPanel';
 import { AuditPanel, IdentityPanel, IndexesPanel } from './AdminPanels';
+import { HousekeepingPanel } from './HousekeepingPanel';
+import { AppLogsPanel } from './AppLogsPanel';
 
 // Hub shell: sidebar ít chữ (icon + nhãn ngắn), mỗi section một panel
 // tập trung. Thiếu access-hub/admin thì panel 403 gọn, backend vẫn
@@ -27,6 +30,8 @@ const SECTION_ICONS: Record<HubSection, ReactElement> = {
   indexes: <DatabaseOutlined aria-hidden />,
   identity: <SafetyCertificateOutlined aria-hidden />,
   audit: <UnorderedListOutlined aria-hidden />,
+  logs: <FileTextOutlined aria-hidden />,
+  housekeeping: <ClearOutlined aria-hidden />,
 };
 
 export function HubShell({ identity }: { identity: Identity }) {
@@ -106,6 +111,10 @@ export function HubShell({ identity }: { identity: Identity }) {
         {section === 'indexes' && <IndexesPanel identity={identity} />}
         {section === 'identity' && <IdentityPanel identity={identity} />}
         {section === 'audit' && <AuditPanel identity={identity} />}
+        {section === 'logs' && <AppLogsPanel identity={identity} />}
+        {section === 'housekeeping' && (
+          <HousekeepingPanel identity={identity} />
+        )}
       </main>
     </div>
   );

@@ -432,6 +432,10 @@ public class SimulationService {
                 }
                 case "dmnTask", "businessRuleTask", "decisionTask" ->
                         executeDecision(caller, node, state);
+                case "auditTask" -> state.log(node, "audit",
+                        "Audit entry simulated (type "
+                                + node.prop("auditType")
+                                + "); no audit row is written");
                 case "httpTask" -> executeHttp(node, state);
                 case "processTask", "caseTask", "callActivity" ->
                         executeSubModel(caller, node, state, completeChild);

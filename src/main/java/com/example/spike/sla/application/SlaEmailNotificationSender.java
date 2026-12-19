@@ -5,7 +5,6 @@ import java.util.List;
 import com.example.spike.notification.application.NotificationService;
 import com.example.spike.sla.domain.AuditEventTypes;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
-import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import org.springframework.stereotype.Component;
 
 /**
@@ -25,12 +24,12 @@ import org.springframework.stereotype.Component;
 public class SlaEmailNotificationSender implements SlaNotificationSender {
 
     private final NotificationService notificationService;
-    private final SlaAuditRepository auditRepository;
+    private final SlaAuditWriter auditWriter;
 
     public SlaEmailNotificationSender(NotificationService notificationService,
-                                      SlaAuditRepository auditRepository) {
+                                      SlaAuditWriter auditWriter) {
         this.notificationService = notificationService;
-        this.auditRepository = auditRepository;
+        this.auditWriter = auditWriter;
     }
 
     @Override
@@ -44,7 +43,7 @@ public class SlaEmailNotificationSender implements SlaNotificationSender {
             case QUEUED_NOT_CONFIGURED -> AuditEventTypes.EMAIL_QUEUED;
             case FAILED -> AuditEventTypes.EMAIL_FAILED;
         };
-        auditRepository.save(new SlaAuditEntity(tenantId, slaInstanceId, eventType, null,
+        auditWriter.record(new SlaAuditEntity(tenantId, slaInstanceId, eventType, null,
                 "to=" + to + " cc=" + cc + " subject=" + subject + " bodyType=" + bodyType
                         + " queueId=" + queued.entity().getId()
                         + " detail=" + queued.result().detail()));

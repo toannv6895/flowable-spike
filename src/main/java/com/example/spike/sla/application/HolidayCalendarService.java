@@ -15,7 +15,6 @@ import com.example.spike.sla.domain.SlaException;
 import com.example.spike.sla.infrastructure.persistence.HolidayCalendarEntity;
 import com.example.spike.sla.infrastructure.persistence.HolidayCalendarRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
-import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,12 +28,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class HolidayCalendarService {
 
     private final HolidayCalendarRepository repository;
-    private final SlaAuditRepository auditRepository;
+    private final SlaAuditWriter auditWriter;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public HolidayCalendarService(HolidayCalendarRepository repository, SlaAuditRepository auditRepository) {
+    public HolidayCalendarService(HolidayCalendarRepository repository, SlaAuditWriter auditWriter) {
         this.repository = repository;
-        this.auditRepository = auditRepository;
+        this.auditWriter = auditWriter;
     }
 
     @Transactional
@@ -48,7 +47,7 @@ public class HolidayCalendarService {
         HolidayCalendar versioned = new HolidayCalendar(calendar.key(), calendar.name(), tenant,
                 calendar.region(), nextVersion, calendar.safeHolidays());
         repository.save(new HolidayCalendarEntity(tenant, calendar.key(), nextVersion, toJson(versioned)));
-        auditRepository.save(new SlaAuditEntity(tenant, null,
+        auditWriter.record(new SlaAuditEntity(tenant, null,
                 AuditEventTypes.HOLIDAY_CALENDAR_CHANGED, actor,
                 calendar.key() + " v" + nextVersion));
         return versioned;

@@ -18,7 +18,7 @@ import com.example.spike.notification.infrastructure.persistence.EmailQueueEntit
 import com.example.spike.sla.application.SlaEmailNotificationSender;
 import com.example.spike.sla.domain.AuditEventTypes;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
-import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
+import com.example.spike.sla.application.SlaAuditWriter;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -44,9 +44,9 @@ class SlaEmailNotificationSenderTest {
         when(notificationService.enqueueRendered(any(), any(), any(), any(), any(),
                 any(), any(), any(), any()))
                 .thenReturn(new NotificationService.QueuedEmail(queuedRow, result));
-        SlaAuditRepository auditRepository = mock(SlaAuditRepository.class);
+        SlaAuditWriter auditWriter = mock(SlaAuditWriter.class);
         SlaEmailNotificationSender sender =
-                new SlaEmailNotificationSender(notificationService, auditRepository);
+                new SlaEmailNotificationSender(notificationService, auditWriter);
 
         sender.sendEmail("default", 42L, List.of("a@example.com"),
                 List.of("lead@example.com"), "Subject", "Body ${literal}", "html");
@@ -57,7 +57,7 @@ class SlaEmailNotificationSenderTest {
                 eq("Subject"), eq("Body ${literal}"), eq("html"),
                 eq(NotificationService.SOURCE_SLA), isNull(), isNull());
         ArgumentCaptor<SlaAuditEntity> captor = ArgumentCaptor.forClass(SlaAuditEntity.class);
-        verify(auditRepository).save(captor.capture());
+        verify(auditWriter).record(captor.capture());
         assertEquals(expectedEventType, captor.getValue().getEventType());
         assertEquals("default", captor.getValue().getTenantId());
         assertEquals(42L, captor.getValue().getSlaInstanceId());

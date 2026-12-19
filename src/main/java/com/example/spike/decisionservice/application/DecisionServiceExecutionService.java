@@ -11,6 +11,8 @@ import com.example.spike.decisionservice.application.DecisionServiceDefinitionSe
 import com.example.spike.decisionservice.application.DecisionServiceDefinitionService.Mapping;
 import com.example.spike.decisionservice.domain.DecisionServiceConstants;
 import com.example.spike.decisionservice.domain.DecisionServiceException;
+import com.example.spike.history.application.DecisionAuditRecorder;
+import com.example.spike.history.domain.HistoryConstants;
 import com.example.spike.modeling.application.DmnRuntimeService;
 import org.springframework.stereotype.Service;
 
@@ -42,16 +44,31 @@ public class DecisionServiceExecutionService {
 
     private final DecisionServiceDefinitionService definitions;
     private final DmnRuntimeService dmnRuntime;
+    private final DecisionAuditRecorder decisionAudit;
 
     public DecisionServiceExecutionService(
             DecisionServiceDefinitionService definitions,
-            DmnRuntimeService dmnRuntime) {
+            DmnRuntimeService dmnRuntime,
+            DecisionAuditRecorder decisionAudit) {
         this.definitions = definitions;
         this.dmnRuntime = dmnRuntime;
+        this.decisionAudit = decisionAudit;
     }
 
     public Result evaluate(String tenant, String key,
                            Map<String, Object> variables) {
+        return evaluate(tenant, key, variables,
+                DecisionAuditRecorder.Scope.NONE);
+    }
+
+    /**
+     * Evaluate with the caller's scope (case/process/task) so each
+     * step lands in the historic decision audit (decision_audit)
+     * scoped to the instance that ran it.
+     */
+    public Result evaluate(String tenant, String key,
+                           Map<String, Object> variables,
+                           DecisionAuditRecorder.Scope auditScope) {
         var model = definitions.getModel(tenant, key);
         List<Entry> entries = DecisionServiceDefinitionService.entries(
                 model.content());
@@ -85,8 +102,20 @@ public class DecisionServiceExecutionService {
                     inputs.put(mapping.target(), value);
                 }
             }
-            var evaluated = dmnRuntime.evaluateDecision(tenant,
-                    entry.decisionKey(), entry.decisionId(), inputs);
+            long startedAt = System.nanoTime();
+            DmnRuntimeService.EvaluateResult evaluated;
+            try {
+                evaluated = dmnRuntime.evaluateDecision(tenant,
+                        entry.decisionKey(), entry.decisionId(), inputs);
+            } catch (RuntimeException e) {
+                decisionAudit.record(tenant,
+                        HistoryConstants.SOURCE_DECISION_SERVICE, key,
+                        entry.decisionKey(), entry.decisionId(),
+                        auditScope, inputs, null, null, true,
+                        e.getMessage(),
+                        (System.nanoTime() - startedAt) / 1_000_000);
+                throw e;
+            }
             Map<String, Object> outputs = new LinkedHashMap<>();
             List<Map<String, Object>> results = evaluated.results();
             if (!entry.outputMappings().isEmpty()) {
@@ -120,6 +149,11 @@ public class DecisionServiceExecutionService {
                     warnings.add("noOutputMapped:" + entry.decisionKey());
                 }
             }
+            decisionAudit.record(tenant,
+                    HistoryConstants.SOURCE_DECISION_SERVICE, key,
+                    entry.decisionKey(), entry.decisionId(), auditScope,
+                    inputs, outputs, results, false, null,
+                    (System.nanoTime() - startedAt) / 1_000_000);
             steps.add(new Step(entry.decisionKey(), entry.decisionId(),
                     entry.output(), inputs, results, outputs));
         }

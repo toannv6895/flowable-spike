@@ -12,7 +12,7 @@ export type CmmnNodeType =
   // (service=java, script, http); listener Flowable là cmmn:eventListener
   // + attr/extension flowable:; caseFileItem là OMG case file (engine OSS
   // không chạy — modeling/XML round-trip, deploy bị chặn rõ).
-  | 'task' | 'serviceTask' | 'scriptTask' | 'httpTask'
+  | 'task' | 'serviceTask' | 'scriptTask' | 'httpTask' | 'auditTask'
   | 'signalEventListener' | 'variableEventListener' | 'genericEventListener'
   | 'caseFileItem';
 
@@ -46,6 +46,16 @@ export interface CmmnNodeProps {
   /** Notification model cho service/task. */
   notificationKey?: string;
   customEventKey?: string;
+  /** Audit task: ghi business audit entry theo scope instance. */
+  auditType?: string;
+  auditSubType?: string;
+  /** Nội dung audit, hỗ trợ ${biến}; trống = tên node. */
+  auditContent?: string;
+  auditCategory?: string;
+  /** Payload "amount=${amount}; status" (biến trần = cùng tên). */
+  auditPayload?: string;
+  /** Biến chứa người tạo entry; trống = initiator, không có = system. */
+  auditCreator?: string;
   /** Mapping biến vào, text "source=target; a=b" (flowable:in). */
   mappingIn?: string;
   /** Mapping biến ra, text "source=target; a=b" (flowable:out). */
@@ -337,6 +347,7 @@ export const CMMN_NODE_TYPES: Record<CmmnNodeType, {
   processTask: { get label() { return tr('cmmn.processTask'); }, w: 140, h: 80, group: 'Tasks' },
   caseTask: { get label() { return tr('cmmn.caseTask'); }, w: 140, h: 80, group: 'Tasks' },
   decisionTask: { get label() { return tr('cmmn.decisionTask'); }, w: 140, h: 80, group: 'Tasks' },
+  auditTask: { get label() { return tr('common.auditTask'); }, w: 140, h: 80, group: 'Tasks' },
   userEventListener: { get label() { return tr('cmmn.userEvent'); }, w: 130, h: 80, group: 'Events' },
   timerEvent: { get label() { return tr('cmmn.timerEvent'); }, w: 130, h: 80, group: 'Events' },
   signalEventListener: { get label() { return tr('cmmn.signalEvent'); }, w: 130, h: 80, group: 'Events' },
@@ -431,7 +442,9 @@ export function defaultCmmnGraph(): CmmnGraph {
 const PROP_FIELDS = [
   'assignee', 'candidates', 'formKey', 'slaKey', 'serviceKey', 'operationKey', 'eventKey',
   'dataObjectKey', 'processKey', 'caseKey', 'decisionKey',
-  'decisionServiceKey', 'notificationKey', 'customEventKey', 'mappingIn',
+  'decisionServiceKey', 'notificationKey', 'customEventKey',
+  'auditType', 'auditSubType', 'auditContent', 'auditCategory',
+  'auditPayload', 'auditCreator', 'mappingIn',
   'mappingOut', 'completionCondition', 'completionNeutralRule',
   'applicabilityRule', 'timerDuration', 'parentId',
   'documentation', 'securityPolicyKey', 'sequenceKey', 'businessStatus',
@@ -597,6 +610,13 @@ export const SR_CMMN_MODDLE = {
       { name: 'decisionServiceKey', isAttr: true, type: 'String' },
       { name: 'notificationKey', isAttr: true, type: 'String' },
       { name: 'customEventKey', isAttr: true, type: 'String' },
+      { name: 'auditTask', isAttr: true, type: 'String' },
+      { name: 'auditType', isAttr: true, type: 'String' },
+      { name: 'auditSubType', isAttr: true, type: 'String' },
+      { name: 'auditContent', isAttr: true, type: 'String' },
+      { name: 'auditCategory', isAttr: true, type: 'String' },
+      { name: 'auditPayload', isAttr: true, type: 'String' },
+      { name: 'auditCreator', isAttr: true, type: 'String' },
       { name: 'mappingIn', isAttr: true, type: 'String' },
       { name: 'mappingOut', isAttr: true, type: 'String' },
       { name: 'completionCondition', isAttr: true, type: 'String' },

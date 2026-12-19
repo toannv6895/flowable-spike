@@ -38,6 +38,7 @@ public class DataObjectInstanceService {
     private final DataObjectInstanceRepository instanceRepository;
     private final ReferenceLinkRepository linkRepository;
     private final AuditLogRepository auditRepository;
+    private final DataObjectAuditWriter auditWriter;
     private final DataDictionaryService dictionaryService;
     private final ServiceExecutionService serviceExecutionService;
     private final CurrentUserContext userContext;
@@ -47,6 +48,7 @@ public class DataObjectInstanceService {
                                      DataObjectInstanceRepository instanceRepository,
                                      ReferenceLinkRepository linkRepository,
                                      AuditLogRepository auditRepository,
+                                     DataObjectAuditWriter auditWriter,
                                      DataDictionaryService dictionaryService,
                                      ServiceExecutionService serviceExecutionService,
                                      CurrentUserContext userContext) {
@@ -54,6 +56,7 @@ public class DataObjectInstanceService {
         this.instanceRepository = instanceRepository;
         this.linkRepository = linkRepository;
         this.auditRepository = auditRepository;
+        this.auditWriter = auditWriter;
         this.dictionaryService = dictionaryService;
         this.serviceExecutionService = serviceExecutionService;
         this.userContext = userContext;
@@ -285,7 +288,8 @@ public class DataObjectInstanceService {
 
     private void audit(String tenant, String definitionKey, Long instanceId, String action, String summary) {
         try {
-            auditRepository.save(new AuditLogEntity(tenant, definitionKey, instanceId, action, actor(), summary));
+            // Dual-write: silo row + unified/Quickwit mirror.
+            auditWriter.record(new AuditLogEntity(tenant, definitionKey, instanceId, action, actor(), summary));
         } catch (Exception ignored) {
             // audit must never break the business operation
         }

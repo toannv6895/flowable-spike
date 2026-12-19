@@ -23,7 +23,6 @@ import com.example.spike.sla.domain.SuspendLimitTypes;
 import com.example.spike.sla.domain.TimerKinds;
 import com.example.spike.sla.domain.WorkingSchedule;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
-import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
 import org.flowable.engine.TaskService;
@@ -49,7 +48,7 @@ public class SlaRuntimeService {
     private final SlaExpressionEvaluator expressions;
     private final SlaTimerScheduler timerScheduler;
     private final SlaInstanceRepository instanceRepository;
-    private final SlaAuditRepository auditRepository;
+    private final SlaAuditWriter auditWriter;
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
     private final List<SlaBusinessCalendar> customCalendars;
@@ -62,7 +61,7 @@ public class SlaRuntimeService {
                              SlaExpressionEvaluator expressions,
                              SlaTimerScheduler timerScheduler,
                              SlaInstanceRepository instanceRepository,
-                             SlaAuditRepository auditRepository,
+                             SlaAuditWriter auditWriter,
                              TaskService taskService,
                              CmmnTaskService cmmnTaskService,
                              List<SlaBusinessCalendar> customCalendars,
@@ -75,7 +74,7 @@ public class SlaRuntimeService {
         this.expressions = expressions;
         this.timerScheduler = timerScheduler;
         this.instanceRepository = instanceRepository;
-        this.auditRepository = auditRepository;
+        this.auditWriter = auditWriter;
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.customCalendars = customCalendars == null ? List.of() : customCalendars;
@@ -580,7 +579,7 @@ public class SlaRuntimeService {
     }
 
     private void audit(SlaInstanceEntity instance, String eventType, String actor, String detail) {
-        auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+        auditWriter.record(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
                 eventType, actor, detail));
     }
 }

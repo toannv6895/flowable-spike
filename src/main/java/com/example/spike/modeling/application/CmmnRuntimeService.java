@@ -12,6 +12,8 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.history.application.HistoryLevelConfigService;
+import com.example.spike.history.domain.HistoryConstants;
 import com.example.spike.design.application.SequenceService;
 import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.modeling.domain.ErrorCodes;
@@ -111,6 +113,7 @@ public class CmmnRuntimeService {
     private final ModelingValidationService validationService;
     private final SequenceService sequenceService;
     private final AbacResourceService abacResources;
+    private final HistoryLevelConfigService historyLevels;
 
     public CmmnRuntimeService(ModelingDefinitionService definitionService,
                               CmmnRepositoryService cmmnRepositoryService,
@@ -126,7 +129,8 @@ public class CmmnRuntimeService {
                               ModelTypeTaskCompiler modelTypeTaskCompiler,
                               ModelingValidationService validationService,
                               SequenceService sequenceService,
-                              AbacResourceService abacResources) {
+                              AbacResourceService abacResources,
+                              HistoryLevelConfigService historyLevels) {
         this.definitionService = definitionService;
         this.cmmnRepositoryService = cmmnRepositoryService;
         this.cmmnRuntimeService = cmmnRuntimeService;
@@ -142,6 +146,7 @@ public class CmmnRuntimeService {
         this.validationService = validationService;
         this.sequenceService = sequenceService;
         this.abacResources = abacResources;
+        this.historyLevels = historyLevels;
     }
 
     public DeployResult deploy(String tenantId, String key) {
@@ -154,12 +159,16 @@ public class CmmnRuntimeService {
         // multiplicity enforcer (or block clearly for delete
         // transitions with no listener equivalent).
         try {
+            // Per-model history level [docs]: overlay the configured
+            // level as the engine historyLevel extension element.
+            String compiled = historyLevels.applyToXml(tenantId,
+                    HistoryConstants.KIND_CMMN, key,
+                    modelTypeTaskCompiler.compile(httpTaskCompiler
+                            .compile(discretionaryItemCompiler.compile(
+                                    caseFileCompiler.compile(xml)))));
             var builder = cmmnRepositoryService.createDeployment()
                     .name(key)
-                    .addString(key + ".cmmn", modelTypeTaskCompiler.compile(
-                            httpTaskCompiler.compile(
-                                    discretionaryItemCompiler.compile(
-                                            caseFileCompiler.compile(xml)))));
+                    .addString(key + ".cmmn", compiled);
             // Explicit engine tenant (incl. "default"): event-registry
             // subscriptions are tenant-scoped and channels publish
             // under the named tenant, so a blank-tenant case would

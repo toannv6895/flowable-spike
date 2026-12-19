@@ -162,4 +162,25 @@ describe('BpmnSimulation boundary/timer trigger', () => {
     sim.trigger('timer');
     expect(sim.state.tokens).toEqual(['late']);
   });
+
+  it('auditTask token chạy qua tới end', () => {
+    const auditGraph: BpmnGraph = {
+      nodes: [
+        { id: 'start', type: 'startEvent', label: 'Start', x: 0, y: 0,
+          props: {} },
+        { id: 'auditLoan', type: 'auditTask', label: 'Audit loan',
+          x: 100, y: 0, props: { auditType: 'approval' } },
+        { id: 'end', type: 'endEvent', label: 'End', x: 260, y: 0,
+          props: {} },
+      ],
+      edges: [
+        { id: 'f1', source: 'start', target: 'auditLoan' },
+        { id: 'f2', source: 'auditLoan', target: 'end' },
+      ],
+    };
+    const sim = new BpmnSimulation(auditGraph, {});
+    for (let i = 0; i < 6 && !sim.state.done; i += 1) sim.step();
+    expect(sim.state.done).toBe(true);
+    expect(sim.state.visitedNodes).toContain('auditLoan');
+  });
 });

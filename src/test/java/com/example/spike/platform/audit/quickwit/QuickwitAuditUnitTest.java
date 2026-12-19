@@ -54,6 +54,21 @@ class QuickwitAuditUnitTest {
                 .doesNotContainKeys("resource_id", "correlation_id");
         String json = new AuditEventDocument().toJson(row);
         assertThat(json).contains("\"event_id\":\"unified-audit-42\"");
+
+        // Scoped business audit row emits the v2 scope fields.
+        row.setScopeType("cmmn");
+        row.setScopeId("case-1");
+        row.setSubScopeId("task-9");
+        row.setAuditType("approval");
+        row.setSubType("approved");
+        row.setCorrelationId("corr-1");
+        assertThat(new AuditEventDocument().toMap(row))
+                .containsEntry("scope_type", "cmmn")
+                .containsEntry("scope_id", "case-1")
+                .containsEntry("sub_scope_id", "task-9")
+                .containsEntry("audit_type", "approval")
+                .containsEntry("sub_type", "approved")
+                .containsEntry("correlation_id", "corr-1");
     }
 
     @Test
@@ -112,7 +127,7 @@ class QuickwitAuditUnitTest {
         Map<String, Object> config =
                 QuickwitClient.indexConfig(properties, "0.9");
         assertThat(config).containsEntry("version", "0.9")
-                .containsEntry("index_id", "audit-events-v1");
+                .containsEntry("index_id", "audit-events-v2");
         @SuppressWarnings("unchecked")
         Map<String, Object> mapping =
                 (Map<String, Object>) config.get("doc_mapping");
@@ -128,7 +143,9 @@ class QuickwitAuditUnitTest {
                         "occurred_at", "tenant_id", "category", "action",
                         "actor_type", "actor_id", "resource_type",
                         "resource_id", "outcome", "detail",
-                        "correlation_id", "attributes");
+                        "correlation_id", "scope_type", "scope_id",
+                        "sub_scope_id", "audit_type", "sub_type",
+                        "attributes");
         assertThat(config.get("retention"))
                 .isEqualTo(Map.of("period", "365 days",
                         "schedule", "daily"));
@@ -197,6 +214,6 @@ class QuickwitAuditUnitTest {
                 .isInstanceOf(QuickwitClient.QuickwitException.class)
                 .hasMessageContaining("rejected 1");
         assertThat(transport.requests.get(0))
-                .contains("/api/v1/audit-events-v1/ingest?commit=wait_for");
+                .contains("/api/v1/audit-events-v2/ingest?commit=wait_for");
     }
 }

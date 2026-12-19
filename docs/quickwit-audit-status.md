@@ -1,5 +1,18 @@
 # Quickwit audit projection — status
 
+Status 2026-12-19 evening (audit/event gap batches A–F, local on
+top of main `b658f72`, push pending approval): scoped business
+audit (V17) projected into index **audit-events-v2** (scope fields
+in strict mapping), silo dual-write (event/SLA/data-object) +
+correlation + backfill, history/DMN decision/housekeeping/trend
+(V18), **app-logs-v1** projection + Hub Logs UI, agent audit core
+(constants + `recordAgent`; agent runtime deferred). Redeploy
+order: Flyway **V15 -> V16 -> V17 -> V18** + image rebuild, then
+per-tenant audit rebuild into v2; app-logs index self-ensures on
+first flush. Details: goal files
+`audit-event-gap-demo-2026-12-19.md` (result section) and
+`docs/history-housekeeping-status.md`.
+
 Implemented and deployed on AWS dev 2026-12-19: backend outbox +
 relay + search/aggregations/stats APIs + Hub index status/rebuild +
 metastore bootstrap (code; backend image redeploy is the other
@@ -69,8 +82,11 @@ Fields: `event_id` (raw, fast), `audit_id` (u64, fast),
 timestamp_field), `tenant_id`/`category`/`action`/`actor_type`/
 `actor_id`/`resource_type`/`resource_id`/`outcome` (raw, fast),
 `detail` (text, default tokenizer, record=position),
-`correlation_id` (raw; in mapping, not emitted yet),
-`attributes` (json, raw; currently `{}`).
+`correlation_id` (raw; emitted when the audit row carries one),
+`scope_type`/`scope_id`/`sub_scope_id`/`audit_type`/`sub_type`
+(raw, fast; scoped business audit rows only, V17),
+`attributes` (json, raw; currently `{}` — the structured scoped
+payload stays in PostgreSQL, it is not projected).
 Tag fields: `tenant_id`, `category`, `outcome`.
 Commit timeout 10s; retention `<retention-days> days`, daily
 schedule. Null fields are omitted from documents. Detail is the
@@ -85,6 +101,7 @@ already-redacted text from `UnifiedAuditService`.
 | `GET /api/audit/stats` | same | exact PostgreSQL counts `{source:postgres, exact:true, total, byCategory, byOutcome, byAction}` |
 | `GET /api/hub/audit-index` | access-hub / admin (no system bypass) | `{enabled, captureEnabled, relayEnabled, index, reachable, latencyMs, indexDocCount, outbox:{pending, sending, failed, oldestPendingAt, lastSentAt, lagSeconds}}`; outbox counts are caller-tenant, doc count is whole-index (operational). Base URL/secrets never exposed |
 | `POST /api/hub/audit-index/rebuild` | access-hub / admin | requeues caller tenant only → `{tenantId, scanned, queued}`; audited as HUB `audit-index.rebuild` |
+| `GET /api/hub/app-logs` | access-hub / admin | app-log search (below): level/logger/q/tenantId/correlationId/from/to/limit/offset → `{items, source: index|disabled, degraded, hasMore, capture}` |
 
 Search ordering: occurred_at desc, audit_id desc (client-side after
 dedup; the relay fetches offset+limit+1+100 hits to absorb
@@ -97,7 +114,7 @@ duplicates, so `hasMore` is approximate under heavy duplication).
 | `QUICKWIT_ENABLED` | `false` | Quickwit reads + relay on/off |
 | `QUICKWIT_CAPTURE_ENABLED` | `true` | write outbox rows with audit |
 | `QUICKWIT_BASE_URL` | `http://localhost:7280` | AWS: `http://quickwit.orchestrate-dev.local:7280` |
-| `QUICKWIT_INDEX` | `audit-events-v1` | index id |
+| `QUICKWIT_INDEX` | `audit-events-v2` | index id |
 | `QUICKWIT_RELAY_ENABLED` | `true` | relay on/off (independent of capture) |
 | `QUICKWIT_RELAY_POLL_MS` | `2000` | relay poll interval |
 | `QUICKWIT_BATCH_SIZE` | `200` | rows per ingest batch |
@@ -109,6 +126,12 @@ duplicates, so `hasMore` is approximate under heavy duplication).
 | `QUICKWIT_METASTORE_BOOTSTRAP_ENABLED` | `false` | create metastore role/db at startup |
 | `QUICKWIT_METASTORE_DB` / `QUICKWIT_METASTORE_USER` | `quickwit_metastore` / `quickwit` | identifiers, regex-validated |
 | `QUICKWIT_METASTORE_PASSWORD` | — | env only, never a property, never logged |
+| `QUICKWIT_APP_LOGS_ENABLED` | `true` | app-log capture toggle (effective only while Quickwit enabled) |
+| `QUICKWIT_APP_LOG_INDEX` | `app-logs-v1` | app-log index id |
+| `QUICKWIT_APP_LOG_RETENTION_DAYS` | `90` | app-log retention (shorter than audit) |
+| `QUICKWIT_APP_LOG_MIN_LEVEL` | `INFO` | minimum captured level |
+| `QUICKWIT_APP_LOG_BUFFER_SIZE` | `1000` | bounded async buffer (overflow drops, counted) |
+| `QUICKWIT_APP_LOG_FLUSH_MS` | `2000` | flush interval |
 
 Metastore bootstrap: async after startup, retries, never crashes
 the app. Connects to the `postgres` maintenance DB on the app
@@ -116,6 +139,34 @@ datasource host with master credentials; creates/syncs the role
 password, creates the database owned by the role, grants all.
 Idempotent. Until it succeeds Quickwit retries on its side and the
 relay backs off.
+
+## App logs (app-logs-v1)
+
+Operational log projection, separate from audit: strict mapping
+`timestamp` (timestamp field, rfc3339 ms) / `level` / `logger` /
+`tenant_id` / `correlation_id` (raw+fast) / `message` (tokenized
+text) / `thread` (raw); tag fields level+tenant; retention 90
+days daily. Write path is least-risk async: a logback appender
+attached programmatically to the root logger only when capture is
+active (Quickwit enabled + app-logs enabled, default on) offers
+into a bounded queue — never IO on the logging thread, overflow
+drops and counts — and a scheduled flush (2s) ensures the index
+idempotently (same GET→404→POST + 0.7 fallback as audit) and
+ingests NDJSON `commit=wait_for`. Min level INFO by default;
+messages pass the audit credential redactor and cap at 4000
+chars; tenant/correlation come from MDC (`tenantId`/
+`correlationId`) when set; this package's own loggers are skipped
+to avoid feedback. There is deliberately **no PostgreSQL source
+of truth / outbox** for app logs: a crash loses at most one flush
+interval. Search is Hub-admin only (`GET /api/hub/app-logs`,
+Hub > Logs UI, no technology names); tenant is an optional filter
+(most lines carry none), disabled Quickwit returns
+`source=disabled`, errors `degraded=true` with empty items (no
+fallback table). Agent audit core: `type=agent` +
+subType invocation/exchange/knowledge constants and
+`UnifiedAuditService.recordAgent(...)` writing through the scoped
+trail/outbox; the agent/FACP runtime is deferred (no local
+surface yet).
 
 ## Recovery
 
@@ -128,22 +179,32 @@ relay backs off.
 - **Relay died mid-ingest:** SENDING rows older than 5 min are
   reclaimed to PENDING automatically.
 - **Deploy order:** Flyway V15 (governance, other chat) → V16
-  (audit_outbox) → backend with capture on → Quickwit up →
-  `QUICKWIT_ENABLED=true` → rebuild per tenant for history.
+  (audit_outbox) → V17 (scoped business audit columns) → V18
+  (history/decision/housekeeping) → backend image rebuild → backend
+  with capture on → Quickwit up → `QUICKWIT_ENABLED=true` →
+  rebuild per tenant for history. V17's scope fields need the v2
+  index mapping: the default index is now `audit-events-v2`
+  (created idempotently on first relay/search); the live v1 index
+  rejects scoped documents (strict mapping), so do not point
+  `QUICKWIT_INDEX` back at v1 — rebuild into v2 instead, then the
+  v1 index can be deleted.
 
 ## Partial / not yet
 
-- App logs into Quickwit: deferred (only `unified_audit` today).
-- `correlation_id`: in the index mapping, not emitted — the audit
-  trail has no correlation id yet. `attributes` is `{}`.
+- Agent runtime audit: core only (constants + recordAgent);
+  invocation/exchange/knowledge emission waits for an agent/FACP
+  runtime surface.
+- App-log tenant/correlation only when MDC is set (no request
+  filter sets it yet); app logs have no PG fallback by design.
+- `attributes` is `{}` (scoped payload not projected).
 - Existing index mapping drift is not auto-updated: bump the index
-  name (`QUICKWIT_INDEX=audit-events-v2`) and rebuild.
+  name and rebuild (done once: v1 → v2 for the V17 scope fields).
 - Exact-filter values containing spaces rely on escaped-term query
   parsing; tenant/ids/emails are unaffected in practice.
 - Quickwit aggregation counts include at-least-once duplicates;
   use `/api/audit/stats` for exact numbers.
 - Backend relay/search against the real Quickwit still needs the
-  backend redeploy (V15 -> V16, then rebuild per tenant); until
+  backend redeploy (V15 -> V16 -> V17 -> V18 + image rebuild, then rebuild per tenant into index v2); until
   then the index holds only the 3 verify marker docs. The REST
   contract itself (config 0.9, precision milliseconds,
   date_histogram) is verified on AWS above.

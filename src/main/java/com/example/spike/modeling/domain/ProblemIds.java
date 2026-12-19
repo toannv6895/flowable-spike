@@ -28,6 +28,7 @@ public final class ProblemIds {
     public static final String BPMN_SUBPROCESS_START_MISSING = "BPMN_SUBPROCESS_START_MISSING";
     public static final String BPMN_SUBPROCESS_END_MISSING = "BPMN_SUBPROCESS_END_MISSING";
     public static final String BPMN_DMN_DECISION_MISSING = "BPMN_DMN_DECISION_MISSING";
+    public static final String BPMN_AUDIT_TYPE_MISSING = "BPMN_AUDIT_TYPE_MISSING";
     public static final String BPMN_CALL_ELEMENT_MISSING = "BPMN_CALL_ELEMENT_MISSING";
     public static final String BPMN_SLA_REFERENCE_NOT_FOUND = "BPMN_SLA_REFERENCE_NOT_FOUND";
     public static final String BPMN_SCRIPT_EMPTY = "BPMN_SCRIPT_EMPTY";
@@ -138,6 +139,8 @@ public final class ProblemIds {
     public static final String CMMN_DISCRETIONARY_PARENT_INVALID = "CMMN_DISCRETIONARY_PARENT_INVALID";
     public static final String CMMN_SERVICE_TASK_CONFIG_MISSING =
             "CMMN_SERVICE_TASK_CONFIG_MISSING";
+    public static final String CMMN_AUDIT_TYPE_MISSING =
+            "CMMN_AUDIT_TYPE_MISSING";
     public static final String CMMN_SCRIPT_TASK_SCRIPT_MISSING =
             "CMMN_SCRIPT_TASK_SCRIPT_MISSING";
     public static final String CMMN_HTTP_TASK_URL_MISSING = "CMMN_HTTP_TASK_URL_MISSING";

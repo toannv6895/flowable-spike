@@ -63,6 +63,7 @@ const PALETTE_GLYPH: Record<BpmnNodeType, string> = {
   serviceTask: '⚙',
   scriptTask: '≡',
   dmnTask: '▦',
+  auditTask: '☰',
   callActivity: '⧉',
   exclusiveGateway: '◇',
   parallelGateway: '✚',
@@ -1269,6 +1270,31 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   {propField('Result var', tr('bpmn.variableHoldingTheDMNResult'),
                     selectedNode.props.resultVariable,
                     (resultVariable) => patchNode({ resultVariable }))}
+                </>
+              )}
+              {selectedNode.type === 'auditTask' && (
+                <>
+                  {propField('Type', 'approval, case, content…',
+                    selectedNode.props.auditType,
+                    (auditType) => patchNode({ auditType }), 'approval')}
+                  {propField('Sub-type', 'approved, finalized…',
+                    selectedNode.props.auditSubType,
+                    (auditSubType) => patchNode({ auditSubType }),
+                    'approved')}
+                  {propField('Content', '${variable}',
+                    selectedNode.props.auditContent,
+                    (auditContent) => patchNode({ auditContent }),
+                    'Approved ${customerName}')}
+                  {propField('Category', 'loan, claim…',
+                    selectedNode.props.auditCategory,
+                    (auditCategory) => patchNode({ auditCategory }))}
+                  {propField('Payload', 'amount=${amount}; status',
+                    selectedNode.props.auditPayload,
+                    (auditPayload) => patchNode({ auditPayload }),
+                    'amount=${amount}')}
+                  {propField('Creator var', 'initiator',
+                    selectedNode.props.auditCreator,
+                    (auditCreator) => patchNode({ auditCreator }))}
                 </>
               )}
               {selectedNode.type === 'callActivity' && propField(

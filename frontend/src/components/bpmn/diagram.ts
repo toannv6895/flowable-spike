@@ -35,6 +35,7 @@ import { layoutBpmnGraph } from './layout';
 const BOUNDARY_HOST_TYPES: BpmnNodeType[] = [
   'userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
   'sendTask', 'receiveTask', 'manualTask', 'task', 'businessRuleTask',
+  'auditTask',
   'subProcess', 'adHocSubProcess',
 ];
 
@@ -467,7 +468,8 @@ class Renderer extends BaseRenderer {
           shapeEl(g, 'path', { d: 'M 7 26 Q 16 18 25 26', fill: 'none' });
         } else {
           const glyph = el.type === 'scriptTask' ? '≡'
-            : el.type === 'dmnTask' ? '▦'
+            : el.type === 'auditTask' ? '☰'
+              : el.type === 'dmnTask' ? '▦'
               : el.type === 'businessRuleTask' ? '▤'
                 : el.type === 'task' ? '▭'
                   : el.type === 'callActivity' ? '⧉'
@@ -478,7 +480,7 @@ class Renderer extends BaseRenderer {
         }
         text(g, label, w / 2, h / 2 + 4, 12);
         const sub = props.formKey || props.serviceKey || props.decisionKey
-          || props.calledElement || props.assignee;
+          || props.auditType || props.calledElement || props.assignee;
         if (sub) text(g, sub, w / 2, h - 8, 10);
         if (props.loopType === 'standard') {
           text(g, '↻', w / 2, h - 8, 14);

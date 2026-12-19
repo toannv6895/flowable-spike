@@ -14,8 +14,9 @@ import org.springframework.stereotype.Component;
  * omitted (strict mapping rejects unknown fields, and absent fields
  * are simply not indexed). Detail arrives already redacted by
  * UnifiedAuditService — this mapper never sees raw secrets.
- * {@code correlation_id} is in the mapping but not emitted yet: the
- * audit trail has no correlation id today (see status doc).
+ * Scoped business audit rows also emit scope/type/correlation fields
+ * (index v2 mapping); the structured payload itself is not projected
+ * ({@code attributes} stays {@code {}}), it lives in PostgreSQL.
  */
 @Component
 public class AuditEventDocument {
@@ -40,6 +41,16 @@ public class AuditEventDocument {
                 row.getResourceId());
         doc.put(QuickwitConstants.F_OUTCOME, row.getOutcome());
         putIfPresent(doc, QuickwitConstants.F_DETAIL, row.getDetail());
+        putIfPresent(doc, QuickwitConstants.F_SCOPE_TYPE,
+                row.getScopeType());
+        putIfPresent(doc, QuickwitConstants.F_SCOPE_ID, row.getScopeId());
+        putIfPresent(doc, QuickwitConstants.F_SUB_SCOPE_ID,
+                row.getSubScopeId());
+        putIfPresent(doc, QuickwitConstants.F_AUDIT_TYPE,
+                row.getAuditType());
+        putIfPresent(doc, QuickwitConstants.F_SUB_TYPE, row.getSubType());
+        putIfPresent(doc, QuickwitConstants.F_CORRELATION_ID,
+                row.getCorrelationId());
         doc.put(QuickwitConstants.F_ATTRIBUTES, Map.of());
         return doc;
     }

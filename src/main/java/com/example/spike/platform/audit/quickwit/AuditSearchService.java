@@ -51,7 +51,18 @@ public class AuditSearchService {
                           String resourceType, String resourceId,
                           String outcome, String q,
                           Instant from, Instant to,
-                          int limit, int offset) {
+                          int limit, int offset,
+                          String scopeType, String scopeId,
+                          String auditType, String subType) {
+        /** Pre-scoped-audit constructor; existing callers unchanged. */
+        public Filters(String category, String action, String actor,
+                       String resourceType, String resourceId,
+                       String outcome, String q, Instant from, Instant to,
+                       int limit, int offset) {
+            this(category, action, actor, resourceType, resourceId,
+                    outcome, q, from, to, limit, offset,
+                    null, null, null, null);
+        }
         int cappedLimit() {
             return limit <= 0 ? 100
                     : Math.min(limit, AuditDefaults.MAX_LIMIT);
@@ -270,6 +281,12 @@ public class AuditSearchService {
                 filters.resourceId());
         addTerm(parts, QuickwitConstants.F_OUTCOME,
                 upper(filters.outcome()));
+        addTerm(parts, QuickwitConstants.F_SCOPE_TYPE,
+                lower(filters.scopeType()));
+        addTerm(parts, QuickwitConstants.F_SCOPE_ID, filters.scopeId());
+        addTerm(parts, QuickwitConstants.F_AUDIT_TYPE,
+                filters.auditType());
+        addTerm(parts, QuickwitConstants.F_SUB_TYPE, filters.subType());
         if (filters.q() != null && !filters.q().isBlank()) {
             List<String> terms = detailTerms(filters.q());
             if (terms.isEmpty()) {
@@ -359,6 +376,11 @@ public class AuditSearchService {
                     filters.resourceId());
             eq(cb, predicates, root.get("outcome"),
                     upper(filters.outcome()));
+            eq(cb, predicates, root.get("scopeType"),
+                    lower(filters.scopeType()));
+            eq(cb, predicates, root.get("scopeId"), filters.scopeId());
+            eq(cb, predicates, root.get("auditType"), filters.auditType());
+            eq(cb, predicates, root.get("subType"), filters.subType());
             if (filters.from() != null) {
                 predicates.add(cb.greaterThanOrEqualTo(
                         root.get("createdAt"), filters.from()));
@@ -390,6 +412,10 @@ public class AuditSearchService {
         addEq(sql, params, "resource_type", filters.resourceType());
         addEq(sql, params, "resource_id", filters.resourceId());
         addEq(sql, params, "outcome", upper(filters.outcome()));
+        addEq(sql, params, "scope_type", lower(filters.scopeType()));
+        addEq(sql, params, "scope_id", filters.scopeId());
+        addEq(sql, params, "audit_type", filters.auditType());
+        addEq(sql, params, "sub_type", filters.subType());
         if (filters.from() != null) {
             sql.append(" and created_at >= ?");
             params.add(Timestamp.from(filters.from()));
@@ -433,6 +459,11 @@ public class AuditSearchService {
                 : value.trim().toUpperCase();
     }
 
+    private static String lower(String value) {
+        return value == null || value.isBlank() ? null
+                : value.trim().toLowerCase();
+    }
+
     // ---- Item shape (same for both sources) ----
 
     private static Map<String, Object> itemFromHit(JsonNode hit) {
@@ -451,6 +482,13 @@ public class AuditSearchService {
         item.put("resourceId", text(hit, QuickwitConstants.F_RESOURCE_ID));
         item.put("outcome", text(hit, QuickwitConstants.F_OUTCOME));
         item.put("detail", text(hit, QuickwitConstants.F_DETAIL));
+        item.put("scopeType", text(hit, QuickwitConstants.F_SCOPE_TYPE));
+        item.put("scopeId", text(hit, QuickwitConstants.F_SCOPE_ID));
+        item.put("subScopeId", text(hit, QuickwitConstants.F_SUB_SCOPE_ID));
+        item.put("auditType", text(hit, QuickwitConstants.F_AUDIT_TYPE));
+        item.put("subType", text(hit, QuickwitConstants.F_SUB_TYPE));
+        item.put("correlationId",
+                text(hit, QuickwitConstants.F_CORRELATION_ID));
         return item;
     }
 
@@ -469,6 +507,12 @@ public class AuditSearchService {
         item.put("resourceId", row.getResourceId());
         item.put("outcome", row.getOutcome());
         item.put("detail", row.getDetail());
+        item.put("scopeType", row.getScopeType());
+        item.put("scopeId", row.getScopeId());
+        item.put("subScopeId", row.getSubScopeId());
+        item.put("auditType", row.getAuditType());
+        item.put("subType", row.getSubType());
+        item.put("correlationId", row.getCorrelationId());
         return item;
     }
 

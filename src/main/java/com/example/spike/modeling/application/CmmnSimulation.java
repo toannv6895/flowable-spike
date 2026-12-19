@@ -31,7 +31,7 @@ final class CmmnSimulation {
             "caseFileItem");
     private static final Set<String> AUTO = Set.of(
             "scriptTask", "serviceTask", "httpTask", "decisionTask",
-            "processTask", "caseTask", "task");
+            "processTask", "caseTask", "task", "auditTask");
     private static final Set<String> CONTAINERS = Set.of(
             "stage", "planFragment");
 

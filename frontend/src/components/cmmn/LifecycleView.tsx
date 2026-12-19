@@ -52,6 +52,7 @@ const STEP_ICON: Partial<Record<CmmnNodeType, React.ReactNode>> = {
   userEventListener: <ThunderboltOutlined aria-hidden />,
   timerEvent: <ClockCircleOutlined aria-hidden />,
   decisionTask: <SwapOutlined aria-hidden />,
+  auditTask: <ProfileOutlined aria-hidden />,
   processTask: <ApartmentOutlined aria-hidden />,
 };
 

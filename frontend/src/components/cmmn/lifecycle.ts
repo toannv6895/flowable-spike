@@ -37,7 +37,7 @@ export interface LifecycleProjection {
 
 const SIMPLE_TYPES = new Set<CmmnNodeType>([
   'humanTask', 'task', 'serviceTask', 'scriptTask', 'httpTask',
-  'processTask', 'caseTask', 'decisionTask', 'milestone',
+  'processTask', 'caseTask', 'decisionTask', 'auditTask', 'milestone',
   'userEventListener', 'timerEvent',
 ]);
 

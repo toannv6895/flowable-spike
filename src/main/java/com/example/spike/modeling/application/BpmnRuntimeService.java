@@ -11,6 +11,8 @@ import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.assignment.application.AuthorityEnforcementService;
+import com.example.spike.history.application.HistoryLevelConfigService;
+import com.example.spike.history.domain.HistoryConstants;
 import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.modeling.domain.ModelingTypes;
@@ -68,6 +70,7 @@ public class BpmnRuntimeService {
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
     private final AbacResourceService abacResources;
+    private final HistoryLevelConfigService historyLevels;
 
     public BpmnRuntimeService(ModelingDefinitionService definitionService,
                               LinkEventCompiler linkEventCompiler,
@@ -86,7 +89,8 @@ public class BpmnRuntimeService {
                               RuntimeService runtimeService,
                               TaskService taskService,
                               CmmnTaskService cmmnTaskService,
-                              AbacResourceService abacResources) {
+                              AbacResourceService abacResources,
+                              HistoryLevelConfigService historyLevels) {
         this.definitionService = definitionService;
         this.linkEventCompiler = linkEventCompiler;
         this.multipleEventCompiler = multipleEventCompiler;
@@ -105,6 +109,7 @@ public class BpmnRuntimeService {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.abacResources = abacResources;
+        this.historyLevels = historyLevels;
     }
 
     public DeployResult deploy(String tenantId, String key) {
@@ -135,6 +140,10 @@ public class BpmnRuntimeService {
                                                                         definition.content()),
                                                         key,
                                                         definition.content()))))))));
+        // Per-model history level [docs]: overlay the configured
+        // level as the engine historyLevel extension element.
+        xml = historyLevels.applyToXml(tenantId,
+                HistoryConstants.KIND_BPMN, key, xml);
         try {
             var builder = repositoryService.createDeployment()
                     .name(key)

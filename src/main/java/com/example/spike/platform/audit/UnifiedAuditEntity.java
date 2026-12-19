@@ -18,7 +18,11 @@ import jakarta.persistence.Table;
         @Index(name = "idx_unified_audit_tenant_cat",
                 columnList = "tenant_id,category,created_at"),
         @Index(name = "idx_unified_audit_resource",
-                columnList = "tenant_id,resource_type,resource_id")})
+                columnList = "tenant_id,resource_type,resource_id"),
+        @Index(name = "idx_unified_audit_scope",
+                columnList = "tenant_id,scope_type,scope_id,created_at"),
+        @Index(name = "idx_unified_audit_correlation",
+                columnList = "tenant_id,correlation_id")})
 public class UnifiedAuditEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -44,6 +48,27 @@ public class UnifiedAuditEntity {
     private String outcome;
     @Column(length = 2000)
     private String detail;
+    // Scoped business audit (V17, Enterprise audit-instance shape).
+    // Null on plain system audit rows. scope_type is free-form:
+    // cmmn|bpmn|task|conversation|user|user-account or a custom scope.
+    @Column(name = "scope_type")
+    private String scopeType;
+    @Column(name = "scope_id")
+    private String scopeId;
+    @Column(name = "sub_scope_id")
+    private String subScopeId;
+    @Column(name = "scope_definition_id")
+    private String scopeDefinitionId;
+    /** Business audit type (free-form, e.g. approval). */
+    @Column(name = "audit_type")
+    private String auditType;
+    @Column(name = "sub_type")
+    private String subType;
+    /** Structured payload JSON, redacted before insert. */
+    @Column(name = "payload_json", columnDefinition = "text")
+    private String payloadJson;
+    @Column(name = "correlation_id")
+    private String correlationId;
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -66,6 +91,22 @@ public class UnifiedAuditEntity {
     public void setOutcome(String v) { outcome = v; }
     public String getDetail() { return detail; }
     public void setDetail(String v) { detail = v; }
+    public String getScopeType() { return scopeType; }
+    public void setScopeType(String v) { scopeType = v; }
+    public String getScopeId() { return scopeId; }
+    public void setScopeId(String v) { scopeId = v; }
+    public String getSubScopeId() { return subScopeId; }
+    public void setSubScopeId(String v) { subScopeId = v; }
+    public String getScopeDefinitionId() { return scopeDefinitionId; }
+    public void setScopeDefinitionId(String v) { scopeDefinitionId = v; }
+    public String getAuditType() { return auditType; }
+    public void setAuditType(String v) { auditType = v; }
+    public String getSubType() { return subType; }
+    public void setSubType(String v) { subType = v; }
+    public String getPayloadJson() { return payloadJson; }
+    public void setPayloadJson(String v) { payloadJson = v; }
+    public String getCorrelationId() { return correlationId; }
+    public void setCorrelationId(String v) { correlationId = v; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant v) { createdAt = v; }
 }

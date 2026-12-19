@@ -42,6 +42,7 @@ const DEF_TYPE: Record<CmmnNodeType, string> = {
   serviceTask: 'cmmn:Task',
   scriptTask: 'cmmn:Task',
   httpTask: 'cmmn:Task',
+  auditTask: 'cmmn:Task',
   signalEventListener: 'cmmn:EventListener',
   variableEventListener: 'cmmn:EventListener',
   genericEventListener: 'cmmn:EventListener',
@@ -51,6 +52,7 @@ const DEF_TYPE: Record<CmmnNodeType, string> = {
 /** flowable:type của cmmn:Task theo node type (task thường: không type). */
 const TASK_FLOWABLE_TYPE: Partial<Record<CmmnNodeType, string>> = {
   serviceTask: 'java', scriptTask: 'script', httpTask: 'http',
+  auditTask: 'java',
 };
 
 function referenceAttrs(node: CmmnNode): Record<string, string> {
@@ -72,6 +74,15 @@ function referenceAttrs(node: CmmnNode): Record<string, string> {
   put('decisionServiceKey', p.decisionServiceKey);
   put('notificationKey', p.notificationKey);
   put('customEventKey', p.customEventKey);
+  if (node.type === 'auditTask') {
+    attrs.auditTask = 'true';
+    put('auditType', p.auditType);
+    put('auditSubType', p.auditSubType);
+    put('auditContent', p.auditContent);
+    put('auditCategory', p.auditCategory);
+    put('auditPayload', p.auditPayload);
+    put('auditCreator', p.auditCreator);
+  }
   put('mappingIn', p.mappingIn);
   put('mappingOut', p.mappingOut);
   put('completionCondition', p.completionCondition);
@@ -229,7 +240,8 @@ export async function cmmnGraphToXml(
     // isBlocking của cmmn:Task (human/process/case/decision kế thừa Task).
     if (p.blocking !== undefined
       && ['humanTask', 'processTask', 'caseTask', 'decisionTask', 'task',
-        'serviceTask', 'scriptTask', 'httpTask'].includes(node.type)) {
+        'serviceTask', 'scriptTask', 'httpTask', 'auditTask']
+        .includes(node.type)) {
       attrs.isBlocking = p.blocking;
     }
     const flowableType = TASK_FLOWABLE_TYPE[node.type];
@@ -242,6 +254,10 @@ export async function cmmnGraphToXml(
           ? '${serviceRegistryTask}' : undefined);
       attrs.class = p.className || undefined;
       attrs.expression = p.expression || undefined;
+    }
+    if (node.type === 'auditTask') {
+      // Deploy compiler cũng gắn delegate này (422 khi thiếu type).
+      attrs.delegateExpression = '${auditTask}';
     }
     if (node.type === 'scriptTask') {
       attrs.scriptFormat = p.scriptFormat || 'groovy';
@@ -720,6 +736,9 @@ const XML_TYPE_MAP: Record<string, CmmnNodeType> = {
 /** cmmn:Task/eventListener -> node type theo flowable:type/attr. */
 function refineXmlType(def: El, base: CmmnNodeType): CmmnNodeType {
   if (def.$type === 'cmmn:Task') {
+    const reference = (def.extensionElements?.values || [])
+      .find((value: El) => value.$type === 'sr:Reference');
+    if (reference?.auditTask === 'true') return 'auditTask';
     if (def.type === 'java') return 'serviceTask';
     if (def.type === 'script') return 'scriptTask';
     if (def.type === 'http') return 'httpTask';
@@ -750,6 +769,12 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
     props.decisionServiceKey = reference.decisionServiceKey || undefined;
     props.notificationKey = reference.notificationKey || undefined;
     props.customEventKey = reference.customEventKey || undefined;
+    props.auditType = reference.auditType || undefined;
+    props.auditSubType = reference.auditSubType || undefined;
+    props.auditContent = reference.auditContent || undefined;
+    props.auditCategory = reference.auditCategory || undefined;
+    props.auditPayload = reference.auditPayload || undefined;
+    props.auditCreator = reference.auditCreator || undefined;
     props.mappingIn = reference.mappingIn || undefined;
     props.mappingOut = reference.mappingOut || undefined;
     props.completionCondition = reference.completionCondition || undefined;
@@ -1307,6 +1332,9 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     if (node.type === 'decisionTask' && !p.decisionKey
       && !p.decisionServiceKey) {
       add(tr('cmmn.decisionTaskHasNoDecisionSelected', [node.label]), node.id);
+    }
+    if (node.type === 'auditTask' && !p.auditType) {
+      add(tr('cmmn.auditTaskHasNoAuditType', [node.label]), node.id);
     }
     if (p.decisionKey && p.decisionServiceKey) {
       add(tr('common.taskSelectsOnlyADecisionOrDecision', [node.label]),

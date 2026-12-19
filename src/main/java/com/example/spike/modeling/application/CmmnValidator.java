@@ -64,7 +64,7 @@ public class CmmnValidator {
             // flowable:type) and Flowable event listeners
             // (cmmn:eventListener); caseFileItem is OMG case file, which
             // the OSS engine does not run (warning + deploy blocked).
-            "task", "servicetask", "scripttask", "httptask",
+            "task", "servicetask", "scripttask", "httptask", "audittask",
             "signaleventlistener", "variableeventlistener",
             "genericeventlistener", "casefileitem");
 
@@ -276,6 +276,15 @@ public class CmmnValidator {
                                 ProblemIds.CMMN_SERVICE_TASK_CONFIG_MISSING,
                                 "Service task '" + id + "' has no service key, "
                                         + "delegate expression, class or expression"));
+                    }
+                }
+                case "audittask" -> {
+                    if (propsText(node, "auditType") == null) {
+                        problems.add(ValidationProblem.warning(
+                                ProblemIds.CMMN_AUDIT_TYPE_MISSING,
+                                "Audit task '" + id + "' has no audit "
+                                        + "type; deploy is blocked until "
+                                        + "it is set"));
                     }
                 }
                 case "scripttask" -> {

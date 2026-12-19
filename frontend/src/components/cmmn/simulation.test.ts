@@ -199,3 +199,21 @@ describe('CmmnSimulation timer trigger', () => {
     expect(sim.state.log.some((l) => l.note.includes('Timer occur'))).toBe(true);
   });
 });
+
+describe('CmmnSimulation auditTask', () => {
+  it('auditTask active rồi step tự hoàn thành', () => {
+    const graph: CmmnGraph = {
+      nodes: [
+        { id: 'auditCaseTask', type: 'auditTask', label: 'Audit case',
+          x: 0, y: 0, props: { auditType: 'case' } },
+        { id: 'main', type: 'humanTask', label: 'Main', x: 200, y: 0,
+          props: { assignee: 'olivia' } },
+      ],
+      edges: [],
+    };
+    const sim = new CmmnSimulation(graph, {});
+    expect(sim.state.status.auditCaseTask).toBe('active');
+    sim.step();
+    expect(sim.state.status.auditCaseTask).toBe('completed');
+  });
+});

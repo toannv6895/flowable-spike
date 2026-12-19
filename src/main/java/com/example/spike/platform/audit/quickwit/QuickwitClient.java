@@ -51,7 +51,19 @@ public class QuickwitClient {
      * config version 0.9, retry once with 0.7 (older Quickwit).
      */
     public void ensureIndex() {
-        String index = properties.getIndex();
+        ensureIndex(properties.getIndex(),
+                version -> indexConfig(properties, version));
+    }
+
+    /** Idempotent ensure for a second index (app-logs). */
+    public void ensureAppLogIndex() {
+        ensureIndex(properties.getAppLogIndex(),
+                version -> appLogIndexConfig(properties, version));
+    }
+
+    private void ensureIndex(String index,
+            java.util.function.Function<String, Map<String, Object>>
+                    config) {
         QuickwitTransport.Response existing = send("GET",
                 QuickwitConstants.indexPath(index), null, null,
                 properties.getSearchTimeoutMs());
@@ -64,11 +76,11 @@ public class QuickwitClient {
         }
         QuickwitTransport.Response created = send("POST",
                 QuickwitConstants.PATH_INDEXES,
-                mapper.writeValueAsString(indexConfig(properties,
+                mapper.writeValueAsString(config.apply(
                         QuickwitConstants.CONFIG_VERSION)),
                 JSON, properties.getIngestTimeoutMs());
         if (created.is2xx()) {
-            LOG.info("Created Quickwit audit index {}", index);
+            LOG.info("Created Quickwit index {}", index);
             return;
         }
         LOG.warn("Quickwit index create with config version {} failed"
@@ -77,14 +89,14 @@ public class QuickwitClient {
                 QuickwitConstants.CONFIG_VERSION_FALLBACK);
         QuickwitTransport.Response fallback = send("POST",
                 QuickwitConstants.PATH_INDEXES,
-                mapper.writeValueAsString(indexConfig(properties,
+                mapper.writeValueAsString(config.apply(
                         QuickwitConstants.CONFIG_VERSION_FALLBACK)),
                 JSON, properties.getIngestTimeoutMs());
         if (!fallback.is2xx()) {
             throw new QuickwitException("Quickwit index create failed: HTTP "
                     + fallback.status() + " " + truncate(fallback.body()));
         }
-        LOG.info("Created Quickwit audit index {} (config version {})",
+        LOG.info("Created Quickwit index {} (config version {})",
                 index, QuickwitConstants.CONFIG_VERSION_FALLBACK);
     }
 
@@ -97,8 +109,12 @@ public class QuickwitClient {
      * @return number of ingested documents
      */
     public long ingest(String ndjson) {
+        return ingest(properties.getIndex(), ndjson);
+    }
+
+    public long ingest(String index, String ndjson) {
         QuickwitTransport.Response response = send("POST",
-                QuickwitConstants.ingestPath(properties.getIndex()),
+                QuickwitConstants.ingestPath(index),
                 ndjson, NDJSON, properties.getIngestTimeoutMs());
         if (!response.is2xx()) {
             throw new QuickwitException("Quickwit ingest failed: HTTP "
@@ -108,14 +124,18 @@ public class QuickwitClient {
         long rejected = body.path("num_rejected_docs").asLong(0);
         if (rejected > 0) {
             throw new QuickwitException("Quickwit rejected " + rejected
-                    + " audit document(s)");
+                    + " document(s) for index " + index);
         }
         return body.path("num_ingested_docs").asLong(0);
     }
 
     public JsonNode search(Map<String, Object> body) {
+        return search(properties.getIndex(), body);
+    }
+
+    public JsonNode search(String index, Map<String, Object> body) {
         QuickwitTransport.Response response = send("POST",
-                QuickwitConstants.searchPath(properties.getIndex()),
+                QuickwitConstants.searchPath(index),
                 mapper.writeValueAsString(body), JSON,
                 properties.getSearchTimeoutMs());
         if (!response.is2xx()) {
@@ -228,6 +248,50 @@ public class QuickwitClient {
                 "resources", Map.of("heap_size", 268435456)));
         config.put("retention", Map.of(
                 "period", properties.getRetentionDays() + " days",
+                "schedule", "daily"));
+        return config;
+    }
+
+    /**
+     * Strict app-log config: timestamp is the timestamp field
+     * (retention, shorter than audit), level/logger/tenant/
+     * correlation are raw+fast exact filters, message is the only
+     * tokenized text field.
+     */
+    static Map<String, Object> appLogIndexConfig(
+            QuickwitProperties properties, String version) {
+        List<Map<String, Object>> fields = new ArrayList<>();
+        fields.add(Map.of("name", QuickwitConstants.F_TIMESTAMP,
+                "type", "datetime",
+                "input_formats", List.of("rfc3339"),
+                "output_format", "rfc3339",
+                "precision", "milliseconds",
+                "fast", true, "stored", true));
+        for (String raw : QuickwitConstants.APP_LOG_RAW_FAST_FIELDS) {
+            fields.add(rawField(raw, true));
+        }
+        fields.add(Map.of("name", QuickwitConstants.F_MESSAGE,
+                "type", "text", "tokenizer", "default",
+                "record", "position", "stored", true));
+        fields.add(rawField(QuickwitConstants.F_THREAD, false));
+
+        Map<String, Object> docMapping = new LinkedHashMap<>();
+        docMapping.put("mode", "strict");
+        docMapping.put("timestamp_field",
+                QuickwitConstants.F_TIMESTAMP);
+        docMapping.put("tag_fields",
+                QuickwitConstants.APP_LOG_TAG_FIELDS);
+        docMapping.put("field_mappings", fields);
+
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("version", version);
+        config.put("index_id", properties.getAppLogIndex());
+        config.put("doc_mapping", docMapping);
+        config.put("indexing_settings", Map.of(
+                "commit_timeout_secs", 10,
+                "resources", Map.of("heap_size", 268435456)));
+        config.put("retention", Map.of(
+                "period", properties.getAppLogRetentionDays() + " days",
                 "schedule", "daily"));
         return config;
     }

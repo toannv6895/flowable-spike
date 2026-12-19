@@ -36,6 +36,17 @@ public final class SrReferenceKeys {
     public static final String DECISION_KEY = "decisionKey";
     public static final String WAIT_FOR_CHILD = "waitForChild";
 
+    // Audit task props (sr:reference): auditTask="true" marks the node,
+    // auditType is required (deploy 422 without it); content/payload
+    // support ${variable} templates resolved at runtime.
+    public static final String AUDIT_TASK = "auditTask";
+    public static final String AUDIT_TYPE = "auditType";
+    public static final String AUDIT_SUB_TYPE = "auditSubType";
+    public static final String AUDIT_CONTENT = "auditContent";
+    public static final String AUDIT_CATEGORY = "auditCategory";
+    public static final String AUDIT_PAYLOAD = "auditPayload";
+    public static final String AUDIT_CREATOR = "auditCreator";
+
     // AssignmentTarget + authority enforcement (editor writes these on the
     // task node; backend reads them at validate/deploy/complete time).
     public static final String ASSIGNMENT_TARGET = "assignmentTarget";

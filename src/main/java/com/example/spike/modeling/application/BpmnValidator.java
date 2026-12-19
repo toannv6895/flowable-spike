@@ -217,6 +217,13 @@ public class BpmnValidator {
                                     + "or decisionServiceKey"));
                 }
             }
+            if ("audittask".equals(type)
+                    && propsText(node, "auditType") == null) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_AUDIT_TYPE_MISSING,
+                        "Audit task '" + id + "' has no audit type; "
+                                + "deploy is blocked until it is set"));
+            }
             String slaKey = propsText(node, "slaKey");
             if (slaKey == null) {
                 slaKey = propsText(node, "slaRef");
@@ -457,6 +464,7 @@ public class BpmnValidator {
     private static final Set<String> ACTIVITY_TYPES = Set.of(
             "task", "usertask", "servicetask", "scripttask", "sendtask",
             "receivetask", "manualtask", "businessruletask", "dmntask",
+            "audittask",
             "callactivity", "subprocess", "adhocsubprocess", "transaction");
 
     /**

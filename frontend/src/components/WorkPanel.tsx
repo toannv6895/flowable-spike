@@ -7,7 +7,7 @@ import {
   InboxOutlined, PlusOutlined, ReloadOutlined, RocketOutlined,
   SearchOutlined, UserOutlined,
 } from '@ant-design/icons';
-import { Dropdown, Input } from 'antd';
+import { Dropdown, Input, Tabs } from 'antd';
 import { Identity } from '../api/types';
 import {
   readLatestStartedCase, rememberLatestStartedCase,
@@ -34,7 +34,10 @@ import {
   SLA_FILTER_OPTIONS, SlaStatusFilter, compareSlaDue, matchesSlaFilter,
 } from './sla/slaIndicator';
 import { TaskDetailPanel } from './TaskDetailPanel';
-import { EditorLoading, IconBtn, InlineError, Pager, toastError, toastSuccess } from './ui';
+import { EditorLoading, IconBtn, InlineError, Pager, ScrollCue, toastError, toastSuccess } from './ui';
+import { AuditTrailPanel } from './audittrail/AuditTrailPanel';
+import { HistoryPanel } from './audittrail/HistoryPanel';
+import type { AuditTarget } from './audittrail/logic';
 import { clampPage, pageSlice } from './pagination';
 import { WorkFormPane } from './WorkFormPane';
 import { WorkspaceAppWork } from './workspaceapp/WorkspaceAppWork';
@@ -96,6 +99,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   const [createOpen, setCreateOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [apps, setApps] = useState<WorkspaceAppSummary[]>([]);
+  const [appSearch, setAppSearch] = useState('');
+  const [processAuditForbidden, setProcessAuditForbidden] = useState(false);
+  const [pendingAuditDocument, setPendingAuditDocument] =
+    useState<DocumentItem | null>(null);
   useEffect(() => {
     workspaceAppApi.list(identity)
       .then((l) => setApps(l.apps))
@@ -121,6 +128,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   const [selectedCaseView, setSelectedCaseView] = useState<WorkInstance | null>(null);
   const [selectedProcess, setSelectedProcess] = useState<WorkInstance | null>(null);
   const [extraWorkItem, setExtraWorkItem] = useState<WorkItem | null>(null);
+  useEffect(() => { setProcessAuditForbidden(false); },
+    [selectedProcess?.id]);
 
   useEffect(() => {
     setLatestCase(readLatestStartedCase(identity));
@@ -478,6 +487,25 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     }
   }, []);
 
+  // Click entry audit trail → surface local thật (task/document).
+  const openAuditTarget = useCallback((target: AuditTarget) => {
+    if (target.kind === 'task') {
+      const task = tasks.find((t) => t.taskId === target.id) ?? {
+        taskId: target.id, name: tr('common.task'),
+        candidateUsers: [], candidateGroups: [],
+      };
+      setExtraTask(task);
+      setDetailTask(task);
+      setPinnedKey(`Task-${target.id}`);
+      setTaskAutoSuppressed(false);
+      setSection('tasks');
+    } else if (target.kind === 'document') {
+      setPendingAuditDocument({
+        id: target.id, name: target.name ?? tr('common.documents'),
+      });
+      setSection('documents');
+    }
+  }, [tasks]);
   const handlers: FormHandlers = {
     onSubmit: handleSubmit,
     onUpload: (file) => {
@@ -556,17 +584,48 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           onClick={() => { setPinnedKey(null); setSection('home'); }}>
           <HomeOutlined aria-hidden /> {tr('common.home')}
         </button>
-        {apps.length > 0 && <div className="work-nav-group">{tr('work.apps')}</div>}
-        {apps.map((app) => (
-          <button key={app.appKey} type="button" className="work-nav"
-            title={app.appName}
-            onClick={() => {
-              const pg = app.pages[0];
-              if (pg) navigateHash(pageHash(app.urlSegment, pg.urlSegment));
-            }}>
-            <AppstoreOutlined aria-hidden /> <span>{app.appName}</span>
-          </button>
-        ))}
+        {apps.length > 0 && (
+          <>
+            <div className="work-nav-group">
+              {tr('work.apps')} · {apps.length}
+            </div>
+            <div className="work-app-search">
+              <Input allowClear size="small"
+                prefix={<SearchOutlined aria-hidden />}
+                placeholder={tr('work.appsSearch')}
+                aria-label={tr('work.appsSearch')} value={appSearch}
+                onChange={(e) => setAppSearch(e.target.value)} />
+            </div>
+            <ScrollCue className="work-app-list"
+              total={apps.filter((a) => a.appName.toLowerCase()
+                .includes(appSearch.toLowerCase())).length}
+              label={tr('work.apps')}>
+              <div>
+                {apps
+                  .filter((a) => a.appName.toLowerCase()
+                    .includes(appSearch.toLowerCase()))
+                  .map((app) => (
+                    <button key={app.appKey} type="button"
+                      className="work-nav" title={app.appName}
+                      onClick={() => {
+                        const pg = app.pages[0];
+                        if (pg) navigateHash(
+                          pageHash(app.urlSegment, pg.urlSegment));
+                      }}>
+                      <AppstoreOutlined aria-hidden />
+                      <span>{app.appName}</span>
+                    </button>
+                  ))}
+                {apps.every((a) => !a.appName.toLowerCase()
+                  .includes(appSearch.toLowerCase())) && (
+                  <p className="muted work-empty">
+                    {tr('work.noAppsMatch')}
+                  </p>
+                )}
+              </div>
+            </ScrollCue>
+          </>
+        )}
         <div className="work-nav-group">{tr('work.general')}</div>
         {([['work', <InboxOutlined aria-hidden />, 'Work'],
            ['tasks', <CheckSquareOutlined aria-hidden />, tr('common.tasks')],
@@ -600,8 +659,11 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
         {section === 'dashboards' && <DashboardsPanel identity={identity} />}
         {section === 'documents' && (
           <DocumentsPanel identity={identity} refreshNonce={filesNonce}
-            openItem={pendingDocument}
-            onOpenItemConsumed={onPendingDocumentConsumed} />
+            openItem={pendingDocument ?? pendingAuditDocument}
+            onOpenItemConsumed={() => {
+              onPendingDocumentConsumed?.();
+              setPendingAuditDocument(null);
+            }} />
         )}
         {section === 'reports' && (
           <ReportsPanel identity={identity} onOpenItem={openSearchItem} />
@@ -702,7 +764,9 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                 onRetry={() => void refreshInstances()}
                 onDismiss={() => setInstanceError(null)} />
             )}
-            <div className="work-listcards">
+            <ScrollCue className="work-listcards"
+              total={section === 'tasks' ? taskTotal : visibleWorkItems.length}>
+            <div className="work-listcards-inner">
               {listLoading && listEmpty && <EditorLoading />}
               {section === 'tasks'
                 ? visibleTasks.map((t) => (
@@ -741,23 +805,37 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                             : <RocketOutlined aria-hidden />} {i.kind}
                         </span>
                         {' '}<CalendarOutlined aria-hidden /> {formatDate(i.startTime)}
+                        {i.businessKey ? ` · ${i.businessKey}` : ''}
                       </span>
-                      {i.businessKey && <span>{i.businessKey}</span>}
                       {i.sla && <span><SlaChip sla={i.sla} /></span>}
                     </button>))}
               {listEmpty && !listLoading && (
                 <p className="muted work-empty">{tr('common.noItemsYet')}</p>
               )}
-              {section !== 'tasks' && (
-                <Pager page={safeWorkPage} perPage={WORK_PAGE_SIZE}
-                  total={visibleWorkItems.length} onPage={setWorkPage} />
-              )}
-              {section === 'tasks' && tasks.length < taskTotal && (
-                <button type="button" className="btn"
-                  disabled={loadingTasks}
-                  onClick={() => void refreshTasks(tasks.length, true)}>
-                  {tr('work.loadMore')}{tasks.length}/{taskTotal})
-                </button>
+            </div>
+            </ScrollCue>
+            <div className="work-list-footer">
+              {section !== 'tasks' ? (
+                <>
+                  <span className="muted">
+                    {tr('common.total')}: {visibleWorkItems.length}
+                  </span>
+                  <Pager page={safeWorkPage} perPage={WORK_PAGE_SIZE}
+                    total={visibleWorkItems.length} onPage={setWorkPage} />
+                </>
+              ) : (
+                <>
+                  <span className="muted">
+                    {visibleTasks.length}/{taskTotal}
+                  </span>
+                  {tasks.length < taskTotal && (
+                    <button type="button" className="btn"
+                      disabled={loadingTasks}
+                      onClick={() => void refreshTasks(tasks.length, true)}>
+                      {tr('work.loadMore')}{tasks.length}/{taskTotal})
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -861,6 +939,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                     setSection('tasks');
                   }}
                   onClose={closeWorkDetail}
+                  onOpenAuditTarget={openAuditTarget}
                   onChanged={() => {
                     void refreshInstances();
                     void refreshTasks();
@@ -905,10 +984,33 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       void refreshTasks();
                     }} />
                 </div>
+                <div className="work-detail-grid">
+                  <span><b>{tr('work.status')}</b>{selectedProcess.status ?? '—'}</span>
+                  <span><b>{tr('work.ownerLabel')}</b>{selectedProcess.startedBy ?? '—'}</span>
+                  <span><b>{tr('work.createdAt')}</b>{formatDate(selectedProcess.startTime)}</span>
+                  <span><b>{tr('work.businessKey')}</b>{selectedProcess.businessKey ?? '—'}</span>
+                </div>
                 <SlaDetail sla={selectedProcess.sla} />
-                <WorkFormPane identity={identity} locale={locale}
-                  target={{ kind: 'process', instanceId: selectedProcess.id }}
-                  handlers={handlers} />
+                <Tabs className="work-detail-tabs" items={[
+                  { key: 'form', label: tr('common.form'), children: (
+                    <WorkFormPane identity={identity} locale={locale}
+                      target={{ kind: 'process', instanceId: selectedProcess.id }}
+                      handlers={handlers} />
+                  ) },
+                  ...(!processAuditForbidden ? [{
+                    key: 'audit', label: tr('work.auditTrail'),
+                    children: (
+                      <AuditTrailPanel identity={identity} scopeType="bpmn"
+                        scopeId={selectedProcess.id}
+                        onForbidden={() => setProcessAuditForbidden(true)}
+                        onOpenTarget={openAuditTarget} />
+                    ),
+                  }] : []),
+                  { key: 'history', label: tr('common.history'), children: (
+                    <HistoryPanel identity={identity} scope="process"
+                      scopeId={selectedProcess.id} />
+                  ) },
+                ]} />
               </section>
             )}
           </div>

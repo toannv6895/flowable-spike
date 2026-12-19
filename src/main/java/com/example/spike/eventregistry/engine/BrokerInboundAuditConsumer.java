@@ -7,7 +7,7 @@ import com.example.spike.eventregistry.domain.ChannelTypes;
 import com.example.spike.eventregistry.domain.EventDefaults;
 import com.example.spike.eventregistry.infrastructure.persistence.ChannelDefinitionRepository;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditEntity;
-import com.example.spike.eventregistry.infrastructure.persistence.EventAuditRepository;
+import com.example.spike.eventregistry.application.EventAuditWriter;
 import tools.jackson.databind.ObjectMapper;
 import org.flowable.eventregistry.api.EventRegistry;
 import org.flowable.eventregistry.api.EventRegistryEvent;
@@ -34,14 +34,14 @@ public class BrokerInboundAuditConsumer implements EventRegistryEventConsumer {
     private static final Logger LOG = LoggerFactory.getLogger(BrokerInboundAuditConsumer.class);
     private static final ThreadLocal<Boolean> SUPPRESSED = new ThreadLocal<>();
 
-    private final EventAuditRepository auditRepository;
+    private final EventAuditWriter auditWriter;
     private final ChannelDefinitionRepository channelRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public BrokerInboundAuditConsumer(EventRegistry eventRegistry,
-                                      EventAuditRepository auditRepository,
+                                      EventAuditWriter auditWriter,
                                       ChannelDefinitionRepository channelRepository) {
-        this.auditRepository = auditRepository;
+        this.auditWriter = auditWriter;
         this.channelRepository = channelRepository;
         eventRegistry.registerEventRegistryEventConsumer(this);
     }
@@ -77,7 +77,8 @@ public class BrokerInboundAuditConsumer implements EventRegistryEventConsumer {
             collect(instance.getHeaderInstances(), payload);
             collect(instance.getCorrelationParameterInstances(), correlation);
             payload.putAll(correlation);
-            auditRepository.save(new EventAuditEntity(tenant, instance.getEventKey(),
+            // Dual-write: silo row + unified/Quickwit mirror.
+            auditWriter.record(new EventAuditEntity(tenant, instance.getEventKey(),
                     channelKeyFor(tenant, instance.getEventKey()), ChannelTypes.INBOUND,
                     EventAuditEntity.STATUS_RECEIVED, toJson(correlation), toJson(payload),
                     null, "broker", null));

@@ -3,6 +3,7 @@ package com.example.spike.decisionservice.application;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.example.spike.history.application.DecisionAuditRecorder;
 import com.example.spike.notification.application.SrReference;
 import com.example.spike.notification.domain.SrReferenceKeys;
 import org.flowable.cmmn.api.delegate.DelegatePlanItemInstance;
@@ -38,7 +39,11 @@ public class DecisionServiceTask implements JavaDelegate,
         Map<String, Object> variables =
                 new LinkedHashMap<>(execution.getVariables());
         Map<String, Object> outputs = run(reference,
-                tenant(execution.getTenantId()), variables);
+                tenant(execution.getTenantId()), variables,
+                new DecisionAuditRecorder.Scope("bpmn",
+                        execution.getProcessInstanceId(),
+                        execution.getProcessInstanceId(), null, null,
+                        execution.getCurrentActivityId(), null));
         outputs.forEach(execution::setVariable);
         execution.setVariable("decisionServiceOutputs", outputs);
     }
@@ -50,20 +55,26 @@ public class DecisionServiceTask implements JavaDelegate,
         Map<String, Object> variables =
                 new LinkedHashMap<>(planItemInstance.getVariables());
         Map<String, Object> outputs = run(reference,
-                tenant(planItemInstance.getTenantId()), variables);
+                tenant(planItemInstance.getTenantId()), variables,
+                new DecisionAuditRecorder.Scope("cmmn",
+                        planItemInstance.getCaseInstanceId(), null,
+                        planItemInstance.getCaseInstanceId(), null,
+                        planItemInstance.getPlanItemDefinitionId(), null));
         outputs.forEach(planItemInstance::setVariable);
         planItemInstance.setVariable("decisionServiceOutputs", outputs);
     }
 
     private Map<String, Object> run(SrReference reference, String tenant,
-                                    Map<String, Object> variables) {
+                                    Map<String, Object> variables,
+                                    DecisionAuditRecorder.Scope scope) {
         String key = reference == null ? null
                 : reference.get(SrReferenceKeys.DECISION_SERVICE_KEY);
         if (key == null) {
             throw new IllegalStateException(
                     "Decision service task has no decisionServiceKey");
         }
-        return execution.evaluate(tenant, key, variables).outputs();
+        return execution.evaluate(tenant, key, variables, scope)
+                .outputs();
     }
 
     private String tenant(String tenantId) {

@@ -7,7 +7,7 @@ import {
   StopOutlined, TagOutlined, ThunderboltOutlined, UserOutlined,
   DeleteOutlined,
 } from '@ant-design/icons';
-import { Button, Dropdown, Input, Modal, Select, Tabs, Tooltip } from 'antd';
+import { Button, Dropdown, Input, Modal, Tabs, Tooltip } from 'antd';
 import type { Identity } from '../api/types';
 import {
   modelingApi, type CasePlanItemKind, type CaseView,
@@ -23,6 +23,10 @@ import {
 } from './caseViewLogic';
 import { EditorLoading, IconBtn, InlineError, toastApiError, toastError, toastSuccess } from './ui';
 import { WorkActions } from './modeltypes/WorkActions';
+import { AuditTrailPanel } from './audittrail/AuditTrailPanel';
+import { HistoryPanel } from './audittrail/HistoryPanel';
+import type { AuditTarget } from './audittrail/logic';
+import { SlaChip } from './sla/SlaIndicator';
 
 // Work case view model-driven: stage/task/milestone theo trạng thái,
 // quick menu trigger user event + thêm discretionary plan item,
@@ -81,11 +85,12 @@ const rowsOf = (v: unknown): Row[] => Array.isArray(v) ? v.filter(isRecord) : []
 const textOf = (v: unknown): string => v == null || v === '' ? '—' : String(v);
 
 export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
-  formContent, onClose, onChanged }: {
+  formContent, onClose, onChanged, onOpenAuditTarget }: {
   identity: Identity;
   instance: WorkInstance;
   tasks?: WorkTask[];
   onOpenTask?: (task: WorkTask) => void;
+  onOpenAuditTarget?: (target: AuditTarget) => void;
   /** Scope form thật của case (WorkPanel render bằng form engine). */
   formContent?: ReactNode;
   onClose: () => void;
@@ -97,7 +102,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [taskDetails, setTaskDetails] = useState<Row[]>([]);
   const [comment, setComment] = useState('');
-  const [auditType, setAuditType] = useState<string | undefined>();
+  const [auditForbidden, setAuditForbidden] = useState(false);
   const loadSeq = useRef(0);
 
   const load = useCallback(async (manual = false) => {
@@ -168,8 +173,6 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
   const documents = taskDetails.flatMap((d, i) => rowsOf(d.documents)
     .map((doc): Row => ({ ...doc, taskId: tasks[i]?.taskId })));
   const subtasks = taskDetails.flatMap((d) => rowsOf(d.subtasks));
-  const history = taskDetails.flatMap((d) => rowsOf(d.history))
-    .sort((a, b) => textOf(a.time).localeCompare(textOf(b.time)));
   const assignees = [...new Set(tasks.map((t) => t.assignee).filter(Boolean))];
   const candidates = [...new Set(tasks.flatMap(
     (t) => [...t.candidateUsers, ...t.candidateGroups]))];
@@ -251,32 +254,6 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
         </tbody></table>
       </div>
     );
-  const auditTypes = [...new Set(history.map((h) => textOf(h.type)))];
-  const historyList = (audit: boolean) => (
-    <div>
-      {audit && (
-        <Select allowClear size="small" value={auditType}
-          placeholder={tr('work.allTypes')} aria-label={tr('work.auditType')}
-          style={{ minWidth: 220, marginBottom: 8 }}
-          options={auditTypes.map((type) => ({ value: type, label: type }))}
-          onChange={(value) => setAuditType(value)} />
-      )}
-      <p><span className="badge">started</span> {title}
-        <span className="muted"> {textOf(startedBy)} · {formatDate(view?.startTime ?? instance.startTime ?? undefined)}</span></p>
-      {history
-        .filter((h) => !audit || !auditType || textOf(h.type) === auditType)
-        .map((h, i) => (
-        <p key={i}>{audit && <span className="badge">{textOf(h.type)}</span>}{' '}
-          {textOf(h.detail)}
-          <span className="muted"> {textOf(h.userId)} · {formatDate(textOf(h.time))}</span></p>
-      ))}
-      {(view?.planItems ?? []).map((item, i) => (
-        <p key={`plan-${i}`}><span className="badge">{caseStateLabel(item.state)}</span>{' '}
-          {item.name}</p>
-      ))}
-    </div>
-  );
-
   return (
     <section className="card work-detail-card" style={{ marginBottom: 16 }}
       aria-label={tr('work.caseDetail')}>
@@ -304,6 +281,13 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
           <span className="badge"><TagOutlined aria-hidden /> {view.businessStatus}</span>
         )}
         {view?.state && <StateBadge state={view.state} />}
+        {instance.sla && <SlaChip sla={instance.sla} />}
+      </div>
+      <div className="work-detail-grid">
+        <span><b>{tr('work.status')}</b>{view?.businessStatus ?? caseStateLabel(view?.state ?? instance.status ?? undefined)}</span>
+        <span><b>{tr('work.ownerLabel')}</b>{assignees.join(', ') || textOf(startedBy)}</span>
+        <span><b>{tr('work.createdAt')}</b>{formatDate(view?.startTime ?? instance.startTime ?? undefined)}</span>
+        <span><b>{tr('work.businessKey')}</b>{textOf(view?.businessKey ?? instance.businessKey)}</span>
       </div>
 
       {stages.length > 0 && (
@@ -452,8 +436,19 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
                 </label>
               )}
             </div>) },
-          { key: 'audit', label: tr('work.auditTrail'), children: historyList(true) },
-          { key: 'history', label: tr('common.history'), children: historyList(false) },
+          ...(!auditForbidden ? [{
+            key: 'audit', label: tr('work.auditTrail'),
+            children: (
+              <AuditTrailPanel identity={identity} scopeType="cmmn"
+                scopeId={instance.id}
+                onForbidden={() => setAuditForbidden(true)}
+                onOpenTarget={onOpenAuditTarget} />
+            ),
+          }] : []),
+          { key: 'history', label: tr('common.history'), children: (
+            <HistoryPanel identity={identity} scope="case"
+              scopeId={instance.id} />
+          ) },
         ]} />
       )}
     </section>

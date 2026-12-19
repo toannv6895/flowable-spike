@@ -24,7 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <pre>
  * GET  /api/audit/search        ?category=&amp;action=&amp;actor=
- *      &amp;resourceType=&amp;resourceId=&amp;outcome=&amp;q=&amp;from=
+ *      &amp;resourceType=&amp;resourceId=&amp;outcome=&amp;scopeType=
+ *      &amp;scopeId=&amp;auditType=&amp;subType=&amp;q=&amp;from=
  *      &amp;to=&amp;limit=&amp;offset=  -&gt; {items, source, degraded, hasMore}
  * GET  /api/audit/aggregations  (same filters) -&gt; {source, degraded,
  *      byDay, byAction, byOutcome}
@@ -48,6 +49,7 @@ public class AuditQuickwitController {
             "access-identity-admin", "access-hub");
 
     private final AuditSearchService searchService;
+    private final AppLogSearchService appLogSearchService;
     private final AuditIndexStatusService statusService;
     private final AuditIndexRebuildService rebuildService;
     private final UnifiedAuditService audit;
@@ -55,12 +57,14 @@ public class AuditQuickwitController {
     private final HubAccessControl hubAccessControl;
 
     public AuditQuickwitController(AuditSearchService searchService,
+                                   AppLogSearchService appLogSearchService,
                                    AuditIndexStatusService statusService,
                                    AuditIndexRebuildService rebuildService,
                                    UnifiedAuditService audit,
                                    FormAccessControl accessControl,
                                    HubAccessControl hubAccessControl) {
         this.searchService = searchService;
+        this.appLogSearchService = appLogSearchService;
         this.statusService = statusService;
         this.rebuildService = rebuildService;
         this.audit = audit;
@@ -76,6 +80,10 @@ public class AuditQuickwitController {
             @RequestParam(required = false) String resourceType,
             @RequestParam(required = false) String resourceId,
             @RequestParam(required = false) String outcome,
+            @RequestParam(required = false) String scopeType,
+            @RequestParam(required = false) String scopeId,
+            @RequestParam(required = false) String auditType,
+            @RequestParam(required = false) String subType,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
@@ -90,7 +98,8 @@ public class AuditQuickwitController {
         var identity = requireAuditReader(user, tenant, groups);
         var result = searchService.search(identity.effectiveTenant(),
                 filters(category, action, actor, resourceType, resourceId,
-                        outcome, q, from, to, limit, offset));
+                        outcome, scopeType, scopeId, auditType, subType,
+                        q, from, to, limit, offset));
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("items", result.items());
         body.put("source", result.source());
@@ -107,6 +116,10 @@ public class AuditQuickwitController {
             @RequestParam(required = false) String resourceType,
             @RequestParam(required = false) String resourceId,
             @RequestParam(required = false) String outcome,
+            @RequestParam(required = false) String scopeType,
+            @RequestParam(required = false) String scopeId,
+            @RequestParam(required = false) String auditType,
+            @RequestParam(required = false) String subType,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
@@ -120,7 +133,8 @@ public class AuditQuickwitController {
         var result = searchService.aggregations(
                 identity.effectiveTenant(),
                 filters(category, action, actor, resourceType, resourceId,
-                        outcome, q, from, to, 0, 0));
+                        outcome, scopeType, scopeId, auditType, subType,
+                        q, from, to, 0, 0));
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("source", result.source());
         body.put("degraded", result.degraded());
@@ -138,6 +152,10 @@ public class AuditQuickwitController {
             @RequestParam(required = false) String resourceType,
             @RequestParam(required = false) String resourceId,
             @RequestParam(required = false) String outcome,
+            @RequestParam(required = false) String scopeType,
+            @RequestParam(required = false) String scopeId,
+            @RequestParam(required = false) String auditType,
+            @RequestParam(required = false) String subType,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
@@ -150,7 +168,8 @@ public class AuditQuickwitController {
         var identity = requireAuditReader(user, tenant, groups);
         return searchService.statsExact(identity.effectiveTenant(),
                 filters(category, action, actor, resourceType, resourceId,
-                        outcome, q, from, to, 0, 0));
+                        outcome, scopeType, scopeId, auditType, subType,
+                        q, from, to, 0, 0));
     }
 
     @GetMapping("/api/hub/audit-index")
@@ -187,6 +206,38 @@ public class AuditQuickwitController {
         return body;
     }
 
+    /** App-log search: Hub-admin only (operational logs). */
+    @GetMapping("/api/hub/app-logs")
+    public Map<String, Object> appLogs(
+            @RequestParam(required = false) String level,
+            @RequestParam(required = false) String logger,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String tenantId,
+            @RequestParam(required = false) String correlationId,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false, defaultValue = "100") int limit,
+            @RequestParam(required = false, defaultValue = "0") int offset,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        requireHub(user, tenant, groups);
+        var result = appLogSearchService.search(
+                new AppLogSearchService.Filters(level, logger, q, tenantId,
+                        correlationId, parse(from), parse(to),
+                        limit, offset));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("items", result.items());
+        body.put("source", result.source());
+        body.put("degraded", result.degraded());
+        body.put("hasMore", result.hasMore());
+        body.put("capture", result.capture());
+        return body;
+    }
+
     private FormAccessControl.Identity requireAuditReader(String user,
                                                           String tenant,
                                                           String groups) {
@@ -213,10 +264,13 @@ public class AuditQuickwitController {
     private static AuditSearchService.Filters filters(
             String category, String action, String actor,
             String resourceType, String resourceId, String outcome,
-            String q, String from, String to, int limit, int offset) {
+            String scopeType, String scopeId, String auditType,
+            String subType, String q, String from, String to,
+            int limit, int offset) {
         return new AuditSearchService.Filters(category, action, actor,
                 resourceType, resourceId, outcome, q,
-                parse(from), parse(to), limit, offset);
+                parse(from), parse(to), limit, offset,
+                scopeType, scopeId, auditType, subType);
     }
 
     private static Instant parse(String value) {

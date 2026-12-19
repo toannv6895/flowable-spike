@@ -14,9 +14,12 @@ import org.w3c.dom.Node;
 /**
  * Compiles đợt-2 model-type task props to delegates at deploy (stored
  * XML keeps the editor form): a task whose sr:reference carries
- * {@code notificationKey} becomes {@code ${notificationTask}} and one
+ * {@code notificationKey} becomes {@code ${notificationTask}}, one
  * with {@code decisionServiceKey} becomes
- * {@code ${decisionServiceTask}}. A decision task referencing a
+ * {@code ${decisionServiceTask}} and an audit task
+ * ({@code auditTask="true"}) becomes {@code ${auditTask}} — a missing
+ * {@code auditType} or a second task kind on the same node is a 422.
+ * A decision task referencing a
  * decision service excludes a decision table [observed]: both
  * decisionKey and decisionServiceKey on one node is a 422. CMMN
  * decisionTask / BPMN businessRuleTask elements are renamed to the
@@ -36,7 +39,8 @@ public class ModelTypeTaskCompiler {
 
     public String compile(String xml) {
         if (xml == null || (!xml.contains("notificationKey")
-                && !xml.contains("decisionServiceKey"))) {
+                && !xml.contains("decisionServiceKey")
+                && !xml.contains("auditTask"))) {
             return xml;
         }
         try {
@@ -51,9 +55,32 @@ public class ModelTypeTaskCompiler {
                             reference.get("notificationKey");
                     String decisionServiceKey =
                             reference.get("decisionServiceKey");
+                    boolean auditTask = "true".equals(
+                            reference.get("auditTask"));
                     if (notificationKey == null
-                            && decisionServiceKey == null) {
+                            && decisionServiceKey == null && !auditTask) {
                         continue;
+                    }
+                    if (auditTask) {
+                        String auditType = reference.get("auditType");
+                        if (auditType == null || auditType.isBlank()) {
+                            throw new ModelingException(
+                                    ErrorCodes.DEPLOY_FAILED, 422,
+                                    "Audit task '"
+                                            + element.getAttribute("id")
+                                            + "' has no audit type; "
+                                            + "set the audit type before "
+                                            + "deploying");
+                        }
+                        if (notificationKey != null
+                                || decisionServiceKey != null) {
+                            throw new ModelingException(
+                                    ErrorCodes.DEPLOY_FAILED, 422,
+                                    "Task '" + element.getAttribute("id")
+                                            + "' is both an audit task "
+                                            + "and a notification/decision "
+                                            + "task; choose one");
+                        }
                     }
                     if (decisionServiceKey != null
                             && reference.get("decisionKey") != null) {
@@ -81,9 +108,10 @@ public class ModelTypeTaskCompiler {
                     }
                     target.setAttributeNS(namespace,
                             "flowable:delegateExpression",
-                            notificationKey != null
-                                    ? "${notificationTask}"
-                                    : "${decisionServiceTask}");
+                            auditTask ? "${auditTask}"
+                                    : notificationKey != null
+                                            ? "${notificationTask}"
+                                            : "${decisionServiceTask}");
                     // DMN-task field extensions would confuse the
                     // delegate task; sr:reference stays the config.
                     removeFieldExtensions(target,

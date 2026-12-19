@@ -61,7 +61,7 @@ import {
 
 const GLYPH: Record<CmmnNodeType, string> = {
   stage: '⬠', planFragment: '▱', humanTask: '▭', processTask: '⧉',
-  caseTask: '▣', decisionTask: '▦', userEventListener: '◎',
+  caseTask: '▣', decisionTask: '▦', auditTask: '☰', userEventListener: '◎',
   timerEvent: '◷', milestone: '⚑', task: '▢', serviceTask: '⚙',
   scriptTask: '≡', httpTask: '⇄', signalEventListener: '≋',
   variableEventListener: '𝑥', genericEventListener: '⚡',
@@ -1042,6 +1042,30 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     decisionKey: v ? undefined
                       : selectedNode.props.decisionKey,
                   }), 'loanDecisionService')}
+              </>}
+              {selectedNode.type === 'auditTask' && <>
+                {field('Type', 'approval, case, content…',
+                  selectedNode.props.auditType,
+                  (v) => patchNode({ auditType: v || undefined }),
+                  'approval')}
+                {field('Sub-type', 'approved, finalized…',
+                  selectedNode.props.auditSubType,
+                  (v) => patchNode({ auditSubType: v || undefined }),
+                  'approved')}
+                {field('Content', '${variable}',
+                  selectedNode.props.auditContent,
+                  (v) => patchNode({ auditContent: v || undefined }),
+                  'Approved ${customerName}')}
+                {field('Category', 'loan, claim…',
+                  selectedNode.props.auditCategory,
+                  (v) => patchNode({ auditCategory: v || undefined }))}
+                {field('Payload', 'amount=${amount}; status',
+                  selectedNode.props.auditPayload,
+                  (v) => patchNode({ auditPayload: v || undefined }),
+                  'amount=${amount}')}
+                {field('Creator var', 'initiator',
+                  selectedNode.props.auditCreator,
+                  (v) => patchNode({ auditCreator: v || undefined }))}
               </>}
               {selectedNode.type === 'serviceTask' && <>
                 {field('Notification', 'Notification model key.',

@@ -1001,4 +1001,41 @@ describe('runtime extension elements', () => {
     expect(parsed.nodes.find((n) => n.id === 'callService')?.props)
       .toMatchObject({ serviceKey: 'calcService', operationKey: 'vat' });
   });
+
+  it('auditTask: cmmn task + sr audit props roundtrip, thiếu type bị flag', async () => {
+    const graph: CmmnGraph = {
+      nodes: [
+        { id: 'auditCaseTask', type: 'auditTask', label: 'Audit case',
+          x: 100, y: 0, props: {
+            auditType: 'case', auditSubType: 'opened',
+            auditContent: 'Case for ${customerName}',
+            auditCategory: 'loan',
+            auditPayload: 'amount=${amount}; status',
+            auditCreator: 'initiator',
+          } },
+        { id: 'main', type: 'humanTask', label: 'Main', x: 300, y: 0,
+          props: { assignee: 'olivia' } },
+      ],
+      edges: [],
+    };
+    const xml = await cmmnGraphToXml(graph, 'auditCase', 'Audit Case');
+    expect(xml).toContain('delegateExpression="${auditTask}"');
+    expect(xml).toContain('auditTask="true"');
+    expect(xml).toContain('auditType="case"');
+    const back = await cmmnXmlToGraph(xml);
+    const node = back.nodes.find((n) => n.id === 'auditCaseTask');
+    expect(node?.type).toBe('auditTask');
+    expect(node?.props).toMatchObject({
+      auditType: 'case', auditSubType: 'opened',
+      auditContent: 'Case for ${customerName}', auditCategory: 'loan',
+      auditPayload: 'amount=${amount}; status', auditCreator: 'initiator',
+    });
+    expect(cmmnLocalProblems(graph).join(' ')).not.toContain('audit type');
+    const bad: CmmnGraph = {
+      ...graph,
+      nodes: graph.nodes.map((n) => (n.id === 'auditCaseTask'
+        ? { ...n, props: {} } : n)),
+    };
+    expect(cmmnLocalProblems(bad).join(' ')).toContain('audit type');
+  });
 });

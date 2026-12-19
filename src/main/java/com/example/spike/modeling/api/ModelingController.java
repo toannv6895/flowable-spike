@@ -2,6 +2,8 @@ package com.example.spike.modeling.api;
 
 import java.util.List;
 
+import com.example.spike.history.application.DecisionAuditRecorder;
+import com.example.spike.history.domain.HistoryConstants;
 import com.example.spike.modeling.application.BpmnRuntimeService;
 import com.example.spike.modeling.application.CmmnRuntimeService;
 import com.example.spike.modeling.application.DmnRuntimeService;
@@ -48,6 +50,7 @@ public class ModelingController {
     private final ModelingAccessControl accessControl;
     private final ModelingJsonCodec codec;
     private final SimulationService simulationService;
+    private final DecisionAuditRecorder decisionAudit;
 
     public ModelingController(ModelingDefinitionService definitionService,
                               ModelingLockService lockService,
@@ -57,7 +60,8 @@ public class ModelingController {
                               CmmnRuntimeService cmmnRuntimeService,
                               ModelingAccessControl accessControl,
                               ModelingJsonCodec codec,
-                              SimulationService simulationService) {
+                              SimulationService simulationService,
+                              DecisionAuditRecorder decisionAudit) {
         this.definitionService = definitionService;
         this.lockService = lockService;
         this.validationService = validationService;
@@ -67,6 +71,7 @@ public class ModelingController {
         this.accessControl = accessControl;
         this.codec = codec;
         this.simulationService = simulationService;
+        this.decisionAudit = decisionAudit;
     }
 
     @PostMapping(ApiPaths.DEFINITIONS)
@@ -235,8 +240,31 @@ public class ModelingController {
                 accessControl.identity(user, tenant, groups);
         accessControl.requireWrite(identity);
         String tenantId = identity.effectiveTenant();
-        return dmnRuntimeService.evaluate(tenantId, key,
-                codec.variables(request == null ? null : request.variables()));
+        var variables = codec.variables(
+                request == null ? null : request.variables());
+        long startedAt = System.nanoTime();
+        try {
+            var result = dmnRuntimeService.evaluate(tenantId, key,
+                    variables);
+            // Historic decision audit (batch D): direct DMN evaluate
+            // is recorded like a decisionService step, unscoped.
+            decisionAudit.record(tenantId,
+                    HistoryConstants.SOURCE_DMN_EVALUATE, null, key,
+                    null, DecisionAuditRecorder.Scope.NONE
+                            .withActor(identity.userId()),
+                    variables, result.result(), result.results(),
+                    false, null,
+                    (System.nanoTime() - startedAt) / 1_000_000);
+            return result;
+        } catch (RuntimeException e) {
+            decisionAudit.record(tenantId,
+                    HistoryConstants.SOURCE_DMN_EVALUATE, null, key,
+                    null, DecisionAuditRecorder.Scope.NONE
+                            .withActor(identity.userId()),
+                    variables, null, null, true, e.getMessage(),
+                    (System.nanoTime() - startedAt) / 1_000_000);
+            throw e;
+        }
     }
 
     @PostMapping(ApiPaths.CMMN_DEPLOY)

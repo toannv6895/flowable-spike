@@ -2127,3 +2127,77 @@ section.card:has(> .def-item) { max-height: calc(100vh - 160px); overflow-y: aut
 .design-model-tabs > * { flex: 0 0 auto; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .model-hierarchy-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ant-table-wrapper .ant-table-body { scrollbar-gutter: stable; }
+
+/* Batch E: discoverability — scroll cue rõ, pager dính đáy, card gọn. */
+.scroll-cue-wrap { position: relative; min-width: 0; display: flex; flex-direction: column; }
+.scroll-cue { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: rgba(51,65,85,.85) rgba(148,163,184,.28); }
+.scroll-cue::-webkit-scrollbar, .hub-list::-webkit-scrollbar, .audit-list::-webkit-scrollbar,
+.doc-list-scroll::-webkit-scrollbar, .org-tree-card::-webkit-scrollbar,
+.design-model-scroll::-webkit-scrollbar, .work-sidebar::-webkit-scrollbar { width: 10px; height: 10px; }
+.scroll-cue::-webkit-scrollbar-thumb, .hub-list::-webkit-scrollbar-thumb,
+.audit-list::-webkit-scrollbar-thumb, .doc-list-scroll::-webkit-scrollbar-thumb,
+.org-tree-card::-webkit-scrollbar-thumb, .design-model-scroll::-webkit-scrollbar-thumb,
+.work-sidebar::-webkit-scrollbar-thumb { background: rgba(51,65,85,.8); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+.scroll-cue::-webkit-scrollbar-thumb:hover { background: rgba(51,65,85,.9); background-clip: padding-box; }
+.scroll-cue::-webkit-scrollbar-track, .hub-list::-webkit-scrollbar-track,
+.audit-list::-webkit-scrollbar-track, .doc-list-scroll::-webkit-scrollbar-track,
+.org-tree-card::-webkit-scrollbar-track, .design-model-scroll::-webkit-scrollbar-track { background: rgba(148,163,184,.18); border-radius: 99px; }
+.scroll-cue-wrap::after { content: ''; position: absolute; left: 0; right: 10px; bottom: 0; height: 28px; pointer-events: none; background: linear-gradient(transparent, rgba(248,250,252,.92)); }
+.scroll-cue-chip { position: absolute; left: 50%; transform: translateX(-50%); bottom: 6px; z-index: 3; display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--border,#cbd5e1); background: #fff; color: #0f766e; font: inherit; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; cursor: pointer; box-shadow: 0 2px 8px rgba(15,23,42,.16); white-space: nowrap; }
+.scroll-cue-chip:hover { border-color: #0f766e; }
+
+/* Work sidebar: app list cuộn riêng có tìm kiếm, nav chung luôn thấy. */
+.work-app-search { padding: 2px 10px 6px; }
+.work-app-list { max-height: 36vh; min-height: 0; }
+.work-app-list .work-nav { padding: 6px 8px; font-size: 13px; gap: 6px; }
+.work-sidebar { max-height: calc(100vh - 24px); }
+
+/* Work list column: filter/sort dính trên, pager dính đáy viewport. */
+.work-listcol { position: sticky; top: 76px; display: flex; flex-direction: column; max-height: calc(100vh - 92px); }
+.work-listcol .scroll-cue-wrap { flex: 1 1 auto; min-height: 120px; }
+.work-listcards { max-height: none; flex: 1 1 auto; margin-top: 10px; padding-right: 2px; }
+.work-listcards-inner { display: flex; flex-direction: column; gap: 8px; padding-bottom: 34px; }
+.work-list-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 2px 2px; border-top: 1px solid var(--border,#e5e7eb); background: var(--surface,#f8fafc); font-size: 13px; }
+.work-list-footer .pager { padding: 0; }
+.work-listcard { padding: 8px 11px; gap: 2px; }
+.work-listcard strong { font-size: 14px; line-height: 18px; }
+.work-listcard span { font-size: 12.5px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.work-listcard .badge { white-space: nowrap; }
+
+/* Detail phải: lưới thông tin chính, không trống. */
+.work-detail-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 8px 16px; margin: 10px 0; padding: 10px 12px; background: var(--surface-2,#f8fafc); border: 1px solid var(--border,#e5e7eb); border-radius: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.work-detail-grid b { display: block; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted,#6b7280); margin-bottom: 2px; }
+
+/* Audit trail / history rows. */
+.audit-trail-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.audit-trail-list { max-height: 52vh; min-height: 80px; }
+.audit-trail-row { display: flex; gap: 10px; align-items: flex-start; width: 100%; box-sizing: border-box; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border,#eef2f7); padding: 8px 6px; font: inherit; color: inherit; }
+.audit-trail-row.clickable { cursor: pointer; }
+.audit-trail-row.clickable:hover, .audit-trail-row.active { background: var(--surface-2,#f0fdfa); }
+.audit-trail-icon { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 999px; background: #ccfbf1; color: #0f766e; display: flex; align-items: center; justify-content: center; }
+.audit-trail-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.audit-trail-main strong { overflow-wrap: anywhere; }
+.audit-trail-payload { display: flex; flex-wrap: wrap; gap: 4px; }
+.audit-kv { background: var(--surface-2,#f1f5f9); border-radius: 6px; padding: 1px 7px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audit-trail-open { flex: 0 0 auto; color: #0f766e; font-size: 12.5px; font-weight: 600; }
+.history-decision-detail { display: grid; grid-template-columns: repeat(auto-fit,minmax(200px,1fr)); gap: 12px; margin-top: 10px; padding: 10px 12px; background: var(--surface-2,#f8fafc); border-radius: 8px; font-size: 13px; }
+.history-kv { margin: 3px 0; overflow-wrap: anywhere; }
+
+/* Housekeeping. */
+.housekeeping-config { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 10px 0; }
+.housekeeping-config label { display: inline-flex; gap: 8px; align-items: center; font-size: 13.5px; }
+.housekeeping-eligible { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+@media (max-width: 900px) {
+  .work-listcol { position: static; max-height: none; }
+  .work-listcards { max-height: 44vh; }
+  .work-app-list { max-height: 30vh; }
+  .work-sidebar { max-height: none; }
+  .audit-trail-list { max-height: 48vh; }
+}
+
+.housekeeping-runs { max-height: 36vh; min-height: 100px; }
+
+.hub-log-list{list-style:none;margin:8px 0;padding:0}
+.hub-log-row{display:flex;gap:8px;align-items:baseline;padding:4px 0;border-bottom:1px solid var(--border,#e5e7eb);font-size:13px}
+.hub-log-message{flex:1;min-width:0;overflow-wrap:anywhere}

@@ -66,6 +66,7 @@ public class EventRuntimeService {
     private final EventDefinitionService eventService;
     private final ChannelDefinitionService channelService;
     private final EventAuditRepository auditRepository;
+    private final EventAuditWriter auditWriter;
     private final WebhookAuthenticator authenticator;
     private final WebhookTransport webhookTransport;
     private final EventRegistry eventRegistry;
@@ -79,6 +80,7 @@ public class EventRuntimeService {
     public EventRuntimeService(EventDefinitionService eventService,
                                ChannelDefinitionService channelService,
                                EventAuditRepository auditRepository,
+                               EventAuditWriter auditWriter,
                                WebhookAuthenticator authenticator,
                                WebhookTransport webhookTransport,
                                EventRegistry eventRegistry,
@@ -90,6 +92,7 @@ public class EventRuntimeService {
         this.eventService = eventService;
         this.channelService = channelService;
         this.auditRepository = auditRepository;
+        this.auditWriter = auditWriter;
         this.authenticator = authenticator;
         this.webhookTransport = webhookTransport;
         this.eventRegistry = eventRegistry;
@@ -747,7 +750,8 @@ public class EventRuntimeService {
                                    String direction, String status,
                                    Map<String, Object> correlation, String payloadJson,
                                    String dedupKey, String source, String error) {
-        return auditRepository.save(new EventAuditEntity(tenant, eventKey, channelKey, direction,
+        // Dual-write: silo row + unified/Quickwit mirror (EventAuditWriter).
+        return auditWriter.record(new EventAuditEntity(tenant, eventKey, channelKey, direction,
                 status, toJson(correlation), payloadJson, dedupKey, source, error));
     }
 

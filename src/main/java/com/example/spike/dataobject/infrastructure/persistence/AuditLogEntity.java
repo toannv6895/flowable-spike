@@ -51,6 +51,7 @@ public class AuditLogEntity {
     }
 
     public Long getId() { return id; }
+    public String getTenantId() { return tenantId; }
     public String getDefinitionKey() { return definitionKey; }
     public Long getInstanceId() { return instanceId; }
     public String getAction() { return action; }

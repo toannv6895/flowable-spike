@@ -171,7 +171,8 @@ class Renderer extends BaseRenderer {
           shapeEl(g, 'circle', { cx: 16, cy: 13, r: 5, fill: 'none' });
           shapeEl(g, 'path', { d: 'M 7 26 Q 16 18 25 26', fill: 'none' });
         } else {
-          const glyph = el.type === 'decisionTask' ? '▦'
+          const glyph = el.type === 'auditTask' ? '☰'
+            : el.type === 'decisionTask' ? '▦'
             : el.type === 'caseTask' ? '▣'
               : el.type === 'serviceTask' ? '⚙'
                 : el.type === 'scriptTask' ? '≡'
@@ -183,7 +184,8 @@ class Renderer extends BaseRenderer {
         if (markers) text(g, markers, w - 10, h - 8, 11, 'end');
         text(g, label, w / 2, h / 2 + 4, 12);
         const sub = props.formKey || props.processKey || props.caseKey
-          || props.decisionKey || props.serviceKey || props.delegateExpression
+          || props.decisionKey || props.auditType || props.serviceKey
+          || props.delegateExpression
           || props.className || props.scriptFormat
           || (props.httpUrl
             ? `${props.httpMethod || 'GET'} ${props.httpUrl}` : undefined)

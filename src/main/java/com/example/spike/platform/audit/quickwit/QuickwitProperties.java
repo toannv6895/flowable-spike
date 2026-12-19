@@ -31,6 +31,20 @@ public class QuickwitProperties {
     private int sentRetentionDays = 7;
     /** Quickwit index retention (whole splits older than this drop). */
     private int retentionDays = 365;
+    /**
+     * App-log capture into the app-logs index. Default on, but only
+     * effective while {@code enabled} (Quickwit on); set false to
+     * stop capture without disabling audit search.
+     */
+    private boolean appLogsEnabled = true;
+    private String appLogIndex = QuickwitConstants.DEFAULT_APP_LOG_INDEX;
+    /** App-log retention: shorter than audit (operational, not audit). */
+    private int appLogRetentionDays = 90;
+    /** Minimum captured level (TRACE/DEBUG/INFO/WARN/ERROR). */
+    private String appLogMinLevel = "INFO";
+    /** Bounded async buffer; overflow drops (counted), never blocks. */
+    private int appLogBufferSize = 1000;
+    private long appLogFlushMs = 2000;
     private final MetastoreBootstrap metastoreBootstrap =
             new MetastoreBootstrap();
 
@@ -58,6 +72,24 @@ public class QuickwitProperties {
     public void setSentRetentionDays(int v) { sentRetentionDays = v; }
     public int getRetentionDays() { return retentionDays; }
     public void setRetentionDays(int v) { retentionDays = v; }
+    public boolean isAppLogsEnabled() { return appLogsEnabled; }
+    public void setAppLogsEnabled(boolean v) { appLogsEnabled = v; }
+    /** Capture runs only when Quickwit itself is on. */
+    public boolean appLogCaptureActive() {
+        return enabled && appLogsEnabled;
+    }
+    public String getAppLogIndex() { return appLogIndex; }
+    public void setAppLogIndex(String v) { appLogIndex = v; }
+    public int getAppLogRetentionDays() { return appLogRetentionDays; }
+    public void setAppLogRetentionDays(int v) {
+        appLogRetentionDays = v;
+    }
+    public String getAppLogMinLevel() { return appLogMinLevel; }
+    public void setAppLogMinLevel(String v) { appLogMinLevel = v; }
+    public int getAppLogBufferSize() { return appLogBufferSize; }
+    public void setAppLogBufferSize(int v) { appLogBufferSize = v; }
+    public long getAppLogFlushMs() { return appLogFlushMs; }
+    public void setAppLogFlushMs(long v) { appLogFlushMs = v; }
     public MetastoreBootstrap getMetastoreBootstrap() {
         return metastoreBootstrap;
     }

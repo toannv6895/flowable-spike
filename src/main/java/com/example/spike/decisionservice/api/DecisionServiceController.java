@@ -9,6 +9,7 @@ import com.example.spike.decisionservice.application.DecisionServiceDefinitionSe
 import com.example.spike.decisionservice.application.DecisionServiceDefinitionService.DecisionServiceModel;
 import com.example.spike.decisionservice.application.DecisionServiceExecutionService;
 import com.example.spike.form.application.FormAccessControl;
+import com.example.spike.history.application.DecisionAuditRecorder;
 import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import tools.jackson.databind.JsonNode;
@@ -128,8 +129,20 @@ public class DecisionServiceController {
         if (node != null && node.isObject()) {
             variables.putAll(objectMapper.convertValue(node, Map.class));
         }
+        // Optional scope so the historic decision audit lands on the
+        // case/process/task that triggered the evaluate.
+        String processInstanceId = text(body, "processInstanceId");
+        String caseInstanceId = text(body, "caseInstanceId");
+        var auditScope = new DecisionAuditRecorder.Scope(
+                processInstanceId != null ? "bpmn"
+                        : caseInstanceId != null ? "cmmn" : null,
+                processInstanceId != null ? processInstanceId
+                        : caseInstanceId,
+                processInstanceId, caseInstanceId,
+                text(body, "taskId"), text(body, "activityId"),
+                identity.userId());
         var result = execution.evaluate(identity.effectiveTenant(), key,
-                variables);
+                variables, auditScope);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("key", result.key());
         view.put("version", result.version());
@@ -148,6 +161,12 @@ public class DecisionServiceController {
         view.put("steps", steps);
         view.put("warnings", result.warnings());
         return view;
+    }
+
+    private static String text(JsonNode body, String field) {
+        JsonNode node = body == null ? null : body.get(field);
+        return node == null || node.isNull() || node.asText().isBlank()
+                ? null : node.asText();
     }
 
     static Map<String, Object> view(DecisionServiceModel model) {

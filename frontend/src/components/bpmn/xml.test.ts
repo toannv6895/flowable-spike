@@ -1031,4 +1031,47 @@ describe('runtime extension elements', () => {
       formKey: 'loanApplication', slaKey: 'loanApplicationSLA',
     });
   });
+
+  it('auditTask: serviceTask + sr audit props roundtrip, thiếu type bị flag', async () => {
+    const graph: BpmnGraph = {
+      nodes: [
+        { id: 'start', type: 'startEvent', label: 'Start', x: 0, y: 0,
+          props: {} },
+        { id: 'auditLoan', type: 'auditTask', label: 'Audit loan',
+          x: 100, y: 0, props: {
+            auditType: 'approval', auditSubType: 'approved',
+            auditContent: 'Approved ${customerName}',
+            auditCategory: 'loan',
+            auditPayload: 'amount=${amount}; status',
+            auditCreator: 'initiator',
+          } },
+        { id: 'end', type: 'endEvent', label: 'End', x: 260, y: 0,
+          props: {} },
+      ],
+      edges: [
+        { id: 'f1', source: 'start', target: 'auditLoan' },
+        { id: 'f2', source: 'auditLoan', target: 'end' },
+      ],
+    };
+    const xml = await bpmnGraphToXml(graph, 'auditProcess', 'Audit');
+    expect(xml).toContain('delegateExpression="${auditTask}"');
+    expect(xml).toContain('auditTask="true"');
+    expect(xml).toContain('auditType="approval"');
+    expect(xml).toContain('auditPayload="amount=${amount}; status"');
+    const back = await bpmnXmlToGraph(xml);
+    const node = back.nodes.find((n) => n.id === 'auditLoan');
+    expect(node?.type).toBe('auditTask');
+    expect(node?.props).toMatchObject({
+      auditType: 'approval', auditSubType: 'approved',
+      auditContent: 'Approved ${customerName}', auditCategory: 'loan',
+      auditPayload: 'amount=${amount}; status', auditCreator: 'initiator',
+    });
+    expect(bpmnLocalProblems(graph).join(' ')).not.toContain('audit type');
+    const bad: BpmnGraph = {
+      ...graph,
+      nodes: graph.nodes.map((n) => (n.id === 'auditLoan'
+        ? { ...n, props: {} } : n)),
+    };
+    expect(bpmnLocalProblems(bad).join(' ')).toContain('audit type');
+  });
 });

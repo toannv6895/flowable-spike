@@ -6,7 +6,7 @@ import { t as tr } from '../../i18n';
 export type BpmnNodeType =
   | 'startEvent' | 'messageStart' | 'timerStart' | 'intermediateMessage'
   | 'intermediateTimer' | 'userTask' | 'serviceTask' | 'scriptTask' | 'dmnTask'
-  | 'callActivity' | 'sendTask' | 'receiveTask' | 'manualTask'
+  | 'callActivity' | 'sendTask' | 'receiveTask' | 'manualTask' | 'auditTask'
   | 'exclusiveGateway' | 'parallelGateway' | 'inclusiveGateway' | 'eventGateway'
   | 'boundaryTimer' | 'boundaryError' | 'boundaryMessage'
   | 'boundaryCompensation' | 'endEvent' | 'errorEnd' | 'terminateEnd'
@@ -82,6 +82,16 @@ export interface BpmnNodeProps {
   /** Notification model cho service/send task. */
   notificationKey?: string;
   customEventKey?: string;
+  /** Audit task: ghi business audit entry theo scope instance. */
+  auditType?: string;
+  auditSubType?: string;
+  /** Nội dung audit, hỗ trợ ${biến}; trống = tên node. */
+  auditContent?: string;
+  auditCategory?: string;
+  /** Payload "amount=${amount}; status" (biến trần = cùng tên). */
+  auditPayload?: string;
+  /** Biến chứa người tạo entry; trống = initiator, không có = system. */
+  auditCreator?: string;
   /** Mapping biến vào/ra DMN dạng text, vd salary=salary; approved=approved. */
   decisionMapping?: string;
   resultVariable?: string;
@@ -247,6 +257,7 @@ export const BPMN_NODE_TYPES: Record<BpmnNodeType, {
   terminateEnd: { get label() { return tr('bpmn.terminate'); }, w: 36, h: 36, group: 'Events' },
   compensateEnd: { get label() { return tr('bpmn.compensateEnd'); }, w: 36, h: 36, group: 'Events' },
   sendTask: { get label() { return tr('bpmn.sendTask'); }, w: 130, h: 80, group: 'Tasks' },
+  auditTask: { get label() { return tr('common.auditTask'); }, w: 130, h: 80, group: 'Tasks' },
   receiveTask: { get label() { return tr('bpmn.receiveTask'); }, w: 130, h: 80, group: 'Tasks' },
   manualTask: { get label() { return tr('bpmn.manualTask'); }, w: 130, h: 80, group: 'Tasks' },
   inclusiveGateway: { get label() { return tr('bpmn.inclusive'); }, w: 50, h: 50, group: 'Gateways' },
@@ -377,7 +388,7 @@ export function isFlowContainer(type: BpmnNodeType): boolean {
 export const BPMN_ACTIVITY_TYPES: BpmnNodeType[] = [
   'userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
   'sendTask', 'receiveTask', 'manualTask', 'task', 'businessRuleTask',
-  'subProcess', 'adHocSubProcess',
+  'auditTask', 'subProcess', 'adHocSubProcess',
 ];
 
 export function nodeSize(node: BpmnNode): { w: number; h: number } {
@@ -472,7 +483,9 @@ export function normalizeBpmnGraph(raw: unknown): BpmnGraph | null {
       'operationKey', 'mappingIn', 'mappingOut', 'eventKey', 'dataObjectKey', 'timerDuration',
       'errorCode', 'parentId', 'messageName', 'script', 'scriptFormat',
       'decisionKey', 'decisionServiceKey', 'notificationKey',
-      'customEventKey', 'decisionMapping', 'resultVariable',
+      'customEventKey', 'auditType', 'auditSubType', 'auditContent',
+      'auditCategory', 'auditPayload', 'auditCreator',
+      'decisionMapping', 'resultVariable',
       'calledElement',
       'candidateUsers', 'candidateGroups', 'dueDate', 'priority', 'category',
       'assignmentTarget', 'authorityAmountVariable',
@@ -671,6 +684,13 @@ export const SR_MODDLE = {
       { name: 'decisionServiceKey', isAttr: true, type: 'String' },
       { name: 'notificationKey', isAttr: true, type: 'String' },
       { name: 'customEventKey', isAttr: true, type: 'String' },
+      { name: 'auditTask', isAttr: true, type: 'String' },
+      { name: 'auditType', isAttr: true, type: 'String' },
+      { name: 'auditSubType', isAttr: true, type: 'String' },
+      { name: 'auditContent', isAttr: true, type: 'String' },
+      { name: 'auditCategory', isAttr: true, type: 'String' },
+      { name: 'auditPayload', isAttr: true, type: 'String' },
+      { name: 'auditCreator', isAttr: true, type: 'String' },
       { name: 'decisionMapping', isAttr: true, type: 'String' },
       { name: 'assignmentTarget', isAttr: true, type: 'String' },
       { name: 'authorityEnforce', isAttr: true, type: 'String' },

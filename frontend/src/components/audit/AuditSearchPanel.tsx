@@ -10,7 +10,7 @@ import {
 import { Button, Input, Modal, Select, Tag } from 'antd';
 import type { Identity } from '../../api/types';
 import { fetchBlob, requestJson } from '../../formspike/api';
-import { IconBtn, toastApiError, toastSuccess } from '../ui';
+import { IconBtn, ScrollCue, toastApiError, toastSuccess } from '../ui';
 import {
   AUDIT_OUTCOMES, AUDIT_RANGES, AuditAggregations,
   AuditFilters, AuditIndexStatus, AuditRange, AuditSearchItem,
@@ -280,7 +280,8 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
       )}
 
       <div className="audit-body">
-        <div className="hub-list audit-list">
+        <ScrollCue className="hub-list audit-list">
+        <div>
           {items.map((item, index) => (
             <div key={`${item.eventId ?? item.auditId ?? index}`}
               className={`hub-row${selected === item ? ' selected' : ''}`}>
@@ -308,10 +309,11 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
           {hasMore && (
             <Button type="link" loading={loading}
               onClick={() => void load(items.length)}>
-              {tr('audit.loadMore')}
+              {tr('audit.loadMore')} ({items.length})
             </Button>
           )}
         </div>
+        </ScrollCue>
 
         {selected && (
           <aside className="audit-detail"

@@ -18,7 +18,6 @@ import com.example.spike.sla.domain.ScopeTypes;
 import com.example.spike.sla.domain.SlaDefaults;
 import com.example.spike.sla.domain.SlaDefinition;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
-import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import tools.jackson.databind.JsonNode;
 import org.flowable.cmmn.api.CmmnRuntimeService;
@@ -42,7 +41,7 @@ public class SlaActionExecutor {
     private final CmmnRuntimeService cmmnRuntimeService;
     private final SlaExpressionEvaluator expressions;
     private final SlaNotificationSender notificationSender;
-    private final SlaAuditRepository auditRepository;
+    private final SlaAuditWriter auditWriter;
     private final OrgRoutingService orgRouting;
     private final AssignmentTargetService assignmentTargets;
     private final NotificationRuntimeService notificationRuntime;
@@ -51,7 +50,7 @@ public class SlaActionExecutor {
                              RuntimeService runtimeService, CmmnRuntimeService cmmnRuntimeService,
                              SlaExpressionEvaluator expressions,
                              SlaNotificationSender notificationSender,
-                             SlaAuditRepository auditRepository,
+                             SlaAuditWriter auditWriter,
                              OrgRoutingService orgRouting,
                              AssignmentTargetService assignmentTargets,
                              NotificationRuntimeService notificationRuntime) {
@@ -61,7 +60,7 @@ public class SlaActionExecutor {
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.expressions = expressions;
         this.notificationSender = notificationSender;
-        this.auditRepository = auditRepository;
+        this.auditWriter = auditWriter;
         this.orgRouting = orgRouting;
         this.assignmentTargets = assignmentTargets;
         this.notificationRuntime = notificationRuntime;
@@ -107,11 +106,11 @@ public class SlaActionExecutor {
                 return false;
             }
             executeAction(instance, step, context, actor);
-            auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+            auditWriter.record(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
                     auditEventType, actor, step.action()));
             return true;
         } catch (Exception e) {
-            auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+            auditWriter.record(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
                     AuditEventTypes.ACTION_FAILED, actor, step.action() + ": " + e.getMessage()));
             return false;
         }
@@ -137,7 +136,7 @@ public class SlaActionExecutor {
                     payload(config, ActionTypes.PAYLOAD_START_PROCESS), context);
             case ActionTypes.START_CASE -> startCase(instance,
                     payload(config, ActionTypes.PAYLOAD_START_CASE), context);
-            case ActionTypes.SEND_CONVERSATION_MESSAGE -> auditRepository.save(new SlaAuditEntity(
+            case ActionTypes.SEND_CONVERSATION_MESSAGE -> auditWriter.record(new SlaAuditEntity(
                     instance.getTenantId(), instance.getId(), AuditEventTypes.SKIPPED_NOT_IMPLEMENTED,
                     actor, "sendconversationmessage has no conversation module yet"));
             default -> throw new IllegalArgumentException("Unsupported SLA action " + step.action());
@@ -219,7 +218,7 @@ public class SlaActionExecutor {
                                        Map<String, Object> context, String actor) {
         AssignmentTarget target = assignmentTargets.parseTarget(targetNode);
         if (target == null) {
-            auditRepository.save(new SlaAuditEntity(instance.getTenantId(),
+            auditWriter.record(new SlaAuditEntity(instance.getTenantId(),
                     instance.getId(), AuditEventTypes.ORG_ROUTING_FALLBACK, actor,
                     "assignmentTarget is malformed"));
             return;
@@ -282,7 +281,7 @@ public class SlaActionExecutor {
             }
         }
         if (resolved.empty()) {
-            auditRepository.save(new SlaAuditEntity(instance.getTenantId(),
+            auditWriter.record(new SlaAuditEntity(instance.getTenantId(),
                     instance.getId(), AuditEventTypes.ORG_ROUTING_FALLBACK, actor,
                     "assignmentTarget " + assignmentTargets.targetJson(target)
                             + " resolved empty; warnings=" + resolved.warnings()));
@@ -360,7 +359,7 @@ public class SlaActionExecutor {
             var outcomes = notificationRuntime.trigger(
                     instance.getTenantId(), notificationKey,
                     notificationContext);
-            auditRepository.save(new SlaAuditEntity(
+            auditWriter.record(new SlaAuditEntity(
                     instance.getTenantId(), instance.getId(),
                     AuditEventTypes.EMAIL_QUEUED, actor,
                     "notificationKey=" + notificationKey
@@ -469,7 +468,7 @@ public class SlaActionExecutor {
             auditOrgResolution(instance, actor, rule, resolution, fallbackValue, assigned);
             return assigned;
         } catch (RuntimeException e) {
-            auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+            auditWriter.record(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
                     AuditEventTypes.ORG_ROUTING_FALLBACK, actor,
                     "rule=" + rule + " failed: " + e.getMessage()
                             + " fallbackValue=" + fallbackValue));
@@ -497,7 +496,7 @@ public class SlaActionExecutor {
             String email = orgRouting.emailOf(instance.getTenantId(), resolution.userId());
             return email != null && !email.isBlank() ? email : resolution.userId();
         } catch (RuntimeException e) {
-            auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+            auditWriter.record(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
                     AuditEventTypes.ORG_ROUTING_FALLBACK, actor,
                     "email org target " + entry + " failed: " + e.getMessage()));
             return null;
@@ -508,13 +507,13 @@ public class SlaActionExecutor {
                                     OrgRoutingService.Resolution resolution,
                                     String fallbackValue, String assigned) {
         if (resolution.fallback() || resolution.userId() == null) {
-            auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+            auditWriter.record(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
                     AuditEventTypes.ORG_ROUTING_FALLBACK, actor,
                     "rule=" + rule + " resolved=" + resolution.userId()
                             + " fallbackValue=" + fallbackValue + " assigned=" + assigned
                             + " audit=" + resolution.audit()));
         } else if (resolution.delegateApplied()) {
-            auditRepository.save(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
+            auditWriter.record(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
                     AuditEventTypes.ORG_ROUTING_DELEGATED, actor,
                     "rule=" + rule + " resolved=" + resolution.userId()
                             + " assigned=" + assigned + " audit=" + resolution.audit()));

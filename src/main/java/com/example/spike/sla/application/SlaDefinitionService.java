@@ -12,7 +12,6 @@ import com.example.spike.sla.domain.SlaDefinition;
 import com.example.spike.sla.domain.SlaException;
 import com.example.spike.sla.domain.ValidationProblem;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
-import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaDefinitionEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
 import tools.jackson.databind.JsonNode;
@@ -25,14 +24,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class SlaDefinitionService {
 
     private final SlaDefinitionRepository repository;
-    private final SlaAuditRepository auditRepository;
+    private final SlaAuditWriter auditWriter;
     private final SlaDefinitionValidator validator;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public SlaDefinitionService(SlaDefinitionRepository repository, SlaAuditRepository auditRepository,
+    public SlaDefinitionService(SlaDefinitionRepository repository, SlaAuditWriter auditWriter,
                                 SlaDefinitionValidator validator) {
         this.repository = repository;
-        this.auditRepository = auditRepository;
+        this.auditWriter = auditWriter;
         this.validator = validator;
         seedSample();
     }
@@ -70,7 +69,7 @@ public class SlaDefinitionService {
                 definition.initializationDefinitions(), definition.assignmentDefinitions(),
                 definition.escalationDefinitions(), definition.completionDefinitions());
         repository.save(new SlaDefinitionEntity(tenant, definition.key(), nextVersion, toJson(versioned)));
-        auditRepository.save(new SlaAuditEntity(tenant, null, AuditEventTypes.DEFINITION_DEPLOYED, actor,
+        auditWriter.record(new SlaAuditEntity(tenant, null, AuditEventTypes.DEFINITION_DEPLOYED, actor,
                 definition.key() + " v" + nextVersion));
         return versioned;
     }
@@ -112,7 +111,7 @@ public class SlaDefinitionService {
                 .findFirstByTenantIdAndSlaKeyOrderByVersionDesc(tenant, key).isPresent();
         repository.deleteByTenantIdAndSlaKey(tenant, key);
         if (existed) {
-            auditRepository.save(new SlaAuditEntity(tenant, null,
+            auditWriter.record(new SlaAuditEntity(tenant, null,
                     AuditEventTypes.DEFINITION_DELETED, actor, key));
         }
     }

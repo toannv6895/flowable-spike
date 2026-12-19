@@ -1,11 +1,11 @@
 import { t as tr } from '../i18n';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, message, notification, Spin, Tooltip } from 'antd';
 import type { Locale } from '../formspike/schema';
 import {
   CloseOutlined, CodeOutlined, DragOutlined, LeftOutlined, MenuFoldOutlined,
   MenuUnfoldOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined,
-  WarningOutlined,
+  DownOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import { pageCount } from './pagination';
 import { errorDetail, friendlyError, friendlyErrorText } from './errorText';
@@ -49,6 +49,55 @@ export function Pager({ page, perPage, total, onPage }: {
         onClick={() => onPage(page + 1)}>
         <RightOutlined aria-hidden />
       </IconBtn>
+    </div>
+  );
+}
+
+
+/**
+ * Vùng cuộn có dấu hiệu rõ: fade + chip "Xem thêm · tổng N" ở đáy khi
+ * còn nội dung phía dưới (bấm cuộn tiếp một trang), ẩn khi tới đáy.
+ * Scrollbar CSS đi kèm ở styles.css (.scroll-cue).
+ */
+export function ScrollCue({ className = '', total, children, label }: {
+  className?: string;
+  total?: number;
+  label?: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const check = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+  }, []);
+  useEffect(() => {
+    check();
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, [check, children]);
+  return (
+    <div className="scroll-cue-wrap">
+      <div ref={ref} className={`scroll-cue ${className}`}
+        role={label ? 'region' : undefined} aria-label={label}
+        tabIndex={0} onScroll={check}>
+        {children}
+      </div>
+      {more && (
+        <button type="button" className="scroll-cue-chip"
+          aria-label={tr('work.moreBelow')}
+          onClick={() => ref.current?.scrollBy({
+            top: ref.current.clientHeight * 0.85, behavior: 'smooth',
+          })}>
+          <DownOutlined aria-hidden /> {tr('work.moreBelow')}
+          {total != null && <span>· {total}</span>}
+        </button>
+      )}
     </div>
   );
 }

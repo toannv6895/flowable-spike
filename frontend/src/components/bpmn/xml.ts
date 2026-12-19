@@ -76,6 +76,15 @@ function referenceAttrs(node: BpmnNode): Record<string, string> {
   if (p.decisionServiceKey) attrs.decisionServiceKey = p.decisionServiceKey;
   if (p.notificationKey) attrs.notificationKey = p.notificationKey;
   if (p.customEventKey) attrs.customEventKey = p.customEventKey;
+  if (node.type === 'auditTask') {
+    attrs.auditTask = 'true';
+    if (p.auditType) attrs.auditType = p.auditType;
+    if (p.auditSubType) attrs.auditSubType = p.auditSubType;
+    if (p.auditContent) attrs.auditContent = p.auditContent;
+    if (p.auditCategory) attrs.auditCategory = p.auditCategory;
+    if (p.auditPayload) attrs.auditPayload = p.auditPayload;
+    if (p.auditCreator) attrs.auditCreator = p.auditCreator;
+  }
   if (p.decisionMapping) attrs.decisionMapping = p.decisionMapping;
   if (p.assignmentTarget) attrs.assignmentTarget = p.assignmentTarget;
   if (p.authorityEnforce !== undefined) {
@@ -417,6 +426,14 @@ export async function bpmnGraphToXml(
           id: node.id, name: node.label,
           delegateExpression: p.documentTemplateKey
             ? '${lifecycleAutomationTask}' : '${serviceRegistryTask}',
+        });
+        break;
+      case 'auditTask':
+        // Audit task = serviceTask + sr:reference audit*; deploy
+        // compiler gắn delegate ${auditTask} (422 khi thiếu type).
+        el = m.create('bpmn:ServiceTask', {
+          id: node.id, name: node.label,
+          delegateExpression: '${auditTask}',
         });
         break;
       case 'scriptTask':
@@ -1129,6 +1146,7 @@ export async function bpmnGraphToXml(
   const ACTIVITY_TYPES: BpmnNodeType[] = [
     'userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
     'sendTask', 'receiveTask', 'manualTask', 'task', 'businessRuleTask',
+    'auditTask',
     'subProcess', 'adHocSubProcess',
   ];
   for (const edge of graph.edges.filter((e) => e.kind === 'association')) {
@@ -1599,6 +1617,12 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
         props.decisionServiceKey = reference.decisionServiceKey || undefined;
         props.notificationKey = reference.notificationKey || undefined;
         props.customEventKey = reference.customEventKey || undefined;
+        props.auditType = reference.auditType || undefined;
+        props.auditSubType = reference.auditSubType || undefined;
+        props.auditContent = reference.auditContent || undefined;
+        props.auditCategory = reference.auditCategory || undefined;
+        props.auditPayload = reference.auditPayload || undefined;
+        props.auditCreator = reference.auditCreator || undefined;
         props.decisionMapping = reference.decisionMapping || undefined;
         props.assignmentTarget = reference.assignmentTarget || undefined;
         if (reference.authorityEnforce != null) {
@@ -1691,6 +1715,9 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
       }
       if (el.$type === 'bpmn:ServiceTask' && el.type === 'dmn') {
         type = 'dmnTask';
+      }
+      if (reference?.auditTask === 'true') {
+        type = 'auditTask';
       }
       if (type === 'dmnTask') {
         const field = el.extensionElements?.values?.find(
@@ -2011,6 +2038,9 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
     if (node.type === 'dmnTask' && !node.props.decisionKey
       && !node.props.decisionServiceKey) {
       problems.push(tr('bpmn.dMNTaskHasNoDecisionSelected', [node.label]));
+    }
+    if (node.type === 'auditTask' && !node.props.auditType) {
+      problems.push(tr('bpmn.auditTaskHasNoAuditType', [node.label]));
     }
     if (node.props.decisionKey && node.props.decisionServiceKey) {
       problems.push(
