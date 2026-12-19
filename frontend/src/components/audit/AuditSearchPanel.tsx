@@ -1,5 +1,5 @@
-// Audit search: filter + aggregation + detail trên Quickwit
-// projection (fallback PostgreSQL, badge nguồn ngắn). Index status /
+// Audit search: filter + aggregation + detail. Không nêu tên công
+// nghệ nền trong UI; degraded chỉ hiện badge trung tính. Index status /
 // rebuild chỉ hiện khi API Hub cho phép (403 thì ẩn lặng).
 import { formatDateTime, t as tr, type MessageKey } from '../../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,7 +14,7 @@ import { IconBtn, toastApiError, toastSuccess } from '../ui';
 import {
   AUDIT_OUTCOMES, AUDIT_RANGES, AuditAggregations,
   AuditFilters, AuditIndexStatus, AuditRange, AuditSearchItem,
-  AuditSearchResult, AuditStats, SOURCE_QUICKWIT, actorLabel,
+  AuditSearchResult, AuditStats, actorLabel,
   auditQueryParams, dayLabel, indexDot, maskUuids, outcomeColor,
   recentDays, resourceLabel, topBuckets,
 } from './auditSearchLogic';
@@ -43,7 +43,7 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
     q: '', action: '', actor: '', range: '7d',
   });
   const [items, setItems] = useState<AuditSearchItem[]>([]);
-  const [source, setSource] = useState<string | null>(null);
+  const [degraded, setDegraded] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [aggs, setAggs] = useState<AuditAggregations | null>(null);
   const [stats, setStats] = useState<AuditStats | null>(null);
@@ -70,7 +70,7 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
       if (seq !== requestSeq.current) return;
       setItems((prev) => (offset === 0
         ? search.items : [...prev, ...search.items]));
-      setSource(search.source);
+      setDegraded(search.degraded);
       setHasMore(search.hasMore);
       setAggs(aggregations);
       setStats(exact);
@@ -156,10 +156,8 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
         <strong className="audit-title">
           <UnorderedListOutlined aria-hidden /> {tr('common.audit')}
         </strong>
-        {source && (
-          <Tag color={source === SOURCE_QUICKWIT ? 'geekblue' : 'gold'}>
-            {source === SOURCE_QUICKWIT ? 'Quickwit' : 'PostgreSQL'}
-          </Tag>
+        {degraded && (
+          <Tag color="gold">{tr('audit.fallback')}</Tag>
         )}
         {stats && (
           <span className="muted">

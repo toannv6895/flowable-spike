@@ -65,7 +65,6 @@ export interface AuditFilters {
 export const AUDIT_PAGE_SIZE = 50;
 export const AUDIT_RANGES: AuditRange[] = ['24h', '7d', '30d', 'all'];
 export const AUDIT_OUTCOMES = ['SUCCESS', 'FAILURE'];
-export const SOURCE_QUICKWIT = 'quickwit';
 
 const RANGE_MS: Record<Exclude<AuditRange, 'all'>, number> = {
   '24h': 24 * 60 * 60 * 1000,
