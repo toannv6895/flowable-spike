@@ -419,7 +419,7 @@ export function QueryModelEditor({ identity, modelKey, modelName,
       ]} />
       {rows !== null && (
         <div aria-label={tr('editorDepth.results')}>
-          <Table size="small" style={{ marginTop: 12 }} pagination={false}
+          <Table size="small" style={{ marginTop: 12 }} pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }}
             scroll={{ x: 'max-content' }} columns={columns}
             dataSource={rows.map((row, i) => ({ ...row, __i: i }))}
             rowKey="__i" locale={{ emptyText: tr('common.noData') }} />

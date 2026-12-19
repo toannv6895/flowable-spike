@@ -2117,3 +2117,13 @@ button.hub-chip{cursor:pointer}
   .design-home-grid { max-height: 38vh; }
   .hub-list-half { max-height: 30vh; }
 }
+/* List phụ data lớn: bảng/list trái cuộn riêng, tabs không wrap nhiều hàng. */
+section.card:has(> .def-item) { max-height: calc(100vh - 160px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.def-item .key { overflow-wrap: anywhere; }
+.sla-instance-list, .sla-holiday-list, .sla-atrisk { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.sla-table-wrap, .dmn-table-wrap { max-height: calc(100vh - 280px); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.bpmn-properties { max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.design-model-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-gutter: stable; }
+.design-model-tabs > * { flex: 0 0 auto; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.model-hierarchy-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ant-table-wrapper .ant-table-body { scrollbar-gutter: stable; }

@@ -258,7 +258,7 @@ function EventEditor(props: SharedProps & {
               <PlusOutlined />
             </IconBtn>
           )}>
-          <Table size="small" pagination={false} rowKey="key" dataSource={events}
+          <Table size="small" pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }} rowKey="key" dataSource={events}
             locale={{ emptyText: tr('eventRegistry.noEvents') }}
             onRow={(record) => ({ onClick: () => select(record) })}
             columns={[
@@ -291,7 +291,7 @@ function EventEditor(props: SharedProps & {
                 onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
             </Col>
           </Row>
-          <Table size="small" pagination={false} rowKey={(_, index) => String(index)}
+          <Table size="small" pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }} rowKey={(_, index) => String(index)}
             style={{ marginTop: 12 }} locale={{ emptyText: tr('eventRegistry.noFields') }}
             dataSource={draft.fields}
             columns={[
@@ -689,7 +689,7 @@ function ChannelEditor(props: SharedProps & {
               <PlusOutlined />
             </IconBtn>
           )}>
-          <Table size="small" pagination={false} rowKey="key" dataSource={channels}
+          <Table size="small" pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }} rowKey="key" dataSource={channels}
             locale={{ emptyText: tr('eventRegistry.noChannels') }}
             onRow={(record) => ({ onClick: () => select(record) })}
             columns={[
@@ -865,7 +865,7 @@ function MappingEditor(props: SharedProps & {
               <PlusOutlined />
             </IconBtn>
           )}>
-          <Table size="small" pagination={false} rowKey="key" dataSource={mappings}
+          <Table size="small" pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }} rowKey="key" dataSource={mappings}
             locale={{ emptyText: tr('eventRegistry.noMappings') }}
             onRow={(record) => ({ onClick: () => select(record) })}
             columns={[
@@ -908,7 +908,7 @@ function MappingEditor(props: SharedProps & {
                 onChange={(channelKey) => setDraft({ ...draft, channelKey })} />
             </Col>
           </Row>
-          <Table size="small" pagination={false} rowKey={(_, index) => String(index)}
+          <Table size="small" pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }} rowKey={(_, index) => String(index)}
             style={{ marginTop: 12 }} locale={{ emptyText: tr('eventRegistry.noRows') }}
             dataSource={draft.mappings}
             columns={[
