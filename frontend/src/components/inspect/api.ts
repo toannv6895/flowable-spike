@@ -1,0 +1,162 @@
+import { Identity } from '../../api/types';
+import { requestJson } from '../../formspike/api';
+
+// Client Inspect (contract: docs/inspect-status.md). Mọi endpoint
+// /api/inspect/** gate access-inspect/access-design/admin ở backend.
+
+export type InspectType = 'case' | 'process';
+
+export interface InspectInstance {
+  id: string;
+  type: InspectType;
+  name?: string | null;
+  definitionKey?: string | null;
+  businessKey?: string | null;
+  status?: string | null;
+  state?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+}
+
+export interface InspectDiagramElement {
+  id: string;
+  name: string;
+  elementType: string;
+  state: 'current' | 'completed' | 'pending';
+  x?: number | null;
+  y?: number | null;
+  width?: number | null;
+  height?: number | null;
+}
+
+export interface InspectVariable {
+  name: string;
+  value: unknown;
+  type: string;
+}
+
+export interface InspectDetail extends InspectInstance {
+  currentActivities: string[];
+  executionTree: Record<string, unknown>[];
+  diagram: InspectDiagramElement[];
+  variables: InspectVariable[];
+  jobs: Record<string, unknown>[];
+  timeline: Record<string, unknown>[];
+  breakpoints: { activityId: string; hit: boolean }[];
+  canPause: boolean;
+  canResume: boolean;
+}
+
+export interface InspectDefinition {
+  type: InspectType;
+  key: string;
+  name: string;
+  version: number;
+}
+
+export interface InspectTestModel {
+  key: string;
+  name: string;
+  version: number;
+  targetType?: string | null;
+  targetKey?: string | null;
+  tests: number;
+}
+
+export interface InspectAssertion {
+  name?: string;
+  operator?: string;
+  expected?: unknown;
+  actual?: unknown;
+  passed?: boolean;
+}
+
+export interface InspectTestResult {
+  key: string;
+  name: string;
+  status: string;
+  passed: number;
+  failed: number;
+  skipped: number;
+  tests: {
+    key: string;
+    name: string;
+    status: string;
+    assertions: InspectAssertion[];
+    log: string[];
+  }[];
+}
+
+const BASE = '/api/inspect';
+
+function post<T>(identity: Identity, url: string, body: unknown): Promise<T> {
+  return requestJson<T>(identity, url, {
+    method: 'POST',
+    body: JSON.stringify(body ?? {}),
+  });
+}
+
+export const inspectApi = {
+  instances(identity: Identity, type: string, q: string) {
+    const params = new URLSearchParams();
+    if (type) params.set('type', type);
+    if (q) params.set('q', q);
+    return requestJson<{ items: InspectInstance[]; total: number }>(
+      identity, `${BASE}/instances?${params}`);
+  },
+  detail(identity: Identity, type: InspectType, id: string) {
+    return requestJson<InspectDetail>(
+      identity, `${BASE}/instances/${type}/${encodeURIComponent(id)}`);
+  },
+  setVariable(identity: Identity, type: InspectType, id: string,
+    name: string, value: unknown) {
+    return post<InspectDetail>(identity,
+      `${BASE}/instances/${type}/${encodeURIComponent(id)}/variables`,
+      { name, value });
+  },
+  trigger(identity: Identity, type: InspectType, id: string,
+    kind: string, name?: string) {
+    return post<InspectDetail>(identity,
+      `${BASE}/instances/${type}/${encodeURIComponent(id)}/trigger`,
+      { kind, name: name || undefined });
+  },
+  step(identity: Identity, type: InspectType, id: string, action: string) {
+    return post<InspectDetail>(identity,
+      `${BASE}/instances/${type}/${encodeURIComponent(id)}/step`,
+      { action });
+  },
+  addBreakpoint(identity: Identity, type: InspectType, id: string,
+    activityId: string) {
+    return post<InspectDetail>(identity,
+      `${BASE}/instances/${type}/${encodeURIComponent(id)}/breakpoints`,
+      { activityId });
+  },
+  removeBreakpoint(identity: Identity, type: InspectType, id: string,
+    activityId: string) {
+    return requestJson<InspectDetail>(identity,
+      `${BASE}/instances/${type}/${encodeURIComponent(id)}`
+      + `/breakpoints/${encodeURIComponent(activityId)}`,
+      { method: 'DELETE' });
+  },
+  deleteTestInstance(identity: Identity, type: InspectType, id: string) {
+    return requestJson<{ deleted: boolean }>(identity,
+      `${BASE}/instances/${type}/${encodeURIComponent(id)}`,
+      { method: 'DELETE' });
+  },
+  definitions(identity: Identity) {
+    return requestJson<{ items: InspectDefinition[]; total: number }>(
+      identity, `${BASE}/definitions`);
+  },
+  startTestRun(identity: Identity, type: InspectType, definitionKey: string) {
+    return post<InspectDetail>(identity, `${BASE}/test-runs`,
+      { type, definitionKey, variables: {} });
+  },
+  testModels(identity: Identity) {
+    return requestJson<{ items: InspectTestModel[]; total: number }>(
+      identity, `${BASE}/test-models`);
+  },
+  runTestModel(identity: Identity, key: string) {
+    return post<InspectTestResult>(identity,
+      `${BASE}/test-models/${encodeURIComponent(key)}/run`, {});
+  },
+};

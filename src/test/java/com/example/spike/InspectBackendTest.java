@@ -1,0 +1,263 @@
+package com.example.spike;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import com.example.spike.modeling.domain.ModelingSeedDefinitions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Inspect: gate 403 (incl. empty identity), tenant 404, test run
+ * from Design model, execution tree + diagram current highlight,
+ * variable edit with audit timeline, breakpoint pause/resume,
+ * trigger validation, test-set expected/actual, cleanup delete,
+ * CMMN pause unsupported 422 (no fake).
+ */
+@SpringBootTest(properties = "spike.form.files.directory=target/test-content-files")
+class InspectBackendTest {
+
+    private static final String INSPECTOR = "access-inspect,approvers,managers";
+    private static final String DESIGNER =
+            "access-forms,access-design,access-modeling-write";
+    private static final String WORK = "access-forms,approvers";
+
+    private static final String SIMPLE_BPMN = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                         xmlns:flowable="http://flowable.org/bpmn"
+                         targetNamespace="http://example.com/spike">
+              <process id="loanApproval" name="Loan Approval" isExecutable="true">
+                <startEvent id="start" name="Start"/>
+                <sequenceFlow id="flowStart" sourceRef="start" targetRef="reviewApplication"/>
+                <userTask id="reviewApplication" name="Review application"
+                          flowable:assignee="olivia"/>
+                <sequenceFlow id="flowEnd" sourceRef="reviewApplication" targetRef="end"/>
+                <endEvent id="end" name="End"/>
+              </process>
+              <bpmndi:BPMNDiagram xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                                 xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="diagram">
+                <bpmndi:BPMNPlane id="plane" bpmnElement="loanApproval">
+                  <bpmndi:BPMNShape id="shapeStart" bpmnElement="start">
+                    <dc:Bounds x="80" y="160" width="36" height="36"/>
+                  </bpmndi:BPMNShape>
+                  <bpmndi:BPMNShape id="shapeReview" bpmnElement="reviewApplication">
+                    <dc:Bounds x="180" y="140" width="120" height="80"/>
+                  </bpmndi:BPMNShape>
+                  <bpmndi:BPMNShape id="shapeEnd" bpmnElement="end">
+                    <dc:Bounds x="380" y="160" width="36" height="36"/>
+                  </bpmndi:BPMNShape>
+                </bpmndi:BPMNPlane>
+              </bpmndi:BPMNDiagram>
+            </definitions>
+            """;
+
+    @Autowired
+    private WebApplicationContext context;
+    private MockMvc mvc;
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final String tenant = "inspect-" + System.nanoTime();
+    private final String otherTenant = "inspect-other-" + System.nanoTime();
+
+    @BeforeEach
+    void setUp() {
+        mvc = MockMvcBuilders.webAppContextSetup(context).build();
+    }
+
+    private AbstractMockHttpServletRequestBuilder as(
+            AbstractMockHttpServletRequestBuilder builder, String groups) {
+        return as(builder, "olivia", groups, tenant);
+    }
+
+    private AbstractMockHttpServletRequestBuilder as(
+            AbstractMockHttpServletRequestBuilder builder, String user,
+            String groups, String tenantId) {
+        return builder.header("X-User", user).header("X-Tenant", tenantId)
+                .header("X-Groups", groups);
+    }
+
+    private JsonNode performOk(
+            AbstractMockHttpServletRequestBuilder builder)
+            throws Exception {
+        MvcResult result = mvc.perform(builder).andReturn();
+        assertThat(result.getResponse().getStatus())
+                .as(result.getResponse().getContentAsString())
+                .isEqualTo(200);
+        return mapper.readTree(result.getResponse().getContentAsString());
+    }
+
+    private JsonNode postJson(String path, String groups, String body)
+            throws Exception {
+        return performOk(as(post(path), groups)
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private void saveDefinition(String type, String key, String xml)
+            throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("type", type);
+        body.put("key", key);
+        body.put("name", key);
+        body.put("content", mapper.readTree("{}"));
+        body.put("xml", xml);
+        performOk(as(post("/api/modeling/definitions"), DESIGNER)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(body)));
+    }
+
+    @Test
+    void inspectGateTenantTestRunVariablesBreakpointAndCleanup()
+            throws Exception {
+        saveDefinition("bpmn", "loanApproval", SIMPLE_BPMN);
+        saveDefinition("cmmn", "loanCase",
+                ModelingSeedDefinitions.CMMN_XML);
+
+        // Gate: work groups and empty identity are 403.
+        mvc.perform(as(get("/api/inspect/instances"), WORK))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/inspect/instances"))
+                .andExpect(status().isForbidden());
+
+        // Definitions + ad-hoc test run from Design model.
+        JsonNode definitions = performOk(
+                as(get("/api/inspect/definitions"), INSPECTOR));
+        assertThat(definitions.path("items").toString())
+                .contains("loanApproval").contains("loanCase");
+
+        JsonNode detail = postJson("/api/inspect/test-runs", INSPECTOR,
+                "{\"type\":\"process\",\"definitionKey\":\"loanApproval\","
+                        + "\"variables\":{\"amount\":5000}}");
+        String id = detail.path("id").asText();
+        assertThat(id).isNotBlank();
+        assertThat(detail.path("status").asText()).isEqualTo("running");
+        assertThat(detail.path("currentActivities").size())
+                .isGreaterThan(0);
+        assertThat(detail.path("executionTree").size()).isGreaterThan(0);
+        assertThat(detail.path("diagram").toString())
+                .contains("\"state\":\"current\"");
+        assertThat(detail.path("variables").toString())
+                .contains("amount").contains("_inspectTestRun");
+        assertThat(detail.path("timeline").size()).isGreaterThan(0);
+
+        // Tenant isolation: other tenant sees 404, list is empty there.
+        mvc.perform(as(get("/api/inspect/instances/process/" + id),
+                        "olivia", INSPECTOR, otherTenant))
+                .andExpect(status().isNotFound());
+        JsonNode otherList = performOk(as(get("/api/inspect/instances"),
+                "olivia", INSPECTOR, otherTenant));
+        assertThat(otherList.path("items").toString())
+                .doesNotContain(id);
+
+        // Variable edit is applied and audited into the timeline.
+        JsonNode edited = postJson(
+                "/api/inspect/instances/process/" + id + "/variables",
+                INSPECTOR, "{\"name\":\"amount\",\"value\":9000}");
+        assertThat(edited.path("variables").toString()).contains("9000");
+        assertThat(edited.path("timeline").toString())
+                .contains("variable.set").contains("amount");
+
+        // Breakpoint on the current activity pauses the process.
+        String current = detail.path("currentActivities").get(0).asText();
+        JsonNode paused = postJson(
+                "/api/inspect/instances/process/" + id + "/breakpoints",
+                INSPECTOR, "{\"activityId\":\"" + current + "\"}");
+        assertThat(paused.path("breakpoints").toString())
+                .contains(current).contains("\"hit\":true");
+        assertThat(paused.path("status").asText()).isEqualTo("suspended");
+        assertThat(paused.path("canResume").asBoolean()).isTrue();
+
+        JsonNode resumed = postJson(
+                "/api/inspect/instances/process/" + id + "/step",
+                INSPECTOR, "{\"action\":\"resume\"}");
+        assertThat(resumed.path("status").asText()).isEqualTo("running");
+
+        // Trigger validation: unknown kind 400, missing timer 409.
+        mvc.perform(as(post("/api/inspect/instances/process/" + id
+                        + "/trigger"), INSPECTOR)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kind\":\"bogus\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(as(post("/api/inspect/instances/process/" + id
+                        + "/trigger"), INSPECTOR)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kind\":\"timer\"}"))
+                .andExpect(status().isConflict());
+
+        // Cleanup: only test-run instances can be deleted here.
+        JsonNode deleted = performOk(as(
+                delete("/api/inspect/instances/process/" + id), INSPECTOR));
+        assertThat(deleted.path("deleted").asBoolean()).isTrue();
+    }
+
+    @Test
+    void inspectCaseDetailPauseUnsupportedAndTestSetRun()
+            throws Exception {
+        saveDefinition("cmmn", "loanCase",
+                ModelingSeedDefinitions.CMMN_XML);
+        saveDefinition("dmn", "loanDecision",
+                ModelingSeedDefinitions.DMN_XML);
+
+        JsonNode detail = postJson("/api/inspect/test-runs", INSPECTOR,
+                "{\"type\":\"case\",\"definitionKey\":\"loanCase\","
+                        + "\"variables\":{\"customerName\":\"An\"}}");
+        String id = detail.path("id").asText();
+        assertThat(detail.path("type").asText()).isEqualTo("case");
+        assertThat(detail.path("diagram").size()).isGreaterThan(0);
+        assertThat(detail.path("executionTree").size()).isGreaterThan(0);
+        assertThat(detail.path("canPause").asBoolean()).isFalse();
+
+        // OSS engine cannot suspend a case: clean 422, never fake.
+        mvc.perform(as(post("/api/inspect/instances/case/" + id + "/step"),
+                        INSPECTOR)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"pause\"}"))
+                .andExpect(status().isUnprocessableEntity());
+
+        // Test set run: expected vs actual per assertion.
+        performOk(as(org.springframework.test.web.servlet.request
+                        .MockMvcRequestBuilders.put(
+                                "/api/platform-api/test-models/inspectDmnTest"),
+                        DESIGNER)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"Inspect DMN","targetType":"dmn",
+                         "targetKey":"loanDecision",
+                         "tests":[{"key":"t1",
+                           "variables":{"salary":5000,"riskTier":"LOW"},
+                           "assertions":[{"variable":"decision",
+                             "operator":"equals","expected":"APPROVE"}]}]}
+                        """));
+        JsonNode models = performOk(
+                as(get("/api/inspect/test-models"), INSPECTOR));
+        assertThat(models.path("items").toString())
+                .contains("inspectDmnTest");
+        JsonNode result = postJson(
+                "/api/inspect/test-models/inspectDmnTest/run", INSPECTOR,
+                "{}");
+        assertThat(result.path("tests").get(0).path("assertions")
+                .get(0).path("expected").asText()).isEqualTo("APPROVE");
+        assertThat(result.path("tests").get(0).path("assertions")
+                .get(0).path("actual").asText()).isEqualTo("APPROVE");
+        assertThat(result.path("status").asText()).isEqualTo("passed");
+
+        JsonNode deleted = performOk(as(
+                delete("/api/inspect/instances/case/" + id), INSPECTOR));
+        assertThat(deleted.path("deleted").asBoolean()).isTrue();
+    }
+}
