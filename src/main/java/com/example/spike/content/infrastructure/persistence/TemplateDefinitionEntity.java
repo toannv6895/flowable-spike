@@ -5,7 +5,6 @@ import java.time.Instant;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
@@ -42,9 +41,7 @@ public class TemplateDefinitionEntity {
 
     @Column(name = "variation_content_type", nullable = false)
     private String variationContentType;
-
-    @Lob
-    @Column(name = "variations_json", nullable = false)
+    @Column(name = "variations_json", nullable = false, columnDefinition = "text")
     private String variationsJson;
 
     @Column(name = "deleted", nullable = false)

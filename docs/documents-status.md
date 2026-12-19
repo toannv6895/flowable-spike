@@ -165,3 +165,10 @@ Nguồn: báo cáo nghiên cứu `documents-research-va-ke-hoach-2026-12-18.md`
   (mục 5 kế hoạch frontend), Load more (cần >50 kết quả).
 - Stack đã tắt sau verify, port sạch. Không push, không cookie,
   không redeploy AWS.
+
+## Cập nhật 2026-12-19: đã redeploy AWS + validate Postgres
+
+- Flyway V3–V7 (trong V1–V10) đã apply + validate trên RDS
+  PostgreSQL 17.9 thật, image AWS đã có POI/PDFBox + font DejaVu;
+  chi tiết ở `docs/platform-aws-status.md` mục khôi phục 2026-12-19.
+  Documents query POST trả 200 sau fix null-Instant 42P18.

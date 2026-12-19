@@ -117,10 +117,10 @@ public class ContentSearchService {
                 metadataPatterns[0],
                 metadataPatterns[1],
                 text(body, "createdBy"),
-                instant(body, "createdFrom"),
-                instant(body, "createdTo"),
-                instant(body, "modifiedFrom"),
-                instant(body, "modifiedTo"));
+                instantOr(body, "createdFrom", MIN_INSTANT),
+                instantOr(body, "createdTo", MAX_INSTANT),
+                instantOr(body, "modifiedFrom", MIN_INSTANT),
+                instantOr(body, "modifiedTo", MAX_INSTANT));
 
         List<ContentItemEntity> visible = candidates.stream()
                 .filter(item -> permissionService.can(ctx, item,
@@ -268,6 +268,20 @@ public class ContentSearchService {
                     field + " must be a number");
         }
         return value.asInt();
+    }
+
+    // Postgres cannot infer the type of a null Instant parameter in
+    // "(:from is null or createdAt >= :from)" (42P18; H2 tolerates it),
+    // so absent bounds become sentinels inside timestamptz range
+    // (never Instant.MIN/MAX, which overflow Postgres).
+    private static final Instant MIN_INSTANT =
+            Instant.parse("0001-01-01T00:00:00Z");
+    private static final Instant MAX_INSTANT =
+            Instant.parse("9999-12-31T23:59:59Z");
+
+    private Instant instantOr(JsonNode body, String field, Instant fallback) {
+        Instant value = instant(body, field);
+        return value == null ? fallback : value;
     }
 
     private Instant instant(JsonNode body, String field) {

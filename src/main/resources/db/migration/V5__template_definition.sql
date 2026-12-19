@@ -14,8 +14,8 @@ create table template_definition (
     variation_content_type varchar(64) not null,
     variations_json text not null,
     deleted boolean not null default false,
-    created_at timestamp not null,
-    updated_at timestamp not null,
+    created_at timestamp(6) with time zone not null,
+    updated_at timestamp(6) with time zone not null,
     constraint uq_template_definition_version
         unique (tenant_id, template_key, version)
 );

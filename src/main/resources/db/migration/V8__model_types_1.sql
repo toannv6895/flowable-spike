@@ -17,8 +17,8 @@ create table action_definition (
     version integer not null,
     content_json text not null,
     deleted boolean not null default false,
-    created_at timestamp not null,
-    updated_at timestamp not null,
+    created_at timestamp(6) with time zone not null,
+    updated_at timestamp(6) with time zone not null,
     constraint uq_action_definition_version
         unique (tenant_id, action_key, version)
 );
@@ -31,8 +31,8 @@ create table query_definition (
     version integer not null,
     content_json text not null,
     deleted boolean not null default false,
-    created_at timestamp not null,
-    updated_at timestamp not null,
+    created_at timestamp(6) with time zone not null,
+    updated_at timestamp(6) with time zone not null,
     constraint uq_query_definition_version
         unique (tenant_id, query_key, version)
 );

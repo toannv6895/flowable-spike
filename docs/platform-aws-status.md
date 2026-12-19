@@ -151,3 +151,61 @@ mvn -Dtest=PostgresProfileTest test
   môi trường khi bật.
 - H2 vẫn nằm trong runtime image (profile mặc định); profile postgres
   không dùng nó. Gỡ hẳn H2 khi bỏ dev profile.
+
+## Khôi phục + redeploy 2026-12-19 (nuke lần 2)
+
+- Trạng thái: **ĐÃ KHÔI PHỤC + REDEPLOY**, app sống tại
+  https://d1mlwwhdev50w6.cloudfront.net (CloudFront giữ nguyên).
+  Plan `enable_channel_test=true, enable_msk=false`: **43 create /
+  5 change / 0 destroy**; apply **43 added / 4 changed / 0 destroyed**
+  (không cần `state rm`: refresh tự nhận resource đã mất; state
+  bucket/lock, SES, IAM roles, S3 frontend/form-files, CloudFront và
+  RDS parameter group còn nguyên). Sizing giữ nguyên (Fargate
+  1 vCPU/2 GB desired 1, RDS `db.t4g.medium` Single-AZ 20 GB, 1 NAT,
+  1 ALB; ước lượng ~165–215 USD/tháng), MSK không tạo (0 cluster),
+  SQS/SNS channel-test tạo lại.
+- Image cuối: `redeploy-20261219k` (digest
+  `sha256:944ba3ba973ca0cdcccde7501e0cc2b1de9849cd24d40a277a7bfc92baefd100`),
+  đóng từ JDK 21 local + jar trên nền rỗng bằng crane như lần trước,
+  kèm glibc/`/bin/sh`/`wget`, font DejaVuSans (+Bold) và
+  LiberationSans tại `/usr/share/fonts/truetype/...` cho PDF tiếng
+  Việt; jar chứa POI 5.4.1 + PDFBox 3.0.5. Lưu ý đóng image tay:
+  thư mục rootfs phải 755 (2770 làm user 1000 không đọc được
+  `libjli.so`), tag ECR immutable nên mỗi mutate là một tag mới.
+  ECS deployment **COMPLETED**, container + ALB target **healthy**,
+  frontend sync 61 file (xoá 110 asset cũ) + invalidation Completed.
+- Flyway **fresh-install validate trên RDS PostgreSQL 17.9 thật**:
+  log boot đầu `Successfully applied 10 migrations ... now at version
+  v10`; truy vấn trực tiếp (one-off ECS task trong VPC, đã deregister
+  task definition sau khi chạy) cho `flyway_schema_history` đủ
+  V1–V10 `success=true`, 140 bảng public, 396 index, các bảng
+  V2–V10 chính tồn tại, cột `created_at/updated_at` là
+  `timestamp with time zone`, cột JSON là `text`. Đây là validate
+  **fresh-install**; DB cũ đã bị nuke nên **không có upgrade-path
+  test từ DB cũ**.
+- Ba lỗi Postgres thật bắt được và đã sửa trong đợt này:
+  1. 12 cột `timestamp` trần ở V5/V8/V10 → `timestamp(6) with time
+     zone` (sửa in-place trước lần boot đầu, khi V3–V10 chưa từng
+     apply trên Postgres nên không vỡ checksum).
+  2. `@Lob` ở 6 entity definition (template/action/query/
+     dashboardComponent/notification/decisionService) +
+     `permission_mappings_json` → `columnDefinition = "text"`
+     (Hibernate validate expect `oid` cho `@Lob`, cột thật là `text`).
+  3. Documents query: null `Instant` trong JPQL `(:from is null or
+     ...)` bị Postgres từ chối 42P18 → bound sentinel
+     0001/9999, bỏ `is null` cho 4 cột thời gian.
+- Smoke qua endpoint công khai (identity seed olivia): `/` 200,
+  identity/me, design/models, work definitions/tasks/cases/processes,
+  documents definitions/models/folder-items + POST
+  content-api/query/content-items, reports + report detail,
+  search/index/status + search/work, hub overview/instances/jobs/
+  deployments/indexes/content-items, template/action/decision-service/
+  notification models, dashboards, sla/definitions,
+  service-registry/definitions, workspace-apps đều **200**.
+  `/actuator/health` không route qua CloudFront (chỉ `/api/*` về ALB);
+  health bằng chứng là ECS container HEALTHY + ALB target healthy.
+- SES: identity `tona6895@gmail.com` đã **verified (Success)** trong
+  lúc redeploy; env mail nối qua module `ses-mail` (secret:// + ECS
+  secret). Account vẫn sandbox (quota 200/24h, 1/s) nên chỉ gửi được
+  tới identity đã verify cho tới khi được cấp production access.
+  Đợt này không gửi mail test thật.

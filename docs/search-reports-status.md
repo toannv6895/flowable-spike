@@ -251,3 +251,9 @@ các module khác). Lỗi: `{errorCode, message}` + HTTP status
   content/document, chưa lưu lịch sử/tìm gần đây; heat-map ô không
   bấm drill-down sang instances; reports chưa export/lưu tuỳ biến
   (như backend); rebuild đồng bộ nên nút chờ tới khi xong.
+
+## Cập nhật 2026-12-19: đã redeploy AWS + validate Postgres
+
+- Flyway V9 (trong V1–V10) đã apply + validate trên RDS PostgreSQL
+  17.9 thật; reports/search smoke 200 qua CloudFront. Chi tiết ở
+  `docs/platform-aws-status.md` mục khôi phục 2026-12-19.
