@@ -33,11 +33,14 @@ import com.example.spike.work.domain.WorkDefaults;
 import com.example.spike.work.domain.WorkException;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
+import org.flowable.common.engine.impl.identity.Authentication;
+import org.flowable.engine.HistoryService;
 import org.flowable.engine.RuntimeService;
 import org.flowable.engine.TaskService;
 import org.flowable.identitylink.api.IdentityLink;
 import org.flowable.identitylink.api.IdentityLinkType;
 import org.flowable.task.api.Task;
+import org.flowable.task.api.history.HistoricTaskInstance;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -96,6 +99,7 @@ public class WorkTaskService {
     private final ContentService contentService;
     private final LegacyContentMigrationService migrationService;
     private final SearchIndexingService searchIndexing;
+    private final HistoryService historyService;
 
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
                            FormTaskService formTaskService,
@@ -109,7 +113,8 @@ public class WorkTaskService {
                            CmmnRuntimeService cmmnRuntimeService,
                            ContentService contentService,
                            LegacyContentMigrationService migrationService,
-                           SearchIndexingService searchIndexing) {
+                           SearchIndexingService searchIndexing,
+                           HistoryService historyService) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.formTaskService = formTaskService;
@@ -124,6 +129,7 @@ public class WorkTaskService {
         this.contentService = contentService;
         this.migrationService = migrationService;
         this.searchIndexing = searchIndexing;
+        this.historyService = historyService;
     }
 
     /** ABAC resource + policy keys for a task (empty keys = unrestricted). */
@@ -151,47 +157,45 @@ public class WorkTaskService {
 
     public Map<String, Object> tasks(String tenantId, String assignee, boolean mine,
                                      String userId, Set<String> userGroups) {
-        return tasks(tenantId, assignee, mine ? "forMe" : "open", userId, userGroups);
+        return tasks(tenantId, assignee, mine ? "mine" : "open", userId,
+                userGroups, 0, 0, null);
     }
 
     public Map<String, Object> tasks(String tenantId, String assignee, String filter,
                                      String userId, Set<String> userGroups) {
+        return tasks(tenantId, assignee, filter, userId, userGroups, 0, 0, null);
+    }
+
+    /**
+     * T1 inbox semantics [observed-demo 2026-12-18]: filters
+     * mine (For me) / unassigned / open / completed / all — there is
+     * no "Created by me" task filter. Default sort: mine/unassigned/
+     * open = dueDate asc (no due last), priority desc, createTime
+     * desc; completed = endTime desc; all = createTime desc.
+     * Pagination start/size (size &lt;= 0 = all rows, internal
+     * callers); {@code total} counts the filtered set before paging.
+     * Completed rows come from historic task instances (endTime set,
+     * no delete reason — abandoned/deleted tasks are in neither
+     * completed nor all). Counts are computed after ABAC view
+     * filtering so denied tasks do not leak through chip counts.
+     */
+    public Map<String, Object> tasks(String tenantId, String assignee, String filter,
+                                     String userId, Set<String> userGroups,
+                                     int start, int size, String query) {
         String tenant = effectiveTenant(tenantId);
         userGroups = effectiveGroups(tenant, userId, userGroups);
+        String wanted = normalizeFilter(filter);
+        String needle = query == null || query.isBlank()
+                ? null : query.trim().toLowerCase();
+
         Map<String, Task> byId = new LinkedHashMap<>();
         taskService.createTaskQuery().list().forEach(t -> byId.put(t.getId(), t));
         cmmnTaskService.createTaskQuery().list().forEach(t -> byId.putIfAbsent(t.getId(), t));
-        List<Task> tasks = new ArrayList<>(byId.values());
-        tasks.removeIf(t -> !tenant.equals(effectiveTenant(t.getTenantId())));
-        if (assignee != null && !assignee.isBlank()) {
-            tasks.removeIf(t -> !assignee.equals(t.getAssignee()));
-        }
-        tasks.sort(Comparator.<Task, Date>comparing(Task::getCreateTime,
-                Comparator.nullsLast(Comparator.naturalOrder())));
-        List<Map<String, Object>> items = new ArrayList<>();
-        Map<String, Integer> counts = new LinkedHashMap<>(Map.of(
-                "open", 0, "forMe", 0, "createdByMe", 0, "unassigned", 0));
-        String wanted = filter == null || filter.isBlank() ? "open" : filter;
-        for (Task task : tasks) {
-            Candidates candidates = candidates(task);
-            boolean forMe = isMine(task, candidates, userId, userGroups);
-            boolean created = isCreatedBy(task, userId);
-            boolean unassigned = task.getAssignee() == null || task.getAssignee().isBlank();
-            counts.merge("open", 1, Integer::sum);
-            if (forMe) counts.merge("forMe", 1, Integer::sum);
-            if (created) counts.merge("createdByMe", 1, Integer::sum);
-            if (unassigned) counts.merge("unassigned", 1, Integer::sum);
-            boolean keep = switch (wanted) {
-                case "forMe", "mine" -> forMe;
-                case "createdByMe" -> created;
-                case "unassigned" -> unassigned;
-                default -> true;
-            };
-            if (!keep) {
-                continue;
-            }
-            // ABAC view: tasks whose definition policy denies view are
-            // hidden from the inbox (no policy = unrestricted).
+        List<Task> open = new ArrayList<>();
+        for (Task task : byId.values()) {
+            if (!tenant.equals(effectiveTenant(task.getTenantId()))) continue;
+            if (assignee != null && !assignee.isBlank()
+                    && !assignee.equals(task.getAssignee())) continue;
             var resource = resource(tenant, task);
             if (!resource.policyKeys().isEmpty()
                     && !securityPolicies.allowsPermission(tenant, userId,
@@ -199,13 +203,136 @@ public class WorkTaskService {
                             resource)) {
                 continue;
             }
-            items.add(toView(task, candidates));
+            open.add(task);
         }
+        List<HistoricTaskInstance> completed = historicCompleted(tenant);
+        if (assignee != null && !assignee.isBlank()) {
+            completed.removeIf(t -> !assignee.equals(t.getAssignee()));
+        }
+
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        int mineCount = 0;
+        int unassignedCount = 0;
+        for (Task task : open) {
+            if (isMine(task, candidates(task), userId, userGroups)) mineCount++;
+            if (isUnassigned(task)) unassignedCount++;
+        }
+        counts.put("mine", mineCount);
+        counts.put("forMe", mineCount);
+        counts.put("unassigned", unassignedCount);
+        counts.put("open", open.size());
+        counts.put("completed", completed.size());
+        counts.put("all", open.size() + completed.size());
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        if (wanted.equals("completed") || wanted.equals("all")) {
+            List<HistoricTaskInstance> sorted = new ArrayList<>(completed);
+            sorted.sort(Comparator.comparing(
+                    HistoricTaskInstance::getEndTime,
+                    Comparator.nullsLast(Comparator.reverseOrder())));
+            for (HistoricTaskInstance task : sorted) {
+                if (needle == null || nameMatches(task.getName(), needle)) {
+                    rows.add(toHistoricView(task));
+                }
+            }
+        }
+        if (!wanted.equals("completed")) {
+            List<Task> selected = new ArrayList<>();
+            for (Task task : open) {
+                boolean keep = switch (wanted) {
+                    case "mine" -> isMine(task, candidates(task), userId, userGroups);
+                    case "unassigned" -> isUnassigned(task);
+                    default -> true;
+                };
+                if (keep && (needle == null
+                        || nameMatches(task.getName(), needle))) {
+                    selected.add(task);
+                }
+            }
+            selected.sort(wanted.equals("all")
+                    ? Comparator.comparing(Task::getCreateTime,
+                            Comparator.nullsLast(Comparator.reverseOrder()))
+                    : openSort());
+            List<Map<String, Object>> openRows = selected.stream()
+                    .map(t -> toView(t, candidates(t))).toList();
+            if (wanted.equals("all")) {
+                rows.addAll(openRows);
+                rows.sort(Comparator.comparing(
+                        (Map<String, Object> row) ->
+                                String.valueOf(row.get("createTime")),
+                        Comparator.reverseOrder()));
+            } else {
+                rows = new ArrayList<>(openRows);
+            }
+        }
+        int total = rows.size();
+        int from = Math.max(0, Math.min(start, total));
+        int to = size <= 0 ? total : Math.min(total, from + size);
         Map<String, Object> view = new LinkedHashMap<>();
-        view.put("items", items);
+        view.put("items", new ArrayList<>(rows.subList(from, to)));
+        view.put("total", total);
+        view.put("start", from);
+        view.put("size", size <= 0 ? total : size);
         view.put("counts", counts);
         view.put("filter", wanted);
         return view;
+    }
+
+    private String normalizeFilter(String filter) {
+        String wanted = filter == null || filter.isBlank()
+                ? "open" : filter.trim();
+        return switch (wanted) {
+            case "mine", "forMe" -> "mine";
+            case "unassigned", "open", "completed", "all" -> wanted;
+            default -> throw new WorkException(
+                    ErrorCodes.TASK_FILTER_INVALID, 400,
+                    ProblemIds.TASK_FILTER_INVALID,
+                    "Unknown task filter " + wanted
+                            + " (mine|unassigned|open|completed|all)");
+        };
+    }
+
+    private Comparator<Task> openSort() {
+        return Comparator
+                .comparing(Task::getDueDate,
+                        Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(Comparator.comparingInt(Task::getPriority)
+                        .reversed())
+                .thenComparing(Task::getCreateTime,
+                        Comparator.nullsLast(Comparator.reverseOrder()));
+    }
+
+    private boolean isUnassigned(Task task) {
+        return task.getAssignee() == null || task.getAssignee().isBlank();
+    }
+
+    private boolean nameMatches(String name, String needle) {
+        return name != null && name.toLowerCase().contains(needle);
+    }
+
+    private List<HistoricTaskInstance> historicCompleted(String tenant) {
+        List<HistoricTaskInstance> completed = new ArrayList<>();
+        for (HistoricTaskInstance task : historyService
+                .createHistoricTaskInstanceQuery().finished().list()) {
+            if (!tenant.equals(effectiveTenant(task.getTenantId()))) continue;
+            if (task.getEndTime() == null) continue;
+            if (task.getDeleteReason() != null
+                    && !task.getDeleteReason().isBlank()) continue;
+            completed.add(task);
+        }
+        return completed;
+    }
+
+    /** Historic (completed) task of the tenant, or null. */
+    private HistoricTaskInstance historicTask(String tenantId, String taskId) {
+        HistoricTaskInstance task = historyService
+                .createHistoricTaskInstanceQuery().taskId(taskId)
+                .singleResult();
+        if (task == null || !effectiveTenant(tenantId)
+                .equals(effectiveTenant(task.getTenantId()))) {
+            return null;
+        }
+        return task;
     }
 
     /**
@@ -242,11 +369,13 @@ public class WorkTaskService {
                     ProblemIds.TASK_NOT_CANDIDATE,
                     "User " + userId + " is not a candidate for task " + taskId);
         }
-        if (resolved.cmmn()) {
-            cmmnTaskService.claim(taskId, userId);
-        } else {
-            taskService.claim(taskId, userId);
-        }
+        withAuthenticatedUser(userId, () -> {
+            if (resolved.cmmn()) {
+                cmmnTaskService.claim(taskId, userId);
+            } else {
+                taskService.claim(taskId, userId);
+            }
+        });
         searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
                 taskId, null);
         ResolvedTask claimed = resolve(tenantId, taskId);
@@ -260,16 +389,22 @@ public class WorkTaskService {
         ResolvedTask resolved = resolve(tenantId, taskId);
         enforce(tenantId, userId, userGroups, resolved.task(),
                 "task.comment.view");
-        List<Map<String, Object>> items = taskService
-                .getTaskComments(taskId).stream().map(comment -> {
+        return Map.of("items", commentViews(taskId));
+    }
+
+    private List<Map<String, Object>> commentViews(String taskId) {
+        List<Map<String, Object>> items = new ArrayList<>(
+                taskService.getTaskComments(taskId).stream().map(comment -> {
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("id", comment.getId());
                     item.put("userId", comment.getUserId());
                     item.put("message", comment.getFullMessage());
                     item.put("time", iso(comment.getTime()));
                     return item;
-                }).toList();
-        return Map.of("items", items);
+                }).toList());
+        items.sort(Comparator.comparing(
+                item -> String.valueOf(item.get("time"))));
+        return items;
     }
 
     @Transactional
@@ -283,16 +418,100 @@ public class WorkTaskService {
         ResolvedTask resolved = resolve(tenantId, taskId);
         enforce(tenantId, userId, userGroups, resolved.task(),
                 "task.comment.create");
-        var comment = taskService.addComment(taskId,
-                resolved.task().getProcessInstanceId(), message.trim());
+        var comment = withAuthenticatedUser(userId, () ->
+                taskService.addComment(taskId,
+                        resolved.task().getProcessInstanceId(),
+                        message.trim()));
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", comment.getId());
-        item.put("userId", userId);
+        item.put("userId", comment.getUserId() != null
+                ? comment.getUserId() : userId);
         item.put("message", message.trim());
         item.put("mentions", java.util.regex.Pattern.compile("@([A-Za-z0-9_.-]+)")
                 .matcher(message).results().map(m -> m.group(1)).toList());
         item.put("time", iso(comment.getTime()));
         return item;
+    }
+
+    /**
+     * Edit own comment (task.comment.edit; another user's comment
+     * needs the same permission and is still refused unless the
+     * caller authored it or holds task.delete-level ownership via
+     * ABAC — own semantics, demo permission split observed).
+     */
+    @Transactional
+    public Map<String, Object> editComment(String tenantId, String userId,
+                                           Set<String> userGroups,
+                                           String taskId, String commentId,
+                                           String message) {
+        if (message == null || message.isBlank()) {
+            throw new WorkException(ErrorCodes.FORBIDDEN, 400,
+                    "Comment message is required");
+        }
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        enforce(tenantId, userId, userGroups, resolved.task(),
+                "task.comment.edit");
+        var comment = requiredComment(taskId, commentId);
+        if (comment.getUserId() != null
+                && !comment.getUserId().equals(userId)) {
+            throw new WorkException(ErrorCodes.FORBIDDEN, 403,
+                    "Only the comment author can edit it");
+        }
+        comment.setFullMessage(message.trim());
+        taskService.saveComment(comment);
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", comment.getId());
+        item.put("userId", comment.getUserId());
+        item.put("message", message.trim());
+        item.put("time", iso(comment.getTime()));
+        return item;
+    }
+
+    @Transactional
+    public Map<String, Object> deleteComment(String tenantId, String userId,
+                                             Set<String> userGroups,
+                                             String taskId,
+                                             String commentId) {
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        enforce(tenantId, userId, userGroups, resolved.task(),
+                "task.comment.delete");
+        var comment = requiredComment(taskId, commentId);
+        if (comment.getUserId() != null
+                && !comment.getUserId().equals(userId)) {
+            throw new WorkException(ErrorCodes.FORBIDDEN, 403,
+                    "Only the comment author can delete it");
+        }
+        taskService.deleteComment(commentId);
+        return Map.of("id", commentId, "deleted", true);
+    }
+
+    private org.flowable.engine.task.Comment requiredComment(
+            String taskId, String commentId) {
+        var comment = taskService.getComment(commentId);
+        if (comment == null || !taskId.equals(comment.getTaskId())) {
+            throw new WorkException(ErrorCodes.TASK_NOT_FOUND, 404,
+                    ProblemIds.TASK_NOT_FOUND, "Comment not found");
+        }
+        return comment;
+    }
+
+    /** Run with the caller as engine-authenticated user (task log). */
+    private <T> T withAuthenticatedUser(String userId,
+                                        java.util.function.Supplier<T> run) {
+        String previous = Authentication.getAuthenticatedUserId();
+        try {
+            Authentication.setAuthenticatedUserId(userId);
+            return run.get();
+        } finally {
+            Authentication.setAuthenticatedUserId(previous);
+        }
+    }
+
+    private void withAuthenticatedUser(String userId, Runnable run) {
+        withAuthenticatedUser(userId, () -> {
+            run.run();
+            return null;
+        });
     }
 
     /**
@@ -383,67 +602,52 @@ public class WorkTaskService {
                 e.getProblemId(), e.getMessage());
     }
 
-    private boolean isCreatedBy(Task task, String userId) {
-        if (userId == null || userId.isBlank()) return false;
-        if (userId.equals(task.getOwner())) return true;
-        try {
-            if (task.getProcessInstanceId() != null) {
-                var pi = runtimeService.createProcessInstanceQuery()
-                        .processInstanceId(task.getProcessInstanceId()).singleResult();
-                if (pi != null && userId.equals(pi.getStartUserId())) return true;
-            }
-            if (task.getScopeId() != null && task.getProcessInstanceId() == null) {
-                var ci = cmmnRuntimeService.createCaseInstanceQuery()
-                        .caseInstanceId(task.getScopeId()).singleResult();
-                if (ci != null && userId.equals(ci.getStartUserId())) return true;
-            }
-        } catch (RuntimeException ignored) { }
-        return false;
-    }
-
-    /** Task detail: people, subtasks, comments, documents, history. */
+    /**
+     * Task detail: people, subtasks, comments, documents, typed
+     * History (historic task log entries [observed-demo]). There is
+     * no Audit tab on a task — audit-trail belongs to case/process
+     * scope. A completed task resolves from historic instances and
+     * is read-only ({@code state=completed}, no permissions).
+     */
     @Transactional
     public Map<String, Object> detail(String tenantId, String userId,
                                       Set<String> userGroups, String taskId) {
-        ResolvedTask resolved = resolve(tenantId, taskId);
+        ResolvedTask resolved;
+        try {
+            resolved = resolve(tenantId, taskId);
+        } catch (WorkException notOpen) {
+            HistoricTaskInstance historic = historicTask(tenantId, taskId);
+            if (historic == null || historic.getEndTime() == null) {
+                throw notOpen;
+            }
+            return historicDetail(tenantId, userId, userGroups, historic);
+        }
         enforce(tenantId, userId, userGroups, resolved.task(),
                 "task.view");
         Task task = resolved.task();
         List<String> watchers = new ArrayList<>();
+        List<String> participants = new ArrayList<>();
         var links = resolved.cmmn()
                 ? cmmnTaskService.getIdentityLinksForTask(taskId)
                 : taskService.getIdentityLinksForTask(taskId);
         for (IdentityLink link : links) {
             if (IdentityLinkType.PARTICIPANT.equals(link.getType())
-                    && link.getUserId() != null) watchers.add(link.getUserId());
+                    && link.getUserId() != null) {
+                watchers.add(link.getUserId());
+                participants.add(link.getUserId());
+            }
         }
-        List<Map<String, Object>> subtasks = new ArrayList<>();
-        taskService.createTaskQuery().list().stream()
-                .filter(t -> taskId.equals(t.getParentTaskId()))
-                .forEach(t -> subtasks.add(toView(t, candidates(t))));
+        List<Map<String, Object>> subtasks = subtaskViews(taskId);
         Map<String, Object> people = new LinkedHashMap<>();
         people.put("assignee", task.getAssignee());
         people.put("owner", task.getOwner());
         people.put("candidateUsers", resolved.candidates().users());
         people.put("candidateGroups", resolved.candidates().groups());
         people.put("watchers", watchers);
-        List<Map<String, Object>> history = new ArrayList<>();
-        history.add(event("created", task.getCreateTime(), null, task.getName()));
-        for (var c : taskService.getTaskComments(taskId)) {
-            history.add(event("comment", c.getTime(), c.getUserId(), c.getFullMessage()));
-        }
+        people.put("participants", participants);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> documentItems = (List<Map<String, Object>>)
                 documents(tenantId, userId, userGroups, taskId).get("items");
-        for (Map<String, Object> doc : documentItems) {
-            Map<String, Object> e = new LinkedHashMap<>();
-            e.put("type", "document");
-            e.put("time", doc.get("time"));
-            e.put("userId", doc.get("userId"));
-            e.put("detail", doc.get("name"));
-            history.add(e);
-        }
-        history.sort(Comparator.comparing(m -> String.valueOf(m.get("time"))));
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("task", toView(task, resolved.candidates()));
         var resource = resource(effectiveTenant(tenantId), task);
@@ -456,19 +660,139 @@ public class WorkTaskService {
         view.put("subtasks", subtasks);
         view.put("comments", comments(tenantId, userId, userGroups, taskId).get("items"));
         view.put("documents", documentItems);
-        view.put("history", history);
-        view.put("audit", history);
+        view.put("history", typedHistory(taskId, task.getCreateTime(),
+                null, task.getName()));
         return view;
+    }
+
+    private Map<String, Object> historicDetail(String tenantId, String userId,
+                                               Set<String> userGroups,
+                                               HistoricTaskInstance task) {
+        List<String> participants = new ArrayList<>();
+        List<String> candidateUsers = new ArrayList<>();
+        List<String> candidateGroups = new ArrayList<>();
+        try {
+            for (var link : historyService
+                    .getHistoricIdentityLinksForTask(task.getId())) {
+                if (IdentityLinkType.PARTICIPANT.equals(link.getType())
+                        && link.getUserId() != null) {
+                    participants.add(link.getUserId());
+                }
+                if (IdentityLinkType.CANDIDATE.equals(link.getType())) {
+                    if (link.getUserId() != null) {
+                        candidateUsers.add(link.getUserId());
+                    }
+                    if (link.getGroupId() != null) {
+                        candidateGroups.add(link.getGroupId());
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Historic identity links are best-effort presentation.
+        }
+        Map<String, Object> people = new LinkedHashMap<>();
+        people.put("assignee", task.getAssignee());
+        people.put("owner", task.getOwner());
+        people.put("candidateUsers", candidateUsers);
+        people.put("candidateGroups", candidateGroups);
+        people.put("watchers", participants);
+        people.put("participants", participants);
+        ContentCaller caller = contentCaller(tenantId, userId, userGroups);
+        List<Map<String, Object>> documentItems = List.of();
+        try {
+            documentItems = contentService
+                    .listTaskDocuments(caller.effectiveTenant(), task.getId())
+                    .stream().map(item -> documentView(caller, item))
+                    .toList();
+        } catch (RuntimeException ignored) {
+            // Completed task without a document folder.
+        }
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("task", toHistoricView(task));
+        view.put("permissions", List.of());
+        view.put("people", people);
+        view.put("subtasks", subtaskViews(task.getId()));
+        view.put("comments", commentViews(task.getId()));
+        view.put("documents", documentItems);
+        view.put("history", typedHistory(task.getId(), task.getStartTime(),
+                task.getEndTime(), task.getName()));
+        return view;
+    }
+
+    /** Open + completed subtasks of a task, open first. */
+    private List<Map<String, Object>> subtaskViews(String taskId) {
+        List<Map<String, Object>> subtasks = new ArrayList<>();
+        Set<String> seen = new java.util.LinkedHashSet<>();
+        taskService.createTaskQuery().list().stream()
+                .filter(t -> taskId.equals(t.getParentTaskId()))
+                .forEach(t -> {
+                    seen.add(t.getId());
+                    subtasks.add(toView(t, candidates(t)));
+                });
+        historyService.createHistoricTaskInstanceQuery().finished().list()
+                .stream()
+                .filter(t -> taskId.equals(t.getParentTaskId())
+                        && !seen.contains(t.getId())
+                        && t.getEndTime() != null
+                        && (t.getDeleteReason() == null
+                                || t.getDeleteReason().isBlank()))
+                .forEach(t -> subtasks.add(toHistoricView(t)));
+        return subtasks;
+    }
+
+    /**
+     * Typed History: historic task log entries (USER_TASK_CREATED,
+     * USER_TASK_ASSIGNEE_CHANGED, USER_TASK_DUEDATE_CHANGED,
+     * USER_TASK_PRIORITY_CHANGED, USER_TASK_NAME_CHANGED,
+     * USER_TASK_IDENTITY_LINK_ADDED/REMOVED, USER_TASK_COMPLETED…)
+     * with userId + timestamp + data [observed-write-probe]. When
+     * the engine recorded no log (history level), synthesize the
+     * created/completed entries from the task itself.
+     */
+    private List<Map<String, Object>> typedHistory(String taskId,
+                                                   Date created,
+                                                   Date ended,
+                                                   String name) {
+        List<Map<String, Object>> history = new ArrayList<>();
+        try {
+            historyService.createHistoricTaskLogEntryQuery()
+                    .taskId(taskId).orderByLogNumber().asc().list()
+                    .forEach(entry -> {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("type", entry.getType());
+                        item.put("time", iso(entry.getTimeStamp()));
+                        item.put("userId", entry.getUserId());
+                        item.put("detail", entry.getData());
+                        item.put("data", entry.getData());
+                        history.add(item);
+                    });
+        } catch (RuntimeException ignored) {
+            // Fall through to synthesized entries.
+        }
+        if (history.isEmpty()) {
+            history.add(event("USER_TASK_CREATED", created, null, name));
+            if (ended != null) {
+                history.add(event("USER_TASK_COMPLETED", ended, null, name));
+            }
+        }
+        return history;
     }
 
     private Map<String, Object> event(String type, Date time, String user, String detail) {
         Map<String, Object> e = new LinkedHashMap<>();
         e.put("type", type); e.put("time", iso(time));
         e.put("userId", user); e.put("detail", detail);
+        e.put("data", detail);
         return e;
     }
 
-    /** More-actions: complete/save/unclaim/delegate/reassign/due/priority/abandon. */
+    /**
+     * More-actions: save (real form draft), complete (claim-first
+     * guard, subtask cascade, next involved task), rename,
+     * description, unclaim/delegate/reassign/due/priority/abandon.
+     * Delegate/unclaim/abandon are own-extension on engine actions
+     * (Work UI of the demo does not expose them [observed-bundle]).
+     */
     @Transactional
     public Map<String, Object> action(String tenantId, String userId,
                                       Set<String> userGroups, String taskId,
@@ -478,9 +802,10 @@ public class WorkTaskService {
         String action = body == null ? "" : String.valueOf(body.getOrDefault("action", ""));
         enforce(tenantId, userId, userGroups, task, switch (action) {
             case "complete" -> "task.complete";
-            case "abandon" -> "task.delete";
+            case "abandon", "delete" -> "task.delete";
             case "unclaim", "delegate", "reassign" ->
                     "task.change-assignee";
+            case "rename", "name" -> "task.name.edit";
             default -> "task.edit";
         });
         var svc = taskService;
@@ -489,51 +814,112 @@ public class WorkTaskService {
             raw.forEach((k, v) -> vars.put(String.valueOf(k), v));
         }
         switch (action) {
-            case "save" -> svc.setVariablesLocal(taskId, vars);
+            case "save" -> {
+                // T3 save-form: keep the real entered form values as
+                // task-local draft variables (mandatory fields may be
+                // missing); reopening the form reads them back through
+                // the task variables. No completion.
+                Map<String, Object> draft = new LinkedHashMap<>(vars);
+                draft.put("draftSavedAt", Instant.now().toString());
+                withAuthenticatedUser(userId,
+                        () -> svc.setVariablesLocal(taskId, draft));
+                searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
+                        taskId, null);
+                ResolvedTask updated = resolve(tenantId, taskId);
+                Map<String, Object> view = new LinkedHashMap<>(
+                        toView(updated.task(), updated.candidates()));
+                view.put("saved", true);
+                view.put("draftSavedAt", draft.get("draftSavedAt"));
+                view.put("savedVariables", new ArrayList<>(vars.keySet()));
+                return view;
+            }
             case "complete" -> {
+                boolean delegationPending = task.getDelegationState() != null
+                        && "PENDING".equals(task.getDelegationState().name());
+                if (isUnassigned(task) && !delegationPending) {
+                    throw new WorkException(ErrorCodes.TASK_NOT_CLAIMED,
+                            409, ProblemIds.TASK_NOT_CLAIMED,
+                            "Task " + taskId + " is unassigned; claim it"
+                                    + " before completing");
+                }
                 if (body != null && body.get("outcome") != null) {
                     vars.put("outcome", String.valueOf(body.get("outcome")));
                 }
-                if (task.getDelegationState() != null
-                        && "PENDING".equals(task.getDelegationState().name())) {
-                    svc.resolveTask(taskId, vars);
-                } else if (resolved.cmmn()) {
-                    cmmnTaskService.complete(taskId, vars);
-                } else {
-                    svc.complete(taskId, vars);
-                }
+                String processInstanceId = task.getProcessInstanceId();
+                String scopeId = task.getScopeId();
+                withAuthenticatedUser(userId, () -> {
+                    completeOpenSubtasks(taskId);
+                    if (delegationPending) {
+                        svc.resolveTask(taskId, vars);
+                    } else if (resolved.cmmn()) {
+                        cmmnTaskService.complete(taskId, vars);
+                    } else {
+                        svc.complete(taskId, vars);
+                    }
+                });
                 searchIndexing.markLifecycle(tenantId,
                         SearchConstants.TYPE_TASK, taskId,
                         SearchConstants.STATUS_COMPLETED);
-                return Map.of("taskId", taskId, "action", action, "completed", true);
+                Map<String, Object> view = new LinkedHashMap<>();
+                view.put("taskId", taskId);
+                view.put("action", action);
+                view.put("completed", true);
+                Map<String, Object> next = nextInvolvedTask(tenantId,
+                        userId, userGroups, processInstanceId, scopeId);
+                view.put("nextTask", next);
+                view.put("nextTaskId", next == null ? null : next.get("taskId"));
+                return view;
             }
-            case "unclaim" -> svc.unclaim(taskId);
-            case "delegate" -> svc.delegateTask(taskId, required(body, "assignee"));
-            case "reassign" -> svc.setAssignee(taskId, required(body, "assignee"));
-            case "dueDate" -> svc.setDueDate(taskId, body.get("dueDate") == null
-                    ? null : Date.from(Instant.parse(String.valueOf(body.get("dueDate")))));
-            case "priority" -> svc.setPriority(taskId,
-                    Integer.parseInt(String.valueOf(body.get("priority"))));
-            case "abandon" -> {
+            case "rename", "name" -> withAuthenticatedUser(userId, () -> {
+                task.setName(required(body, "name"));
+                svc.saveTask(task);
+            });
+            case "description" -> withAuthenticatedUser(userId, () -> {
+                task.setDescription(body.get("description") == null ? null
+                        : String.valueOf(body.get("description")));
+                svc.saveTask(task);
+            });
+            case "unclaim" -> withAuthenticatedUser(userId,
+                    () -> svc.unclaim(taskId));
+            case "delegate" -> withAuthenticatedUser(userId,
+                    () -> svc.delegateTask(taskId, required(body, "assignee")));
+            case "reassign" -> withAuthenticatedUser(userId,
+                    () -> svc.setAssignee(taskId,
+                            body.get("assignee") == null ? null
+                                    : String.valueOf(body.get("assignee"))));
+            case "dueDate" -> withAuthenticatedUser(userId,
+                    () -> svc.setDueDate(taskId, body.get("dueDate") == null
+                            ? null : Date.from(Instant.parse(
+                                    String.valueOf(body.get("dueDate"))))));
+            case "priority" -> withAuthenticatedUser(userId,
+                    () -> svc.setPriority(taskId,
+                            Integer.parseInt(String.valueOf(body.get("priority")))));
+            case "abandon", "delete" -> {
                 String reason = body == null || body.get("reason") == null
                         ? "abandoned" : String.valueOf(body.get("reason"));
-                taskService.addComment(taskId, task.getProcessInstanceId(),
-                        "Abandon: " + reason);
-                if (resolved.cmmn() && task.getScopeId() != null) {
-                    // Terminate the plan item so the case advances correctly.
-                    var planItems = cmmnRuntimeService.createPlanItemInstanceQuery()
-                            .caseInstanceId(task.getScopeId()).list();
-                    var match = planItems.stream()
-                            .filter(pi -> taskId.equals(pi.getReferenceId()))
-                            .findFirst();
-                    if (match.isPresent()) {
-                        cmmnRuntimeService.terminatePlanItemInstance(match.get().getId());
+                withAuthenticatedUser(userId, () -> {
+                    taskService.addComment(taskId,
+                            task.getProcessInstanceId(),
+                            "Abandon: " + reason);
+                    deleteOpenSubtasks(taskId, reason);
+                    if (resolved.cmmn() && task.getScopeId() != null) {
+                        // Terminate the plan item so the case advances.
+                        var planItems = cmmnRuntimeService
+                                .createPlanItemInstanceQuery()
+                                .caseInstanceId(task.getScopeId()).list();
+                        var match = planItems.stream()
+                                .filter(pi -> taskId.equals(pi.getReferenceId()))
+                                .findFirst();
+                        if (match.isPresent()) {
+                            cmmnRuntimeService
+                                    .terminatePlanItemInstance(match.get().getId());
+                        } else {
+                            svc.deleteTask(taskId, reason);
+                        }
                     } else {
                         svc.deleteTask(taskId, reason);
                     }
-                } else {
-                    svc.deleteTask(taskId, reason);
-                }
+                });
                 searchIndexing.markLifecycle(tenantId,
                         SearchConstants.TYPE_TASK, taskId,
                         SearchConstants.STATUS_DELETED);
@@ -546,6 +932,61 @@ public class WorkTaskService {
                 taskId, null);
         ResolvedTask updated = resolve(tenantId, taskId);
         return toView(updated.task(), updated.candidates());
+    }
+
+    /** Cascade [observed-write-probe]: completing a parent closes
+     *  its open subtasks (historic endTime, no delete reason). */
+    private void completeOpenSubtasks(String taskId) {
+        taskService.createTaskQuery().list().stream()
+                .filter(t -> taskId.equals(t.getParentTaskId()))
+                .toList()
+                .forEach(sub -> {
+                    completeOpenSubtasks(sub.getId());
+                    taskService.complete(sub.getId());
+                });
+    }
+
+    private void deleteOpenSubtasks(String taskId, String reason) {
+        taskService.createTaskQuery().list().stream()
+                .filter(t -> taskId.equals(t.getParentTaskId()))
+                .toList()
+                .forEach(sub -> {
+                    deleteOpenSubtasks(sub.getId(), reason);
+                    taskService.deleteTask(sub.getId(), reason);
+                });
+    }
+
+    /**
+     * Next involved task after completion [observed-bundle
+     * next-involved-task]: first open task in the same process/case
+     * scope the caller is involved in (assignee/candidate), in
+     * default inbox sort; null when none.
+     */
+    private Map<String, Object> nextInvolvedTask(String tenantId,
+                                                 String userId,
+                                                 Set<String> userGroups,
+                                                 String processInstanceId,
+                                                 String scopeId) {
+        String tenant = effectiveTenant(tenantId);
+        Set<String> groups = effectiveGroups(tenant, userId, userGroups);
+        Map<String, Task> byId = new LinkedHashMap<>();
+        taskService.createTaskQuery().list().forEach(t -> byId.put(t.getId(), t));
+        cmmnTaskService.createTaskQuery().list()
+                .forEach(t -> byId.putIfAbsent(t.getId(), t));
+        List<Task> involved = new ArrayList<>();
+        for (Task task : byId.values()) {
+            if (!tenant.equals(effectiveTenant(task.getTenantId()))) continue;
+            boolean sameScope = processInstanceId != null
+                    && processInstanceId.equals(task.getProcessInstanceId())
+                    || scopeId != null && scopeId.equals(task.getScopeId());
+            if (!sameScope) continue;
+            if (isMine(task, candidates(task), userId, groups)) {
+                involved.add(task);
+            }
+        }
+        involved.sort(openSort());
+        return involved.isEmpty() ? null
+                : toView(involved.get(0), candidates(involved.get(0)));
     }
 
     private String required(Map<String, Object> body, String key) {
@@ -563,34 +1004,100 @@ public class WorkTaskService {
         ResolvedTask resolved = resolve(tenantId, taskId);
         enforce(tenantId, userId, userGroups, resolved.task(),
                 "task.edit");
-        var svc = taskService;
-        Task sub = svc.newTask();
-        sub.setName(required(body, "name"));
+        Task sub = newStandaloneTask(tenantId, userId, body);
         sub.setParentTaskId(taskId);
         sub.setTenantId(resolved.task().getTenantId());
-        if (body.get("assignee") != null) sub.setAssignee(String.valueOf(body.get("assignee")));
-        if (body.get("dueDate") != null) {
-            sub.setDueDate(Date.from(Instant.parse(String.valueOf(body.get("dueDate")))));
-        }
-        svc.saveTask(sub);
+        withAuthenticatedUser(userId, () -> taskService.saveTask(sub));
         searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
                 sub.getId(), null);
         return toView(sub, new Candidates(List.of(), List.of()));
     }
 
+    /**
+     * T8 ad-hoc task [observed-write-probe]: standalone, owner is
+     * the creator, no scope/form; name required, assignee/due/
+     * description/priority optional. Appears in mine/open/all.
+     */
+    @Transactional
+    public Map<String, Object> createAdHocTask(String tenantId, String userId,
+                                               Set<String> userGroups,
+                                               Map<String, Object> body) {
+        Task task = newStandaloneTask(tenantId, userId,
+                body == null ? Map.of() : body);
+        String tenant = effectiveTenant(tenantId);
+        task.setTenantId(WorkDefaults.DEFAULT_TENANT.equals(tenant)
+                ? null : tenant);
+        withAuthenticatedUser(userId, () -> taskService.saveTask(task));
+        searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
+                task.getId(), null);
+        ResolvedTask created = resolve(tenantId, task.getId());
+        return toView(created.task(), created.candidates());
+    }
+
+    private Task newStandaloneTask(String tenantId, String userId,
+                                   Map<String, Object> body) {
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        Task task = taskService.newTask();
+        task.setName(required(safe, "name"));
+        if (userId != null && !userId.isBlank()) {
+            task.setOwner(userId);
+        }
+        if (safe.get("assignee") != null
+                && !String.valueOf(safe.get("assignee")).isBlank()) {
+            task.setAssignee(String.valueOf(safe.get("assignee")).trim());
+        }
+        if (safe.get("description") != null) {
+            task.setDescription(String.valueOf(safe.get("description")));
+        }
+        if (safe.get("dueDate") != null
+                && !String.valueOf(safe.get("dueDate")).isBlank()) {
+            task.setDueDate(Date.from(Instant.parse(
+                    String.valueOf(safe.get("dueDate")))));
+        }
+        if (safe.get("priority") != null) {
+            task.setPriority(Integer.parseInt(
+                    String.valueOf(safe.get("priority"))));
+        }
+        return task;
+    }
+
+    /**
+     * People identity links: type participant (demo label
+     * "Candidate", sees the task in Open) or candidate; watcher is
+     * the legacy alias for participant. Permission follows the
+     * identitylink matrix keys.
+     */
     @Transactional
     public Map<String, Object> watcher(String tenantId, String userId,
                                        Set<String> userGroups, String taskId,
                                        Map<String, Object> body) {
         ResolvedTask resolved = resolve(tenantId, taskId);
-        enforce(tenantId, userId, userGroups, resolved.task(), "assign");
-        String watcher = required(body, "userId");
-        var svc = taskService;
-        if (Boolean.TRUE.equals(body.get("remove"))) {
-            svc.deleteUserIdentityLink(taskId, watcher, IdentityLinkType.PARTICIPANT);
-        } else {
-            svc.addUserIdentityLink(taskId, watcher, IdentityLinkType.PARTICIPANT);
+        boolean remove = Boolean.TRUE.equals(body.get("remove"));
+        enforce(tenantId, userId, userGroups, resolved.task(),
+                remove ? "task.identitylink.delete"
+                        : "task.identitylink.create");
+        String person = required(body, "userId");
+        String type = body.get("type") == null
+                ? IdentityLinkType.PARTICIPANT
+                : String.valueOf(body.get("type"));
+        if (!type.equals(IdentityLinkType.PARTICIPANT)
+                && !type.equals(IdentityLinkType.CANDIDATE)) {
+            throw new WorkException(ErrorCodes.TASK_INVALID, 400,
+                    "Identity link type must be participant or candidate");
         }
+        withAuthenticatedUser(userId, () -> {
+            if (resolved.cmmn()) {
+                if (remove) {
+                    cmmnTaskService.deleteUserIdentityLink(taskId, person, type);
+                } else {
+                    cmmnTaskService.addUserIdentityLink(taskId, person, type);
+                }
+            } else if (remove) {
+                taskService.deleteUserIdentityLink(taskId, person, type);
+            } else {
+                taskService.addUserIdentityLink(taskId, person, type);
+            }
+        });
         searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
                 taskId, null);
         return detail(tenantId, userId, userGroups, taskId);
@@ -700,14 +1207,19 @@ public class WorkTaskService {
         item.put("taskId", task.getId());
         item.put("id", task.getId());
         item.put("status", task.getAssignee() == null ? "unassigned" : "assigned");
+        item.put("state", "open");
         item.put("definitionKey", task.getTaskDefinitionKey());
         item.put("caseInstanceId", task.getScopeId());
         item.put("name", task.getName());
+        item.put("description", task.getDescription());
         item.put("assignee", task.getAssignee());
         item.put("candidateUsers", candidates.users());
         item.put("candidateGroups", candidates.groups());
         item.put("createTime", iso(task.getCreateTime()));
         item.put("dueDate", iso(task.getDueDate()));
+        item.put("overdue", task.getDueDate() != null
+                && task.getDueDate().before(new Date()));
+        item.put("endTime", null);
         item.put("priority", task.getPriority());
         item.put("owner", task.getOwner());
         item.put("parentTaskId", task.getParentTaskId());
@@ -718,7 +1230,104 @@ public class WorkTaskService {
         item.put("processInstanceId", task.getProcessInstanceId());
         item.put("formKey", formTaskService.formKeyFor(task));
         item.put("sla", slaView(task));
+        item.putAll(breadcrumb(task.getProcessInstanceId(),
+                task.getScopeId(), task.getParentTaskId()));
         return item;
+    }
+
+    private Map<String, Object> toHistoricView(HistoricTaskInstance task) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("taskId", task.getId());
+        item.put("id", task.getId());
+        item.put("status", "completed");
+        item.put("state", "completed");
+        item.put("definitionKey", task.getTaskDefinitionKey());
+        item.put("caseInstanceId", task.getScopeId());
+        item.put("name", task.getName());
+        item.put("description", task.getDescription());
+        item.put("assignee", task.getAssignee());
+        item.put("candidateUsers", List.of());
+        item.put("candidateGroups", List.of());
+        item.put("createTime", iso(task.getStartTime()));
+        item.put("dueDate", iso(task.getDueDate()));
+        item.put("overdue", false);
+        item.put("endTime", iso(task.getEndTime()));
+        item.put("completedBy", task.getCompletedBy());
+        item.put("priority", task.getPriority());
+        item.put("owner", task.getOwner());
+        item.put("parentTaskId", task.getParentTaskId());
+        item.put("delegationState", null);
+        item.put("cmmn", task.getScopeDefinitionId() != null
+                && task.getProcessDefinitionId() == null);
+        item.put("processInstanceId", task.getProcessInstanceId());
+        item.put("formKey", task.getFormKey());
+        item.put("sla", null);
+        item.putAll(breadcrumb(task.getProcessInstanceId(),
+                task.getScopeId(), task.getParentTaskId()));
+        return item;
+    }
+
+    /**
+     * Breadcrumb root/parent labels [observed-demo]: root case or
+     * process name, parent process/task name when nested. Names only
+     * (no raw ids in the UI); lookup failures degrade to null labels.
+     */
+    private Map<String, Object> breadcrumb(String processInstanceId,
+                                           String scopeId,
+                                           String parentTaskId) {
+        Map<String, Object> crumb = new LinkedHashMap<>();
+        String rootName = null;
+        String rootKind = null;
+        String parentName = null;
+        try {
+            if (scopeId != null) {
+                var ci = cmmnRuntimeService.createCaseInstanceQuery()
+                        .caseInstanceId(scopeId).singleResult();
+                if (ci != null) {
+                    rootKind = "case";
+                    rootName = ci.getName() != null ? ci.getName()
+                            : ci.getCaseDefinitionName();
+                }
+            }
+            if (processInstanceId != null) {
+                var pi = runtimeService.createProcessInstanceQuery()
+                        .processInstanceId(processInstanceId).singleResult();
+                if (pi != null) {
+                    String processName = pi.getName() != null
+                            ? pi.getName() : pi.getProcessDefinitionName();
+                    if (rootName == null) {
+                        rootKind = "process";
+                        rootName = processName;
+                    } else {
+                        parentName = processName;
+                    }
+                    if (rootKind != null && rootKind.equals("process")
+                            && pi.getSuperExecutionId() != null) {
+                        parentName = processName;
+                    }
+                }
+            }
+            if (parentTaskId != null) {
+                Task parent = taskService.createTaskQuery()
+                        .taskId(parentTaskId).singleResult();
+                if (parent != null) {
+                    parentName = parent.getName();
+                } else {
+                    HistoricTaskInstance historicParent = historyService
+                            .createHistoricTaskInstanceQuery()
+                            .taskId(parentTaskId).singleResult();
+                    if (historicParent != null) {
+                        parentName = historicParent.getName();
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Breadcrumb is presentation only.
+        }
+        crumb.put("rootName", rootName);
+        crumb.put("rootKind", rootKind);
+        crumb.put("parentName", parentName);
+        return crumb;
     }
 
     private SlaSummaryView slaView(Task task) {

@@ -8,6 +8,8 @@ public final class ErrorCodes {
     public static final String SUBMISSION_INVALID = "FORM_SUBMISSION_INVALID";
     public static final String TASK_NOT_FOUND = "FORM_TASK_NOT_FOUND";
     public static final String TASK_HAS_NO_FORM = "FORM_TASK_HAS_NO_FORM";
+    /** Submit/complete on an unassigned task (HTTP 409): claim first. */
+    public static final String TASK_NOT_CLAIMED = "FORM_TASK_NOT_CLAIMED";
     public static final String DATASOURCE_INVALID = "FORM_DATASOURCE_INVALID";
     public static final String DATASOURCE_NOT_FOUND = "FORM_DATASOURCE_NOT_FOUND";
     public static final String FILE_NOT_FOUND = "FORM_FILE_NOT_FOUND";

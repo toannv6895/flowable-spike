@@ -84,6 +84,7 @@ public final class ProblemIds {
     public static final String INVALID_COMPONENT_REF = "invalidComponentRef";
     public static final String TASK_NOT_FOUND = "taskNotFound";
     public static final String TASK_HAS_NO_FORM = "taskHasNoForm";
+    public static final String TASK_NOT_CLAIMED = "taskNotClaimed";
     // Start-form problems
     public static final String PROCESS_DEFINITION_NOT_FOUND = "processDefinitionNotFound";
     public static final String PROCESS_HAS_NO_START_FORM = "processHasNoStartForm";

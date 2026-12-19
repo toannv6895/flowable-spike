@@ -106,8 +106,11 @@ class FormRuntimeTest {
                 .addString(processId + ".bpmn20.xml", bpmnXml).deploy();
         var processInstance = runtimeService.startProcessInstanceByKey(processId,
                 Map.of("applicant", "Olivia", "amount", 50000));
-        return taskService.createTaskQuery()
+        var task = taskService.createTaskQuery()
                 .processInstanceId(processInstance.getId()).singleResult();
+        // Claim-first semantics: an unassigned task cannot complete.
+        taskService.setAssignee(task.getId(), "olivia");
+        return taskService.createTaskQuery().taskId(task.getId()).singleResult();
     }
 
     @Test

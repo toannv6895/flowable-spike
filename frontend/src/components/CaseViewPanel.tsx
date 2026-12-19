@@ -6,7 +6,7 @@ import {
   StopOutlined, TagOutlined, ThunderboltOutlined, UserOutlined,
   DeleteOutlined,
 } from '@ant-design/icons';
-import { Button, Dropdown, Input, Modal, Tabs, Tooltip } from 'antd';
+import { Button, Dropdown, Input, Modal, Select, Tabs, Tooltip } from 'antd';
 import type { Identity } from '../api/types';
 import {
   modelingApi, type CasePlanItemKind, type CaseView,
@@ -96,6 +96,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [taskDetails, setTaskDetails] = useState<Row[]>([]);
   const [comment, setComment] = useState('');
+  const [auditType, setAuditType] = useState<string | undefined>();
   const loadSeq = useRef(0);
 
   const load = useCallback(async (manual = false) => {
@@ -249,11 +250,21 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
         </tbody></table>
       </div>
     );
+  const auditTypes = [...new Set(history.map((h) => textOf(h.type)))];
   const historyList = (audit: boolean) => (
     <div>
+      {audit && (
+        <Select allowClear size="small" value={auditType}
+          placeholder="All types" aria-label="Audit type"
+          style={{ minWidth: 220, marginBottom: 8 }}
+          options={auditTypes.map((type) => ({ value: type, label: type }))}
+          onChange={(value) => setAuditType(value)} />
+      )}
       <p><span className="badge">started</span> {title}
         <span className="muted"> {textOf(startedBy)} · {formatDate(view?.startTime ?? instance.startTime ?? undefined)}</span></p>
-      {history.map((h, i) => (
+      {history
+        .filter((h) => !audit || !auditType || textOf(h.type) === auditType)
+        .map((h, i) => (
         <p key={i}>{audit && <span className="badge">{textOf(h.type)}</span>}{' '}
           {textOf(h.detail)}
           <span className="muted"> {textOf(h.userId)} · {formatDate(textOf(h.time))}</span></p>

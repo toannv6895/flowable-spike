@@ -21,6 +21,7 @@ import {
   WORK_CASE_INSTANCES_URL,
   WORK_PROCESS_INSTANCES_URL,
   workTasksUrl, workTasksFilterUrl, taskDetailUrl, taskActionsUrl,
+  taskCommentUrl, WORK_TASKS_URL,
   taskSubtasksUrl, taskWatchersUrl, taskCommentsUrl, taskDocumentsUrl,
   contentItemCopyUrl, contentItemDataUrl, contentItemMetadataUrl,
   contentItemNewVersionUrl, contentItemRevertUrl, contentItemUrl,
@@ -134,8 +135,24 @@ export const workApi = {
     normalizeWorkTasks(await requestJson<unknown>(identity, workTasksUrl(mine))),
 
   /** Nhận task chưa có assignee; 409 nếu đã có người nhận trước. */
-  listTasksFiltered: (identity: Identity, filter: string) =>
-    requestJson<Record<string, unknown>>(identity, workTasksFilterUrl(filter)),
+  listTasksFiltered: (identity: Identity, filter: string,
+    start = 0, size = 20) =>
+    requestJson<Record<string, unknown>>(
+      identity, workTasksFilterUrl(filter, start, size)),
+  createAdHocTask: (identity: Identity, body: Record<string, unknown>) =>
+    requestJson<Record<string, unknown>>(identity, WORK_TASKS_URL, {
+      method: 'POST', body: JSON.stringify(body),
+    }),
+  editTaskComment: (identity: Identity, taskId: string,
+    commentId: string, message: string) =>
+    requestJson<Record<string, unknown>>(
+      identity, taskCommentUrl(taskId, commentId), {
+        method: 'PUT', body: JSON.stringify({ message }),
+      }),
+  deleteTaskComment: (identity: Identity, taskId: string,
+    commentId: string) =>
+    requestJson<Record<string, unknown>>(
+      identity, taskCommentUrl(taskId, commentId), { method: 'DELETE' }),
   taskDetail: (identity: Identity, taskId: string) =>
     requestJson<Record<string, unknown>>(identity, taskDetailUrl(taskId)),
   taskAction: (identity: Identity, taskId: string, body: Record<string, unknown>) =>

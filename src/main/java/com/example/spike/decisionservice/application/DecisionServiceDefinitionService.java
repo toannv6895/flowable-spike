@@ -339,13 +339,35 @@ public class DecisionServiceDefinitionService {
     /**
      * Clean-room seed over the loanDecision DMN seed. Direct save
      * (no DMN deploy): tenants without that DMN get a clear evaluate
-     * error instead of a seed failure.
+     * error instead of a seed failure. Mappings are explicit (own
+     * seed glue, verified 2026-12-19 bug: empty mappings plus the
+     * loan form's {@code amount} variable produced {@code outputs:{}}
+     * because the DMN input is {@code salary}): {@code amount} feeds
+     * {@code salary} first, an explicit {@code salary} input wins,
+     * {@code riskTier} passes through, and the DMN outputs
+     * {@code approved}/{@code decision} are mapped by name. A
+     * pre-existing untouched v1 seed with empty mappings is upgraded
+     * in place; any user-edited version is left alone.
      */
     private void ensureSeed(String tenant) {
-        if (repository.existsByTenantIdAndDecisionServiceKey(tenant,
-                DecisionServiceConstants.SEED_KEY)) {
+        List<DecisionServiceDefinitionEntity> versions = repository
+                .findByTenantIdAndDecisionServiceKeyOrderByVersionDesc(
+                        tenant, DecisionServiceConstants.SEED_KEY);
+        if (!versions.isEmpty()) {
+            DecisionServiceDefinitionEntity latest = versions.get(0);
+            if (latest.getVersion() == 1 && !latest.isDeleted()) {
+                upgradeEmptySeedMappings(latest);
+            }
             return;
         }
+        repository.save(new DecisionServiceDefinitionEntity(
+                UUID.randomUUID().toString(), tenant,
+                DecisionServiceConstants.SEED_KEY,
+                DecisionServiceConstants.SEED_NAME, 1,
+                seedContent().toString(), Instant.now()));
+    }
+
+    private ObjectNode seedContent() {
         ObjectNode content = objectMapper.createObjectNode();
         content.put("key", DecisionServiceConstants.SEED_KEY);
         content.put("name", DecisionServiceConstants.SEED_NAME);
@@ -354,16 +376,44 @@ public class DecisionServiceDefinitionService {
         ArrayNode output = content.putArray("outputDecisions");
         ObjectNode entry = output.addObject();
         entry.put("decisionKey", "loanDecision");
-        entry.putArray("inputMappings");
-        entry.putArray("outputMappings");
+        ArrayNode inputs = entry.putArray("inputMappings");
+        addMapping(inputs, "amount", "salary");
+        addMapping(inputs, "salary", "salary");
+        addMapping(inputs, "riskTier", "riskTier");
+        ArrayNode outputs = entry.putArray("outputMappings");
+        addMapping(outputs, "approved", "approved");
+        addMapping(outputs, "decision", "decision");
         content.putArray("encapsulatedDecisions");
         content.putArray("inputMappings");
         content.putArray("outputMappings");
-        repository.save(new DecisionServiceDefinitionEntity(
-                UUID.randomUUID().toString(), tenant,
-                DecisionServiceConstants.SEED_KEY,
-                DecisionServiceConstants.SEED_NAME, 1,
-                content.toString(), Instant.now()));
+        return content;
+    }
+
+    private void addMapping(ArrayNode mappings, String source,
+                            String target) {
+        ObjectNode mapping = mappings.addObject();
+        mapping.put("source", source);
+        mapping.put("target", target);
+    }
+
+    /** Untouched v1 seed (empty entry mappings) gains the mappings. */
+    private void upgradeEmptySeedMappings(
+            DecisionServiceDefinitionEntity seed) {
+        try {
+            JsonNode content = objectMapper.readTree(seed.getContentJson());
+            List<Entry> entries = entries(content);
+            boolean untouched = entries.size() == 1
+                    && "loanDecision".equals(entries.get(0).decisionKey())
+                    && entries.get(0).inputMappings().isEmpty()
+                    && entries.get(0).outputMappings().isEmpty();
+            if (untouched) {
+                seed.setContentJson(seedContent().toString());
+                seed.setUpdatedAt(Instant.now());
+                repository.save(seed);
+            }
+        } catch (RuntimeException ignored) {
+            // Unreadable stored content surfaces on read, not on seed.
+        }
     }
 
     static String text(JsonNode node, String field) {

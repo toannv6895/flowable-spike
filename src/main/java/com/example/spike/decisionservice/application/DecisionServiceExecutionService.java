@@ -36,7 +36,8 @@ public class DecisionServiceExecutionService {
     }
 
     public record Result(String key, int version,
-                         Map<String, Object> outputs, List<Step> steps) {
+                         Map<String, Object> outputs, List<Step> steps,
+                         List<String> warnings) {
     }
 
     private final DecisionServiceDefinitionService definitions;
@@ -74,6 +75,7 @@ public class DecisionServiceExecutionService {
                 new LinkedHashMap<>();
         Map<String, Object> finalOutputs = new LinkedHashMap<>();
         List<Step> steps = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
         for (Entry entry : ordered) {
             Map<String, Object> inputs = new LinkedHashMap<>(scope);
             for (Mapping mapping : entry.inputMappings()) {
@@ -109,6 +111,14 @@ public class DecisionServiceExecutionService {
             }
             if (entry.output()) {
                 finalOutputs.putAll(outputs);
+                // Empty outputs must never be silent (2026-12-19 bug):
+                // a DMN with no matching rule or an output mapping
+                // whose source is absent is reported, not hidden.
+                if (results.isEmpty()) {
+                    warnings.add("noResult:" + entry.decisionKey());
+                } else if (outputs.isEmpty()) {
+                    warnings.add("noOutputMapped:" + entry.decisionKey());
+                }
             }
             steps.add(new Step(entry.decisionKey(), entry.decisionId(),
                     entry.output(), inputs, results, outputs));
@@ -126,8 +136,12 @@ public class DecisionServiceExecutionService {
                 }
             }
             finalOutputs = mapped;
+            if (mapped.isEmpty() && warnings.isEmpty()) {
+                warnings.add("noOutputMapped:" + key);
+            }
         }
-        return new Result(key, model.version(), finalOutputs, steps);
+        return new Result(key, model.version(), finalOutputs, steps,
+                List.copyOf(warnings));
     }
 
     /**

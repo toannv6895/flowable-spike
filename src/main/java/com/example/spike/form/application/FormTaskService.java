@@ -119,6 +119,15 @@ public class FormTaskService {
                                                        java.util.Set<String> groups) {
         ResolvedTask resolved = resolve(tenantId, taskId);
         enforceAbac(tenantId, resolved, actor, groups, "complete");
+        // Claim-first [public-docs]: an unassigned task cannot be
+        // completed; the Work UI shows Claim instead of outcomes.
+        if (resolved.task().getAssignee() == null
+                || resolved.task().getAssignee().isBlank()) {
+            throw new FormException(ErrorCodes.TASK_NOT_CLAIMED, 409,
+                    ProblemIds.TASK_NOT_CLAIMED,
+                    "Task " + taskId + " is unassigned; claim it before"
+                            + " completing");
+        }
         JsonNode definition = definition(tenantId, resolved);
         // Authority enforcement (opt-in per task): checked before the
         // submission persists; a denial is a 403 with an audit snapshot.
@@ -134,6 +143,11 @@ public class FormTaskService {
                 objectMapper.convertValue(submission.variables(), new TypeReference<Map<String, Object>>() {
                 }));
         completionVariables.put(FormDefaults.OUTCOME_VARIABLE, outcome);
+        // Cascade: completing a parent closes its open subtasks.
+        taskService.createTaskQuery().list().stream()
+                .filter(t -> taskId.equals(t.getParentTaskId()))
+                .toList()
+                .forEach(sub -> taskService.complete(sub.getId()));
         if (resolved.cmmn()) {
             cmmnTaskService.complete(taskId, completionVariables);
         } else {

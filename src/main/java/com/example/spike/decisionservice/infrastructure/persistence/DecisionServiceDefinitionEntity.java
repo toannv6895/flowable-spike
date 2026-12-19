@@ -68,6 +68,9 @@ public class DecisionServiceDefinitionEntity {
     public String getName() { return name; }
     public int getVersion() { return version; }
     public String getContentJson() { return contentJson; }
+    public void setContentJson(String contentJson) {
+        this.contentJson = contentJson;
+    }
     public boolean isDeleted() { return deleted; }
     public void setDeleted(boolean deleted) { this.deleted = deleted; }
     public Instant getCreatedAt() { return createdAt; }

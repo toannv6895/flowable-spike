@@ -3,7 +3,7 @@ import {
   ApartmentOutlined, AppstoreOutlined, ArrowLeftOutlined,
   FormOutlined, RocketOutlined, SearchOutlined,
 } from '@ant-design/icons';
-import { Input, Modal, Segmented } from 'antd';
+import { Button, Input, Modal, Segmented } from 'antd';
 import { Identity } from '../api/types';
 import { describeError, workApi } from '../formspike/api';
 import { startSubmitUrl } from '../formspike/constants';
@@ -12,6 +12,7 @@ import {
   FormProblem, isRecord, normalizeRuntimeForm,
 } from '../formspike/normalize';
 import { FormSchema, Locale } from '../formspike/schema';
+import type { WorkTask } from '../formspike/normalize';
 import { AntdFormView } from './AntdFormView';
 import {
   buildCreateItems, CreateFilter, CreateItem, filterCreateItems,
@@ -40,7 +41,7 @@ function kindIcon(item: CreateItem) {
 }
 
 export function CreateNewModal({ identity, locale, open, apps, handlers,
-  onClose, onOpenApp, onStarted }: {
+  onClose, onOpenApp, onStarted, onCreatedTask }: {
   identity: Identity;
   locale: Locale;
   open: boolean;
@@ -50,6 +51,8 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
   onOpenApp: (appUrl: string, pageUrl: string) => void;
   onStarted: (kind: 'case' | 'process', instanceId: string,
     definitionKey: string, name: string) => void;
+  /** T8 ad-hoc task created. */
+  onCreatedTask?: (task: WorkTask) => void;
 }) {
   const [definitions, setDefinitions] = useState<CreateItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -58,6 +61,10 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
   const [filter, setFilter] = useState<CreateFilter>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [startForm, setStartForm] = useState<StartFormState | null>(null);
+  const [adHocOpen, setAdHocOpen] = useState(false);
+  const [adHoc, setAdHoc] = useState({
+    name: '', assignee: '', dueDate: '', description: '',
+  });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -77,6 +84,8 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
     setQuery('');
     setFilter('all');
     setStartForm(null);
+    setAdHocOpen(false);
+    setAdHoc({ name: '', assignee: '', dueDate: '', description: '' });
     setBusyId(null);
     void load();
   }, [open, load]);
@@ -175,8 +184,68 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
             </div>
           )}
         </div>
+      ) : adHocOpen ? (
+        <div className="doc-model-fields">
+          <Input autoFocus value={adHoc.name} placeholder="Name"
+            aria-label="Task name"
+            onChange={(e) => setAdHoc({ ...adHoc, name: e.target.value })} />
+          <Input value={adHoc.assignee} placeholder="Assignee"
+            aria-label="Task assignee"
+            onChange={(e) => setAdHoc({ ...adHoc, assignee: e.target.value })} />
+          <Input type="datetime-local" value={adHoc.dueDate}
+            aria-label="Task due date"
+            onChange={(e) => setAdHoc({ ...adHoc, dueDate: e.target.value })} />
+          <Input.TextArea value={adHoc.description}
+            placeholder="Description" aria-label="Task description"
+            onChange={(e) => setAdHoc({
+              ...adHoc, description: e.target.value,
+            })} />
+          <div className="row">
+            <Button onClick={() => setAdHocOpen(false)}>
+              {locale === 'en' ? 'Back' : 'Quay lại'}
+            </Button>
+            <Button type="primary" disabled={!adHoc.name.trim()}
+              loading={busyId === 'adhoc'}
+              onClick={() => {
+                setBusyId('adhoc');
+                workApi.createAdHocTask(identity, {
+                  name: adHoc.name.trim(),
+                  ...(adHoc.assignee.trim()
+                    ? { assignee: adHoc.assignee.trim() } : {}),
+                  ...(adHoc.dueDate
+                    ? { dueDate: new Date(adHoc.dueDate).toISOString() }
+                    : {}),
+                  ...(adHoc.description
+                    ? { description: adHoc.description } : {}),
+                }).then((body) => {
+                  toastSuccess(`✓ ${adHoc.name.trim()}`);
+                  onClose();
+                  onCreatedTask?.({
+                    ...(body as unknown as WorkTask),
+                    candidateUsers: [], candidateGroups: [],
+                  });
+                }).catch((e) => toastError(describeError(e)))
+                  .finally(() => setBusyId(null));
+              }}>
+              Create task
+            </Button>
+          </div>
+        </div>
       ) : (
         <div>
+          <button type="button" className="work-create-item"
+            style={{ marginBottom: 10 }}
+            onClick={() => setAdHocOpen(true)}>
+            <span className="work-create-icon">
+              <FormOutlined aria-hidden />
+            </span>
+            <span className="work-create-text">
+              <strong>Task</strong>
+              <span className="muted">
+                {locale === 'en' ? 'Standalone task' : 'Task độc lập'}
+              </span>
+            </span>
+          </button>
           <Input allowClear autoFocus prefix={<SearchOutlined aria-hidden />}
             placeholder="Search" value={query} aria-label="Search"
             onChange={(e) => setQuery(e.target.value)} />
