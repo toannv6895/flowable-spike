@@ -49,12 +49,17 @@ class PostgresProfileTest {
     @Test
     void flywayValidateSeedAndRestartOnRealPostgres() throws Exception {
         long workspacesAfterFirstBoot;
+        int migrationsAfterFirstBoot;
         try (var context = boot()) {
             var jdbc = context.getBean(JdbcTemplate.class);
-            // Flyway applied V1 baseline + V2 dashboard + V3 content_item.
-            assertEquals(3, jdbc.queryForObject(
+            // Flyway applied every migration (V1..V16 at time of
+            // writing; assert a floor so new migrations do not stale
+            // this test again).
+            migrationsAfterFirstBoot = jdbc.queryForObject(
                     "select count(*) from flyway_schema_history where success",
-                    Integer.class));
+                    Integer.class);
+            assertTrue(migrationsAfterFirstBoot >= 14,
+                    "migrations applied: " + migrationsAfterFirstBoot);
             // App tables exist (spot-check across modules) and Flowable
             // engine tables were created by the engine schema update.
             assertTrue(tableExists(jdbc, "design_workspace"));
@@ -84,7 +89,7 @@ class PostgresProfileTest {
                     "select count(*) from design_workspace"
                             + " where workspace_key = 'pg-restart-marker'",
                     Integer.class));
-            assertEquals(3, jdbc.queryForObject(
+            assertEquals(migrationsAfterFirstBoot, jdbc.queryForObject(
                     "select count(*) from flyway_schema_history where success",
                     Integer.class));
         }

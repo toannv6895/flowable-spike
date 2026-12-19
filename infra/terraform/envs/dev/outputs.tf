@@ -51,3 +51,25 @@ output "channel_test_sns_topic_arn" {
 output "channel_test_msk_bootstrap_sasl_scram" {
   value = module.channel_test.msk_bootstrap_brokers_sasl_scram
 }
+
+output "quickwit_service_name" {
+  value = var.enable_quickwit ? module.quickwit[0].service_name : null
+}
+
+output "quickwit_bucket" {
+  value = var.enable_quickwit ? module.quickwit[0].bucket_name : null
+}
+
+output "quickwit_url" {
+  description = "URL noi bo Quickwit REST (Cloud Map private DNS, chi backend vao duoc)"
+  value       = var.enable_quickwit ? module.quickwit[0].url : null
+}
+
+output "quickwit_bootstrap_task_definition" {
+  value = var.enable_quickwit ? module.quickwit[0].bootstrap_task_definition : null
+}
+
+output "quickwit_ecr_repository_url" {
+  description = "ECR mirror target cho image Quickwit (recover-dev.sh crane copy)"
+  value       = var.enable_quickwit ? module.quickwit[0].ecr_repository_url : null
+}

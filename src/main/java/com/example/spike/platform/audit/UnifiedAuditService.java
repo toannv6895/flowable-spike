@@ -5,6 +5,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import com.example.spike.platform.audit.quickwit.AuditEventDocument;
+import com.example.spike.platform.audit.quickwit.AuditOutboxRepository;
+import com.example.spike.platform.audit.quickwit.QuickwitProperties;
 import jakarta.persistence.criteria.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,9 +81,18 @@ public class UnifiedAuditService {
     }
 
     private final UnifiedAuditRepository repository;
+    private final AuditOutboxRepository outboxRepository;
+    private final QuickwitProperties quickwitProperties;
+    private final AuditEventDocument auditEventDocument;
 
-    public UnifiedAuditService(UnifiedAuditRepository repository) {
+    public UnifiedAuditService(UnifiedAuditRepository repository,
+                               AuditOutboxRepository outboxRepository,
+                               QuickwitProperties quickwitProperties,
+                               AuditEventDocument auditEventDocument) {
         this.repository = repository;
+        this.outboxRepository = outboxRepository;
+        this.quickwitProperties = quickwitProperties;
+        this.auditEventDocument = auditEventDocument;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -100,7 +112,18 @@ public class UnifiedAuditService {
             row.setResourceId(truncate(event.resourceId(), 255));
             row.setOutcome(normalizeOutcome(event.outcome()));
             row.setDetail(truncate(redact(event.detail()), 2000));
-            return repository.save(row).getId();
+            UnifiedAuditEntity saved = repository.save(row);
+            // Transactional outbox for the Quickwit projection: same
+            // REQUIRES_NEW transaction, payload built from the saved
+            // (already redacted) row. Capture is independent of
+            // Quickwit being enabled, so enabling it later loses
+            // nothing. A capture failure fails the audit write and is
+            // logged below like any other audit failure.
+            if (quickwitProperties.isCaptureEnabled()) {
+                outboxRepository.save(
+                        auditEventDocument.newOutboxRow(saved));
+            }
+            return saved.getId();
         } catch (RuntimeException e) {
             LOG.warn("Unified audit write failed category={} action={}: {}",
                     event.category(), event.action(), e.getMessage());

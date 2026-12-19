@@ -138,9 +138,16 @@ infra/
       backend/               <- ECR, ECS cluster/service/task, ALB, IAM role,
       │                         Secrets Manager, S3 form-files, log, alarm
       frontend/              <- S3 + CloudFront + OAC + SPA rewrite function
+      channel-test/          <- SQS/SNS/MSK test Channel/Event (tắt mặc định)
+      ses-mail/              <- SES SMTP sender cho notification
+      quickwit/              <- Quickwit audit index: ECS Fargate single-node,
+      │                         splits S3, metastore trên RDS hiện có,
+      │                         Cloud Map private DNS, bootstrap task
     envs/
       dev/                   <- ghép module cho môi trường dev
       (prod/ thêm khi chốt sizing)
+  recover-dev.sh             <- phục hồi sau nuke + mirror/bootstrap Quickwit
+  quickwit-bootstrap.py      <- chạy one-off task tạo role/db metastore (boto3)
 Dockerfile                   <- multi-stage build backend (ở gốc repo)
 .dockerignore
 ```

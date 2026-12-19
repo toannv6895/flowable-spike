@@ -176,3 +176,91 @@ Giới hạn thật:
 - Resource nuke bỏ sót (orphan không còn trong state) không tự
   bị dọn; nếu trùng tên gây xung đột khi tạo lại, xóa tay orphan
   đó rồi chạy lại script.
+
+## 10. Quickwit (audit/event index)
+
+Kiến trúc: 1 ECS Fargate task `orchestrate-dev-quickwit` (512 CPU /
+2048 MiB, private subnet, không public IP) trong cluster hiện có; splits
+trên S3 `orchestrate-dev-quickwit-<account_id>/indexes`; metastore là
+database `quickwit_metastore` + role `quickwit` trên RDS PostgreSQL hiện
+có (không dựng RDS riêng). Backend gọi qua Cloud Map private DNS
+`http://quickwit.orchestrate-dev.local:7280`; SG chỉ cho backend ECS vào
+7280, Quickwit egress 443 (S3/Docker Hub/ECR/logs qua NAT + S3 gateway
+endpoint), 5432 tới DB SG, DNS trong VPC. Không mở gossip 7281 (single
+node). PostgreSQL vẫn là source of truth; Quickwit là projection rebuild
+được từ audit data. Chi phí thêm ~27 USD/tháng (Fargate 0.5 vCPU/2 GB
+chạy 24/7 ở ap-southeast-1; S3/logs/secrets không đáng kể) — cộng vào
+bảng mục 8 khi `enable_quickwit=true` (mặc định bật).
+
+Image: lần đầu dùng thẳng Docker Hub `quickwit/quickwit:0.9.3` pin cứng,
+pull qua NAT. Module đồng thời tạo ECR repo `orchestrate-dev-quickwit`
+(IMMUTABLE) làm đích mirror: `recover-dev.sh` chạy
+`crane copy docker.io/quickwit/quickwit:0.9.3 <ecr>:0.9.3` nếu có crane
+(lỗi mirror không làm recover fail; thường cần
+`aws ecr get-login-password | crane auth login ...` trước). Sau khi
+mirror xong, đổi `-var quickwit_image=<ecr>:0.9.3` để bỏ phụ thuộc
+Docker Hub (rate limit/availability khi task restart). Container không
+có healthcheck (image không chắc có curl/wget, healthcheck fail sẽ loop
+task unhealthy); liveness xem qua ECS service + endpoint status của
+backend, deployment circuit breaker vẫn rollback bản lỗi. Deploy dùng
+min 0% / max 100% để không bao giờ có 2 node cùng metastore — redeploy
+có downtime ngắn, relay audit của backend retry/replay.
+
+Bootstrap metastore (tạo role + database, idempotent, đồng bộ password
+theo secret `/orchestrate-dev/quickwit-metastore`): backend image mới tự
+bootstrap khi start (`QUICKWIT_METASTORE_BOOTSTRAP_ENABLED=true`), nhưng
+image backend đang chạy có thể chưa có code đó, nên có one-off ECS task
+`orchestrate-dev-quickwit-bootstrap` (postgres:17-alpine, chạy bằng SG
+backend). Chạy bằng boto3, không cần AWS CLI:
+
+```bash
+python3 infra/quickwit-bootstrap.py --region ap-southeast-1
+# in exit code + log tail; chay lai nhieu lan an toan
+```
+
+Thứ tự lần đầu: apply Terraform (tạo service + secret + bucket) → chạy
+bootstrap → Quickwit task kết nối được metastore (trước bootstrap task
+sẽ restart-loop vì database chưa tồn tại, ECS tự retry) → redeploy
+backend với env `QUICKWIT_*` (Terraform đã merge vào task definition;
+đổi env tạo revision mới, service backend redeploy theo) → relay tự tạo
+index, nạp audit cũ bằng `POST /api/hub/audit-index/rebuild`.
+
+**Lưu ý apply**: không có `terraform.tfvars`, mọi apply phải truyền
+`-var image_tag=<tag backend đang chạy, hiện redeploy-20261219k>`
+`-var enable_channel_test=true`, nếu không plan sẽ kéo backend về tag
+`latest` và destroy SQS/SNS channel-test. `recover-dev.sh` đã truyền sẵn
+(override bằng env `IMAGE_TAG`/`ENABLE_CHANNEL_TEST`).
+
+Verify sau deploy:
+
+1. Bootstrap task exit code 0, log có `quickwit metastore bootstrap ok`.
+2. ECS service `orchestrate-dev-quickwit` stable 1/1, log group
+   `/ecs/orchestrate-dev-quickwit` không có lỗi metastore/S3 lặp lại.
+3. Endpoint status Quickwit của backend (Hub) báo healthy/connected;
+   tạo thử một audit event rồi search thấy qua UI/API.
+4. `terraform output quickwit_url quickwit_bucket quickwit_service_name`.
+
+Phục hồi 3 mức:
+
+- **Task chết / bị kill**: ECS tự start task mới; data trên S3 + metastore
+  RDS còn nguyên, không cần làm gì. Nếu image Docker Hub pull fail (rate
+  limit), mirror ECR rồi đổi `quickwit_image` như trên.
+- **Service/bucket/secret bị xóa ngoài Terraform**: chạy
+  `infra/recover-dev.sh` — refresh + apply tạo lại, mirror ECR nếu có
+  crane, chạy bootstrap. Bucket có tag `DoNotNuke=true` để giảm rủi ro
+  bị nuke (khác pattern dev thường; chỉ là giảm rủi ro, không dựa vào
+  nó) và `force_destroy=true` vì index rebuild được: bucket tạo lại
+  rỗng thì relay tạo lại index + `POST /api/hub/audit-index/rebuild`
+  nạp lại từ PostgreSQL. Secret tạo lại với password mới; bootstrap đồng
+  bộ password role theo secret mới, backend nhận password mới qua ECS
+  secret ở lần redeploy kế tiếp.
+- **Nuke toàn bộ (kể cả RDS)**: recover như mục 9; RDS tạo lại rỗng,
+  metastore bootstrap tạo lại role/database, audit data gốc mất theo RDS
+  nên index chỉ có dữ liệu từ thời điểm phục hồi. State bucket vẫn phải
+  nằm ngoài phạm vi nuke như mục 9.
+
+Tắt Quickwit: `-var enable_quickwit=false` + apply — xóa toàn bộ resource
+Quickwit và không merge env/secret nào vào backend (app mặc định
+disabled). Password metastore do `random_password` sinh nên nằm trong
+Terraform state (S3 backend), cùng mức tin cậy với secret MSK SCRAM;
+chỉ inject vào ECS task qua Secrets Manager, không ghi file/output.

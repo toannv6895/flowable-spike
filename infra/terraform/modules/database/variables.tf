@@ -12,8 +12,14 @@ variable "subnet_ids" {
 }
 
 variable "backend_security_group_id" {
-  description = "Security group của ECS backend, nguồn duy nhất được vào DB"
+  description = "Security group của ECS backend, nguồn chính được vào DB"
   type        = string
+}
+
+variable "additional_client_security_group_ids" {
+  description = "SG client bổ sung được vào PostgreSQL 5432 (vd Quickwit metastore); rỗng = chỉ backend"
+  type        = list(string)
+  default     = []
 }
 
 variable "engine_version" {

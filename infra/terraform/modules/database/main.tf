@@ -29,6 +29,20 @@ resource "aws_security_group" "db" {
     security_groups = [var.backend_security_group_id]
   }
 
+  # Additional clients (e.g. Quickwit metastore). Inline dynamic blocks,
+  # not standalone rule resources: mixing standalone rules into a SG that
+  # manages inline rules makes Terraform fight over the rule set.
+  dynamic "ingress" {
+    for_each = var.additional_client_security_group_ids
+    content {
+      description     = "PostgreSQL from additional client"
+      from_port       = 5432
+      to_port         = 5432
+      protocol        = "tcp"
+      security_groups = [ingress.value]
+    }
+  }
+
   tags = merge(var.tags, { Name = "${var.name}-db-sg" })
 }
 

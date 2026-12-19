@@ -117,3 +117,31 @@ variable "enable_msk" {
   type        = bool
   default     = false
 }
+
+variable "enable_quickwit" {
+  description = "Bat Quickwit audit index (ECS 512/2048 + S3 + metastore tren RDS hien co, ~27 USD/thang). Tat = khong tao resource va khong merge env vao backend"
+  type        = bool
+  default     = true
+}
+
+variable "quickwit_image" {
+  description = "Image Quickwit override; rong = ECR mirror :0.9.3 (recover tu mirror tu Docker Hub), dat quickwit/quickwit:0.9.3 de pull Docker Hub qua NAT"
+  type        = string
+  default     = ""
+}
+
+variable "quickwit_task_cpu" {
+  type    = number
+  default = 512
+}
+
+variable "quickwit_task_memory" {
+  type    = number
+  default = 2048
+}
+
+variable "quickwit_desired_count" {
+  description = "Giu 1: single node giu metastore/indexer"
+  type        = number
+  default     = 1
+}

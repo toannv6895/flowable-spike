@@ -49,6 +49,11 @@ module "database" {
   vpc_id                    = module.network.vpc_id
   subnet_ids                = module.network.private_db_subnet_ids
   backend_security_group_id = module.backend.ecs_security_group_id
+  # Quickwit metastore lives on this RDS instance.
+  # NOTE: ternary on var.enable_quickwit, not length(module.quickwit):
+  # length() on the module object depends on the module-close node (all
+  # resources incl. the metastore secret -> RDS) and creates a cycle.
+  additional_client_security_group_ids = var.enable_quickwit ? [module.quickwit[0].security_group_id] : []
 
   instance_class               = var.db_instance_class
   allocated_storage            = var.db_allocated_storage
@@ -81,9 +86,9 @@ module "backend" {
   desired_count       = var.desired_count
   autoscaling_enabled = var.autoscaling_enabled
   autoscaling_max     = var.autoscaling_max
-  extra_environment   = merge(var.extra_environment, module.channel_test.ecs_environment, length(module.ses_mail) > 0 ? module.ses_mail[0].ecs_environment : {})
-  extra_secrets       = merge(module.channel_test.ecs_secrets, length(module.ses_mail) > 0 ? module.ses_mail[0].ecs_secrets : {})
-  extra_secret_arns   = concat(module.channel_test.ecs_secret_arns, length(module.ses_mail) > 0 ? module.ses_mail[0].ecs_secret_arns : [])
+  extra_environment   = merge(var.extra_environment, module.channel_test.ecs_environment, length(module.ses_mail) > 0 ? module.ses_mail[0].ecs_environment : {}, var.enable_quickwit ? module.quickwit[0].ecs_environment : {})
+  extra_secrets       = merge(module.channel_test.ecs_secrets, length(module.ses_mail) > 0 ? module.ses_mail[0].ecs_secrets : {}, var.enable_quickwit ? module.quickwit[0].ecs_secrets : {})
+  extra_secret_arns   = concat(module.channel_test.ecs_secret_arns, length(module.ses_mail) > 0 ? module.ses_mail[0].ecs_secret_arns : [], var.enable_quickwit ? module.quickwit[0].ecs_secret_arns : [])
   extra_kms_key_arns  = module.channel_test.ecs_kms_key_arns
   alarm_email         = var.alarm_email
   # Phuc hoi sau khi bi xoa ngoai Terraform (nuke): cho phep don sach
@@ -131,4 +136,35 @@ module "ses_mail" {
   region       = var.region
   sender_email = var.ses_sender_email
   tags         = local.tags
+}
+
+# Quickwit audit/event index: single-node ECS Fargate, splits on S3,
+# metastore DB on the existing RDS. enable_quickwit=false removes all of
+# it and merges no env/secrets into the backend (app default: disabled).
+# First deploy pulls quickwit/quickwit:0.9.3 from Docker Hub through NAT;
+# the module also creates an ECR repo for mirroring (recover-dev.sh).
+module "quickwit" {
+  source = "../../modules/quickwit"
+  count  = var.enable_quickwit ? 1 : 0
+
+  name               = local.name
+  region             = var.region
+  account_id         = data.aws_caller_identity.current.account_id
+  vpc_id             = module.network.vpc_id
+  vpc_cidr           = var.vpc_cidr
+  private_subnet_ids = module.network.private_app_subnet_ids
+  # Plain string, not module.backend output: backend consumes quickwit
+  # ecs_environment, so referencing backend outputs here must stay limited
+  # to the SG (which does not depend on quickwit) to avoid a cycle.
+  cluster_name               = "${local.name}-cluster"
+  backend_security_group_id  = module.backend.ecs_security_group_id
+  database_security_group_id = module.database.security_group_id
+  db_address                 = module.database.address
+  db_port                    = module.database.port
+  db_master_secret_arn       = module.database.master_user_secret_arn
+  image                      = var.quickwit_image
+  task_cpu                   = var.quickwit_task_cpu
+  task_memory                = var.quickwit_task_memory
+  desired_count              = var.quickwit_desired_count
+  tags                       = local.tags
 }
