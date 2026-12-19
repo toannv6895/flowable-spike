@@ -14,7 +14,9 @@ import com.example.spike.work.domain.ErrorCodes;
 import com.example.spike.work.domain.WorkException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -96,13 +98,30 @@ public class WorkController {
             @RequestParam(required = false) String assignee,
             @RequestParam(required = false, defaultValue = "false") boolean mine,
             @RequestParam(required = false) String filter,
+            @RequestParam(required = false, defaultValue = "0") int start,
+            @RequestParam(required = false, defaultValue = "20") int size,
+            @RequestParam(required = false) String q,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
         return taskService.tasks(identity.effectiveTenant(), assignee,
-                filter != null ? filter : (mine ? "forMe" : "open"),
-                identity.userId(), identity.groups());
+                filter != null ? filter : (mine ? "mine" : "open"),
+                identity.userId(), identity.groups(),
+                start, Math.min(Math.max(size, 1), 100), q);
+    }
+
+    /** T8 ad-hoc (standalone) task creation. */
+    @PostMapping(ApiPaths.TASKS)
+    public Map<String, Object> createTask(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) Map<String, Object> body) {
+        var identity = requireAccess(user, tenant, groups);
+        return taskService.createAdHocTask(identity.effectiveTenant(),
+                identity.userId(), identity.groups(),
+                body == null ? Map.of() : body);
     }
 
     @PostMapping(ApiPaths.TASK_CLAIM)
@@ -212,6 +231,32 @@ public class WorkController {
         return taskService.addComment(identity.effectiveTenant(),
                 identity.userId(), identity.groups(), taskId,
                 body == null ? null : text(body.get("message")));
+    }
+
+    @PutMapping(ApiPaths.TASK_COMMENT)
+    public Map<String, Object> editComment(
+            @PathVariable String taskId,
+            @PathVariable String commentId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) Map<String, Object> body) {
+        var identity = requireAccess(user, tenant, groups);
+        return taskService.editComment(identity.effectiveTenant(),
+                identity.userId(), identity.groups(), taskId, commentId,
+                body == null ? null : text(body.get("message")));
+    }
+
+    @DeleteMapping(ApiPaths.TASK_COMMENT)
+    public Map<String, Object> deleteComment(
+            @PathVariable String taskId,
+            @PathVariable String commentId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return taskService.deleteComment(identity.effectiveTenant(),
+                identity.userId(), identity.groups(), taskId, commentId);
     }
 
     @GetMapping(ApiPaths.TASK_DOCUMENTS)

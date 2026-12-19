@@ -68,8 +68,10 @@ export const pageValidateUrl = (pageKey: string): string =>
   `${pageDefinitionUrl(pageKey)}/validate`;
 export const workTasksUrl = (mine: boolean): string =>
   mine ? `${WORK_TASKS_URL}?mine=true` : WORK_TASKS_URL;
-export const workTasksFilterUrl = (filter: string): string =>
-  `${WORK_TASKS_URL}?filter=${encodeURIComponent(filter)}`;
+export const workTasksFilterUrl = (
+  filter: string, start = 0, size = 20,
+): string => `${WORK_TASKS_URL}?filter=${encodeURIComponent(filter)}`
+  + `&start=${start}&size=${size}`;
 export const taskDetailUrl = (taskId: string): string =>
   `${WORK_TASKS_URL}/${encodeURIComponent(taskId)}`;
 export const taskActionsUrl = (taskId: string): string =>
@@ -80,6 +82,8 @@ export const taskWatchersUrl = (taskId: string): string =>
   `${taskDetailUrl(taskId)}/watchers`;
 export const taskCommentsUrl = (taskId: string): string =>
   `${taskDetailUrl(taskId)}/comments`;
+export const taskCommentUrl = (taskId: string, commentId: string): string =>
+  `${taskCommentsUrl(taskId)}/${encodeURIComponent(commentId)}`;
 export const taskDocumentsUrl = (taskId: string): string =>
   `${taskDetailUrl(taskId)}/documents`;
 export const taskDocumentContentUrl = (taskId: string, documentId: string): string =>

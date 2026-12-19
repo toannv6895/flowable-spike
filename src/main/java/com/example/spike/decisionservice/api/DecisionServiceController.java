@@ -146,6 +146,7 @@ public class DecisionServiceController {
             steps.add(item);
         }
         view.put("steps", steps);
+        view.put("warnings", result.warnings());
         return view;
     }
 

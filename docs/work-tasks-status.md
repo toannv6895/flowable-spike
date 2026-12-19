@@ -121,3 +121,83 @@
   New (chỉ definition đã deploy); definition suspended vẫn liệt kê,
   start sẽ lỗi thân thiện; case chưa có start form riêng (start trực
   tiếp rồi mở tab Form); Save task vẫn chỉ lưu draft timestamp.
+
+## Tasks T1–T10 semantics (2026-12-19)
+
+Đối chiếu research `tasks-research-va-ke-hoach-2026-12-18.md` với trạng
+thái hiện tại (Documents/Search/Reports/Ctrl+K đã làm ở batch trước),
+chỉ làm phần chưa xong. Provenance giữ nguyên nhãn research.
+
+- **Bug decisionService (trước T)**: seed `loanDecisionService` mapping
+  tường minh `amount→salary` (salary tường minh thắng), `riskTier`,
+  output `approved/decision`; seed v1 trống mapping được nâng cấp tại
+  chỗ, bản user đã sửa không đụng. Evaluate output rỗng không còn im
+  lặng: `warnings:[noResult:<key>|noOutputMapped:<key>]`. Input verify
+  2026-12-19 `amount=5000,riskTier=LOW` → `approved=true, decision=APPROVE`
+  (backend test + API thật). Mapping amount→salary là seed glue
+  [own-decision], DMN input gốc vẫn là `salary`.
+- **T1 Inbox — done**: filter `mine/unassigned/open/completed/all`
+  (bỏ Created by me, API trả 400), sort mặc định demo theo filter,
+  pagination `start/size/total` (mặc định 20, UI Tải thêm), card badge
+  Overdue/Open/Completed + No due date + root name, deep-link
+  `#/tasks/<filter>/<taskId>`, search `q` server-side. Counts tính sau
+  ABAC view. Completed từ historic (abandoned/deleted không vào
+  Completed/All). Partial: counts trên chip là own-extension giữ lại;
+  search list demo chưa observed, `q` là own.
+- **T2 Header/claim — done core**: breadcrumb root/parent, Claim primary
+  thay Save/Complete khi unassigned + confirm, form read-only tới khi
+  claim, assignee directory picker inline (nobody), due picker + xoá,
+  completed badge/endTime read-only. Partial: expand/fullscreen chưa có;
+  ribbon màu trạng thái chưa làm (badge thay thế).
+- **T3 Save/Complete/next — done core**: Save giữ form values thật
+  (task-local draft + `draftSavedAt`, mở lại đọc qua task variables,
+  không complete, bỏ qua mandatory), complete unassigned → 409
+  `taskNotClaimed` (cả form submit), outcome qua form engine như cũ,
+  complete trả `nextTaskId/nextTask` cùng scope + UI nhảy next involved.
+  Partial: mandatory-disable nút Complete ở header chưa có (validate ở
+  form submit); rich text/attachment/repeat thuộc form engine đã có.
+- **T4 People/permission — done core**: participant/candidate identity
+  link, directory picker, tab ẩn/readOnly theo `task.*` permission
+  (comment/document/identitylink), comment/document permission backend
+  như cũ. Partial: presence avatar chưa có; permission matrix chưa
+  enforce mọi endpoint (nợ cũ).
+- **T5 Comments/Subtasks — done core**: comment edit/delete chỉ tác giả
+  (`PUT/DELETE .../comments/{id}`), subtask inline
+  name/assignee/due/description, complete cha cascade đóng subtask
+  [observed-write-probe], subtask completed hiện trong Sub-items.
+  Partial: description markdown render chưa có (text), mention
+  notification chưa observed demo.
+- **T6 Documents — done core (nền batch Documents)**: content store tập
+  trung, task folder, upload allowlist, bảng Name/By/Type/Date sort
+  name/date, Download all ZIP, version hiện trên row. Partial: folders
+  toggle trong task tab chưa có; new-version contract demo còn BLOCKED
+  nhỏ (local có qua Documents tổng).
+- **T7 History/Audit — done core**: History task = historic task log
+  typed (`USER_TASK_CREATED/ASSIGNEE_CHANGED/DUEDATE_CHANGED/
+  PRIORITY_CHANGED/NAME_CHANGED/IDENTITY_LINK_*/COMPLETED`) + user/time/
+  data; bỏ tab Audit khỏi task, Audit trail ở case gộp typed log +
+  filter theo type. Partial: audit-trail typed riêng cho process scope
+  chưa có endpoint riêng (case đã có bề mặt).
+- **T8 Ad-hoc/Create New — done**: `POST /api/work/tasks` standalone
+  (name bắt buộc, owner=creator, assignee/due/description/priority,
+  không form/scope), Create New > Task form inline; definition picker +
+  start form đã có từ trước.
+- **T9 Xung quanh — done từ batch trước, đối chiếu lại**: Ctrl+K global
+  search tasks/work/content, Home widget Tasks/For me/Case/Process,
+  Reports human-tasks + heat-map. Partial: Home widget chưa tuỳ biến.
+- **T10 Modeled actions/hardening — partial**: modeled actions
+  (WorkActions) đã có, rename task (`task.name.edit`), delete/abandon
+  theo `task.delete`, empty/loading/error chuẩn, keyboard Ctrl+K.
+  Chưa: suspend task (không bằng chứng demo), a11y/keyboard sâu trong
+  list, menu More Actions demo chưa observed trực tiếp.
+  Delegate/unclaim/abandon giữ own-extension trên engine action.
+
+Kiểm chứng: xem `docs/evidence-tasks-t1t10/` (script + screenshot;
+PNG local, snapshot không mang binary).
+
+Kiểm chứng batch này: backend `mvn test` (trừ Broker/AWS/LocalStack
+env) **460 run / 0 fail / 2 skipped** (thêm `WorkTasksT1T10Test` 3),
+vitest **449/449**, vite build OK, `tsc` còn 1 lỗi có sẵn
+`pageBuilder.ts`. Browser Chromium thật 12/12 PASS pageerror 0,
+mobile 390 overflow 0, tenant khác 404 / permission 403 trong test.
+Credential scan 29 file: 0 hit. Không redeploy AWS.

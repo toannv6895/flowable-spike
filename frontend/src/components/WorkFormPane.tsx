@@ -25,15 +25,22 @@ export type WorkFormTarget =
 
 const NO_FORM_CODES = new Set([
   'FORM_TASK_HAS_NO_FORM',
+  // Completed task: runtime task gone, form unavailable = neutral.
+  'FORM_TASK_NOT_FOUND',
   'FORM_PROCESS_HAS_NO_FORM',
   'FORM_CASE_HAS_NO_FORM',
 ]);
 
-export function WorkFormPane({ identity, locale, target, handlers }: {
+export function WorkFormPane({ identity, locale, target, handlers,
+  readOnly = false, onValuesChange }: {
   identity: Identity;
   locale: Locale;
   target: WorkFormTarget;
   handlers: FormHandlers;
+  /** Unassigned/completed task: form read-only until claim. */
+  readOnly?: boolean;
+  /** Live form values for Save draft (T3). */
+  onValuesChange?: (values: Record<string, unknown>) => void;
 }) {
   const [schema, setSchema] = useState<FormSchema | null>(null);
   const [variables, setVariables] = useState<Record<string, unknown>>({});
@@ -132,6 +139,7 @@ export function WorkFormPane({ identity, locale, target, handlers }: {
   }
   return (
     <div className="work-form-pane">
+      <fieldset disabled={readOnly} className="work-form-fieldset">
       <AntdFormView
         key={`${targetKey}-${locale}-${identity.tenant}-${identity.user}-${identity.groups}`}
         identity={identity}
@@ -144,7 +152,9 @@ export function WorkFormPane({ identity, locale, target, handlers }: {
             : caseInstanceSubmitUrl(target.instanceId)}
         initialData={variables}
         handlers={paneHandlers}
+        onDataChange={onValuesChange}
       />
+      </fieldset>
       {problems.length > 0 && (
         <div className="work-form-problems" role="alert">
           <FormProblems problems={problems} />

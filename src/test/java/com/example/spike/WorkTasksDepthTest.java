@@ -49,7 +49,8 @@ class WorkTasksDepthTest {
         mockMvc.perform(as(get("/api/work/tasks/" + taskId), "olivia"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.people").exists())
-                .andExpect(jsonPath("$.history[0].type").value("created"));
+                .andExpect(jsonPath("$.history[0].type").value("USER_TASK_CREATED"))
+                .andExpect(jsonPath("$.audit").doesNotExist());
         // other tenant 404
         mockMvc.perform(get("/api/work/tasks/" + taskId)
                         .header("X-User", "olivia").header("X-Tenant", "other")
@@ -98,8 +99,11 @@ class WorkTasksDepthTest {
                         .content("{\"action\":\"abandon\",\"reason\":\"test cleanup\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.abandoned").value(true));
+        // "Created by me" is not a task filter [observed-demo].
+        mockMvc.perform(as(get("/api/work/tasks").param("filter", "createdByMe"), "olivia"))
+                .andExpect(status().isBadRequest());
         // filters respond with counts
-        for (String f : new String[] {"forMe", "createdByMe", "unassigned"}) {
+        for (String f : new String[] {"mine", "unassigned", "completed", "all"}) {
             mockMvc.perform(as(get("/api/work/tasks").param("filter", f), "olivia"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.filter").value(f));

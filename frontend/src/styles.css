@@ -1830,3 +1830,13 @@ button.hub-chip{cursor:pointer}
   .work-create-item{padding:10px}
   .work-listcards{max-height:36vh}
 }
+.work-form-fieldset{border:0;margin:0;padding:0;min-width:0}
+.work-form-fieldset:disabled{opacity:.75}
+.task-badge{border-radius:999px;padding:1px 8px;font-size:12px;border:1px solid var(--border)}
+.task-badge-overdue{color:#b45309;border-color:#f59e0b;background:#fffbeb}
+.task-badge-completed{color:#047857;border-color:#10b981;background:#ecfdf5}
+.task-breadcrumb{color:var(--muted);font-size:13px;margin-bottom:4px;overflow-wrap:anywhere}
+.task-doc-table{width:100%;border-collapse:collapse;font-size:13px}
+.task-doc-table th,.task-doc-table td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.task-doc-table th button{font:inherit;font-weight:600;background:none;border:0;cursor:pointer;padding:0;color:inherit}
+.work-list-filters{flex-wrap:wrap}

@@ -7,6 +7,10 @@ public final class ProblemIds {
     public static final String TASK_ALREADY_CLAIMED = "taskAlreadyClaimed";
     /** Claim attempted by a user outside the task's candidates (403). */
     public static final String TASK_NOT_CANDIDATE = "taskNotCandidate";
+    /** Complete attempted on an unassigned task (409): claim first. */
+    public static final String TASK_NOT_CLAIMED = "taskNotClaimed";
+    /** Unknown task inbox filter (400). */
+    public static final String TASK_FILTER_INVALID = "taskFilterInvalid";
     /** Claim attempted without a user identity header (403). */
     public static final String MISSING_USER_IDENTITY = "missingUserIdentity";
     /** Document has no downloadable bytes (legacy URL attachment). */
