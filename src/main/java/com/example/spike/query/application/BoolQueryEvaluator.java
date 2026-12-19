@@ -73,7 +73,7 @@ public class BoolQueryEvaluator {
                     }
                 }
             }
-            case "term", "terms", "wildcard", "match", "exists" -> {
+            case "term", "terms", "wildcard", "match", "exists", "range" -> {
                 if (body == null || !body.isObject() || body.isEmpty()) {
                     throw QueryException.clauseUnsupported(
                             type + " clause needs a field object");
@@ -94,7 +94,7 @@ public class BoolQueryEvaluator {
             default -> throw QueryException.clauseUnsupported(
                     "Query clause '" + type + "' is not in the supported "
                             + "subset (bool/term/terms/exists/wildcard/"
-                            + "match/nested variables)");
+                            + "match/range/nested variables)");
         }
     }
 
@@ -114,6 +114,7 @@ public class BoolQueryEvaluator {
                             body.path("field").asText(null)));
             case "wildcard" -> evalWildcard(body, row);
             case "match" -> evalMatch(body, row);
+            case "range" -> evalRange(body, row);
             case "match_all" -> true;
             case "nested" -> evalNested(body, row);
             default -> throw QueryException.clauseUnsupported(
@@ -224,6 +225,47 @@ public class BoolQueryEvaluator {
             }
         }
         return true;
+    }
+
+    /** Range gt/gte/lt/lte, numeric when both sides parse, else lexical (ISO dates). */
+    private boolean evalRange(JsonNode body, Map<String, Object> row) {
+        for (Map.Entry<String, JsonNode> field : body.properties()) {
+            Object actual = fieldValue(row, field.getKey());
+            if (actual == null) {
+                return false;
+            }
+            JsonNode bounds = field.getValue();
+            for (String op : List.of("gt", "gte", "lt", "lte")) {
+                JsonNode bound = bounds == null ? null : bounds.get(op);
+                if (bound == null || bound.isNull()) {
+                    continue;
+                }
+                int cmp = compareValues(actual, bound);
+                boolean ok = switch (op) {
+                    case "gt" -> cmp > 0;
+                    case "gte" -> cmp >= 0;
+                    case "lt" -> cmp < 0;
+                    default -> cmp <= 0;
+                };
+                if (!ok) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private int compareValues(Object actual, JsonNode bound) {
+        try {
+            double a = actual instanceof Number number
+                    ? number.doubleValue()
+                    : Double.parseDouble(String.valueOf(actual));
+            double b = bound.isNumber() ? bound.asDouble()
+                    : Double.parseDouble(bound.asText());
+            return Double.compare(a, b);
+        } catch (NumberFormatException e) {
+            return String.valueOf(actual).compareTo(bound.asText(""));
+        }
     }
 
     /**

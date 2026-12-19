@@ -655,7 +655,37 @@ export const templatesApi = {
   delete: (identity: Identity, key: string) =>
     requestJson<unknown>(identity, templateModelUrl(key),
       { method: 'DELETE' }),
+  inspect: (identity: Identity, key: string, body: {
+    templateType: TemplateType; fileName?: string;
+    contentBase64?: string; templateFileResourceId?: string;
+    mockVariables?: Record<string, string>;
+  }) => requestJson<TemplateInspectResult>(identity,
+    `${templateModelUrl(key)}/editor/inspect`,
+    { method: 'POST', body: JSON.stringify(body) }),
+  build: (identity: Identity, key: string, body: {
+    templateType: TemplateType; fileName?: string;
+    blocks: TemplateBlock[];
+  }) => requestJson<{ fileName: string; contentBase64: string }>(
+    identity, `${templateModelUrl(key)}/editor/build`,
+    { method: 'POST', body: JSON.stringify(body) }),
 };
+
+export interface TemplateBlock {
+  type: 'paragraph' | 'heading1' | 'heading2' | 'bullet' | 'table';
+  text: string;
+  rows?: string[][];
+}
+
+export interface TemplateInspectResult {
+  templateType: TemplateType;
+  blocks: TemplateBlock[];
+  variables: { name: string; blocks: number[];
+    hasMockValue: boolean }[];
+  issues: { severity: string; code: string;
+    blockIndex: number | null; message: string }[];
+  previewText: string;
+  previewPdfBase64: string | null;
+}
 
 /**
  * Template mặc định khi tạo từ Design: backend yêu cầu >= 1 variation

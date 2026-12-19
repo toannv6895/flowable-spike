@@ -67,6 +67,7 @@ import {
 import { isNotFound, modelingApi, ModelingType } from '../api/modeling';
 import { resolveLabel } from '../formspike/schema';
 import { WorkspaceAppSettings } from './workspaceapp/WorkspaceAppSettings';
+import { ModelExplorer } from './ModelExplorer';
 
 const TYPE_ICON: Record<string, React.ReactNode> = {
   form: <FormOutlined />, page: <LayoutOutlined />, service: <ApiOutlined />,
@@ -797,26 +798,30 @@ export function DesignShell({ identity, utility, onUtilityChange,
               </select>
             </div>
 
-            <div className="design-model-list">
-              {visibleModels.length === 0 && (
-                <p className="muted">{loading ? tr('common.loading01fc') : tr('design.noModels')}</p>
-              )}
-              {visibleModels.map((model) => (
-                <button key={`${model.type}/${model.key}`} type="button"
-                  title={`${TYPE_LABEL.get(model.type) ?? model.type} · ${model.key} · v${model.version}`}
-                  className={`def-item${selected?.key === model.key
-                    && selected?.type === model.type ? ' selected' : ''}`}
-                  onClick={() => openModel(model)}>
-                  <span className="def-icon" aria-hidden>{TYPE_ICON[model.type] ?? <AppstoreOutlined />}</span>
-                  <span className="def-main">
-                    <span className="key">{model.name}</span>
-                    <span className="meta">
-                      <code>{model.key}</code><span>v{model.version}</span>
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
+            {visibleModels.length === 0 && models.length > 0 ? (
+              <p className="muted">{tr('design.noModels')}</p>
+            ) : (
+              <ModelExplorer models={visibleModels} user={identity.user}
+                typeIcon={(model) => TYPE_ICON[model.type]
+                  ?? <AppstoreOutlined />}
+                onOpen={openModel}
+                onToggleStar={(model) => {
+                  void designApi.starModel(
+                    identity, model, !model.starred)
+                    .then((updated) => setModels((list) => list.map(
+                      (m) => (m.type === updated.type
+                        && m.key === updated.key ? updated : m))))
+                    .catch((e) => toastError(describe(e)));
+                }}
+                onToggleLock={(model) => {
+                  void designApi.lockModel(
+                    identity, model, !model.lockedBy)
+                    .then((updated) => setModels((list) => list.map(
+                      (m) => (m.type === updated.type
+                        && m.key === updated.key ? updated : m))))
+                    .catch((e) => toastError(describe(e)));
+                }} />
+            )}
           </section>
           </div>
         )}

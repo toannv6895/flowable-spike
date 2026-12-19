@@ -48,6 +48,13 @@ public class DesignModelEntity {
     private Instant createdAt;
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+    /** Explorer state [bundle tabs]: starred / locked / last editor. */
+    @Column(nullable = false)
+    private boolean starred;
+    @Column(name = "locked_by")
+    private String lockedBy;
+    @Column(name = "updated_by")
+    private String updatedBy;
 
     public DesignModelEntity() {
     }
@@ -81,4 +88,11 @@ public class DesignModelEntity {
     public int getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public boolean isStarred() { return starred; }
+    public void setStarred(boolean starred) { this.starred = starred; }
+    public String getLockedBy() { return lockedBy; }
+    public void setLockedBy(String lockedBy) { this.lockedBy = lockedBy; }
+    public String getUpdatedBy() { return updatedBy; }
+    public void setUpdatedBy(String updatedBy) { this.updatedBy = updatedBy; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }

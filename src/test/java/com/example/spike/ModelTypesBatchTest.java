@@ -779,7 +779,7 @@ class ModelTypesBatchTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Bad clause","templateFilter":
-                                 "{\\"bool\\":{\\"must\\":[{\\"range\\":{\\"startTime\\":{\\"gte\\":\\"2026-01-01\\"}}}]}}"}
+                                 "{\\"bool\\":{\\"must\\":[{\\"geo_distance\\":{\\"startTime\\":{\\"gte\\":\\"2026-01-01\\"}}}]}}"}
                                 """))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.errorCode")

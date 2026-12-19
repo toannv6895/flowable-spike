@@ -14,7 +14,9 @@ export interface ActionContent {
   mappedTypes?: string[]; mappedSubTypes?: string[];
   mappedStates?: string[]; mappedSubStates?: string[];
   permissionGroups?: string[]; permissionUserIdentityLinkTypes?: string[];
-  description?: string;
+  description?: string; confirmationMessage?: string;
+  labels?: Partial<Record<'vi' | 'en',
+    { name?: string; confirmation?: string }>>;
   [extra: string]: unknown;
 }
 
@@ -25,6 +27,8 @@ export interface QueryContent {
   parameters: Record<string, QueryParameter>;
   sortParameters?: Record<string, unknown>;
   templateFilter: string;
+  builder?: import('./queryBuilder').QueryBuilderState;
+  aggregations?: import('./queryBuilder').QueryAggregation[];
   [extra: string]: unknown;
 }
 
@@ -142,8 +146,22 @@ export function defaultContent(
         sourceIndex: 'case-instances',
         parameters: { state: { type: 'string', index: 0 } },
         sortParameters: {},
-        templateFilter: '{\n  "bool": {\n    "must": [\n'
-          + '      { "match_all": {} }\n    ]\n  }\n}',
+        builder: {
+          match: 'all',
+          conditions: [{
+            field: 'businessStatus', operator: 'eq',
+            parameter: 'state',
+          }],
+        },
+        aggregations: [
+          { name: 'byBusinessStatus', type: 'terms',
+            field: 'businessStatus', size: 10 },
+          { name: 'total', type: 'count' },
+        ],
+        templateFilter: '<#ftl output_format="JSON">\n'
+          + '{"bool":{"must":[<#if state?has_content>'
+          + '{"term":{"businessStatus":"${state?json_string}"}}'
+          + '</#if>]}}',
       };
     case 'security':
       return {

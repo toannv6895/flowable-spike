@@ -29,6 +29,7 @@ import org.apache.poi.xwpf.usermodel.XWPFRun;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -216,6 +217,114 @@ public class DocumentRenderService {
             return String.join("\n", lines);
         } catch (IOException | RuntimeException e) {
             throw renderFailed("Not a readable .docx: " + e.getMessage());
+        }
+    }
+
+
+    /** One editable template block [own-decision editor model]. */
+    public record Block(String type, String text,
+                        List<List<String>> rows) {
+    }
+
+    public static final String BLOCK_PARAGRAPH = "paragraph";
+    public static final String BLOCK_HEADING1 = "heading1";
+    public static final String BLOCK_HEADING2 = "heading2";
+    public static final String BLOCK_BULLET = "bullet";
+    public static final String BLOCK_TABLE = "table";
+
+    /** Extract editable blocks in document order (paragraphs + tables). */
+    public List<Block> extractBlocks(byte[] docxBytes) {
+        try (XWPFDocument document = new XWPFDocument(
+                new ByteArrayInputStream(docxBytes))) {
+            List<Block> blocks = new ArrayList<>();
+            for (IBodyElement element : document.getBodyElements()) {
+                if (element instanceof XWPFParagraph paragraph) {
+                    String style = paragraph.getStyle() == null
+                            ? "" : paragraph.getStyle();
+                    String text = paragraph.getText() == null
+                            ? "" : paragraph.getText();
+                    String type = BLOCK_PARAGRAPH;
+                    if (style.startsWith("Heading1")
+                            || "Title".equals(style)) {
+                        type = BLOCK_HEADING1;
+                    } else if (style.startsWith("Heading")) {
+                        type = BLOCK_HEADING2;
+                    } else if (style.contains("List")
+                            || style.contains("Bullet")) {
+                        type = BLOCK_BULLET;
+                        text = text.replaceFirst("^\u2022\\s*", "");
+                    }
+                    blocks.add(new Block(type, text, null));
+                } else if (element instanceof XWPFTable table) {
+                    List<List<String>> rows = new ArrayList<>();
+                    for (XWPFTableRow row : table.getRows()) {
+                        List<String> cells = new ArrayList<>();
+                        for (XWPFTableCell cell : row.getTableCells()) {
+                            cells.add(cell.getText() == null
+                                    ? "" : cell.getText());
+                        }
+                        rows.add(cells);
+                    }
+                    blocks.add(new Block(BLOCK_TABLE, "", rows));
+                }
+            }
+            return blocks;
+        } catch (IOException | RuntimeException e) {
+            throw renderFailed("Not a readable .docx: " + e.getMessage());
+        }
+    }
+
+    /** Rebuild a .docx from edited blocks (round-trip of extractBlocks). */
+    public byte[] buildDocxBlocks(List<Block> blocks) {
+        try (XWPFDocument document = new XWPFDocument();
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            for (Block block : blocks) {
+                if (BLOCK_TABLE.equals(block.type())) {
+                    List<List<String>> rows = block.rows() == null
+                            ? List.of() : block.rows();
+                    if (rows.isEmpty()) {
+                        continue;
+                    }
+                    int cols = rows.stream().mapToInt(List::size)
+                            .max().orElse(1);
+                    XWPFTable table = document.createTable(
+                            rows.size(), Math.max(1, cols));
+                    for (int r = 0; r < rows.size(); r++) {
+                        for (int c = 0; c < rows.get(r).size(); c++) {
+                            XWPFTableCell cell = table.getRow(r)
+                                    .getCell(c);
+                            cell.setText(rows.get(r).get(c));
+                        }
+                    }
+                    continue;
+                }
+                XWPFParagraph paragraph = document.createParagraph();
+                XWPFRun run = paragraph.createRun();
+                String text = block.text() == null ? "" : block.text();
+                switch (block.type() == null ? "" : block.type()) {
+                    case BLOCK_HEADING1 -> {
+                        paragraph.setStyle("Heading1");
+                        run.setBold(true);
+                        run.setFontSize(16);
+                    }
+                    case BLOCK_HEADING2 -> {
+                        paragraph.setStyle("Heading2");
+                        run.setBold(true);
+                        run.setFontSize(13);
+                    }
+                    case BLOCK_BULLET -> {
+                        paragraph.setStyle("ListBullet");
+                        text = "\u2022 " + text;
+                    }
+                    default -> {
+                    }
+                }
+                run.setText(text);
+            }
+            document.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw renderFailed("Could not build .docx: " + e.getMessage());
         }
     }
 

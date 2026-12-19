@@ -131,7 +131,9 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
-        return registry.saveModel(write(user, tenant, groups).effectiveTenant(), body);
+        var identity = write(user, tenant, groups);
+        return registry.saveModel(identity.effectiveTenant(), body,
+                identity.effectiveUser());
     }
 
     @GetMapping(ApiPaths.MODEL)
@@ -142,6 +144,33 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         return registry.getModel(read(user, tenant, groups).effectiveTenant(), key, type);
+    }
+
+    @PostMapping(ApiPaths.MODEL_STAR)
+    public Map<String, Object> starModel(
+            @PathVariable String key,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = write(user, tenant, groups);
+        return registry.setStarred(identity.effectiveTenant(),
+                text(body, "type"), key,
+                body != null && body.path("starred").asBoolean(false));
+    }
+
+    @PostMapping(ApiPaths.MODEL_LOCK)
+    public Map<String, Object> lockModel(
+            @PathVariable String key,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = write(user, tenant, groups);
+        return registry.setLocked(identity.effectiveTenant(),
+                text(body, "type"), key, identity.effectiveUser(),
+                identity.isAdmin() || identity.isDevMode(),
+                body != null && body.path("locked").asBoolean(false));
     }
 
     // --- app package ---

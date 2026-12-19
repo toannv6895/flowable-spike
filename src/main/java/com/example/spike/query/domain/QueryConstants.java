@@ -24,6 +24,13 @@ public final class QueryConstants {
     public static final Set<String> SOURCE_INDEXES =
             Set.of(SOURCE_CASE_INSTANCES, SOURCE_WORK_INSTANCES);
 
+    /** Aggregation types the builder/executor support [bundle + own]. */
+    public static final Set<String> AGGREGATION_TYPES = Set.of(
+            "terms", "count", "sum", "avg", "min", "max",
+            "dateHistogram");
+    public static final Set<String> DATE_INTERVALS = Set.of(
+            "day", "week", "month");
+
     public static final Set<String> PARAMETER_TYPES = Set.of(
             "string", "long", "integer", "double", "boolean", "date");
 
