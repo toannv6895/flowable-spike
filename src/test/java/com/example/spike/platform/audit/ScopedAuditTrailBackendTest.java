@@ -94,8 +94,9 @@ class ScopedAuditTrailBackendTest {
         JsonNode trail = ok(get("/api/work/audit-trail")
                 .param("scopeType", "cmmn").param("scopeId", caseId),
                 "alice", WORK, tenant);
-        assertThat(trail.path("total").asLong()).isEqualTo(3);
-        JsonNode entry = trail.path("items").get(0);
+        // 2 lifecycle entries (case/task created) + 3 written here.
+        assertThat(trail.path("total").asLong()).isEqualTo(5);
+        JsonNode entry = trail.path("items").get(2);
         assertThat(entry.path("id").asText()).isEqualTo("AUD-" + first);
         assertThat(entry.path("type").asText()).isEqualTo("approval");
         assertThat(entry.path("subType").asText()).isEqualTo("approved");
@@ -104,9 +105,9 @@ class ScopedAuditTrailBackendTest {
         assertThat(entry.path("correlationId").asText())
                 .isEqualTo("corr-" + suffix);
         assertThat(entry.has("payload")).isFalse();
-        assertThat(trail.path("items").get(1).path("creationType")
+        assertThat(trail.path("items").get(3).path("creationType")
                 .asText()).isEqualTo("system");
-        assertThat(trail.path("items").get(1).path("creatorId").isNull())
+        assertThat(trail.path("items").get(3).path("creatorId").isNull())
                 .isTrue();
 
         // Payload only on request, redacted at write time.
@@ -138,14 +139,15 @@ class ScopedAuditTrailBackendTest {
                 .param("scopeType", "cmmn").param("scopeId", caseId)
                 .param("page", "1").param("size", "2"),
                 "alice", WORK, tenant);
-        assertThat(page.path("total").asLong()).isEqualTo(3);
-        assertThat(page.path("items").size()).isEqualTo(1);
+        assertThat(page.path("total").asLong()).isEqualTo(5);
+        assertThat(page.path("items").size()).isEqualTo(2);
         assertThat(page.path("page").asInt()).isEqualTo(1);
 
         JsonNode typeInfo = ok(get("/api/work/audit-trail-type-info")
                 .param("scopeType", "cmmn").param("scopeId", caseId),
                 "alice", WORK, tenant);
-        assertThat(typeInfo.path("types").size()).isEqualTo(3);
+        // case + task lifecycle types plus the 3 written types.
+        assertThat(typeInfo.path("types").size()).isEqualTo(5);
         assertThat(typeInfo.path("types").get(0).path("type").asText())
                 .isEqualTo("approval");
         assertThat(typeInfo.path("types").get(0).path("subTypes").get(0)
@@ -187,7 +189,8 @@ class ScopedAuditTrailBackendTest {
                         .param("scopeId", caseId),
                 "alice", WORK, tenant))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(1));
+                // 2 lifecycle entries + the 1 written here.
+                .andExpect(jsonPath("$.total").value(3));
         mvc.perform(as(get("/api/work/audit-trail")
                         .param("scopeType", "cmmn")
                         .param("scopeId", caseId),

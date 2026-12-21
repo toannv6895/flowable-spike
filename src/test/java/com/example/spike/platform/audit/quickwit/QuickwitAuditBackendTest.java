@@ -160,14 +160,15 @@ class QuickwitAuditBackendTest {
                         tenant))
                 .andExpect(jsonPath("$.items.length()").value(0));
 
-        // Permission gate: ordinary group 403, system identity passes.
+        // Permission gate: ordinary group 403, empty identity 403
+        // (no system bypass on audit reads, wave1 hub-audit).
         mvc.perform(get("/api/audit/search")
                         .header("X-User", "bob")
                         .header("X-Tenant", tenant)
                         .header("X-Groups", "access-forms,approvers"))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/audit/search"))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
 
         mvc.perform(asHub(get("/api/audit/stats"), tenant))
                 .andExpect(status().isOk())
@@ -183,8 +184,7 @@ class QuickwitAuditBackendTest {
         mvc.perform(asHub(get("/api/hub/audit-index"), tenant))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.enabled").value(false))
-                .andExpect(jsonPath("$.index")
-                        .value(QuickwitConstants.DEFAULT_INDEX))
+                .andExpect(jsonPath("$.index").doesNotExist())
                 .andExpect(jsonPath("$.outbox.pending").value(1));
         mvc.perform(get("/api/hub/audit-index"))
                 .andExpect(status().isForbidden());
@@ -216,11 +216,11 @@ class QuickwitAuditBackendTest {
         assertThat(outboxRepository.findByAuditId(second).orElseThrow()
                 .getStatus()).isEqualTo(QuickwitConstants.PENDING);
 
-        // Second rebuild: everything already PENDING, nothing queued
-        // (the rebuild's own HUB audit row is scanned but pending).
+        // Second rebuild: everything already PENDING still counts as
+        // queued (it will relay), never queued=0 with pending rows.
         mvc.perform(asHub(post("/api/hub/audit-index/rebuild"), tenant))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.queued").value(0));
+                .andExpect(jsonPath("$.queued").value(3));
     }
 
     @Test
