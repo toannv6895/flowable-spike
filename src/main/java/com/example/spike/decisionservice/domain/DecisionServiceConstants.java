@@ -23,6 +23,8 @@ public final class DecisionServiceConstants {
             "[A-Za-z][A-Za-z0-9_-]*";
     public static final String SEED_KEY = "loanDecisionService";
     public static final String SEED_NAME = "Loan Decision Service";
+    /** DMN model key the seed decision service packages. */
+    public static final String SEED_DECISION_KEY = "loanDecision";
 
     public static final String ERR_NOT_FOUND =
             "DECISION_SERVICE_NOT_FOUND";

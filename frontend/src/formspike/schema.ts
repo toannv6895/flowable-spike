@@ -630,15 +630,6 @@ export const loanForm: FormSchema = {
       label: { vi: 'Mức hoàn thiện hồ sơ', en: 'Application completeness' }, value: 40,
     },
     {
-      id: 'c0image', type: 'image',
-      label: { vi: 'Ảnh minh họa khoản vay', en: 'Loan illustration' },
-      src: 'data:image/svg+xml;utf8,'
-        + '%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22120%22%3E'
-        + '%3Crect width=%22320%22 height=%22120%22 fill=%22%232563eb%22/%3E'
-        + '%3Ctext x=%2216%22 y=%2264%22 fill=%22white%22 font-size=%2220%22%3ELoan%3C/text%3E'
-        + '%3C/svg%3E',
-    },
-    {
       id: 'c1', span: 6, type: 'text', label: { vi: 'Người vay', en: 'Applicant' },
       variable: 'applicant', required: true,
       placeholder: { vi: 'Họ và tên', en: 'Full name' },
@@ -654,7 +645,13 @@ export const loanForm: FormSchema = {
     {
       id: 'c3', span: 6, type: 'select', label: { vi: 'Loại khoản vay', en: 'Loan type' },
       variable: 'loanType', required: true,
-      datasource: { type: 'masterData', collectionKey: 'businessTypes' },
+      // Giá trị mẫu 'personal' phải có nhãn theo locale; datasource
+      // masterData businessTypes (RETAIL/...) không chứa nó nên select
+      // hiện raw enum tiếng Anh trong locale VI (wave1 ui-7).
+      datasource: { type: 'static', options: [
+        { label: { vi: 'Cá nhân', en: 'Personal' }, value: 'personal' },
+        { label: { vi: 'Doanh nghiệp', en: 'Business' }, value: 'business' },
+      ] },
     },
     {
       id: 'c6', span: 6, type: 'date', label: { vi: 'Ngày giải ngân', en: 'Disbursement date' },

@@ -42,13 +42,47 @@ public class HubIdentityService {
 
     public Map<String, Object> audit(FormAccessControl.Identity identity,
                                      String category, String action,
+                                     String from, String to,
                                      int limit, int offset) {
         String tenant = support.tenant(identity);
-        int capped = Math.max(1, Math.min(limit, AuditDefaults.MAX_LIMIT));
+        // Date bounds are honoured here like every other audit
+        // endpoint (wave1b adv-6 retest): a reversed or malformed
+        // range is 400, never silently ignored into an unfiltered
+        // 200, and a valid range actually filters the query.
+        java.time.Instant fromInstant = parseBound(from);
+        java.time.Instant toInstant = parseBound(to);
+        try {
+            AuditDefaults.requirePage(limit, offset);
+            AuditDefaults.requireRange(fromInstant, toInstant);
+        } catch (IllegalArgumentException e) {
+            throw com.example.spike.hub.domain.HubException
+                    .invalid(e.getMessage());
+        }
+        int capped = Math.min(limit, AuditDefaults.MAX_LIMIT);
+        String wantedCategory;
+        try {
+            wantedCategory = AuditDefaults.requireCategory(category);
+        } catch (IllegalArgumentException e) {
+            throw com.example.spike.hub.domain.HubException
+                    .invalid(e.getMessage());
+        }
         List<UnifiedAuditService.AuditView> items = audit.query(tenant,
-                new UnifiedAuditService.Query(category, null, action, null,
-                        null, null, null, null, capped, Math.max(0, offset)));
+                new UnifiedAuditService.Query(wantedCategory, null, action, null,
+                        null, null, fromInstant, toInstant, capped, offset));
         return support.map("items", items, "categories",
                 AuditDefaults.CATEGORIES.stream().sorted().toList());
+    }
+
+    /** Strict bound: a malformed date is 400, never a widened query. */
+    private static java.time.Instant parseBound(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return java.time.Instant.parse(value.trim());
+        } catch (RuntimeException e) {
+            throw com.example.spike.hub.domain.HubException
+                    .invalid("Invalid date bound: " + value);
+        }
     }
 }

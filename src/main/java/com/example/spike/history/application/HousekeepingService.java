@@ -7,13 +7,19 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import com.example.spike.content.application.ContentService;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
 import com.example.spike.history.domain.HistoryConstants;
 import com.example.spike.history.domain.HistoryException;
+import com.example.spike.platform.audit.AuditDefaults;
+import com.example.spike.platform.audit.UnifiedAuditService;
 import com.example.spike.history.infrastructure.persistence.DecisionAuditRepository;
 import com.example.spike.history.infrastructure.persistence.HousekeepingConfigEntity;
 import com.example.spike.history.infrastructure.persistence.HousekeepingConfigRepository;
@@ -54,6 +60,73 @@ public class HousekeepingService {
     private static final Logger LOG =
             LoggerFactory.getLogger(HousekeepingService.class);
 
+    /** Manual real runs execute off-thread so the monitor can show
+     * progress and Stop Run can land mid-run [docs]. One run per
+     * tenant is already enforced, so a single worker is enough. */
+    private final ExecutorService runExecutor =
+            Executors.newSingleThreadExecutor(task -> {
+                Thread thread = new Thread(task, "housekeeping-run");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    /** Cooperative stop flags, checked between instances. */
+    private final Set<String> stopRequests =
+            ConcurrentHashMap.newKeySet();
+
+    /** Manual-run wizard filter [docs: scope type, definition,
+     * retention cutoff; name + batch size at confirm]. */
+    public record RunFilter(String scopeType, String definitionKey,
+                            Integer batchSize, String name) {
+        public static final RunFilter ALL =
+                new RunFilter(HistoryConstants.SCOPE_ALL, null, null,
+                        null);
+
+        public RunFilter normalized() {
+            String scope = scopeType == null || scopeType.isBlank()
+                    ? HistoryConstants.SCOPE_ALL
+                    : scopeType.trim().toLowerCase();
+            if (!HistoryConstants.HOUSEKEEPING_SCOPES.contains(scope)) {
+                throw HistoryException.invalid(
+                        "scopeType must be process, case or all");
+            }
+            String key = definitionKey == null
+                    || definitionKey.isBlank()
+                    ? null : definitionKey.trim();
+            if (batchSize != null && (batchSize < 1 || batchSize
+                    > HistoryConstants.MAX_INSTANCES_PER_RUN)) {
+                throw HistoryException.invalid("batchSize must be"
+                        + " between 1 and "
+                        + HistoryConstants.MAX_INSTANCES_PER_RUN);
+            }
+            String runName = name == null || name.isBlank() ? null
+                    : name.trim();
+            if (runName != null && runName.length() > 255) {
+                throw HistoryException.invalid(
+                        "name must be at most 255 characters");
+            }
+            return new RunFilter(scope, key, batchSize, runName);
+        }
+
+        /** Narrowing beyond "everything": one engine scope or a
+         * definition. Required before a real manual deletion
+         * [docs: at least one filter, never delete blindly]. */
+        boolean hasNarrowingFilter() {
+            String scope = scopeType == null ? ""
+                    : scopeType.trim().toLowerCase();
+            return HistoryConstants.SCOPE_PROCESS.equals(scope)
+                    || HistoryConstants.SCOPE_CASE.equals(scope)
+                    || (definitionKey != null
+                            && !definitionKey.isBlank());
+        }
+
+        int cap() {
+            return batchSize == null
+                    ? HistoryConstants.MAX_INSTANCES_PER_RUN
+                    : batchSize;
+        }
+    }
+
     private final HistoryService historyService;
     private final CmmnHistoryService cmmnHistoryService;
     private final DmnHistoryService dmnHistoryService;
@@ -63,6 +136,7 @@ public class HousekeepingService {
     private final ContentItemRepository contentItems;
     private final ContentService contentService;
     private final JdbcTemplate jdbc;
+    private final UnifiedAuditService audit;
     private final TransactionTemplate transactions;
     private final int defaultRetentionDays;
     private final boolean scheduleGloballyEnabled;
@@ -80,6 +154,7 @@ public class HousekeepingService {
             ContentItemRepository contentItems,
             ContentService contentService,
             JdbcTemplate jdbc,
+            UnifiedAuditService audit,
             TransactionTemplate transactions,
             @Value("${spike.housekeeping.retention-days:365}")
             int defaultRetentionDays,
@@ -100,6 +175,7 @@ public class HousekeepingService {
         this.contentItems = contentItems;
         this.contentService = contentService;
         this.jdbc = jdbc;
+        this.audit = audit;
         this.transactions = transactions;
         this.defaultRetentionDays = defaultRetentionDays;
         this.scheduleGloballyEnabled = scheduleGloballyEnabled;
@@ -118,18 +194,30 @@ public class HousekeepingService {
         view.put("scheduleEnabled", row.isScheduleEnabled());
         view.put("scheduleGloballyEnabled", scheduleGloballyEnabled);
         view.put("updatedBy", row.getUpdatedBy());
-        view.put("updatedAt", String.valueOf(row.getUpdatedAt()));
+        view.put("updatedAt", row.getUpdatedAt() == null ? null
+                : String.valueOf(row.getUpdatedAt()));
         return view;
     }
 
     public Map<String, Object> putConfig(String tenant, Integer retentionDays,
                                          Boolean scheduleEnabled,
                                          String actor) {
+        // An empty update is a caller error, not a SUCCESS audit
+        // row with a bumped updatedBy (wave1 adv-4).
+        if (retentionDays == null && scheduleEnabled == null) {
+            throw HistoryException.invalid(
+                    "retentionDays or scheduleEnabled is required");
+        }
         HousekeepingConfigEntity row = configRow(tenant);
         if (retentionDays != null) {
-            if (retentionDays < 0 || retentionDays > 3650) {
+            if (retentionDays < HistoryConstants.MIN_RETENTION_DAYS
+                    || retentionDays
+                            > HistoryConstants.MAX_RETENTION_DAYS) {
                 throw HistoryException.invalid(
-                        "retentionDays must be between 0 and 3650");
+                        "retentionDays must be between "
+                                + HistoryConstants.MIN_RETENTION_DAYS
+                                + " and "
+                                + HistoryConstants.MAX_RETENTION_DAYS);
             }
             row.setRetentionDays(retentionDays);
         }
@@ -139,6 +227,11 @@ public class HousekeepingService {
         row.setUpdatedBy(actor);
         row.setUpdatedAt(Instant.now());
         configs.save(row);
+        audit.record(tenant, AuditDefaults.HUB,
+                "housekeeping.config", actor, "housekeeping", null,
+                AuditDefaults.SUCCESS,
+                "retentionDays=" + row.getRetentionDays()
+                        + " scheduleEnabled=" + row.isScheduleEnabled());
         return config(tenant);
     }
 
@@ -146,14 +239,10 @@ public class HousekeepingService {
     public Map<String, Object> status(String tenant) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("config", config(tenant));
-        Map<String, Object> quickwit = new LinkedHashMap<>();
-        quickwit.put("enabled", quickwitEnabled);
-        quickwit.put("index", quickwitIndex);
-        quickwit.put("retentionDays", quickwitRetentionDays);
-        quickwit.put("note", "Quickwit drops whole splits older than "
-                + "retentionDays; audit rows deleted by housekeeping "
-                + "leave the projection on the next index rebuild");
-        view.put("quickwitRetention", quickwit);
+        Map<String, Object> projection = new LinkedHashMap<>();
+        projection.put("enabled", quickwitEnabled);
+        projection.put("retentionDays", quickwitRetentionDays);
+        view.put("projectionRetention", projection);
         List<HousekeepingRunEntity> last = runs
                 .findByTenantIdOrderByStartedAtDesc(
                         HistoryConstants.effectiveTenant(tenant),
@@ -165,19 +254,65 @@ public class HousekeepingService {
         return view;
     }
 
-    public Map<String, Object> listRuns(String tenant, int start, int size) {
-        List<Map<String, Object>> items = runs
-                .findByTenantIdOrderByStartedAtDesc(
-                        HistoryConstants.effectiveTenant(tenant),
-                        PageRequest.of(
-                                WorkHistoryService.pageStart(start)
-                                        / WorkHistoryService.pageSize(size),
-                                WorkHistoryService.pageSize(size)))
-                .stream().map(HousekeepingService::runView).toList();
+    public Map<String, Object> listRuns(String tenant, int start,
+                                        int size) {
+        return listRuns(tenant, start, size, null, null);
+    }
+
+    /** Monitor list, filterable by status and scope type [docs]. */
+    public Map<String, Object> listRuns(String tenant, int start,
+                                        int size, String status,
+                                        String scopeType) {
+        String effective = HistoryConstants.effectiveTenant(tenant);
+        String wantedStatus = status == null || status.isBlank()
+                ? null : status.trim().toUpperCase();
+        String wantedScope = scopeType == null || scopeType.isBlank()
+                ? null : scopeType.trim().toLowerCase();
+        if (wantedScope != null && !HistoryConstants
+                .HOUSEKEEPING_SCOPES.contains(wantedScope)) {
+            throw HistoryException.invalid(
+                    "scopeType must be process, case or all");
+        }
+        if (wantedStatus != null && !HistoryConstants.RUN_STATUSES
+                .contains(wantedStatus)) {
+            throw HistoryException.invalid(
+                    "status must be RUNNING, COMPLETED, FAILED"
+                            + " or STOPPED");
+        }
+        int pageSize = WorkHistoryService.pageSize(size);
+        var pageable = PageRequest.of(
+                WorkHistoryService.pageStart(start) / pageSize,
+                pageSize);
+        List<HousekeepingRunEntity> rows;
+        long total;
+        if (wantedStatus != null && wantedScope != null) {
+            rows = runs
+                    .findByTenantIdAndStatusAndScopeTypeOrderByStartedAtDesc(
+                            effective, wantedStatus, wantedScope,
+                            pageable);
+            total = runs.countByTenantIdAndStatusAndScopeType(
+                    effective, wantedStatus, wantedScope);
+        } else if (wantedStatus != null) {
+            rows = runs.findByTenantIdAndStatusOrderByStartedAtDesc(
+                    effective, wantedStatus, pageable);
+            total = runs.countByTenantIdAndStatus(effective,
+                    wantedStatus);
+        } else if (wantedScope != null) {
+            rows = runs.findByTenantIdAndScopeTypeOrderByStartedAtDesc(
+                    effective, wantedScope, pageable);
+            total = runs.countByTenantIdAndScopeType(effective,
+                    wantedScope);
+        } else {
+            rows = runs.findByTenantIdOrderByStartedAtDesc(effective,
+                    pageable);
+            total = runs.countByTenantId(effective);
+        }
         Map<String, Object> view = new LinkedHashMap<>();
-        view.put("items", items);
+        view.put("items", rows.stream()
+                .map(HousekeepingService::runView).toList());
+        view.put("total", total);
         view.put("start", WorkHistoryService.pageStart(start));
-        view.put("size", WorkHistoryService.pageSize(size));
+        view.put("size", pageSize);
         return view;
     }
 
@@ -204,32 +339,175 @@ public class HousekeepingService {
                                    boolean dryRun,
                                    Integer retentionOverride,
                                    String trigger) {
-        String effective = HistoryConstants.effectiveTenant(tenant);
-        int retention = retentionOverride != null ? retentionOverride
-                : configRow(tenant).getRetentionDays();
-        if (retention < 0 || retention > 3650) {
-            throw HistoryException.invalid(
-                    "retentionDays must be between 0 and 3650");
+        return run(tenant, actor, dryRun, retentionOverride, trigger,
+                RunFilter.ALL);
+    }
+
+    public Map<String, Object> run(String tenant, String actor,
+                                   boolean dryRun,
+                                   Integer retentionOverride,
+                                   String trigger, RunFilter filter) {
+        if (HistoryConstants.TRIGGER_MANUAL.equals(trigger)) {
+            requireManualFilter(filter);
+            if (!dryRun) {
+                requirePreviewNonEmpty(tenant, retentionOverride,
+                        filter);
+            }
         }
+        HousekeepingRunEntity run = createRun(tenant, actor, dryRun,
+                retentionOverride, trigger, filter);
+        executeRun(run, actor, filter.normalized());
+        return runView(run);
+    }
+
+    /**
+     * Wizard preview [docs: live preview of matching instances
+     * before anything is deleted]: exact counts plus a small sample
+     * (name/definition/finish time, no raw ids), no run row, no
+     * deletion. The run may only start from a preview that found
+     * something — enforced server-side in run/startRun, not only
+     * by the UI disabling its button.
+     */
+    public Map<String, Object> preview(String tenant,
+                                       Integer retentionOverride,
+                                       RunFilter filter) {
+        requireManualFilter(filter);
+        RunFilter normalized = filter.normalized();
+        int retention = retentionDays(tenant, retentionOverride);
+        Instant cutoff = Instant.now().minus(Duration.ofDays(retention));
+        List<Map<String, Object>> sample = new ArrayList<>();
+        Counts counts = execute(
+                HistoryConstants.effectiveTenant(tenant), cutoff, true,
+                null, normalized, sample);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("retentionDays", retention);
+        view.put("cutoff", String.valueOf(cutoff));
+        view.put("scopeType", normalized.scopeType());
+        view.put("definitionKey", normalized.definitionKey());
+        view.put("counts", counts.toMap());
+        view.put("sample", sample);
+        view.put("truncated", counts.truncated);
+        return view;
+    }
+
+    /**
+     * Start a manual real run off-thread [docs: run appears in the
+     * list, detail shows progress, Stop Run while in progress].
+     * Returns the RUNNING row immediately.
+     */
+    public Map<String, Object> startRun(String tenant, String actor,
+                                        Integer retentionOverride,
+                                        RunFilter filter) {
+        requireManualFilter(filter);
+        requirePreviewNonEmpty(tenant, retentionOverride, filter);
+        HousekeepingRunEntity run = createRun(tenant, actor, false,
+                retentionOverride, HistoryConstants.TRIGGER_MANUAL,
+                filter);
+        RunFilter normalized = filter.normalized();
+        runExecutor.submit(() -> executeRun(run, actor, normalized));
+        return runView(run);
+    }
+
+    /** Stop an in-progress run [docs]; partial counts are kept. */
+    public Map<String, Object> stopRun(String tenant, String runId,
+                                       String actor) {
+        HousekeepingRunEntity run = runs.findByTenantIdAndId(
+                        HistoryConstants.effectiveTenant(tenant), runId)
+                .orElseThrow(() ->
+                        HistoryException.notFound("Housekeeping run"));
+        if (!HistoryConstants.RUN_RUNNING.equals(run.getStatus())) {
+            throw HistoryException.conflict(
+                    "Housekeeping run is not running");
+        }
+        stopRequests.add(run.getId());
+        audit.record(run.getTenantId(), AuditDefaults.HUB,
+                "housekeeping.stop", actor, "housekeeping", run.getId(),
+                AuditDefaults.SUCCESS, "stop requested");
+        return runView(run);
+    }
+
+    /**
+     * Server-side wizard gate [docs]: every manual preview, dry-run
+     * and real run needs a narrowing filter (process/case scope or
+     * a definition) — the UI disabling a button is not enforcement,
+     * and scope "all" alone is not a filter, not even to preview
+     * (wave1 regression: preview/dry "all" counted the whole
+     * tenant). Scheduled cleaning keeps its own config-gated path.
+     */
+    public static void requireManualFilter(RunFilter filter) {
+        if (filter == null || !filter.hasNarrowingFilter()) {
+            throw HistoryException.invalid(
+                    "A filter is required: choose scopeType"
+                            + " (process or case) or definitionKey");
+        }
+    }
+
+    /** Real manual run only from a non-empty preview, recomputed
+     * server-side at start time [docs]. */
+    private void requirePreviewNonEmpty(String tenant,
+                                        Integer retentionOverride,
+                                        RunFilter filter) {
+        int retention = retentionDays(tenant, retentionOverride);
+        Instant cutoff = Instant.now().minus(Duration.ofDays(retention));
+        Counts counts = execute(
+                HistoryConstants.effectiveTenant(tenant), cutoff, true,
+                null, filter.normalized(), null);
+        if (counts.processInstances + counts.caseInstances == 0) {
+            throw HistoryException.invalid(
+                    "No completed instances match this filter");
+        }
+    }
+
+    private int retentionDays(String tenant, Integer override) {
+        int retention = override != null ? override
+                : configRow(tenant).getRetentionDays();
+        if (retention < HistoryConstants.MIN_RETENTION_DAYS
+                || retention > HistoryConstants.MAX_RETENTION_DAYS) {
+            throw HistoryException.invalid(
+                    "retentionDays must be between "
+                            + HistoryConstants.MIN_RETENTION_DAYS
+                            + " and "
+                            + HistoryConstants.MAX_RETENTION_DAYS);
+        }
+        return retention;
+    }
+
+    private HousekeepingRunEntity createRun(String tenant, String actor,
+                                            boolean dryRun,
+                                            Integer retentionOverride,
+                                            String trigger,
+                                            RunFilter filter) {
+        String effective = HistoryConstants.effectiveTenant(tenant);
+        RunFilter normalized = filter.normalized();
+        int retention = retentionDays(tenant, retentionOverride);
         if (runs.existsByTenantIdAndStatus(effective,
                 HistoryConstants.RUN_RUNNING)) {
             throw HistoryException.conflict(
                     "A housekeeping run is already running for this tenant");
         }
-        Instant cutoff = Instant.now().minus(Duration.ofDays(retention));
         HousekeepingRunEntity run = new HousekeepingRunEntity();
         run.setId(UUID.randomUUID().toString());
         run.setTenantId(effective);
         run.setTriggerType(trigger);
         run.setDryRun(dryRun);
         run.setRetentionDays(retention);
-        run.setCutoff(cutoff);
+        run.setCutoff(Instant.now().minus(Duration.ofDays(retention)));
         run.setStatus(HistoryConstants.RUN_RUNNING);
         run.setStartedBy(actor);
         run.setStartedAt(Instant.now());
+        run.setName(normalized.name());
+        run.setScopeType(normalized.scopeType());
+        run.setDefinitionKey(normalized.definitionKey());
+        run.setBatchSize(normalized.batchSize());
         runs.save(run);
+        return run;
+    }
+
+    private void executeRun(HousekeepingRunEntity run, String actor,
+                            RunFilter filter) {
         try {
-            Counts counts = execute(effective, cutoff, dryRun, run);
+            Counts counts = execute(run.getTenantId(), run.getCutoff(),
+                    run.isDryRun(), run, filter, null);
             run.setProcessInstances(counts.processInstances);
             run.setCaseInstances(counts.caseInstances);
             run.setAuditRows(counts.auditRows);
@@ -238,16 +516,35 @@ public class HousekeepingService {
             run.setIndexRows(counts.indexRows);
             run.setDecisionRows(counts.decisionRows);
             run.setTruncated(counts.truncated);
-            run.setStatus(HistoryConstants.RUN_COMPLETED);
+            run.setStatus(counts.stopped
+                    ? HistoryConstants.RUN_STOPPED
+                    : HistoryConstants.RUN_COMPLETED);
         } catch (RuntimeException e) {
             LOG.warn("Housekeeping run {} failed: {}", run.getId(),
                     e.getMessage());
             run.setStatus(HistoryConstants.RUN_FAILED);
             run.setErrorMessage(String.valueOf(e.getMessage()));
+        } finally {
+            stopRequests.remove(run.getId());
         }
         run.setFinishedAt(Instant.now());
         runs.save(run);
-        return runView(run);
+        boolean failed = HistoryConstants.RUN_FAILED.equals(
+                run.getStatus());
+        audit.record(run.getTenantId(), AuditDefaults.HUB,
+                run.isDryRun() ? "housekeeping.dryRun"
+                        : "housekeeping.run",
+                actor, "housekeeping", run.getId(),
+                failed ? AuditDefaults.FAILURE : AuditDefaults.SUCCESS,
+                "retentionDays=" + run.getRetentionDays()
+                        + " scopeType=" + run.getScopeType()
+                        + " processInstances="
+                        + run.getProcessInstances()
+                        + " caseInstances=" + run.getCaseInstances()
+                        + (HistoryConstants.RUN_STOPPED.equals(
+                                run.getStatus()) ? " stopped=true" : "")
+                        + (failed ? " error=housekeeping run failed"
+                                : ""));
     }
 
     /** Scheduled cleaning; inert unless globally + per-tenant enabled. */
@@ -279,6 +576,7 @@ public class HousekeepingService {
         long indexRows;
         long decisionRows;
         boolean truncated;
+        boolean stopped;
 
         Map<String, Object> toMap() {
             Map<String, Object> map = new LinkedHashMap<>();
@@ -298,50 +596,102 @@ public class HousekeepingService {
         Instant cutoff = Instant.now()
                 .minus(Duration.ofDays(retentionDays));
         return execute(HistoryConstants.effectiveTenant(tenant), cutoff,
-                true, null);
+                true, null, RunFilter.ALL, null);
     }
 
     private Counts execute(String tenant, Instant cutoff, boolean dryRun,
-                           HousekeepingRunEntity run) {
+                           HousekeepingRunEntity run, RunFilter filter,
+                           List<Map<String, Object>> sample) {
         Counts counts = new Counts();
         Date cutoffDate = Date.from(cutoff);
-        List<String> processIds = historyService
+        int cap = filter.cap();
+        boolean wantProcess = !HistoryConstants.SCOPE_CASE
+                .equals(filter.scopeType());
+        boolean wantCase = !HistoryConstants.SCOPE_PROCESS
+                .equals(filter.scopeType());
+        var processQuery = historyService
                 .createHistoricProcessInstanceQuery()
-                .finishedBefore(cutoffDate)
+                .finishedBefore(cutoffDate);
+        if (filter.definitionKey() != null) {
+            processQuery.processDefinitionKey(filter.definitionKey());
+        }
+        List<org.flowable.engine.history.HistoricProcessInstance>
+                processes = !wantProcess ? List.of() : processQuery
                 .orderByProcessInstanceEndTime().asc()
-                .listPage(0, HistoryConstants.MAX_INSTANCES_PER_RUN + 1)
+                .listPage(0, cap + 1)
                 .stream()
                 .filter(instance -> HistoryConstants.tenantMatches(
                         tenant, instance.getTenantId()))
-                .map(instance -> instance.getId()).toList();
-        List<String> caseIds = cmmnHistoryService
+                .toList();
+        var caseQuery = cmmnHistoryService
                 .createHistoricCaseInstanceQuery()
-                .finishedBefore(cutoffDate)
+                .finishedBefore(cutoffDate);
+        if (filter.definitionKey() != null) {
+            caseQuery.caseDefinitionKey(filter.definitionKey());
+        }
+        List<org.flowable.cmmn.api.history.HistoricCaseInstance>
+                cases = !wantCase ? List.of() : caseQuery
                 .orderByEndTime().asc()
-                .listPage(0, HistoryConstants.MAX_INSTANCES_PER_RUN + 1)
+                .listPage(0, cap + 1)
                 .stream()
                 .filter(instance -> HistoryConstants.tenantMatches(
                         tenant, instance.getTenantId()))
-                .map(instance -> instance.getId()).toList();
-        if (processIds.size() > HistoryConstants.MAX_INSTANCES_PER_RUN) {
+                .toList();
+        if (processes.size() > cap) {
             counts.truncated = true;
-            processIds = processIds.subList(0,
-                    HistoryConstants.MAX_INSTANCES_PER_RUN);
+            processes = processes.subList(0, cap);
         }
-        if (caseIds.size() > HistoryConstants.MAX_INSTANCES_PER_RUN) {
+        if (cases.size() > cap) {
             counts.truncated = true;
-            caseIds = caseIds.subList(0,
-                    HistoryConstants.MAX_INSTANCES_PER_RUN);
+            cases = cases.subList(0, cap);
         }
-        for (String id : processIds) {
+        for (var instance : processes) {
+            if (stopRequested(run)) {
+                counts.stopped = true;
+                return counts;
+            }
             counts.processInstances++;
-            cleanInstance(tenant, id, true, dryRun, counts);
+            addSample(sample, HistoryConstants.SCOPE_PROCESS,
+                    instance.getName(),
+                    instance.getProcessDefinitionKey(),
+                    instance.getEndTime());
+            cleanInstance(tenant, instance.getId(), true, dryRun,
+                    counts);
         }
-        for (String id : caseIds) {
+        for (var instance : cases) {
+            if (stopRequested(run)) {
+                counts.stopped = true;
+                return counts;
+            }
             counts.caseInstances++;
-            cleanInstance(tenant, id, false, dryRun, counts);
+            addSample(sample, HistoryConstants.SCOPE_CASE,
+                    instance.getName(),
+                    instance.getCaseDefinitionKey(),
+                    instance.getEndTime());
+            cleanInstance(tenant, instance.getId(), false, dryRun,
+                    counts);
         }
         return counts;
+    }
+
+    private boolean stopRequested(HousekeepingRunEntity run) {
+        return run != null && stopRequests.contains(run.getId());
+    }
+
+    private static void addSample(List<Map<String, Object>> sample,
+                                  String type, String name,
+                                  String definitionKey, Date endTime) {
+        if (sample == null || sample.size()
+                >= HistoryConstants.PREVIEW_SAMPLE_SIZE) {
+            return;
+        }
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("type", type);
+        row.put("name", name);
+        row.put("definitionKey", definitionKey);
+        row.put("finishedAt", endTime == null ? null
+                : endTime.toInstant().toString());
+        sample.add(row);
     }
 
     private void cleanInstance(String tenant, String instanceId,
@@ -538,7 +888,6 @@ public class HousekeepingService {
             row.setTenantId(effective);
             row.setRetentionDays(defaultRetentionDays);
             row.setScheduleEnabled(false);
-            row.setUpdatedAt(Instant.now());
             return row;
         });
     }
@@ -565,6 +914,10 @@ public class HousekeepingService {
         counts.put("indexRows", run.getIndexRows());
         counts.put("decisionRows", run.getDecisionRows());
         view.put("counts", counts);
+        view.put("name", run.getName());
+        view.put("scopeType", run.getScopeType());
+        view.put("definitionKey", run.getDefinitionKey());
+        view.put("batchSize", run.getBatchSize());
         view.put("truncated", run.isTruncated());
         view.put("errorMessage", run.getErrorMessage());
         return view;

@@ -26,6 +26,9 @@ public interface ContentItemRepository extends JpaRepository<ContentItemEntity, 
 
     List<ContentItemEntity> findByTenantIdAndTaskId(String tenantId, String taskId);
 
+    List<ContentItemEntity> findByTenantIdAndTaskIdIn(String tenantId,
+                                                      Collection<String> taskIds);
+
     List<ContentItemEntity> findByTenantIdAndScopeId(String tenantId,
                                                      String scopeId);
 

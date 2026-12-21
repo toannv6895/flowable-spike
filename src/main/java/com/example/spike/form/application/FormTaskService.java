@@ -7,6 +7,8 @@ import java.util.Map;
 import com.example.spike.assignment.application.AuthorityEnforcementService;
 import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.security.abac.AbacResourceService;
+import com.example.spike.work.infrastructure.persistence.WorkTaskHistoryEntity;
+import com.example.spike.work.infrastructure.persistence.WorkTaskHistoryRepository;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.form.domain.FormException;
@@ -51,6 +53,7 @@ public class FormTaskService {
     private final AuthorityEnforcementService authorityEnforcement;
     private final SecurityPolicyService securityPolicies;
     private final AbacResourceService abacResources;
+    private final WorkTaskHistoryRepository taskHistory;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormTaskService(TaskService taskService, RepositoryService repositoryService,
@@ -58,7 +61,8 @@ public class FormTaskService {
                            FormDefinitionService definitionService, FormSubmissionService submissionService,
                            AuthorityEnforcementService authorityEnforcement,
                            SecurityPolicyService securityPolicies,
-                           AbacResourceService abacResources) {
+                           AbacResourceService abacResources,
+                           WorkTaskHistoryRepository taskHistory) {
         this.taskService = taskService;
         this.repositoryService = repositoryService;
         this.cmmnTaskService = cmmnTaskService;
@@ -68,6 +72,7 @@ public class FormTaskService {
         this.authorityEnforcement = authorityEnforcement;
         this.securityPolicies = securityPolicies;
         this.abacResources = abacResources;
+        this.taskHistory = taskHistory;
     }
 
     private void enforceAbac(String tenantId, ResolvedTask resolved,
@@ -94,6 +99,7 @@ public class FormTaskService {
                                         java.util.Set<String> groups) {
         ResolvedTask resolved = resolve(tenantId, taskId);
         enforceAbac(tenantId, resolved, actor, groups, "view");
+        requireInvolved(resolved, actor, groups);
         JsonNode definition = definition(tenantId, resolved);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("taskId", resolved.task().getId());
@@ -104,6 +110,47 @@ public class FormTaskService {
         JsonNode outcomes = definition.get(FormFields.OUTCOMES);
         view.put("outcomes", outcomes == null ? objectMapper.createArrayNode() : outcomes);
         return view;
+    }
+
+    /**
+     * Object-level read gate (wave1 adv-1): form definition +
+     * variables only for assignee/owner/candidate/participant/
+     * admin, or anyone for an unassigned pool task with no
+     * designated candidates. Fail-closed like comments/documents.
+     */
+    private void requireInvolved(ResolvedTask resolved, String actor,
+                                 java.util.Set<String> groups) {
+        if (groups != null && groups.contains("admin")) {
+            return;
+        }
+        Task task = resolved.task();
+        if (actor != null && !actor.isBlank()
+                && (actor.equals(task.getAssignee())
+                        || actor.equals(task.getOwner()))) {
+            return;
+        }
+        var links = resolved.cmmn()
+                ? cmmnTaskService.getIdentityLinksForTask(task.getId())
+                : taskService.getIdentityLinksForTask(task.getId());
+        boolean hasCandidate = false;
+        for (var link : links) {
+            if ("candidate".equals(link.getType())) {
+                hasCandidate = true;
+            }
+            if (actor != null && actor.equals(link.getUserId())
+                    || (link.getGroupId() != null && groups != null
+                            && groups.contains(link.getGroupId()))) {
+                return;
+            }
+        }
+        boolean unassigned = task.getAssignee() == null
+                || task.getAssignee().isBlank();
+        if (unassigned && !hasCandidate
+                && actor != null && !actor.isBlank()) {
+            return;
+        }
+        throw new FormException(ErrorCodes.FORBIDDEN, 403,
+                "You are not involved in this task");
     }
 
     @Transactional
@@ -119,6 +166,15 @@ public class FormTaskService {
                                                        java.util.Set<String> groups) {
         ResolvedTask resolved = resolve(tenantId, taskId);
         enforceAbac(tenantId, resolved, actor, groups, "complete");
+        // Object-level authorization: only the assignee (or an
+        // admin/manager) may submit/complete, policy or not.
+        String assignee = resolved.task().getAssignee();
+        boolean admin = groups != null && groups.contains("admin");
+        if (assignee != null && !assignee.isBlank() && !admin
+                && !assignee.equals(actor)) {
+            throw new FormException(ErrorCodes.FORBIDDEN, 403,
+                    "Only the assignee can complete this task");
+        }
         // Claim-first [public-docs]: an unassigned task cannot be
         // completed; the Work UI shows Claim instead of outcomes.
         if (resolved.task().getAssignee() == null
@@ -143,17 +199,82 @@ public class FormTaskService {
                 objectMapper.convertValue(submission.variables(), new TypeReference<Map<String, Object>>() {
                 }));
         completionVariables.put(FormDefaults.OUTCOME_VARIABLE, outcome);
-        // Cascade: completing a parent closes its open subtasks.
-        taskService.createTaskQuery().list().stream()
-                .filter(t -> taskId.equals(t.getParentTaskId()))
-                .toList()
-                .forEach(sub -> taskService.complete(sub.getId()));
+        boolean delegationPending = resolved.task().getDelegationState()
+                != null && "PENDING".equals(
+                        resolved.task().getDelegationState().name());
+        if (delegationPending) {
+            // Delegatee submit resolves back to the owner; the task
+            // stays open (no completion, no subtask cascade).
+            taskService.resolveTask(taskId, completionVariables);
+            return submission.withResolved(true);
+        }
+        // Cascade: completing a parent closes its open subtasks;
+        // audit names the actor who closed them (wave1 adv-4).
+        taskService.getSubTasks(taskId).forEach(sub -> {
+            taskService.complete(sub.getId());
+            try {
+                taskHistory.save(new WorkTaskHistoryEntity(
+                        sub.getId(), sub.getTenantId(),
+                        "USER_TASK_COMPLETED", actor, sub.getName(),
+                        java.time.Instant.now()));
+            } catch (RuntimeException ignored) {
+                // History never fails the mutation.
+            }
+        });
         if (resolved.cmmn()) {
             cmmnTaskService.complete(taskId, completionVariables);
         } else {
             taskService.complete(taskId, completionVariables);
         }
         return submission;
+    }
+
+    /**
+     * Validate a completion that arrives through the Work actions
+     * endpoint instead of the form submit endpoint (wave1b
+     * runtime-1): a task with a form may only complete when the
+     * merged variables (saved draft + submitted) satisfy the form,
+     * exactly like submit — no back door around required fields.
+     * Returns the cleaned completion variables, or {@code null}
+     * when the task has no form (plain complete stays allowed).
+     * Throws 422 with problems when invalid; nothing completes.
+     */
+    @Transactional
+    public Map<String, Object> validateCompletion(String tenantId,
+            String taskId, String outcome,
+            Map<String, Object> variables, String actor) {
+        Task task = taskService.createTaskQuery().taskId(taskId)
+                .singleResult();
+        if (task == null) {
+            task = cmmnTaskService.createTaskQuery().taskId(taskId)
+                    .singleResult();
+        }
+        if (task == null || formKeyFor(task) == null) {
+            return null;
+        }
+        ResolvedTask resolved = resolve(tenantId, taskId);
+        JsonNode definition = definition(tenantId, resolved);
+        Map<String, Object> merged = new LinkedHashMap<>(
+                currentVariables(resolved));
+        if (variables != null) {
+            merged.putAll(variables);
+        }
+        String effectiveOutcome = outcome;
+        if ((effectiveOutcome == null || effectiveOutcome.isBlank())
+                && merged.get(FormDefaults.OUTCOME_VARIABLE)
+                        instanceof String fromVars
+                && !fromVars.isBlank()) {
+            effectiveOutcome = fromVars;
+        }
+        var submission = submissionService.submitAgainst(tenantId,
+                definition, effectiveOutcome,
+                objectMapper.valueToTree(merged), actor, taskId);
+        Map<String, Object> cleaned = new LinkedHashMap<>(
+                objectMapper.convertValue(submission.variables(),
+                        new TypeReference<Map<String, Object>>() {
+                        }));
+        cleaned.put(FormDefaults.OUTCOME_VARIABLE, effectiveOutcome);
+        return cleaned;
     }
 
     /**
@@ -275,9 +396,15 @@ public class FormTaskService {
     }
 
     private Map<String, Object> currentVariables(ResolvedTask resolved) {
-        Map<String, Object> variables = resolved.cmmn()
-                ? cmmnTaskService.getVariables(resolved.task().getId())
-                : taskService.getVariables(resolved.task().getId());
+        Map<String, Object> variables = new java.util.LinkedHashMap<>(
+                resolved.cmmn()
+                        ? cmmnTaskService.getVariables(
+                                resolved.task().getId())
+                        : taskService.getVariables(
+                                resolved.task().getId()));
+        // Internal draft metadata saved by older versions is not a
+        // business field and never shows in form variables.
+        variables.remove("draftSavedAt");
         return VariableViews.jsonSafeMap(variables);
     }
 }

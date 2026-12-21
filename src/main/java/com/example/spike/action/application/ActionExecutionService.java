@@ -43,8 +43,21 @@ public class ActionExecutionService {
                                   Set<String> groups, String scopeType,
                                   String scopeId, String definitionKey,
                                   String state, String channel) {
-        ScopeInfo scope = scopes.resolve(tenant, scopeType, scopeId,
-                userId, groups);
+        ScopeInfo scope;
+        try {
+            scope = scopes.resolve(tenant, scopeType, scopeId,
+                    userId, groups);
+        } catch (ActionException e) {
+            // Menu is a read for rendering: a completed/closed (or
+            // other-tenant) scope instance simply has no actions.
+            // Returning 404 here made opening a completed task
+            // detail fire a failed quick-menu request (wave1
+            // regression-qa-ui-2). Execute still 404s.
+            if (e.getStatus() == 404) {
+                return List.of();
+            }
+            throw e;
+        }
         Query query = new Query(scopeType, definitionKey, state, channel,
                 scope);
         return availability.available(tenant, userId, groups, query,

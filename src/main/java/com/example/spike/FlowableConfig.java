@@ -16,6 +16,10 @@ public class FlowableConfig {
     @Bean
     public EngineConfigurationConfigurer<CmmnEngineConfiguration> cmmnConfigurer() {
         return configuration -> {
+            // CMMN async continuations/timer listeners fire on
+            // their own, same as BPMN (wave1b inspect runtime-2);
+            // never gated on sla.timer.mode.
+            configuration.setAsyncExecutorActivate(true);
             configuration.setDisableCmmnXmlValidation(true);
             configuration.setEnableSafeCmmnXml(false);
         };

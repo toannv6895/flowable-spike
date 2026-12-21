@@ -4,7 +4,7 @@
   --surface-2: #1e2740;
   --border: #2a3552;
   --text: #e8ecf6;
-  --muted: #93a0bd;
+  --muted: #52616c;
   --accent: #4f8cff;
   --accent-2: #7c5cff;
   --success: #2fbf71;
@@ -67,6 +67,19 @@ pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px
 .btn.secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
 .btn.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
+/* §13 hệ button chung (Olivia 2026-12-21): mọi màn hình dùng
+   .ui-btn + variant, primary teal duy nhất khớp token antd
+   colorPrimary #0e7490; không button HTML thô tự chế. */
+.ui-btn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border-radius:6px;border:1px solid var(--border,#cbd5e1);background:var(--surface,#fff);color:var(--text,#1f2937);font:inherit;cursor:pointer;white-space:nowrap}
+.ui-btn:hover:not(:disabled){border-color:#0e7490;color:#0e7490}
+.ui-btn:focus-visible,.icon-btn:focus-visible,.inspect-view-tabs button:focus-visible,.inspect-row:focus-visible{outline:2px solid #0e7490;outline-offset:1px}
+.ui-btn:disabled{opacity:.45;cursor:not-allowed}
+.ui-btn.primary{background:#0e7490;border-color:#0e7490;color:#fff}
+.ui-btn.primary:hover:not(:disabled){background:#155e75;border-color:#155e75;color:#fff}
+.ui-btn.ghost{border-color:transparent;background:transparent}
+.ui-btn.danger{color:#b42318;border-color:#f0b4b4;background:#fff5f5}
+.ui-btn.danger:hover:not(:disabled){border-color:#b42318;color:#b42318}
+.ui-btn.link{border-color:transparent;background:transparent;color:#0e7490;padding:2px 4px;min-height:0}
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
@@ -610,11 +623,11 @@ button.bpmn-palette-title {
   --surface-2: #f7f9fa;
   --border: #dde3e6;
   --text: #24313a;
-  --muted: #7a8791;
+  --muted: #52616c;
   --accent: #0e7490;
   --accent-2: #0e7490;
   --success: #1a9e54;
-  --danger: #d64545;
+  --danger: #c62f3b;
   --warning: #d9930d;
   --radius: 6px;
 }
@@ -890,7 +903,8 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .bpmn-search-results button:hover { background: var(--surface-2); }
 .bpmn-minimap { position: absolute; right: 10px; bottom: 10px; width: 190px; height: 120px; background: rgba(255,255,255,.92); border: 1px solid var(--border); z-index: 5; }
 .bpmn-minimap rect { cursor: pointer; }
-.bpmn-problem-link { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-align: left; }
+.bpmn-problem-link { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-align: left; color: var(--text); }
+.bpmn-problem-link:disabled { color: var(--text); opacity: 1; cursor: default; }
 .bpmn-diff { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px; }
 .bpmn-diff-item { border: 1px solid var(--border); background: #fff; border-radius: 999px; padding: 2px 8px; cursor: pointer; font: inherit; font-size: 12px; }
 .bpmn-diff-item.add { color: #237804; } .bpmn-diff-item.remove { color: #a8071a; } .bpmn-diff-item.change { color: #ad6800; }
@@ -1011,7 +1025,7 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .lifecycle-chevron { width:220px; box-sizing:border-box; min-height:38px; display:flex; align-items:center; gap:8px; padding:6px 16px 6px 24px; border:0; background:#eef2f4; color:#54656f; font:inherit; font-weight:600; font-size:13px; text-align:left; cursor:pointer; clip-path:polygon(0 0,calc(100% - 13px) 0,100% 50%,calc(100% - 13px) 100%,0 100%,13px 50%); }
 .lifecycle-chevron:first-child { clip-path:polygon(0 0,calc(100% - 13px) 0,100% 50%,calc(100% - 13px) 100%,0 100%); padding-left:14px; border-radius:8px 0 0 8px; }
 .lifecycle-chevron.selected, .lifecycle-chevron.runtime.active { background:var(--accent); color:#fff; }
-.lifecycle-chevron.runtime.completed { background:#e6f4f1; color:#0f766e; }
+.lifecycle-chevron.runtime.completed { background:#e6f4f1; color:#0e7490; }
 .lifecycle-chevron.runtime.terminated { background:#fdecec; color:#b42318; }
 .lifecycle-chevron.runtime.available { background:#fdf3e3; color:#b45309; }
 .lifecycle-chevron-num { width:18px; height:18px; flex:none; border-radius:50%; background:#fff; color:var(--muted); display:grid; place-items:center; font-size:11px; font-weight:700; }
@@ -1049,7 +1063,7 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .lifecycle-panel .field > label { display:block; }
 .lifecycle-panel .field.lifecycle-check > label { display:flex; align-items:center; gap:8px; min-height:20px; line-height:20px; cursor:pointer; }
 .lifecycle-panel .field.lifecycle-check input[type="checkbox"] { margin:0; flex:0 0 16px; width:16px; height:16px; accent-color:var(--accent); }
-.lifecycle-chevron.done { background:#e6f4f1; color:#0f766e; }
+.lifecycle-chevron.done { background:#e6f4f1; color:#0e7490; }
 .lifecycle-chevron.now { background:var(--accent); color:#fff; }
 .lifecycle-process-block { margin-bottom:10px; }
 .lifecycle-process-name { border:0; background:transparent; font:inherit; color:inherit; cursor:pointer; padding:0; text-transform:uppercase; letter-spacing:.06em; }
@@ -1074,7 +1088,7 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .sla-kpi.warn .sla-kpi-icon { color: #b45309; }
 .sla-kpi.danger { border-color: #f3c2c2; background: #fdf2f2; }
 .sla-kpi.danger .sla-kpi-icon { color: #b42318; }
-.sla-kpi.ok .sla-kpi-icon { color: #0f766e; }
+.sla-kpi.ok .sla-kpi-icon { color: #0e7490; }
 .sla-atrisk { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
 .sla-atrisk li { border: 1px solid #f0dfba; background: #fffaf0; border-radius: 4px; padding: 6px 10px; }
 
@@ -1398,7 +1412,7 @@ html, body { overflow-x: clip; }
 .work-create{width:100%;justify-content:center;margin-bottom:12px}
 .work-nav{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:none;border-left:3px solid transparent;padding:9px 10px;border-radius:6px;cursor:pointer;font:inherit;color:inherit}
 .work-nav:hover{background:var(--surface-2,#f3f4f6)}
-.work-nav.active{background:var(--surface-2,#eef2ff);border-left-color:#2563eb;font-weight:600}
+.work-nav.active{background:var(--surface-2,#eef2ff);border-left-color:#0e7490;font-weight:600}
 .work-nav-group{font-size:11px;letter-spacing:.08em;color:var(--muted,#6b7280);margin:14px 10px 4px}
 .work-main{min-width:0}
 .work-columns{display:grid;grid-template-columns:320px minmax(0,1fr);gap:20px;align-items:start}
@@ -1409,16 +1423,16 @@ html, body { overflow-x: clip; }
 .work-list-search .icon-btn{flex:0 0 32px}
 .work-list-filters{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;margin-top:10px}
 .work-chip{border:1px solid var(--border,#d1d5db);background:#fff;border-radius:999px;padding:3px 8px;cursor:pointer;font:inherit;font-size:12.5px;line-height:20px;white-space:nowrap}
-.work-chip.active{border-color:#2563eb;color:#2563eb;font-weight:600}
+.work-chip.active{border-color:#0e7490;color:#0e7490;font-weight:600}
 .work-chip-more{display:inline-flex;align-items:center;justify-content:center;gap:4px;margin-left:auto;width:28px;height:28px;padding:0;flex:0 0 auto}
 .work-chip-more.active{width:auto;padding:0 8px}
 .work-list-sort{display:block;width:62%;min-width:190px;height:36px;margin-top:10px;padding:0 10px;border:1px solid var(--border,#d1d5db);border-radius:8px;background:#fff;font:inherit;font-size:13.5px;color:inherit;cursor:pointer}
 .work-listcards{display:flex;flex-direction:column;gap:10px;margin-top:12px;max-height:calc(100vh - 250px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
 .work-listcard{display:flex;flex-direction:column;gap:3px;width:100%;box-sizing:border-box;text-align:left;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:8px;padding:13px 14px;cursor:pointer;font:inherit;color:inherit}
 .work-listcard strong{font-size:15px;line-height:20px;overflow-wrap:anywhere}
-.work-listcard.active{border-color:#2563eb;background:#eff6ff;box-shadow:inset 0 0 0 1px #2563eb}
+.work-listcard.active{border-color:#0e7490;background:#eff6ff;box-shadow:inset 0 0 0 1px #0e7490}
 .work-listcard span{color:var(--muted,#6b7280);font-size:13px;line-height:18px}
-.work-listcard .work-open{color:#2563eb}
+.work-listcard .work-open{color:#0e7490}
 .work-card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap;margin-top:2px}
 .work-card-actions{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto}
 .work-card-actions .icon-btn{width:28px;height:28px}
@@ -1448,7 +1462,7 @@ html, body { overflow-x: clip; }
 .work-stage:first-child::before{display:none}
 .work-stage-num{width:30px;height:30px;border-radius:999px;background:#9ca3af;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;position:relative;z-index:1}
 .work-stage.active{color:#111827;font-weight:600}
-.work-stage.active .work-stage-num{background:#2563eb}
+.work-stage.active .work-stage-num{background:#0e7490}
 .work-stage.completed .work-stage-num{background:#389e0d}
 .work-detail-tabs{margin-top:14px}
 .work-detail-tabs .ant-tabs-nav{margin-bottom:12px}
@@ -1462,7 +1476,7 @@ html, body { overflow-x: clip; }
 .doc-breadcrumb{display:flex;align-items:center;gap:2px;flex-wrap:wrap;min-width:0;flex:1 1 auto}
 .doc-crumb-wrap{display:inline-flex;align-items:center;gap:2px;min-width:0}
 .doc-crumb-sep{color:var(--muted,#6b7280)}
-.doc-crumb{background:none;border:none;padding:4px 6px;border-radius:6px;cursor:pointer;font:inherit;color:#2563eb;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.doc-crumb{background:none;border:none;padding:4px 6px;border-radius:6px;cursor:pointer;font:inherit;color:#0e7490;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .doc-crumb:hover:not(:disabled){background:var(--surface-2,#f3f4f6)}
 .doc-crumb:disabled{color:inherit;font-weight:600;cursor:default}
 .doc-toolbar-actions{gap:2px;flex-wrap:nowrap;flex:0 0 auto}
@@ -1552,7 +1566,7 @@ html, body { overflow-x: clip; }
 .reports-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .reports-head-actions{display:inline-flex;align-items:center;gap:6px}
 .reports-cards{margin-bottom:12px}
-.work-report-card.active{border-color:#2563eb;background:#eff6ff;box-shadow:inset 0 0 0 1px #2563eb}
+.work-report-card.active{border-color:#0e7490;background:#eff6ff;box-shadow:inset 0 0 0 1px #0e7490}
 .reports-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .reports-filter{flex:1 1 120px;min-width:0;max-width:190px}
 .reports-date{height:24px;border:1px solid var(--border,#d1d5db);border-radius:6px;padding:0 6px;font:inherit;font-size:12.5px;min-width:0}
@@ -1563,7 +1577,7 @@ html, body { overflow-x: clip; }
 .reports-table .num{text-align:right;font-variant-numeric:tabular-nums}
 .reports-group-label{overflow:hidden;text-overflow:ellipsis;max-width:320px}
 .reports-bar-col{width:34%}
-.reports-bar{display:block;height:10px;min-width:2px;border-radius:3px;background:#2563eb}
+.reports-bar{display:block;height:10px;min-width:2px;border-radius:3px;background:#0e7490}
 .reports-overdue{color:#dc2626;font-weight:600}
 .reports-items{display:flex;flex-direction:column;margin-top:10px}
 .reports-item{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;text-align:left;background:none;border:none;border-bottom:1px solid var(--border,#e5e7eb);padding:9px 6px;cursor:pointer;font:inherit;color:inherit;min-width:0}
@@ -1600,7 +1614,7 @@ html, body { overflow-x: clip; }
 .hub-sidebar{display:flex;flex-direction:column;gap:4px;position:sticky;top:12px}
 .hub-nav{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;text-align:left;background:none;border:none;border-left:3px solid transparent;padding:9px 10px;border-radius:6px;cursor:pointer;font:inherit;color:inherit;min-width:0}
 .hub-nav:hover{background:var(--surface-2,#f3f4f6)}
-.hub-nav.active{background:var(--surface-2,#eef2ff);border-left-color:#2563eb;font-weight:600}
+.hub-nav.active{background:var(--surface-2,#eef2ff);border-left-color:#0e7490;font-weight:600}
 .hub-badge{margin-left:auto;font-size:12px;background:var(--surface-2,#e5e7eb);border-radius:999px;padding:0 7px;line-height:20px}
 .hub-badge.danger{background:#fee2e2;color:#b91c1c;font-weight:600}
 .hub-main{min-width:0}
@@ -1655,7 +1669,7 @@ button.hub-chip{cursor:pointer}
 
 /* SLA indicator chip + detail (Work list/detail) */
 .sla-chip{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;border:1px solid var(--border,#d1d5db);background:#fff;font-size:12px;font-weight:600;line-height:20px;white-space:nowrap}
-.sla-chip.onTrack{color:#0f766e;border-color:#99d5cc;background:#f0fdf9}
+.sla-chip.onTrack{color:#0e7490;border-color:#99d5cc;background:#f0fdf9}
 .sla-chip.atRisk{color:#b45309;border-color:#f0dfba;background:#fffaf0}
 .sla-chip.breached{color:#b42318;border-color:#f3c2c2;background:#fdf2f2}
 .sla-chip.suspended{color:#6b7280;background:var(--surface-2,#f3f4f6)}
@@ -1795,7 +1809,7 @@ button.hub-chip{cursor:pointer}
 .sla-panel-tabs .ant-tabs-content-holder,.sla-panel-tabs .ant-tabs-tabpane,.sla-dashboard{min-width:0}
 
 /* ===== P0 UI đợt C (18/12/2026): Work creation thật + tab form =====
-   Primary teal --accent nhất quán trong Work (thay blue #2563eb cũ),
+   Primary teal --accent nhất quán trong Work (thay blue #0e7490 cũ),
    Create New modal list gọn, form thật trong detail, mobile 390. */
 .work-nav.active{border-left-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,#fff)}
 .work-chip.active{border-color:var(--accent);color:var(--accent)}
@@ -1881,8 +1895,9 @@ button.hub-chip{cursor:pointer}
 .inspect-row.active{border-color:#0e7490;box-shadow:inset 0 0 0 1px #0e7490}
 .inspect-row-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .inspect-row-sub{grid-column:1/-1;font-size:12px}
+.inspect-row .inspect-search{grid-column:1/-1;min-width:0}
 .inspect-chip{font-size:11px;padding:1px 7px;border-radius:999px;background:#e6f4f8;color:#0e7490;white-space:nowrap}
-.inspect-chip.suspended{background:#fff4d6;color:#8a6d00}
+.inspect-chip.suspended{background:#fff4d6;color:#7a5f00}
 .inspect-chip.completed,.inspect-chip.passed{background:#e6f7e6;color:#1a7a1a}
 .inspect-chip.failed{background:#fde8e8;color:#b42318}
 .inspect-main{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -1940,10 +1955,10 @@ button.hub-chip{cursor:pointer}
   .topbar-actions { margin-left: auto; }
   .topbar-nav {
     order: 3; flex: 1 1 100%; gap: 6px; overflow-x: auto;
-    flex-wrap: nowrap; scrollbar-width: none;
+    flex-wrap: nowrap; scrollbar-width: thin;
     justify-content: space-between;
   }
-  .topbar-nav::-webkit-scrollbar { display: none; }
+  .topbar-nav::-webkit-scrollbar { display: block; height: 10px; }
   .topbar-nav .tab { flex: 0 0 auto; white-space: nowrap; height: 44px; padding: 0 4px; font-size: 13px; }
   .identity input { width: 92px; }
   .identity input#groups { width: 110px; }
@@ -2043,7 +2058,7 @@ button.hub-chip{cursor:pointer}
 .audit-agg{display:flex;flex-direction:column;gap:6px;min-width:0}
 .audit-bars{display:flex;align-items:flex-end;gap:6px;height:64px}
 .audit-bar{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;height:100%;min-width:26px}
-.audit-bar-fill{display:block;width:16px;min-height:4px;border-radius:3px 3px 0 0;background:#0f766e}
+.audit-bar-fill{display:block;width:16px;min-height:4px;border-radius:3px 3px 0 0;background:#0e7490}
 .audit-bar small{font-size:10.5px;color:var(--muted,#6b7280);white-space:nowrap}
 .audit-body{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start;min-width:0}
 .audit-list{min-width:0}
@@ -2062,7 +2077,7 @@ button.hub-chip{cursor:pointer}
 /* Data lớn: scrollbar mỏng thân thiện + vùng cuộn riêng + pager.
    Áp dụng nhất quán cho list/panel; không để trang dài vô hạn. */
 * { scrollbar-width: thin; scrollbar-color: rgba(120,130,150,.45) transparent; }
-*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
 *::-webkit-scrollbar-thumb { background: rgba(120,130,150,.4); border-radius: 99px; }
 *::-webkit-scrollbar-thumb:hover { background: rgba(120,130,150,.65); }
 *::-webkit-scrollbar-track { background: transparent; }
@@ -2143,8 +2158,8 @@ section.card:has(> .def-item) { max-height: calc(100vh - 160px); overflow-y: aut
 .audit-list::-webkit-scrollbar-track, .doc-list-scroll::-webkit-scrollbar-track,
 .org-tree-card::-webkit-scrollbar-track, .design-model-scroll::-webkit-scrollbar-track { background: rgba(148,163,184,.18); border-radius: 99px; }
 .scroll-cue-wrap::after { content: ''; position: absolute; left: 0; right: 10px; bottom: 0; height: 28px; pointer-events: none; background: linear-gradient(transparent, rgba(248,250,252,.92)); }
-.scroll-cue-chip { position: absolute; left: 50%; transform: translateX(-50%); bottom: 6px; z-index: 3; display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--border,#cbd5e1); background: #fff; color: #0f766e; font: inherit; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; cursor: pointer; box-shadow: 0 2px 8px rgba(15,23,42,.16); white-space: nowrap; }
-.scroll-cue-chip:hover { border-color: #0f766e; }
+.scroll-cue-chip { position: absolute; left: 50%; transform: translateX(-50%); bottom: 6px; z-index: 3; display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--border,#cbd5e1); background: #fff; color: #0e7490; font: inherit; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; cursor: pointer; box-shadow: 0 2px 8px rgba(15,23,42,.16); white-space: nowrap; }
+.scroll-cue-chip:hover { border-color: #0e7490; }
 
 /* Work sidebar: app list cuộn riêng có tìm kiếm, nav chung luôn thấy. */
 .work-app-search { padding: 2px 10px 6px; }
@@ -2174,17 +2189,18 @@ section.card:has(> .def-item) { max-height: calc(100vh - 160px); overflow-y: aut
 .audit-trail-row { display: flex; gap: 10px; align-items: flex-start; width: 100%; box-sizing: border-box; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border,#eef2f7); padding: 8px 6px; font: inherit; color: inherit; }
 .audit-trail-row.clickable { cursor: pointer; }
 .audit-trail-row.clickable:hover, .audit-trail-row.active { background: var(--surface-2,#f0fdfa); }
-.audit-trail-icon { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 999px; background: #ccfbf1; color: #0f766e; display: flex; align-items: center; justify-content: center; }
+.audit-trail-icon { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 999px; background: #ccfbf1; color: #0e7490; display: flex; align-items: center; justify-content: center; }
 .audit-trail-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .audit-trail-main strong { overflow-wrap: anywhere; }
 .audit-trail-payload { display: flex; flex-wrap: wrap; gap: 4px; }
 .audit-kv { background: var(--surface-2,#f1f5f9); border-radius: 6px; padding: 1px 7px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.audit-trail-open { flex: 0 0 auto; color: #0f766e; font-size: 12.5px; font-weight: 600; }
+.audit-trail-open { flex: 0 0 auto; color: #0e7490; font-size: 12.5px; font-weight: 600; }
 .history-decision-detail { display: grid; grid-template-columns: repeat(auto-fit,minmax(200px,1fr)); gap: 12px; margin-top: 10px; padding: 10px 12px; background: var(--surface-2,#f8fafc); border-radius: 8px; font-size: 13px; }
 .history-kv { margin: 3px 0; overflow-wrap: anywhere; }
 
 /* Housekeeping. */
 .housekeeping-config { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 10px 0; }
+.housekeeping-danger { margin-left: auto; padding-left: 16px; border-left: 1px solid var(--border,#e5e7eb); }
 .housekeeping-config label { display: inline-flex; gap: 8px; align-items: center; font-size: 13.5px; }
 .housekeeping-eligible { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
@@ -2256,3 +2272,1362 @@ section.card:has(> .def-item) { max-height: calc(100vh - 160px); overflow-y: aut
 .gov-overview-model.deleted{background:rgba(255,77,79,.12)}
 .gov-comments{display:flex;flex-direction:column;gap:8px;border:1px solid var(--border,#e5e5e5);border-radius:8px;padding:10px;min-width:0}
 .gov-comment{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;word-break:break-word}
+
+/* CMMN wave1: board tools, visible scrollbar, ellipsis, mobile */
+.lifecycle-board-tools { position:sticky; left:0; top:0; z-index:7; display:flex; align-items:center; gap:10px; padding:10px 16px 4px; background:#fff; }
+.lifecycle-board { scrollbar-width:auto; scrollbar-color:#9db4bf #eef2f4; }
+.lifecycle-board::-webkit-scrollbar { width:10px; height:10px; }
+.lifecycle-board::-webkit-scrollbar-thumb { background:#9db4bf; border-radius:6px; border:2px solid #eef2f4; }
+.lifecycle-board::-webkit-scrollbar-track { background:#eef2f4; }
+.lifecycle-step-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lifecycle-chevron { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lifecycle-orphan-row .lifecycle-step { width:220px; }
+.lifecycle-empty-state { display:grid; justify-items:center; gap:10px; padding:48px 16px; }
+@media (max-width:640px) {
+  .modeling-toolbar { flex-wrap:nowrap; overflow-x:auto; padding-bottom:6px; scrollbar-width:thin; }
+  .modeling-toolbar > * { flex:none; }
+  .bpmn-layout { grid-template-columns:64px minmax(0,1fr); }
+  .bpmn-palette-label, .bpmn-palette-hint, .bpmn-palette-count { display:none; }
+  .bpmn-minimap { width:110px; height:72px; }
+  .lifecycle-layout { grid-template-columns:minmax(0,1fr); }
+  .lifecycle-board { max-height:none; }
+}
+
+.lifecycle-chevron, .lifecycle-col { width:auto; }
+.lifecycle-board-inner { width:100%; box-sizing:border-box; }
+
+/* CMMN wave1 round2 */
+.lifecycle-layout-empty { grid-template-columns:minmax(0,1fr); }
+.lifecycle-board { scrollbar-gutter:stable; }
+.bpmn-palette-hint { display:flex; justify-content:flex-end; }
+@media (max-width:640px) {
+  .bpmn-layout { grid-template-columns:48px minmax(0,1fr); gap:6px; }
+  .bpmn-palette-group-name, .bpmn-palette-search input { display:none; }
+  .bpmn-palette-item { justify-content:center; padding:6px 2px; }
+  .modeling-toolbar .cmmn-primary-action { position:sticky; right:0; z-index:3; box-shadow:-6px 0 8px rgba(0,0,0,.08); }
+}
+
+/* Wave-1 Work/Tasks: empty state có hành động tiếp, mobile gọn. */
+.work-empty-state{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px 12px;border:1px dashed var(--border,#d1d5db);border-radius:8px;background:var(--surface-2,#f8fafc)}
+.work-empty-state p{margin:0}
+.work-no-form{margin:8px 0}
+.work-empty-detail .work-empty-state{align-items:center;border:none;background:none}
+.work-empty-icon{font-size:40px;color:var(--muted,#9ca3af)}
+@media (max-width:900px){
+  .work-shell{gap:8px}
+  .work-sidebar{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;max-height:none;padding-bottom:4px;scrollbar-width:thin}
+  .work-sidebar .work-create{flex:0 0 auto;margin-bottom:0}
+  .work-sidebar .work-nav{flex:0 0 auto;width:auto;padding:7px 8px}
+  .work-sidebar .work-nav-group{display:none}
+  .work-sidebar .work-app-search,.work-sidebar .work-app-list{display:none}
+  .work-sidebar-actions{flex:0 0 auto;padding:0}
+  .work-nav-kbd{display:none}
+  .work-listcol{position:static;max-height:none}
+  .work-listcards{max-height:46vh}
+  .work-columns{gap:12px}
+}
+
+/* CMMN wave1 dev round1: menu gọn, ellipsis, mobile xếp dọc, loading giữa vùng */
+.lifecycle-add-menu .ant-dropdown-menu { width:240px; max-height:min(70vh,520px); overflow:auto; }
+.lifecycle-chevron-label { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lifecycle-group-label { display:flex; align-items:center; gap:6px; max-width:100%; }
+.lifecycle-group-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lifecycle-alt-title { display:flex; align-items:center; gap:6px; max-width:100%; }
+.lifecycle-search-clear { border:0; background:transparent; color:var(--muted); cursor:pointer; padding:2px; display:inline-flex; }
+.lifecycle-search-clear:hover { color:var(--text); }
+.editor-loading-centered { justify-content:center; min-height:320px; height:100%; }
+.design-shell-actions { display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-bottom:8px; }
+@media (max-width:640px) {
+  .lifecycle-board-inner { width:100%; min-width:0 !important; padding:0 10px 14px; }
+  .lifecycle-chevrons, .lifecycle-cols { grid-template-columns:minmax(0,1fr) !important; }
+  .lifecycle-add-stage { width:100%; min-height:38px; white-space:nowrap; }
+  .lifecycle-col { width:auto; min-height:0; }
+  .lifecycle-orphans, .lifecycle-alt { position:static; width:auto; }
+  .lifecycle-orphan-row .lifecycle-step { width:100%; }
+  .lifecycle-process { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lifecycle-board-tools { flex-wrap:wrap; padding:10px 10px 4px; }
+}
+.field-invalid { border-color:#d92d20 !important; outline:1px solid rgba(217,45,32,.35); }
+
+/* Wave-1 Work/Tasks round (new vote): long names, empty, mobile. */
+.work-detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:nowrap;min-width:0}
+.work-detail-head>.row{flex:0 0 auto;flex-wrap:nowrap}
+.work-detail-title{margin:0;min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-breadcrumb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.work-listcard strong{white-space:nowrap;text-overflow:ellipsis}
+.field-error{color:#d92d20;font-size:13px;margin:6px 0 0}
+.work-empty-detail{min-height:0;padding:28px 16px}
+.work-empty-detail .work-empty-state{align-items:center;text-align:center;max-width:420px}
+.work-empty-detail .work-empty-state p{margin:0}
+.work-no-form{max-width:560px}
+.work-list-filters{flex-wrap:wrap}
+@media (max-width:640px){
+  .work-detail-head{flex-wrap:wrap}
+  .work-detail-title{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .work-detail-tabs .ant-tabs-nav-wrap{overflow-x:auto;scrollbar-width:thin}
+  .work-detail-tabs .ant-tabs-tab{padding:8px 6px;margin:0 10px 0 0;white-space:nowrap}
+  .work-list-filters{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+  .work-chip{flex:0 0 auto}
+  .work-chip-more{margin-left:0}
+  .work-sidebar .work-nav{white-space:nowrap}
+  .work-list-sortrow{display:flex;gap:8px}
+  .work-list-sort{min-width:0;flex:1 1 0;width:auto}
+}
+
+/* Mobile 390 (wave1 ui-8): tab cuộn ngang không cắt chữ, chip lọc
+   không rớt hàng căn phải, nav sidebar cuộn ngang thay vì cắt nhãn. */
+.work-detail-tabs .ant-tabs-nav-wrap{overflow-x:auto;scrollbar-width:thin}
+.work-detail-tabs .ant-tabs-tab{flex:0 0 auto}
+@media(max-width:700px){
+  .work-chip-more{margin-left:0}
+  .work-sidebar{flex-direction:row;flex-wrap:wrap;overflow-x:visible}
+  .work-sidebar>*{flex:0 0 auto}
+  .work-list-filters{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}
+  .work-chip{flex:0 0 auto}
+}
+
+/* Hub shell: ranh giới vùng nhìn thấy + lưới căn hàng (wave1 hub-audit) */
+.hub-shell{padding:16px;gap:0}
+.hub-sidebar{border-right:1px solid #cbd5e1;background:var(--surface,#fff);padding:12px 12px 12px 0;margin-right:16px;top:56px}
+.hub-main{border:1px solid #cbd5e1;border-radius:12px;background:var(--surface,#fff);padding:16px;box-sizing:border-box}
+.hub-filters{min-height:32px}
+.hub-filters .ant-select-selector,.hub-filters .ant-input-affix-wrapper,.hub-filters .ant-input,.hub-filters .ant-btn{height:32px!important;min-height:32px;box-sizing:border-box}
+.hub-filters .ant-segmented{height:32px;box-sizing:border-box}
+.hub-filters .icon-btn{width:32px;height:32px}
+.hub-list{border:1px solid #d7dde6;border-radius:10px;padding:0 8px}
+.audit-list{border:1px solid #d7dde6;border-radius:10px}
+.hub-row.selected{background:var(--surface-2,#eef2ff)}
+.hub-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,420px);gap:16px;align-items:start;min-width:0}
+.hub-detail-panel{border:1px solid #d7dde6;border-radius:10px;padding:14px;min-width:0;position:sticky;top:72px;max-height:calc(100vh - 96px);overflow-y:auto}
+.hub-empty-state{display:flex;flex-direction:column;align-items:center;gap:8px;padding:28px 12px;text-align:center}
+.hub-empty-state p{margin:0}
+.hub-loading{padding:16px 8px}
+.hub-bulk-bar{display:flex;align-items:center;gap:10px;min-height:32px;margin-bottom:8px;flex-wrap:wrap}
+.hub-var-row{display:grid;grid-template-columns:130px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--border,#f3f4f6);min-width:0}
+.hub-var-form{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.hub-var-form .ant-input{flex:1 1 120px;min-width:0}
+.hub-forbidden{flex-direction:column;text-align:center;padding:48px 16px}
+@media (max-width:900px){.hub-split{grid-template-columns:minmax(0,1fr)}.hub-detail-panel{position:static;max-height:none}.hub-sidebar{border-right:none;margin-right:0;padding-right:0}}
+
+/* CMMN wave1: toolbar controls share one 32px row height/baseline. */
+.modeling-toolbar .builder-mode-toggle { height: 32px; box-sizing: border-box; align-items: center; }
+.modeling-toolbar .btn.builder-mini { height: 32px; box-sizing: border-box; }
+.modeling-toolbar .bpmn-search { height: 32px; box-sizing: border-box; align-items: center; }
+.lifecycle-alt-empty { margin-top: 14px; }
+.lifecycle-chevrons, .lifecycle-cols { justify-content: start; }
+.field-error { color: var(--danger, #c0392b); font-size: 12.5px; margin: 6px 0 0; }
+textarea[aria-invalid="true"] { border-color: var(--danger, #c0392b); }
+
+/* Wave-1 Work/Tasks dev (new vote): alignment, full-height columns,
+   empty detail, toast placement, mobile tabs/nav. */
+.work-sidebar{top:56px}
+.work-listcol{top:56px;height:calc(100vh - 72px);max-height:calc(100vh - 72px)}
+.work-detailcol>.card,.work-detailcol>section.card{min-height:calc(100vh - 72px);box-sizing:border-box}
+.work-sidebar-searchrow{display:flex;align-items:center;gap:4px}
+.work-sidebar-searchrow .work-nav{flex:1 1 auto;min-width:0}
+.work-list-filters{flex-wrap:wrap;align-items:center}
+.work-chip-more{margin-left:0}
+.work-empty-detail{display:flex;align-items:center;justify-content:center}
+.work-empty-detail .work-empty-state{align-items:center;text-align:center}
+.work-no-form{max-width:none;padding:14px}
+.work-no-form-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 18px;width:100%;margin:8px 0 0;text-align:left}
+.work-no-form-summary dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted,#6b7280)}
+.work-no-form-summary dd{margin:2px 0 0;overflow-wrap:anywhere}
+.work-detail-tabs .ant-tabs-nav-wrap{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.work-detail-tabs .ant-tabs-nav-list{flex:none}
+.work-detail-tabs .ant-tabs-tab{flex:0 0 auto;white-space:nowrap}
+.work-detail-tabs .ant-tabs-nav-more{display:none}
+/* Toast: giữ placement top-center mặc định của antd 6 (holder
+   fixed 100vw/100vh, overflow hidden). Override holder sang
+   góc dưới-phải kiểu antd 5 làm holder cao 100vh bị đẩy lên
+   trên và toast cắt mép ngoài viewport (wave1 ui-5) — không
+   chống lại holder, chỉ cap chiều rộng notice ở dưới. */
+@media(max-width:900px){
+  .work-listcol{height:auto;max-height:none;top:auto}
+  .work-detailcol>.card,.work-detailcol>section.card{min-height:0}
+  .work-sidebar{top:auto}
+}
+@media(max-width:700px){
+  .work-sidebar{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding-bottom:4px}
+  .work-sidebar>*{flex:0 0 auto}
+  .work-sidebar-searchrow{flex:0 0 auto}
+  .work-sidebar .work-nav{white-space:nowrap;width:auto}
+  .work-list-filters{flex-wrap:wrap;overflow-x:visible}
+}
+
+/* Hub/Audit wave1 dev round1: shell hết viewport, var dài không chồng,
+   toast không cắt mép, filter cùng cao, chart có giá trị. */
+.hub-shell{min-height:calc(100dvh - 56px);align-items:stretch;box-sizing:border-box}
+.hub-main{display:flex;flex-direction:column;min-height:0}
+.hub-panel{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
+.hub-split{flex:1 1 auto;align-items:stretch;min-height:0}
+.hub-split>.hub-detail-panel{position:static;max-height:none}
+.hub-list{flex:1 1 auto;max-height:none;min-height:160px}
+.audit-body{flex:1 1 auto;min-height:0;align-items:stretch}
+.audit-list{max-height:none}
+.hub-filters .ant-picker{height:32px;box-sizing:border-box}
+.hub-filters>*{flex-shrink:0}
+.hub-logs-toolbar{flex-wrap:wrap}
+.hub-logs-title{flex:0 0 auto;white-space:nowrap}
+.hub-var-row{grid-template-columns:minmax(0,130px) minmax(0,1fr) auto auto}
+.hub-var-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hub-var-row .hub-meta-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hub-var-form .ant-select-selector{height:32px!important}
+.audit-bars{height:76px}
+.audit-bar-count{font-size:10.5px;color:var(--muted,#6b7280);line-height:1}
+.ant-message .ant-message-notice{max-width:calc(100vw - 48px)!important;box-sizing:border-box;overflow-wrap:anywhere}
+@media (max-width:900px){.hub-shell{min-height:0}.hub-list{min-height:120px}}
+.hub-split>div{display:flex;flex-direction:column;min-height:0;min-width:0}
+.hub-list>.hub-empty-state{margin:auto}
+/* Housekeeping wizard (wave1 adv-11): bước gọn, footer phải. */
+.housekeeping-wizard-step{display:flex;flex-direction:column;gap:12px;margin-top:16px}
+.housekeeping-wizard-step label{display:flex;align-items:center;gap:8px}
+.housekeeping-wizard-footer{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.housekeeping-sample{margin:0;padding-left:18px}
+
+/* Inspect wave1 dev: empty/no-result, pager, long variables,
+   incident highlight, mobile detail-first */
+.inspect-empty-main{display:flex;flex-direction:column;gap:8px;align-items:flex-start;justify-content:center;min-height:320px;padding:24px}
+.inspect-empty-main svg{font-size:28px;color:#0e7490}
+.inspect-empty-list{display:flex;flex-direction:column;gap:6px;align-items:flex-start;padding:8px;border:1px dashed var(--border,#d9d9d9);border-radius:6px}
+.inspect-pager{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:2px 0}
+.inspect-pager button{min-width:32px;min-height:32px}
+.inspect-list{scrollbar-width:thin}
+.inspect-var-value{min-width:0;overflow-wrap:anywhere}
+.inspect-var-clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;word-break:break-all}
+.inspect-var-full{overflow-wrap:anywhere;word-break:break-all;white-space:pre-wrap}
+.inspect-link-btn{background:none;border:none;color:#0e7490;cursor:pointer;padding:2px 4px;font:inherit}
+.inspect-node.incident rect{fill:#fde8e8;stroke:#b42318;stroke-width:2.5}
+.inspect-legend-incident{width:16px;height:12px;border-radius:3px;display:inline-block;border:2px solid #b42318;background:#fde8e8}
+.inspect-chip.terminated{background:#fde8e8;color:#b42318}
+.inspect-minimap-node.incident{fill:#f5b5b5;stroke:#b42318}
+@media (max-width:700px){
+  .inspect-shell{display:flex;flex-direction:column}
+  .inspect-main{order:-1;width:100%}
+  .inspect-side{width:100%}
+  .inspect-list{max-height:240px}
+  .inspect-diagram-viewport{height:340px}
+}
+
+/* CMMN wave1 dev (new vote): menu cạnh nút, mobile diagram, shell gọn. */
+/* +Bước menu: anchored bottomLeft at the button; tall enough to show
+   every group without scrolling inside the menu (Ant flips it above
+   the button when space below is short). */
+.lifecycle-add-menu .ant-dropdown-menu { width:260px; max-height:min(82vh,580px); }
+.lifecycle-add-menu .ant-dropdown-menu-item { min-height:30px; padding:4px 10px; }
+.lifecycle-add-menu .ant-dropdown-menu-item-group-title { padding:6px 10px 2px; }
+.lifecycle-panel-steps { display:grid; gap:4px; }
+.lifecycle-panel-step { display:flex; align-items:center; gap:8px; text-align:left;
+  border:1px solid var(--border); background:#fff; border-radius:8px;
+  padding:6px 8px; cursor:pointer; font:inherit; min-width:0; }
+.lifecycle-panel-step:hover { border-color:var(--accent); }
+.start-variables-advanced { margin-top:10px; }
+.start-variables-advanced summary { cursor:pointer; color:var(--muted); font-size:12.5px; }
+/* App screen: the card must not be its own scroll container, or the
+   sticky pager pins to the card bottom below the fold instead of the
+   viewport; the table region alone scrolls, sized so the pager stays
+   in view. */
+.design-app-screen .design-models { overflow: visible; }
+.design-app-screen .design-model-scroll { max-height: calc(100vh - 410px); }
+.explorer-pager { position:sticky; bottom:0; background:var(--surface,#fff);
+  padding:6px 0 2px; z-index:2; }
+.status-dot.new { background:#9ca3af; color:#9ca3af; }
+.create-type-grid { grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); }
+.create-type-tile { flex-direction:row; justify-content:flex-start; gap:7px;
+  padding:7px 9px; min-height:36px; text-align:left; }
+.create-type-icon { font-size:15px; flex:none; }
+.bpmn-search input { width:150px; }
+@media (max-width:640px) {
+  /* Diagram mobile: palette becomes a labelled horizontal strip above
+     a full-width canvas; secondary tools hide so validate/deploy/
+     start stay reachable without horizontal toolbar scrolling. */
+  .bpmn-layout { grid-template-columns:minmax(0,1fr); }
+  .bpmn-palette { display:flex; flex-direction:row; flex-wrap:nowrap;
+    overflow-x:auto; overflow-y:hidden; position:static;
+    align-items:center; gap:6px; padding:6px;
+    height:auto; max-height:none; }
+  .bpmn-palette-search { flex:none; }
+  .bpmn-palette-search input { display:block; width:110px; }
+  .bpmn-palette-group { display:flex; align-items:center; gap:6px; flex:none; }
+  .bpmn-palette-group-name, .bpmn-palette-label { display:inline; }
+  .bpmn-palette-count, .bpmn-palette-hint { display:none; }
+  .bpmn-palette-item { flex:none; justify-content:flex-start; padding:6px 8px;
+    min-height:40px; }
+  .bpmn-properties { grid-column:1 / -1; }
+  .modeling-toolbar { flex-wrap:wrap; overflow-x:visible; }
+  .modeling-toolbar .toolbar-secondary { display:none; }
+  .modeling-toolbar .bpmn-search { display:none; }
+  .modeling-toolbar-spacer { display:none; }
+  .bpmn-minimap { width:96px; height:64px; }
+}
+
+/* Work/Tasks wave1 dev round1 (new vote): alignment, large-data
+   discoverability, mobile targets, toast placement, no-form fill. */
+.work-list-sortrow{align-items:center}
+.work-list-sortrow .work-list-sort{height:36px;box-sizing:border-box}
+.work-list-sortrow .work-list-sort:first-child{flex:1.6 1 0}
+.work-list-sortrow .work-sla-filter{flex:1.4 1 0}
+.work-list-sortrow .icon-btn{width:36px;height:36px;flex:0 0 36px}
+.work-chip{min-height:32px;padding:5px 10px}
+.work-listcards{scrollbar-width:auto;scrollbar-color:#9ca3af transparent}
+.work-listcards::-webkit-scrollbar{width:10px}
+.work-listcards::-webkit-scrollbar-thumb{background:#9ca3af;border-radius:6px;border:2px solid transparent;background-clip:content-box}
+.work-listcards::-webkit-scrollbar-track{background:transparent}
+.work-list-footer{position:sticky;bottom:0;z-index:3}
+.work-no-form{max-width:none;width:100%;box-sizing:border-box}
+.work-detail-card{min-height:320px}
+.ant-message{top:auto!important;bottom:24px;right:24px;left:auto!important;transform:none!important}
+.ant-message .ant-message-notice{text-align:right}
+.work-list-search .ant-input-clear-icon{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;font-size:14px}
+@media (max-width:900px){
+  .work-listcards{max-height:34vh}
+  .work-chip{min-height:36px;padding:7px 12px}
+  .work-list-filters{overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+  .work-detail-tabs .ant-tabs-nav-wrap{overflow-x:auto!important;scrollbar-width:thin}
+  .work-detail-tabs .ant-tabs-tab{flex:0 0 auto;min-height:40px}
+  .work-detail-tabs .ant-tabs-nav-more{display:none!important}
+  .work-list-sortrow{flex-wrap:nowrap}
+  .work-list-sortrow .work-list-sort:first-child{flex:1.6 1 0}
+  .work-list-sortrow .work-sla-filter{flex:1 1 0}
+  .work-stage{min-width:96px}
+}
+
+/* Work/Tasks dev round2 (ui-3): detail card dùng hết chiều cao,
+   nội dung tab giãn theo card thay vì dồn 35% trên + trắng dưới.
+   No-form căn giữa vùng tab, grid tóm tắt là nội dung chính. */
+.work-detail-card{display:flex;flex-direction:column}
+.work-detail-tabs{display:flex;flex-direction:column;flex:1;min-height:0}
+.work-detail-tabs .ant-tabs-content-holder{flex:1;display:flex;min-height:0}
+.work-detail-tabs .ant-tabs-content{flex:1;min-height:0}
+.work-detail-tabs .ant-tabs-tabpane{height:100%}
+.work-no-form{height:100%;justify-content:center;box-sizing:border-box;padding:24px}
+.work-no-form-summary{max-width:760px;gap:18px 28px;margin-top:16px}
+.work-no-form-summary dd{font-size:15px;margin-top:4px}
+.work-open-tasks{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
+.work-open-tasks .work-listcard{width:100%;margin:0;box-sizing:border-box}
+.work-detail-tabs .ant-tabs-tabpane-active{display:flex;flex-direction:column}
+.work-detail-tabs .ant-tabs-tabpane-active>.work-empty-state{flex:1}
+/* antd 6: body-holder/body/content thay content-holder/tabpane. */
+.work-detail-tabs .ant-tabs-body-holder{flex:1;display:flex;min-height:0}
+.work-detail-tabs .ant-tabs-body{flex:1;display:flex;min-height:0}
+.work-detail-tabs .ant-tabs-content{flex:1;display:flex;flex-direction:column;min-height:0}
+.work-detail-tabs .ant-tabs-content>.work-empty-state{flex:1}
+
+/* Hub/Audit wave1 dev (finding mới): list Kiểm toán cuộn trong
+   vùng riêng, footer khoảng + Tải thêm dính đáy viewport, panel
+   chi tiết không trôi theo trang. */
+.audit-body{min-height:0}
+.audit-list-col{display:flex;flex-direction:column;min-height:0;min-width:0;height:100%}
+.audit-list-col>.scroll-cue-wrap{flex:1 1 auto;min-height:0}
+.audit-list-col .audit-list{flex:1 1 auto;min-height:0;max-height:none}
+.audit-list-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 2px 2px;font-size:13px}
+.audit-detail{align-self:start;position:sticky;top:12px;max-height:calc(100dvh - 96px);overflow-y:auto}
+@media (max-width:900px){.audit-list-col{height:auto}.audit-list-col .audit-list{max-height:55vh}.audit-detail{position:static;max-height:none}}
+.housekeeping-field-error{color:#b91c1c;font-size:12.5px}
+/* Hub/Audit wave1 fresh ui-4: panel Kiểm toán bounded theo viewport
+   (shell chỉ min-height nên flex con từng nở theo 50 dòng, footer
+   Tải thêm rơi xuống y~3200). List cuộn trong vùng riêng, footer
+   khoảng + Tải thêm luôn trong viewport, chi tiết không trôi. */
+.audit-search{height:calc(100dvh - 122px);min-height:420px}
+.audit-search .audit-body{flex:1 1 auto;min-height:0}
+@media (max-width:900px){.audit-search{height:auto;min-height:0}}
+
+/* CMMN wave1 dev (new vote): tab ellipsis, diagram empty CTA, case
+   roles rows, work empty apps, lifecycle board height, mobile toolbar
+   single row. */
+.design-model-tab-name { max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bpmn-canvas-wrap { position:relative; }
+.cmmn-diagram-empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; pointer-events:none; }
+.cmmn-diagram-empty .btn { pointer-events:auto; }
+.cmmn-diagram-empty p { margin:0; }
+.case-roles-editor { display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
+.case-roles-row { display:flex; gap:6px; align-items:center; width:100%; }
+.case-roles-row input { flex:1; min-width:0; }
+.work-empty-apps { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; max-width:520px; }
+.lifecycle-board { min-height:280px; }
+.lifecycle-col { min-height:160px; }
+@media (max-width:640px) {
+  .modeling-toolbar { flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; padding-bottom:4px; }
+  .modeling-toolbar > * { flex:none; }
+}
+
+/* Work/Tasks dev round1 (new vote ui-1/3/5/6):
+   - antd 6 pane ẩn phải ẩn thật: override display:flex ở trên
+     thắng .ant-tabs-content-hidden (cùng specificity, sau cascade)
+     làm pane cũ xếp flex cạnh pane mới.
+   - Cột list/detail cùng mốc trên, ranh giới nhìn thấy, header
+     detail (Hoàn thành) sticky khi cuộn form dài.
+   - Mobile: nav sidebar wrap thay vì cắt nhãn ở mép phải,
+     chip lọc một hàng cuộn ngang. */
+.work-detail-tabs .ant-tabs-content-hidden{display:none!important}
+.work-detail-tabs .ant-tabs-body{flex-direction:column}
+.task-badge-abandoned{color:#6b7280;border-color:#d1d5db;background:#f3f4f6}
+.work-columns{align-items:start}
+.work-listcol{border-right:1px solid #cbd5e1;padding-right:16px;box-sizing:border-box}
+.work-detailcol>.card,.work-detailcol>section.card{border:1px solid #cbd5e1}
+.work-detail-head{position:sticky;top:56px;z-index:5;background:var(--surface,#fff);padding:8px 0}
+@media(max-width:900px){
+  .work-listcol{border-right:none;padding-right:0}
+  .work-detail-head{top:0}
+}
+@media(max-width:700px){
+  .work-sidebar{flex-direction:row;flex-wrap:wrap;overflow-x:visible;overflow-y:visible}
+  .work-sidebar>*{flex:0 0 auto;max-width:100%}
+  .work-sidebar .work-nav{white-space:nowrap;width:auto}
+  .work-list-filters{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding-bottom:4px;scrollbar-width:thin}
+  .work-chip{flex:0 0 auto}
+}
+
+/* Placeholder yên tĩnh của panel chi tiết khi search rỗng: icon lớn mờ, không lặp empty state của cột list */
+.work-detail-quiet-icon{font-size:72px;opacity:.45}
+
+/* Hub/Audit wave1 dev (đợt vote mới): hàng filter cùng mốc/cùng cao
+   32px ở mọi control ngoài (select/picker/segmented/input), vùng
+   danh sách co theo nội dung khi ít mục (cuộn trong vùng riêng khi
+   dài), card chỉ mục giãn đầy hàng thay vì dồn góc trái. */
+.hub-filters{align-items:center}
+.hub-filters .ant-select,.hub-filters .ant-picker,
+.hub-filters .ant-segmented,.hub-filters .ant-input-affix-wrapper,
+.hub-filters>input.ant-input,.hub-filters .ant-input-number{
+  height:32px!important;min-height:32px;box-sizing:border-box}
+.hub-filters .ant-select-selector{height:100%!important;
+  align-items:center}
+.hub-filters .ant-segmented{align-items:center}
+.hub-panel .hub-list{flex:0 1 auto;min-height:0;
+  max-height:calc(100dvh - 250px);overflow-y:auto}
+.audit-search .audit-list-col .audit-list{flex:1 1 auto;
+  max-height:none;min-height:0}
+.housekeeping-runs{min-height:0}
+.hub-split{align-items:start}
+.hub-split>.hub-detail-panel{max-height:calc(100dvh - 170px);
+  overflow-y:auto}
+.hub-cards{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.hub-pager{justify-content:flex-start;padding:8px 2px 0;font-size:13px}
+@media (max-width:900px){
+  .hub-panel .hub-list{max-height:55vh}
+  .hub-split>.hub-detail-panel{max-height:none}
+}
+
+/* Inspect wave1 dev round1: alignment, fit, context fill, confirm */
+.inspect-side-head{min-height:32px;margin-top:0}
+.inspect-side-head+.inspect-list{margin-top:0}
+.inspect-search{height:32px;box-sizing:border-box}
+.inspect-view-tabs button{min-height:32px;box-sizing:border-box}
+.inspect-diagram-tools button{min-height:32px;min-width:32px;box-sizing:border-box}
+.inspect-detail-grid{align-items:stretch}
+.inspect-context{display:flex;flex-direction:column;min-height:0}
+.inspect-context-body{flex:1;min-height:0;max-height:none}
+.inspect-diagram-viewport{height:auto;max-height:560px;overflow:auto}
+.inspect-diagram{width:100%;height:auto;max-height:560px;min-width:0}
+.inspect-node:focus{outline:none}
+.inspect-node:focus rect{stroke:#0e7490;stroke-width:3}
+.inspect-node.kind-stage text{paint-order:stroke;stroke:#fafafa;stroke-width:5px;stroke-linejoin:round}
+.inspect-var-clamp,.inspect-var-full{word-break:normal;overflow-wrap:anywhere}
+.inspect-toast{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.inspect-confirm-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.inspect-confirm{background:var(--surface,#fff);border-radius:8px;padding:16px;max-width:380px;width:100%;box-shadow:0 12px 32px rgba(0,0,0,.25)}
+.inspect-confirm-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.inspect-confirm-actions button{min-height:36px;padding:6px 14px}
+.inspect-confirm-danger{background:#b42318;color:#fff;border:1px solid #b42318;border-radius:6px}
+@media (max-width:700px){
+  .inspect-diagram-viewport{height:auto;max-height:420px}
+  .inspect-diagram{min-width:640px}
+  .inspect-context-body{max-height:none}
+}
+.inspect-diagram-viewport{height:440px;max-height:none}
+.inspect-diagram{height:100%;max-height:none}
+.inspect-detail-grid>.inspect-card{height:100%;box-sizing:border-box}
+@media (max-width:700px){
+  .inspect-diagram-viewport{height:360px}
+  .inspect-diagram{min-width:640px}
+}
+
+/* CMMN wave1 dev (vote mới): checkbox cạnh nhãn, toolbar một hàng,
+   mobile không cắt chữ, cột hành động explorer nguyên vẹn, +Stage dính
+   mép phải board, nhóm loại model khi tạo. */
+input[type="checkbox"]{width:16px;height:16px;flex:0 0 16px;margin:0;accent-color:var(--accent);vertical-align:middle}
+.field>label:has(>input[type="checkbox"]){display:flex;align-items:center;gap:8px;min-height:20px;cursor:pointer}
+.modeling-toolbar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding-bottom:4px}
+.modeling-toolbar>*{flex:none}
+.modeling-toolbar .modeling-toolbar-spacer{flex:1 0 8px}
+.explorer-row{grid-template-columns:minmax(170px,2fr) minmax(96px,1fr) minmax(130px,1.2fr) 84px minmax(80px,1fr) 104px 108px;min-width:780px}
+.explorer-row>*{min-width:0}
+.lifecycle-add-stage{position:sticky;right:16px;z-index:7;background:#fff;align-self:stretch}
+.create-type-group{margin-bottom:10px}
+.create-type-group-label{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+@media (max-width:640px){
+  .modeling-toolbar .builder-mode-toggle{flex:none}
+  .modeling-toolbar .builder-mode-toggle button{white-space:nowrap;padding:5px 9px}
+  .modeling-toolbar .cmmn-primary-action{position:static;white-space:nowrap;box-shadow:none}
+  .modeling-toolbar .icon-btn{flex:none}
+  .bpmn-palette{max-width:100%;box-sizing:border-box}
+  .bpmn-palette-item{white-space:nowrap}
+  .bpmn-canvas{height:420px}
+  .lifecycle-add-stage{position:static}
+}
+
+/* Editor chrome gọn: breadcrumb/tab/header/toolbar không xếp 4 lớp dày. */
+.editor-shell-header{padding:2px 2px;margin-bottom:6px;border-bottom:0}
+.design-breadcrumb{padding:6px 0 2px}
+.design-model-tabs{margin-bottom:2px}
+@media (max-width:640px){
+  /* Mobile: toolbar wrap để Kiểm tra/Triển khai/run/export luôn chạm
+     được thay vì cuộn ngang khuất; palette dải ngang cuộn có scrollbar. */
+  .modeling-toolbar{flex-wrap:wrap;overflow-x:visible}
+  .bpmn-palette{overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}
+}
+
+/* Work/Tasks wave1 dev (vote mới ui-2/adv-4): hộp Chưa gắn form gọn
+   theo nội dung, không giãn hết chiều cao panel; chip filter mobile
+   wrap trọn chữ thay vì cắt giữa chừng trong dải cuộn ngang. */
+.work-no-form{height:auto;justify-content:flex-start;padding:16px}
+.work-detail-tabs .ant-tabs-content>.work-empty-state{flex:0 1 auto}
+.work-detail-tabs .ant-tabs-tabpane-active>.work-empty-state{flex:0 1 auto}
+@media (max-width:640px){
+  .work-list-filters{flex-wrap:wrap;overflow-x:visible}
+  .work-listcards{max-height:30vh}
+}
+
+/* CMMN dev fix1: start-case drawer summary, not a blank sheet. */
+.start-case-summary { display:grid; gap:2px; padding:10px 12px; margin-bottom:14px;
+  border:1px solid var(--border); border-radius:8px; background:var(--surface-2); }
+.start-case-summary span { color:var(--muted); font-size:12.5px; }
+
+/* CMMN dev fix1: toolbar fits without a horizontal scrollbar at
+   desktop width; mobile palette wraps whole tiles instead of
+   cutting one in half at the scroll edge. */
+@media (max-width:1500px){
+  .modeling-toolbar{gap:4px}
+  .modeling-toolbar .bpmn-search input{width:118px}
+}
+@media (max-width:640px){
+  .bpmn-palette{flex-wrap:wrap;overflow-x:visible;overflow-y:visible}
+  .bpmn-palette-group{flex-wrap:wrap}
+}
+
+/* CMMN dev round1 (new vote ui-4/ui-6): mobile Diagram palette is one
+   compact scroll strip so the canvas is in the first viewport;
+   export/import stay reachable; lifecycle column density. */
+@media (max-width:640px){
+  .bpmn-palette{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+    max-height:60px;scrollbar-width:thin}
+  .bpmn-palette-group{flex-wrap:nowrap}
+  .modeling-toolbar .toolbar-keep{display:inline-flex}
+  .bpmn-canvas{height:min(420px,55vh)}
+}
+.lifecycle-col{min-height:120px}
+
+/* Work/Tasks wave1 dev (ui-3/4, runtime-3): scroll fade/chip only
+   when more content is actually below, last card can scroll clear
+   of the chip; three Work columns share visible frames and the
+   same top/bottom edges; completed no-form detail is compact
+   instead of a half-empty full-height card. */
+.scroll-cue-wrap::after{display:none}
+.scroll-cue-wrap.has-more::after{display:block}
+.scroll-cue-wrap.has-more .scroll-cue{padding-bottom:40px}
+.work-sidebar,.work-listcol{background:var(--surface,#fff);border:1px solid var(--border,#cbd5e1);border-radius:12px;padding:12px;box-sizing:border-box}
+.work-sidebar{height:calc(100vh - 72px);max-height:calc(100vh - 72px);overflow-y:auto}
+.work-detailcol>.card.work-detail-compact{min-height:0}
+@media(max-width:900px){
+  .work-sidebar{height:auto;max-height:none}
+}
+
+/* Work/Tasks dev round2 (regression ui-1): ba cột cùng mốc đáy.
+   Sidebar/list đã cao calc(100vh - 72px) sticky top:56; detail trước
+   đây chỉ min-height nên form dài nở card (đáy lệch 302px) và trang
+   cuộn. Nay cột detail bounded đúng khung đó, card giãn hết cột,
+   header/meta/tab-bar đứng yên, nội dung tab cuộn độc lập trong
+   panel với scrollbar nhìn thấy. Card compact (đã hoàn thành, không
+   form) giữ gọn theo nội dung như trước. */
+.app:has(.work-shell){padding-bottom:16px}
+.work-detailcol{position:sticky;top:56px;height:calc(100vh - 72px);display:flex;flex-direction:column;min-height:0}
+.work-detailcol>.card,.work-detailcol>section.card{flex:1 1 auto;min-height:0;overflow:hidden}
+.work-detailcol>.card.work-detail-compact{flex:0 1 auto;overflow-y:auto;scrollbar-width:thin}
+.work-detail-head{position:static}
+.work-detail-tabs .ant-tabs-body-holder{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#9ca3af transparent}
+.work-detail-tabs .ant-tabs-body-holder::-webkit-scrollbar{width:10px}
+.work-detail-tabs .ant-tabs-body-holder::-webkit-scrollbar-thumb{background:#9ca3af;border-radius:6px;border:2px solid transparent;background-clip:content-box}
+.work-detail-tabs .ant-tabs-body-holder::-webkit-scrollbar-track{background:transparent}
+@media(max-width:900px){
+  .work-detailcol{position:static;height:auto;display:block}
+  .work-detailcol>.card,.work-detailcol>section.card{overflow:visible}
+  .work-detail-tabs .ant-tabs-body-holder{overflow-y:visible}
+  .work-detail-head{position:sticky;top:0}
+}
+
+/* CMMN wave1 dev round1 (vote ui-2..7): menu cuộn thấy scrollbar,
+   board/panel dùng hết chiều cao viewport, loading giữa vùng. */
+/* +Bước menu: cap theo viewport + scrollbar nhìn thấy rõ (cue cuộn),
+   không để mục cuối bị cắt dưới fold ở 900px. */
+.lifecycle-add-menu .ant-dropdown-menu {
+  max-height: min(48vh, 460px); overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: auto; scrollbar-color: #9db4bf #eef2f4; scrollbar-gutter: stable;
+}
+.lifecycle-add-menu .ant-dropdown-menu::-webkit-scrollbar { width: 10px; }
+.lifecycle-add-menu .ant-dropdown-menu::-webkit-scrollbar-thumb {
+  background: #9db4bf; border-radius: 5px; border: 2px solid #eef2f4;
+}
+.lifecycle-add-menu .ant-dropdown-menu::-webkit-scrollbar-track { background: #eef2f4; }
+/* Editor dùng chiều cao hợp lý: board giãn tới đáy viewport thay vì
+   dừng ở ~300px để nửa dưới trang xám trống; panel cùng mốc đáy,
+   cuộn riêng khi dài. */
+.lifecycle-layout { align-items: stretch; }
+.lifecycle-board {
+  height: calc(100dvh - 250px); min-height: 420px; max-height: none;
+  box-sizing: border-box;
+}
+.lifecycle-panel {
+  position: sticky; top: 8px; align-self: start;
+  height: calc(100dvh - 250px); min-height: 420px; box-sizing: border-box;
+}
+.lifecycle-panel-title { align-items: center; }
+@media (max-width: 1100px) {
+  .lifecycle-board, .lifecycle-panel { height: auto; min-height: 320px; }
+  .lifecycle-panel { position: static; }
+}
+/* Loading căn giữa vùng đang tải cả hai trục. */
+.editor-loading-centered {
+  align-items: center; justify-content: center; width: 100%;
+  min-height: min(420px, calc(100dvh - 250px)); box-sizing: border-box;
+}
+.lifecycle-add-menu .ant-dropdown-menu-item { min-height: 28px; padding: 3px 10px; }
+.lifecycle-add-menu .ant-dropdown-menu-item-group-title { padding: 5px 10px 1px; }
+
+/* Work/Tasks wave1 dev (adv-3/4, runtime-1): form trong panel chi
+   tiết không tràn ngang (progress + nhãn % nằm trong khung, không
+   scrollbar ngang); mobile select SLA đủ rộng đọc trọn nhãn, danh
+   sách thấp hơn để chi tiết/hành động chính gần fold hơn. */
+.work-form-pane{overflow-x:hidden;min-width:0}
+.work-form-pane .ant-progress{max-width:100%;box-sizing:border-box}
+.work-form-pane .ant-progress-outer{min-width:0}
+.work-detail-tabs .ant-tabs-body-holder{overflow-x:hidden}
+.work-delegate-note{margin:8px 0 0}
+@media(max-width:900px){
+  .work-list-sortrow .work-list-sort:first-child{flex:1 1 0}
+  .work-list-sortrow .work-sla-filter{flex:1.35 1 0;min-width:132px}
+  .work-listcards{max-height:28vh}
+}
+
+/* Work/Tasks wave1 dev round1 (ui-1/2/6, adv-3/4): fade scroll-cue
+   chỉ khi còn nội dung dưới (không đè card cuối/duy nhất), chip
+   nằm trên vùng padding dự trữ; progress form không tràn ngang;
+   mobile select SLA đọc trọn nhãn, detail gần fold. */
+.scroll-cue-wrap::after{opacity:0;transition:opacity .15s}
+.scroll-cue-wrap.has-more::after{opacity:1}
+.work-listcards-inner{padding-bottom:12px}
+/* Chip cuộn nằm trong flow dưới vùng cuộn, không phủ card. */
+.scroll-cue-chip{position:static;transform:none;margin:6px auto 2px;flex:0 0 auto}
+.work-form-pane .ant-row{margin-inline:0;min-width:0}
+.work-form-pane .ant-col{min-width:0}
+.work-form-pane .ant-progress{display:flex;align-items:center;width:100%}
+.work-form-pane .ant-progress-outer{flex:1 1 auto;min-width:0}
+.work-form-pane .ant-progress-text{flex:0 0 auto}
+.work-detail-card,.work-detail-tabs,.work-detail-tabs .ant-tabs-body-holder{min-width:0;max-width:100%}
+@media(max-width:900px){
+  .work-list-sortrow{flex-wrap:wrap}
+  .work-list-sortrow .work-list-sort:first-child{flex:1 1 130px}
+  .work-list-sortrow .work-sla-filter{flex:1 1 150px;min-width:150px}
+  .work-listcards{max-height:24vh}
+  .work-detailcol{scroll-margin-top:8px}
+}
+
+/* Work/Tasks dev round2 (adv-3 reopen + regression-adv-2/3):
+   mobile 390x844 detail auto-select từng bắt đầu ở y=873 (dưới
+   fold 844) dù select SLA đã trọn nhãn. Nén chrome phía trên
+   (sidebar/list header) + vùng card cuộn thấp hơn để tiêu đề và
+   hành động chính của detail nằm trong màn đầu; card kế tiếp ló
+   một phần + scrollbar/cue vẫn cho thấy danh sách cuộn được. */
+@media(max-width:900px){
+  .work-sidebar{padding:8px}
+  .work-listcol{padding:10px}
+  .work-list-filters{margin-top:6px}
+  .work-list-sortrow{margin-top:6px;flex-wrap:nowrap}
+  .work-list-sortrow .work-list-sort{flex:1 1 0;min-width:0}
+  .work-list-sortrow .work-sla-filter{flex:1.15 1 0;min-width:118px}
+  .work-list-sort{margin-top:0}
+  .work-listcards{max-height:16dvh;margin-top:8px}
+  .work-columns{gap:8px}
+}
+
+/* Hub/Audit wave1 dev (r2 findings): visible region frames even
+   with one row, selected aggregation chips, labelled technical
+   ids, detail/list top alignment. */
+.hub-list,.hub-detail-panel,.audit-detail,.audit-list{border-color:#aebdd1;background:var(--surface,#fff)}
+.hub-split>.hub-detail-panel{padding-top:9px}
+button.hub-chip.selected{background:#0e7490;border-color:#0e7490;color:#fff;font-weight:600}
+.hub-tech-row{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;align-items:baseline;margin-top:6px}
+.hub-tech-row code{margin-top:0;overflow-wrap:anywhere}
+.audit-head-actions{gap:6px;flex-wrap:wrap}
+.hub-split{align-items:stretch}
+.hub-split>div{height:100%}
+.hub-split .hub-list{flex:1 1 auto;min-height:160px;max-height:none}
+@media (max-width:900px){.hub-split>div{height:auto}.hub-split .hub-list{min-height:120px}}
+
+/* CMMN dev round1 (15-finding vote): tab name uses free space,
+   problems panel overlays instead of shifting layout, delete
+   confirm stays in viewport, context pad entries carry short
+   labels, +Step menu scroll cue, mobile toolbar one row with
+   visible palette scroll, lifecycle panel fits its content. */
+.design-model-tabs > * { max-width: min(440px, 70vw); }
+.design-model-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.editor-shell-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.editor-shell-type { flex:none; font-size:12.5px; }
+.modeling-editor { position:relative; }
+.modeling-problems {
+  position:absolute; top:52px; right:12px; z-index:30;
+  width:min(420px, calc(100% - 24px)); max-height:min(50vh, 420px);
+  overflow:auto; margin:0; padding:6px; border:1px solid var(--border);
+  border-radius:10px; background:var(--surface,#fff);
+  box-shadow:0 10px 28px rgba(15,40,50,.18);
+  scrollbar-width:auto; scrollbar-color:#9db4bf #eef2f4;
+}
+.modeling-problems::-webkit-scrollbar { width:10px; }
+.modeling-problems::-webkit-scrollbar-thumb { background:#9db4bf; border-radius:5px; border:2px solid #eef2f4; }
+.lifecycle-delete-confirm { max-width:min(340px, calc(100vw - 24px)); }
+.lifecycle-delete-confirm .ant-popconfirm-title {
+  overflow-wrap:anywhere; word-break:break-word; max-width:300px;
+}
+.djs-context-pad .entry.bpmn-pad {
+  width:auto; min-width:26px; height:26px; padding:0 6px;
+  display:inline-flex; align-items:center; gap:4px;
+  font-size:11px; line-height:1; white-space:nowrap;
+}
+.djs-context-pad .entry.bpmn-pad span { pointer-events:none; }
+.lifecycle-add-menu .ant-dropdown-menu {
+  max-height:min(62vh,520px); overflow-y:auto;
+  scrollbar-width:auto; scrollbar-color:#9db4bf #eef2f4;
+}
+.lifecycle-panel { height:auto; min-height:0; max-height:calc(100dvh - 250px); }
+@media (max-width:1100px) { .lifecycle-panel { max-height:none; } }
+@media (max-width:640px) {
+  /* One toolbar row, horizontally scrollable with a visible
+     scrollbar; primary actions stay reachable, touch targets 40px. */
+  .modeling-toolbar {
+    flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden;
+    scrollbar-width:auto; scrollbar-color:#9db4bf #eef2f4; padding-bottom:6px;
+  }
+  .modeling-toolbar::-webkit-scrollbar { height:10px; }
+  .modeling-toolbar::-webkit-scrollbar-thumb { background:#9db4bf; border-radius:4px; }
+  .modeling-toolbar .icon-btn { width:40px; height:40px; flex:none; }
+  .modeling-toolbar .btn.builder-mini { height:40px; flex:none; }
+  .modeling-toolbar .builder-mode-toggle { height:40px; flex:none; }
+  .modeling-toolbar .builder-mode-toggle button { min-height:40px; }
+  /* Palette strip: visible horizontal scrollbar = scroll cue,
+     labelled tiles at touch size. */
+  .bpmn-palette {
+    scrollbar-width:auto; scrollbar-color:#9db4bf #eef2f4; padding-bottom:8px;
+  }
+  .bpmn-palette::-webkit-scrollbar { height:10px; }
+  .bpmn-palette::-webkit-scrollbar-thumb { background:#9db4bf; border-radius:4px; }
+  .bpmn-palette-item { min-height:44px; }
+  .design-model-tabs > * { max-width:calc(100vw - 90px); }
+}
+@media (max-width:640px) {
+  .bpmn-palette-search input { width:92px; }
+  .bpmn-palette-item { max-width:150px; }
+  .djs-context-pad .entry.bpmn-pad { padding:0 5px; font-size:10.5px; }
+}
+
+/* CMMN dev round2 (r21 vote): tab name uses the free tab-bar space
+   instead of the old 150px cap; editor header name never collapses
+   and its actions are labelled; +Step menu fits the viewport with a
+   visible scrollbar; mobile toolbar wraps so Validate/Deploy stay
+   in the viewport instead of hiding in a horizontal scroll row. */
+.design-model-tabs > * { max-width:min(540px, 82vw); }
+.design-model-tab-name { max-width:min(420px, 62vw); }
+.editor-shell-header { flex-wrap:nowrap; }
+.editor-shell-header .editor-shell-name { flex:1 1 auto; min-width:0; }
+.editor-shell-actions { display:inline-flex; gap:4px; flex:none; }
+.editor-shell-action {
+  display:inline-flex; align-items:center; gap:5px; height:30px;
+  padding:0 9px; border:1px solid transparent; border-radius:6px;
+  background:transparent; color:var(--muted); font:inherit;
+  font-size:12.5px; cursor:pointer; white-space:nowrap;
+}
+.editor-shell-action:hover:not(:disabled) {
+  color:var(--accent); border-color:var(--border);
+  background:var(--surface,#fff);
+}
+.editor-shell-action[aria-pressed="true"] {
+  color:var(--accent); border-color:var(--border);
+  background:var(--surface-2,#f7f9fa); font-weight:600;
+}
+.editor-shell-action:disabled { opacity:.5; cursor:default; }
+.lifecycle-add-menu .ant-dropdown-menu {
+  max-height:min(62vh, calc(100dvh - 24px));
+}
+.lifecycle-add-menu .ant-dropdown-menu::-webkit-scrollbar { width:10px; }
+.lifecycle-add-menu .ant-dropdown-menu::-webkit-scrollbar-thumb {
+  background:#9db4bf; border-radius:5px; border:2px solid #eef2f4;
+}
+@media (max-width:640px) {
+  .modeling-toolbar {
+    flex-wrap:wrap; overflow-x:visible; overflow-y:visible;
+    padding-bottom:0;
+  }
+  .modeling-toolbar .toolbar-secondary,
+  .modeling-toolbar .bpmn-search,
+  .modeling-toolbar-spacer { display:none; }
+  .modeling-toolbar .cmmn-primary-action {
+    position:static; white-space:nowrap;
+  }
+  .editor-shell-action { padding:0 6px; font-size:12px; }
+  .design-model-tab-name { max-width:calc(100vw - 170px); }
+}
+.lifecycle-add-menu .ant-dropdown-menu {
+  scrollbar-gutter:stable; overflow-y:scroll;
+}
+.lifecycle-add-menu .ant-dropdown-menu::-webkit-scrollbar-track {
+  background:#eef2f4; border-radius:5px;
+}
+@media (max-width:640px) {
+  .editor-shell-type { display:none; }
+  .editor-shell-actions { gap:2px; }
+  .editor-shell-action { padding:0 5px; font-size:11.5px; gap:3px; }
+}
+
+/* Work/Tasks wave1 dev round1 (ui-2/3/4): một primary teal trong
+   Work (progress form + badge không xanh dương), stage đơn lẻ gọn
+   theo nội dung thay vì giãn giữa panel. */
+.work-form-pane .ant-progress-track{background:#0e7490}
+.work-detailcol .badge{background:color-mix(in srgb,#0e7490 8%,#fff);border-color:color-mix(in srgb,#0e7490 35%,#fff);color:#155e75}
+.work-stage-stepper{justify-content:flex-start}
+.work-stage{flex:1 1 0;max-width:240px}
+
+
+/* CMMN dev round1 (vote 2026-12-19 ui-1..7): loading never claims 0,
+   problems panel in flow (never covers the properties panel), long
+   names wrap/ellipsis instead of horizontal scroll, mobile diagram
+   palette strip with sticky filter + readable canvas, labelled app
+   package group, work stage label ellipsis. */
+.design-home-tile small[aria-busy="true"]{color:transparent;border-radius:4px;
+  background:linear-gradient(90deg,#e5ebee 25%,#f2f6f8 50%,#e5ebee 75%);
+  background-size:200% 100%;animation:home-skeleton 1.2s infinite}
+@keyframes home-skeleton{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){
+  .design-home-tile small[aria-busy="true"]{animation:none;color:var(--muted);background:none}}
+.modeling-problems{position:static;width:auto;max-width:100%;
+  max-height:min(40vh,360px);margin:0 0 10px;box-shadow:none;
+  overflow-x:hidden}
+.modeling-problems li,.bpmn-problem-link{overflow-wrap:anywhere;
+  word-break:break-word;min-width:0}
+.bpmn-problem-link{display:block;width:100%}
+.bpmn-properties{min-width:0;overflow-x:hidden}
+.bpmn-properties .field input,.bpmn-properties .field select,
+.bpmn-properties .field textarea{width:100%;max-width:100%;
+  box-sizing:border-box;min-width:0}
+.bpmn-properties-title span{overflow-wrap:anywhere;min-width:0}
+.design-package-actions{flex-wrap:wrap;gap:6px}
+.design-package-label{font-size:12.5px;font-weight:600;color:var(--muted)}
+.design-package-actions .muted{margin-right:0}
+.lifecycle-col{background:var(--surface-2,#f7f9fa);min-height:180px}
+.work-stage{min-width:0;padding-inline:6px;box-sizing:border-box}
+.work-stage-name{display:block;max-width:100%;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.work-stage-stepper{scrollbar-width:thin}
+@media (max-width:640px){
+  .bpmn-layout{grid-template-columns:minmax(0,1fr);gap:8px}
+  .bpmn-palette{max-width:100%;box-sizing:border-box}
+  .bpmn-palette-search{position:sticky;left:0;z-index:2;
+    background:var(--surface,#fff);padding-right:6px}
+  .bpmn-palette-search input{width:96px;flex:none}
+  .bpmn-palette-item{max-width:148px}
+  .bpmn-palette-label{overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap}
+  .bpmn-canvas{height:min(480px,62vh)}
+  .modeling-toolbar{row-gap:6px}
+  .modeling-problems{max-height:32vh}
+}
+
+@media (max-width:640px){
+  .modeling-toolbar{gap:4px}
+  .modeling-toolbar .icon-btn{width:36px;height:36px}
+  .modeling-toolbar .btn.builder-mini{height:36px;padding:0 10px}
+  .lifecycle-step{max-width:100%}
+}
+.lifecycle-step{max-width:560px}
+@media (max-width:640px){
+  /* Export/import are secondary on a phone; keeping them forced a
+     third orphan toolbar row. Desktop keeps them. */
+  .modeling-toolbar .toolbar-keep{display:none}
+}
+
+/* Work/Tasks dev round1 vote7: refresh có nhãn ở cuối hàng lọc,
+   cùng chiều cao select; hàng lọc wrap thay vì nén select. */
+.work-list-sortrow{flex-wrap:wrap}
+.work-refresh{height:36px;flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;padding:0 10px}
+
+/* Work/Tasks wave1 dev round2 (regression-runtime-2): select SLA
+   ở 1440x900 bị cắt "SLA: Tất" vì cột list 320px phải chứa sort +
+   SLA + nút Tải lại có nhãn. Nới cột list desktop và khóa bề rộng
+   tối thiểu cho select SLA để nhãn "SLA: Tất cả" đọc trọn; sort
+   co giãn phần còn lại (nhãn sort ngắn). Mobile giữ nguyên. */
+@media(min-width:901px){
+  .work-columns{grid-template-columns:344px minmax(0,1fr)}
+  .work-list-sortrow .work-list-sort:first-child{flex:1 1 0;min-width:0}
+  .work-list-sortrow .work-sla-filter{flex:0 0 122px;min-width:122px}
+}
+
+/* BPMN dev wave2 round1 (ui-3/5/6/8): palette/panel frames visible
+   and same height as canvas, advanced props folded, mobile toolbar
+   keeps only primary actions. */
+.bpmn-layout{align-items:stretch;grid-template-columns:190px minmax(0,1fr) 260px}
+.bpmn-palette{border:1px solid #aebdd1;border-radius:10px;
+  background:var(--surface,#fff);padding:8px;box-sizing:border-box;
+  height:564px;max-height:564px;scrollbar-width:auto;
+  scrollbar-color:#9db4bf #eef2f4}
+.bpmn-palette::-webkit-scrollbar{width:10px}
+.bpmn-palette::-webkit-scrollbar-thumb{background:#9db4bf;
+  border-radius:5px;border:2px solid #eef2f4}
+.bpmn-properties{border:1px solid #aebdd1;height:564px;max-height:564px;
+  overflow-y:auto;box-sizing:border-box;scrollbar-width:auto;
+  scrollbar-color:#9db4bf #eef2f4}
+.bpmn-properties::-webkit-scrollbar{width:10px}
+.bpmn-properties::-webkit-scrollbar-thumb{background:#9db4bf;
+  border-radius:5px;border:2px solid #eef2f4}
+.bpmn-advanced{border-top:1px solid var(--border);padding-top:8px;margin-top:4px}
+.bpmn-advanced>summary{cursor:pointer;font-weight:600;font-size:12.5px;
+  color:var(--muted);margin-bottom:8px;min-height:24px}
+@media (max-width:1100px){
+  .bpmn-layout{grid-template-columns:170px minmax(0,1fr)}
+  .bpmn-properties{height:auto;max-height:none}
+}
+@media (max-width:640px){
+  .bpmn-layout{grid-template-columns:minmax(0,1fr)}
+  .bpmn-palette{height:auto;max-height:64px}
+  .bpmn-properties{height:auto;max-height:none}
+  .modeling-toolbar .toolbar-secondary{display:none}
+}
+
+/* CMMN dev r21: +Step menu height follows the real space on the side it
+   opens to (set inline as --lifecycle-add-menu-max); notification toast
+   must not cover the header on narrow screens. */
+.lifecycle-add-menu .ant-dropdown-menu {
+  max-height: var(--lifecycle-add-menu-max, min(62vh, calc(100dvh - 24px)));
+}
+@media (max-width:640px) {
+  .ant-notification { top:auto !important; bottom:16px; right:16px !important;
+    left:16px !important; width:auto !important; max-width:calc(100vw - 32px); }
+  .ant-notification-notice { width:auto !important; max-width:calc(100vw - 32px);
+    box-sizing:border-box; overflow-wrap:anywhere; }
+}
+
+/* CMMN wave1b dev round1 (ui-3): +Step menu in two compact columns so
+   it stays anchored next to its button instead of covering the
+   toolbar/stage header; every item visible without menu scrolling
+   on desktop heights. */
+.lifecycle-add-menu .ant-dropdown-menu {
+  width: min(440px, calc(100vw - 24px));
+}
+.lifecycle-add-menu .ant-dropdown-menu-item-group-list {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0 4px;
+}
+.lifecycle-add-menu .ant-dropdown-menu-item {
+  min-height: 30px; padding: 4px 8px; white-space: normal;
+}
+/* CMMN wave1b dev round1 (ui-4): mobile Diagram — palette becomes a
+   labelled two-column strip above a full-width canvas; the search
+   field keeps its full placeholder instead of truncating. */
+@media (max-width: 640px) {
+  .bpmn-palette { max-height: 184px; }
+  .bpmn-palette-search input { width: auto; flex: 1 1 auto; min-width: 0; }
+  .bpmn-palette-group { grid-template-columns: 1fr 1fr; }
+  .bpmn-palette-item { max-width: none; }
+  .bpmn-canvas { height: 440px; }
+}
+@media (max-width: 640px) {
+  .bpmn-palette {
+    flex-direction: column; flex-wrap: nowrap;
+    overflow-x: hidden; overflow-y: auto; height: auto;
+  }
+  .bpmn-palette-group > .bpmn-palette-title { grid-column: 1 / -1; }
+  .bpmn-palette-search { position: static; }
+}
+
+/* Work/Tasks wave1b dev round1: text ẩn cho screen reader (tên
+   truy cập của nút tràn tab), không hiện mắt. */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* Work/Tasks wave1b dev round1 (runtime-1): card detail giãn hết
+   cột thì hộp Chưa gắn form cũng giãn + căn giữa trong vùng tab,
+   không dồn lên trên để lại trắng dưới trong card. */
+.work-detail-tabs .ant-tabs-content>.work-no-form{flex:1 1 auto;justify-content:center}
+
+/* Inspect wave1b dev round 1 (ui-1/2/7/8/9, adversarial-3) */
+/* Cột trái có khung/nền, đáy thẳng cột chính, scrollbar nhìn thấy. */
+.inspect-shell{align-items:stretch}
+.inspect-side{border:1px solid var(--border,#cbd5e1);border-radius:8px;background:var(--surface,#fff);padding:12px;box-sizing:border-box}
+.inspect-list,.inspect-context-body,.inspect-stacktrace,.inspect-diagram-viewport{scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:rgba(51,65,85,.85) rgba(148,163,184,.28)}
+.inspect-list::-webkit-scrollbar,.inspect-context-body::-webkit-scrollbar,.inspect-stacktrace::-webkit-scrollbar,.inspect-diagram-viewport::-webkit-scrollbar{width:10px;height:10px}
+.inspect-list::-webkit-scrollbar-thumb,.inspect-context-body::-webkit-scrollbar-thumb,.inspect-stacktrace::-webkit-scrollbar-thumb,.inspect-diagram-viewport::-webkit-scrollbar-thumb{background:rgba(51,65,85,.8);border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+.inspect-list::-webkit-scrollbar-track,.inspect-context-body::-webkit-scrollbar-track,.inspect-stacktrace::-webkit-scrollbar-track,.inspect-diagram-viewport::-webkit-scrollbar-track{background:rgba(148,163,184,.18);border-radius:99px}
+.inspect-list-main{flex:1 1 auto;min-height:96px;max-height:none}
+.inspect-list-sub{flex:0 1 auto;max-height:190px}
+/* Diagram dùng hết chiều ngang, không trống hai bên; mobile fit. */
+.inspect-diagram-viewport{height:auto;max-height:none;overflow:auto}
+.inspect-diagram{width:100%;height:auto;max-height:560px;min-width:0}
+/* Bước đang chạy: nền teal đậm + badge, nhìn thấy ngay. */
+.inspect-node.kind-step.current rect{fill:#0e7490;stroke:#155e75;stroke-width:2.5}
+.inspect-node.kind-step.current text{fill:#fff;font-weight:700}
+.inspect-current-badge circle{fill:#fff;stroke:#0e7490;stroke-width:2}
+.inspect-current-badge path{fill:#0e7490}
+.inspect-incident-badge circle{fill:#b42318;stroke:#fff;stroke-width:2}
+.inspect-incident-badge text{fill:#fff;font-size:13px;font-weight:700}
+.inspect-node.kind-stage.current rect{stroke-width:2.5}
+/* Tên biến nguyên vẹn/ellipsis, giá trị dài không bẻ tên. */
+.inspect-table{table-layout:fixed}
+.inspect-table th:first-child,.inspect-table td:first-child{width:36%}
+.inspect-table th:last-child,.inspect-table td:last-child{width:64px}
+.inspect-var-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;word-break:normal}
+.inspect-var-name code{white-space:nowrap}
+/* Empty gọn, phá huỷ tách/màu riêng, confirm chính không đỏ. */
+.inspect-empty-main{min-height:180px}
+.inspect-danger-btn{margin-left:auto;color:#b42318;border:1px solid #f0b4b4;background:#fff5f5;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
+.inspect-confirm-primary{background:#0e7490;color:#fff;border:1px solid #0e7490;border-radius:6px}
+@media (max-width:700px){
+  .inspect-diagram-viewport{height:auto;max-height:none}
+  .inspect-diagram{min-width:0;width:100%}
+  .inspect-list-main{max-height:240px}
+  .inspect-side{padding:10px}
+}
+
+/* CMMN wave1b dev fresh (ui-1/2/3/4/7): context pad is one visible
+   labelled bar (real buttons, keyboard reachable); mobile palette is
+   a compact horizontal strip so the canvas is the main area. */
+.djs-context-pad{width:auto;max-width:min(92vw,560px)}
+.djs-context-pad .group{display:flex;gap:4px;flex-wrap:wrap}
+button.entry.bpmn-pad{font:inherit;color:#1f2937;background:#fff}
+button.entry.bpmn-pad:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.bpmn-palette{scrollbar-width:auto;scrollbar-color:#7d99a8 #eef2f4}
+.lifecycle-panel-steps-wrap>summary{cursor:pointer;font-weight:600;font-size:12.5px;color:var(--muted);min-height:24px}
+.start-case-steps{margin:12px 0}
+.start-case-steps ol{margin:6px 0 0;padding-left:20px;display:grid;gap:4px;font-size:13px}
+.editor-shell-header{padding:2px 0;margin-bottom:2px}
+@media (max-width:640px){
+  .bpmn-palette{flex-direction:row;flex-wrap:nowrap;align-items:center;
+    height:56px;max-height:56px;overflow-x:auto;overflow-y:hidden;
+    padding:6px 8px}
+  .bpmn-palette-search{position:sticky;left:0;z-index:2;flex:none;
+    background:var(--surface,#fff);padding-right:6px}
+  .bpmn-palette-search input{width:110px;flex:none}
+  .bpmn-palette-group{display:flex;align-items:center;gap:6px;flex:none}
+  .bpmn-palette-group>.bpmn-palette-title{width:auto;flex:none}
+  .bpmn-palette-item{flex:none;width:auto;min-height:40px}
+  .bpmn-canvas{height:min(62dvh,560px)}
+  .modeling-toolbar .bpmn-search{display:none}
+}
+.bpmn-canvas .djs-context-pad{width:auto;max-width:min(92vw,560px)}
+.bpmn-canvas .djs-context-pad .group{display:inline-flex;gap:4px;flex-wrap:nowrap;vertical-align:top}
+
+/* Work/Tasks wave1b dev (fresh vote ui-2/5/8): hộp chưa-gắn-form ôm
+   nội dung neo trên (không hộp xám giãn 60% panel, nội dung trôi
+   giữa); hàng control đầu cột cùng mốc trên + cùng chiều cao 36px;
+   mobile X đóng cùng hàng tiêu đề góc phải, không mồ côi hàng dưới. */
+.work-detail-tabs .ant-tabs-content>.work-no-form{flex:0 1 auto;justify-content:flex-start}
+.work-no-form{height:auto;max-width:640px}
+.work-sidebar .work-create{height:36px;min-height:36px;box-sizing:border-box;margin-bottom:12px}
+.work-list-search .ant-input-affix-wrapper{height:36px;box-sizing:border-box}
+.work-sidebar,.work-listcol{padding-top:0;margin-top:0}
+@media (max-width:640px){
+  .work-detail-head{flex-wrap:nowrap;align-items:flex-start}
+  .work-detail-head>.row{flex:0 0 auto;flex-wrap:nowrap;margin-left:auto}
+  .work-detail-title{flex:1 1 auto;min-width:0}
+}
+
+/* CMMN wave1b dev round1 (new vote ui-1..ui-6): toolbar segmented cùng
+   mép 32px với nút kề; palette scrollbar nhìn thấy + khung vùng;
+   lifecycle thẻ giãn hết cột đã cap, panel đáy thẳng board; mobile
+   palette strip hiện nhãn item, canvas gọn để diagram là vùng chính. */
+@media (min-width:641px){
+  .modeling-toolbar .builder-mode-toggle{height:32px;padding:0;border:0;align-items:stretch;overflow:hidden}
+  .modeling-toolbar .builder-mode-toggle button{height:32px;padding:0 12px}
+  .modeling-toolbar .bpmn-search input{height:32px;box-sizing:border-box}
+}
+.bpmn-palette{border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff);padding:8px 4px 8px 8px;scrollbar-width:auto;scrollbar-color:rgba(51,65,85,.75) rgba(148,163,184,.25)}
+.bpmn-palette::-webkit-scrollbar{width:10px;height:10px}
+.bpmn-palette::-webkit-scrollbar-thumb{background:rgba(51,65,85,.7);border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+.bpmn-palette::-webkit-scrollbar-track{background:rgba(148,163,184,.18);border-radius:99px}
+.bpmn-search-empty{padding:8px 10px;font-size:13px;color:var(--muted)}
+.lifecycle-col .lifecycle-step{max-width:none;width:100%}
+.lifecycle-layout{align-items:stretch}
+.lifecycle-panel{height:100%;box-sizing:border-box}
+.start-case-waiting{margin:6px 0 0;padding-left:20px;display:grid;gap:4px;font-size:13px;color:var(--muted)}
+@media (max-width:640px){
+  .bpmn-palette-group-name{display:none}
+  .bpmn-palette-item{max-width:170px}
+  .bpmn-palette-label{display:inline;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bpmn-canvas{height:min(480px,58dvh)}
+  .bpmn-canvas .djs-context-pad{max-width:240px}
+  .bpmn-canvas .djs-context-pad .group{flex-wrap:wrap}
+  .lifecycle-panel{height:auto}
+}
+/* CMMN wave1b ui-3 (tiếp): bước trong stage rộng xếp lưới 2-3 cột,
+   cột hẹp tự về 1 cột; panel đáy thẳng board. */
+.lifecycle-col .lifecycle-group{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:8px;align-items:start}
+.lifecycle-col .lifecycle-group-label{grid-column:1/-1}
+.lifecycle-col .lifecycle-step{margin:0}
+.lifecycle-panel{height:auto;align-self:stretch}
+@media (max-width:640px){
+  .bpmn-canvas{height:min(400px,48dvh)}
+  .bpmn-palette{height:64px;max-height:64px;padding-bottom:10px}
+}
+@media (min-width:1101px){
+  .lifecycle-board{height:min(650px,calc(100dvh - 250px))}
+  .lifecycle-panel{height:min(650px,calc(100dvh - 250px));max-height:none}
+}
+.modeling-toolbar{position:relative;z-index:40}
+.bpmn-search-results{z-index:50}
+@media (min-width:641px){.modeling-toolbar{overflow:visible}}
+.bpmn-search-empty{min-width:260px;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
+
+/* Hub/Audit wave1b dev round2+3: tag text AA (ui-7: green 3.37:1 ->
+   #237804 on #f6ffed = 5.44:1; gold #ad4e00/#fffbe6 = 5.22:1,
+   blue #0958d9/#e6f4ff = 5.50:1), few-item frames fit their
+   content instead of stretching to a tall empty box (ui-8),
+   long-variable note (ui-10). Round3: antd 6 preset rule is
+   .ant-tag.ant-tag-<color>:not(.ant-tag-disabled).ant-tag-filled
+   (4 classes) and cssinjs injects after this sheet, so the round2
+   2-class selector never applied on the real audit tag; the
+   5-class selector below outranks it regardless of order. Scope
+   stays .hub-panel (audit panel carries it too), red/default tags
+   untouched (already AA). */
+.hub-panel .ant-tag.ant-tag-green.ant-tag-filled:not(.ant-tag-disabled){color:#237804}
+.hub-panel .ant-tag.ant-tag-gold.ant-tag-filled:not(.ant-tag-disabled){color:#ad4e00}
+.hub-panel .ant-tag.ant-tag-blue.ant-tag-filled:not(.ant-tag-disabled){color:#0958d9}
+.hub-split{align-items:start}
+.hub-split>div{height:auto}
+.hub-split .hub-list{flex:0 1 auto;min-height:0}
+.hub-list>.hub-empty-state{margin:0;padding:36px 12px}
+.hub-panel>.hub-list{flex:0 1 auto}
+.audit-body{align-items:start}
+.audit-list-col{height:auto;max-height:100%}
+.audit-search .audit-list-col .audit-list{flex:0 1 auto;min-height:0}
+.hub-var-long-note{color:var(--muted,#52616c);font-size:12.5px;white-space:nowrap}
+@media (max-width:900px){.hub-split .hub-list{min-height:0}}
+.hub-var-row{grid-template-columns:minmax(0,130px) minmax(0,1fr) auto auto auto}
+
+/* ===== §13 design system chung (wave1b dev round1, vote ds-1..ds-8) =====
+   Một hệ token/component cho CMMN/Work/Hub/Inspect/shell: .btn và
+   .ui-btn là cùng một hệ variant (primary teal duy nhất/secondary/
+   ghost/icon/danger/link + size default/small), antd nhận cùng token
+   qua DS_ANTD_THEME (src/designSystem.ts). Lớp này đặt cuối file để
+   thắng các override theo màn hình phía trên; sửa token ở đây, không
+   vá từng màn. Mobile touch target lớn hơn giữ ở media query cuối. */
+:root{
+  --ds-primary:#0e7490; --ds-primary-hover:#155e75; --ds-primary-active:#164e63;
+  --ds-primary-tint:color-mix(in srgb,var(--ds-primary) 8%,#fff);
+  --ds-danger:#b42318; --ds-danger-hover:#912018;
+  --ds-danger-bg:#fff5f5; --ds-danger-border:#f0b4b4;
+  --ds-success:#157347;
+  --ds-control-h:32px; --ds-control-h-sm:28px; --ds-radius:6px;
+  --ds-font:13px; --ds-font-sm:12.5px;
+  --ds-scroll-thumb:rgba(82,97,108,.55); --ds-scroll-thumb-hover:rgba(82,97,108,.8);
+  --danger:#c62f3b;
+}
+/* ds-2: một focus ring chung 2px teal mọi phần tử tương tác. */
+:focus-visible{outline:2px solid var(--ds-primary);outline-offset:1px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{
+  outline:2px solid var(--ds-primary);outline-offset:1px;border-color:var(--ds-primary)}
+body .ant-btn:focus-visible,body .ant-input:focus-visible,
+body .ant-select:focus-visible,body .ant-picker:focus-visible,
+body .ant-checkbox-input:focus-visible + .ant-checkbox-inner,
+body .ant-radio-input:focus-visible + .ant-radio-inner,
+body .ant-switch:focus-visible,body .ant-tabs-tab-btn:focus-visible,
+body .ant-segmented-item-input:focus-visible + .ant-segmented-item-label{
+  outline:2px solid var(--ds-primary);outline-offset:1px}
+body .ant-input-affix-wrapper:focus-within,body .ant-select-focused .ant-select-selector,
+body .ant-picker-focused{border-color:var(--ds-primary);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--ds-primary) 22%,transparent)}
+/* ds-1: button chung .btn = .ui-btn, cùng height/radius/font/icon+nhãn. */
+.btn,.ui-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:var(--ds-control-h);padding:5px 12px;border-radius:var(--ds-radius);
+  border:1px solid var(--ds-primary);background:var(--ds-primary);color:#fff;
+  font:inherit;font-size:var(--ds-font);font-weight:600;line-height:20px;
+  cursor:pointer;box-shadow:none}
+.btn:hover:not(:disabled),.ui-btn.primary:hover:not(:disabled){
+  background:var(--ds-primary-hover);border-color:var(--ds-primary-hover);color:#fff}
+.btn:active:not(:disabled),.ui-btn.primary:active:not(:disabled){
+  background:var(--ds-primary-active);border-color:var(--ds-primary-active)}
+.btn.secondary,.ui-btn,.ui-btn.secondary{background:#fff;border-color:var(--border);color:var(--text)}
+.btn.secondary:hover:not(:disabled),.ui-btn:hover:not(:disabled),
+.ui-btn.secondary:hover:not(:disabled){background:var(--surface-2);
+  border-color:var(--ds-primary);color:var(--ds-primary)}
+.btn.ghost,.ui-btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover:not(:disabled),.ui-btn.ghost:hover:not(:disabled){
+  background:var(--surface-2);border-color:transparent;color:var(--text)}
+.btn.danger,.ui-btn.danger,.inspect-danger-btn{background:var(--ds-danger-bg);
+  border:1px solid var(--ds-danger-border);border-radius:var(--ds-radius);
+  color:var(--ds-danger);cursor:pointer;font:inherit;font-size:var(--ds-font);font-weight:600}
+.btn.danger:hover:not(:disabled),.ui-btn.danger:hover:not(:disabled),
+.inspect-danger-btn:hover:not(:disabled){background:#ffecec;
+  border-color:var(--ds-danger);color:var(--ds-danger-hover)}
+.btn.danger-solid,.ui-btn.danger-solid,.ui-btn.danger.inspect-confirm-danger,.inspect-confirm-danger{
+  background:var(--ds-danger);border:1px solid var(--ds-danger);color:#fff}
+.btn.danger-solid:hover:not(:disabled),.ui-btn.danger-solid:hover:not(:disabled){
+  background:var(--ds-danger-hover);border-color:var(--ds-danger-hover);color:#fff}
+.btn.link,.ui-btn.link,.inspect-link-btn{background:transparent;border-color:transparent;
+  color:var(--ds-primary);min-height:0;padding:2px 4px;font-weight:600}
+.btn.link:hover:not(:disabled),.ui-btn.link:hover:not(:disabled),
+.inspect-link-btn:hover:not(:disabled){background:transparent;border-color:transparent;
+  color:var(--ds-primary-hover);text-decoration:underline}
+.btn:disabled,.ui-btn:disabled,.icon-btn:disabled{opacity:.45;cursor:not-allowed}
+.btn[aria-busy="true"],.ui-btn[aria-busy="true"]{cursor:wait}
+.btn.small,.btn.builder-mini,.ui-btn.small{min-height:var(--ds-control-h-sm);
+  padding:3px 10px;font-size:var(--ds-font-sm)}
+.modeling-toolbar .btn.builder-mini{height:var(--ds-control-h);min-height:var(--ds-control-h)}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;
+  width:var(--ds-control-h);height:var(--ds-control-h);flex:0 0 auto;
+  border-radius:var(--ds-radius);border:1px solid transparent;background:transparent;
+  color:var(--muted);font-size:15px;cursor:pointer}
+.icon-btn:hover:not(:disabled){background:var(--surface-2);color:var(--text);border-color:transparent}
+.icon-btn.active{background:var(--ds-primary-tint);color:var(--ds-primary)}
+.icon-btn.danger{color:var(--ds-danger)}
+.icon-btn.danger:hover:not(:disabled){background:var(--ds-danger-bg);color:var(--ds-danger-hover)}
+/* antd Button cùng hệ: font/weight/radius/height qua token, chốt thêm
+   màu chữ/viền secondary theo token chung (không đen-88/#d9d9d9). */
+body .ant-btn{border-radius:var(--ds-radius);font-weight:600;box-shadow:none}
+body .ant-btn-default{color:var(--text);border-color:var(--border);background:#fff}
+body .ant-btn-default:hover:not(:disabled){color:var(--ds-primary);
+  border-color:var(--ds-primary);background:#fff}
+body .ant-btn-primary{background:var(--ds-primary);border-color:var(--ds-primary)}
+body .ant-btn-primary:hover:not(:disabled){background:var(--ds-primary-hover);
+  border-color:var(--ds-primary-hover)}
+body .ant-btn-dangerous.ant-btn-default{color:var(--ds-danger);
+  border-color:var(--ds-danger-border);background:var(--ds-danger-bg)}
+body .ant-btn-link,body .ant-btn-text{color:var(--ds-primary)}
+body .ant-btn-link:hover:not(:disabled),body .ant-btn-text:hover:not(:disabled){
+  color:var(--ds-primary-hover)}
+/* Chip lọc một pattern: pill 28px, active nền primary chữ trắng. */
+.work-chip,.hub-chip,button.hub-chip{display:inline-flex;align-items:center;gap:5px;
+  min-height:var(--ds-control-h-sm);padding:3px 10px;border-radius:999px;
+  border:1px solid var(--border);background:#fff;color:var(--text);
+  font:inherit;font-size:var(--ds-font-sm);font-weight:500;line-height:20px;
+  cursor:pointer;white-space:nowrap}
+.work-chip:hover:not(:disabled),.hub-chip:hover:not(:disabled){
+  border-color:var(--ds-primary);color:var(--ds-primary)}
+.work-chip.active,.hub-chip.active,button.hub-chip.selected{
+  background:var(--ds-primary);border-color:var(--ds-primary);color:#fff;font-weight:600}
+.work-chip.active:hover,.hub-chip.active:hover,button.hub-chip.selected:hover{
+  background:var(--ds-primary-hover);color:#fff}
+.lifecycle-chip{min-height:22px;padding:2px 8px;font-size:11.5px;font-weight:600}
+.scroll-cue-chip{color:var(--ds-primary)}
+.scroll-cue-chip:hover{border-color:var(--ds-primary)}
+/* Nav active một primary teal (bỏ blue/teal thứ hai còn sót). */
+.hub-nav.active,.work-nav.active{border-left-color:var(--ds-primary);
+  background:var(--ds-primary-tint)}
+.doc-crumb{color:var(--ds-primary)}
+.audit-trail-icon{background:var(--ds-primary-tint);color:var(--ds-primary)}
+.audit-trail-open{color:var(--ds-primary)}
+.audit-bar-fill{background:var(--ds-primary)}
+.lifecycle-chevron.runtime.completed,.lifecycle-chevron.done{color:var(--ds-success)}
+.sla-kpi.ok .sla-kpi-icon{color:var(--ds-success)}
+.sla-chip.onTrack{color:var(--ds-success)}
+/* ds-3: một scrollbar 10px/màu thumb-track-hover mọi vùng cuộn. */
+*{scrollbar-width:thin!important;scrollbar-color:var(--ds-scroll-thumb) transparent!important}
+*::-webkit-scrollbar{width:10px!important;height:10px!important}
+*::-webkit-scrollbar-thumb{background:var(--ds-scroll-thumb)!important;border-radius:99px;
+  border:2px solid transparent;background-clip:padding-box}
+*::-webkit-scrollbar-thumb:hover{background:var(--ds-scroll-thumb-hover)!important;
+  background-clip:padding-box}
+*::-webkit-scrollbar-track{background:transparent!important}
+.topbar-nav::-webkit-scrollbar{display:block;height:10px}
+/* ds-5: input/select/textarea/checkbox/radio/switch một token. */
+input:not(.ant-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),
+select{min-height:var(--ds-control-h);border-radius:var(--ds-radius);
+  border:1px solid var(--border);background:#fff;color:var(--text);
+  font:inherit;font-size:13.5px;padding:5px 10px}
+textarea{border-radius:var(--ds-radius);border:1px solid var(--border);background:#fff;
+  color:var(--text);font:inherit;font-size:13.5px;padding:6px 10px;line-height:1.45}
+input[type="checkbox"],input[type="radio"]{width:16px;height:16px;min-height:0;
+  padding:0;accent-color:var(--ds-primary);flex:0 0 auto}
+.locale-select{height:var(--ds-control-h);min-height:var(--ds-control-h);width:auto;
+  border-radius:var(--ds-radius);background:#fff;color:var(--text);
+  font-size:var(--ds-font);font-weight:600;padding:0 26px 0 10px}
+.identity input{height:var(--ds-control-h);min-height:var(--ds-control-h)}
+.work-list-sort,.work-list-sortrow .work-list-sort{height:var(--ds-control-h);
+  min-height:var(--ds-control-h);border-radius:var(--ds-radius);
+  border:1px solid var(--border);background:#fff;color:var(--text);font-size:var(--ds-font)}
+.work-sidebar .work-create,.work-refresh{height:var(--ds-control-h);
+  min-height:var(--ds-control-h);box-sizing:border-box}
+.work-list-search .ant-input-affix-wrapper{height:var(--ds-control-h);box-sizing:border-box}
+.work-list-sortrow .icon-btn{width:var(--ds-control-h);height:var(--ds-control-h);
+  flex:0 0 var(--ds-control-h)}
+body .ant-input,body .ant-input-affix-wrapper,body .ant-select-selector,
+body .ant-picker,body .ant-input-number{border-radius:var(--ds-radius);
+  border-color:var(--border);color:var(--text)}
+body .ant-input::placeholder,body input::placeholder,body textarea::placeholder{color:var(--muted)}
+/* Input lồng trong wrapper antd không tự vẽ viền thứ hai. */
+body .ant-input-affix-wrapper>.ant-input,body .ant-select-selection-search-input,
+body .ant-picker-input>input,body .ant-input-number-input{
+  border:0;box-shadow:none;min-height:0;background:transparent}
+body .ant-checkbox-inner{width:16px;height:16px;border-radius:4px;border-color:var(--border)}
+body .ant-radio-inner{width:16px;height:16px;border-color:var(--border)}
+body .ant-checkbox-checked .ant-checkbox-inner,
+body .ant-radio-checked .ant-radio-inner{border-color:var(--ds-primary)}
+body .ant-switch.ant-switch-checked{background:var(--ds-primary)}
+/* ds-6: tab/segmented/badge/pager/menu/tooltip/modal một pattern. */
+.builder-mode-toggle,.inspect-view-tabs{display:inline-flex;align-items:center;gap:2px;
+  background:var(--surface-2);border:1px solid var(--border);
+  border-radius:var(--ds-radius);padding:2px}
+.builder-mode-toggle button,.inspect-view-tabs button{min-height:26px;padding:2px 12px;
+  border:0;border-radius:4px;background:transparent;color:var(--muted);
+  font:inherit;font-size:var(--ds-font);font-weight:600;cursor:pointer;white-space:nowrap}
+.builder-mode-toggle button:hover:not(:disabled),
+.inspect-view-tabs button:hover:not(:disabled){color:var(--text)}
+.builder-mode-toggle button.active,.inspect-view-tabs button.active{
+  background:#fff;color:var(--ds-primary);box-shadow:0 1px 4px rgba(36,49,58,.16)}
+body .ant-tabs-tab-btn{color:var(--muted);font-size:var(--ds-font);font-weight:600}
+body .ant-tabs-tab-active .ant-tabs-tab-btn{color:var(--ds-primary)}
+body .ant-tabs-ink-bar{background:var(--ds-primary)}
+body .ant-segmented{background:var(--surface-2);border:1px solid var(--border);
+  border-radius:var(--ds-radius);padding:2px}
+body .ant-segmented-item{border-radius:4px;color:var(--muted);font-weight:600}
+body .ant-segmented-item-selected{background:#fff;color:var(--ds-primary)}
+.badge,.task-badge,.inspect-chip{display:inline-flex;align-items:center;gap:4px;
+  min-height:22px;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;
+  line-height:18px;white-space:nowrap}
+body .ant-tag{border-radius:999px;font-size:11.5px;font-weight:600;line-height:20px;
+  padding:0 8px;margin-inline-end:0}
+.pager,.hub-pager,.inspect-pager{display:flex;align-items:center;gap:8px;
+  font-size:var(--ds-font);color:var(--muted)}
+.inspect-pager button{min-width:var(--ds-control-h);min-height:var(--ds-control-h)}
+body .ant-pagination-item,body .ant-pagination-prev,body .ant-pagination-next{
+  min-width:var(--ds-control-h-sm);height:var(--ds-control-h-sm);
+  line-height:calc(var(--ds-control-h-sm) - 2px);border-radius:var(--ds-radius)}
+body .ant-pagination-item-active{border-color:var(--ds-primary)}
+body .ant-pagination-item-active a{color:var(--ds-primary)}
+body .ant-dropdown-menu,body .ant-select-dropdown,body .ant-popover-inner{
+  border-radius:var(--ds-radius);border:1px solid var(--border);
+  box-shadow:0 8px 24px rgba(36,49,58,.14)}
+body .ant-dropdown-menu-item,body .ant-select-item{min-height:var(--ds-control-h);
+  font-size:var(--ds-font);color:var(--text)}
+body .ant-tooltip-inner{background:var(--text);border-radius:var(--ds-radius);
+  font-size:var(--ds-font-sm);min-height:28px;padding:5px 9px}
+body .ant-modal-content{border-radius:var(--ds-radius)}
+body .ant-modal-title{font-size:15px;font-weight:700;color:var(--text)}
+.inspect-confirm{border-radius:var(--ds-radius)}
+.inspect-confirm-actions button{min-height:var(--ds-control-h);padding:5px 12px;
+  border-radius:var(--ds-radius);font:inherit;font-size:var(--ds-font);font-weight:600;cursor:pointer}
+.inspect-confirm-primary{background:var(--ds-primary);border:1px solid var(--ds-primary);color:#fff}
+.inspect-confirm-primary:hover{background:var(--ds-primary-hover)}
+/* Shell phụ: breadcrumb/editor action theo ghost pattern chung. */
+.design-breadcrumb>button{background:transparent;border:0;border-radius:var(--ds-radius);
+  padding:4px 6px;font:inherit;font-size:var(--ds-font);font-weight:600;cursor:pointer}
+.design-breadcrumb>button:hover{background:var(--surface-2);color:var(--text)}
+.design-breadcrumb>button.current{color:var(--text)}
+.editor-shell-action{height:var(--ds-control-h);border-radius:var(--ds-radius);
+  font-size:var(--ds-font);font-weight:600}
+.identity-popover .btn{width:100%;justify-content:center;margin-top:8px}
+.empty-state .btn{margin-top:12px}
+/* ds-7: suspended/danger đạt AA (>=4.5:1), avatar giữ nguyên. */
+.inspect-chip.suspended{background:#fff4d6;color:#7a5f00}
+.badge.error,.badge.danger{color:var(--ds-danger);background:var(--ds-danger-bg);
+  border-color:var(--ds-danger-border)}
+/* Mobile: touch target lớn hơn token desktop, không tràn ngang. */
+@media (max-width:900px){
+  .work-chip,.hub-chip{min-height:36px;padding:6px 12px}
+}
+@media (max-width:640px){
+  .modeling-toolbar .icon-btn{width:40px;height:40px}
+  .modeling-toolbar .btn.builder-mini{height:40px;min-height:40px}
+  .topbar-nav{padding-bottom:2px}
+}

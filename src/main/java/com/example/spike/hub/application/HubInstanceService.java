@@ -36,7 +36,8 @@ import org.springframework.stereotype.Service;
  * current activity/stage, history, related documents) and operator
  * actions. CMMN cases cannot be suspended by the engine, so suspend
  * is process-only and a case suspend attempt is a clean 400, never a
- * fake success. Variables are read-only in phase 1.
+ * fake success. Variables are editable (add/change/remove) like
+ * Enterprise instance detail [docs].
  */
 @Service
 public class HubInstanceService {
@@ -83,6 +84,12 @@ public class HubInstanceService {
         }
         Instant from = support.parseBound(request.from(), false);
         Instant to = support.parseBound(request.to(), true);
+        if (from != null && to != null && !from.isBefore(to)) {
+            // Reversed range is a caller error, not an empty list
+            // that looks like "no instances" (wave1b adv-6). The
+            // to-bound is exclusive, so from == to is empty too.
+            throw HubException.invalid("from must not be after to");
+        }
         List<Map<String, Object>> rows = new ArrayList<>();
         if (type == null || HubConstants.TYPE_CASE.equals(type)) {
             rows.addAll(caseRows(tenant));
@@ -94,6 +101,11 @@ public class HubInstanceService {
             rows.addAll(taskRows(tenant));
         }
         String status = blank(request.status());
+        if (status != null
+                && !HubConstants.INSTANCE_STATUSES.contains(status)) {
+            throw HubException.invalid("Unknown instance status: "
+                    + status);
+        }
         String definitionKey = request.definitionKey() == null
                 || request.definitionKey().isBlank() ? null
                 : request.definitionKey().trim();
@@ -132,11 +144,29 @@ public class HubInstanceService {
         if (verb == null) {
             throw HubException.invalid("action is required");
         }
+        if (!HubConstants.INSTANCE_ACTIONS.contains(verb)) {
+            // Normalised audit only (instance.invalid, no scoped
+            // subType): a caller-invented verb must not pollute the
+            // scoped trail taxonomy or fake a lifecycle state.
+            support.auditInvalidAction(identity, kind, verb);
+            throw HubException.invalid("Unknown instance action");
+        }
         String detail = "type=" + kind
                 + (reason == null || reason.isBlank() ? ""
                         : " reason=" + reason.trim());
-        return support.audited(identity, "instance." + verb,
-                HubConstants.RES_INSTANCE, id, detail, () -> {
+        String[] scope = trailScope(tenant, kind, id);
+        // Process terminate has no engine lifecycle event
+        // (deleteProcessInstance dispatches no PROCESS_CANCELLED),
+        // so the operator row itself carries the lifecycle
+        // sub-type, symmetric with case terminated (wave1
+        // regression). Case keeps the verb: its CASE_ENDED
+        // lifecycle row already records terminated.
+        String trailSubType = HubConstants.TYPE_PROCESS.equals(kind)
+                && HubConstants.ACTION_TERMINATE.equals(verb)
+                ? HubConstants.STATUS_TERMINATED : verb;
+        return support.auditedScoped(identity, "instance." + verb,
+                HubConstants.RES_INSTANCE, id, detail,
+                scope[0], scope[1], scope[2], kind, trailSubType, () -> {
             switch (kind) {
                 case HubConstants.TYPE_PROCESS ->
                         processAction(tenant, id, verb, reason);
@@ -151,6 +181,385 @@ public class HubInstanceService {
             body.put("status", currentStatus(tenant, kind, id));
             return body;
         });
+    }
+
+    /**
+     * Add/change ({@code set}) or remove ({@code delete}) one variable
+     * on a running case/process/task. Audited on the scoped trail.
+     *
+     * <p>Overwrite contract (wave1b adv-3, style guide 7.5): the
+     * detail response carries a version token per variable
+     * ({@code variableVersions}); a write echoes the token it read
+     * as {@code expectedVersion} ({@code "absent"} when creating).
+     * A stale token is a 409 telling the caller to reload, never a
+     * silent overwrite. Creating a new variable needs no token;
+     * overwriting or deleting an existing one without a token is
+     * also a 409, so protection is not opt-in. The Hub UI always
+     * sends the token from the detail it rendered.
+     */
+    public Map<String, Object> variable(
+            FormAccessControl.Identity identity, String type, String id,
+            String action, String name, Object value,
+            String expectedVersion) {
+        String tenant = support.tenant(identity);
+        String kind = requireType(type);
+        String verb = blank(action);
+        if (!"set".equals(verb) && !"delete".equals(verb)) {
+            throw HubException.invalid(
+                    "variable action must be set or delete");
+        }
+        if (name == null || name.isBlank()) {
+            throw HubException.invalid("variable name is required");
+        }
+        if (name.trim().length() > HubConstants.MAX_VARIABLE_NAME) {
+            throw HubException.invalid("variable name is too long");
+        }
+        if (name.trim().toLowerCase().startsWith("flowable")) {
+            throw HubException.invalid(
+                    "variable name must not start with flowable");
+        }
+        if ("set".equals(verb) && value != null
+                && !(value instanceof String || value instanceof Number
+                        || value instanceof Boolean)) {
+            throw HubException.invalid(
+                    "variable value must be text, number or boolean");
+        }
+        String variable = name.trim();
+        String[] scope = trailScope(tenant, kind, id);
+        return support.auditedScoped(identity, "variable." + verb,
+                HubConstants.RES_INSTANCE, id,
+                "type=" + kind + " variable=" + variable,
+                scope[0], scope[1], scope[2], "variable", verb, () -> {
+            // Response/effect invariants (style guide 7.2/7.3):
+            // deleting a variable that does not exist is a 404,
+            // never a fake SUCCESS; writing back the capped display
+            // text of a long value is rejected instead of silently
+            // dropping its tail.
+            if ("delete".equals(verb)
+                    && !localVariables(tenant, kind, id)
+                            .containsKey(variable)) {
+                throw HubException.notFound("Variable");
+            }
+            Map<String, Object> visible =
+                    visibleVariables(tenant, kind, id);
+            if ("set".equals(verb) && HubSupport.isTruncatedWriteBack(
+                    visible.get(variable), value)) {
+                throw new HubException(
+                        HubConstants.ERR_VARIABLE_TRUNCATED, 400,
+                        "Variable value is longer than the display"
+                                + " limit; the truncated text cannot"
+                                + " be saved back");
+            }
+            if (HubConstants.TYPE_PROCESS.equals(kind)) {
+                ProcessInstance running =
+                        requireRunningProcess(tenant, id);
+                if (running.isSuspended()) {
+                    throw new HubException(
+                            HubConstants.ERR_INSTANCE_SUSPENDED, 400,
+                            "Process instance is suspended;"
+                                    + " activate it before changing"
+                                    + " variables");
+                }
+            }
+            requireVariableVersion(visible, variable,
+                    expectedVersion);
+            switch (kind) {
+                case HubConstants.TYPE_CASE -> {
+                    requireRunningCase(tenant, id);
+                    if ("set".equals(verb)) {
+                        cmmnRuntimeService.setVariable(id, variable,
+                                value);
+                    } else {
+                        cmmnRuntimeService.removeVariable(id, variable);
+                    }
+                }
+                case HubConstants.TYPE_PROCESS -> {
+                    requireRunningProcess(tenant, id);
+                    if ("set".equals(verb)) {
+                        runtimeService.setVariable(id, variable, value);
+                    } else {
+                        runtimeService.removeVariable(id, variable);
+                    }
+                }
+                default -> {
+                    Task task = requireTask(tenant, id);
+                    if ("set".equals(verb)) {
+                        taskService.setVariable(task.getId(), variable,
+                                value);
+                    } else {
+                        taskService.removeVariable(task.getId(),
+                                variable);
+                    }
+                }
+            }
+            return detail(identity, kind, id);
+        });
+    }
+
+    /** Stale-write guard: see the contract on {@link #variable}. */
+    private void requireVariableVersion(Map<String, Object> visible,
+                                        String variable,
+                                        String expectedVersion) {
+        boolean exists = visible.containsKey(variable);
+        String current = exists
+                ? support.variableVersion(visible.get(variable))
+                : HubConstants.VARIABLE_ABSENT_VERSION;
+        String expected = expectedVersion == null
+                || expectedVersion.isBlank()
+                        ? null : expectedVersion.trim();
+        if (expected == null && !exists) {
+            return;
+        }
+        if (!current.equals(expected)) {
+            throw new HubException(
+                    HubConstants.ERR_VARIABLE_CONFLICT, 409,
+                    "Variable was changed by someone else;"
+                            + " reload the instance and try again");
+        }
+    }
+
+    /** Variables as the detail view shows them (task: merged with
+     * the parent scope), for the truncated write-back guard. */
+    private Map<String, Object> visibleVariables(String tenant,
+                                                 String kind,
+                                                 String id) {
+        return switch (kind) {
+            case HubConstants.TYPE_CASE -> {
+                requireRunningCase(tenant, id);
+                yield safe(() -> cmmnRuntimeService.getVariables(id));
+            }
+            case HubConstants.TYPE_PROCESS -> {
+                requireRunningProcess(tenant, id);
+                yield safe(() -> runtimeService.getVariables(id));
+            }
+            default -> {
+                Task task = requireTask(tenant, id);
+                yield safe(() -> taskService.getVariables(task.getId()));
+            }
+        };
+    }
+
+    /** Variables owned by this instance itself; delete only has an
+     * effect on these, so existence is checked here. */
+    private Map<String, Object> localVariables(String tenant,
+                                               String kind, String id) {
+        if (HubConstants.TYPE_TASK.equals(kind)) {
+            Task task = requireTask(tenant, id);
+            boolean cmmn = task.getProcessInstanceId() == null
+                    && task.getScopeId() != null;
+            return safe(() -> cmmn
+                    ? cmmnTaskService.getVariablesLocal(task.getId())
+                    : taskService.getVariablesLocal(task.getId()));
+        }
+        return visibleVariables(tenant, kind, id);
+    }
+
+    /**
+     * Scoped-trail placement {scopeType, scopeId, subScopeId}: task
+     * actions land on its case/process trail with the task id as
+     * sub-scope, so they are retrievable both from the parent trail
+     * and via {@code scopeType=task} (wave1b adversarial-1).
+     */
+    private String[] trailScope(String tenant, String kind, String id) {
+        return switch (kind) {
+            case HubConstants.TYPE_CASE ->
+                    new String[] {"cmmn", id, null};
+            case HubConstants.TYPE_PROCESS ->
+                    new String[] {"bpmn", id, null};
+            default -> {
+                Task task = taskService.createTaskQuery()
+                        .taskId(id).singleResult();
+                // Tenant guard: another tenant's task must not leak
+                // its case/process id into the caller's audit row.
+                if (task != null && !support.matchesTenant(tenant,
+                        task.getTenantId())) {
+                    yield new String[] {"task", id, null};
+                }
+                if (task != null && task.getScopeId() != null) {
+                    yield new String[] {"cmmn", task.getScopeId(), id};
+                }
+                if (task != null && task.getProcessInstanceId() != null) {
+                    yield new String[] {"bpmn",
+                            task.getProcessInstanceId(), id};
+                }
+                yield new String[] {"task", id, null};
+            }
+        };
+    }
+
+    public record BulkItem(String type, String id) {
+    }
+
+    static final int MAX_BULK = 100;
+
+    /**
+     * Bulk terminate/delete/suspend/activate over selected instances
+     * (wave1b ui-4, same pattern as job bulk). Each item runs the
+     * single-instance audited action; one failure does not stop the
+     * rest and is reported per item.
+     */
+    public Map<String, Object> bulk(FormAccessControl.Identity identity,
+                                    String action, String reason,
+                                    List<BulkItem> items) {
+        String verb = blank(action);
+        if (verb == null
+                || !HubConstants.INSTANCE_ACTIONS.contains(verb)) {
+            throw HubException.invalid(
+                    "bulk action must be suspend, activate,"
+                            + " terminate or delete");
+        }
+        if (items == null || items.isEmpty()) {
+            throw HubException.invalid("items is required");
+        }
+        if (items.size() > MAX_BULK) {
+            throw HubException.invalid(
+                    "bulk is capped at " + MAX_BULK + " instances");
+        }
+        List<Map<String, Object>> results = new ArrayList<>();
+        int succeeded = 0;
+        for (BulkItem item : items) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("type", item.type());
+            row.put("id", item.id());
+            try {
+                action(identity, item.type(), item.id(), verb, reason);
+                row.put("ok", true);
+                succeeded++;
+            } catch (RuntimeException e) {
+                row.put("ok", false);
+                row.put("error", e.getMessage());
+            }
+            results.add(row);
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("action", verb);
+        body.put("succeeded", succeeded);
+        body.put("failed", results.size() - succeeded);
+        body.put("results", results);
+        return body;
+    }
+
+    /**
+     * Full value of one variable on demand (wave1b runtime-3): the
+     * detail view caps long text for display, this endpoint returns
+     * it whole for investigation. Secret-named variables stay
+     * masked; a missing variable/instance is 404.
+     */
+    public Map<String, Object> fullVariable(
+            FormAccessControl.Identity identity, String type, String id,
+            String name) {
+        String tenant = support.tenant(identity);
+        String kind = requireType(type);
+        if (name == null || name.isBlank()) {
+            throw HubException.invalid("variable name is required");
+        }
+        String variable = name.trim();
+        Map<String, Object> variables = rawVariables(tenant, kind, id);
+        if (!variables.containsKey(variable)) {
+            throw HubException.notFound("Variable");
+        }
+        Object value = variables.get(variable);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", variable);
+        body.put("version", support.variableVersion(value));
+        if (HubSupport.isSecretKey(variable)) {
+            body.put("value", HubConstants.MASKED_VALUE);
+            body.put("masked", true);
+            return body;
+        }
+        body.put("masked", false);
+        if (value instanceof byte[] bytes) {
+            body.put("value", "<binary " + bytes.length + " bytes>");
+        } else if (value instanceof Date date) {
+            body.put("value", support.iso(date));
+        } else if (value == null || value instanceof Number
+                || value instanceof Boolean) {
+            body.put("value", value);
+        } else {
+            String text = String.valueOf(value);
+            body.put("value", text);
+            body.put("length", text.length());
+        }
+        return body;
+    }
+
+    /** Variables from the same source the detail view uses
+     * (running or historic), uncapped. */
+    private Map<String, Object> rawVariables(String tenant, String kind,
+                                             String id) {
+        return switch (kind) {
+            case HubConstants.TYPE_CASE -> {
+                CaseInstance instance = findCase(tenant, id);
+                HistoricCaseInstance historic = instance == null
+                        ? findHistoricCase(tenant, id) : null;
+                if (instance == null && historic == null) {
+                    throw HubException.notFound("Case instance");
+                }
+                yield safe(() -> instance != null
+                        ? cmmnRuntimeService.getVariables(id)
+                        : historic.getCaseVariables());
+            }
+            case HubConstants.TYPE_PROCESS -> {
+                ProcessInstance instance = findProcess(tenant, id);
+                HistoricProcessInstance historic = instance == null
+                        ? findHistoricProcess(tenant, id) : null;
+                if (instance == null && historic == null) {
+                    throw HubException.notFound("Process instance");
+                }
+                yield safe(() -> instance != null
+                        ? runtimeService.getVariables(id)
+                        : historic.getProcessVariables());
+            }
+            default -> {
+                Task task = findTask(tenant, id);
+                HistoricTaskInstance historic = task == null
+                        ? findHistoricTask(tenant, id) : null;
+                if (task == null && historic == null) {
+                    throw HubException.notFound("Task");
+                }
+                boolean cmmn = (task != null ? task.getScopeType()
+                        : historic.getScopeType()) != null
+                        && (task != null ? task.getProcessInstanceId()
+                                : historic.getProcessInstanceId()) == null;
+                yield safe(() -> task == null
+                        ? historic.getTaskLocalVariables()
+                        : cmmn ? cmmnTaskService.getVariables(id)
+                                : taskService.getVariables(id));
+            }
+        };
+    }
+
+    private void requireRunningCase(String tenant, String id) {
+        CaseInstance instance = cmmnRuntimeService
+                .createCaseInstanceQuery().caseInstanceId(id)
+                .singleResult();
+        if (instance == null
+                || !support.matchesTenant(tenant,
+                        instance.getTenantId())) {
+            throw HubException.notFound("Case instance");
+        }
+    }
+
+    private ProcessInstance requireRunningProcess(String tenant, String id) {
+        ProcessInstance instance = runtimeService
+                .createProcessInstanceQuery().processInstanceId(id)
+                .singleResult();
+        if (instance == null
+                || !support.matchesTenant(tenant,
+                        instance.getTenantId())) {
+            throw HubException.notFound("Process instance");
+        }
+        return instance;
+    }
+
+    private Task requireTask(String tenant, String id) {
+        Task task = taskService.createTaskQuery().taskId(id)
+                .singleResult();
+        if (task == null
+                || !support.matchesTenant(tenant, task.getTenantId())) {
+            throw HubException.notFound("Task");
+        }
+        return task;
     }
 
     /** Running counts for the Hub overview. */
@@ -430,6 +839,10 @@ public class HubInstanceService {
                 ? cmmnRuntimeService.getVariables(id)
                 : historic.getCaseVariables());
         body.put("variables", support.variablesView(variables));
+        body.put("truncatedVariables",
+                support.truncatedVariableNames(variables));
+        body.put("variableVersions",
+                support.variableVersions(variables));
         List<Map<String, Object>> planItems = new ArrayList<>();
         if (instance != null) {
             for (PlanItemInstance item : cmmnRuntimeService
@@ -465,7 +878,8 @@ public class HubInstanceService {
         }
         body.put("history", history);
         body.put("tasks", relatedTasks(tenant, id));
-        body.put("documents", documents(tenant, id, null, null));
+        body.put("documents", documents(tenant, id, null,
+                relatedTaskIds(id, false)));
         body.put("canSuspend", false);
         return body;
     }
@@ -483,6 +897,10 @@ public class HubInstanceService {
                 ? runtimeService.getVariables(id)
                 : historic.getProcessVariables());
         body.put("variables", support.variablesView(variables));
+        body.put("truncatedVariables",
+                support.truncatedVariableNames(variables));
+        body.put("variableVersions",
+                support.variableVersions(variables));
         List<String> active = instance == null ? List.of()
                 : safeList(() -> runtimeService.getActiveActivityIds(id));
         body.put("currentActivities", active);
@@ -502,7 +920,8 @@ public class HubInstanceService {
         body.put("activities", history);
         body.put("history", history);
         body.put("tasks", relatedTasks(tenant, id));
-        body.put("documents", documents(tenant, id, id, null));
+        body.put("documents", documents(tenant, id, id,
+                relatedTaskIds(id, true)));
         body.put("canSuspend", instance != null);
         return body;
     }
@@ -525,11 +944,16 @@ public class HubInstanceService {
                 : cmmn ? cmmnTaskService.getVariables(id)
                         : taskService.getVariables(id));
         body.put("variables", support.variablesView(variables));
+        body.put("truncatedVariables",
+                support.truncatedVariableNames(variables));
+        body.put("variableVersions",
+                support.variableVersions(variables));
         body.put("currentActivities", List.of());
         body.put("activities", List.of());
         body.put("history", List.of());
         body.put("tasks", List.of());
-        body.put("documents", documents(tenant, null, null, id));
+        body.put("documents", documents(tenant, null, null,
+                List.of(id)));
         body.put("canSuspend", false);
         return body;
     }
@@ -541,9 +965,26 @@ public class HubInstanceService {
                 .toList();
     }
 
+    /** Task ids (running + historic) belonging to a case/process,
+     * so documents uploaded onto its tasks show on the instance
+     * detail even after the task/case completed. */
+    private List<String> relatedTaskIds(String parentId, boolean bpmn) {
+        try {
+            var query = bpmn
+                    ? historyService.createHistoricTaskInstanceQuery()
+                            .processInstanceId(parentId)
+                    : cmmnHistoryService.createHistoricTaskInstanceQuery()
+                            .caseInstanceId(parentId);
+            return query.listPage(0, HubConstants.MERGE_CAP).stream()
+                    .map(HistoricTaskInstance::getId).toList();
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
     private List<Map<String, Object>> documents(String tenant, String scopeId,
                                                 String processInstanceId,
-                                                String taskId) {
+                                                List<String> taskIds) {
         Map<String, ContentItemEntity> byId = new LinkedHashMap<>();
         if (scopeId != null) {
             contentItems.findByTenantIdAndScopeId(tenant, scopeId)
@@ -554,8 +995,8 @@ public class HubInstanceService {
                     processInstanceId)
                     .forEach(item -> byId.put(item.getId(), item));
         }
-        if (taskId != null) {
-            contentItems.findByTenantIdAndTaskId(tenant, taskId)
+        if (taskIds != null && !taskIds.isEmpty()) {
+            contentItems.findByTenantIdAndTaskIdIn(tenant, taskIds)
                     .forEach(item -> byId.put(item.getId(), item));
         }
         // Latest version per chain, files only.
@@ -588,6 +1029,13 @@ public class HubInstanceService {
         ProcessInstance instance = findProcess(tenant, id);
         if (instance == null) {
             if (findHistoricProcess(tenant, id) != null) {
+                // Delete permanently removes a finished process too
+                // (docs: Delete instance), symmetric with case;
+                // terminate/suspend of a finished one stays 409.
+                if (HubConstants.ACTION_DELETE.equals(verb)) {
+                    historyService.deleteHistoricProcessInstance(id);
+                    return;
+                }
                 throw HubException.conflict(
                         "Process instance already finished");
             }
@@ -606,10 +1054,16 @@ public class HubInstanceService {
                 }
                 runtimeService.activateProcessInstanceById(id);
             }
-            case HubConstants.ACTION_TERMINATE,
-                    HubConstants.ACTION_DELETE ->
+            case HubConstants.ACTION_TERMINATE ->
                     runtimeService.deleteProcessInstance(id,
                             reasonText(reason, "hub " + verb));
+            case HubConstants.ACTION_DELETE -> {
+                // Terminate keeps history; delete removes it too, so
+                // detail/list answer 404 afterwards like case delete.
+                runtimeService.deleteProcessInstance(id,
+                        reasonText(reason, "hub " + verb));
+                historyService.deleteHistoricProcessInstance(id);
+            }
             default -> throw HubException.invalid(
                     "Unknown process action: " + verb);
         }
@@ -650,7 +1104,17 @@ public class HubInstanceService {
                             String reason) {
         Task task = findTask(tenant, id);
         if (task == null) {
-            if (findHistoricTask(tenant, id) != null) {
+            HistoricTaskInstance historic = findHistoricTask(tenant, id);
+            if (historic != null) {
+                if (HubConstants.ACTION_DELETE.equals(verb)) {
+                    if (historic.getProcessInstanceId() == null
+                            && historic.getScopeId() != null) {
+                        cmmnHistoryService.deleteHistoricTaskInstance(id);
+                    } else {
+                        historyService.deleteHistoricTaskInstance(id);
+                    }
+                    return;
+                }
                 throw HubException.conflict("Task already finished");
             }
             throw HubException.notFound("Task");
@@ -730,7 +1194,7 @@ public class HubInstanceService {
     private HistoricCaseInstance findHistoricCase(String tenant, String id) {
         HistoricCaseInstance instance = cmmnHistoryService
                 .createHistoricCaseInstanceQuery().caseInstanceId(id)
-                .singleResult();
+                .includeCaseVariables().singleResult();
         return instance != null
                 && support.matchesTenant(tenant, instance.getTenantId())
                 ? instance : null;
@@ -749,7 +1213,7 @@ public class HubInstanceService {
                                                         String id) {
         HistoricProcessInstance instance = historyService
                 .createHistoricProcessInstanceQuery().processInstanceId(id)
-                .singleResult();
+                .includeProcessVariables().singleResult();
         return instance != null
                 && support.matchesTenant(tenant, instance.getTenantId())
                 ? instance : null;
@@ -768,10 +1232,12 @@ public class HubInstanceService {
 
     private HistoricTaskInstance findHistoricTask(String tenant, String id) {
         HistoricTaskInstance task = historyService
-                .createHistoricTaskInstanceQuery().taskId(id).singleResult();
+                .createHistoricTaskInstanceQuery().taskId(id)
+                .includeTaskLocalVariables().singleResult();
         if (task == null) {
             task = cmmnHistoryService.createHistoricTaskInstanceQuery()
-                    .taskId(id).singleResult();
+                    .taskId(id).includeTaskLocalVariables()
+                    .singleResult();
         }
         return task != null
                 && support.matchesTenant(tenant, task.getTenantId())

@@ -124,7 +124,9 @@ public class FormRuntimeController {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("submissionId", submission.submissionId());
         view.put("outcome", submission.outcome());
-        view.put("taskCompleted", true);
+        view.put("taskCompleted", !submission.resolved());
+        view.put("completed", !submission.resolved());
+        view.put("resolved", submission.resolved());
         return view;
     }
 

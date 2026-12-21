@@ -522,7 +522,13 @@ public class AppPackageService {
                 key -> new Object());
     }
 
-    /** Latest package status/manifest (snapshots stripped), 404 if none. */
+    /**
+     * Latest package status/manifest (snapshots stripped). An app
+     * whose package was never deployed is a normal state, not an
+     * error: 200 with {@code status=NOT_DEPLOYED} and a null
+     * packageVersion, so the UI can say "not deployed yet" instead of
+     * swallowing a 404 into an ambiguous dash.
+     */
     public Map<String, Object> status(String tenantId, String appKey,
                                       String workspaceKey) {
         String tenant = tenant(tenantId);
@@ -530,9 +536,16 @@ public class AppPackageService {
         return packages.findFirstByTenantIdAndWorkspaceKeyAndAppKeyOrderByVersionDesc(
                         tenant, app.getWorkspaceKey(), appKey)
                 .map(this::view)
-                .orElseThrow(() -> new DesignException(
-                        ErrorCodes.PACKAGE_NOT_DEPLOYED, 404,
-                        "App '" + appKey + "' has no deployed package yet"));
+                .orElseGet(() -> {
+                    Map<String, Object> notDeployed =
+                            new LinkedHashMap<>();
+                    notDeployed.put("appKey", appKey);
+                    notDeployed.put("workspaceKey",
+                            app.getWorkspaceKey());
+                    notDeployed.put("status", "NOT_DEPLOYED");
+                    notDeployed.put("packageVersion", null);
+                    return notDeployed;
+                });
     }
 
     /** All package versions, newest first (snapshots stripped). */

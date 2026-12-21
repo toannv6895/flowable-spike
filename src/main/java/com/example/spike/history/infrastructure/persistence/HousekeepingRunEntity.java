@@ -36,7 +36,7 @@ public class HousekeepingRunEntity {
     @Column(nullable = false)
     private Instant cutoff;
 
-    /** RUNNING | COMPLETED | FAILED. */
+    /** RUNNING | COMPLETED | FAILED | STOPPED. */
     @Column(nullable = false)
     private String status;
 
@@ -76,6 +76,20 @@ public class HousekeepingRunEntity {
 
     @Column(name = "error_message", length = 2000)
     private String errorMessage;
+
+    /** Wizard run name (manual runs) [docs]. */
+    @Column(name = "run_name", length = 255)
+    private String name;
+
+    /** all | process | case (manual-run filter). */
+    @Column(name = "scope_type", length = 32)
+    private String scopeType;
+
+    @Column(name = "definition_key", length = 255)
+    private String definitionKey;
+
+    @Column(name = "batch_size")
+    private Integer batchSize;
 
     public HousekeepingRunEntity() {
     }
@@ -118,4 +132,12 @@ public class HousekeepingRunEntity {
     public void setTruncated(boolean v) { truncated = v; }
     public String getErrorMessage() { return errorMessage; }
     public void setErrorMessage(String v) { errorMessage = v; }
+    public String getName() { return name; }
+    public void setName(String v) { name = v; }
+    public String getScopeType() { return scopeType; }
+    public void setScopeType(String v) { scopeType = v; }
+    public String getDefinitionKey() { return definitionKey; }
+    public void setDefinitionKey(String v) { definitionKey = v; }
+    public Integer getBatchSize() { return batchSize; }
+    public void setBatchSize(Integer v) { batchSize = v; }
 }

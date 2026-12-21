@@ -17,8 +17,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Hub housekeeping + domain-event trend (batch D), Hub gate
- * (access-hub/admin, no empty-identity bypass):
+ * Hub housekeeping + domain-event trend, fine-grained Hub gate
+ * [docs]: read = hub:instance:housekeeping:read, config =
+ * :update, preview/run/stop = :execute (operator passes all,
+ * reader reads only; no empty-identity bypass):
  * <ul>
  *   <li>GET /api/hub/housekeeping -&gt; {config, quickwitRetention,
  *       lastRun, eligible:{processInstances, caseInstances,
@@ -26,11 +28,17 @@ import org.springframework.web.bind.annotation.RestController;
  *       decisionRows}}</li>
  *   <li>GET/PUT /api/hub/housekeeping/config {retentionDays,
  *       scheduleEnabled} (default retention 365 [docs])</li>
- *   <li>POST /api/hub/housekeeping/run {dryRun, retentionDays?}
- *       -&gt; run row {id, status, counts, truncated, ...}; dry-run
- *       counts without deleting</li>
- *   <li>GET /api/hub/housekeeping/runs?start=&amp;size= and
- *       /runs/{id} -&gt; monitor</li>
+ *   <li>POST /api/hub/housekeeping/preview {retentionDays?,
+ *       scopeType?, definitionKey?} -&gt; wizard preview {cutoff,
+ *       counts, sample, truncated}, deletes nothing [docs]</li>
+ *   <li>POST /api/hub/housekeeping/run {dryRun, retentionDays?,
+ *       scopeType?, definitionKey?, batchSize?, name?} -&gt; run
+ *       row; dry-run counts synchronously without deleting, a real
+ *       run starts off-thread and returns RUNNING [docs]</li>
+ *   <li>POST /api/hub/housekeeping/runs/{id}/stop -&gt; stop an
+ *       in-progress run, partial counts kept [docs]</li>
+ *   <li>GET /api/hub/housekeeping/runs?start=&amp;size=&amp;status=
+ *       &amp;scopeType= and /runs/{id} -&gt; monitor</li>
  *   <li>GET /api/hub/domain-events/trend?days=&amp;category=&amp;
  *       action= -&gt; {source:postgres, series:[{date, category,
  *       action, count}], byDay, byCategory, byAction, total}</li>
@@ -59,7 +67,8 @@ public class HubHousekeepingController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = access.require(user, tenant, groups);
+        var identity = access.require(user, tenant, groups,
+                HubAccessControl.PERM_HOUSEKEEPING_READ);
         return housekeeping.status(identity.effectiveTenant());
     }
 
@@ -71,7 +80,8 @@ public class HubHousekeepingController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = access.require(user, tenant, groups);
+        var identity = access.require(user, tenant, groups,
+                HubAccessControl.PERM_HOUSEKEEPING_READ);
         return housekeeping.config(identity.effectiveTenant());
     }
 
@@ -84,7 +94,8 @@ public class HubHousekeepingController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = access.require(user, tenant, groups);
+        var identity = access.requireWrite(user, tenant, groups,
+                HubAccessControl.PERM_HOUSEKEEPING_UPDATE);
         Map<String, Object> safe = body == null ? Map.of() : body;
         return housekeeping.putConfig(identity.effectiveTenant(),
                 integer(safe.get("retentionDays")),
@@ -100,28 +111,40 @@ public class HubHousekeepingController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = access.require(user, tenant, groups);
+        var identity = access.requireWrite(user, tenant, groups,
+                HubAccessControl.PERM_HOUSEKEEPING_EXECUTE);
         Map<String, Object> safe = body == null ? Map.of() : body;
         Boolean dryRun = bool(safe.get("dryRun"));
-        return housekeeping.run(identity.effectiveTenant(),
-                identity.userId(), dryRun == null || dryRun,
-                integer(safe.get("retentionDays")),
-                HistoryConstants.TRIGGER_MANUAL);
+        var filter = filter(safe);
+        // Dry-run counts synchronously; a real run goes off-thread
+        // so the monitor can show progress and Stop can land.
+        if (dryRun == null || dryRun) {
+            return housekeeping.run(identity.effectiveTenant(),
+                    identity.userId(), true,
+                    integer(safe.get("retentionDays")),
+                    HistoryConstants.TRIGGER_MANUAL, filter);
+        }
+        return housekeeping.startRun(identity.effectiveTenant(),
+                identity.userId(),
+                integer(safe.get("retentionDays")), filter);
     }
 
     @GetMapping(ApiPaths.HOUSEKEEPING_RUNS)
     public Map<String, Object> runs(
             @RequestParam(defaultValue = "0") int start,
             @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String scopeType,
             @RequestHeader(value = ApiHeaders.USER, required = false)
             String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false)
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = access.require(user, tenant, groups);
+        var identity = access.require(user, tenant, groups,
+                HubAccessControl.PERM_HOUSEKEEPING_READ);
         return housekeeping.listRuns(identity.effectiveTenant(), start,
-                size);
+                size, status, scopeType);
     }
 
     @GetMapping(ApiPaths.HOUSEKEEPING_RUN_DETAIL)
@@ -133,8 +156,40 @@ public class HubHousekeepingController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = access.require(user, tenant, groups);
+        var identity = access.require(user, tenant, groups,
+                HubAccessControl.PERM_HOUSEKEEPING_READ);
         return housekeeping.runDetail(identity.effectiveTenant(), id);
+    }
+
+    @PostMapping(ApiPaths.HOUSEKEEPING_PREVIEW)
+    public Map<String, Object> preview(
+            @RequestBody(required = false) Map<String, Object> body,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = access.requireWrite(user, tenant, groups,
+                HubAccessControl.PERM_HOUSEKEEPING_EXECUTE);
+        Map<String, Object> safe = body == null ? Map.of() : body;
+        return housekeeping.preview(identity.effectiveTenant(),
+                integer(safe.get("retentionDays")), filter(safe));
+    }
+
+    @PostMapping(ApiPaths.HOUSEKEEPING_RUN_STOP)
+    public Map<String, Object> stopRun(
+            @PathVariable String id,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = access.requireWrite(user, tenant, groups,
+                HubAccessControl.PERM_HOUSEKEEPING_EXECUTE);
+        return housekeeping.stopRun(identity.effectiveTenant(), id,
+                identity.userId());
     }
 
     @GetMapping(ApiPaths.DOMAIN_EVENT_TREND)
@@ -148,16 +203,58 @@ public class HubHousekeepingController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = access.require(user, tenant, groups);
+        var identity = access.require(user, tenant, groups,
+                HubAccessControl.PERM_LOG_READ);
         return trend.trend(identity.effectiveTenant(), days, category,
                 action);
     }
 
+    private static HousekeepingService.RunFilter filter(
+            Map<String, Object> body) {
+        return new HousekeepingService.RunFilter(
+                text(body.get("scopeType")),
+                text(body.get("definitionKey")),
+                integer(body.get("batchSize")),
+                text(body.get("name")));
+    }
+
+    private static String text(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof String text) {
+            return text;
+        }
+        throw com.example.spike.history.domain.HistoryException
+                .invalid("value must be text");
+    }
+
+    /** Present-but-wrong-type is 400, never silently ignored. */
     private static Integer integer(Object value) {
-        return value instanceof Number number ? number.intValue() : null;
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            double asDouble = number.doubleValue();
+            if (asDouble != Math.floor(asDouble)
+                    || !Double.isFinite(asDouble)) {
+                throw com.example.spike.history.domain.HistoryException
+                        .invalid("value must be a whole number");
+            }
+            return number.intValue();
+        }
+        throw com.example.spike.history.domain.HistoryException
+                .invalid("value must be a number");
     }
 
     private static Boolean bool(Object value) {
-        return value instanceof Boolean bool ? bool : null;
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        throw com.example.spike.history.domain.HistoryException
+                .invalid("value must be a boolean");
     }
 }

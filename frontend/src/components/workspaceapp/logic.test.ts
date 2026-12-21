@@ -34,6 +34,8 @@ describe('workspace app hash route', () => {
     expect(parsePageHash('')).toBeNull();
     expect(parsePageHash('#/loan')).toBeNull();
     expect(parsePageHash('#/a/b/c')).toBeNull();
+    expect(parsePageHash('#/tasks/mine')).toBeNull();
+    expect(parsePageHash('#/tasks/mine/abc')).toBeNull();
   });
 });
 

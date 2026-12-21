@@ -62,6 +62,72 @@ public class DecisionServiceExecutionService {
     }
 
     /**
+     * Ensures every DMN model this service packages is deployed in
+     * the engine under the caller's tenant, deploying it first when
+     * it only exists as a model (the seed service on a fresh stack,
+     * whose seed row is saved without a DMN deploy). This mirrors
+     * what service deploy and evaluate already do; a caller about to
+     * run the service inside another engine's command (CMMN case
+     * deploy/start) must call this <em>before</em> that command,
+     * because a DMN deployment made inside the enclosing command is
+     * not visible to the delegate's evaluate in the same command —
+     * the first case start then failed despite a clean validate
+     * (wave1b cmmn-regression-adversarial-3 reopen).
+     *
+     * <p>Fail-closed and all-or-nothing on validation: the service
+     * and every packaged DMN model/decision must exist in the
+     * caller's tenant (another tenant's DMN is never deployed across
+     * tenants), checked for all entries before anything is
+     * deployed, so a missing packaged decision leaves no partial
+     * deployment behind. Idempotent: already-deployed DMN models
+     * publish no new version.
+     */
+    public void ensurePackagedDeployed(String tenant, String key) {
+        var model = definitions.getModel(tenant, key);
+        List<Entry> entries = DecisionServiceDefinitionService.entries(
+                model.content());
+        if (entries.isEmpty()) {
+            throw new DecisionServiceException(
+                    DecisionServiceConstants.ERR_NO_DECISION_SERVICE, 400,
+                    "noDecisionService: " + key + " has no decisions");
+        }
+        for (Entry entry : entries) {
+            if (entry.decisionKey() == null
+                    || entry.decisionKey().isBlank()) {
+                throw new DecisionServiceException(
+                        DecisionServiceConstants
+                                .ERR_DECISION_WITHOUT_TABLE, 400,
+                        "decisionWithoutDecisionTable: every decision "
+                                + "must reference a DMN decision table");
+            }
+            String decisionId = entry.decisionId() == null
+                    || entry.decisionId().isBlank()
+                    ? entry.decisionKey() : entry.decisionId().trim();
+            List<String> declared;
+            try {
+                declared = dmnRuntime.decisionIds(tenant,
+                        entry.decisionKey());
+            } catch (RuntimeException e) {
+                throw DecisionServiceException.unprocessable(
+                        DecisionServiceConstants.ERR_DMN_NOT_FOUND,
+                        "DMN model '" + entry.decisionKey()
+                                + "' not found in this tenant");
+            }
+            if (!declared.contains(decisionId)) {
+                throw DecisionServiceException.unprocessable(
+                        DecisionServiceConstants.ERR_DMN_NOT_FOUND,
+                        "DMN model '" + entry.decisionKey()
+                                + "' has no decision '" + decisionId
+                                + "'");
+            }
+        }
+        for (String dmnKey : entries.stream()
+                .map(Entry::decisionKey).distinct().toList()) {
+            dmnRuntime.ensureDeployed(tenant, dmnKey);
+        }
+    }
+
+    /**
      * Evaluate with the caller's scope (case/process/task) so each
      * step lands in the historic decision audit (decision_audit)
      * scoped to the instance that ran it.

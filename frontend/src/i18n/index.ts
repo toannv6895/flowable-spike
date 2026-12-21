@@ -24,6 +24,16 @@ let current: AppLocale = loadLocale();
 dayjs.locale(current);
 const listeners = new Set<() => void>();
 
+/** html lang must follow the UI locale (wave1b QA-2 regression):
+ * a stale lang="vi" under EN makes screen readers pronounce the
+ * page with the wrong language. */
+function syncDocumentLang(locale: AppLocale): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = locale;
+  }
+}
+syncDocumentLang(current);
+
 export function getLocale(): AppLocale {
   return current;
 }
@@ -32,12 +42,18 @@ export function setLocale(locale: AppLocale): void {
   if (locale === current) return;
   current = locale;
   dayjs.locale(locale);
+  syncDocumentLang(locale);
   try {
     localStorage.setItem(LOCALE_STORAGE_KEY, locale);
   } catch {
     // storage unavailable: locale still applies for this session
   }
   listeners.forEach((listener) => listener());
+}
+
+/** Đăng ký nghe đổi locale (toast cũ phải tắt theo ngôn ngữ cũ). */
+export function subscribeLocale(listener: () => void): () => void {
+  return subscribe(listener);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -73,31 +89,58 @@ export function intlLocale(locale: AppLocale = current): string {
   return INTL_LOCALE[locale];
 }
 
+/**
+ * Server timestamps without an offset are UTC (engine/DB clock);
+ * `new Date('2026-12-20T18:22:54')` would read them as browser-local
+ * and show a case started 01:22 in Vietnam as 18:22 the day before.
+ * Parse naive ISO date-times as UTC, then render in the user's zone:
+ * Asia/Ho_Chi_Minh for the VI locale, browser zone otherwise.
+ */
+export function parseServerDate(
+  value: Date | string | number,
+): Date {
+  if (value instanceof Date) return value;
+  if (typeof value === 'string'
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(value)) {
+    return new Date(`${value}Z`);
+  }
+  return new Date(value);
+}
+
+function withZone(
+  options?: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormatOptions {
+  return {
+    timeZone: current === 'vi' ? 'Asia/Ho_Chi_Minh' : undefined,
+    ...options,
+  };
+}
+
 export function formatDateTime(
   value: Date | string | number,
   options?: Intl.DateTimeFormatOptions,
 ): string {
-  const date = value instanceof Date ? value : new Date(value);
+  const date = parseServerDate(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString(intlLocale(), options);
+  return date.toLocaleString(intlLocale(), withZone(options));
 }
 
 export function formatDate(
   value: Date | string | number,
   options?: Intl.DateTimeFormatOptions,
 ): string {
-  const date = value instanceof Date ? value : new Date(value);
+  const date = parseServerDate(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleDateString(intlLocale(), options);
+  return date.toLocaleDateString(intlLocale(), withZone(options));
 }
 
 export function formatTime(
   value: Date | string | number,
   options?: Intl.DateTimeFormatOptions,
 ): string {
-  const date = value instanceof Date ? value : new Date(value);
+  const date = parseServerDate(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleTimeString(intlLocale(), options);
+  return date.toLocaleTimeString(intlLocale(), withZone(options));
 }
 
 export function formatNumber(

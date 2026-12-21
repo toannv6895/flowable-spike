@@ -15,4 +15,27 @@ public interface HousekeepingRunRepository
                                                         String id);
 
     boolean existsByTenantIdAndStatus(String tenantId, String status);
+
+    long countByTenantId(String tenantId);
+
+    List<HousekeepingRunEntity>
+            findByTenantIdAndStatusOrderByStartedAtDesc(
+                    String tenantId, String status, Pageable pageable);
+
+    long countByTenantIdAndStatus(String tenantId, String status);
+
+    List<HousekeepingRunEntity>
+            findByTenantIdAndScopeTypeOrderByStartedAtDesc(
+                    String tenantId, String scopeType, Pageable pageable);
+
+    long countByTenantIdAndScopeType(String tenantId, String scopeType);
+
+    List<HousekeepingRunEntity>
+            findByTenantIdAndStatusAndScopeTypeOrderByStartedAtDesc(
+                    String tenantId, String status, String scopeType,
+                    Pageable pageable);
+
+    long countByTenantIdAndStatusAndScopeType(String tenantId,
+                                              String status,
+                                              String scopeType);
 }

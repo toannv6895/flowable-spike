@@ -375,7 +375,8 @@ public class DecisionServiceDefinitionService {
                 "Loan decision as an output decision");
         ArrayNode output = content.putArray("outputDecisions");
         ObjectNode entry = output.addObject();
-        entry.put("decisionKey", "loanDecision");
+        entry.put("decisionKey",
+                DecisionServiceConstants.SEED_DECISION_KEY);
         ArrayNode inputs = entry.putArray("inputMappings");
         addMapping(inputs, "amount", "salary");
         addMapping(inputs, "salary", "salary");
@@ -403,7 +404,8 @@ public class DecisionServiceDefinitionService {
             JsonNode content = objectMapper.readTree(seed.getContentJson());
             List<Entry> entries = entries(content);
             boolean untouched = entries.size() == 1
-                    && "loanDecision".equals(entries.get(0).decisionKey())
+                    && DecisionServiceConstants.SEED_DECISION_KEY
+                            .equals(entries.get(0).decisionKey())
                     && entries.get(0).inputMappings().isEmpty()
                     && entries.get(0).outputMappings().isEmpty();
             if (untouched) {

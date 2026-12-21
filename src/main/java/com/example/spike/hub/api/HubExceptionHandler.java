@@ -13,6 +13,18 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice(basePackages = "com.example.spike.hub")
 public class HubExceptionHandler {
 
+    /** Engine rejection (e.g. suspended instance) is a clean 400. */
+    @ExceptionHandler(org.flowable.common.engine.api.FlowableException.class)
+    public ResponseEntity<Map<String, Object>> handleEngine(
+            org.flowable.common.engine.api.FlowableException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("errorCode",
+                com.example.spike.hub.domain.HubConstants.ERR_INVALID);
+        body.put("message",
+                "The operation is not allowed in the current state");
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+
     @ExceptionHandler(HubException.class)
     public ResponseEntity<Map<String, Object>> handle(HubException e) {
         Map<String, Object> body = new LinkedHashMap<>();

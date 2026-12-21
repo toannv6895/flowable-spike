@@ -6,6 +6,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import com.example.spike.action.domain.ActionConstants;
@@ -16,9 +19,10 @@ import com.example.spike.design.application.ModelReferenceScanner;
 import com.example.spike.design.domain.ModelTypes;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -46,6 +50,14 @@ public class ActionDefinitionService {
     private final ActionDefinitionRepository repository;
     private final ModelReferenceScanner references;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    /** Per-tenant seed locks, held until the seeding transaction
+     *  completes: concurrent first loads (Work menu + quick-menu)
+     *  cannot both pass the exists-check and collide on the unique
+     *  (tenant, key, version) constraint. The lock spans commit
+     *  without a second transaction/connection, so waiters holding
+     *  their own connection cannot starve the seeder. */
+    private final ConcurrentHashMap<String, ReentrantLock> seedLocks =
+            new ConcurrentHashMap<>();
 
     public ActionDefinitionService(ActionDefinitionRepository repository,
                                    ModelReferenceScanner references) {
@@ -317,52 +329,112 @@ public class ActionDefinitionService {
      * tenant; deleting one sticks (soft-delete row remains).
      */
     private void ensureSeed(String tenant) {
-        if (!repository.existsByTenantIdAndActionKey(tenant,
-                ActionConstants.SEED_CREATE_KEY)) {
-            ObjectNode content = objectMapper.createObjectNode();
-            content.put("key", ActionConstants.SEED_CREATE_KEY);
-            content.put("name", ActionConstants.SEED_CREATE_NAME);
-            content.put("botKey", ActionConstants.BOT_START_CASE);
-            content.put("signalName",
-                    ActionConstants.SEED_CREATE_CASE_KEY);
-            content.putObject("form")
-                    .put("key", ActionConstants.SEED_CREATE_FORM_KEY);
-            content.put("icon", "zap");
-            content.put("ignoreConfirmationMessage", false);
-            content.putObject("config");
-            content.put("global", false);
-            ArrayNode channels = content.putArray("channels");
-            channels.add(ActionConstants.CHANNEL_MENU);
-            saveSeed(tenant, ActionConstants.SEED_CREATE_KEY,
-                    ActionConstants.SEED_CREATE_NAME, content);
+        if (seedsPresent(tenant)) {
+            return;
         }
-        if (!repository.existsByTenantIdAndActionKey(tenant,
-                ActionConstants.SEED_CANCEL_KEY)) {
-            ObjectNode content = objectMapper.createObjectNode();
-            content.put("key", ActionConstants.SEED_CANCEL_KEY);
-            content.put("name", ActionConstants.SEED_CANCEL_NAME);
-            content.put("botKey", ActionConstants.BOT_CANCEL_CASE);
-            content.put("icon", "archive/regular");
-            content.put("ignoreConfirmationMessage", false);
-            content.putObject("config");
-            content.put("global", true);
-            content.put("scopeType", ActionConstants.SCOPE_CMMN);
-            ArrayNode channels = content.putArray("channels");
-            channels.add(ActionConstants.CHANNEL_QUICK_MENU);
-            content.putArray("mappedTypes");
-            content.putArray("mappedSubTypes");
-            content.putArray("mappedStates").add("ACTIVE");
-            content.putArray("mappedSubStates");
-            content.putArray("permissionGroups");
-            content.putArray("permissionUserIdentityLinkTypes");
-            saveSeed(tenant, ActionConstants.SEED_CANCEL_KEY,
-                    ActionConstants.SEED_CANCEL_NAME, content);
+        ReentrantLock lock = seedLocks.computeIfAbsent(tenant,
+                key -> new ReentrantLock());
+        lock.lock();
+        boolean heldByTransaction = false;
+        try {
+            // Re-check under the lock: the previous seeder may have
+            // committed while this caller waited.
+            if (seedsPresent(tenant)) {
+                return;
+            }
+            seedIfMissing(tenant, ActionConstants.SEED_CREATE_KEY,
+                    this::createSeedContent);
+            seedIfMissing(tenant, ActionConstants.SEED_CANCEL_KEY,
+                    this::cancelSeedContent);
+            // Keep the lock until this transaction commits or rolls
+            // back; releasing at method return would let the next
+            // caller re-check before the seed rows are visible and
+            // insert duplicates. On rollback the next caller simply
+            // seeds again.
+            if (TransactionSynchronizationManager
+                    .isSynchronizationActive()) {
+                TransactionSynchronizationManager
+                        .registerSynchronization(
+                                new TransactionSynchronization() {
+                                    @Override
+                                    public void afterCompletion(
+                                            int status) {
+                                        lock.unlock();
+                                    }
+                                });
+                heldByTransaction = true;
+            }
+        } finally {
+            if (!heldByTransaction) {
+                lock.unlock();
+            }
         }
+    }
+
+    private boolean seedsPresent(String tenant) {
+        return repository.existsByTenantIdAndActionKey(tenant,
+                ActionConstants.SEED_CREATE_KEY)
+                && repository.existsByTenantIdAndActionKey(tenant,
+                        ActionConstants.SEED_CANCEL_KEY);
+    }
+
+    private void seedIfMissing(String tenant, String key,
+                               Supplier<ObjectNode> content) {
+        if (!repository.existsByTenantIdAndActionKey(tenant, key)) {
+            ObjectNode node = content.get();
+            saveSeed(tenant, key, node.path("name").asText(key), node);
+        }
+    }
+
+    private ObjectNode createSeedContent() {
+        ObjectNode content = objectMapper.createObjectNode();
+        content.put("key", ActionConstants.SEED_CREATE_KEY);
+        content.put("name", ActionConstants.SEED_CREATE_NAME);
+        content.put("botKey", ActionConstants.BOT_START_CASE);
+        content.put("signalName", ActionConstants.SEED_CREATE_CASE_KEY);
+        content.putObject("form")
+                .put("key", ActionConstants.SEED_CREATE_FORM_KEY);
+        content.put("icon", "zap");
+        content.put("ignoreConfirmationMessage", false);
+        content.putObject("config");
+        content.put("global", false);
+        content.putArray("channels")
+                .add(ActionConstants.CHANNEL_MENU);
+        var labels = content.putObject("labels");
+        labels.putObject("vi").put("name", "Tạo hồ sơ vay");
+        labels.putObject("en").put("name",
+                ActionConstants.SEED_CREATE_NAME);
+        return content;
+    }
+
+    private ObjectNode cancelSeedContent() {
+        ObjectNode content = objectMapper.createObjectNode();
+        content.put("key", ActionConstants.SEED_CANCEL_KEY);
+        content.put("name", ActionConstants.SEED_CANCEL_NAME);
+        content.put("botKey", ActionConstants.BOT_CANCEL_CASE);
+        content.put("icon", "archive/regular");
+        content.put("ignoreConfirmationMessage", false);
+        content.putObject("config");
+        content.put("global", true);
+        content.put("scopeType", ActionConstants.SCOPE_CMMN);
+        content.putArray("channels")
+                .add(ActionConstants.CHANNEL_QUICK_MENU);
+        content.putArray("mappedTypes");
+        content.putArray("mappedSubTypes");
+        content.putArray("mappedStates").add("ACTIVE");
+        content.putArray("mappedSubStates");
+        content.putArray("permissionGroups");
+        content.putArray("permissionUserIdentityLinkTypes");
+        var labels = content.putObject("labels");
+        labels.putObject("vi").put("name", "Hủy hồ sơ");
+        labels.putObject("en").put("name",
+                ActionConstants.SEED_CANCEL_NAME);
+        return content;
     }
 
     private void saveSeed(String tenant, String key, String name,
                           ObjectNode content) {
-        repository.save(new ActionDefinitionEntity(
+        repository.saveAndFlush(new ActionDefinitionEntity(
                 UUID.randomUUID().toString(), tenant, key, name, 1,
                 content.toString(), Instant.now()));
     }

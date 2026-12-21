@@ -32,6 +32,17 @@ describe('i18n dictionary', () => {
     }
   });
 
+  it('cùng element cùng nhãn: việc người Lifecycle/Diagram, Tìm nhanh VI', () => {
+    // Lifecycle panel dùng common.humanTask, Diagram/palette dùng
+    // cmmn.humanTask: hai key phải cho cùng một nhãn ở cả hai locale.
+    expect(messages.vi['cmmn.humanTask'])
+      .toBe(messages.vi['common.humanTask']);
+    expect(messages.en['cmmn.humanTask'])
+      .toBe(messages.en['common.humanTask']);
+    expect(messages.vi['design.workspaceApplicationModelDocument'])
+      .toBe('Không gian làm việc, ứng dụng, mô hình, tài liệu…');
+  });
+
   it('t() theo locale, thay tham số, fallback key lạ', () => {
     setLocale('vi');
     expect(t('common.refresh')).toBe('Tải lại');
@@ -58,6 +69,25 @@ describe('i18n dictionary', () => {
       expect(store.get('orchestrate-locale')).toBe('en');
     } finally {
       Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true, value: original,
+      });
+    }
+  });
+
+  it('html lang đồng bộ locale (regression QA-2 wave1b)', () => {
+    const original = globalThis.document;
+    const documentElement = { lang: 'vi' };
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { documentElement },
+    });
+    try {
+      setLocale('en');
+      expect(documentElement.lang).toBe('en');
+      setLocale('vi');
+      expect(documentElement.lang).toBe('vi');
+    } finally {
+      Object.defineProperty(globalThis, 'document', {
         configurable: true, value: original,
       });
     }

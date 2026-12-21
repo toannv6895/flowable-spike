@@ -28,6 +28,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class HubContentService {
 
+    /** Content scope filter vocabulary (UI select values). */
+    static final java.util.Set<String> CONTENT_SCOPES =
+            java.util.Set.of("user", "cmmn", "bpmn", "task",
+                    "case", "process");
+
     private final HubSupport support;
     private final ContentItemRepository items;
     private final ContentRenditionRepository renditions;
@@ -53,6 +58,13 @@ public class HubContentService {
 
     public Map<String, Object> list(FormAccessControl.Identity identity,
                                     ListRequest request) {
+        if (request.scopeType() != null
+                && !request.scopeType().isBlank()
+                && !CONTENT_SCOPES.contains(
+                        request.scopeType().trim().toLowerCase())) {
+            throw HubException.invalid("Unknown content scope: "
+                    + request.scopeType().trim());
+        }
         String tenant = support.tenant(identity);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (ContentItemEntity item : latestPerChain(
@@ -110,17 +122,21 @@ public class HubContentService {
                 RenditionService.thumbnailConvertible(latest.getMimeType()));
         body.put("pdfAvailable",
                 RenditionService.pdfConvertible(latest.getMimeType()));
-        support.auditView(identity, "content.view",
-                HubConstants.RES_CONTENT, latest.getId());
+        String[] scope = auditScope(latest);
+        support.auditViewScoped(identity, "content.view",
+                HubConstants.RES_CONTENT, latest.getId(),
+                latest.getName(), scope[0], scope[1]);
         return body;
     }
 
     public ContentService.DownloadedFile download(
             FormAccessControl.Identity identity, String id) {
         String tenant = support.tenant(identity);
-        require(tenant, id);
-        return support.audited(identity, "content.download",
-                HubConstants.RES_CONTENT, id, null,
+        ContentItemEntity item = require(tenant, id);
+        String[] scope = auditScope(item);
+        return support.auditedScoped(identity, "content.download",
+                HubConstants.RES_CONTENT, id, item.getName(),
+                scope[0], scope[1], "document", "download",
                 () -> translate(() -> contentService.downloadForHub(tenant, id)));
     }
 
@@ -138,11 +154,13 @@ public class HubContentService {
                                       String id, String reason) {
         String tenant = support.tenant(identity);
         ContentItemEntity item = require(tenant, id);
-        String detail = "name=" + item.getName()
+        String detail = item.getName()
                 + (reason == null || reason.isBlank() ? ""
-                        : " reason=" + reason.trim());
-        return support.audited(identity, "content.delete",
-                HubConstants.RES_CONTENT, id, detail, () -> {
+                        : " · " + reason.trim());
+        String[] scope = auditScope(item);
+        return support.auditedScoped(identity, "content.delete",
+                HubConstants.RES_CONTENT, id, detail,
+                scope[0], scope[1], "document", "delete", () -> {
                     translate(() -> {
                         contentService.deleteForHub(tenant, id);
                         return null;
@@ -154,6 +172,23 @@ public class HubContentService {
     public long count(String tenant) {
         return latestPerChain(items.findByTenantId(tenant)).stream()
                 .filter(item -> !item.isFolder()).count();
+    }
+
+    /** Owning scope for the audit trail: the item's own scope,
+     * else its process/task, so audit detail never shows a blank
+     * scope for a document that belongs somewhere (adv-5). */
+    private String[] auditScope(ContentItemEntity item) {
+        if (item.getScopeType() != null && item.getScopeId() != null) {
+            return new String[] {item.getScopeType(),
+                    item.getScopeId()};
+        }
+        if (item.getProcessInstanceId() != null) {
+            return new String[] {"bpmn", item.getProcessInstanceId()};
+        }
+        if (item.getTaskId() != null) {
+            return new String[] {"task", item.getTaskId()};
+        }
+        return new String[] {null, null};
     }
 
     // --- internals -----------------------------------------------------

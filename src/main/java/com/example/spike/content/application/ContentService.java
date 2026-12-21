@@ -1433,10 +1433,59 @@ public class ContentService {
 
     private void audit(ContentCaller caller, String action,
                        ContentItemEntity item) {
-        auditService.record(caller.effectiveTenant(), AuditDefaults.CONTENT,
-                action, caller.system() ? null : caller.effectiveUser(),
+        var event = UnifiedAuditService.AuditEvent.user(
+                caller.effectiveTenant(), AuditDefaults.CONTENT, action,
+                caller.system() ? null : caller.effectiveUser(),
                 "contentItem", item.getId(), AuditDefaults.SUCCESS,
                 item.getName());
+        // Document on a case/process/task also lands on that
+        // instance's scoped trail (one timeline per instance); a
+        // task-scoped document resolves up to its case/process.
+        String[] scope = trailScope(item);
+        if (scope != null) {
+            // Task-scoped document: the task id may live only in
+            // scopeId (taskId column empty); without it the event
+            // is invisible on the task trail (wave1b adv-1).
+            String subScope = item.getTaskId() != null
+                    ? item.getTaskId()
+                    : ContentConstants.SCOPE_TASK.equals(
+                            item.getScopeType())
+                            ? item.getScopeId() : null;
+            event = event.withScope(scope[0], scope[1],
+                    subScope, "document", action);
+        }
+        auditService.record(event);
+    }
+
+    /** {scopeType, scopeId} for the audit trail, or null. */
+    private String[] trailScope(ContentItemEntity item) {
+        if (item.getScopeType() == null || item.getScopeId() == null
+                || !ContentConstants.ENGINE_SCOPES.contains(
+                        item.getScopeType())) {
+            return null;
+        }
+        if (!ContentConstants.SCOPE_TASK.equals(item.getScopeType())) {
+            return new String[] {item.getScopeType(), item.getScopeId()};
+        }
+        if (item.getProcessInstanceId() != null) {
+            return new String[] {ContentConstants.SCOPE_BPMN,
+                    item.getProcessInstanceId()};
+        }
+        try {
+            var task = taskService.createTaskQuery()
+                    .taskId(item.getScopeId()).singleResult();
+            if (task != null && task.getScopeId() != null) {
+                return new String[] {ContentConstants.SCOPE_CMMN,
+                        task.getScopeId()};
+            }
+            if (task != null && task.getProcessInstanceId() != null) {
+                return new String[] {ContentConstants.SCOPE_BPMN,
+                        task.getProcessInstanceId()};
+            }
+        } catch (RuntimeException ignored) {
+            // fall through to the task scope itself
+        }
+        return new String[] {item.getScopeType(), item.getScopeId()};
     }
 
     private Set<String> parseExtensions(String extensions) {

@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.history.domain.HistoryConstants;
+import com.example.spike.history.domain.HistoryException;
+import com.example.spike.platform.audit.AuditDefaults;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -32,8 +34,22 @@ public class DomainEventTrendService {
 
     public Map<String, Object> trend(String tenant, int days,
                                      String category, String action) {
+        // Fail closed like every other audit endpoint (wave1b
+        // adv-3): an unknown category or out-of-range window is a
+        // 400, never an empty/clamped series that reads as "no
+        // events".
+        if (days < 1 || days > 365) {
+            throw HistoryException.invalid(
+                    "days must be between 1 and 365");
+        }
+        String categoryFilter;
+        try {
+            categoryFilter = AuditDefaults.requireCategory(category);
+        } catch (IllegalArgumentException e) {
+            throw HistoryException.invalid(e.getMessage());
+        }
         String effective = HistoryConstants.effectiveTenant(tenant);
-        int window = days <= 0 ? 30 : Math.min(days, 365);
+        int window = days;
         Instant from = LocalDate.now(ZoneOffset.UTC)
                 .minusDays(window - 1L).atStartOfDay(ZoneOffset.UTC)
                 .toInstant();
@@ -41,9 +57,9 @@ public class DomainEventTrendService {
                 " where tenant_id = ? and created_at >= ?");
         List<Object> args = new java.util.ArrayList<>(
                 List.of(effective, java.sql.Timestamp.from(from)));
-        if (category != null && !category.isBlank()) {
+        if (categoryFilter != null) {
             where.append(" and category = ?");
-            args.add(category);
+            args.add(categoryFilter);
         }
         if (action != null && !action.isBlank()) {
             where.append(" and action = ?");

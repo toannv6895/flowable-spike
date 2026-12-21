@@ -197,6 +197,56 @@ public class DesignRegistryService {
         return modelView(models.save(saved), true);
     }
 
+    /**
+     * Đăng ký model vào app mặc định nếu chưa có (model lưu qua modeling
+     * API không được thành mồ côi: Ctrl+K/Design home phải tìm thấy).
+     * Idempotent: đã có thì không bump version registry.
+     */
+    @Transactional
+    public void ensureModel(String tenantId, String type, String key,
+                            String name, String user) {
+        String tenant = tenant(tenantId);
+        if (!ModelTypes.isKnown(type) || key == null || key.isBlank()) return;
+        var existing = models
+                .findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
+                        tenant, type, key);
+        if (existing.isPresent()) {
+            // Rename via the modeling API must reach Design home/Ctrl+K:
+            // update the display name in place (workspace/app/starred
+            // and registry version stay as the user arranged them).
+            String display = name == null || name.isBlank() ? key : name;
+            DesignModelEntity row = existing.get();
+            if (!display.equals(row.getName())) {
+                row.setName(display);
+                row.setUpdatedBy(user);
+                row.setUpdatedAt(Instant.now());
+                models.save(row);
+            }
+            return;
+        }
+        Instant now = Instant.now();
+        if (workspaces.findFirstByTenantIdAndWorkspaceKeyOrderByVersionDesc(
+                tenant, DesignDefaults.SEED_WORKSPACE_KEY).isEmpty()) {
+            workspaces.save(new DesignWorkspaceEntity(tenant,
+                    DesignDefaults.SEED_WORKSPACE_KEY,
+                    DesignDefaults.SEED_WORKSPACE_NAME, null, 1, now));
+        }
+        if (apps.findFirstByTenantIdAndAppKeyOrderByVersionDesc(
+                tenant, DesignDefaults.SEED_APP_KEY).isEmpty()) {
+            apps.save(new DesignAppEntity(tenant,
+                    DesignDefaults.SEED_WORKSPACE_KEY,
+                    DesignDefaults.SEED_APP_KEY,
+                    DesignDefaults.SEED_APP_NAME, null, 1, now));
+        }
+        DesignModelEntity saved = new DesignModelEntity(tenant,
+                DesignDefaults.SEED_WORKSPACE_KEY,
+                DesignDefaults.SEED_APP_KEY, type, key,
+                name == null || name.isBlank() ? key : name,
+                null, key, null, 1, now);
+        saved.setUpdatedBy(user);
+        models.save(saved);
+    }
+
     /** Explorer star toggle on the latest version row. */
     @Transactional
     public Map<String, Object> setStarred(String tenantId, String type,

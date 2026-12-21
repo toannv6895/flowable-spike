@@ -55,14 +55,17 @@ public class AuditSiloBackfillController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = hubAccessControl.require(user, tenant, groups);
+        var identity = hubAccessControl.requireWrite(user, tenant, groups,
+                        HubAccessControl.PERM_AUDIT_BACKFILL);
         var result = backfillService.backfill(identity.effectiveTenant(),
                 limit);
         audit.record(identity.effectiveTenant(), AuditDefaults.HUB,
                 "audit-backfill.run", identity.userId(), "auditBackfill",
                 null, AuditDefaults.SUCCESS,
+                // Structured detail: the UI renders it in the
+                // reader's locale, never raw English (adv-7).
                 "created=" + result.created() + " sources="
-                        + result.sources());
+                        + result.sources().size());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("tenantId", result.tenantId());
         List<Map<String, Object>> sources = result.sources().stream()

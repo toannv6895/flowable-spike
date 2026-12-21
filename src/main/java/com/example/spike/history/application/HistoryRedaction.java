@@ -21,8 +21,10 @@ final class HistoryRedaction {
     static final int MAX_ENTRIES = 50;
     static final int MAX_JSON = 8000;
     private static final Pattern SECRET_KEY = Pattern.compile(
-            "(?i)password|passwd|secret|token|api[-_]?key|authorization"
-                    + "|credential|private[-_]?key|access[-_]?key");
+            "(?i)password|passwd|pwd|secret|token|api[-_]?key"
+                    + "|authorization|auth[-_]?header|credential"
+                    + "|private[-_]?key|access[-_]?key|session|cookie"
+                    + "|bearer|jwt");
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private HistoryRedaction() {

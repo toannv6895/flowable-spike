@@ -39,10 +39,25 @@ public final class HistoryConstants {
     public static final String RUN_RUNNING = "RUNNING";
     public static final String RUN_COMPLETED = "COMPLETED";
     public static final String RUN_FAILED = "FAILED";
+    public static final String RUN_STOPPED = "STOPPED";
+    /** Run-status filter vocabulary; unknown values are 400. */
+    public static final Set<String> RUN_STATUSES = Set.of(
+            RUN_RUNNING, RUN_COMPLETED, RUN_FAILED, RUN_STOPPED);
+    /** Manual-run wizard scope [docs: Process or Case]. */
+    public static final String SCOPE_ALL = "all";
+    public static final String SCOPE_PROCESS = "process";
+    public static final String SCOPE_CASE = "case";
+    public static final Set<String> HOUSEKEEPING_SCOPES =
+            Set.of(SCOPE_ALL, SCOPE_PROCESS, SCOPE_CASE);
+    public static final int DEFAULT_BATCH_SIZE = 100;
+    public static final int PREVIEW_SAMPLE_SIZE = 10;
     public static final String TRIGGER_MANUAL = "manual";
     public static final String TRIGGER_SCHEDULED = "scheduled";
 
     public static final int DEFAULT_RETENTION_DAYS = 365;
+    /** Minimum retention: 0 would make everything eligible now. */
+    public static final int MIN_RETENTION_DAYS = 1;
+    public static final int MAX_RETENTION_DAYS = 3650;
     public static final int MAX_PAGE_SIZE = 200;
     public static final int DEFAULT_PAGE_SIZE = 50;
     /** Cap on one housekeeping run so a manual run stays bounded. */

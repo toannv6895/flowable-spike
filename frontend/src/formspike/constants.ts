@@ -52,6 +52,7 @@ export const formValidateUrl = (formKey: string): string =>
 
 export const WORK_PROCESS_INSTANCES_URL = `${WORK_API_BASE}/process-instances`;
 export const WORK_CASE_INSTANCES_URL = `${WORK_API_BASE}/case-instances`;
+export const WORK_INSTANCES_URL = `${WORK_API_BASE}/instances`;
 export const WORK_DEFINITIONS_URL = `${WORK_API_BASE}/definitions`;
 export const workDefinitionStartUrl = (kind: string, key: string): string =>
   `${WORK_DEFINITIONS_URL}/${encodeURIComponent(kind)}/${encodeURIComponent(key)}/start`;
@@ -70,9 +71,30 @@ export const pageValidateUrl = (pageKey: string): string =>
 export const workTasksUrl = (mine: boolean): string =>
   mine ? `${WORK_TASKS_URL}?mine=true` : WORK_TASKS_URL;
 export const workTasksFilterUrl = (
-  filter: string, start = 0, size = 20,
+  filter: string, start = 0, size = 20, q?: string,
+  sort?: string, sla?: string,
 ): string => `${WORK_TASKS_URL}?filter=${encodeURIComponent(filter)}`
-  + `&start=${start}&size=${size}`;
+  + `&start=${start}&size=${size}`
+  + (q?.trim() ? `&q=${encodeURIComponent(q.trim())}` : '')
+  + (sort && sort !== 'default' ? `&sort=${encodeURIComponent(sort)}` : '')
+  + (sla && sla !== 'all' ? `&sla=${encodeURIComponent(sla)}` : '');
+/** Unified Work inbox (case+process): server search/filter/sort/SLA
+ *  + paging with the true total. */
+export const workUnifiedInstancesUrl = (
+  start = 0, size = 20, q?: string, sort?: string, sla?: string,
+  filter?: string,
+): string => `${WORK_INSTANCES_URL}?start=${start}&size=${size}`
+  + (q?.trim() ? `&q=${encodeURIComponent(q.trim())}` : '')
+  + (sort && sort !== 'default' ? `&sort=${encodeURIComponent(sort)}` : '')
+  + (sla && sla !== 'all' ? `&sla=${encodeURIComponent(sla)}` : '')
+  + (filter && filter !== 'open'
+    ? `&filter=${encodeURIComponent(filter)}` : '');
+export const workInstancesUrl = (
+  kind: 'process' | 'case', start = 0, size = 20, q?: string,
+): string => `${kind === 'process'
+    ? WORK_PROCESS_INSTANCES_URL : WORK_CASE_INSTANCES_URL}`
+  + `?start=${start}&size=${size}`
+  + (q?.trim() ? `&q=${encodeURIComponent(q.trim())}` : '');
 export const taskDetailUrl = (taskId: string): string =>
   `${WORK_TASKS_URL}/${encodeURIComponent(taskId)}`;
 export const taskActionsUrl = (taskId: string): string =>

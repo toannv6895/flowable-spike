@@ -30,7 +30,23 @@ public class FormSubmissionService {
     /** Outcome of an accepted submission. */
     public record Submission(long submissionId, String formKey, int definitionVersion, String outcome,
                              ObjectNode variables, String actor, String taskId,
-                             String scopeType, String scopeId, Instant createdAt) {
+                             String scopeType, String scopeId, Instant createdAt,
+                             boolean resolved) {
+        public Submission(long submissionId, String formKey,
+                          int definitionVersion, String outcome,
+                          ObjectNode variables, String actor, String taskId,
+                          String scopeType, String scopeId,
+                          Instant createdAt) {
+            this(submissionId, formKey, definitionVersion, outcome,
+                    variables, actor, taskId, scopeType, scopeId,
+                    createdAt, false);
+        }
+
+        public Submission withResolved(boolean value) {
+            return new Submission(submissionId, formKey,
+                    definitionVersion, outcome, variables, actor, taskId,
+                    scopeType, scopeId, createdAt, value);
+        }
     }
 
     private final FormDefinitionService definitionService;

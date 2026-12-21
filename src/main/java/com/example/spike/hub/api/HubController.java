@@ -14,6 +14,7 @@ import com.example.spike.hub.application.HubIndexService;
 import com.example.spike.hub.application.HubInstanceService;
 import com.example.spike.hub.application.HubJobService;
 import com.example.spike.hub.application.HubSupport;
+import com.example.spike.hub.domain.HubException;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.HttpHeaders;
@@ -28,10 +29,14 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Hub phase 1 operator API. Every endpoint requires
- * {@code access-hub} or {@code admin} (403 otherwise, including an
- * empty dev-header identity); another tenant's rows are 404; write
- * actions are audited by the services. Contract: docs/hub-status.md.
+ * Hub operator API. Every endpoint is gated by a fine-grained
+ * {@code hub:<area>:<type>:<action>} permission [docs];
+ * {@code access-hub}/{@code admin} (operator) passes everything,
+ * {@code access-hub-readonly} (reader) passes reads only, and a
+ * custom role carries just the permission strings it needs (403
+ * otherwise, including an empty dev-header identity). Another
+ * tenant's rows are 404; write actions are audited by the
+ * services. Contract: docs/hub-status.md.
  */
 @RestController
 public class HubController {
@@ -68,15 +73,34 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = access.require(user, tenant, groups);
+        var identity = access.requireAnyHub(user, tenant, groups);
         String tenantId = support.tenant(identity);
+        // Least privilege: overview only carries the areas the
+        // caller may read; a single fine-grained permission (audit
+        // read, job read, housekeeping execute…) must not leak
+        // counts for every other area. Operator/reader read all.
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("tenantId", tenantId);
-        body.put("instances", instances.counts(tenantId));
-        body.put("jobs", jobs.counts(tenantId));
-        body.put("deployments", deployments.count(tenantId));
-        body.put("contentItems", content.count(tenantId));
-        body.put("index", indexes.status(identity));
+        if (HubAccessControl.canRead(identity.groups(),
+                HubAccessControl.PERM_INSTANCE_READ)) {
+            body.put("instances", instances.counts(tenantId));
+        }
+        if (HubAccessControl.canRead(identity.groups(),
+                HubAccessControl.PERM_JOB_READ)) {
+            body.put("jobs", jobs.counts(tenantId));
+        }
+        if (HubAccessControl.canRead(identity.groups(),
+                HubAccessControl.PERM_DEPLOYMENT_READ)) {
+            body.put("deployments", deployments.count(tenantId));
+        }
+        if (HubAccessControl.canRead(identity.groups(),
+                HubAccessControl.PERM_CONTENT_READ)) {
+            body.put("contentItems", content.count(tenantId));
+        }
+        if (HubAccessControl.canRead(identity.groups(),
+                HubAccessControl.PERM_INDEX_READ)) {
+            body.put("index", indexes.status(identity));
+        }
         return body;
     }
 
@@ -96,7 +120,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = access.require(user, tenant, groups);
+        var identity = access.require(user, tenant, groups,
+                HubAccessControl.PERM_INSTANCE_READ);
         return instances.list(identity, new HubInstanceService.ListRequest(
                 type, status, definitionKey, q, from, to, page, perPage));
     }
@@ -110,7 +135,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return instances.detail(access.require(user, tenant, groups), type, id);
+        return instances.detail(access.require(user, tenant, groups,
+                HubAccessControl.PERM_INSTANCE_READ), type, id);
     }
 
     @PostMapping(ApiPaths.INSTANCE_ACTIONS)
@@ -123,8 +149,89 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return instances.action(access.require(user, tenant, groups), type, id,
-                text(body, "action"), text(body, "reason"));
+        return instances.action(access.requireWrite(user, tenant, groups,
+                HubAccessControl.instanceAction(text(body, "action"))),
+                type, id, text(body, "action"), text(body, "reason"));
+    }
+
+    @PostMapping(ApiPaths.INSTANCE_VARIABLES)
+    public Map<String, Object> instanceVariable(
+            @PathVariable String type, @PathVariable String id,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return instances.variable(access.requireWrite(user, tenant, groups,
+                HubAccessControl.instanceAction(
+                        "delete".equals(text(body, "action"))
+                                ? "delete" : "update")),
+                type, id, text(body, "action"), text(body, "name"),
+                jsonValue(body == null ? null : body.get("value")),
+                expectedVersion(body));
+    }
+
+    @GetMapping(ApiPaths.INSTANCE_VARIABLE)
+    public Map<String, Object> instanceVariableFull(
+            @PathVariable String type, @PathVariable String id,
+            @PathVariable String name,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return instances.fullVariable(access.require(user, tenant, groups,
+                HubAccessControl.PERM_INSTANCE_READ), type, id, name);
+    }
+
+    @PostMapping(ApiPaths.INSTANCES_BULK)
+    public Map<String, Object> instancesBulk(
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        java.util.List<HubInstanceService.BulkItem> items =
+                new java.util.ArrayList<>();
+        JsonNode array = body == null ? null : body.get("items");
+        if (array != null && array.isArray()) {
+            for (JsonNode node : array) {
+                items.add(new HubInstanceService.BulkItem(
+                        text(node, "type"), text(node, "id")));
+            }
+        }
+        return instances.bulk(access.requireWrite(user, tenant, groups,
+                HubAccessControl.instanceAction(text(body, "action"))),
+                text(body, "action"), text(body, "reason"), items);
+    }
+
+    @PostMapping(ApiPaths.JOBS_BULK)
+    public Map<String, Object> jobsBulk(
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        java.util.List<HubJobService.BulkItem> items =
+                new java.util.ArrayList<>();
+        JsonNode array = body == null ? null : body.get("items");
+        if (array != null && array.isArray()) {
+            for (JsonNode node : array) {
+                items.add(new HubJobService.BulkItem(
+                        text(node, "engine"), text(node, "kind"),
+                        text(node, "id")));
+            }
+        }
+        return jobs.bulk(access.requireWrite(user, tenant, groups,
+                HubAccessControl.jobAction(text(body, "action"))),
+                text(body, "action"), text(body, "reason"), items);
     }
 
     @GetMapping(ApiPaths.JOBS)
@@ -142,7 +249,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = access.require(user, tenant, groups);
+        var identity = access.require(user, tenant, groups,
+                HubAccessControl.PERM_JOB_READ);
         return jobs.list(identity, new HubJobService.ListRequest(kind, engine,
                 q, onlyException, page, perPage));
     }
@@ -157,7 +265,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return jobs.detail(access.require(user, tenant, groups), engine, kind,
+        return jobs.detail(access.require(user, tenant, groups,
+                HubAccessControl.PERM_JOB_READ), engine, kind,
                 id);
     }
 
@@ -172,7 +281,9 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return jobs.action(access.require(user, tenant, groups), engine, kind,
+        return jobs.action(access.requireWrite(user, tenant, groups,
+                HubAccessControl.jobAction(text(body, "action"))),
+                engine, kind,
                 id, new HubJobService.ActionRequest(text(body, "action"),
                         intOrNull(body, "retries"),
                         boolOrNull(body, "executeNow"),
@@ -191,7 +302,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return deployments.list(access.require(user, tenant, groups), engine,
+        return deployments.list(access.require(user, tenant, groups,
+                HubAccessControl.PERM_DEPLOYMENT_READ), engine,
                 q, page, perPage);
     }
 
@@ -204,7 +316,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return deployments.detail(access.require(user, tenant, groups), engine,
+        return deployments.detail(access.require(user, tenant, groups,
+                HubAccessControl.PERM_DEPLOYMENT_READ), engine,
                 id);
     }
 
@@ -218,7 +331,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return deployments.resource(access.require(user, tenant, groups),
+        return deployments.resource(access.require(user, tenant, groups,
+                HubAccessControl.PERM_DEPLOYMENT_READ),
                 engine, id, name);
     }
 
@@ -232,7 +346,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return deployments.delete(access.require(user, tenant, groups), engine,
+        return deployments.delete(access.requireWrite(user, tenant, groups,
+                HubAccessControl.definitionAction("delete")), engine,
                 id, Boolean.TRUE.equals(boolOrNull(body, "cascade")),
                 text(body, "reason"));
     }
@@ -248,7 +363,9 @@ public class HubController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return deployments.definitionAction(
-                access.require(user, tenant, groups), id,
+                access.requireWrite(user, tenant, groups,
+                        HubAccessControl.definitionAction(
+                                text(body, "action"))), id,
                 text(body, "action"));
     }
 
@@ -267,7 +384,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = access.require(user, tenant, groups);
+        var identity = access.require(user, tenant, groups,
+                HubAccessControl.PERM_CONTENT_READ);
         return content.list(identity, new HubContentService.ListRequest(q,
                 scopeType, mimeType, definitionId, createdBy, page, perPage));
     }
@@ -281,7 +399,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return content.detail(access.require(user, tenant, groups), id);
+        return content.detail(access.require(user, tenant, groups,
+                HubAccessControl.PERM_CONTENT_READ), id);
     }
 
     @GetMapping(ApiPaths.CONTENT_DOWNLOAD)
@@ -294,7 +413,8 @@ public class HubController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         ContentService.DownloadedFile file =
-                content.download(access.require(user, tenant, groups), id);
+                content.download(access.require(user, tenant, groups,
+                        HubAccessControl.PERM_CONTENT_READ), id);
         return download(file.name(), file.mimeType(), file.bytes());
     }
 
@@ -310,7 +430,8 @@ public class HubController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         RenditionService.RenditionFile file = content.preview(
-                access.require(user, tenant, groups), id, kind);
+                access.require(user, tenant, groups,
+                        HubAccessControl.PERM_CONTENT_READ), id, kind);
         return download(file.name(), file.mimeType(), file.bytes());
     }
 
@@ -324,7 +445,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return content.delete(access.require(user, tenant, groups), id,
+        return content.delete(access.requireWrite(user, tenant, groups,
+                "hub:content:delete"), id,
                 text(body, "reason"));
     }
 
@@ -336,7 +458,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return indexes.status(access.require(user, tenant, groups));
+        return indexes.status(access.require(user, tenant, groups,
+                HubAccessControl.PERM_INDEX_READ));
     }
 
     @PostMapping(ApiPaths.INDEX_REBUILD)
@@ -347,7 +470,8 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return indexes.rebuild(access.require(user, tenant, groups));
+        return indexes.rebuild(access.requireWrite(user, tenant, groups,
+                HubAccessControl.PERM_INDEX_REBUILD));
     }
 
     @GetMapping(ApiPaths.IDENTITY)
@@ -358,13 +482,16 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return identityView.identity(access.require(user, tenant, groups));
+        return identityView.identity(access.require(user, tenant, groups,
+                HubAccessControl.PERM_IDENTITY_READ));
     }
 
     @GetMapping(ApiPaths.AUDIT)
     public Map<String, Object> audit(
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String action,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
             @RequestParam(required = false, defaultValue = "100") int limit,
             @RequestParam(required = false, defaultValue = "0") int offset,
             @RequestHeader(value = ApiHeaders.USER, required = false)
@@ -373,8 +500,9 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return identityView.audit(access.require(user, tenant, groups),
-                category, action, limit, offset);
+        return identityView.audit(access.require(user, tenant, groups,
+                HubAccessControl.PERM_AUDIT_READ),
+                category, action, from, to, limit, offset);
     }
 
     private ResponseEntity<byte[]> download(String name, String mimeType,
@@ -393,6 +521,45 @@ public class HubController {
                         "attachment; filename=\"" + safeName + "\"")
                 .contentType(type)
                 .body(bytes);
+    }
+
+    /** Scalar JSON value for a variable set (string/number/bool/null). */
+    private Object jsonValue(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (node.isBoolean()) {
+            return node.asBoolean();
+        }
+        if (node.isIntegralNumber()) {
+            return node.asLong();
+        }
+        if (node.isNumber()) {
+            double number = node.asDouble();
+            if (!Double.isFinite(number)) {
+                throw HubException.invalid(
+                        "variable value must be a finite number");
+            }
+            return number;
+        }
+        if (node.isString()) {
+            return node.asText();
+        }
+        throw HubException.invalid(
+                "variable value must be text, number or boolean");
+    }
+
+    /** expectedVersion, with {@code version} as accepted alias;
+     * both present must agree (same rule as the tenant headers). */
+    private String expectedVersion(JsonNode body) {
+        String expected = text(body, "expectedVersion");
+        String alias = text(body, "version");
+        if (expected != null && alias != null
+                && !expected.equals(alias)) {
+            throw HubException.invalid(
+                    "expectedVersion and version must agree");
+        }
+        return expected != null ? expected : alias;
     }
 
     private String text(JsonNode body, String field) {

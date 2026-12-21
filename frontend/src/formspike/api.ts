@@ -1,4 +1,5 @@
 import { t as tr } from '../i18n';
+import { friendlyError } from '../components/errorText';
 import { Identity } from '../api/types';
 import { csrfHeaders } from '../api/identitySession';
 import {
@@ -19,9 +20,8 @@ import {
   startFormUrl,
   taskClaimUrl,
   taskFormUrl,
-  WORK_CASE_INSTANCES_URL,
-  WORK_PROCESS_INSTANCES_URL,
-  workTasksUrl, workTasksFilterUrl, taskDetailUrl, taskActionsUrl,
+  workTasksUrl, workTasksFilterUrl, workInstancesUrl, workUnifiedInstancesUrl,
+  taskDetailUrl, taskActionsUrl,
   taskCommentUrl, WORK_TASKS_URL,
   taskSubtasksUrl, taskWatchersUrl, taskCommentsUrl, taskDocumentsUrl,
   contentItemCopyUrl, contentItemDataUrl, contentItemMetadataUrl,
@@ -78,11 +78,14 @@ export function identityHeaders(identity: Identity): Record<string, string> {
   };
 }
 
+/**
+ * Message for the UI: plain language only. The raw error code /
+ * HTTP status never reach the screen (Olivia rule), whichever
+ * surface renders this string; technical detail stays in console
+ * via errorDetail where a caller needs it.
+ */
 export function describeError(error: unknown): string {
-  if (error instanceof FormApiError) {
-    return `${error.errorCode} (HTTP ${error.status}): ${error.message}`;
-  }
-  return error instanceof Error ? error.message : String(error);
+  return friendlyError(error);
 }
 
 export async function requestJson<T>(
@@ -137,9 +140,9 @@ export const workApi = {
 
   /** Nhận task chưa có assignee; 409 nếu đã có người nhận trước. */
   listTasksFiltered: (identity: Identity, filter: string,
-    start = 0, size = 20) =>
+    start = 0, size = 20, q?: string, sort?: string, sla?: string) =>
     requestJson<Record<string, unknown>>(
-      identity, workTasksFilterUrl(filter, start, size)),
+      identity, workTasksFilterUrl(filter, start, size, q, sort, sla)),
   createAdHocTask: (identity: Identity, body: Record<string, unknown>) =>
     requestJson<Record<string, unknown>>(identity, WORK_TASKS_URL, {
       method: 'POST', body: JSON.stringify(body),
@@ -246,13 +249,55 @@ export const workApi = {
     }),
 
   // Work form scope theo process/case instance.
-  listProcessInstances: async (identity: Identity): Promise<WorkInstance[]> =>
-    normalizeWorkInstances(
-      await requestJson<unknown>(identity, WORK_PROCESS_INSTANCES_URL), 'process'),
+  listProcessInstances: async (
+    identity: Identity, start = 0, size = 100, q?: string,
+  ): Promise<{ items: WorkInstance[]; total: number;
+      counts?: { case: number; process: number } }> => {
+    const body = await requestJson<unknown>(
+      identity, workInstancesUrl('process', start, size, q));
+    const items = normalizeWorkInstances(body, 'process');
+    const total = isRecord(body) && typeof body.total === 'number'
+      ? body.total : items.length;
+    const counts = isRecord(body) && isRecord(body.counts)
+      ? { case: Number(body.counts.case ?? 0),
+          process: Number(body.counts.process ?? 0) }
+      : undefined;
+    return { items, total, counts };
+  },
 
-  listCaseInstances: async (identity: Identity): Promise<WorkInstance[]> =>
-    normalizeWorkInstances(
-      await requestJson<unknown>(identity, WORK_CASE_INSTANCES_URL), 'case'),
+  listCaseInstances: async (
+    identity: Identity, start = 0, size = 100, q?: string,
+  ): Promise<{ items: WorkInstance[]; total: number }> => {
+    const body = await requestJson<unknown>(
+      identity, workInstancesUrl('case', start, size, q));
+    const items = normalizeWorkInstances(body, 'case');
+    const total = isRecord(body) && typeof body.total === 'number'
+      ? body.total : items.length;
+    return { items, total };
+  },
+
+  /** Unified Work inbox page (case+process merged server-side). */
+  listInstances: async (
+    identity: Identity, start = 0, size = 20, q?: string,
+    sort?: string, sla?: string, filter?: string,
+  ): Promise<{ items: WorkInstance[]; total: number;
+      counts?: { case: number; process: number };
+      filterCounts?: Record<string, number> }> => {
+    const body = await requestJson<unknown>(
+      identity, workUnifiedInstancesUrl(start, size, q, sort, sla, filter));
+    const items = normalizeWorkInstances(body, 'case');
+    const total = isRecord(body) && typeof body.total === 'number'
+      ? body.total : items.length;
+    const counts = isRecord(body) && isRecord(body.counts)
+      ? { case: Number(body.counts.case ?? 0),
+          process: Number(body.counts.process ?? 0) }
+      : undefined;
+    const filterCounts = isRecord(body) && isRecord(body.filterCounts)
+      ? Object.fromEntries(Object.entries(body.filterCounts)
+          .map(([key, value]) => [key, Number(value ?? 0)]))
+      : undefined;
+    return { items, total, counts, filterCounts };
+  },
 
   getProcessInstanceForm: (identity: Identity, instanceId: string) =>
     requestJson<unknown>(identity, processInstanceFormUrl(instanceId)),

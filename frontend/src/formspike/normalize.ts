@@ -71,6 +71,7 @@ export interface WorkTask {
   owner?: string | null;
   priority?: number | null;
   formKey?: string | null;
+  delegationState?: string | null;
   sla?: WorkTaskSla | null;
   candidateUsers: string[];
   candidateGroups: string[];
@@ -681,6 +682,7 @@ export interface WorkInstance {
   startedBy?: string | null;
   businessKey?: string | null;
   status?: string | null;
+  endTime?: string | null;
   sla?: SlaWorkIndicator | null;
 }
 
@@ -695,18 +697,26 @@ export function normalizeWorkInstances(
     : isRecord(payload) && Array.isArray(payload.items)
       ? payload.items
       : [];
-  const keyField = scopeType === 'process' ? 'processDefinitionKey' : 'caseDefinitionKey';
-  return items.filter(isRecord).map((item) => ({
+  return items.filter(isRecord).map((item) => {
+    const itemScope: ScopeType = item.scopeType === 'case'
+      || item.kind === 'Case' ? 'case'
+      : item.scopeType === 'process' || item.kind === 'Process'
+        ? 'process' : scopeType;
+    const keyField = itemScope === 'process'
+      ? 'processDefinitionKey' : 'caseDefinitionKey';
+    return {
     id: String(item.id ?? item.instanceId ?? ''),
-    scopeType,
+    scopeType: itemScope,
     definitionKey: asString(item[keyField]) ?? asString(item.definitionKey) ?? '',
     name: asString(item.name) ?? asString(item[keyField]) ?? tr('form.noName'),
     startTime: asString(item.startTime) ?? asString(item.createTime) ?? null,
     startedBy: asString(item.startedBy) ?? null,
     businessKey: asString(item.businessKey) ?? null,
     status: asString(item.status) ?? null,
+    endTime: asString(item.endTime) ?? null,
     sla: normalizeWorkSla(item.sla),
-  })).filter((instance) => instance.id !== '');
+    };
+  }).filter((instance) => instance.id !== '');
 }
 
 export interface ScopeForm {

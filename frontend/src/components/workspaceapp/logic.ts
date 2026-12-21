@@ -12,10 +12,15 @@ export function pageHash(appUrl: string, pageUrl: string): string {
   return `#/${encodeURIComponent(appUrl)}/${encodeURIComponent(pageUrl)}`;
 }
 
+/** Hash segments owned by the shell itself, never a Workspace App. */
+export const RESERVED_HASH_SEGMENTS = new Set([
+  'tasks', 'work', 'design', 'hub', 'inspect',
+]);
+
 /** Parses #/<appUrl>/<pageUrl>; #/work and anything else is the inbox. */
 export function parsePageHash(hash: string): WorkspaceAppRef | null {
   const match = /^#\/([^/]+)\/([^/]+)$/.exec(hash ?? '');
-  if (!match) {
+  if (!match || RESERVED_HASH_SEGMENTS.has(match[1])) {
     return null;
   }
   try {
