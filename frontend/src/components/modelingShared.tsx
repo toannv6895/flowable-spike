@@ -11,7 +11,7 @@ import {
 } from '../api/modeling';
 import { Identity } from '../api/types';
 import { describeError, FormApiError } from '../formspike/api';
-import { IconBtn, toastError, toastSuccess } from './ui';
+import { Hint, IconBtn, toastError, toastSuccess } from './ui';
 
 /** Tải XML xuống máy (export) không cần backend. */
 export function downloadText(filename: string, text: string): void {
@@ -168,10 +168,11 @@ export function ModelingLockButton({ lock, me, disabled, onToggle }: {
   onToggle: () => void;
 }) {
   const heldByMe = Boolean(lock?.locked && lock.owner === me);
+  // Icon + short tooltip only: owner/expiry detail is not toolbar
+  // text (wave1b ui-8).
   const label = lock?.locked
-    ? `Lock: ${lock.owner ?? '—'}${lock.expiresAt
-      ? tr('modeling.expires', [new Date(lock.expiresAt).toLocaleTimeString()]) : ''}`
-      + (heldByMe ? tr('modeling.clickToRelease') : '')
+    ? heldByMe ? tr('modeling.lockedByMe')
+      : tr('modeling.lockedBy', [lock.owner ?? '—'])
     : tr('modeling.holdLock');
   return (
     <IconBtn label={label} active={heldByMe}
@@ -197,6 +198,8 @@ export interface PaletteItem {
   type: string;
   label: string;
   glyph: string;
+  /** Extra search terms (other locale / standard synonym), not shown. */
+  aliases?: string[];
 }
 
 export interface PaletteGroup {
@@ -208,13 +211,22 @@ export interface PaletteGroup {
 export function filterPaletteGroups(
   groups: PaletteGroup[], query: string,
 ): PaletteGroup[] {
-  const needle = query.trim().toLowerCase();
+  const plain = (value: string) => value.toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const needle = plain(query.trim());
   if (!needle) return groups;
   return groups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => item.label.toLowerCase()
-        .includes(needle) || item.type.toLowerCase().includes(needle)),
+      items: group.items.filter((item) => plain(item.label)
+        .includes(needle)
+        || (item.aliases ?? []).some((alias) => plain(alias)
+          .includes(needle))
+        // Type alias with spaces: "case file" matches caseFileItem,
+        // "human task" matches humanTask, in either locale's label.
+        || plain(item.type.replace(/([a-z])([A-Z])/g, '$1 $2'))
+          .includes(needle)
+        || plain(item.type).includes(needle.replace(/\s+/g, ''))),
     }))
     .filter((group) => group.items.length > 0);
 }
@@ -225,25 +237,30 @@ export function filterPaletteGroups(
  * search lọc item; khi đang search mọi nhóm có kết quả đều mở.
  * Tile label ellipsis một dòng, title giữ tên đầy đủ.
  */
-export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd }: {
+export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd,
+  searchHints }: {
   ariaLabel: string;
   groups: PaletteGroup[];
   dragMime: string;
   hint?: string;
   onAdd: (type: string) => void;
+  /** Concepts that are not palette items (e.g. sentry = a connection):
+   * searching the term explains where it lives instead of empty. */
+  searchHints?: { terms: string[]; text: string }[];
 }) {
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState<Set<string>>(() => new Set(
-    groups.filter((group, index) => index === 0 || group.name === 'Tasks')
-      .map((group) => group.name),
-  ));
+  // First two groups open (Events+Tasks / Containers+Tasks); group
+  // names are localized, so do not match on the English name.
+  // Keyed by group index, not the localized name: switching VI/EN
+  // must keep the same groups open instead of collapsing all.
+  const [open, setOpen] = useState<Set<number>>(() => new Set([0, 1]));
   const visible = useMemo(
     () => filterPaletteGroups(groups, query), [groups, query],
   );
   const searching = query.trim().length > 0;
-  const toggle = (name: string) => setOpen((current) => {
+  const toggle = (index: number) => setOpen((current) => {
     const next = new Set(current);
-    if (next.has(name)) next.delete(name); else next.add(name);
+    if (next.has(index)) next.delete(index); else next.add(index);
     return next;
   });
   return (
@@ -251,15 +268,17 @@ export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd }: {
       <div className="bpmn-palette-search">
         <SearchOutlined aria-hidden />
         <input type="search" aria-label={tr('modeling.searchInPalette')}
-          placeholder={tr('common.search7bed')} value={query}
+          placeholder={tr('modeling.searchPalettePlaceholder')} value={query}
           onChange={(e) => setQuery(e.target.value)} />
+        {hint && <Hint text={hint} />}
       </div>
       {visible.map((group) => {
-        const expanded = searching || open.has(group.name);
+        const groupIndex = groups.indexOf(group);
+        const expanded = searching || open.has(groupIndex);
         return (
           <div key={group.name} className="bpmn-palette-group">
             <button type="button" className="bpmn-palette-title"
-              aria-expanded={expanded} onClick={() => toggle(group.name)}>
+              aria-expanded={expanded} onClick={() => toggle(groupIndex)}>
               {expanded
                 ? <DownOutlined aria-hidden /> : <RightOutlined aria-hidden />}
               <span className="bpmn-palette-group-name">{group.name}</span>
@@ -284,8 +303,21 @@ export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd }: {
           </div>
         );
       })}
-      {visible.length === 0 && <p className="muted">{tr('modeling.noMatchingItems')}</p>}
-      {hint && <p className="bpmn-palette-hint">{hint}</p>}
+      {visible.length === 0 && (
+        <div className="bpmn-palette-empty" role="status">
+          <p className="muted">{(searchHints ?? []).find((hintItem) =>
+            hintItem.terms.some((term) => term.toLowerCase()
+              .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+              .includes(query.trim().toLowerCase()
+                .normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
+              && query.trim().length >= 3))?.text
+            ?? tr('work.noResultsFor', [query.trim()])}</p>
+          <button type="button" className="btn builder-mini"
+            onClick={() => setQuery('')}>
+            {tr('work.clearSearch')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CmmnGraph, CmmnNode } from './model';
-import { layoutCmmnGraph } from './layout';
+import { fitContainerBoxes, layoutCmmnGraph } from './layout';
 
 function node(partial: Partial<CmmnNode> & Pick<CmmnNode, 'id' | 'type'>): CmmnNode {
   return { label: partial.id, x: 0, y: 0, props: {}, ...partial };
@@ -42,5 +42,30 @@ describe('layoutCmmnGraph nested/artifact', () => {
     expect(overlap('doc', 'inner')).toBe(false);
     expect(overlap('doc', 'extra')).toBe(false);
     expect(boxes.done.x).toBeGreaterThanOrEqual(boxes.outer.x + boxes.outer.w);
+  });
+});
+
+describe('fitContainerBoxes (regression diagram Lifecycle)', () => {
+  it('stage quá nhỏ giãn ôm trọn 4 step xếp dọc, không co stage đủ lớn', () => {
+    const graph: CmmnGraph = {
+      nodes: [
+        node({ id: 'stage', type: 'stage', x: 90, y: 80, w: 460, h: 320 }),
+        node({ id: 'm', type: 'milestone', x: 130, y: 150, props: { parentId: 'stage' } }),
+        node({ id: 'e', type: 'userEventListener', x: 130, y: 245, props: { parentId: 'stage' } }),
+        node({ id: 'd', type: 'humanTask', x: 130, y: 340, props: { parentId: 'stage', discretionary: true } }),
+        node({ id: 'h', type: 'humanTask', x: 130, y: 435, props: { parentId: 'stage' } }),
+      ],
+      edges: [],
+    };
+    const boxes = fitContainerBoxes(graph);
+    for (const id of ['m', 'e', 'd', 'h']) {
+      expect(boxes[id].x).toBeGreaterThanOrEqual(boxes.stage.x);
+      expect(boxes[id].y).toBeGreaterThanOrEqual(boxes.stage.y);
+      expect(boxes[id].x + boxes[id].w)
+        .toBeLessThanOrEqual(boxes.stage.x + boxes.stage.w);
+      expect(boxes[id].y + boxes[id].h)
+        .toBeLessThanOrEqual(boxes.stage.y + boxes.stage.h);
+    }
+    expect(boxes.stage.h).toBeGreaterThan(320);
   });
 });

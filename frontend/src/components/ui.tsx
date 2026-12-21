@@ -1,9 +1,10 @@
-import { t as tr } from '../i18n';
+import { subscribeLocale, t as tr } from '../i18n';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, message, notification, Spin, Tooltip } from 'antd';
 import type { Locale } from '../formspike/schema';
 import {
-  CloseOutlined, CodeOutlined, DragOutlined, LeftOutlined, MenuFoldOutlined,
+  CloseOutlined, CodeOutlined, DragOutlined, EllipsisOutlined,
+  LeftOutlined, MenuFoldOutlined,
   MenuUnfoldOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined,
   DownOutlined, WarningOutlined,
 } from '@ant-design/icons';
@@ -11,24 +12,42 @@ import { pageCount } from './pagination';
 import { errorDetail, friendlyError, friendlyErrorText } from './errorText';
 
 /** Icon button gọn: tooltip + aria-label thay chữ dài trên toolbar. */
-export function IconBtn({ label, active, danger, disabled, onClick, children }: {
+export function IconBtn({ label, active, danger, disabled, onClick, children, className }: {
   label: string;
   active?: boolean;
   danger?: boolean;
   disabled?: boolean;
   onClick?: () => void;
   children: ReactNode;
+  className?: string;
 }) {
   return (
     <Tooltip title={label}>
-      <button type="button" aria-label={label} title={label} disabled={disabled}
+      <button type="button" aria-label={label} disabled={disabled}
         aria-pressed={active === undefined ? undefined : active}
-        className={`icon-btn${active ? ' active' : ''}${danger ? ' danger' : ''}`}
+        className={`icon-btn${active ? ' active' : ''}${danger ? ' danger' : ''}${className ? ` ${className}` : ''}`}
         onClick={onClick}>
         {children}
       </button>
     </Tooltip>
   );
+}
+
+/**
+ * Nút tràn tab (ant-tabs-nav-more) của antd chỉ chứa icon: locale
+ * dropdownAriaLabel gắn cho menu, không gắn cho nút, nên nút không
+ * có tên truy cập (wave1b adv-3). Icon kèm text ẩn cho nút một
+ * accessible name rõ, vẫn gọn mắt.
+ */
+export function tabsMoreProps(label: string) {
+  return {
+    icon: (
+      <>
+        <EllipsisOutlined aria-hidden />
+        <span className="sr-only">{label}</span>
+      </>
+    ),
+  };
 }
 
 /** Pager gọn dùng chung: ‹ trang/tổng · số mục ›, ẩn khi một trang. */
@@ -59,10 +78,13 @@ export function Pager({ page, perPage, total, onPage }: {
  * còn nội dung phía dưới (bấm cuộn tiếp một trang), ẩn khi tới đáy.
  * Scrollbar CSS đi kèm ở styles.css (.scroll-cue).
  */
-export function ScrollCue({ className = '', total, children, label }: {
+export function ScrollCue({ className = '', total, children, label,
+  chip = true }: {
   className?: string;
   total?: number;
   label?: string;
+  /** false khi đã có pager/tải thêm riêng (tránh hai control trùng). */
+  chip?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -74,21 +96,27 @@ export function ScrollCue({ className = '', total, children, label }: {
   }, []);
   useEffect(() => {
     check();
+    // Layout/fonts settle after mount: re-check next frame so the
+    // chip never lingers when everything already fits (ui-2).
+    const raf = requestAnimationFrame(check);
     const el = ref.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(check);
     observer.observe(el);
     if (el.firstElementChild) observer.observe(el.firstElementChild);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+    };
   }, [check, children]);
   return (
-    <div className="scroll-cue-wrap">
+    <div className={`scroll-cue-wrap${more ? ' has-more' : ''}`}>
       <div ref={ref} className={`scroll-cue ${className}`}
         role={label ? 'region' : undefined} aria-label={label}
         tabIndex={0} onScroll={check}>
         {children}
       </div>
-      {more && (
+      {chip && more && (
         <button type="button" className="scroll-cue-chip"
           aria-label={tr('work.moreBelow')}
           onClick={() => ref.current?.scrollBy({
@@ -106,7 +134,7 @@ export function ScrollCue({ className = '', total, children, label }: {
 export function Hint({ text }: { text: string }) {
   return (
     <Tooltip title={text}>
-      <span className="hint-icon" role="img" aria-label={text} title={text}>
+      <span className="hint-icon" role="img" aria-label={text}>
         <QuestionCircleOutlined />
       </span>
     </Tooltip>
@@ -218,8 +246,9 @@ export function StatusDot({ dirty, deployedVersion }: {
 }
 
 
-/** Toast góc trên phải thay banner thường trực chiếm canvas.
- * Tự tắt, icon màu theo mức; maxCount tránh chồng toast khi thao tác nhanh. */
+/** Toast top-center dưới topbar thay banner thường trực chiếm canvas.
+ * Tự tắt, icon màu theo mức; maxCount tránh chồng toast khi thao tác nhanh.
+ * Không override vị trí holder (antd 6 holder 100vh, override cắt mép). */
 message.config({ top: 72, maxCount: 3 });
 notification.config({ top: 72, maxCount: 3 });
 
@@ -231,17 +260,55 @@ function toastText(text: string): string {
   return friendly;
 }
 
+// Cùng một thông báo trong cửa sổ ngắn chỉ hiện một lần (deploy/start
+// từng hiện toast trùng đôi khi effect chạy lại / hai đường cùng báo).
+const recentToasts = new Map<string, number>();
+function toastOnce(kind: string, text: string): string | null {
+  const content = toastText(text);
+  const key = `${kind}:${content}`;
+  const now = Date.now();
+  if (now - (recentToasts.get(key) ?? 0) < 2000) return null;
+  recentToasts.set(key, now);
+  return content;
+}
+// Toast/notification đang hiện viết theo locale cũ: đổi VI/EN thì tắt
+// ngay thay vì để chữ ngôn ngữ cũ treo trên màn hình mới.
+subscribeLocale(() => {
+  message.destroy();
+  notification.destroy();
+  recentToasts.clear();
+});
 export function toastSuccess(text: string) {
-  void message.success({ content: toastText(text), duration: 3.5 });
+  const content = toastOnce('success', text);
+  if (content) void message.success({ content, duration: 3.5 });
+}
+/** Success toast with one follow-up action (e.g. open the started
+ *  case in Work instead of leaving the user to hunt for it). */
+export function toastSuccessAction(
+  text: string, actionLabel: string, onAction: () => void,
+) {
+  const key = `action:${text}`;
+  notification.success({
+    key, message: toastText(text), duration: 8,
+    btn: (
+      <Button type="link" size="small" onClick={() => {
+        notification.destroy(key);
+        onAction();
+      }}>{actionLabel}</Button>
+    ),
+  });
 }
 export function toastInfo(text: string) {
-  void message.info({ content: toastText(text), duration: 3.5 });
+  const content = toastOnce('info', text);
+  if (content) void message.info({ content, duration: 3.5 });
 }
-export function toastWarning(text: string) {
-  void message.warning({ content: toastText(text), duration: 5 });
+export function toastWarning(text: string, duration = 5) {
+  const content = toastOnce('warning', text);
+  if (content) void message.warning({ content, duration });
 }
 export function toastError(text: string) {
-  void message.error({ content: toastText(text), duration: 6 });
+  const content = toastOnce('error', text);
+  if (content) void message.error({ content, duration: 6 });
 }
 
 /** Toast lỗi từ exception: message thân thiện, chi tiết kỹ thuật ở console. */
@@ -252,8 +319,8 @@ export function toastApiError(error: unknown, fallback?: string) {
 
 /**
  * Error state gọn trong panel thay banner thường trực: icon + message
- * thân thiện, retry/dismiss dạng icon, chi tiết kỹ thuật gập trong
- * <details> (chỉ hiện khi khác message đã làm sạch).
+ * tiếng người, retry/dismiss dạng icon. Chi tiết kỹ thuật (error
+ * code/HTTP status) không hiện trên UI, chỉ vào console.
  */
 export function InlineError({ error, onRetry, onDismiss }: {
   error: string;
@@ -261,18 +328,13 @@ export function InlineError({ error, onRetry, onDismiss }: {
   onDismiss?: () => void;
 }) {
   const friendly = friendlyErrorText(error);
+  // Rule Olivia: không error code/HTTP status trên UI, kể cả gập
+  // trong <details> — bản gốc chỉ vào console để debug.
+  if (friendly !== error) console.debug('[inline-error]', error);
   return (
     <div className="inline-error" role="alert">
       <WarningOutlined aria-hidden />
-      <span className="inline-error-text">
-        {friendly}
-        {friendly !== error && (
-          <details className="inline-error-details">
-            <summary>{tr('formBuilder.detail')}</summary>
-            <code>{error}</code>
-          </details>
-        )}
-      </span>
+      <span className="inline-error-text">{friendly}</span>
       {onRetry && (
         <IconBtn label={tr('common.retry')} onClick={onRetry}><ReloadOutlined /></IconBtn>
       )}
@@ -284,9 +346,12 @@ export function InlineError({ error, onRetry, onDismiss }: {
 }
 
 /** Loading gọn một pattern cho editor/panel (thay text trần mỗi nơi một kiểu). */
-export function EditorLoading({ label = tr('common.loading01fc') }: { label?: string }) {
+export function EditorLoading({ label = tr('common.loading01fc'), centered = false }: {
+  label?: string; centered?: boolean;
+}) {
   return (
-    <div className="editor-loading" role="status" aria-label={label}>
+    <div className={`editor-loading${centered ? ' editor-loading-centered' : ''}`}
+      role="status" aria-label={label}>
       <Spin size="small" /> <span>{label}</span>
     </div>
   );

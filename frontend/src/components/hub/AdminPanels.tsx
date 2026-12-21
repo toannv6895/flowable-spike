@@ -8,7 +8,7 @@ import { IconBtn, Pager, toastError, toastSuccess } from '../ui';
 import { PAGE_SIZE, clampPage, pageSlice } from '../pagination';
 import { HubIdentity, HubIndexStatus, hubApi } from './api';
 import { AuditSearchPanel } from '../audit/AuditSearchPanel';
-import { formatDateTime } from './logic';
+import { formatDateTime, groupLabel, statusLabel, typeLabel } from './logic';
 import { HubEmpty, HubError, MetaRow, confirmWithReason } from './shared';
 
 // Indexes / Identity (read-only) / Audit của Hub.
@@ -37,7 +37,7 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
         setRebuilding(true);
         try {
           const job = await hubApi.indexRebuild(identity);
-          toastSuccess(`Rebuild ✓ ${job.indexed?.total ?? 0}`);
+          toastSuccess(`${tr('hub.rebuild')} ✓ ${job.indexed?.total ?? 0}`);
           setNonce((n) => n + 1);
         } catch (actionError) {
           toastError(describeError(actionError));
@@ -61,15 +61,17 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
         </IconBtn>
       </div>
       <HubError error={error} />
+      {status && <h4>{tr('hub.indexCurrent')}</h4>}
       {status && (
         <div className="hub-cards">
           <div className="hub-card">
             <span className="muted">{tr('common.total')}</span>
-            <strong>{status.total}</strong>
+            {/* Tổng = Việc + Case + Process + Nội dung bên cạnh. */}
+            <strong>{status.total + (status.contentItems ?? 0)}</strong>
           </div>
           {Object.entries(status.byType ?? {}).map(([key, value]) => (
             <div key={key} className="hub-card">
-              <span className="muted">{key}</span>
+              <span className="muted">{typeLabel(key)}</span>
               <strong>{value}</strong>
             </div>
           ))}
@@ -79,20 +81,27 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
           </div>
         </div>
       )}
+      {status && !status.lastRebuild && (
+        <p className="muted">{tr('hub.noRebuildYet')}</p>
+      )}
       {status?.lastRebuild && (
         <div className="hub-detail">
           <MetaRow label={tr('hub.lastRebuild')}>
             <Tag color={status.lastRebuild.status === 'completed'
               ? 'green' : 'red'}>
-              {status.lastRebuild.status}
+              {statusLabel(status.lastRebuild.status)}
             </Tag>
             {' '}{formatDateTime(status.lastRebuild.finishedAt
               ?? status.lastRebuild.startedAt)}
           </MetaRow>
-          <MetaRow label={tr('hub.indexed')}>
-            case {status.lastRebuild.indexed?.case ?? 0}
-            {' · '}process {status.lastRebuild.indexed?.process ?? 0}
-            {' · '}task {status.lastRebuild.indexed?.task ?? 0}
+          <MetaRow label={tr('hub.indexLastRebuildCounts')}>
+            {tr('common.case')}: {status.lastRebuild.indexed?.case ?? 0}
+            {' · '}{tr('common.process')}:{' '}
+            {status.lastRebuild.indexed?.process ?? 0}
+            {' · '}{tr('common.task')}:{' '}
+            {status.lastRebuild.indexed?.task ?? 0}
+            {' · '}{tr('common.total')}:{' '}
+            {status.lastRebuild.indexed?.total ?? 0}
           </MetaRow>
           {status.lastRebuild.error && (
             <MetaRow label={tr('common.error')}>{status.lastRebuild.error}</MetaRow>
@@ -100,11 +109,16 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
         </div>
       )}
       {status && Object.keys(status.byStatus ?? {}).length > 0 && (
+        <>
+        <h4>{tr('hub.indexByStatus')}</h4>
         <div className="hub-chips">
           {Object.entries(status.byStatus ?? {}).map(([key, value]) => (
-            <span key={key} className="hub-chip">{key} {value}</span>
+            <span key={key} className="hub-chip">
+              {statusLabel(key)} {value}
+            </span>
           ))}
         </div>
+        </>
       )}
     </section>
   );
@@ -140,7 +154,7 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
   return (
     <section className="hub-panel" aria-label={tr('common.identity')}>
       <div className="hub-filters">
-        <Input className="hub-search" placeholder={tr('form.search')} aria-label={tr('form.search')}
+        <Input className="hub-search" placeholder={tr('hub.searchIdentity')} aria-label={tr('hub.searchIdentity')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setUserPage(0); setGroupPage(0); }} />
         <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
@@ -167,7 +181,9 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
                 </div>
                 <span className="hub-chips">
                   {(user.groups ?? []).slice(0, 4).map((group) => (
-                    <span key={group} className="hub-chip">{group}</span>
+                    <span key={group} className="hub-chip">
+                      {groupLabel(group)}
+                    </span>
                   ))}
                   {(user.groups?.length ?? 0) > 4 && (
                     <span className="hub-chip">+{(user.groups?.length ?? 0) - 4}</span>
@@ -176,7 +192,14 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
                 {user.active === false && <Tag color="red">{tr('hub.inactive')}</Tag>}
               </div>
             ))}
-            {users.length === 0 && <HubEmpty text="—" />}
+            {users.length === 0 && (
+              <HubEmpty
+                text={tr(needle
+                  ? 'hub.emptyUsersFiltered' : 'hub.emptyUsers')}
+                actionLabel={needle
+                  ? tr('hub.clearFilters') : undefined}
+                onAction={needle ? () => setQuery('') : undefined} />
+            )}
           </div>
           <Pager page={safeUserPage} perPage={PAGE_SIZE} total={users.length} onPage={setUserPage} />
           <h4>{tr('common.groups')}</h4>
@@ -184,16 +207,27 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
             {pageSlice(groups, safeGroupPage, PAGE_SIZE).map((group) => (
               <div key={`${group.kind ?? ''}-${group.id}`} className="hub-row">
                 <div className="hub-row-main hub-row-static">
-                  <strong>{group.label ?? group.id}</strong>
-                  <span className="muted">{group.id}</span>
+                  {/* Nhóm quyền access-*: nhãn theo locale, không
+                      id kỹ thuật / nhãn EN thô ("Access forms"). */}
+                  <strong>{group.id.startsWith('access-')
+                    || group.id === 'admin'
+                    ? groupLabel(group.id)
+                    : group.label ?? group.id}</strong>
+                  {!group.id.startsWith('access-')
+                    && group.label && group.label !== group.id && (
+                    <span className="muted">{group.id}</span>
+                  )}
                 </div>
-                {group.kind && <Tag>{group.kind}</Tag>}
-                {group.source && (
-                  <span className="muted">{group.source}</span>
-                )}
               </div>
             ))}
-            {groups.length === 0 && <HubEmpty text="—" />}
+            {groups.length === 0 && (
+              <HubEmpty
+                text={tr(needle
+                  ? 'hub.emptyGroupsFiltered' : 'hub.emptyGroups')}
+                actionLabel={needle
+                  ? tr('hub.clearFilters') : undefined}
+                onAction={needle ? () => setQuery('') : undefined} />
+            )}
           </div>
           <Pager page={safeGroupPage} perPage={PAGE_SIZE} total={groups.length} onPage={setGroupPage} />
         </>

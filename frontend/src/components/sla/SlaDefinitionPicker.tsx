@@ -24,7 +24,7 @@ export function SlaDefinitionPicker({ identity, value, onChange, ariaLabel = 'SL
         if (cancelled) return;
         setOptions(defs.map((d) => ({
           value: d.key,
-          label: d.name ? `${d.key} · ${d.name}` : d.key,
+          label: d.name || d.key,
         })));
       })
       .catch(() => { if (!cancelled) setOptions(null); });
@@ -33,7 +33,7 @@ export function SlaDefinitionPicker({ identity, value, onChange, ariaLabel = 'SL
 
   if (!identity || options === null) {
     return (
-      <Input aria-label={ariaLabel} placeholder="loanApplicationSLA"
+      <Input aria-label={ariaLabel} placeholder="SLA"
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value || undefined)} />
     );
@@ -42,7 +42,7 @@ export function SlaDefinitionPicker({ identity, value, onChange, ariaLabel = 'SL
     ? [{ value, label: value }, ...options] : options;
   return (
     <Select aria-label={ariaLabel} showSearch allowClear
-      placeholder="loanApplicationSLA" style={{ width: '100%' }}
+      placeholder="SLA" style={{ width: '100%' }}
       value={value || undefined} options={withCurrent}
       onChange={(key?: string) => onChange(key || undefined)} />
   );

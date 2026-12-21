@@ -32,6 +32,28 @@ export interface QueryContent {
   [extra: string]: unknown;
 }
 
+export interface WorkActionLike {
+  key: string; name: string;
+  content?: ActionContent;
+}
+
+/** Tên action theo locale: labels của model thắng; seed hệ thống
+ * chưa có labels (tenant cũ) dùng nhãn i18n thay tên tiếng Anh
+ * cứng trong locale VI (wave1 ui-3). */
+export function actionDisplayName(
+  action: WorkActionLike, locale: 'vi' | 'en',
+): string {
+  const label = action.content?.labels?.[locale]?.name;
+  if (label) return label;
+  if (locale === 'vi' && action.key === 'createLoanCaseAction') {
+    return tr('work.createLoanCase');
+  }
+  if (locale === 'vi' && action.key === 'cancelCaseAction') {
+    return tr('work.cancelCase');
+  }
+  return action.name;
+}
+
 export type Relation = 'owner' | 'assignee' | 'candidate' | 'participant' | 'watcher';
 export const RELATIONS: Relation[] = [
   'owner', 'assignee', 'candidate', 'participant', 'watcher',

@@ -4,7 +4,7 @@
 // diamond nhỏ ở đầu target (entry: trắng, exit: đen) + label
 // standardEvent/condition. Palette để React (nhóm icon như BPMN).
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { t as tr } from '../../i18n';
+import { subscribeLocale, t as tr } from '../../i18n';
 import Diagram from 'diagram-js';
 import ModelingModule from 'diagram-js/lib/features/modeling/index.js';
 import MoveModule from 'diagram-js/lib/features/move/index.js';
@@ -27,7 +27,7 @@ import {
   CMMN_NODE_TYPES, CmmnEdge, CmmnGraph, CmmnNode, CmmnNodeProps,
   CmmnNodeType, defaultStandardEvent, isContainer, nextCmmnId,
 } from './model';
-import { layoutCmmnGraph } from './layout';
+import { fitContainerBoxes, layoutCmmnGraph } from './layout';
 import type { CmmnDiffItem } from './xml';
 import type { CmmnSimStatus } from './simulation';
 
@@ -45,6 +45,65 @@ function text(
   el.textContent = value || '';
   svgAppend(parent, el);
   return el;
+}
+
+/** Wrap a node label into at most maxLines lines that fit maxWidth px
+ * (approx. char width at 12px font); overflow ends with an ellipsis so
+ * a long name never paints across neighbouring elements. */
+export function wrapLabelLines(
+  value: string, maxWidth: number, maxLines = 2,
+): string[] {
+  const textValue = (value || '').trim();
+  if (!textValue) return [];
+  const maxChars = Math.max(4, Math.floor(maxWidth / 6.5));
+  const words = textValue.split(/\s+/);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (candidate.length <= maxChars) {
+      line = candidate;
+    } else {
+      if (line) lines.push(line);
+      line = word.length > maxChars
+        ? `${word.slice(0, maxChars - 1)}…` : word;
+      if (lines.length === maxLines) break;
+    }
+  }
+  if (lines.length < maxLines && line) lines.push(line);
+  if (lines.length === maxLines) {
+    const joined = lines.join(' ');
+    if (joined.replace(/…$/, '').length < textValue.length
+      && !lines[maxLines - 1].endsWith('…')) {
+      lines[maxLines - 1] = `${lines[maxLines - 1]
+        .slice(0, Math.max(1, maxChars - 1))}…`;
+    }
+  }
+  return lines.slice(0, maxLines);
+}
+
+/** Multi-line centred/anchored label with full text as SVG title. */
+function labelText(
+  parent: SVGElement, value: string, x: number, y: number,
+  maxWidth: number, anchor = 'middle', maxLines = 2,
+): void {
+  const lines = wrapLabelLines(value, maxWidth, maxLines);
+  if (!lines.length) return;
+  const el = svgCreate('text');
+  svgAttr(el, {
+    x, y: y - ((lines.length - 1) * 7), 'text-anchor': anchor,
+    'font-size': 12, 'font-family': 'sans-serif', fill: STROKE,
+  });
+  const title = svgCreate('title');
+  title.textContent = value;
+  svgAppend(el, title);
+  lines.forEach((line, index) => {
+    const tspan = svgCreate('tspan');
+    svgAttr(tspan, { x, dy: index === 0 ? 0 : 14 });
+    tspan.textContent = line;
+    svgAppend(el, tspan);
+  });
+  svgAppend(parent, el);
 }
 
 function shapeEl(
@@ -97,8 +156,15 @@ class Renderer extends BaseRenderer {
           'stroke-dasharray': el.type === 'planFragment' ? '6 4' : 'none',
           'stroke-width': el.type === 'stage' ? 2 : 1.5,
         });
-        text(g, label, 16, 20, 12, 'start');
-        if (props.autoComplete) text(g, 'auto', w - 34, 20, 10, 'end');
+        // Badge planning và nhãn Tự động cùng góc phải: tách chỗ để
+        // không chồng/garbled (badge sát biên, Tự động lùi trái).
+        const autoLabel = props.autoComplete ? tr('cmmn.auto') : '';
+        const badgeWidth = el.planningCount ? 34 : 0;
+        labelText(g, label, 16, 20,
+          w - 26 - badgeWidth - (autoLabel ? 64 : 0), 'start', 1);
+        if (autoLabel) {
+          text(g, autoLabel, w - 10 - badgeWidth, 20, 10, 'end');
+        }
         planningBadge();
         if (markers) text(g, markers, w - 10, h - 8, 11, 'end');
         break;
@@ -110,7 +176,7 @@ class Renderer extends BaseRenderer {
           'stroke-dasharray': props.discretionary ? '5 3' : 'none',
         });
         text(g, '⚑', 16, h / 2 + 5, 14);
-        text(g, label, w / 2 + 6, h / 2 + 4, 12);
+        labelText(g, label, w / 2 + 6, h / 2 + 4, w - 44);
         if (markers) text(g, markers, w - 24, h - 6, 10, 'end');
         break;
       }
@@ -125,10 +191,8 @@ class Renderer extends BaseRenderer {
           d: `M ${w - 14} 0 L ${w - 14} 14 L ${w} 14`, fill: 'none',
         });
         text(g, '▤', 16, 22, 15);
-        text(g, label, w / 2, h / 2 + 4, 12);
-        const sub = props.definitionType || props.dataObjectKey
-          || props.multiplicity;
-        if (sub) text(g, sub, w / 2, h - 8, 10);
+        labelText(g, label, w / 2, h / 2 + 4, w - 24);
+
         if (markers) text(g, markers, w - 10, h - 8, 11, 'end');
         break;
       }
@@ -153,11 +217,8 @@ class Renderer extends BaseRenderer {
               : el.type === 'genericEventListener' ? '⚡' : '✋';
           text(g, glyph, 26, h / 2 + 5, 13);
         }
-        text(g, label, 52, h / 2 + 4, 12, 'start');
-        const sub = props.timerCycle || props.timerDuration
-          || props.signalRef || props.variableName || props.eventKey
-          || props.channelKey;
-        if (sub) text(g, sub, 52, h - 8, 10, 'start');
+        labelText(g, label, 52, h / 2 + 4, w - 54, 'start', 3);
+
         if (markers) text(g, markers, w - 8, h - 8, 11, 'end');
         break;
       }
@@ -182,14 +243,8 @@ class Renderer extends BaseRenderer {
         }
         planningBadge();
         if (markers) text(g, markers, w - 10, h - 8, 11, 'end');
-        text(g, label, w / 2, h / 2 + 4, 12);
-        const sub = props.formKey || props.processKey || props.caseKey
-          || props.decisionKey || props.auditType || props.serviceKey
-          || props.delegateExpression
-          || props.className || props.scriptFormat
-          || (props.httpUrl
-            ? `${props.httpMethod || 'GET'} ${props.httpUrl}` : undefined)
-          || props.assignee;
+        labelText(g, label, w / 2, h / 2 + 4, w - 16);
+        const sub = props.assignee;
         if (sub) text(g, sub, w / 2, h - 8, 10);
       }
     }
@@ -207,6 +262,9 @@ class Renderer extends BaseRenderer {
       'stroke-dasharray': '5 4',
     });
     svgAppend(g, line);
+    const title = svgCreate('title');
+    title.textContent = `${el.source?.name || ''} \u2192 ${el.target?.name || ''}`;
+    svgAppend(g, title);
     if (pts.length >= 2) {
       const a = pts[pts.length - 2];
       const b = pts[pts.length - 1];
@@ -220,8 +278,13 @@ class Renderer extends BaseRenderer {
         stroke: STROKE, 'stroke-width': 1.5,
       });
       svgAppend(g, diamond);
-      const label = el.condition || el.standardEvent || el.name;
-      if (label) text(g, label, (a.x + b.x) / 2, (a.y + b.y) / 2 - 6, 11);
+      // Default sentry labels (complete/occur) stay hidden: they
+      // overlap the diamond and neighbours. Only a condition or an
+      // explicit label is drawn.
+      // Sentry generated từ Lifecycle không mang nhãn implement;
+      // chỉ điều kiện hoặc nhãn người dùng đặt tay mới hiện.
+      const label = el.condition || (el.generated ? '' : el.name);
+      if (label) labelText(g, label, (a.x + b.x) / 2, (a.y + b.y) / 2 - 6, 140, 'middle', 1);
     }
     return g;
   }
@@ -243,6 +306,52 @@ const center = (el: any): Pt => ({ x: el.x + el.width / 2, y: el.y + el.height /
 export function orthogonalWaypoints(source: any, target: any): Pt[] {
   const sc = center(source);
   const tc = center(target);
+  // Exit sentry: the event lives inside the stage it terminates.
+  // Route to the nearest stage border (diamond sits on the border,
+  // Flowable docs part 3) instead of looping under the stage.
+  const inside = sc.x > target.x && sc.x < target.x + target.width
+    && sc.y > target.y && sc.y < target.y + target.height
+    && (target.width > source.width || target.height > source.height);
+  if (inside) {
+    const gaps = [
+      { gap: sc.x - target.x, end: { x: target.x, y: sc.y },
+        start: { x: source.x, y: sc.y } },
+      { gap: target.x + target.width - sc.x,
+        end: { x: target.x + target.width, y: sc.y },
+        start: { x: source.x + source.width, y: sc.y } },
+      { gap: sc.y - target.y, end: { x: sc.x, y: target.y },
+        start: { x: sc.x, y: source.y } },
+      { gap: target.y + target.height - sc.y,
+        end: { x: sc.x, y: target.y + target.height },
+        start: { x: sc.x, y: source.y + source.height } },
+    ].sort((a, b) => a.gap - b.gap);
+    return [gaps[0].start, gaps[0].end];
+  }
+  // Sentry into a container from outside (exit sentry on a stage):
+  // end on the nearest stage border at the source's height, not a
+  // loop under the stage to its bottom edge.
+  const containerTarget = target.width >= 240 && target.height >= 160
+    && target.width > source.width * 2;
+  if (containerTarget) {
+    const endY = Math.max(target.y + 24,
+      Math.min(target.y + target.height - 24, sc.y));
+    const endX = Math.max(target.x + 24,
+      Math.min(target.x + target.width - 24, sc.x));
+    if (sc.x >= target.x + target.width) {
+      return [{ x: source.x, y: sc.y },
+        { x: target.x + target.width, y: endY }];
+    }
+    if (sc.x <= target.x) {
+      return [{ x: source.x + source.width, y: sc.y },
+        { x: target.x, y: endY }];
+    }
+    if (sc.y <= target.y) {
+      return [{ x: sc.x, y: source.y + source.height },
+        { x: endX, y: target.y }];
+    }
+    return [{ x: sc.x, y: source.y },
+      { x: endX, y: target.y + target.height }];
+  }
   if (Math.abs(tc.x - sc.x) <= 60 && tc.y > sc.y + 40) {
     const start = { x: sc.x, y: source.y + source.height };
     if (Math.abs(tc.x - sc.x) <= 4) return [start, { x: tc.x, y: target.y }];
@@ -394,7 +503,9 @@ export function createCmmnEditor(
             },
           },
           delete: {
-            group: 'edit', className: 'bpmn-pad bpmn-pad-delete', title: tr('common.deletec58b'),
+            group: 'edit', className: 'bpmn-pad bpmn-pad-delete',
+            html: `<button type="button" class="entry bpmn-pad bpmn-pad-delete" draggable="true"><span>${tr('common.delete')}</span></button>`,
+            title: tr('common.deletec58b'),
             action: { click: () => modeling.removeElements([element]) },
           },
         };
@@ -402,6 +513,7 @@ export function createCmmnEditor(
       return {
         connect: {
           group: 'connect', className: 'bpmn-pad bpmn-pad-connect',
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-connect" draggable="true"><span>${tr('cmmn.contextConnect')}</span></button>`,
           title: tr('cmmn.connectSentryDrag'),
           action: {
             dragstart: (event: Event) => connect.start(event, element),
@@ -410,16 +522,20 @@ export function createCmmnEditor(
         },
         appendTask: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-task',
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-task" draggable="true"><span>${tr('cmmn.contextAppendStep')}</span></button>`,
           title: tr('cmmn.addHumanTaskEntrySentry'),
           action: { click: () => append(element, 'humanTask') },
         },
         appendMilestone: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-gateway',
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-gateway" draggable="true"><span>${tr('cmmn.milestone')}</span></button>`,
           title: tr('cmmn.addMilestoneEntrySentry'),
           action: { click: () => append(element, 'milestone') },
         },
         duplicate: {
-          group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate', title: tr('common.duplicate'),
+          group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate',
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-duplicate" draggable="true"><span>${tr('common.duplicate')}</span></button>`,
+          title: tr('common.duplicate'),
           action: {
             click: () => {
               const copy = elementFactory.createShape({
@@ -436,7 +552,9 @@ export function createCmmnEditor(
           },
         },
         delete: {
-          group: 'edit', className: 'bpmn-pad bpmn-pad-delete', title: tr('common.deletec58b'),
+          group: 'edit', className: 'bpmn-pad bpmn-pad-delete',
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-delete" draggable="true"><span>${tr('common.delete')}</span></button>`,
+          title: tr('common.deletec58b'),
           action: { click: () => modeling.removeElements([element]) },
         },
       };
@@ -490,11 +608,14 @@ export function createCmmnEditor(
     return level;
   };
   const sorted = [...graph.nodes].sort((a, b) => depth(a) - depth(b));
+  // Container giãn ôm con (model cũ stage quá nhỏ vẫn hiện trọn node).
+  const fitBoxes = fitContainerBoxes(graph);
   for (const node of sorted) {
     const def = CMMN_NODE_TYPES[node.type];
+    const fit = fitBoxes[node.id];
     const shape = elementFactory.createShape({
-      id: node.id, type: node.type, x: node.x, y: node.y,
-      width: node.w ?? def.w, height: node.h ?? def.h,
+      id: node.id, type: node.type, x: fit?.x ?? node.x, y: fit?.y ?? node.y,
+      width: fit?.w ?? node.w ?? def.w, height: fit?.h ?? node.h ?? def.h,
       name: node.label, props: { ...node.props },
     });
     shapesById[node.id] = shape;
@@ -509,7 +630,7 @@ export function createCmmnEditor(
     if (!source || !target) continue;
     const connection = elementFactory.createConnection({
       id: edge.id, type: 'sentry', source, target,
-      name: edge.label || '', kind: edge.kind,
+      name: edge.label || '', kind: edge.kind, generated: Boolean(edge.generated),
       condition: edge.condition || '',
       standardEvent: edge.standardEvent || defaultStandardEvent(source.type),
       manualWaypoints: Boolean(edge.waypoints && edge.waypoints.length > 0),
@@ -529,6 +650,55 @@ export function createCmmnEditor(
     callbacks.onSelect(element && !element.diffGhost
       ? { kind: element.waypoints ? 'edge' : 'node', id: element.id }
       : null);
+  });
+  // Context pad entries are rendered once by diagram-js: re-open on
+  // locale change so labels follow VI/EN instead of staying in the
+  // language they were first drawn in. Also clamp the pad inside the
+  // canvas when the selected element hugs the right/bottom edge
+  // (mobile 390: pad was cut off-screen).
+  const contextPad = diagram.get('contextPad') as any;
+  const clampContextPad = () => {
+    const pad = container.querySelector<HTMLElement>(
+      '.djs-context-pad.open');
+    if (!pad) return;
+    pad.style.transform = '';
+    const padRect = pad.getBoundingClientRect();
+    const box = container.getBoundingClientRect();
+    // Stale position mid-resize can be far outside; only nudge a
+    // pad that is mostly inside the canvas back into view.
+    if (padRect.width === 0 || padRect.right < box.left
+      || padRect.left > box.right) return;
+    const clampDelta = (value: number) =>
+      Math.max(-180, Math.min(180, value));
+    const dx = clampDelta(padRect.right > box.right - 4
+      ? box.right - 4 - padRect.right
+      : Math.max(0, box.left + 4 - padRect.left));
+    const dy = clampDelta(padRect.bottom > box.bottom - 4
+      ? box.bottom - 4 - padRect.bottom
+      : Math.max(0, box.top + 4 - padRect.top));
+    if (dx || dy) pad.style.transform = `translate(${dx}px, ${dy}px)`;
+  };
+  eventBus.on('contextPad.open', () => {
+    // Measure after layout settles: clamping against a mid-mount
+    // canvas box pushed the pad off-screen above the canvas.
+    window.requestAnimationFrame(() => {
+      window.setTimeout(clampContextPad, 60);
+    });
+  });
+  // Resizing / zooming repositions the pad without reopening it.
+  eventBus.on('canvas.viewbox.changed', () => {
+    window.requestAnimationFrame(clampContextPad);
+  });
+  const unsubscribeLocale = subscribeLocale(() => {
+    elementRegistry.forEach((el: any) => {
+      if (!el.type || el.waypoints) return;
+      const gfx = canvas.getGraphics(el);
+      if (gfx) graphicsFactory.update('shape', el, gfx);
+    });
+    const selected = selection.get()[0];
+    if (selected && contextPad.isOpen()) {
+      contextPad.open(selected, true);
+    }
   });
   if (callbacks.onNodeClick) {
     eventBus.on('element.click', ({ element }: any) => {
@@ -606,6 +776,45 @@ export function createCmmnEditor(
     return found;
   };
 
+  const fitCanvas = () => {
+      // Canvas vừa hiện lại sau display:none: kích thước nội bộ của
+      // diagram-js còn cũ (0 hoặc của mode trước) nên fit theo nó sẽ
+      // cắt đáy stage. Đo lại container trước khi tính viewbox.
+      (canvas as any).resized?.();
+      // Fit AND center: diagram-js fit-viewport leaves a small graph
+      // hugging the left with the right half white. Compute the
+      // element bbox and set a centered viewbox (scale capped so a
+      // single stage does not balloon).
+      const els: any[] = [];
+      elementRegistry.forEach((el: any) => {
+        if (el.type && !el.waypoints && !el.diffGhost) els.push(el);
+      });
+      const view = canvas.viewbox();
+      if (!els.length || !view.outer?.width) {
+        canvas.zoom('fit-viewport');
+        return;
+      }
+      const minX = Math.min(...els.map((el) => el.x));
+      const minY = Math.min(...els.map((el) => el.y));
+      const maxX = Math.max(...els.map((el) => el.x + el.width));
+      const maxY = Math.max(...els.map((el) => el.y + el.height));
+      // Narrow canvas: less padding so labels stay readable at 390px.
+      const pad = view.outer.width < 640 ? 12 : 40;
+      const aspect = view.outer.width / Math.max(view.outer.height, 1);
+      let width = Math.max(maxX - minX + pad * 2,
+        (maxY - minY + pad * 2) * aspect);
+      // Cap upscale at ~1.25x: never show less than outer/1.25.
+      width = Math.max(width, view.outer.width / 1.25);
+      // Narrow canvas: fit the whole stage even when labels shrink;
+      // a cut-off stage hides plan items entirely, zooming in is
+      // one pinch away (wave1b ui-4).
+      const height = width / aspect;
+      canvas.viewbox({
+        x: (minX + maxX) / 2 - width / 2,
+        y: (minY + maxY) / 2 - height / 2,
+        width, height,
+      });
+  };
   return {
     addShape(type, centerPoint) {
       const def = CMMN_NODE_TYPES[type];
@@ -673,7 +882,7 @@ export function createCmmnEditor(
     redo: () => commandStack.redo(),
     canUndo: () => commandStack.canUndo(),
     canRedo: () => commandStack.canRedo(),
-    zoomFit: () => canvas.zoom('fit-viewport'),
+    zoomFit: fitCanvas,
     zoomBy: (factor) => canvas.zoom(Math.min(3, Math.max(0.2, canvas.zoom() * factor))),
     getGraph() {
       const nodes: CmmnNode[] = [];
@@ -789,7 +998,7 @@ export function createCmmnEditor(
         el.manualWaypoints = false;
         modeling.updateWaypoints(el, orthogonalWaypoints(el.source, el.target));
       });
-      canvas.zoom('fit-viewport');
+      fitCanvas();
     },
     setDiffMarkers(add, change, ghosts = []) {
       const stale: any[] = [];
@@ -910,6 +1119,6 @@ export function createCmmnEditor(
         y: viewbox.y + (clientY - rect.top) / viewbox.scale,
       };
     },
-    destroy: () => diagram.destroy(),
+    destroy: () => { unsubscribeLocale(); diagram.destroy(); },
   };
 }

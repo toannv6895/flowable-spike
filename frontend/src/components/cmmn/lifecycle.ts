@@ -7,7 +7,7 @@
 import { t as tr } from '../../i18n';
 import {
   CmmnEdge, CmmnGraph, CmmnNode, CmmnNodeProps, CmmnNodeType, LifecyclePreset,
-  defaultStandardEvent, isContainer, nextCmmnId,
+  defaultStandardEvent, isContainer, nextCmmnId, nodeSize,
 } from './model';
 
 export interface LifecycleStep {
@@ -15,12 +15,18 @@ export interface LifecycleStep {
   process: string;
   advanced: boolean;
   condition?: string;
+  /** Độ sâu container so với stage cột: 0 trực tiếp, 1 trong fragment/
+   *  stage con, >=2 lồng sâu hơn (badge Advanced, sửa sâu ở Diagram). */
+  depth?: number;
 }
 export interface LifecycleProcess {
   id: string;
   label: string;
   fragment?: CmmnNode;
   steps: LifecycleStep[];
+  /** 0 = nhóm trực tiếp của stage; >0 = stage/fragment lồng nhau. */
+  depth?: number;
+  nestedStage?: boolean;
 }
 export interface LifecycleStage {
   node: CmmnNode;
@@ -58,47 +64,72 @@ const byOrder = (a: CmmnNode, b: CmmnNode) => (
   - (b.props.lifecycleOrder ?? Number.MAX_SAFE_INTEGER)
   || a.x - b.x || a.y - b.y || a.label.localeCompare(b.label));
 
-function stepOf(graph: CmmnGraph, node: CmmnNode, process: string): LifecycleStep {
+function stepOf(
+  graph: CmmnGraph, node: CmmnNode, process: string, depth = 0,
+): LifecycleStep {
   const generated = graph.edges.find((e) => e.generated && e.target === node.id);
   return {
-    node, process,
-    advanced: isAdvancedNode(graph, node),
+    node, process, depth,
+    // Lồng sâu hơn một cấp container: Lifecycle chỉ chiếu + badge
+    // Advanced, không giấu step và không biến thành orphan.
+    advanced: depth >= 2 || isAdvancedNode(graph, node),
     condition: node.props.lifecycleCondition || generated?.condition,
   };
 }
 
-/** Chiếu graph -> stage/step; không sửa graph. */
+/** Chiếu graph -> stage/step; không sửa graph.
+ * Chỉ stage cấp cao nhất thành cột chevron; stage con và planFragment
+ * lồng nhau thành nhóm thụt cấp trong cột cha, step của chúng vẫn thuộc
+ * stage cha (không mất hierarchy, không thành orphan). */
 export function projectLifecycle(graph: CmmnGraph): LifecycleProjection {
-  const stages = graph.nodes.filter((n) => n.type === 'stage').sort(byOrder);
-  const stageIds = new Set(stages.map((n) => n.id));
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const childrenOf = (parentId?: string) => graph.nodes
     .filter((n) => n.props.parentId === parentId).sort(byOrder);
-  const collectProcesses = (stage: CmmnNode): LifecycleProcess[] => {
+  const isTopStage = (node: CmmnNode) => {
+    const parent = node.props.parentId ? byId.get(node.props.parentId) : undefined;
+    return !parent || !isContainer(parent.type);
+  };
+  const stages = graph.nodes
+    .filter((n) => n.type === 'stage' && isTopStage(n)).sort(byOrder);
+  // Nhóm đệ quy: container con (stage/fragment) thành nhóm depth+1,
+  // step trực tiếp của container thuộc nhóm của container đó.
+  const collectProcesses = (
+    container: CmmnNode, depth: number, seen: Set<string>,
+  ): LifecycleProcess[] => {
     const processes: LifecycleProcess[] = [];
     const direct: LifecycleStep[] = [];
-    for (const child of childrenOf(stage.id)) {
-      if (child.type === 'planFragment') {
+    for (const child of childrenOf(container.id)) {
+      if (seen.has(child.id)) continue;
+      if (isContainer(child.type)) {
+        const childSeen = new Set(seen).add(child.id);
+        const inner = collectProcesses(child, depth + 1, childSeen);
+        const ownSteps = inner
+          .filter((group) => group.id === `${child.id}:steps`)
+          .flatMap((group) => group.steps);
         processes.push({
           id: child.id, label: child.label, fragment: child,
-          steps: childrenOf(child.id)
-            .filter((inner) => !isContainer(inner.type))
-            .map((inner) => stepOf(graph, inner, child.label)),
+          steps: ownSteps, depth: depth + 1,
+          nestedStage: child.type === 'stage',
         });
-      } else if (child.type !== 'stage' && !child.id.startsWith('lifecycle_transition_')) {
-        direct.push(stepOf(graph, child, child.props.lifecycleProcess || 'Steps'));
+        processes.push(...inner.filter(
+          (group) => group.id !== `${child.id}:steps`));
+      } else if (!child.id.startsWith('lifecycle_transition_')) {
+        direct.push(stepOf(
+          graph, child, child.props.lifecycleProcess || 'Steps', depth));
       }
     }
-    if (direct.length > 0 || processes.length === 0) {
-      processes.unshift({ id: `${stage.id}:steps`, label: tr('cmmn.steps'), steps: direct });
+    if (direct.length > 0 || (depth === 0 && processes.length === 0)) {
+      processes.unshift({
+        id: `${container.id}:steps`, label: tr('cmmn.steps'),
+        steps: direct, depth,
+      });
     }
-    return processes.sort((a, b) => (
-      (a.fragment?.props.lifecycleOrder ?? -1)
-      - (b.fragment?.props.lifecycleOrder ?? -1)));
+    return processes;
   };
   const primary: LifecycleStage[] = [];
   const alternate: LifecycleStage[] = [];
   for (const stage of stages) {
-    const processes = collectProcesses(stage);
+    const processes = collectProcesses(stage, 0, new Set([stage.id]));
     const item = {
       node: stage,
       alternate: stage.props.lifecycleKind === 'alternate',
@@ -111,8 +142,8 @@ export function projectLifecycle(graph: CmmnGraph): LifecycleProjection {
   const inStage = new Set([...primary, ...alternate]
     .flatMap((s) => s.steps.map((step) => step.node.id)));
   const orphans = graph.nodes
-    .filter((n) => !isContainer(n.type) && !n.id.startsWith('lifecycle_transition_') && !inStage.has(n.id)
-      && !(n.props.parentId && stageIds.has(n.props.parentId)))
+    .filter((n) => !isContainer(n.type)
+      && !n.id.startsWith('lifecycle_transition_') && !inStage.has(n.id))
     .sort(byOrder)
     .map((n) => stepOf(graph, n, n.props.lifecycleProcess || 'Steps'));
   const advancedCount = [...primary, ...alternate]
@@ -166,7 +197,8 @@ export function regenerateLifecycleSentries(graph: CmmnGraph): CmmnGraph {
     if (!next.edges.some((e) => e.id === edge.id)) next.edges.push(edge);
   };
   for (const stage of [...projection.primary, ...projection.alternate]) {
-    const chain = stage.steps.filter((s) => !s.node.props.discretionary);
+    const chain = stage.steps.filter((s) => !s.node.props.discretionary
+      && (s.depth ?? 0) <= 1);
     chain.forEach((step, index) => {
       const condition = step.node.props.lifecycleCondition || undefined;
       if (index === 0 && !condition) return;
@@ -175,7 +207,7 @@ export function regenerateLifecycleSentries(graph: CmmnGraph): CmmnGraph {
         id: `lifecycle_${source.id}_${step.node.id}`,
         kind: 'entry', source: source.id, target: step.node.id,
         standardEvent: index === 0 ? 'start' : defaultStandardEvent(source.type),
-        condition, label: tr('cmmn.lifecycle'), generated: true,
+        condition, generated: true,
       });
     });
   }
@@ -187,8 +219,7 @@ export function regenerateLifecycleSentries(graph: CmmnGraph): CmmnGraph {
       pushGenerated({
         id: `lifecycle_transition_entry_${stage.node.id}`, kind: 'entry',
         source: `lifecycle_transition_${stage.node.id}`,
-        target: stage.node.id, standardEvent: 'occur',
-        label: tr('cmmn.stageTransition'), generated: true,
+        target: stage.node.id, standardEvent: 'occur', generated: true,
       });
       return;
     }
@@ -215,7 +246,7 @@ export function regenerateLifecycleSentries(graph: CmmnGraph): CmmnGraph {
       pushGenerated({
         id: `lifecycle_stage_entry_${stage.node.id}`, kind: 'entry',
         source: prev.node.id, target: stage.node.id,
-        standardEvent: 'complete', label: tr('cmmn.stageTransition'), generated: true,
+        standardEvent: 'complete', generated: true,
       });
     }
   });
@@ -280,6 +311,22 @@ function renumber(graph: CmmnGraph): CmmnGraph {
   return graph;
 }
 
+const STEP_TOP = 70;
+const STEP_ROW = 95;
+const STEP_LEFT = 40;
+const STAGE_BOTTOM_PAD = 36;
+
+/** Stage giãn chiều cao ôm step mới (chỉ lớn thêm) để Diagram không
+ *  hiện node nửa ngoài biên khi thêm từ Lifecycle. */
+function growStageForStep(
+  stage: CmmnNode, siblingCount: number, type: CmmnNodeType,
+): void {
+  const needed = STEP_TOP + siblingCount * STEP_ROW
+    + nodeSize({ id: '', type, label: '', x: 0, y: 0, props: {} }).h
+    + STAGE_BOTTOM_PAD;
+  stage.h = Math.max(stage.h ?? 0, needed);
+}
+
 export function addLifecycleStage(
   graph: CmmnGraph, alternate = false,
 ): { graph: CmmnGraph; id: string } {
@@ -309,9 +356,10 @@ export function addLifecycleStep(
   const id = nextCmmnId(type);
   next.nodes.push({
     id, type, label: type === 'humanTask' ? tr('cmmn.newStep') : type === 'processTask' ? 'Process task' : 'Automation step',
-    x: stage.x + 40, y: stage.y + 70 + siblings.length * 95,
+    x: stage.x + STEP_LEFT, y: stage.y + STEP_TOP + siblings.length * STEP_ROW,
     props: { parentId: stageId, lifecycleOrder: siblings.length },
   });
+  growStageForStep(stage, siblings.length, type);
   return { graph: regenerateLifecycleSentries(renumber(next)), id };
 }
 
@@ -382,8 +430,10 @@ export function insertEmailVariable(text: string | undefined, variable: string):
 const LIFECYCLE_PRESETS: Record<LifecyclePreset, {
   type: CmmnNodeType; label: string; props: Partial<CmmnNodeProps>;
 }> = {
-  humanForm: { type: 'humanTask', label: tr('cmmn.humanTask'), props: { formKey: 'loanApplication' } },
-  approval: { type: 'humanTask', label: tr('common.approval'), props: { formKey: 'loanApplication', assigneeType: 'user' } },
+  // No silent default form: a new human task starts unattached and
+  // the modeller picks a form explicitly (error prevention).
+  humanForm: { type: 'humanTask', label: tr('cmmn.humanTask'), props: {} },
+  approval: { type: 'humanTask', label: tr('common.approval'), props: { assigneeType: 'user' } },
   service: { type: 'serviceTask', label: tr('common.serviceTask'), props: { serviceKey: 'customerService' } },
   decision: { type: 'decisionTask', label: tr('cmmn.decisionTask'), props: { decisionKey: 'loanDecision' } },
   email: {
@@ -422,6 +472,12 @@ const LIFECYCLE_PRESETS: Record<LifecyclePreset, {
   process: { type: 'processTask', label: tr('cmmn.processTask'), props: { processKey: 'loanApproval' } },
   case: { type: 'caseTask', label: tr('cmmn.caseTask'), props: { caseKey: 'loanCase', waitForChild: true, blocking: true } },
   wait: { type: 'timerEvent', label: tr('cmmn.wait'), props: { timerDuration: 'PT1H' } },
+  milestone: { type: 'milestone', label: tr('cmmn.milestone'), props: {} },
+  userEvent: { type: 'userEventListener', label: tr('cmmn.userEvent'), props: {} },
+  discretionary: {
+    type: 'humanTask', label: tr('cmmn.humanTask'),
+    props: { discretionary: true },
+  },
 };
 
 export function addLifecyclePreset(
@@ -439,10 +495,12 @@ export function addLifecyclePreset(
   const stageIndex = stages.findIndex((n) => n.id === stageId);
   next.nodes.push({
     id, type: def.type, label: def.label,
-    x: stage.x + 40, y: stage.y + 70 + siblings.length * 95,
+    x: stage.x + STEP_LEFT, y: stage.y + STEP_TOP + siblings.length * STEP_ROW,
     props: {
       parentId: stageId, lifecycleOrder: siblings.length,
       lifecyclePreset: preset, ...def.props,
+      ...(preset === 'discretionary'
+        ? { discretionaryParentId: stageId } : {}),
       ...(preset === 'approval' ? {
         approvalApproveStageId: stages[stageIndex + 1]?.id,
         approvalRejectStageId: next.nodes.find((n) => n.type === 'stage'
@@ -450,6 +508,7 @@ export function addLifecyclePreset(
       } : {}),
     },
   });
+  growStageForStep(stage, siblings.length, def.type);
   return { graph: regenerateLifecycleSentries(renumber(next)), id };
 }
 
@@ -457,14 +516,49 @@ export function deleteLifecycleNode(graph: CmmnGraph, id: string): CmmnGraph {
   const next = clone(graph);
   const target = next.nodes.find((n) => n.id === id);
   if (!target) return graph;
-  if (target.type === 'stage') {
-    // Xóa stage không xóa step: step thành orphan để không mất dữ liệu.
+  if (target.type === 'stage' || target.type === 'planFragment') {
+    // Xóa container không xóa step: step reparent về container cha của
+    // fragment (hoặc orphan khi xóa stage) để không mất dữ liệu và
+    // không để parentId treo. Discretionary của container bị xóa thì
+    // tắt discretionary thay vì giữ owner treo.
+    const grandParent = target.type === 'planFragment'
+      ? target.props.parentId : undefined;
     for (const node of next.nodes) {
-      if (node.props.parentId === id) delete node.props.parentId;
+      if (node.props.parentId === id) {
+        if (grandParent && grandParent !== node.id) {
+          node.props.parentId = grandParent;
+        } else {
+          delete node.props.parentId;
+        }
+      }
       if (node.props.discretionaryParentId === id) {
         delete node.props.discretionaryParentId;
         node.props.discretionary = false;
       }
+    }
+  }
+  // Xóa planning-table owner (human task/stage): discretionary item
+  // không giữ discretionaryParentId treo — tắt discretionary, giữ step.
+  for (const node of next.nodes) {
+    if (node.props.discretionaryParentId === id) {
+      delete node.props.discretionaryParentId;
+      node.props.discretionary = false;
+    }
+    if (node.props.planningTableParentId === id) {
+      delete node.props.planningTableParentId;
+    }
+  }
+  // Không để ref treo tới stage vừa xoá: approval routing + alternate
+  // return phải bị xoá cùng lúc, không im lặng mất routing khi regenerate.
+  for (const node of next.nodes) {
+    if (node.props.approvalApproveStageId === id) {
+      delete node.props.approvalApproveStageId;
+    }
+    if (node.props.approvalRejectStageId === id) {
+      delete node.props.approvalRejectStageId;
+    }
+    if (node.props.lifecycleReturnStageId === id) {
+      delete node.props.lifecycleReturnStageId;
     }
   }
   next.nodes = next.nodes.filter((n) => n.id !== id);
@@ -638,6 +732,37 @@ export function patchLifecycleSentry(
   if (edge) Object.assign(edge, patch);
   return next;
 }
+/** Board Lifecycle: cột stage giãn hết chiều ngang board (1 stage không
+ * bỏ trống nửa phải), tối thiểu 220px/cột để nhiều stage cuộn ngang;
+ * cột nút thêm stage cố định 120px. Ellipsis nhãn giữ nguyên ở CSS. */
+export const LIFECYCLE_STAGE_MIN_WIDTH = 220;
+export const LIFECYCLE_ADD_STAGE_WIDTH = 120;
+export const LIFECYCLE_BOARD_GAP = 12;
+export function lifecycleStageColumns(stageCount: number): string {
+  const count = Math.max(stageCount, 1);
+  // Few stages: columns widen so the board is not mostly empty;
+  // many stages keep the compact 280px column (ellipsis long names).
+  // Columns share the full board width (1fr) so a single stage does
+  // not leave half the board white; many stages overflow into the
+  // board's horizontal scroll at the 220px minimum. Long names still
+  // ellipsis via CSS min-width:0 on the chevron label.
+  // One stage fills the board; step cards lay out in a 2-3 column
+  // grid inside it (styles.css) so the wide column is used, not a
+  // pale empty half (wave1b ui-3).
+  if (count === 1) {
+    return `minmax(320px, 1fr) ${LIFECYCLE_ADD_STAGE_WIDTH}px`;
+  }
+  return `repeat(${count}, minmax(${LIFECYCLE_STAGE_MIN_WIDTH}px, 1fr)) `
+    + `${LIFECYCLE_ADD_STAGE_WIDTH}px`;
+}
+/** Chiều rộng tối thiểu của board-inner: đủ cho mọi cột ở mức tối thiểu
+ * (+ gap + padding ngang 32px); board rộng hơn thì inner = 100% và cột giãn. */
+export function lifecycleBoardMinWidth(stageCount: number): number {
+  const count = Math.max(stageCount, 1);
+  return count * LIFECYCLE_STAGE_MIN_WIDTH + LIFECYCLE_ADD_STAGE_WIDTH
+    + count * LIFECYCLE_BOARD_GAP + 32;
+}
+
 export function deleteLifecycleSentry(graph: CmmnGraph, edgeId: string): CmmnGraph {
   const next = clone(graph);
   next.edges = next.edges.filter((e) => e.id !== edgeId);
@@ -649,6 +774,10 @@ export function addLifecycleSentry(
   const next = clone(graph);
   const sourceNode = next.nodes.find((n) => n.id === source);
   if (!sourceNode || source === target) return graph;
+  // Chặn sentry trùng ngay khi thêm (cùng source/target/kind entry),
+  // không để validator báo problem sau.
+  if (next.edges.some((e) => e.kind === 'entry'
+    && e.source === source && e.target === target)) return graph;
   next.edges.push({
     id: nextCmmnId('sentry'), kind: 'entry', source, target,
     standardEvent: defaultStandardEvent(sourceNode.type),

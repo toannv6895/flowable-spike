@@ -25,13 +25,199 @@ export function parseGroups(groups: string): Set<string> {
   return new Set(groups.split(',').map((g) => g.trim()).filter(Boolean));
 }
 
-/** Hub chỉ mở cho access-hub/admin (backend enforce 403 tương ứng). */
+/** Hub mở cho operator/reader hoặc bất kỳ permission mịn hub:*
+ * nào [docs]; backend enforce 403 theo từng action. */
 export function canAccessHub(groups: string): boolean {
   const set = parseGroups(groups);
-  return set.has('access-hub') || set.has('admin');
+  return set.has('access-hub') || set.has('admin')
+    || set.has('access-hub-readonly')
+    || [...set].some((g) => g.startsWith('hub:'));
+}
+
+/**
+ * Mirror của HubAccessControl backend: permission dạng
+ * hub:<area>:<type>:<action>, * wildcard một cấp; cấp action nào
+ * cũng kéo theo read của area/type đó [docs]. Operator qua mọi
+ * action, reader chỉ read.
+ */
+export function hasHubPermission(groups: string,
+                                 permission: string): boolean {
+  const set = parseGroups(groups);
+  if (set.has('access-hub') || set.has('admin')) return true;
+  const need = permission.split(':');
+  const isRead = need[need.length - 1] === 'read';
+  if (isRead && set.has('access-hub-readonly')) return true;
+  return [...set].filter((g) => g.startsWith('hub:')).some((g) => {
+    const grant = g.split(':');
+    const covers = need.every((segment, i) =>
+      // Trailing wildcard covers the remaining levels.
+      (grant[grant.length - 1] === '*' && i >= grant.length - 1)
+      || (i < grant.length
+        && (grant[i] === '*' || grant[i] === segment)))
+      && (grant.length <= need.length
+        || grant[need.length] === '*');
+    if (covers) return true;
+    // Action được cấp kéo theo View của cùng area/type.
+    return isRead && need.slice(0, -1).every((segment, i) =>
+      i < grant.length && (grant[i] === '*' || grant[i] === segment));
+  });
+}
+
+/** Read-only Hub role: xem được, mọi thao tác ghi bị backend chặn. */
+/** Read permission per Hub section, mirroring HubAccessControl. */
+export const HUB_SECTION_PERMISSIONS: Record<HubSection, string> = {
+  instances: 'hub:instance:work:read',
+  jobs: 'hub:job:read',
+  deployments: 'hub:deployment:read',
+  content: 'hub:content:read',
+  indexes: 'hub:index:read',
+  identity: 'hub:identity:read',
+  audit: 'hub:permission:audit:read',
+  logs: 'hub:log:read',
+  housekeeping: 'hub:instance:housekeeping:read',
+};
+
+/**
+ * Sections the caller may actually read (wave1b adv-5): a fine
+ * grained role (e.g. audit-read only) sees just its section and
+ * lands on it, instead of a full sidebar over a 403 panel.
+ */
+export function visibleHubSections(groups: string): HubSection[] {
+  return HUB_SECTIONS.filter((section) =>
+    hasHubPermission(groups, HUB_SECTION_PERMISSIONS[section]));
+}
+
+/** Deep-link hash for a Hub section: #/hub/<section> (adv-4). */
+export function hubHash(section: HubSection): string {
+  return `#/hub/${section}`;
+}
+
+export function parseHubHash(hash: string): HubSection | null {
+  const match = /^#\/hub\/([a-z]+)$/.exec(hash ?? '');
+  return match && (HUB_SECTIONS as readonly string[])
+    .includes(match[1]) ? match[1] as HubSection : null;
+}
+
+/** Any Hub hash, including the bare #/hub and broken sections:
+ * these belong to Hub, never to Design (wave1b adv-1/ui-2/ui-6). */
+export function isHubHash(hash: string): boolean {
+  return /^#\/hub(\/|$)/.test(hash ?? '');
+}
+
+export interface HubRoute {
+  section: HubSection;
+  /** Canonical hash the address bar should show. */
+  hash: string;
+  /** True when the link named a section that does not exist. */
+  badLink: boolean;
+}
+
+/**
+ * Resolve a Hub hash against the sections the role may read:
+ * bare #/hub lands on the first readable section, a readable
+ * section opens itself, an unreadable one (audit-only opening
+ * #/hub/instances) lands on the first readable section with the
+ * hash corrected to match the content (adv-8), and an unknown
+ * section is a broken link reported as such (ui-6) — none of
+ * them fall through to Design with a permission banner.
+ */
+export function resolveHubHash(
+  hash: string, visible: HubSection[],
+): HubRoute | null {
+  if (!isHubHash(hash) || visible.length === 0) return null;
+  const linked = parseHubHash(hash);
+  if (linked && visible.includes(linked)) {
+    return { section: linked, hash: hubHash(linked), badLink: false };
+  }
+  const bare = hash === '#/hub' || hash === '#/hub/';
+  return {
+    section: visible[0],
+    hash: hubHash(visible[0]),
+    badLink: !bare && !linked,
+  };
+}
+
+/** Empty-state kind for Jobs: filtered vs handled-all (ui-5). */
+export function jobsEmptyTextKey(
+  filtered: boolean, totalInKind: number | undefined,
+): 'hub.emptyJobs' | 'hub.emptyJobsFiltered' | 'hub.emptyJobsDone' {
+  if (filtered) return 'hub.emptyJobsFiltered';
+  return totalInKind === 0 ? 'hub.emptyJobsDone' : 'hub.emptyJobs';
+}
+
+export function isHubReadOnly(groups: string): boolean {
+  const set = parseGroups(groups);
+  return set.has('access-hub-readonly')
+    && !set.has('access-hub') && !set.has('admin');
+}
+
+export type VariableType = 'text' | 'number' | 'boolean';
+
+export function variableTypeOf(value: unknown): VariableType {
+  if (typeof value === 'number') return 'number';
+  if (typeof value === 'boolean') return 'boolean';
+  return 'text';
+}
+
+/**
+ * Kiểu biến do người dùng chọn rõ ràng; sửa biến chữ "0123"/"true"
+ * giữ nguyên chữ, số không hợp lệ (1e999) báo lỗi thay vì thành null.
+ */
+export function parseVariableInput(
+  text: string, type: VariableType,
+): { ok: true; value: unknown } | { ok: false; error: string } {
+  if (type === 'number') {
+    const value = Number(text.trim());
+    return text.trim() !== '' && Number.isFinite(value)
+      ? { ok: true, value }
+      : { ok: false, error: tr('hub.variableInvalidNumber') };
+  }
+  if (type === 'boolean') {
+    const lower = text.trim().toLowerCase();
+    return lower === 'true' || lower === 'false'
+      ? { ok: true, value: lower === 'true' }
+      : { ok: false, error: tr('hub.variableInvalidBoolean') };
+  }
+  return { ok: true, value: text };
+}
+
+// Mirror backend HubSupport.SECRET_KEY (OWASP: session, cookie,
+const SECRET_NAME = /(password|passwd|pwd|secret|token|api[-_]?key|private[-_]?key|access[-_]?key|authorization|auth[-_]?header|credential|session|cookie|bearer|jwt)/i;
+export function isSecretVariableName(name: string): boolean {
+  return SECRET_NAME.test(name);
+}
+
+/** Toast bulk phản ánh kết quả thật: 0 thành công là lỗi. */
+export function bulkToastKind(succeeded: number, failed: number):
+    'success' | 'warning' | 'error' {
+  if (succeeded === 0 && failed > 0) return 'error';
+  return failed > 0 ? 'warning' : 'success';
+}
+
+/** Nhãn hoạt động: element id camelCase không lên UI nguyên văn. */
+export function activityLabel(name?: string | null): string {
+  if (!name?.trim()) return '—';
+  const known: Record<string, string> = {
+    planItemReview: tr('cmmn.review'),
+  };
+  if (known[name]) return known[name];
+  if (/^[a-z][a-zA-Z0-9]*$/.test(name) && /[A-Z]/.test(name)) {
+    const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  return name;
 }
 
 export type InstanceType = 'case' | 'process' | 'task';
+
+/** Type filter incl. Tất cả (ui-9): process/case/task together by
+ * default instead of hiding process behind the Case tab. */
+export const INSTANCE_TYPE_FILTERS: { value: string; label: string }[] = [
+  { value: 'all', get label() { return tr('common.all'); } },
+  { value: 'case', get label() { return tr('common.case'); } },
+  { value: 'process', get label() { return tr('common.process'); } },
+  { value: 'task', get label() { return tr('common.task'); } },
+];
 
 export const INSTANCE_TYPES: { value: InstanceType; label: string }[] = [
   { value: 'case', get label() { return tr('common.case'); } },
@@ -51,8 +237,51 @@ export const INSTANCE_STATUS_OPTIONS: { value: string; label: string }[] = [
 
 export function statusLabel(status?: string | null): string {
   if (!status) return '—';
-  return INSTANCE_STATUS_OPTIONS.find((o) => o.value === status)?.label
+  const key = status.toLowerCase();
+  if (key === 'completed' || key === 'success') {
+    return tr('hub.runCompleted');
+  }
+  if (key === 'failed' || key === 'error') return tr('hub.runFailed');
+  if (key === 'running' || key === 'active') return tr('hub.runRunning');
+  if (key === 'stopped') return tr('hub.runStopped');
+  if (key === 'enabled') return tr('identity.enabled');
+  if (key === 'available') return tr('hub.runRunning');
+  return INSTANCE_STATUS_OPTIONS.find((o) => o.value === key)?.label
     ?? status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+/** Nhóm quyền kỹ thuật access-* hiện nhãn người đọc được. */
+export function groupLabel(group: string): string {
+  const known: Record<string, string> = {
+    'access-hub': 'Hub',
+    'access-hub-readonly': 'Hub · ' + tr('hub.groupReadOnly'),
+    'access-forms': tr('hub.groupForms'),
+    'access-slas': tr('hub.groupSlas'),
+    'access-events': tr('hub.groupEvents'),
+    'access-channels': tr('hub.groupChannels'),
+    'access-design': tr('hub.groupDesign'),
+    'access-modeling': tr('hub.groupModeling'),
+    'access-modeling-write': tr('hub.groupModelingWrite'),
+    'access-inspect': tr('hub.groupInspect'),
+    'access-identity-admin': tr('hub.sectionIdentity'),
+    admin: tr('hub.groupAdmin'),
+  };
+  if (group.startsWith('hub:')) {
+    // Permission mịn hiện dạng đọc được: Hub · <area> · <action>.
+    const parts = group.split(':').slice(1)
+      .filter((part) => part !== 'work' && part !== 'permission');
+    return ['Hub', ...parts].join(' · ');
+  }
+  // Nhóm access-* lạ cũng không lộ id kỹ thuật trên UI.
+  return known[group]
+    ?? (group.startsWith('access-') ? tr('common.groups') : group);
+}
+
+/** Id kỹ thuật thu gọn cho panel chi tiết admin (không UUID thô). */
+export function shortId(value?: string | null): string {
+  if (!value) return '—';
+  const text = value.trim();
+  return text.length > 13 ? `${text.slice(0, 8)}…` : text;
 }
 
 export function statusColor(status?: string | null): string {
@@ -104,7 +333,9 @@ export function instanceActions(type: string, status?: string | null):
     InstanceAction[] {
   if (status === 'completed' || status === 'terminated'
     || status === 'deleted') {
-    return type === 'case' && status !== 'deleted' ? ['delete'] : [];
+    // Delete permanently removes a finished instance of any type
+    // (docs; wave1b runtime-1), terminate needs a running one.
+    return status !== 'deleted' ? ['delete'] : [];
   }
   if (type === 'process') {
     return status === 'suspended'

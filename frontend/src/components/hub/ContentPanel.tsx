@@ -10,7 +10,7 @@ import { describeError } from '../../formspike/api';
 import { IconBtn, toastError, toastSuccess } from '../ui';
 import { cachedBlobUrl, saveBlob } from '../documents/blob';
 import { HubContentItem, hubApi } from './api';
-import { formatBytes, formatDateTime } from './logic';
+import { formatBytes, formatDateTime, typeLabel } from './logic';
 import {
   HubEmpty, HubError, HubPager, MetaRow, confirmWithReason,
 } from './shared';
@@ -86,7 +86,7 @@ export function ContentPanel({ identity }: { identity: Identity }) {
 
   const deleteItem = (item: HubContentItem) => {
     confirmWithReason({
-      title: `Delete ${item.name}?`,
+      title: `${tr('common.deleteb1cb')} ${item.name}?`,
       danger: true,
       okText: tr('common.deleteb1cb'),
       onOk: async (reason) => {
@@ -112,7 +112,7 @@ export function ContentPanel({ identity }: { identity: Identity }) {
         <Input className="hub-filter" placeholder={tr('common.type')} aria-label={tr('common.type')}
           value={mimeType}
           onChange={(event) => { setMimeType(event.target.value); setPage(0); }} />
-        <Input className="hub-search" placeholder={tr('form.search')} aria-label={tr('form.search')}
+        <Input className="hub-search" placeholder={tr('hub.searchContent')} aria-label={tr('hub.searchContent')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
         <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
@@ -128,7 +128,9 @@ export function ContentPanel({ identity }: { identity: Identity }) {
               onClick={() => { void openDetail(item); }}>
               <strong>{item.name}</strong>
               <span className="muted">
-                {item.scopeType ?? '—'} · {item.createdBy ?? '—'}
+                {item.scopeType ? typeLabel(item.scopeType === 'cmmn'
+                  ? 'case' : item.scopeType === 'bpmn' ? 'process'
+                    : item.scopeType) : '—'} · {item.createdBy ?? '—'}
                 {' · v'}{item.version ?? 1}
               </span>
             </button>
@@ -145,7 +147,21 @@ export function ContentPanel({ identity }: { identity: Identity }) {
             </span>
           </div>
         ))}
-        {!loading && items.length === 0 && <HubEmpty text="—" />}
+        {!loading && items.length === 0 && (() => {
+          const filtered = Boolean(query.trim() || scopeType
+            || mimeType.trim());
+          return (
+            <HubEmpty
+              text={tr(filtered
+                ? 'hub.emptyContentFiltered' : 'hub.emptyContent')}
+              actionLabel={filtered
+                ? tr('hub.clearFilters') : undefined}
+              onAction={filtered ? () => {
+                setQuery(''); setScopeType(''); setMimeType('');
+                setPage(0); setNonce((n) => n + 1);
+              } : undefined} />
+          );
+        })()}
       </div>
       <HubPager page={page} perPage={PER_PAGE} total={total}
         onPage={setPage} />
@@ -175,8 +191,9 @@ export function ContentPanel({ identity }: { identity: Identity }) {
                 alt={detail.name} />
             )}
             <MetaRow label={tr('common.scope')}>
-              {detail.scopeType ?? '—'}
-              {detail.scopeId ? ` · ${detail.scopeId}` : ''}
+              {detail.scopeType ? typeLabel(detail.scopeType === 'cmmn'
+                ? 'case' : detail.scopeType === 'bpmn' ? 'process'
+                  : detail.scopeType) : '—'}
             </MetaRow>
             <MetaRow label={tr('hub.created')}>
               {formatDateTime(detail.createdAt)}

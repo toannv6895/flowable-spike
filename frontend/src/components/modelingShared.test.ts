@@ -37,5 +37,14 @@ describe('filterPaletteGroups', () => {
     }]);
     expect(filterPaletteGroups(groups, 'usertask')[0].name).toBe('Tasks');
     expect(filterPaletteGroups(groups, 'không có')).toEqual([]);
+    // Alias VI/EN: label "Milestone" trả lời cho "Mốc" và ngược lại.
+    const cmmn = [{ name: 'Milestones', items: [
+      { type: 'milestone', label: 'Milestone', glyph: '⚑',
+        aliases: ['mốc', 'milestone'] },
+    ] }];
+    expect(filterPaletteGroups(cmmn, 'Mốc')[0].items[0].type)
+      .toBe('milestone');
+    expect(filterPaletteGroups(cmmn, 'milestone')[0].items[0].type)
+      .toBe('milestone');
   });
 });

@@ -66,11 +66,12 @@ export function AppLogsPanel({ identity }: { identity: Identity }) {
 
   return (
     <div className="hub-panel">
-      <div className="hub-toolbar">
-        <strong>{tr('appLogs.title')}</strong>
+      <div className="hub-filters hub-logs-toolbar">
+        <strong className="hub-logs-title">{tr('appLogs.title')}</strong>
         <span className={`status-dot${captureActive ? ' ok' : ''}`}
           title={captureActive ? tr('appLogs.captureOn')
             : tr('appLogs.captureOff')} />
+        {captureActive !== false && (<>
         <Select value={level} style={{ width: 110 }}
           aria-label={tr('appLogs.level')}
           onChange={(v) => { setLevel(v); setPage(0); }}
@@ -88,14 +89,19 @@ export function AppLogsPanel({ identity }: { identity: Identity }) {
           prefix={<SearchOutlined aria-hidden />}
           onChange={(e) => setQ(e.target.value)}
           onPressEnter={() => { setPage(0); void load(); }} />
+        </>)}
         <IconBtn label={tr('common.refresh')} onClick={() => void load()}>
           <ReloadOutlined aria-hidden />
         </IconBtn>
       </div>
       {error && <InlineError error={error} onRetry={() => void load()} />}
       {!loading && items.length === 0 && !error && (
-        <p className="muted">{captureActive === false
-          ? tr('appLogs.captureOff') : tr('appLogs.empty')}</p>
+        captureActive === false ? (
+          <div className="hub-empty-state" role="status">
+            <p className="muted">{tr('appLogs.captureOff')}</p>
+            <p className="muted">{tr('appLogs.captureOffHint')}</p>
+          </div>
+        ) : <p className="muted">{tr('appLogs.empty')}</p>
       )}
       <ul className="hub-log-list">
         {items.map((item, index) => (

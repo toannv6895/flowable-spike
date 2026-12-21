@@ -9,7 +9,7 @@ import { FormSchema, Locale } from '../../formspike/schema';
 import { AntdFormView } from '../AntdFormView';
 import { toastError, toastSuccess } from '../ui';
 import { modelTypesApi } from './api';
-import { WorkAction } from './logic';
+import { actionDisplayName, WorkAction } from './logic';
 
 // Work action menu/quick-menu theo scope (GET /api/work/actions).
 // Execute: form mở trước nếu action.form.key, confirm nếu
@@ -30,7 +30,7 @@ export function useActionExecutor(identity: Identity, locale: Locale,
     try {
       const result = await modelTypesApi.executeAction(
         identity, action.key, { ...scope, formValues });
-      toastSuccess(action.name);
+      toastSuccess(actionDisplayName(action, locale));
       onExecuted?.(result);
       return result;
     } catch (e) {
@@ -39,7 +39,7 @@ export function useActionExecutor(identity: Identity, locale: Locale,
     } finally {
       setBusy(false);
     }
-  }, [identity, onExecuted]);
+  }, [identity, locale, onExecuted]);
 
   const run = useCallback(async (action: WorkAction,
     scope: { scopeType?: string; scopeId?: string } = {}) => {
@@ -62,7 +62,8 @@ export function useActionExecutor(identity: Identity, locale: Locale,
     if (action.ignoreConfirmationMessage === false) {
       const labels = action.content?.labels?.[locale];
       Modal.confirm({
-        title: labels?.name || action.name,
+        centered: true,
+        title: labels?.name || actionDisplayName(action, locale),
         content: labels?.confirmation
           || action.content?.confirmationMessage || undefined,
         okText: tr('modelTypes.run'),
@@ -75,7 +76,8 @@ export function useActionExecutor(identity: Identity, locale: Locale,
   }, [identity, locale, execute]);
 
   const formModal = (
-    <Modal open={Boolean(formAction)} title={formAction?.name}
+    <Modal centered open={Boolean(formAction)}
+      title={formAction ? actionDisplayName(formAction, locale) : undefined}
       okText={tr('modelTypes.run')}
       cancelText={tr('common.cancela4b6')}
       confirmLoading={busy}
@@ -98,16 +100,36 @@ export function useActionExecutor(identity: Identity, locale: Locale,
 }
 
 export function WorkActions({ identity, locale, scopeType, scopeId,
-  definitionKey, state, excludeKeys, onExecuted }: {
+  definitionKey, state, excludeKeys, onExecuted, labeled = false }: {
   identity: Identity; locale: Locale;
   scopeType?: string; scopeId?: string; definitionKey?: string;
   state?: string;
+  /** Sidebar: nút có chữ "Thao tác" để đoán được, không icon ba
+   * chấm mồ côi cạnh ô tìm kiếm (wave1 ui-3). */
+  labeled?: boolean;
   /** Action keys the host surface already offers itself (no duplicate). */
   excludeKeys?: string[];
   onExecuted?: (result: Record<string, unknown>) => void;
 }) {
   const [menu, setMenu] = useState<WorkAction[]>([]);
   const [quick, setQuick] = useState<WorkAction[]>([]);
+  // Menu controlled: antd tự đóng khi click ngoài/chọn mục, nhưng
+  // đổi hash/mở modal/claim/đổi viewport không phải click ngoài
+  // nên overlay từng treo đè sidebar qua nhiều màn (wave1
+  // regression-adversarial-2). Đóng theo ngữ cảnh ở dưới.
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    const close = () => setMenuOpen(false);
+    window.addEventListener('hashchange', close);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('hashchange', close);
+      window.removeEventListener('resize', close);
+    };
+  }, []);
+  // Scope đổi (chọn task/case khác, claim xong) = ngữ cảnh mới.
+  useEffect(() => { setMenuOpen(false); },
+    [scopeType, scopeId, definitionKey, state]);
   const { run, formModal } = useActionExecutor(identity, locale, onExecuted);
 
   const load = useCallback(async () => {
@@ -142,22 +164,33 @@ export function WorkActions({ identity, locale, scopeType, scopeId,
           icon={<ThunderboltOutlined aria-hidden />}
           disabled={action.supported === false}
           onClick={() => void run(action, scope).then(load)}>
-          {action.name}
+          {actionDisplayName(action, locale)}
         </Button>
       ))}
       {menu.length > 0 && (
-        <Dropdown trigger={['click']} placement="bottomRight" menu={{
+        <Dropdown trigger={['click']} placement="bottomRight"
+          open={menuOpen} onOpenChange={setMenuOpen} menu={{
           items: menu.map((action) => ({
-            key: action.key, label: action.name,
+            key: action.key, label: actionDisplayName(action, locale),
             disabled: action.supported === false,
           })),
           onClick: ({ key }) => {
+            // onOpenChange không bắn khi đóng bằng chọn mục
+            // (antd docs) nên đóng tường minh trước khi chạy
+            // action/mở modal form.
+            setMenuOpen(false);
             const action = menu.find((a) => a.key === key);
             if (action) void run(action, scope).then(load);
           },
         }}>
-          <Button size="small" aria-label={tr('modelTypes.actionMenu')}
-            icon={<MoreOutlined aria-hidden />} />
+          <Button size="small"
+            aria-label={tr(labeled ? 'work.moreActions' : 'common.actions')}
+            title={tr(labeled ? 'work.moreActions' : 'common.actions')}
+            icon={labeled
+              ? <ThunderboltOutlined aria-hidden />
+              : <MoreOutlined aria-hidden />}>
+            {labeled ? tr('work.moreActions') : null}
+          </Button>
         </Dropdown>
       )}
       {formModal}

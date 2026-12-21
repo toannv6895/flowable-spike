@@ -1,4 +1,4 @@
-import { t as tr } from '../../i18n';
+import { getLocale, t as tr } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BugOutlined, CloseOutlined, CompressOutlined, DeleteOutlined,
@@ -15,8 +15,13 @@ import {
 } from './api';
 import {
   activityNames, canAccessInspect, clampZoom, diagramViewBox,
-  DiagramView, FIT_VIEW, formatValue, kindOf, layoutDiagram,
-  parseVariableValue, PlacedElement, visibleVariables,
+  DiagramView, FIT_VIEW, formatLocalTime,
+  formatLocalTimeWithSeconds, formatValue, identityLinkLabel,
+  inspectHash, inspectRouteFromHash, InspectRoute,
+  isFinishedStatus, kindOf, LatestOnly, layoutDiagram,
+  parseVariableValue, PlacedElement, resolveInspectSelection,
+  sameInspectRoute, variablePreview, variableTypeLabel,
+  visibleVariables,
 } from './logic';
 import { friendlyError } from '../errorText';
 
@@ -59,6 +64,9 @@ const AUDIT_LABEL_KEYS: Record<string, string> = {
   'breakpoint.add': 'inspect.auditBreakpointAdd',
   'breakpoint.remove': 'inspect.auditBreakpointRemove',
   'test.delete': 'inspect.auditTestDelete',
+  'test.start': 'inspect.auditTestStart',
+  'test.run': 'inspect.auditTestRun',
+  'breakpoint.hit': 'inspect.auditBreakpointHit',
 };
 
 const TIMELINE_KIND_KEYS: Record<string, string> = {
@@ -84,6 +92,107 @@ function statusLabel(status?: string | null): string {
   return key ? tr(key as never) : status;
 }
 
+/** Backend messages are English; map known ones to locale text. */
+function inspectError(e: unknown): string {
+  const text = friendlyError(e);
+  const lower = text.toLowerCase();
+  if (lower.includes('nothing is waiting')
+    || lower.includes('no signal listener')
+    || lower.includes('no timer')
+    || lower.includes('no enabled')
+    || lower.includes('no waiting')) {
+    return tr('inspect.errNothingWaiting');
+  }
+  if (lower.includes('paused') || lower.includes('suspended')) {
+    return tr('inspect.errPaused');
+  }
+  if (lower.includes('several')) return tr('inspect.errSeveralWaiting');
+  if (lower.includes('already finished')) {
+    return tr('inspect.errFinished');
+  }
+  if (lower.includes('breakpoint')) {
+    return tr('inspect.errBreakpointFinished');
+  }
+  if (lower.includes('variable name')) {
+    return tr('inspect.errVariableName');
+  }
+  if (lower.includes('only inspect test-run')) {
+    return tr('inspect.errOnlyTestRun');
+  }
+  // Phiên bị xoá ở nơi khác: backend trả "… instance not found"
+  // tiếng Anh — không bao giờ hiện nguyên văn khi locale VI.
+  if (lower.includes('instance not found')
+    || lower.includes('not found')) {
+    return tr('inspect.errInstanceGone');
+  }
+  if (lower.includes('has not been deployed')) {
+    return tr('inspect.errNotDeployed');
+  }
+  if (lower.includes('needs variable')
+    || lower.includes('needs start variable')) {
+    const names = text.match(/variable\(s\)\s+([A-Za-z0-9_, ]+?)\s+(?:to start|;)/)?.[1]
+      ?? text.match(/variable\(s\)\s+([A-Za-z0-9_, ]+?)\s*;/)?.[1]
+      ?? '';
+    return tr('inspect.errNeedsVariables', [names.trim()]);
+  }
+  if (lower.includes('service call')) {
+    return tr('inspect.errServiceCall');
+  }
+  if (lower.includes('could not be deployed')) {
+    return tr('inspect.errDeployFailed');
+  }
+  if (lower.includes('only a timer')) {
+    return tr('inspect.errOnlyTimer');
+  }
+  if (lower.includes('failed permanently')) {
+    return tr('inspect.errDeadletter');
+  }
+  if (lower.includes('no executable job')) {
+    return tr('inspect.errNoExecutableJob');
+  }
+  if (lower.includes('no failed job')) {
+    return tr('inspect.errNoFailedJob');
+  }
+  if (lower.includes('already paused')) {
+    return tr('inspect.errAlreadyPaused');
+  }
+  if (lower.includes('not paused')) {
+    return tr('inspect.errNotPaused');
+  }
+  if (lower.includes('already in that state')) {
+    return tr('inspect.errAlreadyState');
+  }
+  if (lower.includes('cannot be paused')) {
+    return tr('inspect.errCasePause');
+  }
+  if (lower.includes('message events can only')) {
+    return tr('inspect.errMessageCase');
+  }
+  if (lower.includes('variable name must')) {
+    return tr('inspect.errVariableName');
+  }
+  if (lower.includes('could not be')) {
+    return tr('inspect.errGenericAction');
+  }
+  // Không bao giờ hiện nguyên văn tiếng Anh/thuật ngữ hệ thống
+  // khi locale VI: thông điệp chưa map -> câu chung tiếng người.
+  return getLocale() === 'vi' ? tr('inspect.errGenericAction') : text;
+}
+
+/** Dead-letter exception line: backend plain language -> locale. */
+function exceptionText(text?: string | null): string {
+  if (!text) return tr('inspect.errJobFailed');
+  const lower = text.toLowerCase();
+  if (lower.includes('paused')) return tr('inspect.errPaused');
+  if (lower.includes('changed at the same time')) {
+    return tr('inspect.errGenericAction');
+  }
+  if (lower.includes('nothing is waiting')) {
+    return tr('inspect.errNothingWaiting');
+  }
+  return getLocale() === 'vi' ? tr('inspect.errJobFailed') : text;
+}
+
 function typeLabel(type?: string | null): string {
   if (type === 'case') return tr('inspect.typeCase');
   if (type === 'process') return tr('inspect.typeProcess');
@@ -103,6 +212,10 @@ interface NodeMenu {
 export function InspectShell({ identity }: { identity: Identity }) {
   const allowed = canAccessInspect(identity.groups);
   const [instances, setInstances] = useState<InspectInstance[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [expandedVars, setExpandedVars] = useState<Set<string>>(
+    new Set());
   const [definitions, setDefinitions] = useState<InspectDefinition[]>([]);
   const [testModels, setTestModels] = useState<InspectTestModel[]>([]);
   const [detail, setDetail] = useState<InspectDetail | null>(null);
@@ -110,6 +223,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
   const [view, setView] = useState<MainView>('detail');
   const [contextTab, setContextTab] = useState<ContextTab>('variables');
   const [query, setQuery] = useState('');
+  const PAGE_SIZE = 20;
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
@@ -120,42 +234,204 @@ export function InspectShell({ identity }: { identity: Identity }) {
   const [evalResult, setEvalResult] =
     useState<InspectEvaluateResult | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{
+    text: string; run: () => void; danger?: boolean;
+  } | null>(null);
+  const [newVarName, setNewVarName] = useState('');
+  const [newVarValue, setNewVarValue] = useState('');
+  const [varFilter, setVarFilter] = useState('');
+  const [listTruncated, setListTruncated] = useState(false);
+  // Mô hình cần biến bắt buộc: hỏi ngay tại hàng trước khi chạy,
+  // thay vì bấm Chạy rồi nhận lỗi generic (NN/g #5).
+  const [runPrompt, setRunPrompt] = useState<{
+    key: string; values: Record<string, string>;
+  } | null>(null);
   const detailRef = useRef<InspectDetail | null>(null);
   detailRef.current = detail;
   const diagramCardRef = useRef<HTMLElement | null>(null);
   const panRef = useRef<{ x: number; y: number; view: DiagramView;
     moved: boolean } | null>(null);
+  // Deep-link là nguồn sự thật của selection (adv-7 vòng 3): route
+  // đọc từ hash lúc mount và mỗi hashchange (back/forward/dán link);
+  // list reload không bao giờ tự thay phiên trong hash bằng phiên
+  // đầu. LatestOnly chặn completion cũ (reload chồng nhau do
+  // StrictMode/identity/query/page) ghi đè ý định mới hơn — gốc của
+  // lỗi nhảy phiên lặng lẽ.
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const routeRef = useRef<InspectRoute | null>(
+    inspectRouteFromHash(window.location.hash) ?? null);
+  const autoSelectRef = useRef(true);
+  const reloadGuardRef = useRef(new LatestOnly());
+  const selectionGuardRef = useRef(new LatestOnly());
+  const openingRef = useRef<InspectRoute | null>(null);
+  const identityKey = `${identity.tenant}|${identity.user}`
+    + `|${identity.groups}`;
+  const identityKeyRef = useRef(identityKey);
 
-  const openDetail = useCallback(async (instance: InspectInstance) => {
-    const loaded = await inspectApi.detail(
-      identity, instance.type, instance.id);
-    setDetail(loaded);
+  const writeHash = useCallback((
+    target: InspectRoute | null, mode: 'push' | 'replace',
+  ) => {
+    routeRef.current = target;
+    const hash = target
+      ? inspectHash(target.type, target.id) : inspectHash();
+    if (window.location.hash === hash) return;
+    if (mode === 'push') {
+      window.history.pushState(null, '', hash);
+    } else {
+      window.history.replaceState(null, '', hash);
+    }
+  }, []);
+
+  const clearSelection = useCallback((suppressAutoSelect: boolean) => {
+    selectionGuardRef.current.invalidate();
+    openingRef.current = null;
+    setDetail(null);
+    detailRef.current = null;
+    setResult(null);
     setView('detail');
-    return loaded;
-  }, [identity]);
+    autoSelectRef.current = !suppressAutoSelect;
+    writeHash(null, 'replace');
+  }, [writeHash]);
 
-  const reload = useCallback(async () => {
+  const openDetail = useCallback(async (
+    target: InspectRoute,
+    historyMode: 'push' | 'replace' | 'none',
+  ): Promise<InspectDetail | null> => {
+    const token = selectionGuardRef.current.next();
+    openingRef.current = target;
+    if (historyMode !== 'none') writeHash(target, historyMode);
+    else routeRef.current = target;
+    try {
+      const loaded = await inspectApi.detail(
+        identity, target.type, target.id);
+      if (!selectionGuardRef.current.isLatest(token)) return null;
+      openingRef.current = null;
+      setDetail(loaded);
+      detailRef.current = loaded;
+      setView('detail');
+      setLinkError(null);
+      setError(null);
+      autoSelectRef.current = true;
+      // Hash đã đúng target từ lúc ghi ý định; chỉ đồng bộ lại nếu
+      // backend trả type/id khác (không viết lại sang phiên khác).
+      if (!sameInspectRoute(routeRef.current,
+        { type: loaded.type, id: loaded.id })) {
+        writeHash({ type: loaded.type, id: loaded.id }, 'replace');
+      }
+      return loaded;
+    } catch (e) {
+      if (!selectionGuardRef.current.isLatest(token)) return null;
+      openingRef.current = null;
+      // Phiên không tồn tại/không quyền: toast sạch + trạng thái
+      // trống rõ, KHÔNG tự mở phiên khác thay thế (adv-7).
+      const message = inspectError(e);
+      setError(message);
+      setLinkError(message);
+      clearSelection(true);
+      return null;
+    }
+  }, [identity, writeHash, clearSelection]);
+
+  const reload = useCallback(async (
+    opts?: { searchSelection?: boolean },
+  ) => {
     if (!allowed) return;
+    const token = reloadGuardRef.current.next();
+    if (identityKeyRef.current !== identityKey) {
+      // Identity đổi: chi tiết của tenant/user cũ không được ở lại;
+      // route trong hash được kiểm chứng lại dưới identity mới
+      // (không quyền/không tồn tại -> toast + trống, adv-7).
+      identityKeyRef.current = identityKey;
+      selectionGuardRef.current.invalidate();
+      openingRef.current = null;
+      setDetail(null);
+      detailRef.current = null;
+      setLinkError(null);
+      autoSelectRef.current = true;
+    }
     try {
       const [list, defs, models] = await Promise.all([
-        inspectApi.instances(identity, '', query),
+        inspectApi.instances(identity, '', query, page, PAGE_SIZE),
         inspectApi.definitions(identity),
         inspectApi.testModels(identity),
       ]);
+      if (!reloadGuardRef.current.isLatest(token)) return;
       setInstances(list.items);
+      setTotal(list.total);
+      setListTruncated(Boolean(list.truncated));
       setDefinitions(defs.items);
       setTestModels(models.items);
-      setError(null);
-      // Auto-select mục đầu khi vào / sau khi xoá phiên đang xem.
-      if (!detailRef.current && list.items[0]) {
-        await openDetail(list.items[0]);
+      const current = detailRef.current
+        ? { type: detailRef.current.type, id: detailRef.current.id }
+        : null;
+      const decision = resolveInspectSelection({
+        route: inspectRouteFromHash(window.location.hash),
+        current,
+        items: list.items,
+        query,
+        searchSelection: Boolean(opts?.searchSelection),
+        autoSelect: autoSelectRef.current,
+      });
+      if (decision.kind === 'open-route') {
+        // Đang mở đúng target này rồi thì không khởi động lại:
+        // reload chồng nhau không được nhân đôi/đè selection.
+        if (!sameInspectRoute(openingRef.current, decision.target)) {
+          await openDetail(decision.target, 'none');
+        }
+      } else if (decision.kind === 'open-first') {
+        await openDetail(decision.target, 'replace');
+      } else if (decision.kind === 'clear') {
+        // Search không kết quả / chưa có phiên: không giữ chi tiết
+        // hay kết quả kiểm thử cũ (trạng thái trống nhất quán).
+        setLinkError(null);
+        clearSelection(false);
       }
     } catch (e) {
-      setError(friendlyError(e));
+      if (reloadGuardRef.current.isLatest(token)) {
+        setError(inspectError(e));
+      }
     }
-  }, [identity, allowed, query, openDetail]);
+  }, [identity, identityKey, allowed, query, page, openDetail,
+    clearSelection]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  const prevQueryRef = useRef(query);
+  useEffect(() => {
+    const searchSelection = prevQueryRef.current !== query;
+    prevQueryRef.current = query;
+    void reload({ searchSelection });
+  }, [reload, query]);
+
+  // Back/forward + dán deep-link khi shell đang mở: hash quyết định
+  // phiên, kể cả khi phiên đó không nằm trong trang/search hiện tại.
+  useEffect(() => {
+    const onHashChange = () => {
+      const route = inspectRouteFromHash(window.location.hash);
+      if (route === undefined) return;
+      routeRef.current = route;
+      if (!route) {
+        // Về `#/inspect`: như vào khu vực, auto-select phiên đầu.
+        autoSelectRef.current = true;
+        setLinkError(null);
+        void reload();
+        return;
+      }
+      const current = detailRef.current
+        ? { type: detailRef.current.type, id: detailRef.current.id }
+        : null;
+      if (sameInspectRoute(route, current)
+        || sameInspectRoute(route, openingRef.current)) return;
+      void openDetail(route, 'none');
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [openDetail, reload]);
+
+  // Lỗi là toast tự tắt, không banner thường trực.
+  useEffect(() => {
+    if (!error) return undefined;
+    const timer = window.setTimeout(() => setError(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [error]);
 
   // Phiên mới: diagram về fit căn giữa, đóng menu/evaluate cũ.
   const detailId = detail?.id;
@@ -164,6 +440,28 @@ export function InspectShell({ identity }: { identity: Identity }) {
     setNodeMenu(null);
     setEvalResult(null);
   }, [detailId]);
+
+  useEffect(() => { setNodeMenu(null); }, [contextTab, view]);
+
+  useEffect(() => {
+    if (!nodeMenu) return undefined;
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest('.inspect-node-menu')
+        && !target.closest('.inspect-node')) {
+        setNodeMenu(null);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNodeMenu(null);
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [nodeMenu]);
 
   useEffect(() => {
     const onChange = () => setFullscreen(Boolean(
@@ -174,15 +472,44 @@ export function InspectShell({ identity }: { identity: Identity }) {
   }, []);
 
   const act = async (work: () => Promise<InspectDetail>) => {
+    // Mutation/chạy thử không được đè selection mới hơn (back/click
+    // trong lúc chờ): kết quả cũ chỉ làm mới list, không đổi phiên
+    // đang xem hay hash (adv-7).
+    const token = selectionGuardRef.current.current();
     try {
-      setDetail(await work());
-      setView('detail');
-      setNodeMenu(null);
-      setError(null);
+      const loaded = await work();
+      if (selectionGuardRef.current.isLatest(token)) {
+        setDetail(loaded);
+        detailRef.current = loaded;
+        setView('detail');
+        setNodeMenu(null);
+        setError(null);
+        setLinkError(null);
+        autoSelectRef.current = true;
+        const target = { type: loaded.type, id: loaded.id };
+        writeHash(target, sameInspectRoute(routeRef.current, target)
+          ? 'replace' : 'push');
+      }
       void reload();
     } catch (e) {
-      setError(friendlyError(e));
+      if (selectionGuardRef.current.isLatest(token)) {
+        setError(inspectError(e));
+      }
     }
+  };
+
+  /** Chạy thử: mô hình cần biến bắt buộc thì hỏi tại hàng trước. */
+  const startDefinition = (definition: InspectDefinition) => {
+    const required = definition.requiredVariables ?? [];
+    if (required.length > 0 && runPrompt?.key !== definition.key) {
+      setRunPrompt({ key: definition.key, values: {} });
+      return;
+    }
+    const variables = Object.fromEntries(required.map(
+      (name) => [name, runPrompt?.values[name] ?? '']));
+    setRunPrompt(null);
+    void act(() => inspectApi.startTestRun(
+      identity, definition.type, definition.key, variables));
   };
 
   if (!allowed) {
@@ -205,7 +532,13 @@ export function InspectShell({ identity }: { identity: Identity }) {
     ? activityNames(detail.currentActivities, detail.diagram,
       detail.currentActivityNames)
     : [];
-  const variables = detail ? visibleVariables(detail.variables) : [];
+  const allVariables = detail ? visibleVariables(detail.variables) : [];
+  const variables = varFilter.trim()
+    ? allVariables.filter((v) => v.name.toLowerCase()
+      .includes(varFilter.trim().toLowerCase()))
+    : allVariables;
+  const finished = isFinishedStatus(detail?.status);
+  const suspended = detail?.status === 'suspended';
   const waiting = detail?.waitingEvents ?? [];
   const exceptions = detail?.exceptions ?? [];
   const otherJobs = (detail?.jobs ?? []).filter(
@@ -227,7 +560,27 @@ export function InspectShell({ identity }: { identity: Identity }) {
     }
   };
 
+  const waitingDisplayName = (event: InspectWaitingEvent): string => (
+    event.name
+    ?? (event.elementId && detail
+      ? activityNames([event.elementId], detail.diagram)[0]
+      : undefined)
+    ?? tr(WAITING_KIND_KEYS[event.kind] as never)
+    ?? event.kind);
+
   const triggerWaiting = (event: InspectWaitingEvent) => {
+    if (!detail) return;
+    const name = waitingDisplayName(event);
+    setConfirmAction({
+      text: event.kind === 'timer' && event.dueDate
+        ? tr('inspect.confirmTriggerTimer',
+          [name, formatLocalTime(event.dueDate)])
+        : tr('inspect.confirmTrigger', [name]),
+      run: () => doTriggerWaiting(event),
+    });
+  };
+
+  const doTriggerWaiting = (event: InspectWaitingEvent) => {
     if (!detail) return;
     if (event.kind === 'timer') {
       void act(() => inspectApi.trigger(identity, detail.type,
@@ -244,26 +597,53 @@ export function InspectShell({ identity }: { identity: Identity }) {
     }
   };
 
+  const openNodeMenu = (element: PlacedElement,
+    clientX?: number, clientY?: number,
+    target?: SVGGElement | null) => {
+    const wrap = target?.closest('.inspect-diagram-viewport')
+      ?.getBoundingClientRect();
+    const rect = target?.getBoundingClientRect();
+    const x = clientX ?? (rect ? rect.left + rect.width / 2 : 8);
+    const y = clientY ?? (rect ? rect.bottom : 8);
+    setNodeMenu({
+      element,
+      x: wrap ? Math.max(4, Math.min(x - wrap.left,
+        Math.max(4, wrap.width - 190))) : 8,
+      y: wrap ? Math.max(4, Math.min(y - wrap.top,
+        Math.max(4, wrap.height - 120))) : 8,
+    });
+  };
+
   const renderNode = (element: PlacedElement) => {
     const kind = kindOf(element);
     const label = kind === 'sentry'
       ? tr('inspect.sentry') : element.name;
+    const stateText = element.state === 'current'
+      ? tr('inspect.stateCurrent')
+      : element.state === 'completed'
+        ? tr('inspect.stateCompleted')
+        : element.state === 'incident'
+          ? tr('inspect.stateIncident') : tr('inspect.statePending');
     return (
       <g key={element.id}
         className={`inspect-node kind-${kind} ${element.state}`
           + (nodeMenu?.element.id === element.id ? ' selected' : '')}
+        tabIndex={kind === 'sentry' ? -1 : 0}
+        role={kind === 'sentry' ? undefined : 'button'}
+        aria-label={kind === 'sentry' ? undefined
+          : `${label} · ${stateText}`}
+        onKeyDown={kind === 'sentry' ? undefined : (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            event.stopPropagation();
+            openNodeMenu(element, undefined, undefined,
+              event.currentTarget as SVGGElement);
+          }
+        }}
         onClick={kind === 'sentry' ? undefined : (event) => {
           event.stopPropagation();
-          const wrap = (event.currentTarget as SVGGElement)
-            .closest('.inspect-diagram-viewport')
-            ?.getBoundingClientRect();
-          setNodeMenu({
-            element,
-            x: wrap ? Math.max(4, Math.min(event.clientX - wrap.left,
-              wrap.width - 190)) : 8,
-            y: wrap ? Math.max(4, Math.min(event.clientY - wrap.top,
-              wrap.height - 120)) : 8,
-          });
+          openNodeMenu(element, event.clientX, event.clientY,
+            event.currentTarget as SVGGElement);
         }}>
         <title>{label}</title>
         {kind === 'sentry' ? (
@@ -281,6 +661,23 @@ export function InspectShell({ identity }: { identity: Identity }) {
         {breakpointIds.has(element.id) && (
           <circle className="inspect-bp"
             cx={element.px + 8} cy={element.py + 8} r={5} />
+        )}
+        {kind === 'step' && element.state === 'current' && (
+          <g className="inspect-current-badge" aria-hidden>
+            <circle cx={element.px + element.pw - 2} cy={element.py + 2}
+              r={10} />
+            <path d={`M ${element.px + element.pw - 5} ${element.py - 3}`
+              + ` L ${element.px + element.pw + 3} ${element.py + 2}`
+              + ` L ${element.px + element.pw - 5} ${element.py + 7} Z`} />
+          </g>
+        )}
+        {kind === 'step' && element.state === 'incident' && (
+          <g className="inspect-incident-badge" aria-hidden>
+            <circle cx={element.px + element.pw - 2} cy={element.py + 2}
+              r={10} />
+            <text x={element.px + element.pw - 2} y={element.py + 2}
+              textAnchor="middle" dominantBaseline="middle">!</text>
+          </g>
         )}
         {kind !== 'sentry' && (
           <text
@@ -312,14 +709,18 @@ export function InspectShell({ identity }: { identity: Identity }) {
             <ReloadOutlined aria-hidden />
           </button>
         </div>
+        {(total > 8 || query) && (
         <input className="inspect-search" value={query}
-          placeholder={tr('inspect.search')} aria-label={tr('inspect.search')}
-          onChange={(e) => setQuery(e.target.value)} />
-        <div className="inspect-list">
+          placeholder={tr('inspect.searchScope')}
+          aria-label={tr('inspect.searchScope')}
+          onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
+        )}
+        <div className="inspect-list inspect-list-main">
           {instances.map((instance) => (
             <button key={`${instance.type}-${instance.id}`} type="button"
               className={`inspect-row${detail?.id === instance.id ? ' active' : ''}`}
-              onClick={() => void act(() => openDetail(instance))}>
+              onClick={() => void openDetail(
+                { type: instance.type, id: instance.id }, 'push')}>
               <span className="inspect-row-name">
                 {instance.name ?? instance.definitionKey}
               </span>
@@ -328,43 +729,92 @@ export function InspectShell({ identity }: { identity: Identity }) {
               </span>
               <span className="muted inspect-row-sub">
                 {typeLabel(instance.type)}
+                {instance.startTime
+                  ? ` · ${formatLocalTimeWithSeconds(instance.startTime)}` : ''}
                 {instance.businessKey ? ` · ${instance.businessKey}` : ''}
               </span>
             </button>
           ))}
         </div>
 
+        {total > PAGE_SIZE && (
+          <div className="inspect-pager">
+            <button type="button" className="ui-btn" disabled={page === 0}
+              aria-label={tr('inspect.prevPage')}
+              title={tr('inspect.prevPage')}
+              onClick={() => setPage(page - 1)}>‹</button>
+            <span className="muted">
+              {tr('inspect.rangeOf', [
+                page * PAGE_SIZE + 1,
+                Math.min(total, (page + 1) * PAGE_SIZE), total])}
+            </span>
+            <button type="button" className="ui-btn"
+              disabled={(page + 1) * PAGE_SIZE >= total}
+              aria-label={tr('inspect.nextPage')}
+              title={tr('inspect.nextPage')}
+              onClick={() => setPage(page + 1)}>›</button>
+          </div>
+        )}
+        {listTruncated && (
+          <span className="muted">{tr('inspect.listTruncated')}</span>
+        )}
+
+        {definitions.length > 0 && (
+        <>
         <div className="inspect-side-head">
           <strong>{tr('inspect.testRun')}</strong>
         </div>
-        <div className="inspect-list">
+        <div className="inspect-list inspect-list-sub">
           {definitions.map((definition) => (
             <div key={`${definition.type}-${definition.key}`}
               className="inspect-row static">
               <span className="inspect-row-name">{definition.name}</span>
               <button type="button" className="icon-btn"
-                title={tr('inspect.run')} aria-label={tr('inspect.run')}
-                onClick={() => void act(() => inspectApi.startTestRun(
-                  identity, definition.type, definition.key))}>
+                title={`${tr('inspect.run')}: ${definition.name}`}
+                aria-label={`${tr('inspect.run')}: ${definition.name}`}
+                onClick={() => startDefinition(definition)}>
                 <PlayCircleOutlined aria-hidden />
               </button>
               <span className="muted inspect-row-sub">
                 {typeLabel(definition.type)} · v{definition.version}
+                {(definition.requiredVariables?.length ?? 0) > 0
+                  && ` · ${tr('inspect.needsVariables', [
+                    definition.requiredVariables!.join(', ')])}`}
               </span>
+              {runPrompt?.key === definition.key
+                && (definition.requiredVariables ?? []).map((name) => (
+                  <input key={name} className="inspect-search"
+                    value={runPrompt.values[name] ?? ''}
+                    placeholder={name} aria-label={name}
+                    onChange={(e) => setRunPrompt({
+                      key: definition.key,
+                      values: { ...runPrompt.values,
+                        [name]: e.target.value },
+                    })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        startDefinition(definition);
+                      }
+                    }} />
+                ))}
             </div>
           ))}
         </div>
+        </>
+        )}
 
+        {testModels.length > 0 && (
+        <>
         <div className="inspect-side-head">
           <strong>{tr('inspect.testSets')}</strong>
         </div>
-        <div className="inspect-list">
+        <div className="inspect-list inspect-list-sub">
           {testModels.map((model) => (
             <div key={model.key} className="inspect-row static">
               <span className="inspect-row-name">{model.name}</span>
               <button type="button" className="icon-btn"
-                title={tr('inspect.runTest')}
-                aria-label={tr('inspect.runTest')}
+                title={`${tr('inspect.runTest')}: ${model.name}`}
+                aria-label={`${tr('inspect.runTest')}: ${model.name}`}
                 onClick={async () => {
                   try {
                     setResult(await inspectApi.runTestModel(
@@ -372,7 +822,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     setView('result');
                     setError(null);
                   } catch (e) {
-                    setError(friendlyError(e));
+                    setError(inspectError(e));
                   }
                 }}>
                 <PlayCircleOutlined aria-hidden />
@@ -383,22 +833,68 @@ export function InspectShell({ identity }: { identity: Identity }) {
             </div>
           ))}
         </div>
+        </>
+        )}
       </aside>
 
       <main className="inspect-main">
-        {error && <div className="inspect-error" role="alert">{error}</div>}
+        {error && (
+          <div className="inspect-error inspect-toast" role="alert">
+            <span>{error}</span>
+            <button type="button" className="icon-btn"
+              title={tr('common.close')} aria-label={tr('common.close')}
+              onClick={() => setError(null)}>
+              <CloseOutlined aria-hidden />
+            </button>
+          </div>
+        )}
 
-        {(detail || result) && (
+        {!detail && !result && (
+          <section className="inspect-card inspect-empty-main">
+            <BugOutlined aria-hidden />
+            <strong>
+              {query ? tr('inspect.noResults')
+                : linkError ?? tr('inspect.emptyTitle')}
+            </strong>
+            {!query && linkError && instances.length > 0 && (
+              <span className="muted">{tr('inspect.linkGoneHint')}</span>
+            )}
+            {!query && !linkError && (
+              <span className="muted">{tr('inspect.emptyHint')}</span>
+            )}
+            {query ? (
+              <button type="button" className="ui-btn"
+                onClick={() => { setQuery(''); setPage(0); }}>
+                {tr('inspect.clearSearch')}
+              </button>
+            ) : !linkError && definitions[0] && (() => {
+              const first = definitions.find(
+                (d) => (d.requiredVariables?.length ?? 0) === 0)
+                ?? definitions[0];
+              return (
+                <button type="button" className="ui-btn primary"
+                  onClick={() => startDefinition(first)}>
+                  <PlayCircleOutlined aria-hidden />{' '}
+                  {tr('inspect.testRun')}: {first.name}
+                </button>
+              );
+            })()}
+          </section>
+        )}
+
+        {result && (
           <div className="inspect-view-tabs" role="tablist"
             aria-label={tr('inspect.detailTab')}>
+            {detail && (
             <button type="button" role="tab"
-              aria-selected={view === 'detail'} disabled={!detail}
+              aria-selected={view === 'detail'}
               className={view === 'detail' ? 'active' : ''}
               onClick={() => setView('detail')}>
               {tr('inspect.detailTab')}
             </button>
+            )}
             <button type="button" role="tab"
-              aria-selected={view === 'result'} disabled={!result}
+              aria-selected={view === 'result'}
               className={view === 'result' ? 'active' : ''}
               onClick={() => setView('result')}>
               {tr('inspect.resultTab')}
@@ -467,35 +963,73 @@ export function InspectShell({ identity }: { identity: Identity }) {
                 )}
               </h3>
               <div className="inspect-actions">
-                <button type="button" disabled={!detail.canPause}
-                  onClick={() => void act(() => inspectApi.step(
-                    identity, detail.type, detail.id, 'pause'))}>
-                  <PauseCircleOutlined aria-hidden /> {tr('inspect.pause')}
-                </button>
-                <button type="button" disabled={!detail.canResume}
-                  onClick={() => void act(() => inspectApi.step(
-                    identity, detail.type, detail.id, 'resume'))}>
-                  <PlayCircleOutlined aria-hidden /> {tr('inspect.resume')}
-                </button>
-                <button type="button"
-                  onClick={() => void act(() => inspectApi.step(
-                    identity, detail.type, detail.id, 'step-job'))}>
-                  <StepForwardOutlined aria-hidden /> {tr('inspect.stepJob')}
-                </button>
-                <button type="button" title={tr('inspect.deleteTest')}
-                  onClick={async () => {
-                    try {
-                      await inspectApi.deleteTestInstance(
-                        identity, detail.type, detail.id);
-                      setDetail(null);
-                      detailRef.current = null;
-                      void reload();
-                    } catch (e) {
-                      setError(friendlyError(e));
-                    }
-                  }}>
-                  <DeleteOutlined aria-hidden /> {tr('inspect.deleteTest')}
-                </button>
+                {finished && (
+                  <span className="inspect-chip">
+                    {tr('inspect.readOnly')}
+                  </span>
+                )}
+                {detail.canPause && (
+                  <button type="button" className="ui-btn"
+                    onClick={() => void act(() => inspectApi.step(
+                      identity, detail.type, detail.id, 'pause'))}>
+                    <PauseCircleOutlined aria-hidden />{' '}
+                    {tr('inspect.pause')}
+                  </button>
+                )}
+                {detail.canResume && (
+                  <button type="button" className="ui-btn"
+                    onClick={() => void act(() => inspectApi.step(
+                      identity, detail.type, detail.id, 'resume'))}>
+                    <PlayCircleOutlined aria-hidden />{' '}
+                    {tr('inspect.resume')}
+                  </button>
+                )}
+                {!finished && (detail.jobs ?? []).some(
+                  (job) => job.kind === 'executable') && (
+                  <button type="button" className="ui-btn"
+                    onClick={() => void act(() => inspectApi.step(
+                      identity, detail.type, detail.id, 'step-job'))}>
+                    <StepForwardOutlined aria-hidden />{' '}
+                    {tr('inspect.stepJob')}
+                  </button>
+                )}
+                {!finished && waiting.some(
+                  (event) => event.kind === 'timer') && (() => {
+                  const timer = waiting.find(
+                    (event) => event.kind === 'timer')!;
+                  return (
+                    <button type="button" className="ui-btn"
+                      onClick={() => triggerWaiting(timer)}>
+                      <StepForwardOutlined aria-hidden />{' '}
+                      {tr('inspect.triggerTimer')}
+                    </button>
+                  );
+                })()}
+                {detail.isTestRun && (
+                  <button type="button" className="ui-btn danger inspect-danger-btn"
+                    title={tr('inspect.deleteTest')}
+                    onClick={() => setConfirmAction({
+                      danger: true,
+                      text: tr('inspect.confirmDeleteTest'),
+                      run: async () => {
+                      try {
+                        await inspectApi.deleteTestInstance(
+                          identity, detail.type, detail.id);
+                        // Entry history của phiên đã xoá bị replace:
+                        // back không quay lại phiên không còn tồn tại,
+                        // reload auto-select phiên còn lại như cũ.
+                        setLinkError(null);
+                        clearSelection(false);
+                        void reload();
+                      } catch (e) {
+                        setError(inspectError(e));
+                      }
+                      },
+                    })}>
+                    <DeleteOutlined aria-hidden />{' '}
+                    {tr('inspect.deleteTest')}
+                  </button>
+                )}
               </div>
             </section>
 
@@ -505,14 +1039,36 @@ export function InspectShell({ identity }: { identity: Identity }) {
                 aria-label={tr('inspect.diagram')}>
                 <h3>{tr('inspect.diagram')}
                   <span className="inspect-legend">
-                    <span className="inspect-legend-stage" />
-                    {tr('inspect.stage')}
-                    <span className="inspect-legend-step" />
-                    {tr('inspect.step')}
-                    <span className="inspect-legend-sentry" />
-                    {tr('inspect.sentry')}
-                    <span className="inspect-legend-current" />
-                    {tr('inspect.stateCurrent')}
+                    {detail.diagram.some((e) => kindOf(e) === 'stage') && (
+                      <>
+                        <span className="inspect-legend-stage" />
+                        {tr('inspect.stage')}
+                      </>
+                    )}
+                    {detail.diagram.some((e) => kindOf(e) === 'step') && (
+                      <>
+                        <span className="inspect-legend-step" />
+                        {tr('inspect.step')}
+                      </>
+                    )}
+                    {detail.diagram.some((e) => kindOf(e) === 'sentry') && (
+                      <>
+                        <span className="inspect-legend-sentry" />
+                        {tr('inspect.sentry')}
+                      </>
+                    )}
+                    {detail.currentActivities.length > 0 && (
+                      <>
+                        <span className="inspect-legend-current" />
+                        {tr('inspect.stateCurrent')}
+                      </>
+                    )}
+                    {(detail.incidentActivities?.length ?? 0) > 0 && (
+                      <>
+                        <span className="inspect-legend-incident" />
+                        {tr('inspect.stateIncident')}
+                      </>
+                    )}
                   </span>
                   <span className="inspect-diagram-tools">
                     <button type="button" className="icon-btn"
@@ -530,7 +1086,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                       onClick={() => zoomBy(1.3)}>
                       <ZoomInOutlined aria-hidden />
                     </button>
-                    <button type="button"
+                    <button type="button" className="ui-btn"
                       title={tr('inspect.zoomFit')}
                       aria-label={tr('inspect.zoomFit')}
                       onClick={() => setDiagramView(FIT_VIEW)}>
@@ -556,11 +1112,11 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     preserveAspectRatio="xMidYMid meet"
                     role="img" aria-label={tr('inspect.diagram')}
                     onPointerDown={(event) => {
+                      // No setPointerCapture: it retargets the click
+                      // to the svg and node clicks never open the menu.
                       panRef.current = { x: event.clientX,
                         y: event.clientY, view: diagramView,
                         moved: false };
-                      (event.currentTarget as SVGSVGElement)
-                        .setPointerCapture(event.pointerId);
                     }}
                     onPointerMove={(event) => {
                       const pan = panRef.current;
@@ -583,8 +1139,12 @@ export function InspectShell({ identity }: { identity: Identity }) {
                           - dy * unitY / diagram.height,
                       });
                     }}
-                    onPointerUp={() => {
-                      if (!panRef.current?.moved) setNodeMenu(null);
+                    onPointerUp={(event) => {
+                      const onNode = (event.target as Element)
+                        .closest?.('.inspect-node');
+                      if (!panRef.current?.moved && !onNode) {
+                        setNodeMenu(null);
+                      }
                       panRef.current = null;
                     }}>
                     <defs>
@@ -625,11 +1185,17 @@ export function InspectShell({ identity }: { identity: Identity }) {
                       <span className={`inspect-chip ${nodeMenu.element.state === 'current' ? 'running' : nodeMenu.element.state}`}>
                         {nodeMenu.element.state === 'current'
                           ? tr('inspect.stateCurrent')
-                          : nodeMenu.element.state === 'completed'
-                            ? tr('inspect.stateCompleted')
-                            : tr('inspect.statePending')}
+                          : nodeMenu.element.state === 'incident'
+                            ? tr('inspect.stateIncident')
+                            : nodeMenu.element.state === 'completed'
+                              ? tr('inspect.stateCompleted')
+                              : tr('inspect.statePending')}
                       </span>
+                      {!finished
+                        && (breakpointIds.has(nodeMenu.element.id)
+                          || nodeMenu.element.state !== 'completed') && (
                       <button type="button" role="menuitem"
+                        className="ui-btn"
                         onClick={() => void act(() => (
                           breakpointIds.has(nodeMenu.element.id)
                             ? inspectApi.removeBreakpoint(identity,
@@ -642,18 +1208,40 @@ export function InspectShell({ identity }: { identity: Identity }) {
                           ? tr('inspect.removeBreakpoint')
                           : tr('inspect.addBreakpoint')}
                       </button>
-                      {nodeMenu.element.state === 'current' && (
-                        <button type="button" role="menuitem"
-                          onClick={() => void act(() => inspectApi
-                            .trigger(identity, detail.type, detail.id,
-                              'trigger', undefined, {
-                                executionId: detail.type === 'case'
-                                  ? nodeMenu.element.id : undefined,
-                              }))}>
-                          <PlayCircleOutlined aria-hidden />{' '}
-                          {tr('inspect.trigger')}
-                        </button>
                       )}
+                      {!finished
+                        && nodeMenu.element.state === 'current' && (() => {
+                          // Exact waiting execution/listener for this
+                          // node; never a definition id or a guess.
+                          const waitingRow = waiting.find(
+                            (w) => w.elementId === nodeMenu.element.id
+                              && w.executionId);
+                          const treeRow = detail.executionTree.find(
+                            (n) => Array.isArray(n.activityIds)
+                              && (n.activityIds as string[]).includes(
+                                nodeMenu.element.id));
+                          const executionId = waitingRow?.executionId
+                            ?? (typeof treeRow?.id === 'string'
+                              ? treeRow.id : undefined);
+                          if (detail.type === 'case' && !waitingRow) {
+                            return null;
+                          }
+                          return (
+                            <button type="button" role="menuitem"
+                              className="ui-btn primary"
+                              onClick={() => setConfirmAction({
+                                text: tr('inspect.confirmTrigger', [
+                                  nodeMenu.element.name]),
+                                run: () => void act(() => inspectApi
+                                  .trigger(identity, detail.type,
+                                    detail.id, 'trigger', undefined,
+                                    { executionId })),
+                              })}>
+                              <PlayCircleOutlined aria-hidden />{' '}
+                              {tr('inspect.trigger')}
+                            </button>
+                          );
+                        })()}
                       <button type="button" className="icon-btn"
                         title={tr('inspect.closeResult')}
                         aria-label={tr('inspect.closeResult')}
@@ -662,6 +1250,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                       </button>
                     </div>
                   )}
+                  {diagramView.scale !== 1 && (
                   <svg className="inspect-minimap"
                     viewBox={`0 0 ${diagram.width} ${diagram.height}`}
                     preserveAspectRatio="xMidYMid meet" role="img"
@@ -685,6 +1274,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                       width={viewBox.w} height={viewBox.h}
                       className="inspect-minimap-view" />
                   </svg>
+                  )}
                 </div>
               </section>
 
@@ -712,23 +1302,44 @@ export function InspectShell({ identity }: { identity: Identity }) {
 
                 {contextTab === 'variables' && (
                   <div className="inspect-context-body">
+                    {suspended && !finished && (
+                      <p className="muted">{tr('inspect.pausedHint')}</p>
+                    )}
+                    {detail.variablesTruncated && (
+                      <p className="muted">
+                        {tr('inspect.variablesShown', [
+                          allVariables.length,
+                          detail.variablesTotal ?? allVariables.length])}
+                      </p>
+                    )}
+                    {allVariables.length > 5 && (
+                      <input className="inspect-search" value={varFilter}
+                        placeholder={tr('inspect.varFilter')}
+                        aria-label={tr('inspect.varFilter')}
+                        onChange={(e) => setVarFilter(e.target.value)} />
+                    )}
                     {variables.length === 0
                       ? <p className="muted">{tr('inspect.noVariables')}</p>
                       : (
                         <table className="inspect-table">
+                          <thead>
+                            <tr>
+                              <th>{tr('inspect.name')}</th>
+                              <th>{tr('inspect.value')}</th>
+                              <th aria-label={tr('inspect.actions')} />
+                            </tr>
+                          </thead>
                           <tbody>
                             {variables.map((variable) => (
                               <tr key={variable.name}>
-                                <td>
+                                <td className="inspect-var-name"
+                                  title={variable.name}>
                                   <code>{variable.name}</code>{' '}
                                   <span className="inspect-chip">
-                                    {variable.type}
-                                  </span>{' '}
-                                  <span className="muted">
-                                    {tr('inspect.scopeInstance')}
+                                    {variableTypeLabel(variable.type)}
                                   </span>
                                 </td>
-                                <td>
+                                <td className="inspect-var-value">
                                   {editing === variable.name ? (
                                     <input autoFocus value={editText}
                                       aria-label={variable.name}
@@ -743,9 +1354,49 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                         }
                                         if (e.key === 'Escape') setEditing(null);
                                       }} />
-                                  ) : formatValue(variable.value)}
+                                  ) : (
+                                    <>
+                                      <span className={
+                                        expandedVars.has(variable.name)
+                                          ? 'inspect-var-full'
+                                          : 'inspect-var-clamp'}>
+                                        {expandedVars.has(variable.name)
+                                          ? formatValue(variable.value)
+                                          : variablePreview(
+                                              variable.value).text}
+                                      </span>
+                                      {variable.truncated && (
+                                        <span className="inspect-chip">
+                                          {tr('inspect.truncated', [
+                                            variable.originalLength
+                                              ?? ''])}
+                                        </span>
+                                      )}
+                                      {variablePreview(variable.value)
+                                        .isLong && (
+                                        <button type="button"
+                                          className="ui-btn link inspect-link-btn"
+                                          onClick={() => setExpandedVars(
+                                            (prev) => {
+                                              const next = new Set(prev);
+                                              if (next.has(variable.name)) {
+                                                next.delete(variable.name);
+                                              } else {
+                                                next.add(variable.name);
+                                              }
+                                              return next;
+                                            })}>
+                                          {expandedVars.has(variable.name)
+                                            ? tr('inspect.showLess')
+                                            : tr('inspect.showMore')}
+                                        </button>
+                                      )}
+                                    </>
+                                  )}
                                 </td>
                                 <td className="inspect-var-actions">
+                                  {!finished && !suspended
+                                    && !variable.truncated && (
                                   <button type="button" className="icon-btn"
                                     title={tr('inspect.editVariable')}
                                     aria-label={tr('inspect.editVariable')}
@@ -758,20 +1409,56 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                     }}>
                                     <EditOutlined aria-hidden />
                                   </button>
+                                  )}
+                                  {!finished && !suspended && (
                                   <button type="button" className="icon-btn"
                                     title={tr('inspect.deleteVariable')}
-                                    aria-label={tr('inspect.deleteVariable')}
-                                    onClick={() => void act(() => inspectApi
-                                      .deleteVariable(identity, detail.type,
-                                        detail.id, variable.name))}>
+                                    aria-label={`${tr('inspect.deleteVariable')}: ${variable.name}`}
+                                    onClick={() => setConfirmAction({
+                                      danger: true,
+                                      text: tr(
+                                        'inspect.confirmDeleteVariable',
+                                        [variable.name]),
+                                      run: () => void act(() => inspectApi
+                                        .deleteVariable(identity,
+                                          detail.type, detail.id,
+                                          variable.name)),
+                                    })}>
                                     <DeleteOutlined aria-hidden />
                                   </button>
+                                  )}
                                 </td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
                       )}
+                    {!finished && !suspended && (
+                    <div className="inspect-evaluate">
+                      <input value={newVarName}
+                        placeholder={tr('inspect.variableName')}
+                        aria-label={tr('inspect.variableName')}
+                        onChange={(e) => setNewVarName(e.target.value)} />
+                      <input value={newVarValue}
+                        placeholder={tr('inspect.variableValue')}
+                        aria-label={tr('inspect.variableValue')}
+                        onChange={(e) => setNewVarValue(e.target.value)} />
+                      <button type="button" className="ui-btn primary"
+                        disabled={!/^[\p{L}][\p{L}\p{N}_$]{0,99}$/u
+                          .test(newVarName.trim())}
+                        onClick={() => {
+                          const name = newVarName.trim();
+                          void act(() => inspectApi.setVariable(
+                            identity, detail.type, detail.id, name,
+                            parseVariableValue(newVarValue)));
+                          setNewVarName('');
+                          setNewVarValue('');
+                        }}>
+                        {tr('inspect.addVariable')}
+                      </button>
+                    </div>
+                    )}
+                    {!finished && (
                     <div className="inspect-evaluate">
                       <input value={expression}
                         placeholder={tr('inspect.expression')}
@@ -783,30 +1470,38 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               HTMLButtonElement | null)?.click();
                           }
                         }} />
-                      <button type="button" disabled={!expression.trim()}
+                      <button type="button" className="ui-btn primary"
+                        disabled={!expression.trim()}
                         onClick={async () => {
                           try {
                             setEvalResult(await inspectApi.evaluate(
                               identity, detail.type, detail.id,
                               expression.trim()));
                             setError(null);
-                          } catch (e) {
+                          } catch {
                             setEvalResult(null);
-                            setError(friendlyError(e));
+                            setError(tr('inspect.evaluateError'));
                           }
                         }}>
                         <FunctionOutlined aria-hidden />{' '}
                         {tr('inspect.evaluate')}
                       </button>
                     </div>
+                    )}
                     {evalResult && (
                       <p className="inspect-eval-result" role="status">
                         <code>{evalResult.expression}</code>
                         {' = '}
                         <strong>{formatValue(evalResult.value)}</strong>{' '}
                         <span className="inspect-chip">
-                          {evalResult.type}
+                          {variableTypeLabel(evalResult.type)}
                         </span>
+                        {evalResult.truncated && (
+                          <span className="inspect-chip">
+                            {tr('inspect.truncated', [
+                              evalResult.originalLength ?? ''])}
+                          </span>
+                        )}
                       </p>
                     )}
                   </div>
@@ -815,7 +1510,49 @@ export function InspectShell({ identity }: { identity: Identity }) {
                 {contextTab === 'tree' && (
                   <div className="inspect-context-body">
                     <ul className="inspect-tree">
-                      {detail.executionTree.map((node, index) => {
+                      {(() => {
+                        const nodes = detail.executionTree;
+                        const byId = new Map(nodes.map(
+                          (n) => [String(n.id), n]));
+                        const depthOf = (
+                          n: Record<string, unknown>): number => {
+                          let depth = 0;
+                          let cur = n;
+                          const seen = new Set<string>();
+                          while (cur.parentId
+                            && byId.has(String(cur.parentId))
+                            && !seen.has(String(cur.parentId))) {
+                            seen.add(String(cur.parentId));
+                            depth += 1;
+                            cur = byId.get(String(cur.parentId))!;
+                          }
+                          return depth;
+                        };
+                        const children = new Map<string,
+                          Record<string, unknown>[]>();
+                        const roots: Record<string, unknown>[] = [];
+                        nodes.forEach((n) => {
+                          if (n.parentId
+                            && byId.has(String(n.parentId))) {
+                            const list = children.get(
+                              String(n.parentId)) ?? [];
+                            list.push(n);
+                            children.set(String(n.parentId), list);
+                          } else {
+                            roots.push(n);
+                          }
+                        });
+                        const ordered: Record<string, unknown>[] = [];
+                        const visit = (n: Record<string, unknown>) => {
+                          ordered.push(n);
+                          (children.get(String(n.id)) ?? [])
+                            .forEach(visit);
+                        };
+                        roots.forEach(visit);
+                        return ordered.map((node) => ({
+                          node, depth: depthOf(node),
+                        }));
+                      })().map(({ node, depth }, index) => {
                         const ids = (node.activityIds as string[] | undefined)
                           ?? [];
                         const name = typeof node.name === 'string'
@@ -825,7 +1562,11 @@ export function InspectShell({ identity }: { identity: Identity }) {
                         const stateKey = PLAN_STATE_KEYS[
                           String(node.state ?? '').toLowerCase()];
                         return (
-                          <li key={index}>
+                          <li key={index}
+                            style={{ paddingLeft: depth * 18 }}>
+                            {depth > 0 && (
+                              <span className="muted" aria-hidden>↳</span>
+                            )}
                             <strong>{name}</strong>
                             <span className="muted">
                               {stateKey ? tr(stateKey as never) : ''}
@@ -853,28 +1594,43 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               ? tr(WAITING_KIND_KEYS[event.kind] as never)
                               : event.kind}
                           </span>
-                          <strong>
-                            {event.name
-                              ?? (event.elementId
+                          {event.name ? (
+                            <button type="button"
+                              className="ui-btn link inspect-link-btn"
+                              title={tr('inspect.triggerName')}
+                              onClick={() => setTriggerName(
+                                event.name ?? '')}>
+                              <strong>{event.name}</strong>
+                            </button>
+                          ) : (
+                            <strong>
+                              {event.elementId
                                 ? activityNames([event.elementId],
                                   detail.diagram)[0]
-                                : '—')}
-                          </strong>
-                          {event.elementId && event.name && (
+                                : '—'}
+                            </strong>
+                          )}
+                          {event.elementId && event.name
+                            && activityNames([event.elementId],
+                              detail.diagram)[0] !== event.name && (
                             <span className="muted">
                               {activityNames([event.elementId],
                                 detail.diagram)[0]}
                             </span>
                           )}
                           {event.dueDate && (
-                            <span className="muted">{event.dueDate}</span>
+                            <span className="muted">
+                              {formatLocalTime(event.dueDate)}
+                            </span>
                           )}
-                          <button type="button"
+                          {!finished && (
+                          <button type="button" className="ui-btn primary"
                             aria-label={`${tr('inspect.trigger')} ${event.name ?? ''}`}
                             onClick={() => triggerWaiting(event)}>
                             <PlayCircleOutlined aria-hidden />{' '}
                             {tr('inspect.trigger')}
                           </button>
+                          )}
                         </li>
                       ))}
                       {otherJobs.map((job, index) => (
@@ -893,7 +1649,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                           </strong>
                           {job.dueDate ? (
                             <span className="muted">
-                              {formatValue(job.dueDate)}
+                              {formatLocalTime(String(job.dueDate))}
                             </span>
                           ) : null}
                         </li>
@@ -913,7 +1669,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                   : '—')}
                             </strong>
                             <span className="inspect-error-text">
-                              {row.exception}
+                              {exceptionText(row.exception)}
                             </span>
                             {row.stacktrace && (
                               <details>
@@ -925,30 +1681,61 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                 </pre>
                               </details>
                             )}
+                            {!finished && (
+                              <button type="button"
+                                className="ui-btn primary"
+                                onClick={() => setConfirmAction({
+                                  text: tr('inspect.confirmRetryJob', [
+                                    row.elementName
+                                    ?? (row.elementId
+                                      ? activityNames([row.elementId],
+                                        detail.diagram)[0]
+                                      : tr('inspect.jobDeadletter'))]),
+                                  run: () => void act(() => inspectApi
+                                    .step(identity, detail.type,
+                                      detail.id, 'retry-deadletter',
+                                      row.jobId)),
+                                })}>
+                                <ReloadOutlined aria-hidden />{' '}
+                                {tr('inspect.retryJob')}
+                              </button>
+                            )}
                           </div>
                         ))}
                       </>
                     )}
+                    {!finished && (
                     <div className="inspect-evaluate">
                       <input value={triggerName}
-                        placeholder={tr('inspect.name')}
-                        aria-label={tr('inspect.name')}
+                        placeholder={tr('inspect.triggerName')}
+                        aria-label={tr('inspect.triggerName')}
                         onChange={(e) => setTriggerName(e.target.value)} />
-                      <button type="button"
+                      <button type="button" className="ui-btn primary"
                         disabled={!triggerName.trim()}
-                        onClick={() => void act(() => inspectApi.trigger(
-                          identity, detail.type, detail.id, 'signal',
-                          triggerName.trim()))}>
+                        onClick={() => setConfirmAction({
+                          text: tr('inspect.confirmTrigger',
+                            [triggerName.trim()]),
+                          run: () => void act(() => inspectApi.trigger(
+                            identity, detail.type, detail.id, 'signal',
+                            triggerName.trim())),
+                        })}>
                         {tr('inspect.signal')}
                       </button>
-                      <button type="button"
+                      {detail.type === 'process' && (
+                      <button type="button" className="ui-btn primary"
                         disabled={!triggerName.trim()}
-                        onClick={() => void act(() => inspectApi.trigger(
-                          identity, detail.type, detail.id, 'message',
-                          triggerName.trim()))}>
+                        onClick={() => setConfirmAction({
+                          text: tr('inspect.confirmTrigger',
+                            [triggerName.trim()]),
+                          run: () => void act(() => inspectApi.trigger(
+                            identity, detail.type, detail.id, 'message',
+                            triggerName.trim())),
+                        })}>
                         {tr('inspect.message')}
                       </button>
+                      )}
                     </div>
+                    )}
                   </div>
                 )}
 
@@ -972,12 +1759,25 @@ export function InspectShell({ identity }: { identity: Identity }) {
                             ? activityNames([String(event.elementId)],
                               detail.diagram)[0]
                             : rawLabel;
+                        const outcome = String(
+                          event.outcome ?? '').toUpperCase();
                         return (
                           <li key={index}>
                             <span className="muted">
-                              {formatValue(event.time ?? '')}
+                              {formatLocalTime(
+                                String(event.time ?? ''))}
                             </span>
                             <strong>{label}</strong>
+                            {(outcome === 'FAILURE'
+                              || outcome === 'SUCCESS') && (
+                              <span className={`inspect-chip ${
+                                outcome === 'FAILURE'
+                                  ? 'failed' : 'passed'}`}>
+                                {tr(outcome === 'FAILURE'
+                                  ? 'inspect.outcomeFailure'
+                                  : 'inspect.outcomeSuccess')}
+                              </span>
+                            )}
                             <span className="muted">
                               {stateKey ? tr(stateKey as never)
                                 : kindKey ? tr(kindKey as never) : ''}
@@ -1019,12 +1819,14 @@ export function InspectShell({ identity }: { identity: Identity }) {
                       )}
                       <div>
                         <dt>{tr('inspect.startTime')}</dt>
-                        <dd>{detail.details.startTime ?? '—'}</dd>
+                        <dd>{formatLocalTime(
+                          detail.details.startTime)}</dd>
                       </div>
                       {detail.details.endTime && (
                         <div>
                           <dt>{tr('inspect.endTime')}</dt>
-                          <dd>{detail.details.endTime}</dd>
+                          <dd>{formatLocalTime(
+                            detail.details.endTime)}</dd>
                         </div>
                       )}
                       <div>
@@ -1036,7 +1838,9 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               (link, index) => (
                                 <span key={index}
                                   className="inspect-chip">
-                                  {link.type}:{' '}
+                                  {identityLinkLabel(link.type)
+                                    ? `${identityLinkLabel(link.type)}: `
+                                    : ''}
                                   {link.userId ?? link.groupId ?? ''}
                                 </span>
                               ))}
@@ -1054,6 +1858,31 @@ export function InspectShell({ identity }: { identity: Identity }) {
           </>
         )}
       </main>
+      {confirmAction && (
+        <div className="inspect-confirm-backdrop">
+          <div className="inspect-confirm" role="alertdialog"
+            aria-modal="true" aria-label={confirmAction.text}>
+            <p>{confirmAction.text}</p>
+            <div className="inspect-confirm-actions">
+              <button type="button" autoFocus className="ui-btn"
+                onClick={() => setConfirmAction(null)}>
+                {tr('common.cancel')}
+              </button>
+              <button type="button"
+                className={confirmAction.danger
+                  ? 'ui-btn danger inspect-confirm-danger'
+                  : 'ui-btn primary inspect-confirm-primary'}
+                onClick={() => {
+                  const { run } = confirmAction;
+                  setConfirmAction(null);
+                  run();
+                }}>
+                {tr('common.confirm')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -124,7 +124,7 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
             { value: 'cmmn', label: 'CMMN' },
           ]}
           onChange={(value) => { setEngine(value); setPage(0); }} />
-        <Input className="hub-search" placeholder={tr('form.search')} aria-label={tr('form.search')}
+        <Input className="hub-search" placeholder={tr('hub.searchDeployments')} aria-label={tr('hub.searchDeployments')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
         <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>

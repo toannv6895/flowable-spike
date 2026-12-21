@@ -203,7 +203,8 @@ export interface CmmnNodeProps {
 export type LifecyclePreset =
   | 'humanForm' | 'approval' | 'service' | 'decision' | 'email'
   | 'generateDocument' | 'searchDuplicate' | 'updateVariables'
-  | 'process' | 'case' | 'wait';
+  | 'process' | 'case' | 'wait'
+  | 'milestone' | 'userEvent' | 'discretionary';
 
 /** Thuộc tính cấp case (panel Case khi không chọn element). */
 export interface CmmnCaseProps {
@@ -382,6 +383,21 @@ export function isContainer(type: CmmnNodeType): boolean {
   return type === 'stage' || type === 'planFragment';
 }
 
+/** standardEvent chọn được theo loại nguồn: listener/milestone chỉ
+ * phát 'occur' (chọn 'complete' là sentry chết lặng), caseFileItem
+ * dùng transition riêng, còn lại là vòng đời plan item. */
+export function standardEventsFor(type: CmmnNodeType): string[] {
+  if (isListener(type) || type === 'milestone') return ['occur'];
+  if (type === 'caseFileItem') {
+    return ['create', 'update', 'delete', 'addChild', 'removeChild',
+      'addReference', 'removeReference', 'replace'];
+  }
+  return CMMN_STANDARD_EVENTS.filter((event) => ![
+    'occur', 'update', 'delete', 'addChild', 'removeChild',
+    'addReference', 'removeReference', 'replace',
+  ].includes(event));
+}
+
 /** standardEvent mặc định khi connect: listener/milestone occur, còn lại complete. */
 export function defaultStandardEvent(type: CmmnNodeType): string {
   if (isListener(type) || type === 'milestone') return 'occur';
@@ -401,17 +417,22 @@ export function nextCmmnId(type: string): string {
   return `${type}_${Date.now().toString(36)}${uid}`;
 }
 
-/** Case vay mặc định khi model chưa có definition (404). */
+/** Case mới: plan model trống, người dùng tự thêm stage đầu tiên. */
+export function emptyCmmnGraph(): CmmnGraph {
+  return { nodes: [], edges: [] };
+}
+
+/** Mẫu case vay (chỉ dùng cho test/sample, không seed khi tạo mới). */
 export function defaultCmmnGraph(): CmmnGraph {
   return {
     nodes: [
       {
         id: 'reviewStage', type: 'stage', label: tr('cmmn.review'), x: 90, y: 80,
-        w: 560, h: 320, props: { autoComplete: true },
+        w: 560, h: 320, props: { autoComplete: false },
       },
       {
         id: 'startReview', type: 'userEventListener', label: tr('cmmn.startReview'),
-        x: 140, y: 190, props: { parentId: 'reviewStage' },
+        x: 140, y: 190, props: { parentId: 'reviewStage', required: true },
       },
       {
         id: 'reviewLoan', type: 'humanTask', label: tr('cmmn.reviewLoan'),
@@ -476,7 +497,20 @@ export function normalizeCmmnGraph(raw: unknown): CmmnGraph | null {
   const record = raw as Record<string, unknown>;
   if (!Array.isArray(record.nodes) || !Array.isArray(record.edges)) return null;
   const nodes: CmmnNode[] = [];
-  for (const item of record.nodes as Record<string, unknown>[]) {
+  const isRecord = (v: unknown): v is Record<string, unknown> =>
+    Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  // Finite coordinate or the default: 'abc'/{} must not become NaN,
+  // which poisons layout, XML export and every later save.
+  const coord = (v: unknown, fallback: number): number => {
+    const n = typeof v === 'number' || typeof v === 'string'
+      ? Number(v) : NaN;
+    return Number.isFinite(n) ? n : fallback;
+  };
+  for (const rawItem of record.nodes as unknown[]) {
+    // Partially corrupt content (null/scalar entries from a bad save
+    // or import) degrades to the valid nodes, never a crash.
+    if (!isRecord(rawItem)) continue;
+    const item = rawItem;
     const type = String(item.type ?? '') as CmmnNodeType;
     if (!(type in CMMN_NODE_TYPES) || !item.id) continue;
     // Seed backend có thể để props phẳng ở cấp node; chuẩn hoá về props.
@@ -492,7 +526,8 @@ export function normalizeCmmnGraph(raw: unknown): CmmnGraph | null {
     }
     const props = {
       ...flat,
-      ...(item.props && typeof item.props === 'object' ? item.props : {}),
+      // An array props ([1,2]) is junk, not {0:1,1:2} graph data.
+      ...(isRecord(item.props) ? item.props : {}),
     } as CmmnNodeProps;
     // Email preset bản cũ là scriptTask xếp hàng; nay là serviceTask
     // automationKind=email qua delegate lifecycleAutomationTask.
@@ -508,15 +543,22 @@ export function normalizeCmmnGraph(raw: unknown): CmmnGraph | null {
     nodes.push({
       id: String(item.id),
       type: nodeType,
-      label: String(item.label ?? CMMN_NODE_TYPES[type].label),
-      x: Number(item.x ?? 100),
-      y: Number(item.y ?? 100),
-      w: item.w ? Number(item.w) : undefined,
-      h: item.h ? Number(item.h) : undefined,
+      label: typeof item.label === 'string' && item.label
+        ? item.label : CMMN_NODE_TYPES[type].label,
+      x: coord(item.x, 100),
+      y: coord(item.y, 100),
+      w: coord(item.w, 0) > 0 ? coord(item.w, 0) : undefined,
+      h: coord(item.h, 0) > 0 ? coord(item.h, 0) : undefined,
       props,
     });
   }
-  if (nodes.length === 0) return null;
+  // An explicitly saved empty graph is a real (empty) model, not a
+  // missing one: keep it empty so the editor shows the empty state
+  // instead of resurrecting a template from stale XML.
+  if (nodes.length === 0) {
+    return (record.nodes as unknown[]).length === 0
+      ? { nodes: [], edges: [] } : null;
+  }
   const ids = new Set(nodes.map((n) => n.id));
   // parentId trỏ node không tồn tại / không phải container thì bỏ.
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -527,7 +569,9 @@ export function normalizeCmmnGraph(raw: unknown): CmmnGraph | null {
     }
   }
   const edges: CmmnEdge[] = [];
-  for (const item of record.edges as Record<string, unknown>[]) {
+  for (const rawEdge of record.edges as unknown[]) {
+    if (!isRecord(rawEdge)) continue;
+    const item = rawEdge;
     if (!item.id || !ids.has(String(item.source))
       || !ids.has(String(item.target)) || item.source === item.target) {
       continue;
@@ -553,7 +597,9 @@ export function normalizeCmmnGraph(raw: unknown): CmmnGraph | null {
   // Backend seed tách sentries[] khỏi edges[]: gộp standardEvent/condition
   // vào edge tương ứng để graph chuẩn hoá khớp canvas (không dirty giả).
   if (Array.isArray(record.sentries)) {
-    for (const item of record.sentries as Record<string, unknown>[]) {
+    for (const rawSentry of record.sentries as unknown[]) {
+      if (!isRecord(rawSentry)) continue;
+      const item = rawSentry;
       const edge = edges.find((e) => e.source === String(item.sourceId ?? item.source)
         && e.target === String(item.targetId ?? item.target)
         && e.kind === (item.kind === 'exit' ? 'exit' : 'entry'));
@@ -565,7 +611,7 @@ export function normalizeCmmnGraph(raw: unknown): CmmnGraph | null {
     }
   }
   const caseProps: CmmnCaseProps = {};
-  const rawCase = (record.caseProps && typeof record.caseProps === 'object'
+  const rawCase = (isRecord(record.caseProps)
     ? record.caseProps : {}) as Record<string, unknown>;
   for (const field of CMMN_CASE_PROP_FIELDS) {
     if (rawCase[field]) {

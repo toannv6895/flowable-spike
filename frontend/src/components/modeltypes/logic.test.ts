@@ -4,7 +4,8 @@ import {
   DecisionServiceContent, NotificationContent, TestContent,
   UserContent, PERMISSION_KEYS, componentRenderKind, defaultContent,
   formatSequenceValue, initialValuesToText, mappingsToText,
-  normalizeMappings, normalizeWorkActions, sortParamsToText,
+  actionDisplayName, normalizeMappings, normalizeWorkActions,
+  sortParamsToText,
   textToInitialValues, textToMappings, textToSortParams,
 } from './logic';
 
@@ -146,5 +147,21 @@ describe('model types đợt 2 logic', () => {
     expect(componentRenderKind('lineChart')).toBe('line');
     expect(componentRenderKind('barChart')).toBe('bar');
     expect(componentRenderKind('table')).toBe('table');
+  });
+});
+
+describe('actionDisplayName (ui-3)', () => {
+  it('labels theo locale thắng tên gốc', () => {
+    const action = {
+      key: 'x', name: 'Create Loan Case',
+      content: { labels: { vi: { name: 'Tạo hồ sơ vay' } } },
+    } as never;
+    expect(actionDisplayName(action, 'vi')).toBe('Tạo hồ sơ vay');
+    expect(actionDisplayName(action, 'en')).toBe('Create Loan Case');
+  });
+  it('seed cũ chưa labels vẫn tiếng Việt ở locale VI', () => {
+    const seed = { key: 'createLoanCaseAction', name: 'Create Loan Case' };
+    expect(actionDisplayName(seed, 'vi')).toBe('Tạo hồ sơ vay');
+    expect(actionDisplayName(seed, 'en')).toBe('Create Loan Case');
   });
 });

@@ -19,28 +19,48 @@ export function HubPager({ page, perPage, total, onPage }: {
   onPage: (page: number) => void;
 }) {
   const pages = pageCount(total, perPage);
-  if (total <= perPage) {
-    return total > 0
-      ? <div className="hub-pager"><span className="muted">{total}</span></div>
-      : null;
-  }
+  // One page needs no footer: a lone "1–1 / 1" is an orphan
+  // total (style guide 5.3, wave1 ui-4).
+  if (total === 0 || pages <= 1) return null;
+  const from = page * perPage + 1;
+  const to = Math.min(total, (page + 1) * perPage);
+  // Khoảng + tổng luôn đi cùng nhau dưới danh sách; mũi tên chỉ
+  // khi hơn một trang.
   return (
     <div className="hub-pager">
-      <IconBtn label={tr('common.previousPage')} disabled={page <= 0}
-        onClick={() => onPage(page - 1)}>
-        <LeftOutlined aria-hidden />
-      </IconBtn>
-      <span>{page + 1}/{pages} · {total}</span>
-      <IconBtn label={tr('common.trangSau')} disabled={page + 1 >= pages}
-        onClick={() => onPage(page + 1)}>
-        <RightOutlined aria-hidden />
-      </IconBtn>
+      {pages > 1 && (
+        <IconBtn label={tr('common.previousPage')} disabled={page <= 0}
+          onClick={() => onPage(page - 1)}>
+          <LeftOutlined aria-hidden />
+        </IconBtn>
+      )}
+      <span className="muted">{from}–{to} / {total}</span>
+      {pages > 1 && (
+        <IconBtn label={tr('common.trangSau')}
+          disabled={page + 1 >= pages}
+          onClick={() => onPage(page + 1)}>
+          <RightOutlined aria-hidden />
+        </IconBtn>
+      )}
     </div>
   );
 }
 
-export function HubEmpty({ text }: { text: string }) {
-  return <p className="muted hub-empty">{text}</p>;
+export function HubEmpty({ text, actionLabel, onAction }: {
+  text: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <div className="hub-empty-state" role="status">
+      <p className="muted">{text}</p>
+      {actionLabel && onAction && (
+        <button type="button" className="btn secondary small" onClick={onAction}>
+          {actionLabel}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function HubError({ error }: { error: string | null }) {

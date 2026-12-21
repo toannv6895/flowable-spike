@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildCreateItems, filterCreateItems, normalizeDefinitions,
+  buildCreateItems, createKindLabel, filterCreateItems,
+  normalizeDefinitions,
 } from './createNewLogic';
 import type { WorkspaceAppSummary } from './workspaceapp/api';
 
@@ -60,6 +61,18 @@ describe('createNewLogic', () => {
     ]);
     const app = items.find((i) => i.kind === 'app');
     expect(app).toMatchObject({ appUrl: 'loan', pageUrl: 'queue' });
+  });
+
+  it('mọi mục có badge loại + hệ quả bấm (ui-7)', () => {
+    const items = buildCreateItems(normalizeDefinitions(payload), apps, 'vi');
+    const byKind = Object.fromEntries(items.map((i) => [i.kind, i]));
+    expect(createKindLabel('case')).toBe('Hồ sơ');
+    expect(createKindLabel('process')).toBe('Quy trình');
+    expect(createKindLabel('app')).toBe('Trang ứng dụng');
+    expect(byKind.case.subtitle).toContain('Tạo hồ sơ mới');
+    expect(byKind.process.subtitle).toContain('Tạo quy trình mới');
+    expect(byKind.app.subtitle).toContain('Loan App');
+    expect(byKind.app.subtitle).toContain('Mở trang ứng dụng');
   });
 
   it('filterCreateItems filters by kind and search text', () => {

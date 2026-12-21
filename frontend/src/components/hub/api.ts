@@ -58,6 +58,11 @@ export interface HubDocument {
 
 export interface HubInstanceDetail extends HubInstance {
   variables?: Record<string, unknown>;
+  // Names capped for display: not inline-editable (adv-1).
+  truncatedVariables?: string[];
+  // Optimistic-concurrency token per variable (adv-3): echo the
+  // token read here back as expectedVersion on write.
+  variableVersions?: Record<string, string>;
   currentActivities?: string[];
   activities?: HubActivity[];
   history?: HubActivity[];
@@ -135,11 +140,12 @@ export interface HubContentItem {
 
 export interface HubOverview {
   tenantId: string;
-  instances: { cases: number; processes: number; tasks: number };
-  jobs: Record<string, number>;
-  deployments: number;
-  contentItems: number;
-  index: HubIndexStatus;
+  // Areas the caller may not read are absent (least privilege).
+  instances?: { cases: number; processes: number; tasks: number };
+  jobs?: Record<string, number>;
+  deployments?: number;
+  contentItems?: number;
+  index?: HubIndexStatus;
 }
 
 export interface HubIndexStatus {
@@ -232,6 +238,33 @@ export const hubApi = {
       identity, `/api/hub/instances/${enc(type)}/${enc(id)}/actions`,
       { method: 'POST', body: JSON.stringify({ action, reason }) }),
 
+  instanceVariable: (identity: Identity, type: string, id: string,
+    body: { action: 'set' | 'delete'; name: string; value?: unknown;
+      expectedVersion?: string }) =>
+    requestJson<HubInstanceDetail>(
+      identity, `/api/hub/instances/${enc(type)}/${enc(id)}/variables`,
+      { method: 'POST', body: JSON.stringify(body) }),
+
+  instancesBulk: (identity: Identity, action: string,
+    items: { type: string; id: string }[], reason?: string) =>
+    requestJson<{ action: string; succeeded: number; failed: number }>(
+      identity, '/api/hub/instances/bulk',
+      { method: 'POST', body: JSON.stringify({ action, items, reason }) }),
+
+  instanceVariableFull: (identity: Identity, type: string, id: string,
+    name: string) =>
+    requestJson<{ name: string; value: unknown; masked?: boolean;
+      length?: number }>(
+      identity,
+      `/api/hub/instances/${enc(type)}/${enc(id)}/variables/${enc(name)}`),
+
+  jobsBulk: (identity: Identity, action: string,
+    items: { engine: string; kind: string; id: string }[],
+    reason?: string) =>
+    requestJson<{ action: string; succeeded: number; failed: number }>(
+      identity, '/api/hub/jobs/bulk',
+      { method: 'POST', body: JSON.stringify({ action, items, reason }) }),
+
   listJobs: (identity: Identity, params: {
     kind?: string; engine?: string; q?: string; onlyException?: boolean;
     page?: number; perPage?: number;
@@ -307,7 +340,7 @@ export const hubApi = {
     requestJson<HubIdentity>(identity, '/api/hub/identity'),
 
   appLogs: (identity: Identity, params: {
-    level?: string; logger?: string; q?: string; tenantId?: string;
+    level?: string; logger?: string; q?: string;
     correlationId?: string; from?: string; to?: string;
     limit?: number; offset?: number;
   }) => requestJson<HubAppLogResult>(

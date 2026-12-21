@@ -7,8 +7,10 @@ import {
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { HubOverview, hubApi } from './api';
+import { toastWarning } from '../ui';
 import {
-  HUB_SECTIONS, HUB_SECTION_LABELS, HubSection, canAccessHub,
+  HUB_SECTION_LABELS, HubSection, canAccessHub, hubHash,
+  resolveHubHash, visibleHubSections,
 } from './logic';
 import { InstancesPanel } from './InstancesPanel';
 import { JobsPanel } from './JobsPanel';
@@ -35,9 +37,46 @@ const SECTION_ICONS: Record<HubSection, ReactElement> = {
 };
 
 export function HubShell({ identity }: { identity: Identity }) {
-  const [section, setSection] = useState<HubSection>('instances');
+  const sections = visibleHubSections(identity.groups);
+  const [section, setSection] = useState<HubSection>(() =>
+    resolveHubHash(window.location.hash, sections)?.section
+      ?? sections[0] ?? 'instances');
   const [overview, setOverview] = useState<HubOverview | null>(null);
   const allowed = canAccessHub(identity.groups);
+
+  // Deep-link: reload/back/share keep the section (wave1b adv-4).
+  // Bare #/hub, a section the role cannot read, and a broken
+  // section all resolve inside Hub (adv-1/ui-2/ui-6/adv-8): the
+  // hash is corrected to the section actually shown and a broken
+  // link is reported as a broken link, never as missing
+  // permission on Design Home.
+  useEffect(() => {
+    const applyHash = () => {
+      const route = resolveHubHash(window.location.hash,
+        visibleHubSections(identity.groups));
+      if (!route) return;
+      setSection(route.section);
+      if (window.location.hash !== route.hash) {
+        window.history.replaceState(null, '', route.hash);
+      }
+      if (route.badLink) toastWarning(tr('hub.badLink'), 10);
+    };
+    applyHash();
+    window.addEventListener('hashchange', applyHash);
+    return () => window.removeEventListener('hashchange', applyHash);
+  }, [identity.groups]);
+  useEffect(() => {
+    if (!sections.includes(section) && sections[0]) {
+      setSection(sections[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity.groups]);
+  const openSection = (value: HubSection) => {
+    setSection(value);
+    if (window.location.hash !== hubHash(value)) {
+      window.history.pushState(null, '', hubHash(value));
+    }
+  };
 
   useEffect(() => {
     if (!allowed) {
@@ -55,45 +94,36 @@ export function HubShell({ identity }: { identity: Identity }) {
     return (
       <div className="hub-forbidden" role="alert">
         <SafetyCertificateOutlined aria-hidden />
-        <strong>403</strong>
-        <span className="muted">{tr('hub.accessHub')}</span>
+        <strong>{tr('hub.forbiddenTitle')}</strong>
+        <span className="muted">{tr('hub.forbiddenHint')}</span>
       </div>
     );
   }
 
+  // One badge semantics (ui-9): needs attention. Only dead-letter
+  // jobs qualify; section totals live inside each section, not as
+  // look-alike badges with four different meanings. Hidden at 0.
   const badge = (value: HubSection): number | null => {
-    if (!overview) return null;
-    switch (value) {
-      case 'instances':
-        return overview.instances.cases + overview.instances.processes;
-      case 'jobs':
-        return overview.jobs.deadletter ?? 0;
-      case 'deployments':
-        return overview.deployments;
-      case 'content':
-        return overview.contentItems;
-      case 'indexes':
-        return overview.index.total;
-      default:
-        return null;
-    }
+    if (value !== 'jobs' || !overview) return null;
+    const deadletter = overview.jobs?.deadletter ?? 0;
+    return deadletter > 0 ? deadletter : null;
   };
 
   return (
     <div className="hub-shell">
       <nav className="hub-sidebar" aria-label={tr('common.hub')}>
-        {HUB_SECTIONS.map((value) => {
+        {sections.map((value) => {
           const count = badge(value);
           return (
             <button key={value} type="button"
               className={`hub-nav${section === value ? ' active' : ''}`}
               aria-current={section === value ? 'page' : undefined}
-              onClick={() => setSection(value)}>
+              onClick={() => openSection(value)}>
               {SECTION_ICONS[value]}
               <span>{HUB_SECTION_LABELS[value]}</span>
               {count != null && (
-                <span className={`hub-badge${value === 'jobs' && count > 0
-                  ? ' danger' : ''}`}>
+                <span className="hub-badge danger"
+                  title={tr('hub.badgeNeedsAttention')}>
                   {count}
                 </span>
               )}

@@ -5,6 +5,7 @@
 import type {
   InspectConnector, InspectDiagramElement, InspectVariable,
 } from './api';
+import { intlLocale, parseServerDate, t as tr } from '../../i18n';
 
 export function canAccessInspect(groups: string): boolean {
   const set = new Set(groups.split(',').map((g) => g.trim()).filter(Boolean));
@@ -86,9 +87,16 @@ export function layoutDiagram(
   const hasStage = elements.some((e) => kindOf(e) === 'stage');
   const withDi = elements.filter((e) => e.x != null && e.y != null);
 
+  const diWidth = withDi.length
+    ? Math.max(...withDi.map((e) => (e.x ?? 0) + (e.width ?? STEP_W)))
+      - Math.min(...withDi.map((e) => e.x ?? 0)) : 0;
+  const diHeight = withDi.length
+    ? Math.max(...withDi.map((e) => (e.y ?? 0) + (e.height ?? STEP_H)))
+      - Math.min(...withDi.map((e) => e.y ?? 0)) : 0;
   if (hasStage) {
     layoutStages(elements, placed);
-  } else if (withDi.length >= Math.max(1, elements.length / 2)) {
+  } else if (withDi.length >= Math.max(1, elements.length / 2)
+      && diWidth <= Math.max(720, diHeight * 2.4)) {
     const minX = Math.min(...withDi.map((e) => e.x ?? 0));
     const minY = Math.min(...withDi.map((e) => e.y ?? 0));
     elements.forEach((e, index) => {
@@ -148,25 +156,42 @@ function layoutStages(
       roots.push(e);
     }
   }
+  // Steps inside a stage flow in two columns once there are enough
+  // of them, so a tall single column does not leave the diagram
+  // viewport mostly empty on both sides (wave1b ui-1).
+  const colsOf = (kids: InspectDiagramElement[]): number => (
+    kids.length >= 4 && kids.every((k) => kindOf(k) !== 'stage')
+      ? 2 : 1);
   const measure = (e: InspectDiagramElement): { w: number; h: number } => {
     if (kindOf(e) !== 'stage') return { w: STEP_W, h: STEP_H };
     const kids = children.get(e.id) ?? [];
     if (kids.length === 0) return { w: STEP_W + STAGE_PAD * 2, h: 84 };
     const sizes = kids.map(measure);
-    return {
-      w: Math.max(...sizes.map((s) => s.w)) + STAGE_PAD * 2,
-      h: STAGE_HEAD + sizes.reduce((sum, s) => sum + s.h, 0)
-        + GAP * (kids.length - 1) + STAGE_PAD,
-    };
+    const cols = colsOf(kids);
+    const rows = Math.ceil(kids.length / cols);
+    const colW = Math.max(...sizes.map((s) => s.w));
+    let h = STAGE_HEAD + STAGE_PAD;
+    for (let r = 0; r < rows; r += 1) {
+      h += Math.max(...sizes.slice(r * cols, (r + 1) * cols)
+        .map((s) => s.h)) + (r > 0 ? GAP : 0);
+    }
+    return { w: colW * cols + GAP * (cols - 1) + STAGE_PAD * 2, h };
   };
   const place = (e: InspectDiagramElement, x: number, y: number) => {
     const size = measure(e);
     placed.set(e.id, { ...e, px: x, py: y, pw: size.w, ph: size.h });
     if (kindOf(e) !== 'stage') return;
+    const kids = children.get(e.id) ?? [];
+    const cols = colsOf(kids);
+    const colW = kids.length
+      ? Math.max(...kids.map((k) => measure(k).w)) : STEP_W;
     let cy = y + STAGE_HEAD;
-    for (const kid of children.get(e.id) ?? []) {
-      place(kid, x + STAGE_PAD, cy);
-      cy += measure(kid).h + GAP;
+    for (let r = 0; r * cols < kids.length; r += 1) {
+      const row = kids.slice(r * cols, (r + 1) * cols);
+      row.forEach((kid, c) => {
+        place(kid, x + STAGE_PAD + c * (colW + GAP), cy);
+      });
+      cy += Math.max(...row.map((k) => measure(k).h)) + GAP;
     }
   };
   let x = MARGIN;
@@ -194,6 +219,17 @@ function layoutLayered(
     }
     if (!changed) break;
   }
+  // Wide flows wrap into bands of at most 3 columns so node text
+  // stays readable at fit-to-view instead of a thin strip.
+  const maxDepth = Math.max(0, ...depth.values());
+  const cols = steps.length > 6 ? Math.min(3, maxDepth + 1)
+    : maxDepth + 1;
+  const rowsPerDepth = new Map<number, number>();
+  steps.forEach((e) => {
+    const d = depth.get(e.id) ?? 0;
+    rowsPerDepth.set(d, (rowsPerDepth.get(d) ?? 0) + 1);
+  });
+  const bandRows = Math.max(1, ...rowsPerDepth.values());
   const rows = new Map<number, number>();
   for (const e of steps) {
     const d = depth.get(e.id) ?? 0;
@@ -201,8 +237,9 @@ function layoutLayered(
     rows.set(d, row + 1);
     placed.set(e.id, {
       ...e,
-      px: MARGIN + d * (STEP_W + GAP + 24),
-      py: MARGIN + row * (STEP_H + GAP),
+      px: MARGIN + (d % cols) * (STEP_W + GAP + 24),
+      py: MARGIN + (Math.floor(d / cols) * bandRows + row)
+        * (STEP_H + GAP),
       pw: STEP_W,
       ph: STEP_H,
     });
@@ -292,4 +329,207 @@ export function diagramViewBox(
   const x = cx - w / 2;
   const y = cy - h / 2;
   return { x, y, w, h, text: `${x} ${y} ${w} ${h}` };
+}
+
+/** Giờ địa phương dễ đọc thay ISO UTC thô. */
+export function formatLocalTime(value?: string | null): string {
+  if (!value) return '—';
+  const date = parseServerDate(value);
+  if (Number.isNaN(date.getTime())) return value;
+  // App locale, not browser locale: VI must not render 12/21/2026
+  // (wave1b ui-4).
+  return new Intl.DateTimeFormat(intlLocale(), {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  }).format(date);
+}
+
+/** Như formatLocalTime nhưng có giây: phân biệt phiên cùng tên
+ *  bắt đầu trong cùng một phút ở danh sách trái. */
+export function formatLocalTimeWithSeconds(
+  value?: string | null,
+): string {
+  if (!value) return '—';
+  const date = parseServerDate(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(intlLocale(), {
+    day: '2-digit', month: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).format(date);
+}
+
+export const VARIABLE_PREVIEW_CHARS = 160;
+
+/** Giá trị dài: preview cắt ngắn, mở đầy đủ khi người dùng chủ động. */
+export function variablePreview(value: unknown): {
+  text: string; isLong: boolean;
+} {
+  const text = formatValue(value);
+  return text.length > VARIABLE_PREVIEW_CHARS
+    ? { text: `${text.slice(0, VARIABLE_PREVIEW_CHARS)}…`, isLong: true }
+    : { text, isLong: false };
+}
+
+export function isFinishedStatus(status?: string | null): boolean {
+  return status === 'completed' || status === 'terminated';
+}
+
+/** Nhãn loại biến theo locale, không hiện tên lớp Java (ui-4). */
+export function variableTypeLabel(type?: string | null): string {
+  switch ((type ?? '').toLowerCase()) {
+    case 'string': return tr('inspect.varTypeString');
+    case 'integer': case 'long': case 'double': case 'float':
+    case 'bigdecimal': case 'short': case 'byte':
+      return tr('inspect.varTypeNumber');
+    case 'boolean': return tr('inspect.varTypeBoolean');
+    case 'date': case 'instant': case 'localdatetime':
+      return tr('inspect.varTypeDate');
+    case 'arraylist': case 'list': case 'linkedlist':
+      return tr('inspect.varTypeList');
+    case 'hashmap': case 'map': case 'linkedhashmap':
+      return tr('inspect.varTypeMap');
+    case 'null': case '': return tr('inspect.varTypeNull');
+    default: return tr('inspect.varTypeMap');
+  }
+}
+
+/** Nhãn liên kết người/nhóm theo locale (starter: -> Người bắt đầu). */
+export function identityLinkLabel(type?: string | null): string {
+  switch ((type ?? '').toLowerCase()) {
+    case 'starter': return tr('inspect.linkStarter');
+    case 'assignee': return tr('inspect.linkAssignee');
+    case 'candidate': return tr('inspect.linkCandidate');
+    case 'owner': return tr('inspect.linkOwner');
+    default: return '';
+  }
+}
+
+/** Deep-link Inspect: #/inspect[/<type>/<id>] (adversarial-7). */
+export function inspectHash(type?: string, id?: string): string {
+  return type && id
+    ? `#/inspect/${type}/${encodeURIComponent(id)}` : '#/inspect';
+}
+
+export function parseInspectHash(hash: string): {
+  type?: 'case' | 'process'; id?: string;
+} | null {
+  const match = /^#\/inspect(?:\/(case|process)\/([^/]+))?\/?$/
+    .exec(hash);
+  if (!match) return null;
+  return match[1]
+    ? { type: match[1] as 'case' | 'process',
+      id: decodeURIComponent(match[2]) }
+    : {};
+}
+
+/** Phiên được chọn, đúng như hash chỉ định (adv-7 vòng 3). */
+export interface InspectRoute {
+  type: 'case' | 'process';
+  id: string;
+}
+
+/**
+ * Route từ hash: target khi `#/inspect/<type>/<id>`, null khi
+ * `#/inspect` (chưa chọn phiên), undefined khi hash không thuộc
+ * Inspect (đang rời khu vực, không đụng selection).
+ */
+export function inspectRouteFromHash(
+  hash: string,
+): InspectRoute | null | undefined {
+  const parsed = parseInspectHash(hash);
+  if (!parsed) return undefined;
+  return parsed.type && parsed.id
+    ? { type: parsed.type, id: parsed.id } : null;
+}
+
+export function sameInspectRoute(
+  a: InspectRoute | null | undefined,
+  b: InspectRoute | null | undefined,
+): boolean {
+  return Boolean(a && b && a.type === b.type && a.id === b.id);
+}
+
+/**
+ * Latest-only guard: mỗi ý định mới (reload list, chọn phiên) lấy
+ * một token; completion của token cũ bị bỏ, không ghi đè state/hash
+ * của ý định mới hơn. Đây là gốc adv-7: hai reload chồng nhau
+ * (StrictMode dev, identity/query/page đổi) từng cùng quyết định
+ * selection, lượt sau auto-select phiên đầu đè deep-link.
+ */
+export class LatestOnly {
+  private generation = 0;
+
+  next(): number {
+    this.generation += 1;
+    return this.generation;
+  }
+
+  invalidate(): void {
+    this.generation += 1;
+  }
+
+  current(): number {
+    return this.generation;
+  }
+
+  isLatest(token: number): boolean {
+    return token === this.generation;
+  }
+}
+
+export type InspectSelectionDecision =
+  | { kind: 'open-route'; target: InspectRoute }
+  | { kind: 'open-first'; target: InspectRoute;
+    reason: 'auto' | 'search' }
+  | { kind: 'keep' }
+  | { kind: 'clear' }
+  | { kind: 'none' };
+
+/**
+ * Quyết định selection sau mỗi lần list tải xong. Hash là nguồn sự
+ * thật: route có id thì mở đúng phiên đó bất kể vị trí trong list,
+ * trang hiện tại hay list rỗng — không bao giờ thay bằng phiên đầu.
+ * Chỉ khi hash không có id mới auto-select phiên đầu, và chỉ khi
+ * autoSelect còn bật (tắt sau deep-link hỏng: không tự mở phiên
+ * khác thay phiên không tồn tại/không quyền). Search đang lọc mà
+ * phiên hiện tại không còn khớp thì chuyển sang kết quả đầu (hoặc
+ * clear khi không kết quả) như hành vi ui-8.
+ */
+export function resolveInspectSelection(input: {
+  route: InspectRoute | null | undefined;
+  current: InspectRoute | null;
+  items: readonly InspectRoute[];
+  query: string;
+  /** Reload này do query vừa đổi: search được phép chuyển phiên.
+   *  Reload khác (refresh/back-forward/act) không được search đè
+   *  phiên hash đang chỉ. */
+  searchSelection: boolean;
+  autoSelect: boolean;
+}): InspectSelectionDecision {
+  const { route, current, items, query, searchSelection, autoSelect } =
+    input;
+  if (route === undefined) return { kind: 'keep' };
+  const inItems = (target: InspectRoute | null): boolean => Boolean(
+    target && items.some((item) => sameInspectRoute(item, target)));
+  if (query && searchSelection) {
+    if (items.length === 0) return { kind: 'clear' };
+    if (inItems(current)) return { kind: 'keep' };
+    if (route && !current && inItems(route)) {
+      return { kind: 'open-route', target: route };
+    }
+    if (current || autoSelect) {
+      return { kind: 'open-first', target: items[0], reason: 'search' };
+    }
+    return { kind: 'none' };
+  }
+  if (route) {
+    return sameInspectRoute(route, current)
+      ? { kind: 'keep' }
+      : { kind: 'open-route', target: route };
+  }
+  if (items.length === 0) return { kind: 'clear' };
+  if (current) return { kind: 'keep' };
+  return autoSelect
+    ? { kind: 'open-first', target: items[0], reason: 'auto' }
+    : { kind: 'none' };
 }

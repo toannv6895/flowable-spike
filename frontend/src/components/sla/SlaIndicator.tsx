@@ -41,27 +41,25 @@ const fmt = (value?: string | null): string => {
 };
 
 /** Khối SLA trong detail: chip + reaction/completion due + suspended. */
-export function SlaDetail({ sla }: { sla?: SlaWorkIndicator | null }) {
+export function SlaDetail({ sla, hideCompletionDue = false }: {
+  sla?: SlaWorkIndicator | null;
+  /** Task detail đã hiện hạn ở meta: không lặp dòng Hoàn thành. */
+  hideCompletionDue?: boolean;
+}) {
   const status = slaStatusOf(sla);
   if (!sla || !status) return null;
   return (
     <div className="sla-detail" aria-label="SLA">
       <SlaChip sla={sla} />
-      {sla.definitionKey && (
-        <span className="muted">
-          {sla.definitionKey}
-          {sla.definitionVersion != null ? ` v${sla.definitionVersion}` : ''}
-        </span>
-      )}
       {sla.reactionDue && <span>{tr('sla.reaction')} {fmt(sla.reactionDue)}</span>}
-      {sla.completionDue && <span>{tr('sla.completiond665')} {fmt(sla.completionDue)}</span>}
+      {!hideCompletionDue && sla.completionDue && (
+        <span>{tr('sla.completiond665')} {fmt(sla.completionDue)}</span>)}
       {status === 'suspended' && sla.suspendedAt && (
         <span>{tr('sla.suspended')} {fmt(sla.suspendedAt)}</span>
       )}
       {sla.suspendedTotalSeconds ? (
         <span>{tr('sla.paused')} {formatDurationSeconds(sla.suspendedTotalSeconds)}</span>
       ) : null}
-      {sla.timezone && <span className="muted">{sla.timezone}</span>}
     </div>
   );
 }

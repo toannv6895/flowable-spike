@@ -44,7 +44,7 @@ describe('slaChipLabel / tooltip', () => {
     expect(slaChipLabel(null, NOW)).toBeNull();
   });
 
-  it('tooltip carries definition, target, calendar, due, suspended', () => {
+  it('tooltip carries status/target/due/suspended, no raw keys', () => {
     const lines = slaTooltipLines({
       definitionKey: 'loanApplicationSLA',
       definitionVersion: 3,
@@ -59,13 +59,14 @@ describe('slaChipLabel / tooltip', () => {
       suspendedAt: '2026-12-18T09:00:00Z',
       suspendedTotalSeconds: 5400,
     }, NOW);
-    expect(lines[0]).toBe('SLA loanApplicationSLA v3');
+    // Wave-1: definition key/version, calendar key and timezone
+    // are system variables, never shown in Work UI.
+    expect(lines.join(' ')).not.toContain('loanApplicationSLA');
+    expect(lines.join(' ')).not.toContain('Asia/Ho_Chi_Minh');
+    expect(lines.join(' ')).not.toContain('vn-holidays');
     expect(lines).toContain('Đã tạm dừng');
     expect(lines.some((l) => l.startsWith('Hoàn thành:'))).toBe(true);
     expect(lines.some((l) => l.startsWith('Phản ứng:'))).toBe(true);
-    expect(lines).toContain('Lịch: working_week/standard');
-    expect(lines).toContain('Ngày lễ: vn-holidays');
-    expect(lines).toContain('Asia/Ho_Chi_Minh');
     expect(lines.some((l) => l.startsWith('Đã tạm dừng:'))).toBe(true);
     expect(lines).toContain('Tổng tạm dừng: 1h 30m');
   });

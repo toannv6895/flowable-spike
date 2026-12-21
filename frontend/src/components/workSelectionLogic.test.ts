@@ -31,3 +31,31 @@ describe('nextAutoSelection', () => {
     expect(nextAutoSelection([], 'a', keyOf)).toBeNull();
   });
 });
+
+import { workDetailEmptyVariant } from './workSelectionLogic';
+
+describe('workDetailEmptyVariant', () => {
+  it('search rỗng: panel chi tiết yên tĩnh, empty state duy nhất ở cột list', () => {
+    expect(workDetailEmptyVariant({
+      hasError: false, listEmpty: true, listSearch: 'army-zzz',
+    })).toBe('search');
+  });
+
+  it('lỗi tải + list rỗng thắng search: hiện lỗi + thử lại', () => {
+    expect(workDetailEmptyVariant({
+      hasError: true, listEmpty: true, listSearch: 'army-zzz',
+    })).toBe('error');
+  });
+
+  it('search có kết quả nhưng chưa chọn: gợi ý chọn mục', () => {
+    expect(workDetailEmptyVariant({
+      hasError: false, listEmpty: false, listSearch: 'loan',
+    })).toBe('select');
+  });
+
+  it('không search, list rỗng: gợi ý chọn mục như cũ', () => {
+    expect(workDetailEmptyVariant({
+      hasError: false, listEmpty: true, listSearch: '',
+    })).toBe('select');
+  });
+});

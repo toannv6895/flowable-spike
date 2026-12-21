@@ -153,3 +153,38 @@ export function layoutCmmnGraph(
   });
   return boxes;
 }
+
+/**
+ * Hộp container giãn (chỉ lớn thêm, không co) để ôm trọn con trực tiếp,
+ * đệ quy container lồng nhau. Node thêm từ Lifecycle xếp dọc vượt chiều
+ * cao stage cố định; Diagram dùng hộp này để node không nằm nửa ngoài
+ * biên stage, kể cả model đã lưu với stage quá nhỏ.
+ */
+export function fitContainerBoxes(
+  graph: CmmnGraph,
+): Record<string, CmmnLayoutBox> {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const boxes: Record<string, CmmnLayoutBox> = {};
+  const boxOf = (node: CmmnNode, seen: Set<string>): CmmnLayoutBox => {
+    if (boxes[node.id]) return boxes[node.id];
+    const size = nodeSize(node);
+    const box: CmmnLayoutBox = { x: node.x, y: node.y, w: size.w, h: size.h };
+    boxes[node.id] = box;
+    if (isContainer(node.type) && !seen.has(node.id)) {
+      seen.add(node.id);
+      for (const child of graph.nodes.filter(
+        (n) => n.props.parentId === node.id)) {
+        const childBox = boxOf(child, seen);
+        box.x = Math.min(box.x, childBox.x - PAD);
+        box.y = Math.min(box.y, childBox.y - HEADER);
+        box.w = Math.max(box.w, childBox.x + childBox.w - box.x + PAD);
+        box.h = Math.max(box.h, childBox.y + childBox.h - box.y + PAD);
+      }
+      seen.delete(node.id);
+    }
+    return box;
+  };
+  for (const node of graph.nodes) boxOf(node, new Set());
+  void byId;
+  return boxes;
+}

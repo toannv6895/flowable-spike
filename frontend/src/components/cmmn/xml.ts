@@ -17,6 +17,7 @@ import {
   assignmentTargetProblem, compileAssignmentTarget,
   parseAssignmentTarget,
 } from '../assignment/assignmentTarget';
+import { isValidCondition } from './expression';
 
 type El = ModdleElement; // any (moddle element)
 
@@ -1297,11 +1298,19 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
         + tr('cmmn.firstCharacterNoSpaces'), node.id);
     }
   };
+  // One row per distinct bad condition on a node: the Lifecycle
+  // entry condition and the sentry edge generated from it are the
+  // same condition, not two problems.
+  const reportedConditions = new Set<string>();
   const checkCondition = (label: string, value: string | undefined,
-    nodeId?: string, edgeId?: string) => {
+    nodeId?: string, edgeId?: string, ownerId?: string) => {
     if (!value) return;
-    const trimmed = value.trim();
-    if (!(/^\$\{[\s\S]+\}$/.test(trimmed) || IDENT_PATTERN.test(trimmed))) {
+    // Full EL grammar, not just the ${...} wrapper: ${approved &&}
+    // must flag here, not at case start.
+    if (!isValidCondition(value)) {
+      const key = `${ownerId ?? nodeId ?? ''}|${value.trim()}`;
+      if (reportedConditions.has(key)) return;
+      reportedConditions.add(key);
       add(tr('cmmn.hasABadConditionFormatEG', [label, value]),
         nodeId, edgeId);
     }
@@ -1363,8 +1372,9 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
         node.id);
     }
     if (node.type === 'caseFileItem') {
-      add(tr('cmmn.caseFileItemTheOSSEngineDoes', [node.label])
-        + tr('cmmn.modelingXMLOnlyDeployWillBeBlocked'), node.id);
+      // Same wording as the server problem so the panel dedupes and
+      // the warning matches real deploy behaviour (deploy allowed).
+      add(tr('cmmn.problemCaseFile', [node.label]), node.id);
     }
     if (node.type === 'timerEvent') {
       if (!p.timerDuration) {
@@ -1402,14 +1412,15 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     }
     checkPeople(`"${node.label}" assignee`, p.assignee, node.id);
     checkPeople(`"${node.label}" candidates`, p.candidates, node.id);
-    checkCondition(`"${node.label}" completion`, p.completionCondition, node.id);
-    checkCondition(`"${node.label}" completion-neutral`,
+    checkCondition(`"${node.label}" ${tr('cmmn.fieldEntryCriterion')}`, p.lifecycleCondition, node.id);
+    checkCondition(`"${node.label}" ${tr('cmmn.fieldCompletion')}`, p.completionCondition, node.id);
+    checkCondition(`"${node.label}" ${tr('cmmn.fieldCompletionNeutral')}`,
       p.completionNeutralRule, node.id);
-    checkCondition(`"${node.label}" applicability`, p.applicabilityRule,
-      node.id);
+    checkCondition(`"${node.label}" ${tr('cmmn.fieldApplicability')}`,
+      p.applicabilityRule, node.id);
     if (p.applicabilityRule && !p.discretionary) {
       add(tr('cmmn.hasAnApplicabilityRuleButHasNot', [node.label])
-        + 'Discretionary (planning table).', node.id);
+        + `${tr('common.discretionary')}.`, node.id);
     }
     for (const [label, mapping] of [['mapping in', p.mappingIn],
       ['mapping out', p.mappingOut]] as [string, string | undefined][]) {
@@ -1429,6 +1440,31 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
         add(tr('cmmn.isInsideAContainerThatDoesNot', [node.label]), node.id);
       }
     }
+    // Chuỗi parent vòng tròn (backend CmmnValidator cũng chặn): báo ngay
+    // ở editor thay vì để step biến mất khỏi Lifecycle.
+    {
+      const seenChain = new Set<string>([node.id]);
+      let cursor = p.parentId;
+      while (cursor) {
+        if (seenChain.has(cursor)) {
+          add(tr('cmmn.parentChainCircular', [node.label]), node.id);
+          break;
+        }
+        seenChain.add(cursor);
+        cursor = byId.get(cursor)?.props.parentId;
+      }
+    }
+    for (const targetId of [p.approvalApproveStageId,
+      p.approvalRejectStageId]) {
+      if (targetId && byId.get(targetId)?.type !== 'stage') {
+        add(tr('cmmn.approvalStageMissing', [node.label]), node.id);
+        break;
+      }
+    }
+    if (p.lifecycleReturnStageId
+      && byId.get(p.lifecycleReturnStageId)?.type !== 'stage') {
+      add(tr('cmmn.returnStageMissing', [node.label]), node.id);
+    }
     if (p.discretionaryParentId) {
       const owner = byId.get(p.discretionaryParentId);
       if (!owner || (owner.type !== 'stage' && owner.type !== 'humanTask')) {
@@ -1437,12 +1473,12 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
       }
       if (!p.discretionary) {
         add(tr('cmmn.hasAPlanningTableOwnerButHas', [node.label])
-          + 'Discretionary.', node.id);
+          + `${tr('common.discretionary')}.`, node.id);
       }
     }
     if (p.planningTableId && !p.discretionary) {
       add(tr('cmmn.hasAPlanningTableGroupButHas', [node.label])
-        + 'Discretionary.', node.id);
+        + `${tr('common.discretionary')}.`, node.id);
     }
     if (p.planningTableId && p.planningTableParentId === p.planningTableId) {
       add(tr('cmmn.planningTableGroupIsItsOwnParent', [node.label]),
@@ -1477,7 +1513,9 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
     }
     if (isContainer(node.type)
       && !graph.nodes.some((n) => n.props.parentId === node.id)) {
-      add(tr('cmmn.stageHasNoPlanItemsInside', [node.label]), node.id);
+      add(node.type === 'planFragment'
+        ? tr('cmmn.problemPlanFragmentEmpty', [node.label])
+        : tr('cmmn.problemStageEmpty', [node.label]), node.id);
     }
   }
 
@@ -1542,7 +1580,8 @@ export function cmmnLocalProblemItems(graph: CmmnGraph): CmmnProblemItem[] {
         + tr('cmmn.isInvalid', [edge.standardEvent]), target.id, edge.id);
     }
     checkCondition(`Sentry "${source.label}" → "${target.label}" condition`,
-      edge.condition, target.id, edge.id);
+      edge.condition, target.id, edge.id,
+      edge.kind === 'exit' ? source.id : target.id);
   }
   return problems;
 }
@@ -1623,10 +1662,55 @@ export interface CmmnDiffItem {
   };
 }
 
+/**
+ * Graph normalized for change comparison: the canvas round-trip fills
+ * defaults (container size, sentry standard event, rounded geometry,
+ * empty strings dropped) that the Lifecycle graph may not carry.
+ * Comparing raw graphs made merely switching to Diagram report
+ * unsaved changes; both sides go through this first.
+ */
+export function cmmnGraphForCompare(graph: CmmnGraph): CmmnGraph {
+  const cleanProps = (props: Record<string, unknown>) => Object.fromEntries(
+    Object.entries(props).filter(([, v]) => v !== undefined && v !== null
+      && v !== '' && v !== false
+      && !(Array.isArray(v) && v.length === 0)));
+  const typeById = new Map(graph.nodes.map((n) => [n.id, n.type]));
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node) => ({
+      ...node,
+      x: Math.round(node.x), y: Math.round(node.y),
+      w: isContainer(node.type) ? Math.round(nodeSize(node).w) : undefined,
+      h: isContainer(node.type) ? Math.round(nodeSize(node).h) : undefined,
+      props: cleanProps(node.props as Record<string, unknown>),
+    })),
+    edges: graph.edges.map((edge) => {
+      const sourceType = typeById.get(edge.source);
+      return {
+        ...edge,
+        label: edge.label || undefined,
+        condition: edge.condition || undefined,
+        standardEvent: edge.standardEvent && sourceType
+          && edge.standardEvent === defaultStandardEvent(sourceType)
+          ? undefined : edge.standardEvent,
+        waypoints: edge.waypoints?.length
+          ? edge.waypoints.map((p) => ({
+            x: Math.round(p.x), y: Math.round(p.y),
+          })) : undefined,
+      };
+    }),
+    caseProps: graph.caseProps
+      ? cleanProps(graph.caseProps as Record<string, unknown>)
+      : undefined,
+  };
+}
+
 /** Diff chi tiết hai graph (server/local): node/sentry/case đổi field nào. */
 export function cmmnDetailedDiff(
-  before: CmmnGraph, after: CmmnGraph,
+  rawBefore: CmmnGraph, rawAfter: CmmnGraph,
 ): CmmnDiffItem[] {
+  const before = cmmnGraphForCompare(rawBefore);
+  const after = cmmnGraphForCompare(rawAfter);
   const items: CmmnDiffItem[] = [];
   const changedFields = (a: object, b: object): string[] => {
     const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
@@ -1644,10 +1728,12 @@ export function cmmnDetailedDiff(
     const old = beforeNodes.get(node.id);
     if (!old) {
       items.push({
-        kind: 'add', label: `${node.label || node.id} (${node.type})`,
+        kind: 'add', label: node.label || node.id,
         nodeId: node.id,
       });
-    } else if (JSON.stringify(old) !== JSON.stringify(node)) {
+    } else {
+      // Field-wise compare: JSON key order differs between the
+      // Lifecycle graph and the canvas round-trip.
       const fields = [
         ...changedFields(
           { label: old.label, type: old.type, x: old.x, y: old.y, w: old.w, h: old.h },
@@ -1655,7 +1741,7 @@ export function cmmnDetailedDiff(
         ),
         ...changedFields(old.props, node.props).map((f) => `props.${f}`),
       ];
-      items.push({
+      if (fields.length) items.push({
         kind: 'change',
         label: `${node.label || node.id}: ${friendly(fields) || tr('common.properties')}`,
         nodeId: node.id,
@@ -1665,7 +1751,7 @@ export function cmmnDetailedDiff(
   for (const node of before.nodes) {
     if (!afterNodes.has(node.id)) {
       items.push({
-        kind: 'remove', label: `${node.label || node.id} (${node.type})`,
+        kind: 'remove', label: node.label || node.id,
         nodeId: node.id,
         ghost: {
           id: node.id, label: node.label, type: node.type,
@@ -1676,15 +1762,19 @@ export function cmmnDetailedDiff(
   }
   const beforeEdges = new Map(before.edges.map((e) => [e.id, e]));
   const afterEdges = new Map(after.edges.map((e) => [e.id, e]));
-  const edgeLabel = (e: CmmnEdge) => `sentry ${e.kind} ${e.source} → ${e.target}`;
+  const nameOf = (id: string) => afterNodes.get(id)?.label
+    || beforeNodes.get(id)?.label || id;
+  const edgeLabel = (e: CmmnEdge) => `${tr('cmmn.sentry')} `
+    + `${nameOf(e.source)} → ${nameOf(e.target)}`;
   for (const edge of after.edges) {
     const old = beforeEdges.get(edge.id);
     if (!old) {
       items.push({ kind: 'add', label: edgeLabel(edge), nodeId: edge.id });
-    } else if (JSON.stringify(old) !== JSON.stringify(edge)) {
-      items.push({
+    } else {
+      const fields = changedFields(old, edge);
+      if (fields.length) items.push({
         kind: 'change',
-        label: `${edgeLabel(edge)}: ${friendly(changedFields(old, edge))}`,
+        label: `${edgeLabel(edge)}: ${friendly(fields)}`,
         nodeId: edge.id,
       });
     }

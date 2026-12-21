@@ -107,10 +107,6 @@ export function slaTooltipLines(
   const status = slaStatusOf(sla, now);
   if (!sla || !status) return [];
   const lines: string[] = [];
-  if (sla.definitionKey) {
-    lines.push(`SLA ${sla.definitionKey}`
-      + (sla.definitionVersion != null ? ` v${sla.definitionVersion}` : ''));
-  }
   lines.push(SLA_STATUS_LABELS[status]);
   const target = slaTargetLabel(sla);
   const due = fmtDate(slaDueAt(sla));
@@ -127,11 +123,6 @@ export function slaTooltipLines(
   if (sla.completionDue && sla.completionDue !== slaDueAt(sla)) {
     lines.push(`${tr('sla.tooltipCompletion')}: ${fmtDate(sla.completionDue)}`);
   }
-  const calendar = [sla.businessCalendarType, sla.businessCalendarValue]
-    .filter(Boolean).join('/');
-  if (calendar) lines.push(tr('sla.tooltipCalendar', [calendar]));
-  if (sla.holidayCalendarKey) lines.push(tr('sla.tooltipHolidays', [sla.holidayCalendarKey]));
-  if (sla.timezone) lines.push(sla.timezone);
   if (status === 'suspended' && sla.suspendedAt) {
     lines.push(tr('sla.tooltipSuspendedAt', [fmtDate(sla.suspendedAt)]));
   }

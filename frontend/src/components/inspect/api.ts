@@ -24,7 +24,7 @@ export interface InspectDiagramElement {
   elementType: string;
   kind?: 'stage' | 'step' | 'sentry';
   parentId?: string | null;
-  state: 'current' | 'completed' | 'pending';
+  state: 'current' | 'completed' | 'pending' | 'incident';
   x?: number | null;
   y?: number | null;
   width?: number | null;
@@ -44,6 +44,8 @@ export interface InspectVariable {
   value: unknown;
   type: string;
   scope?: string;
+  truncated?: boolean;
+  originalLength?: number | null;
 }
 
 export interface InspectWaitingEvent {
@@ -87,10 +89,14 @@ export interface InspectEvaluateResult {
   expression: string;
   value: unknown;
   type: string;
+  truncated?: boolean;
+  originalLength?: number | null;
 }
 
 export interface InspectDetail extends InspectInstance {
   currentActivities: string[];
+  incidentActivities?: string[];
+  isTestRun?: boolean;
   currentActivityNames?: string[];
   executionTree: Record<string, unknown>[];
   diagram: InspectDiagramElement[];
@@ -102,6 +108,8 @@ export interface InspectDetail extends InspectInstance {
   details?: InspectDetails;
   timeline: Record<string, unknown>[];
   breakpoints: { activityId: string; hit: boolean }[];
+  variablesTotal?: number;
+  variablesTruncated?: boolean;
   canPause: boolean;
   canResume: boolean;
 }
@@ -111,6 +119,8 @@ export interface InspectDefinition {
   key: string;
   name: string;
   version: number;
+  /** Biến bắt buộc để chạy thử; UI hỏi trước khi chạy. */
+  requiredVariables?: string[];
 }
 
 export interface InspectTestModel {
@@ -156,11 +166,15 @@ function post<T>(identity: Identity, url: string, body: unknown): Promise<T> {
 }
 
 export const inspectApi = {
-  instances(identity: Identity, type: string, q: string) {
+  instances(identity: Identity, type: string, q: string,
+    page = 0, size = 20) {
     const params = new URLSearchParams();
     if (type) params.set('type', type);
     if (q) params.set('q', q);
-    return requestJson<{ items: InspectInstance[]; total: number }>(
+    params.set('page', String(page));
+    params.set('size', String(size));
+    return requestJson<{ items: InspectInstance[]; total: number;
+      page: number; size: number; truncated?: boolean }>(
       identity, `${BASE}/instances?${params}`);
   },
   detail(identity: Identity, type: InspectType, id: string) {
@@ -195,10 +209,11 @@ export const inspectApi = {
       `${BASE}/instances/${type}/${encodeURIComponent(id)}/evaluate`,
       { expression });
   },
-  step(identity: Identity, type: InspectType, id: string, action: string) {
+  step(identity: Identity, type: InspectType, id: string, action: string,
+    jobId?: string) {
     return post<InspectDetail>(identity,
       `${BASE}/instances/${type}/${encodeURIComponent(id)}/step`,
-      { action });
+      { action, jobId: jobId || undefined });
   },
   addBreakpoint(identity: Identity, type: InspectType, id: string,
     activityId: string) {
@@ -222,9 +237,11 @@ export const inspectApi = {
     return requestJson<{ items: InspectDefinition[]; total: number }>(
       identity, `${BASE}/definitions`);
   },
-  startTestRun(identity: Identity, type: InspectType, definitionKey: string) {
+  startTestRun(identity: Identity, type: InspectType,
+    definitionKey: string,
+    variables: Record<string, unknown> = {}) {
     return post<InspectDetail>(identity, `${BASE}/test-runs`,
-      { type, definitionKey, variables: {} });
+      { type, definitionKey, variables });
   },
   testModels(identity: Identity) {
     return requestJson<{ items: InspectTestModel[]; total: number }>(

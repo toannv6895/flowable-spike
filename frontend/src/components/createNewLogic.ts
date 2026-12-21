@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { isRecord } from '../formspike/normalize';
 import { Locale, resolveLabel } from '../formspike/schema';
 import type { WorkspaceAppSummary } from './workspaceapp/api';
@@ -26,10 +27,22 @@ export interface CreateItem {
 }
 
 const KIND_LABEL: Record<CreateKind, string> = {
-  case: 'Case',
-  process: 'Process',
-  app: 'App',
+  get case() { return tr('work.kindCase'); },
+  get process() { return tr('work.kindProcess'); },
+  get app() { return tr('work.kindAppPage'); },
 };
+
+/** Badge loại hiện trên mọi mục Create New (wave1 ui-7). */
+export function createKindLabel(kind: CreateKind): string {
+  return KIND_LABEL[kind];
+}
+
+/** Hệ quả khi bấm: tạo instance mới hay mở trang ứng dụng. */
+function consequenceLabel(kind: CreateKind): string {
+  return kind === 'case' ? tr('work.createStartsCase')
+    : kind === 'process' ? tr('work.createStartsProcess')
+    : tr('work.createOpensPage');
+}
 
 /** GET /api/work/definitions: {items:[{kind,key,name,version,hasStartForm}]}. */
 export function normalizeDefinitions(payload: unknown): CreateItem[] {
@@ -51,7 +64,7 @@ export function normalizeDefinitions(payload: unknown): CreateItem[] {
       key,
       version: typeof item.version === 'number' ? item.version : undefined,
       hasStartForm: item.hasStartForm === true,
-      subtitle: KIND_LABEL[kind],
+      subtitle: consequenceLabel(kind),
     }];
   });
 }
@@ -66,7 +79,7 @@ export function appCreateItems(
     name: resolveLabel(page.label, locale) || app.appName,
     appUrl: app.urlSegment,
     pageUrl: page.urlSegment,
-    subtitle: app.appName,
+    subtitle: `${app.appName} · ${consequenceLabel('app')}`,
   })));
 }
 

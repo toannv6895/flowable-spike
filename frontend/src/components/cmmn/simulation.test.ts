@@ -196,7 +196,7 @@ describe('CmmnSimulation timer trigger', () => {
     expect(sim.state.status.slaTimer).toBe('completed');
     expect(sim.state.status.escalate).toBe('active');
     expect(sim.state.triggers).toEqual([]);
-    expect(sim.state.log.some((l) => l.note.includes('Timer occur'))).toBe(true);
+    expect(sim.state.log.some((l) => l.note.includes('Hết giờ chờ'))).toBe(true);
   });
 });
 

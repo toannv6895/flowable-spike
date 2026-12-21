@@ -325,6 +325,22 @@ describe('normalizeCmmnGraph / cmmnLocalProblems / helpers', () => {
     ]);
     expect(normalizeCmmnGraph({ hello: true })).toBeNull();
   });
+  it('content hỏng một phần không crash: node/edge null, NaN, props mảng', () => {
+    expect(normalizeCmmnGraph({ nodes: [null], edges: [] })).toBeNull();
+    const g = normalizeCmmnGraph({
+      nodes: [null, 'junk', {
+        id: 't', type: 'humanTask', label: { bad: true },
+        x: 'abc', y: {}, w: 'x', props: [1, 2],
+      }],
+      edges: [null, { id: 'e', source: 't', target: 't' }],
+      sentries: [null],
+    });
+    expect(g?.nodes).toHaveLength(1);
+    expect(Number.isFinite(g?.nodes[0].x)).toBe(true);
+    expect(Number.isFinite(g?.nodes[0].y)).toBe(true);
+    expect(g?.nodes[0].props).toEqual({});
+    expect(g?.edges).toEqual([]);
+  });
 
   it('báo thiếu ref đích, standardEvent lạ, sentry trùng', () => {
     const graph = fullGraph();
@@ -499,7 +515,7 @@ describe('CMMN parity: completion/case props/planning table/validate/diff', () =
     expect(messages).toContain('mapping in');
     expect(messages).toContain('ISO-8601');
     expect(messages).toContain('initiator');
-    expect(messages).toContain('type lạ');
+    expect(messages).toContain('có kiểu lạ');
     expect(messages).toContain('bị trùng');
     expect(messages).toContain('sai format điều kiện');
     expect(items.some((i) => i.nodeId === 'reviewLoan')).toBe(true);
@@ -532,6 +548,68 @@ describe('CMMN parity: completion/case props/planning table/validate/diff', () =
     expect(diff.some((d) => d.kind === 'change'
       && d.label.includes('formKey'))).toBe(true);
     expect(diff.some((d) => d.label.startsWith('Case:'))).toBe(true);
+  });
+});
+
+describe('diff normalization (mode switch is not an edit)', () => {
+  it('canvas round-trip defaults produce no diff', () => {
+    const lifecycle = {
+      nodes: [
+        { id: 'stage1', type: 'stage', label: 'Stage', x: 100, y: 80,
+          props: {} },
+        { id: 'task1', type: 'humanTask', label: 'Việc', x: 140, y: 140,
+          props: { parentId: 'stage1' } },
+        { id: 'mile1', type: 'milestone', label: 'Mốc', x: 340, y: 140,
+          props: { parentId: 'stage1' } },
+      ],
+      edges: [{ id: 'e1', kind: 'entry', source: 'task1', target: 'mile1' }],
+    } as unknown as CmmnGraph;
+    const canvas = {
+      nodes: [
+        { id: 'stage1', type: 'stage', label: 'Stage', x: 100, y: 80,
+          w: 460, h: 300, props: { parentId: undefined } },
+        { id: 'task1', type: 'humanTask', label: 'Việc', x: 140, y: 140,
+          props: { parentId: 'stage1', discretionary: false } },
+        { id: 'mile1', type: 'milestone', label: 'Mốc', x: 340, y: 140,
+          props: { parentId: 'stage1' } },
+      ],
+      edges: [{ id: 'e1', kind: 'entry', source: 'task1', target: 'mile1',
+        standardEvent: 'complete', label: '', condition: '' }],
+    } as unknown as CmmnGraph;
+    expect(cmmnDetailedDiff(lifecycle, canvas)).toEqual([]);
+  });
+
+  it('local problems flag malformed sentry condition', () => {
+    const graph = {
+      nodes: [
+        { id: 'stage1', type: 'stage', label: 'Stage', x: 0, y: 0,
+          props: {} },
+        { id: 'task1', type: 'humanTask', label: 'Việc', x: 0, y: 0,
+          props: { parentId: 'stage1', assignee: 'olivia',
+            lifecycleCondition: '${approved &&}' } },
+      ],
+      edges: [],
+    } as unknown as CmmnGraph;
+    expect(cmmnLocalProblemItems(graph).some(
+      (item) => item.message.includes('sai format điều kiện'))).toBe(true);
+  });
+
+  it('entry condition and its sentry edge are one problem row', () => {
+    const graph = {
+      nodes: [
+        { id: 'stage1', type: 'stage', label: 'Stage', x: 0, y: 0,
+          props: {} },
+        { id: 'task1', type: 'humanTask', label: 'Việc', x: 0, y: 0,
+          props: { parentId: 'stage1', assignee: 'olivia',
+            lifecycleCondition: '${approved &&}' } },
+      ],
+      edges: [{ id: 'e1', kind: 'entry', source: 'stage1',
+        target: 'task1', standardEvent: 'complete', label: '',
+        condition: '${approved &&}' }],
+    } as unknown as CmmnGraph;
+    const rows = cmmnLocalProblemItems(graph).filter(
+      (item) => item.message.includes('sai format điều kiện'));
+    expect(rows).toHaveLength(1);
   });
 });
 
@@ -733,12 +811,13 @@ describe('CMMN elements bổ sung: task variants/listeners/caseFileItem', () => 
     };
     const problems = cmmnLocalProblems(graph).join('\n');
     expect(problems).toContain('Service task "Svc"');
-    expect(problems).toContain('Script task "Scr"');
-    expect(problems).toContain('HTTP task "Http"');
+    expect(problems).toContain('Việc script "Scr"');
+    expect(problems).toContain('Việc HTTP "Http"');
     expect(problems).toContain('Signal event "Sig"');
     expect(problems).toContain('Variable event "Var"');
     expect(problems).toContain('Event listener "Gen"');
-    expect(problems).toContain('deploy sẽ bị chặn');
+    expect(problems).toContain('Vẫn triển khai được');
+    expect(problems).not.toContain('deploy sẽ bị chặn');
     expect(problems).toContain('repeating interval');
     // normalize giữ type mới
     const normalized = normalizeCmmnGraph(graph);
@@ -826,7 +905,7 @@ describe('applicability + completion-neutral + case roles', () => {
       caseProps: { caseRoles: 'reviewer:bad group' },
     };
     const problems = cmmnLocalProblems(bad).join('\n');
-    expect(problems).toContain('chưa bật Discretionary');
+    expect(problems).toContain('chưa bật Tùy chọn');
     expect(problems).toContain('sai format điều kiện');
     expect(problems).toContain('Case role "reviewer" group "bad group"');
     expect(cmmnLocalProblems(graph)
@@ -1036,6 +1115,27 @@ describe('runtime extension elements', () => {
       nodes: graph.nodes.map((n) => (n.id === 'auditCaseTask'
         ? { ...n, props: {} } : n)),
     };
-    expect(cmmnLocalProblems(bad).join(' ')).toContain('audit type');
+    expect(cmmnLocalProblems(bad).join(' '))
+      .toContain('Việc kiểm toán "Audit case" chưa có loại kiểm toán');
+  });
+});
+
+describe('wave1 dev round1 local problems', () => {
+  it('báo parent cycle + approval ref treo', () => {
+    const cyclic: CmmnGraph = {
+      nodes: [
+        { id: 's1', type: 'stage', label: 'S1', x: 0, y: 0,
+          props: { parentId: 's2' } },
+        { id: 's2', type: 'stage', label: 'S2', x: 0, y: 0,
+          props: { parentId: 's1' } },
+        { id: 'a1', type: 'humanTask', label: 'A1', x: 0, y: 0,
+          props: { parentId: 's1', assignee: 'olivia',
+            approvalApproveStageId: 'goneStage' } },
+      ],
+      edges: [],
+    };
+    const problems = cmmnLocalProblems(cyclic).join('\n');
+    expect(problems).toContain('vòng tròn');
+    expect(problems).toContain('không còn tồn tại');
   });
 });

@@ -88,3 +88,220 @@ describe('inspect logic', () => {
     ])).toEqual(['Review']);
   });
 });
+
+import {
+  formatLocalTime, formatLocalTimeWithSeconds,
+  isFinishedStatus, variablePreview,
+} from './logic';
+
+describe('inspect wave1 logic', () => {
+  it('clamps long variable values with expand affordance', () => {
+    const long = variablePreview('x'.repeat(500));
+    expect(long.isLong).toBe(true);
+    expect(long.text.length).toBeLessThan(170);
+    expect(variablePreview('short')).toEqual(
+      { text: 'short', isLong: false });
+    expect(variablePreview('y'.repeat(5000)).isLong).toBe(true);
+  });
+
+  it('formats ISO time as local readable time', () => {
+    const text = formatLocalTime('2026-12-20T03:46:13.707Z');
+    expect(text).not.toContain('T');
+    expect(text).not.toContain('Z');
+    expect(formatLocalTime(null)).toBe('—');
+    // Same-minute instances differ by seconds in the list row.
+    expect(formatLocalTimeWithSeconds('2026-12-20T03:46:13Z'))
+      .not.toBe(formatLocalTimeWithSeconds('2026-12-20T03:46:41Z'));
+  });
+
+  it('finished statuses are read-only', () => {
+    expect(isFinishedStatus('completed')).toBe(true);
+    expect(isFinishedStatus('terminated')).toBe(true);
+    expect(isFinishedStatus('running')).toBe(false);
+    expect(isFinishedStatus('suspended')).toBe(false);
+  });
+
+  it('wide DI flow wraps so fit-to-view text stays readable', () => {
+    const els = Array.from({ length: 8 }, (_, i) => ({
+      id: `n${i}`, name: `Node ${i}`, elementType: 'UserTask',
+      state: 'pending' as const, x: i * 220, y: 0, width: 160, height: 60,
+    }));
+    const links = els.slice(1).map((e, i) => ({
+      id: `f${i}`, sourceId: `n${i}`, targetId: e.id, kind: 'sequence',
+    }));
+    const { width, height } = layoutDiagram(els, links);
+    expect(width).toBeLessThan(760);
+    expect(height).toBeGreaterThan(200);
+  });
+});
+
+import {
+  identityLinkLabel, inspectHash, parseInspectHash,
+  variableTypeLabel,
+} from './logic';
+
+describe('inspect wave1b logic', () => {
+  it('deep-link hash round-trips and rejects other areas', () => {
+    expect(parseInspectHash('#/inspect')).toEqual({});
+    expect(parseInspectHash(inspectHash('process', 'a b')))
+      .toEqual({ type: 'process', id: 'a b' });
+    expect(parseInspectHash('#/inspect/case/xyz'))
+      .toEqual({ type: 'case', id: 'xyz' });
+    expect(parseInspectHash('#/tasks/open')).toBeNull();
+    expect(parseInspectHash('#/inspect/process')).toBeNull();
+  });
+
+  it('variable type and identity link labels are localized', () => {
+    // Default locale VI: no Java class names / raw link types.
+    expect(variableTypeLabel('Integer')).toBe('Số');
+    expect(variableTypeLabel('String')).toBe('Chuỗi');
+    expect(variableTypeLabel('Long')).toBe('Số');
+    expect(identityLinkLabel('starter')).toBe('Người bắt đầu');
+    expect(identityLinkLabel('unknown-kind')).toBe('');
+  });
+
+  it('stage steps flow in two columns instead of a tall strip', () => {
+    const steps = Array.from({ length: 6 }, (_, i) => ({
+      id: `s${i}`, name: `Step ${i}`, elementType: 'HumanTask',
+      kind: 'step' as const, parentId: 'stage',
+      state: 'pending' as const,
+    }));
+    const { placed, width, height } = layoutDiagram([
+      { id: 'stage', name: 'Stage', elementType: 'Stage',
+        kind: 'stage', state: 'current' },
+      ...steps,
+    ]);
+    const xs = new Set(placed.filter((e) => e.kind === 'step')
+      .map((e) => e.px));
+    expect(xs.size).toBe(2);
+    expect(width).toBeGreaterThan(400);
+    expect(height).toBeLessThan(420);
+  });
+
+  it('VI date renders day/month/year, not US order', () => {
+    const text = formatLocalTime('2026-12-21T03:00:00Z');
+    expect(text).toContain('21/12/2026');
+  });
+});
+
+import {
+  inspectRouteFromHash, LatestOnly, resolveInspectSelection,
+  sameInspectRoute,
+} from './logic';
+
+// adv-7 vòng 3: deep-link/reload phải mở đúng phiên trong hash ở
+// mọi vị trí list; hash không bị viết lại sang phiên đầu; link hỏng
+// không tự mở phiên khác; click row + back/forward nhất quán.
+describe('inspect deep-link selection (adv-7)', () => {
+  const newest = { type: 'process', id: 'newest' } as const;
+  const middle = { type: 'process', id: 'middle' } as const;
+  const oldest = { type: 'case', id: 'oldest' } as const;
+  const items = [newest, middle, oldest];
+  const decide = (over: Partial<Parameters<
+    typeof resolveInspectSelection>[0]> = {}) =>
+    resolveInspectSelection({
+      route: null, current: null, items, query: '',
+      searchSelection: false, autoSelect: true, ...over,
+    });
+
+  it('route parses target / no-selection / other area', () => {
+    expect(inspectRouteFromHash('#/inspect/process/oldest'))
+      .toEqual({ type: 'process', id: 'oldest' });
+    expect(inspectRouteFromHash(inspectHash('case', 'a b')))
+      .toEqual({ type: 'case', id: 'a b' });
+    expect(inspectRouteFromHash('#/inspect')).toBeNull();
+    expect(inspectRouteFromHash('#/tasks/open')).toBeUndefined();
+    expect(sameInspectRoute(oldest, { ...oldest })).toBe(true);
+    expect(sameInspectRoute(oldest, middle)).toBe(false);
+    expect(sameInspectRoute(oldest, null)).toBe(false);
+  });
+
+  it('cold-load opens the hash instance at every list position', () => {
+    for (const target of items) {
+      expect(decide({ route: target })).toEqual(
+        { kind: 'open-route', target });
+    }
+  });
+
+  it('deep-link outside the current page / empty list still opens', () => {
+    expect(decide({ route: oldest, items: [newest] })).toEqual(
+      { kind: 'open-route', target: oldest });
+    expect(decide({ route: oldest, items: [] })).toEqual(
+      { kind: 'open-route', target: oldest });
+  });
+
+  it('reload keeps the hash instance, never jumps to first', () => {
+    // current == route (sau click/cold-load) + reload list bất kỳ:
+    // keep, kể cả khi phiên không còn trong trang hiện tại.
+    expect(decide({ route: oldest, current: oldest }))
+      .toEqual({ kind: 'keep' });
+    expect(decide({
+      route: oldest, current: oldest, items: [newest, middle],
+    })).toEqual({ kind: 'keep' });
+    expect(decide({
+      route: oldest, current: oldest, items: [],
+    })).toEqual({ kind: 'keep' });
+  });
+
+  it('bogus route resolves to open-route, never open-first', () => {
+    // Fetch sẽ fail ở shell -> toast + trống + tắt autoSelect;
+    // decision không được thay bằng phiên đầu.
+    const bogus = { type: 'process', id: 'bogus' } as const;
+    expect(decide({ route: bogus })).toEqual(
+      { kind: 'open-route', target: bogus });
+    // Sau link hỏng, reload với hash #/inspect không tự mở phiên khác.
+    expect(decide({ route: null, autoSelect: false }))
+      .toEqual({ kind: 'none' });
+  });
+
+  it('no-id hash auto-selects first only on entry', () => {
+    expect(decide({})).toEqual(
+      { kind: 'open-first', target: newest, reason: 'auto' });
+    expect(decide({ items: [] })).toEqual({ kind: 'clear' });
+    expect(decide({ current: middle })).toEqual({ kind: 'keep' });
+  });
+
+  it('back/forward route changes open exactly that instance', () => {
+    // Click oldest (push) -> click newest (push) -> back -> forward.
+    expect(decide({ route: oldest, current: newest })).toEqual(
+      { kind: 'open-route', target: oldest });
+    expect(decide({ route: newest, current: oldest })).toEqual(
+      { kind: 'open-route', target: newest });
+    expect(decide({ route: oldest, current: newest })).toEqual(
+      { kind: 'open-route', target: oldest });
+  });
+
+  it('search change switches, other reloads do not override hash', () => {
+    const filtered = [newest];
+    expect(decide({
+      route: oldest, current: oldest, items: filtered,
+      query: 'new', searchSelection: true,
+    })).toEqual(
+      { kind: 'open-first', target: newest, reason: 'search' });
+    expect(decide({
+      route: oldest, current: oldest, items: [],
+      query: 'zzz', searchSelection: true,
+    })).toEqual({ kind: 'clear' });
+    expect(decide({
+      route: newest, current: newest, items: filtered,
+      query: 'new', searchSelection: true,
+    })).toEqual({ kind: 'keep' });
+    // Refresh/back khi search đang lọc: hash thắng, không nhảy phiên.
+    expect(decide({
+      route: oldest, current: oldest, items: filtered,
+      query: 'new', searchSelection: false,
+    })).toEqual({ kind: 'keep' });
+  });
+
+  it('latest-only guard drops stale reload/selection completions', () => {
+    const guard = new LatestOnly();
+    const firstReload = guard.next();
+    const secondReload = guard.next();
+    // Reload 1 (tiêu thụ deep-link cũ) xong muộn: bị bỏ, không đè.
+    expect(guard.isLatest(firstReload)).toBe(false);
+    expect(guard.isLatest(secondReload)).toBe(true);
+    const token = guard.current();
+    guard.invalidate();
+    expect(guard.isLatest(token)).toBe(false);
+  });
+});

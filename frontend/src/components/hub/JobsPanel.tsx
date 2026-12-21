@@ -6,10 +6,13 @@ import {
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
-import { IconBtn, toastError, toastSuccess } from '../ui';
+import {
+  IconBtn, toastError, toastSuccess, toastWarning,
+} from '../ui';
 import { HubJob, hubApi } from './api';
 import {
-  JOB_KINDS, JOB_KIND_LABELS, JobKind, formatDateTime, jobActions, jobTitle,
+  JOB_KINDS, JOB_KIND_LABELS, JobKind, bulkToastKind, formatDateTime,
+  jobActions, jobTitle, jobsEmptyTextKey,
 } from './logic';
 import {
   ACTION_ICONS, ACTION_LABELS, DueDateInput, HubEmpty, HubError, HubPager,
@@ -30,7 +33,9 @@ export function JobsPanel({ identity }: { identity: Identity }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<HubJob | null>(null);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
   const [nonce, setNonce] = useState(0);
+  const jobKey = (job: HubJob) => `${job.engine}|${job.kind}|${job.id}`;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -40,6 +45,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
         onlyException, page, perPage: PER_PAGE,
       });
       setItems(result.items);
+      setChecked(new Set());
       setTotal(result.total);
       setCounts(result.counts ?? {});
       setError(null);
@@ -73,11 +79,44 @@ export function JobsPanel({ identity }: { identity: Identity }) {
     setNonce((n) => n + 1);
   };
 
+  const runBulk = (action: 'retry' | 'delete') => {
+    const selected = items.filter((job) => checked.has(jobKey(job)));
+    if (selected.length === 0) return;
+    confirmWithReason({
+      title: `${action === 'retry'
+        ? tr('hub.bulkRetry') : tr('hub.bulkDelete')} (${selected.length})?`,
+      danger: action === 'delete',
+      okText: ACTION_LABELS[action],
+      onOk: async (reason) => {
+        try {
+          const result = await hubApi.jobsBulk(identity, action,
+            selected.map((job) => ({
+              engine: job.engine, kind: job.kind, id: job.id,
+            })), reason || undefined);
+          const bulkText = result.succeeded === 0
+            ? tr('hub.bulkAllFailed')
+            : `${tr('hub.bulkDone')} ${result.succeeded}`
+              + (result.failed > 0
+                ? ` · ${result.failed} ${tr('hub.bulkFailed')}` : '');
+          const kind = bulkToastKind(result.succeeded, result.failed);
+          if (kind === 'error') toastError(bulkText);
+          else if (kind === 'warning') toastWarning(bulkText);
+          else toastSuccess(bulkText);
+          setChecked(new Set());
+          setNonce((n) => n + 1);
+        } catch (bulkError) {
+          toastError(describeError(bulkError));
+          throw bulkError;
+        }
+      },
+    });
+  };
+
   const runAction = (job: HubJob, action: string) => {
     if (action === 'reschedule') {
       let dueDate = '';
       confirmWithReason({
-        title: `Reschedule ${jobTitle(job)}?`,
+        title: `${tr('hub.actionReschedule')} ${jobTitle(job)}?`,
         okText: tr('hub.reschedule'),
         extra: <DueDateInput onChange={(iso) => { dueDate = iso; }} />,
         onOk: async (reason) => {
@@ -98,7 +137,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
     if (action === 'retry') {
       let executeNow = true;
       confirmWithReason({
-        title: `Retry ${jobTitle(job)}?`,
+        title: `${tr('hub.actionRetry')} ${jobTitle(job)}?`,
         okText: tr('common.retry'),
         extra: (
           <Checkbox defaultChecked
@@ -150,7 +189,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
             { value: 'cmmn', label: 'CMMN' },
           ]}
           onChange={(value) => { setEngine(value); setPage(0); }} />
-        <Input className="hub-search" placeholder={tr('form.search')} aria-label={tr('form.search')}
+        <Input className="hub-search" placeholder={tr('hub.searchJobs')} aria-label={tr('hub.searchJobs')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
         <Checkbox checked={onlyException}
@@ -164,9 +203,44 @@ export function JobsPanel({ identity }: { identity: Identity }) {
         </IconBtn>
       </div>
       <HubError error={error} />
+      {items.length > 0 && (
+        <div className="hub-bulk-bar">
+          <Checkbox
+            aria-label={tr('hub.selectAll')}
+            checked={checked.size === items.length}
+            indeterminate={checked.size > 0
+              && checked.size < items.length}
+            onChange={(event) => setChecked(event.target.checked
+              ? new Set(items.map(jobKey)) : new Set())}>
+            {tr('hub.selectAll')}
+          </Checkbox>
+          {checked.size > 0 && (
+            <>
+              <span className="muted">
+                {tr('hub.selectedCount')} {checked.size}
+              </span>
+              <Button size="small" onClick={() => runBulk('retry')}>
+                {tr('hub.actionRetry')}
+              </Button>
+              <Button size="small" danger
+                onClick={() => runBulk('delete')}>
+                {tr('hub.actionDelete')}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
       <div className="hub-list" aria-busy={loading}>
         {items.map((job) => (
           <div key={`${job.kind}-${job.id}`} className="hub-row">
+            <Checkbox aria-label={`${tr('hub.selectAll')} ${jobTitle(job)}`}
+              checked={checked.has(jobKey(job))}
+              onChange={(event) => setChecked((prev) => {
+                const next = new Set(prev);
+                if (event.target.checked) next.add(jobKey(job));
+                else next.delete(jobKey(job));
+                return next;
+              })} />
             <button type="button" className="hub-row-main"
               onClick={() => { void openDetail(job); }}>
               <strong>{jobTitle(job)}</strong>
@@ -196,7 +270,19 @@ export function JobsPanel({ identity }: { identity: Identity }) {
             </span>
           </div>
         ))}
-        {!loading && items.length === 0 && <HubEmpty text="—" />}
+        {!loading && items.length === 0 && (() => {
+          const filtered = Boolean(query || onlyException || engine);
+          return (
+            <HubEmpty
+              text={tr(jobsEmptyTextKey(filtered, counts[kind]))}
+              actionLabel={filtered
+                ? tr('hub.clearFilters') : undefined}
+              onAction={filtered ? () => {
+                setQuery(''); setOnlyException(false); setEngine('');
+                setPage(0);
+              } : undefined} />
+          );
+        })()}
       </div>
       <HubPager page={page} perPage={PER_PAGE} total={total}
         onPage={setPage} />

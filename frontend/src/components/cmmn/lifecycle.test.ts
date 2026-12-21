@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CmmnGraph, defaultCmmnGraph, normalizeCmmnGraph } from './model';
+import {
+  CmmnGraph, defaultCmmnGraph, emptyCmmnGraph, normalizeCmmnGraph,
+} from './model';
 import {
   LIFECYCLE_AUTOMATION_DELEGATE, addLifecyclePreset, addLifecycleProcess,
   addLifecycleSentry, addLifecycleStage, addLifecycleStep,
@@ -7,6 +9,7 @@ import {
   expressionAssignee, insertEmailVariable, moveLifecycleProcess,
   moveLifecycleStep, moveLifecycleStepToProcess, patchAssigneeRouting,
   patchLifecycleNode, patchLifecycleSentry, projectLifecycle,
+  lifecycleBoardMinWidth, lifecycleStageColumns,
   regenerateLifecycleSentries, renameLifecycleNode,
 } from './lifecycle';
 import { cmmnGraphToXml, cmmnXmlToGraph } from './xml';
@@ -399,9 +402,153 @@ describe('Lifecycle projection', () => {
     expect(g?.nodes[0].props.script).toBeUndefined();
   });
 
+  it('new case starts as an empty plan model, no loan template', () => {
+    expect(emptyCmmnGraph()).toEqual({ nodes: [], edges: [] });
+    const p = projectLifecycle(emptyCmmnGraph());
+    expect(p.primary).toHaveLength(0);
+    expect(p.orphans).toHaveLength(0);
+  });
+
   it('default graph chiếu được một stage', () => {
     const p = projectLifecycle(defaultCmmnGraph());
     expect(p.primary).toHaveLength(1);
     expect(p.primary[0].steps.length).toBeGreaterThan(0);
+  });
+});
+
+describe('wave1 dev round1 regressions', () => {
+  it('stage/fragment lồng nhau hiện đúng cấp, step không orphan', () => {
+    const nested: CmmnGraph = {
+      nodes: [
+        { id: 's1', type: 'stage', label: 'S1', x: 0, y: 0, props: {} },
+        { id: 's2', type: 'stage', label: 'S2', x: 0, y: 0, props: { parentId: 's1' } },
+        { id: 't1', type: 'humanTask', label: 'T1', x: 0, y: 0, props: { parentId: 's2' } },
+        { id: 'f1', type: 'planFragment', label: 'F1', x: 0, y: 0, props: { parentId: 's1' } },
+        { id: 'f2', type: 'planFragment', label: 'F2', x: 0, y: 0, props: { parentId: 'f1' } },
+        { id: 't2', type: 'humanTask', label: 'T2', x: 0, y: 0, props: { parentId: 'f2' } },
+      ],
+      edges: [],
+    };
+    const p = projectLifecycle(nested);
+    expect(p.primary.map((stage) => stage.node.id)).toEqual(['s1']);
+    expect(p.primary[0].steps.map((step) => step.node.id).sort())
+      .toEqual(['t1', 't2']);
+    expect(p.orphans).toEqual([]);
+    expect(p.primary[0].processes.find((g) => g.id === 's2')?.nestedStage)
+      .toBe(true);
+    expect(p.primary[0].processes.find((g) => g.id === 'f2')?.depth).toBe(2);
+    expect(p.advancedCount).toBeGreaterThan(0);
+  });
+
+  it('xoá stage đích xoá approval/return ref treo', () => {
+    const g: CmmnGraph = {
+      nodes: [
+        { id: 's1', type: 'stage', label: 'S1', x: 0, y: 0, props: {} },
+        { id: 's2', type: 'stage', label: 'S2', x: 0, y: 0, props: {} },
+        { id: 'a1', type: 'humanTask', label: 'A1', x: 0, y: 0,
+          props: { parentId: 's1', approvalApproveStageId: 's2',
+            approvalRejectStageId: 's2' } },
+        { id: 'alt', type: 'stage', label: 'Alt', x: 0, y: 0,
+          props: { lifecycleKind: 'alternate', lifecycleReturnStageId: 's2' } },
+      ],
+      edges: [],
+    };
+    const next = deleteLifecycleNode(g, 's2');
+    const a1 = next.nodes.find((n) => n.id === 'a1');
+    expect(a1?.props.approvalApproveStageId).toBeUndefined();
+    expect(a1?.props.approvalRejectStageId).toBeUndefined();
+    expect(next.nodes.find((n) => n.id === 'alt')
+      ?.props.lifecycleReturnStageId).toBeUndefined();
+  });
+});
+
+describe('lifecycle board columns (regression qa-ui-3)', () => {
+  it('cột stage cap 280px, 1 stage không giãn hết board', () => {
+    expect(lifecycleStageColumns(1)).toBe('minmax(320px, 1fr) 120px');
+    expect(lifecycleStageColumns(2)).toContain('repeat(2, minmax(220px, 1fr))');
+    expect(lifecycleStageColumns(6)).toContain('repeat(6, minmax(220px, 1fr))');
+    expect(lifecycleBoardMinWidth(1)).toBe(220 + 120 + 12 + 32);
+    expect(lifecycleBoardMinWidth(6)).toBe(6 * 220 + 120 + 6 * 12 + 32);
+  });
+});
+
+describe('wave1 delete refs + duplicate sentry', () => {
+  const graph: CmmnGraph = {
+    nodes: [
+      { id: 's1', type: 'stage', label: 'S1', x: 0, y: 0, props: {} },
+      { id: 'frag1', type: 'planFragment', label: 'Frag', x: 0, y: 0,
+        props: { parentId: 's1' } },
+      { id: 'step1', type: 'humanTask', label: 'Step', x: 0, y: 0,
+        props: { parentId: 'frag1' } },
+      { id: 'owner', type: 'humanTask', label: 'Owner', x: 0, y: 0,
+        props: { parentId: 's1' } },
+      { id: 'disc1', type: 'humanTask', label: 'Disc', x: 0, y: 0,
+        props: { parentId: 's1', discretionary: true,
+          discretionaryParentId: 'owner' } },
+    ],
+    edges: [],
+  };
+  it('xoá plan fragment reparent step về stage cha', () => {
+    const next = deleteLifecycleNode(graph, 'frag1');
+    expect(next.nodes.find((n) => n.id === 'step1')?.props.parentId)
+      .toBe('s1');
+  });
+  it('xoá discretionary owner tắt discretionary, không ref treo', () => {
+    const next = deleteLifecycleNode(graph, 'owner');
+    const disc = next.nodes.find((n) => n.id === 'disc1');
+    expect(disc?.props.discretionaryParentId).toBeUndefined();
+    expect(disc?.props.discretionary).toBe(false);
+  });
+  it('thêm sentry trùng bị chặn ngay', () => {
+    const once = addLifecycleSentry(graph, 'owner', 'step1');
+    const twice = addLifecycleSentry(once, 'owner', 'step1');
+    expect(twice.edges).toHaveLength(once.edges.length);
+  });
+});
+
+describe('preset bước người không gắn form ngầm', () => {
+  it('humanForm/approval mới không có formKey loanApplication', () => {
+    for (const preset of ['humanForm', 'approval'] as const) {
+      const added = addLifecyclePreset(graph(), 'intake', preset);
+      const node = added.graph.nodes.find((n) => n.id === added.id);
+      expect(node?.props.formKey).toBeUndefined();
+    }
+  });
+});
+
+describe('wave1 new-vote presets (ui-2)', () => {
+  it('milestone/userEvent/discretionary thêm được từ Lifecycle', () => {
+    const base: CmmnGraph = { nodes: [
+      { id: 's1', type: 'stage', label: 'S1', x: 0, y: 0, props: {} },
+    ], edges: [] };
+    const m = addLifecyclePreset(base, 's1', 'milestone');
+    expect(m.graph.nodes.find((n) => n.id === m.id)?.type).toBe('milestone');
+    const u = addLifecyclePreset(base, 's1', 'userEvent');
+    expect(u.graph.nodes.find((n) => n.id === u.id)?.type)
+      .toBe('userEventListener');
+    const d = addLifecyclePreset(base, 's1', 'discretionary');
+    const dn = d.graph.nodes.find((n) => n.id === d.id);
+    expect(dn?.props.discretionary).toBe(true);
+    expect(dn?.props.discretionaryParentId).toBe('s1');
+  });
+});
+
+describe('regression diagram layout từ Lifecycle', () => {
+  it('thêm Mốc + Sự kiện + Tùy chọn + Việc người: stage giãn ôm hết, sentry generated không nhãn Lifecycle', () => {
+    let g: CmmnGraph = { nodes: [], edges: [] };
+    const stage = addLifecycleStage(g); g = stage.graph;
+    for (const preset of ['milestone', 'userEvent', 'discretionary', 'humanForm'] as const) {
+      g = addLifecyclePreset(g, stage.id, preset).graph;
+    }
+    const stageNode = g.nodes.find((n) => n.id === stage.id)!;
+    const children = g.nodes.filter((n) => n.props.parentId === stage.id);
+    expect(children).toHaveLength(4);
+    for (const child of children) {
+      expect(child.y).toBeGreaterThanOrEqual(stageNode.y);
+      // humanTask/event cao 80, milestone 56: đáy node trong stage.
+      expect(child.y + 80).toBeLessThanOrEqual(stageNode.y + (stageNode.h ?? 0));
+    }
+    expect(g.edges.filter((e) => e.generated)
+      .every((e) => !e.label)).toBe(true);
   });
 });

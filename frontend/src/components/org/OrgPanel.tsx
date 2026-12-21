@@ -20,6 +20,7 @@ import {
   RESOLVE_RULES,
 } from './types';
 import { AccessPanel } from '../AccessPanel';
+import { friendlyErrorText } from '../errorText';
 
 // Organization: cây unit · bảng position/user/delegate · resolve/approval.
 // Gọi API thật trước; API chưa có thì seed fallback (dot vàng) để xem/sửa
@@ -802,7 +803,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                       </p>
                     )}
                     {approval.reasons.map((reason, index) => (
-                      <p key={index} className="muted org-audit">{reason}</p>
+                      <p key={index} className="muted org-audit">{friendlyErrorText(reason)}</p>
                     ))}
                     {Object.entries(approval.extra).map(([key, value]) => (
                       <p key={key} className="org-kv">

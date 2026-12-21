@@ -4,7 +4,7 @@
 // xét standardEvent của source + ifPart condition theo biến; exit
 // sentry kết thúc target; completionCondition kết thúc stage/fragment.
 // Không chạy service/process/case/decision thật.
-import { t as tr } from '../../i18n';
+import { MessageKey, t as tr } from '../../i18n';
 import { CmmnGraph, CmmnNode, isContainer } from './model';
 
 export type CmmnSimStatus =
@@ -13,7 +13,33 @@ export type CmmnSimStatus =
 export interface CmmnSimLogEntry {
   nodeId: string;
   label: string;
+  /** Rendered at creation (tests/logs); UI renders from noteKey so a
+   * locale switch re-languages entries already in the log. */
   note: string;
+  noteKey?: MessageKey;
+  noteParams?: readonly unknown[];
+  status?: CmmnSimStatus;
+}
+
+interface SimNote {
+  key: MessageKey;
+  params?: readonly unknown[];
+}
+
+const STATUS_LABEL_KEYS: Record<CmmnSimStatus, MessageKey> = {
+  available: 'caseViewLogic.ready',
+  active: 'common.running',
+  completed: 'common.done',
+  terminated: 'caseViewLogic.stopped',
+  waiting: 'caseViewLogic.waiting',
+};
+
+/** Log note in the current locale (status suffix included). */
+export function renderSimLogNote(entry: CmmnSimLogEntry): string {
+  if (!entry.noteKey) return entry.note;
+  const note = tr(entry.noteKey, entry.noteParams);
+  return entry.status
+    ? `${note} → ${tr(STATUS_LABEL_KEYS[entry.status])}` : note;
 }
 
 export interface CmmnSimTrigger {
@@ -115,7 +141,7 @@ export class CmmnSimulation {
   reset(variables?: Record<string, unknown>): CmmnSimState {
     if (variables) this.variables = { ...variables };
     this.state = this.freshState();
-    this.log('', 'Case', tr('cmmn.startSimulation'));
+    this.log('', 'Case', { key: 'cmmn.startSimulation' });
     this.activateEligible();
     this.refreshDone();
     return this.state;
@@ -133,15 +159,17 @@ export class CmmnSimulation {
     if (EVENT_TYPES.has(node.type)
       && (status === 'available' || status === 'active')) {
       this.setStatus(node, 'completed',
-        node.type === 'timerEvent' ? 'Timer occur'
-          : node.type === 'caseFileItem' ? 'Case file item create'
-            : 'Event occur');
+        node.type === 'timerEvent' ? { key: 'cmmn.simTimerOccur' }
+          : node.type === 'caseFileItem'
+            ? { key: 'cmmn.simCaseFileCreate' }
+            : { key: 'cmmn.simEventOccur' });
     } else if (status === 'available') {
       this.setStatus(node, 'active',
-        node.props.discretionary ? 'Plan discretionary item' : 'Manual start');
+        node.props.discretionary ? { key: 'cmmn.simPlanDiscretionary' }
+          : { key: 'cmmn.simManualStart' });
       if (isContainer(node.type)) this.activateChildren(node);
     } else if (status === 'active' && !isContainer(node.type)) {
-      this.setStatus(node, 'completed', tr('cmmn.manualCompletion'));
+      this.setStatus(node, 'completed', { key: 'cmmn.manualCompletion' });
     } else {
       return this.state;
     }
@@ -161,7 +189,7 @@ export class CmmnSimulation {
     for (const node of this.graph.nodes) {
       if (this.state.status[node.id] !== 'active') continue;
       if (EVENT_TYPES.has(node.type) || isContainer(node.type)) continue;
-      this.setStatus(node, 'completed', tr('common.complete'));
+      this.setStatus(node, 'completed', { key: 'common.complete' });
       progressed = true;
     }
     if (this.completeStages()) progressed = true;
@@ -169,7 +197,8 @@ export class CmmnSimulation {
     this.afterChange();
     if (JSON.stringify(this.state.status) !== before) progressed = true;
     if (progressed) this.state.stepCount += 1;
-    else this.log('', 'Case', tr('cmmn.noProgressWaitingForTriggerVariables'));
+    else this.log('', 'Case',
+      { key: 'cmmn.noProgressWaitingForTriggerVariables' });
     this.refreshDone();
     return this.state;
   }
@@ -180,18 +209,26 @@ export class CmmnSimulation {
     return { status, triggers: [], firedEdges: [], log: [], stepCount: 0, done: false };
   }
 
-  private log(nodeId: string, label: string, note: string): void {
-    this.state.log.push({ nodeId, label, note });
+  private log(nodeId: string, label: string, note: SimNote,
+      status?: CmmnSimStatus): void {
+    const entry: CmmnSimLogEntry = {
+      nodeId, label, note: '', noteKey: note.key,
+      noteParams: note.params, status,
+    };
+    entry.note = renderSimLogNote(entry);
+    this.state.log.push(entry);
   }
 
-  private setStatus(node: CmmnNode, status: CmmnSimStatus, note: string): void {
+  private setStatus(node: CmmnNode, status: CmmnSimStatus,
+      note: SimNote): void {
     if (this.state.status[node.id] === status) return;
     this.state.status[node.id] = status;
-    this.log(node.id, node.label, `${note} → ${status}`);
+    this.log(node.id, node.label, note, status);
     if (status === 'terminated') {
       for (const child of this.childrenOf(node.id)) {
         if (!['completed', 'terminated'].includes(this.state.status[child.id])) {
-          this.setStatus(child, 'terminated', tr('cmmn.parentEnds', [node.label]));
+          this.setStatus(child, 'terminated',
+            { key: 'cmmn.parentEnds', params: [node.label] });
         }
       }
     }
@@ -253,11 +290,13 @@ export class CmmnSimulation {
     }
     if (node.props.discretionary || node.props.manualActivation) {
       this.setStatus(node, 'available',
-        node.props.discretionary ? tr('cmmn.discretionaryWaitingForPlan') : tr('cmmn.waitingForManualStart'));
+        node.props.discretionary
+          ? { key: 'cmmn.discretionaryWaitingForPlan' }
+          : { key: 'cmmn.waitingForManualStart' });
     } else if (EVENT_TYPES.has(node.type)) {
-      this.setStatus(node, 'available', tr('common.waitingForTrigger'));
+      this.setStatus(node, 'available', { key: 'common.waitingForTrigger' });
     } else {
-      this.setStatus(node, 'active', tr('common.activate'));
+      this.setStatus(node, 'active', { key: 'common.activate' });
       if (isContainer(node.type)) this.activateChildren(node);
     }
   }
@@ -281,7 +320,8 @@ export class CmmnSimulation {
       const condition = stage.props.completionCondition;
       if (condition
         && evalCmmnCondition(condition, this.variables) === true) {
-        this.setStatus(stage, 'completed', `Completion ${condition}`);
+        this.setStatus(stage, 'completed',
+          { key: 'cmmn.simCompletionCondition', params: [condition] });
         progressed = true;
         continue;
       }
@@ -293,7 +333,7 @@ export class CmmnSimulation {
       if (pool.length > 0 && pool.every((child) => (
         ['completed', 'terminated'].includes(this.state.status[child.id])
       ))) {
-        this.setStatus(stage, 'completed', 'Auto-complete');
+        this.setStatus(stage, 'completed', { key: 'cmmn.simAutoComplete' });
         progressed = true;
       }
     }
@@ -311,8 +351,10 @@ export class CmmnSimulation {
       if (!this.state.firedEdges.includes(edge.id)) {
         this.state.firedEdges.push(edge.id);
       }
-      this.setStatus(target, 'terminated',
-        tr('cmmn.exitSentryFrom', [this.byId.get(edge.source)?.label || edge.source]));
+      this.setStatus(target, 'terminated', {
+        key: 'cmmn.exitSentryFrom',
+        params: [this.byId.get(edge.source)?.label || edge.source],
+      });
     }
   }
 
@@ -344,8 +386,9 @@ export class CmmnSimulation {
       ['completed', 'terminated'].includes(this.state.status[node.id])
     ));
     if (this.state.done
-      && !this.state.log.some((entry) => entry.note === tr('cmmn.caseCompleted'))) {
-      this.log('', 'Case', tr('cmmn.caseCompleted'));
+      && !this.state.log.some(
+        (entry) => entry.noteKey === 'cmmn.caseCompleted')) {
+      this.log('', 'Case', { key: 'cmmn.caseCompleted' });
     }
   }
 }
