@@ -85,7 +85,11 @@ class ModelingSliceBTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(org.springframework.test.web.servlet.request
+                        .MockMvcRequestBuilders.get("/")
+                        .header("X-Groups", "access-modeling-write,access-design"))
+                .build();
     }
 
     // --- 1. completion-neutral + case roles ---
@@ -486,7 +490,55 @@ class ModelingSliceBTest {
                   {"id":"e1","kind":"entry","source":"listener","target":"after","standardEvent":"occur"},
                   {"id":"e2","kind":"entry","source":"timer","target":"timed","standardEvent":"occur"}],
                  "caseProps":{}}
-                """, null);
+                """, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL"
+                             xmlns:flowable="http://flowable.org/cmmn"
+                             targetNamespace="http://example.com/spike">
+                  <case id="%s" name="Sim">
+                    <casePlanModel id="plan" name="Plan" autoComplete="true">
+                      <planItem id="pi_stage1" definitionRef="stage1"/>
+                      <stage id="stage1" name="Stage">
+                        <planItem id="pi_main" definitionRef="main"/>
+                        <planItem id="pi_listener" definitionRef="listener"/>
+                        <planItem id="pi_after" definitionRef="after">
+                          <entryCriterion id="e1_criterion" sentryRef="e1"/>
+                        </planItem>
+                        <planItem id="pi_timer" definitionRef="timer"/>
+                        <planItem id="pi_timed" definitionRef="timed">
+                          <entryCriterion id="e2_criterion" sentryRef="e2"/>
+                        </planItem>
+                        <sentry id="e1">
+                          <planItemOnPart id="e1_onPart" sourceRef="pi_listener">
+                            <standardEvent>occur</standardEvent>
+                          </planItemOnPart>
+                        </sentry>
+                        <sentry id="e2">
+                          <planItemOnPart id="e2_onPart" sourceRef="pi_timer">
+                            <standardEvent>occur</standardEvent>
+                          </planItemOnPart>
+                        </sentry>
+                        <planningTable id="stage1_planningTable">
+                          <discretionaryItem id="di_extra" definitionRef="extra"/>
+                        </planningTable>
+                        <humanTask id="main" name="Main"/>
+                        <task id="extra" name="Extra" flowable:type="script"
+                              flowable:scriptFormat="groovy">
+                          <extensionElements>
+                            <flowable:script>bonus = 5</flowable:script>
+                          </extensionElements>
+                        </task>
+                        <userEventListener id="listener" name="Go"/>
+                        <humanTask id="after" name="After"/>
+                        <timerEventListener id="timer" name="Wait">
+                          <timerExpression><![CDATA[PT30S]]></timerExpression>
+                        </timerEventListener>
+                        <humanTask id="timed" name="Timed"/>
+                      </stage>
+                    </casePlanModel>
+                  </case>
+                </definitions>
+                """.formatted(key));
         JsonNode state = simStep("cmmn", key, Map.of());
         assertThat(state.path("status").path("stage1").asText())
                 .isEqualTo("active");
@@ -566,6 +618,11 @@ class ModelingSliceBTest {
     }
 
     private String startCmmn(String key, String body) throws Exception {
+        // Start never deploys implicitly (wave1 runtime-1): deploy first.
+        mockMvc.perform(post(BASE + "/cmmn/" + key + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS, WRITE))
+                .andExpect(status().isOk());
         MvcResult result = mockMvc.perform(post(BASE + "/cmmn/" + key
                         + "/start")
                         .header(USER, "olivia").header(TENANT, "default")

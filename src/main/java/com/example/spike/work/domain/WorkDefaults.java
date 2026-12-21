@@ -17,6 +17,12 @@ public final class WorkDefaults {
     /** Candidate group of the sample rework task (claimable, unassigned). */
     public static final String SAMPLE_CANDIDATE_GROUP = "approvers";
     public static final String SYSTEM_ACTOR = "system";
+    /**
+     * Upper bound for one save/complete variables payload (rough
+     * serialized size). Form values are small; files go through the
+     * document endpoints, not variables.
+     */
+    public static final int MAX_VARIABLES_BYTES = 256_000;
 
     private WorkDefaults() {
     }

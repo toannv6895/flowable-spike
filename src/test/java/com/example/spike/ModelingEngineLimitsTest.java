@@ -63,7 +63,11 @@ class ModelingEngineLimitsTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(org.springframework.test.web.servlet.request
+                        .MockMvcRequestBuilders.get("/")
+                        .header("X-Groups", "access-modeling-write,access-design"))
+                .build();
     }
 
     // --- multiple event ---
@@ -842,8 +846,28 @@ class ModelingEngineLimitsTest {
                   {"id":"subCase","type":"caseTask","label":"Run case",
                    "props":{"caseKey":"%s"}}],
                  "edges":[],"sentries":[],"caseProps":{}}
-                """.formatted(childProcessKey, childCaseKey), null);
+                """.formatted(childProcessKey, childCaseKey),
+                cmmnXml(caseKey, """
+                  <casePlanModel id="plan" name="Plan" autoComplete="true">
+                    <planItem id="pi_proc" definitionRef="proc"/>
+                    <planItem id="pi_subCase" definitionRef="subCase"/>
+                    <processTask id="proc" name="Run process"
+                                 flowable:processRef="%s"/>
+                    <caseTask id="subCase" name="Run case"
+                              flowable:caseRef="%s"/>
+                  </casePlanModel>
+                  """.formatted(childProcessKey, childCaseKey), ""));
 
+        // Children start for real from their deployed definitions;
+        // simulation/start never deploy implicitly (wave1 runtime-1).
+        mockMvc.perform(post(BASE + "/bpmn/" + childProcessKey + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS, WRITE))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(BASE + "/cmmn/" + childCaseKey + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS, WRITE))
+                .andExpect(status().isOk());
         JsonNode state = simStep("cmmn", caseKey,
                 Map.of("variables", Map.of("amount", 7)));
         assertThat(state.path("status").path("proc").asText())

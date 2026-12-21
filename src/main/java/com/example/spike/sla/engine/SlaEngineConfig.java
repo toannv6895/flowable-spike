@@ -10,12 +10,14 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 /**
  * SLA engine wiring: enables the timer poller scheduling and registers the
  * SLA job handler on the process engine. The Flowable async executor is
- * activated only in {@code sla.timer.mode=flowable-job} — this configurer is
- * the single source of truth for that flag (application.properties no longer
- * sets flowable.async-executor-activate), so poller mode keeps the executor
- * off exactly as before. Note that in flowable-job mode the executor also
- * runs ordinary BPMN async continuations/timer events, which is the normal
- * Flowable deployment shape.
+ * ALWAYS activated: it runs ordinary BPMN/CMMN async continuations and
+ * timer events, which must fire on their own in every deployment shape
+ * (wave1b inspect runtime-2: coupling it to sla.timer.mode left timers
+ * and async jobs stuck forever in the default poller mode, and failed
+ * jobs never reached dead-letter). {@code sla.timer.mode} now only
+ * selects how SLA timers themselves fire — DB poller rows (no Flowable
+ * job exists, so the executor cannot double-fire them) or Flowable
+ * timer jobs through {@code SlaTimerJobHandler}.
  */
 @Configuration
 @EnableScheduling
@@ -30,7 +32,9 @@ public class SlaEngineConfig {
             // addJobHandler NPEs before the jobHandlers map is initialised;
             // customJobHandlers is the pre-init registration list.
             configuration.setCustomJobHandlers(java.util.List.of(slaTimerJobHandler));
-            configuration.setAsyncExecutorActivate(TimerModes.isFlowableJob(mode));
+            // Validate the mode value, but never gate the executor on it.
+            TimerModes.requireValid(mode);
+            configuration.setAsyncExecutorActivate(true);
         };
     }
 }

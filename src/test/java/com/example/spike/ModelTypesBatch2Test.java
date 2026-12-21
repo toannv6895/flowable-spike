@@ -686,6 +686,11 @@ class ModelTypesBatch2Test {
                   </cmmn:case>
                 </cmmn:definitions>
                 """);
+        // Deploy is deliberate and separate from CMMN start; deploy
+        // first (also proves the decision-service reference validates:
+        // creditService + its packaged creditDecision exist here).
+        postJson("/api/modeling/definitions/cmmn/creditCase/deploy",
+                "olivia", DESIGNER, "{}");
         JsonNode caseStarted = postJson(
                 "/api/modeling/definitions/cmmn/creditCase/start",
                 "olivia", DESIGNER, "{\"variables\":{\"salary\":2000}}");

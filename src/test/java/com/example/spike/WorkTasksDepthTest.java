@@ -20,13 +20,33 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest
 class WorkTasksDepthTest {
     @Autowired private WebApplicationContext context;
+    @Autowired private com.example.spike.org.infrastructure.persistence.UserProfileRepository users;
     private final ObjectMapper mapper = new ObjectMapper();
     private MockMvc mockMvc;
     private final String tenant = "work-depth-" + System.nanoTime();
 
     @BeforeEach void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        seedUsers("olivia", "director1", "manager1");
     }
+
+    // Directory seed (wave1b runtime-1): assignee/watcher must be
+    // known users of the tenant, fail-closed.
+    private void seedUsers(String... userIds) {
+        for (String userId : userIds) {
+            if (users.findByTenantIdAndUserId(tenant, userId)
+                    .isEmpty()) {
+                var profile = new com.example.spike.org.infrastructure
+                        .persistence.UserProfile();
+                profile.setTenantId(tenant);
+                profile.setUserId(userId);
+                profile.setDisplayName(userId);
+                profile.setActive(true);
+                users.save(profile);
+            }
+        }
+    }
+
 
     private AbstractMockHttpServletRequestBuilder as(
             AbstractMockHttpServletRequestBuilder b, String user) {
@@ -53,7 +73,7 @@ class WorkTasksDepthTest {
                 .andExpect(jsonPath("$.audit").doesNotExist());
         // other tenant 404
         mockMvc.perform(get("/api/work/tasks/" + taskId)
-                        .header("X-User", "olivia").header("X-Tenant", "other")
+                        .header("X-User", "olivia").header("X-Tenant", "other-tenant-xyz")
                         .header("X-Groups", "access-forms"))
                 .andExpect(status().isNotFound());
         // comment + mention, subtask, document, watcher
@@ -94,6 +114,12 @@ class WorkTasksDepthTest {
                     .contentType(MediaType.APPLICATION_JSON).content(payload))
                     .andExpect(status().isOk());
         }
+        // Wave-1 authz: abandon needs assignee/owner/admin, so
+        // claim the unclaimed task back before abandoning it.
+        mockMvc.perform(as(post("/api/work/tasks/" + taskId + "/claim"), "olivia")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk());
         mockMvc.perform(as(post("/api/work/tasks/" + taskId + "/actions"), "olivia")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"action\":\"abandon\",\"reason\":\"test cleanup\"}"))

@@ -253,7 +253,7 @@ public class WorkspaceAppConfigService {
         }
         List<WorkspaceAppPageMount> pages = List.of(
                 new WorkspaceAppPageMount("operationsDashboard", "dashboard",
-                        "Bảng điều hành", "Dashboard", 10, List.of()),
+                        "Bảng điều khiển", "Dashboard", 10, List.of()),
                 new WorkspaceAppPageMount("slaDefinitionsPage", "sla",
                         "SLA", "SLA", 20, List.of()),
                 new WorkspaceAppPageMount("loanCasePage", "loan-case",

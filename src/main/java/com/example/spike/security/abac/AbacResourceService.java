@@ -15,12 +15,15 @@ import com.example.spike.security.abac.AbacModels.ResourceContext;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.cmmn.api.runtime.CaseInstance;
+import org.flowable.engine.HistoryService;
 import org.flowable.engine.RuntimeService;
 import org.flowable.engine.TaskService;
 import org.flowable.engine.runtime.ProcessInstance;
 import org.flowable.identitylink.api.IdentityLink;
+import org.flowable.identitylink.api.IdentityLinkInfo;
 import org.flowable.identitylink.api.IdentityLinkType;
 import org.flowable.task.api.Task;
+import org.flowable.task.api.history.HistoricTaskInstance;
 import org.springframework.stereotype.Service;
 
 /**
@@ -41,17 +44,60 @@ public class AbacResourceService {
     private final RuntimeService runtimeService;
     private final CmmnRuntimeService cmmnRuntimeService;
     private final ModelingDefinitionRepository definitions;
+    private final HistoryService historyService;
 
     public AbacResourceService(TaskService taskService,
                                CmmnTaskService cmmnTaskService,
                                RuntimeService runtimeService,
                                CmmnRuntimeService cmmnRuntimeService,
-                               ModelingDefinitionRepository definitions) {
+                               ModelingDefinitionRepository definitions,
+                           HistoryService historyService) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.runtimeService = runtimeService;
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.definitions = definitions;
+        this.historyService = historyService;
+    }
+
+    /**
+     * ABAC context for a completed (historic) task, so task.view
+     * policies apply to completed rows/detail exactly like open
+     * tasks. Definition key comes from the historic definition id
+     * ({@code key:version:id}); variables/identity links come from
+     * history. Best-effort: missing history degrades to owner/
+     * assignee only, never to unrestricted when a policy key is
+     * still discoverable from the definition.
+     */
+    public ResourceContext forHistoricTask(String tenant,
+                                           HistoricTaskInstance task) {
+        boolean cmmn = task.getScopeDefinitionId() != null
+                && task.getProcessDefinitionId() == null;
+        String definitionId = cmmn ? task.getScopeDefinitionId()
+                : task.getProcessDefinitionId();
+        String definitionKey = definitionId == null ? null
+                : definitionId.split(":", 2)[0];
+        Map<String, Object> variables = new LinkedHashMap<>();
+        try {
+            historyService.createHistoricVariableInstanceQuery()
+                    .taskId(task.getId()).list()
+                    .forEach(v -> variables.put(v.getVariableName(),
+                            v.getValue()));
+            if (task.getProcessInstanceId() != null) {
+                historyService.createHistoricVariableInstanceQuery()
+                        .processInstanceId(task.getProcessInstanceId())
+                        .list().forEach(v -> variables.putIfAbsent(
+                                v.getVariableName(), v.getValue()));
+            }
+        } catch (RuntimeException ignored) {
+            // History variables are best-effort for ABAC context.
+        }
+        List<? extends IdentityLinkInfo> links = safeLinks(() -> historyService
+                .getHistoricIdentityLinksForTask(task.getId()));
+        return build(tenant, "task", task.getId(), definitionKey,
+                cmmn ? "cmmn" : "bpmn", task.getOwner(),
+                task.getAssignee(), links,
+                text(variables, "initiator", "srInitiator"), variables);
     }
 
     public ResourceContext forTask(String tenant, Task task, boolean cmmn) {
@@ -155,14 +201,14 @@ public class AbacResourceService {
     private ResourceContext build(String tenant, String type, String id,
                                   String definitionKey, String modelType,
                                   String owner, String assignee,
-                                  List<IdentityLink> links,
+                                  List<? extends IdentityLinkInfo> links,
                                   String initiator,
                                   Map<String, Object> variables) {
         List<String> candidateUsers = new ArrayList<>();
         List<String> candidateGroups = new ArrayList<>();
         List<String> participants = new ArrayList<>();
         List<String> watchers = new ArrayList<>();
-        for (IdentityLink link : links == null ? List.<IdentityLink>of()
+        for (IdentityLinkInfo link : links == null ? List.<IdentityLinkInfo>of()
                 : links) {
             String user = link.getUserId();
             String group = link.getGroupId();
@@ -209,7 +255,7 @@ public class AbacResourceService {
 
     /** Parent relations for validate-in-parent checks. */
     private ParentContext parentContext(String type, String id,
-                                        List<IdentityLink> links,
+                                        List<? extends IdentityLinkInfo> links,
                                         String startUserId,
                                         Map<String, Object> variables) {
         List<String> candidateUsers = new ArrayList<>();
@@ -220,7 +266,7 @@ public class AbacResourceService {
         if (initiator == null) {
             initiator = startUserId;
         }
-        for (IdentityLink link : links == null ? List.<IdentityLink>of()
+        for (IdentityLinkInfo link : links == null ? List.<IdentityLinkInfo>of()
                 : links) {
             switch (link.getType() == null ? "" : link.getType()) {
                 case IdentityLinkType.CANDIDATE -> {
@@ -253,14 +299,123 @@ public class AbacResourceService {
                 initiator);
     }
 
-    private List<IdentityLink> safeLinks(
-            java.util.function.Supplier<List<IdentityLink>> supplier) {
+    private <T> List<T> safeLinks(
+            java.util.function.Supplier<List<T>> supplier) {
         try {
-            List<IdentityLink> links = supplier.get();
+            List<T> links = supplier.get();
             return links == null ? List.of() : links;
         } catch (RuntimeException e) {
             return List.of();
         }
+    }
+
+    /**
+     * True when any ABAC policy key could restrict rows of the
+     * given model types in this tenant (definition-referenced or
+     * variable-carried, open or historic). List fast paths that
+     * page in the engine are only safe when this is false;
+     * otherwise the exact per-row evaluation path runs.
+     */
+    public boolean hasAnyPolicyKeys(String tenant, String... modelTypes) {
+        if (!variablePolicyKeysByOwner().isEmpty()
+                || !historicVariablePolicyKeysByOwner().isEmpty()) {
+            return true;
+        }
+        java.util.Set<String> types = java.util.Set.of(modelTypes);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (var entity : definitions
+                .findByTenantIdOrderByModelTypeAscDefinitionKeyAscVersionDesc(
+                        tenant)) {
+            if (!types.contains(entity.getModelType())) {
+                continue;
+            }
+            if (!seen.add(entity.getModelType() + ":"
+                    + entity.getDefinitionKey())) {
+                continue;
+            }
+            java.util.Set<String> keys = new LinkedHashSet<>();
+            collect(keys, entity.getContentJson());
+            collect(keys, entity.getXml());
+            if (!keys.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Policy keys referenced by a definition (model content/XML). */
+    public Set<String> policyKeysForDefinition(String tenant,
+                                               String modelType,
+                                               String definitionKey) {
+        return definitionPolicyKeys(tenant, modelType, definitionKey);
+    }
+
+    /**
+     * Variable-carried policy keys by owner id (task / process
+     * instance / case scope), fetched with a constant number of
+     * engine queries instead of getVariables per row. List paths use
+     * this plus {@link #policyKeysForDefinition} to decide whether a
+     * row needs the full ABAC resource built at all: rows with no
+     * policy keys are unrestricted, rows with keys still get the
+     * exact full-resource evaluation.
+     */
+    public Map<String, Set<String>> variablePolicyKeysByOwner() {
+        Map<String, Set<String>> byOwner = new LinkedHashMap<>();
+        for (String name : List.of("securityPolicyKey",
+                "securityPolicyKeys")) {
+            runtimeService.createVariableInstanceQuery()
+                    .variableName(name).list()
+                    .forEach(v -> {
+                        addAll(byOwner.computeIfAbsent(
+                                v.getTaskId(), k -> new LinkedHashSet<>()),
+                                v.getValue());
+                        addAll(byOwner.computeIfAbsent(
+                                v.getProcessInstanceId(),
+                                k -> new LinkedHashSet<>()), v.getValue());
+                        addAll(byOwner.computeIfAbsent(
+                                v.getScopeId(), k -> new LinkedHashSet<>()),
+                                v.getValue());
+                    });
+            try {
+                cmmnRuntimeService.createVariableInstanceQuery()
+                        .variableName(name).list()
+                        .forEach(v -> {
+                            addAll(byOwner.computeIfAbsent(
+                                    v.getTaskId(),
+                                    k -> new LinkedHashSet<>()),
+                                    v.getValue());
+                            addAll(byOwner.computeIfAbsent(
+                                    v.getScopeId(),
+                                    k -> new LinkedHashSet<>()),
+                                    v.getValue());
+                        });
+            } catch (RuntimeException ignored) {
+                // CMMN variable query unavailable: definition keys
+                // still apply; full-resource path unchanged elsewhere.
+            }
+        }
+        byOwner.remove(null);
+        return byOwner;
+    }
+
+    /** Historic counterpart for completed-task list filtering. */
+    public Map<String, Set<String>> historicVariablePolicyKeysByOwner() {
+        Map<String, Set<String>> byOwner = new LinkedHashMap<>();
+        for (String name : List.of("securityPolicyKey",
+                "securityPolicyKeys")) {
+            historyService.createHistoricVariableInstanceQuery()
+                    .variableName(name).list()
+                    .forEach(v -> {
+                        addAll(byOwner.computeIfAbsent(
+                                v.getTaskId(), k -> new LinkedHashSet<>()),
+                                v.getValue());
+                        addAll(byOwner.computeIfAbsent(
+                                v.getProcessInstanceId(),
+                                k -> new LinkedHashSet<>()), v.getValue());
+                    });
+        }
+        byOwner.remove(null);
+        return byOwner;
     }
 
     private Set<String> definitionPolicyKeys(String tenant, String modelType,

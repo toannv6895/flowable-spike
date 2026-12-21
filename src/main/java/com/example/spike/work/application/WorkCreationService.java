@@ -78,7 +78,14 @@ public class WorkCreationService {
     /** Latest deployed definitions of the tenant, cases and processes. */
     public Map<String, Object> definitions(String tenantId) {
         String tenant = effectiveTenant(tenantId);
-        List<Map<String, Object>> items = new ArrayList<>();
+        // One row per kind+key: a default-tenant BPMN deploy publishes
+        // both the blank engine tenant and an explicit "default" copy
+        // (CMMN process-task resolution), and both read as the default
+        // tenant here — the catalog must not list the process twice.
+        // Higher version wins; on a tie the blank-tenant copy (the
+        // Work-canonical one) wins.
+        Map<String, Map<String, Object>> byKindKey = new LinkedHashMap<>();
+        Map<String, Boolean> blankCopy = new LinkedHashMap<>();
         for (ProcessDefinition definition : repositoryService
                 .createProcessDefinitionQuery().latestVersion().list()) {
             if (!tenant.equals(effectiveTenant(definition.getTenantId()))) {
@@ -90,7 +97,9 @@ public class WorkCreationService {
             item.put("name", nameOrKey(definition.getName(), definition.getKey()));
             item.put("version", definition.getVersion());
             item.put("hasStartForm", hasStartForm(definition));
-            items.add(item);
+            mergeDefinition(byKindKey, blankCopy, item,
+                    definition.getTenantId() == null
+                            || definition.getTenantId().isBlank());
         }
         for (CaseDefinition definition : cmmnRepositoryService
                 .createCaseDefinitionQuery().latestVersion().list()) {
@@ -103,8 +112,12 @@ public class WorkCreationService {
             item.put("name", nameOrKey(definition.getName(), definition.getKey()));
             item.put("version", definition.getVersion());
             item.put("hasStartForm", false);
-            items.add(item);
+            mergeDefinition(byKindKey, blankCopy, item,
+                    definition.getTenantId() == null
+                            || definition.getTenantId().isBlank());
         }
+        List<Map<String, Object>> items =
+                new ArrayList<>(byKindKey.values());
         items.sort(Comparator
                 .comparing((Map<String, Object> item) -> String.valueOf(item.get("name")),
                         String.CASE_INSENSITIVE_ORDER)
@@ -170,7 +183,8 @@ public class WorkCreationService {
         } catch (RuntimeException e) {
             // Modeling start already wraps its failures; keep its message.
             throw new WorkException(ErrorCodes.START_FAILED, 422,
-                    "Không bắt đầu được process: " + rootMessage(e));
+                    "This process could not be started. Check the"
+                            + " model for problems, then try again.");
         }
         return started(KIND_PROCESS, key,
                 nameOrKey(definition.getName(), key), instanceId);
@@ -218,7 +232,8 @@ public class WorkCreationService {
             throw new WorkException(e.getErrorCode(), e.getStatus(), e.getMessage());
         } catch (RuntimeException e) {
             throw new WorkException(ErrorCodes.START_FAILED, 422,
-                    "Không bắt đầu được case: " + rootMessage(e));
+                    "This case could not be started. Check the"
+                            + " model for problems, then try again.");
         }
         return started(KIND_CASE, key,
                 nameOrKey(definition.getName(), key), instanceId);
@@ -263,14 +278,30 @@ public class WorkCreationService {
                 "Không tìm thấy " + kind + " definition " + key);
     }
 
-    private String rootMessage(RuntimeException e) {
-        String message = e.getMessage();
-        return message == null || message.isBlank()
-                ? e.getClass().getSimpleName() : message;
-    }
-
     private String nameOrKey(String name, String key) {
         return name == null || name.isBlank() ? key : name;
+    }
+
+    /** Keeps one catalog row per kind+key (see definitions()). */
+    private void mergeDefinition(
+            Map<String, Map<String, Object>> byKindKey,
+            Map<String, Boolean> blankCopy,
+            Map<String, Object> item, boolean blankTenant) {
+        String kindKey = item.get("kind") + "\n" + item.get("key");
+        Map<String, Object> existing = byKindKey.get(kindKey);
+        if (existing == null) {
+            byKindKey.put(kindKey, item);
+            blankCopy.put(kindKey, blankTenant);
+            return;
+        }
+        int version = (Integer) item.get("version");
+        int existingVersion = (Integer) existing.get("version");
+        if (version > existingVersion
+                || (version == existingVersion && blankTenant
+                        && !blankCopy.getOrDefault(kindKey, false))) {
+            byKindKey.put(kindKey, item);
+            blankCopy.put(kindKey, blankTenant);
+        }
     }
 
     private String effectiveTenant(String tenantId) {

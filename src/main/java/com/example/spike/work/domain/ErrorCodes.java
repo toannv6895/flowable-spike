@@ -8,6 +8,8 @@ public final class ErrorCodes {
     public static final String TASK_ALREADY_CLAIMED = "WORK_TASK_ALREADY_CLAIMED";
     public static final String TASK_NOT_CANDIDATE = "WORK_TASK_NOT_CANDIDATE";
     public static final String TASK_NOT_CLAIMED = "WORK_TASK_NOT_CLAIMED";
+    public static final String TASK_COMPLETED = "WORK_TASK_COMPLETED";
+    public static final String TASK_CONFLICT = "WORK_TASK_CONFLICT";
     public static final String TASK_FILTER_INVALID = "WORK_TASK_FILTER_INVALID";
     public static final String TASK_INVALID = "WORK_TASK_INVALID";
     public static final String DOCUMENT_INVALID = "WORK_DOCUMENT_INVALID";

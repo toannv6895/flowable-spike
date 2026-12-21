@@ -2,6 +2,8 @@ package com.example.spike.work.api;
 
 import java.util.Map;
 
+import com.example.spike.assignment.application.AssignmentTargetService;
+import com.example.spike.identity.domain.IdentityDefaults;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.serviceregistry.api.ApiHeaders;
@@ -67,7 +69,8 @@ import org.springframework.web.bind.annotation.RestController;
  *       caller's tenant first when needed, then starts an instance</li>
  * </ul>
  * Identity headers stand in for OIDC, same as the other modules:
- * access-forms permission required, empty identity treated as system.
+ * a user identity and the access-forms permission are required;
+ * no identity is 401, never a system bypass.
  */
 @RestController
 @RequestMapping(ApiPaths.BASE)
@@ -79,18 +82,21 @@ public class WorkController {
     private final SampleCaseService sampleCaseService;
     private final WorkCreationService creationService;
     private final FormAccessControl accessControl;
+    private final AssignmentTargetService assignmentTargets;
 
     public WorkController(WorkTaskService taskService, WorkInstanceService instanceService,
                           SampleProcessService sampleProcessService,
                           SampleCaseService sampleCaseService,
                           WorkCreationService creationService,
-                          FormAccessControl accessControl) {
+                          FormAccessControl accessControl,
+                          AssignmentTargetService assignmentTargets) {
         this.taskService = taskService;
         this.instanceService = instanceService;
         this.sampleProcessService = sampleProcessService;
         this.sampleCaseService = sampleCaseService;
         this.creationService = creationService;
         this.accessControl = accessControl;
+        this.assignmentTargets = assignmentTargets;
     }
 
     @GetMapping(ApiPaths.TASKS)
@@ -101,6 +107,8 @@ public class WorkController {
             @RequestParam(required = false, defaultValue = "0") int start,
             @RequestParam(required = false, defaultValue = "20") int size,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String sla,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
@@ -108,7 +116,7 @@ public class WorkController {
         return taskService.tasks(identity.effectiveTenant(), assignee,
                 filter != null ? filter : (mine ? "mine" : "open"),
                 identity.userId(), identity.groups(),
-                start, Math.min(Math.max(size, 1), 100), q);
+                start, Math.min(Math.max(size, 1), 100), q, sort, sla);
     }
 
     /** T8 ad-hoc (standalone) task creation. */
@@ -137,22 +145,53 @@ public class WorkController {
 
     @GetMapping(ApiPaths.PROCESS_INSTANCES)
     public Map<String, Object> processInstances(
+            @RequestParam(required = false, defaultValue = "0") int start,
+            @RequestParam(required = false, defaultValue = "20") int size,
+            @RequestParam(required = false) String q,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return instanceService.processInstances(identity.effectiveTenant(), identity.userId(), identity.groups());
+        return instanceService.processInstances(identity.effectiveTenant(),
+                identity.userId(), identity.groups(),
+                start, Math.min(Math.max(size, 1), 100), q);
     }
 
     @GetMapping(ApiPaths.CASE_INSTANCES)
     public Map<String, Object> caseInstances(
+            @RequestParam(required = false, defaultValue = "0") int start,
+            @RequestParam(required = false, defaultValue = "20") int size,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String filter,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return instanceService.caseInstances(identity.effectiveTenant(), identity.userId(), identity.groups());
+        return instanceService.caseInstances(identity.effectiveTenant(),
+                identity.userId(), identity.groups(),
+                start, Math.min(Math.max(size, 1), 100), q, filter);
     }
 
+
+    /** Unified Work inbox: cases + processes, true total, server
+     *  search/filter/sort/SLA before paging. */
+    @GetMapping(ApiPaths.INSTANCES)
+    public Map<String, Object> instances(
+            @RequestParam(required = false, defaultValue = "0") int start,
+            @RequestParam(required = false, defaultValue = "20") int size,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String sla,
+            @RequestParam(required = false) String filter,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireAccess(user, tenant, groups);
+        return instanceService.instances(identity.effectiveTenant(),
+                identity.userId(), identity.groups(),
+                start, Math.min(Math.max(size, 1), 100), q, sort, sla,
+                filter);
+    }
 
     @GetMapping(ApiPaths.TASK_DETAIL)
     public Map<String, Object> taskDetail(@PathVariable String taskId,
@@ -344,14 +383,48 @@ public class WorkController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return sampleCaseService.startSample(identity.effectiveTenant());
+        return sampleCaseService.startSample(identity.effectiveTenant(),
+                identity.userId());
     }
 
     private FormAccessControl.Identity requireAccess(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
+        if (identity.userId() == null || identity.userId().isBlank()) {
+            throw new WorkException(ErrorCodes.FORBIDDEN, 401,
+                    "A user identity is required");
+        }
         if (!accessControl.hasAccessForms(identity)) {
             throw new WorkException(ErrorCodes.FORBIDDEN, 403,
                     "Permission " + FormDefaults.PERMISSION_ACCESS_FORMS + " is required");
+        }
+        // The caller must belong to the tenant directory, same rule
+        // assignee/watcher validation already applies: when the
+        // tenant has directory users, an unknown caller id is not
+        // let in just for presenting the access-forms group.
+        // Tenants without a directory (identity stand-in) keep
+        // working. A seed id belongs to exactly one seed tenant:
+        // presenting it to a different seed tenant is refused on
+        // every verb (wave1 adv-1) instead of the old any-seed
+        // bypass. Non-seed callers must be in the tenant directory
+        // when the tenant has one.
+        String tenantId = identity.effectiveTenant();
+        var seedUser = IdentityDefaults.SEED_USERS.stream()
+                .filter(seed -> identity.userId().equals(seed.id()))
+                .findFirst();
+        boolean seedTenant = IdentityDefaults.SEED_USERS.stream()
+                .anyMatch(seed -> tenantId.equals(seed.tenantId()));
+        if (seedUser.isPresent() && seedTenant
+                && !tenantId.equals(seedUser.get().tenantId())) {
+            throw new WorkException(ErrorCodes.FORBIDDEN, 403,
+                    "This user is not a member of the workspace");
+        }
+        if (seedUser.isEmpty()) {
+            var directory = assignmentTargets.options(tenantId, "user", null);
+            if (!directory.isEmpty() && directory.stream()
+                    .noneMatch(option -> identity.userId().equals(option.key()))) {
+                throw new WorkException(ErrorCodes.FORBIDDEN, 403,
+                        "This user is not a member of the workspace");
+            }
         }
         return identity;
     }

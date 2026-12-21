@@ -51,7 +51,11 @@ class ModelingBatchHttpTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(org.springframework.test.web.servlet.request
+                        .MockMvcRequestBuilders.get("/")
+                        .header("X-Groups", "access-modeling-write,access-design"))
+                .build();
     }
 
     // --- BPMN ad-hoc + standard loop validation ---
@@ -392,7 +396,7 @@ class ModelingBatchHttpTest {
                 .doesNotContain("extra");
         mockMvc.perform(post("/api/modeling/cases/" + ineligibleCase + "/discretionary")
                         .header(USER, "olivia").header(TENANT, "default")
-                        .header(GROUPS, WRITE)
+                        .header(GROUPS, WRITE + ",loan-reviewers")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"planItemDefinitionId\":\"extra\"}"))
                 .andExpect(status().isConflict())
@@ -405,7 +409,7 @@ class ModelingBatchHttpTest {
                 .path("discretionaryItems"))).contains("extra");
         mockMvc.perform(post("/api/modeling/cases/" + eligibleCase + "/discretionary")
                         .header(USER, "olivia").header(TENANT, "default")
-                        .header(GROUPS, WRITE)
+                        .header(GROUPS, WRITE + ",loan-reviewers")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"planItemDefinitionId\":\"extra\"}"))
                 .andExpect(status().isOk());
@@ -414,7 +418,7 @@ class ModelingBatchHttpTest {
     // --- permission gate + security policy ---
 
     @Test
-    void permissionGateReadWriteAndDevModes() throws Exception {
+    void permissionGateReadWriteAndNoGroupsDenied() throws Exception {
         String key = "gateProcess" + System.nanoTime();
         String body = modelingBody("bpmn", key,
                 "{\"nodes\":[{\"id\":\"s\",\"type\":\"startEvent\",\"props\":{}},"
@@ -440,18 +444,30 @@ class ModelingBatchHttpTest {
                         .header(GROUPS, "access-design")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
-        // access-modeling-write writes; admin writes; no groups = dev mode;
-        // the legacy frontend seed bundle still passes.
-        for (String groups : List.of(WRITE, "admin",
+        // access-modeling-write writes; admin writes. No groups and the
+        // legacy seed bundle grant nothing (tenant header is only a
+        // selector, never proof of membership).
+        int expected = 0;
+        for (String groups : List.of(WRITE, "admin")) {
+            String versioned = body.replace("\"xml\"",
+                    "\"expectedVersion\":" + expected + ",\"xml\"");
+            mockMvc.perform(post(BASE).header(USER, "olivia")
+                            .header(TENANT, "default").header(GROUPS, groups)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(versioned))
+                    .andExpect(status().isOk());
+            expected++;
+        }
+        for (String groups : List.of("",
                 "access-forms,access-slas,access-events,access-channels,approvers,managers")) {
             mockMvc.perform(post(BASE).header(USER, "olivia")
                             .header(TENANT, "default").header(GROUPS, groups)
                             .contentType(MediaType.APPLICATION_JSON).content(body))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden());
         }
-        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isOk());
+        mockMvc.perform(get(BASE + "/bpmn/loanApproval")
+                        .header(TENANT, "default").header(GROUPS, ""))
+                .andExpect(status().isForbidden());
         // Design package deploy is write-gated too.
         mockMvc.perform(post(DESIGN + "/apps/loanApp/package/deploy")
                         .header(USER, "olivia").header(TENANT, "default")
@@ -553,6 +569,10 @@ class ModelingBatchHttpTest {
                 </cmmn:definitions>
                 """.formatted(caseKey);
         saveModeling("cmmn", caseKey, caseContent, caseXml);
+        mockMvc.perform(post(BASE + "/cmmn/" + caseKey + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS, WRITE + ",loan-reviewers"))
+                .andExpect(status().isOk());
         // Start itself is policy-gated; start as a reviewer.
         MvcResult started = mockMvc.perform(post(BASE + "/cmmn/" + caseKey + "/start")
                         .header(USER, "olivia").header(TENANT, "default")
@@ -754,10 +774,21 @@ class ModelingBatchHttpTest {
 
     private void saveModeling(String type, String key, String content, String xml)
             throws Exception {
+        // Overwrite protection is not opt-in: read the current version
+        // and save against it (0 when the definition does not exist).
+        MvcResult current = mockMvc.perform(get(BASE + "/" + type + "/" + key)
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS, WRITE))
+                .andReturn();
+        int expected = current.getResponse().getStatus() == 200
+                ? read(current).path("version").asInt() : 0;
+        String body = modelingBody(type, key, content, xml)
+                .replace("\"xml\"",
+                        "\"expectedVersion\":" + expected + ",\"xml\"");
         mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
                         .header(GROUPS, WRITE)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(modelingBody(type, key, content, xml)))
+                        .content(body))
                 .andExpect(status().isOk());
     }
 

@@ -13,6 +13,7 @@ import java.util.Set;
 import com.example.spike.content.application.ContentService;
 import com.example.spike.content.domain.ContentCaller;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
+import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.flowable.cmmn.api.CmmnRepositoryService;
@@ -55,6 +56,8 @@ class HubBackendTest {
     @Autowired CmmnRepositoryService cmmnRepositoryService;
     @Autowired CmmnRuntimeService cmmnRuntimeService;
     @Autowired ContentService contentService;
+    @Autowired ContentItemRepository contentItems;
+    @Autowired org.flowable.cmmn.api.CmmnTaskService cmmnTaskService;
 
     private MockMvc mvc;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -90,6 +93,19 @@ class HubBackendTest {
                 .andExpect(status().isForbidden());
         mvc.perform(as(post("/api/hub/indexes/rebuild"), "olivia", NO_HUB,
                 tenant)).andExpect(status().isForbidden());
+
+        // Overview least privilege: a job-only permission sees
+        // jobs only, no instance/content/index counts.
+        JsonNode jobOverview = ok(get("/api/hub/overview"),
+                "access-forms,hub:job:read", tenant);
+        assertThat(jobOverview.has("jobs")).isTrue();
+        assertThat(jobOverview.has("instances")).isFalse();
+        assertThat(jobOverview.has("contentItems")).isFalse();
+        assertThat(jobOverview.has("index")).isFalse();
+        JsonNode auditOverview = ok(get("/api/hub/overview"),
+                "access-forms,hub:permission:audit:read", tenant);
+        assertThat(auditOverview.has("instances")).isFalse();
+        assertThat(auditOverview.has("jobs")).isFalse();
 
         // Overview + list + filters + detail.
         JsonNode overview = ok(get("/api/hub/overview"), HUB, tenant);
@@ -164,10 +180,55 @@ class HubBackendTest {
         assertThat(repositoryService.createDeploymentQuery()
                 .deploymentId(deploymentId).count()).isZero();
 
-        // Case terminate + delete.
-        ok(post("/api/hub/instances/case/" + caseInstance.getId()
-                + "/actions"), HUB, tenant,
-                "{\"action\":\"terminate\",\"reason\":\"hub test\"}");
+        // Bogus action verb: 400, and no fake scoped "completed".
+        mvc.perform(as(post("/api/hub/instances/case/"
+                        + caseInstance.getId() + "/actions"),
+                        "olivia", HUB, tenant,
+                        "{\"action\":\"completed\"}"))
+                .andExpect(status().isBadRequest());
+        JsonNode trailBefore = ok(get("/api/work/audit-trail")
+                .param("scopeType", "cmmn")
+                .param("scopeId", caseInstance.getId()), HUB, tenant);
+        assertThat(trailBefore.path("items").toString())
+                .doesNotContain("\"subType\":\"completed\"");
+
+        // Document uploaded onto the case's task shows on the
+        // case detail (running and after completion), and the
+        // completed detail still carries its variables.
+        var caseTask = cmmnTaskService.createTaskQuery()
+                .caseInstanceId(caseInstance.getId()).singleResult();
+        assertThat(caseTask).isNotNull();
+        ContentItemEntity doc = new ContentItemEntity();
+        doc.setId(java.util.UUID.randomUUID().toString());
+        doc.setTenantId(tenant);
+        doc.setName("army-hub-audit-dev-task-doc.txt");
+        doc.setScopeType("task");
+        doc.setTaskId(caseTask.getId());
+        doc.setVersion(1);
+        doc.setCreatedAt(java.time.Instant.now());
+        doc.setLastModifiedAt(java.time.Instant.now());
+        contentItems.save(doc);
+        JsonNode caseDetail = ok(get("/api/hub/instances/case/"
+                + caseInstance.getId()), HUB, tenant);
+        assertThat(caseDetail.path("documents").toString())
+                .contains("army-hub-audit-dev-task-doc.txt");
+        cmmnTaskService.complete(caseTask.getId());
+        JsonNode caseDone = ok(get("/api/hub/instances/case/"
+                + caseInstance.getId()), HUB, tenant);
+        assertThat(caseDone.path("status").asText())
+                .isEqualTo("completed");
+        assertThat(caseDone.path("variables")
+                .path("customerName").asText()).isEqualTo("Hub Bob");
+        assertThat(caseDone.path("documents").toString())
+                .contains("army-hub-audit-dev-task-doc.txt");
+        // Natural completion lands on the scoped trail.
+        JsonNode trailAfter = ok(get("/api/work/audit-trail")
+                .param("scopeType", "cmmn")
+                .param("scopeId", caseInstance.getId()), HUB, tenant);
+        assertThat(trailAfter.path("items").toString())
+                .contains("\"subType\":\"completed\"");
+
+        // Case already completed above; delete its history.
         JsonNode caseDeleted = ok(post("/api/hub/instances/case/"
                 + caseInstance.getId() + "/actions"), HUB, tenant,
                 "{\"action\":\"delete\"}");

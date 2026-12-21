@@ -16,10 +16,15 @@ import com.example.spike.sla.domain.ScopeTypes;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
 import com.example.spike.work.domain.WorkDefaults;
 import org.flowable.cmmn.api.CmmnRepositoryService;
+import org.flowable.cmmn.api.CmmnHistoryService;
+import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.repository.CaseDefinition;
 import org.flowable.cmmn.api.runtime.CaseInstance;
 import org.flowable.engine.RepositoryService;
+import org.flowable.engine.TaskService;
+import org.flowable.task.api.Task;
+import org.flowable.engine.HistoryService;
 import org.flowable.engine.RuntimeService;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.flowable.engine.runtime.ProcessInstance;
@@ -45,6 +50,10 @@ public class WorkInstanceService {
     private final CanonicalMembershipService membership;
     private final SlaInstanceRepository slaInstanceRepository;
     private final SlaSummaryService slaSummaryService;
+    private final TaskService taskService;
+    private final CmmnTaskService cmmnTaskService;
+    private final CmmnHistoryService cmmnHistoryService;
+    private final HistoryService historyService;
 
     public WorkInstanceService(RuntimeService runtimeService, RepositoryService repositoryService,
                                CmmnRuntimeService cmmnRuntimeService,
@@ -53,7 +62,11 @@ public class WorkInstanceService {
                                AbacResourceService abacResources,
                                CanonicalMembershipService membership,
                                SlaInstanceRepository slaInstanceRepository,
-                               SlaSummaryService slaSummaryService) {
+                               SlaSummaryService slaSummaryService,
+                               TaskService taskService,
+                               CmmnTaskService cmmnTaskService,
+                               CmmnHistoryService cmmnHistoryService,
+                               HistoryService historyService) {
         this.runtimeService = runtimeService;
         this.repositoryService = repositoryService;
         this.cmmnRuntimeService = cmmnRuntimeService;
@@ -63,70 +76,962 @@ public class WorkInstanceService {
         this.membership = membership;
         this.slaInstanceRepository = slaInstanceRepository;
         this.slaSummaryService = slaSummaryService;
+        this.taskService = taskService;
+        this.cmmnTaskService = cmmnTaskService;
+        this.cmmnHistoryService = cmmnHistoryService;
+        this.historyService = historyService;
     }
 
     public Map<String, Object> processInstances(String tenantId) {
-        return processInstances(tenantId, null, java.util.Set.of());
+        return processInstances(tenantId, null, java.util.Set.of(),
+                0, 0, null);
     }
 
-    /** ABAC view-filtered: policy-denied instances are hidden. */
     public Map<String, Object> processInstances(String tenantId,
                                                 String userId,
-                                                java.util.Set<String> groups) {
-        String tenant = effectiveTenant(tenantId);
-        Map<String, String> definitionNames = new HashMap<>();
-        List<ProcessInstance> instances = runtimeService.createProcessInstanceQuery().list().stream()
-                .filter(i -> tenant.equals(effectiveTenant(i.getTenantId())))
-                .sorted(Comparator.comparing(ProcessInstance::getStartTime,
-                        Comparator.nullsLast(Comparator.naturalOrder())))
-                .toList();
-        java.util.Set<String> effective = effectiveGroups(tenant, userId, groups);
-        List<Map<String, Object>> items = instances.stream()
-                .filter(i -> {
-                    var resource = abacResources.forProcess(tenant, i);
-                    return resource.policyKeys().isEmpty()
-                            || securityPolicies.allowsPermission(tenant,
-                                    userId, effective,
-                                    resource.policyKeys(), "process.view",
-                                    resource);
-                })
-                .map(i -> processView(tenant, i, definitionNames)).toList();
-        Map<String, Object> view = new LinkedHashMap<>();
-        view.put("items", items);
-        return view;
+                                                java.util.Set<String> groups,
+                                                int start, int size,
+                                                String query) {
+        return instances(tenantId, userId, groups, start, size, query,
+                null, null, "open", true, false);
     }
 
     public Map<String, Object> caseInstances(String tenantId) {
-        return caseInstances(tenantId, null, java.util.Set.of());
+        return caseInstances(tenantId, null, java.util.Set.of(),
+                0, 0, null);
     }
 
+    /** Same pagination/search/ABAC contract as process instances. */
     public Map<String, Object> caseInstances(String tenantId, String userId,
-                                             java.util.Set<String> groups) {
+                                             java.util.Set<String> groups,
+                                             int start, int size,
+                                             String query) {
+        return caseInstances(tenantId, userId, groups, start, size, query,
+                "open");
+    }
+
+    /**
+     * Case list by state filter: open (running, default), completed
+     * (ended cases from history, newest end first) or all (both).
+     * Unknown filters are a 400, never silently treated as open.
+     */
+    public Map<String, Object> caseInstances(String tenantId, String userId,
+                                             java.util.Set<String> groups,
+                                             int start, int size,
+                                             String query, String filter) {
+        String wanted = filter == null || filter.isBlank()
+                ? "open" : filter.trim();
+        switch (wanted) {
+            case "open", "mine", "forMe", "forme" -> {
+                return instances(tenantId, userId, groups, start, size,
+                        query, null, null,
+                        "open".equals(wanted) ? "open" : "mine",
+                        false, true);
+            }
+            case "completed", "terminated", "ended" -> {
+                return completedCaseInstances(tenantId, userId, groups,
+                        start, size, query);
+            }
+            case "all" -> {
+                // Window fetch: the merged list is open-then-done,
+                // so the page [start, start+size) only needs that
+                // prefix of each side; totals come from each side's
+                // total, never from loading both sets whole.
+                int limit = size <= 0 ? 0 : Math.max(0, start) + size;
+                Map<String, Object> open = instances(tenantId, userId,
+                        groups, 0, limit, query, null, null, "open",
+                        false, true);
+                Map<String, Object> done = completedCaseInstances(tenantId,
+                        userId, groups, 0, limit, query);
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> merged = new java.util.ArrayList<>(
+                        (List<Map<String, Object>>) open.get("items"));
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> doneItems =
+                        (List<Map<String, Object>>) done.get("items");
+                merged.addAll(doneItems);
+                int total = ((Number) open.get("total")).intValue()
+                        + ((Number) done.get("total")).intValue();
+                int from = Math.max(0, Math.min(start, total));
+                int to = size <= 0 ? total : Math.min(total, from + size);
+                Map<String, Object> view = new LinkedHashMap<>();
+                view.put("items", merged.subList(from, to));
+                view.put("total", total);
+                view.put("start", from);
+                view.put("size", size <= 0 ? total : size);
+                return view;
+            }
+            default -> throw new com.example.spike.work.domain.WorkException(
+                    com.example.spike.work.domain.ErrorCodes.TASK_FILTER_INVALID, 400,
+                    "Unknown case filter '" + filter
+                            + "'; use open, mine, completed or all");
+        }
+    }
+
+    private Map<String, Object> completedCaseInstances(String tenantId,
+            String userId, java.util.Set<String> groups, int start,
+            int size, String query) {
         String tenant = effectiveTenant(tenantId);
+        java.util.Set<String> effective = effectiveGroups(tenant, userId,
+                groups);
+        String needle = needle(query);
         Map<String, String> definitionNames = new HashMap<>();
-        List<CaseInstance> instances = cmmnRuntimeService.createCaseInstanceQuery().list().stream()
-                .filter(i -> tenant.equals(effectiveTenant(i.getTenantId())))
-                .sorted(Comparator.comparing(CaseInstance::getStartTime,
-                        Comparator.nullsLast(Comparator.naturalOrder())))
-                .toList();
-        java.util.Set<String> effective = effectiveGroups(tenant, userId, groups);
-        List<Map<String, Object>> items = instances.stream()
-                .filter(i -> {
-                    var resource = abacResources.forCase(tenant, i);
-                    return resource.policyKeys().isEmpty()
-                            || securityPolicies.allowsPermission(tenant,
-                                    userId, effective,
-                                    resource.policyKeys(), "case.view",
-                                    resource);
-                })
-                .map(i -> caseView(tenant, i, definitionNames)).toList();
+        // Tenant, finished, search and end-time order are pushed
+        // into the engine query (round2 GEN-3: this used to list()
+        // every finished case of every tenant, then filter/sort/
+        // page in memory). Without ABAC policy keys the page and
+        // total also come from listPage/count; with policy keys
+        // the tenant-scoped set still needs per-row evaluation.
+        java.util.function.Supplier<org.flowable.cmmn.api.history
+                .HistoricCaseInstanceQuery> fresh = () -> {
+            return cmmnHistoryService
+                    .createHistoricCaseInstanceQuery().finished();
+        };
+        boolean noPolicyKeys = !abacResources.hasAnyPolicyKeys(tenant,
+                "cmmn");
+        if (noPolicyKeys && size > 0) {
+            long total = 0;
+            List<org.flowable.cmmn.api.history.HistoricCaseInstance>
+                    page = new java.util.ArrayList<>();
+            for (boolean without : tenantVariants(tenant)) {
+                var q = completedCaseQuery(fresh.get(), tenant,
+                        without, needle, query);
+                total += q.count();
+                page.addAll(q.orderByEndTime().desc()
+                        .listPage(0, Math.max(0, start) + size));
+            }
+            page.sort(Comparator.comparing(
+                    org.flowable.cmmn.api.history
+                            .HistoricCaseInstance::getEndTime,
+                    Comparator.nullsLast(Comparator.reverseOrder())));
+            int from = Math.max(0, Math.min(start, (int) total));
+            int to = Math.min((int) total, from + size);
+            List<Map<String, Object>> items = page
+                    .subList(Math.min(from, page.size()),
+                            Math.min(to, page.size())).stream()
+                    .map(i -> completedCaseItem(i, definitionNames))
+                    .toList();
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("items", new java.util.ArrayList<>(items));
+            view.put("total", (int) total);
+            view.put("start", from);
+            view.put("size", size);
+            return view;
+        }
+        List<Map<String, Object>> items = new java.util.ArrayList<>();
+        Map<String, org.flowable.cmmn.api.history.HistoricCaseInstance>
+                byId = new LinkedHashMap<>();
+        for (boolean without : tenantVariants(tenant)) {
+            completedCaseQuery(fresh.get(), tenant, without, needle,
+                    query).orderByEndTime().desc().list()
+                    .forEach(i -> byId.putIfAbsent(i.getId(), i));
+        }
+        List<org.flowable.cmmn.api.history.HistoricCaseInstance>
+                historic = new java.util.ArrayList<>(byId.values());
+        historic.sort(Comparator.comparing(
+                org.flowable.cmmn.api.history.HistoricCaseInstance::getEndTime,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+        for (var instance : historic) {
+            java.util.Set<String> keys = abacResources
+                    .policyKeysForDefinition(tenant, "cmmn",
+                            instance.getCaseDefinitionKey());
+            if (!keys.isEmpty() && !securityPolicies.allowsPermission(
+                    tenant, userId, effective, keys, "case.view", null)) {
+                continue;
+            }
+            items.add(completedCaseItem(instance, definitionNames));
+        }
+        int total = items.size();
+        int from = Math.max(0, Math.min(start, total));
+        int to = size <= 0 ? total : Math.min(total, from + size);
         Map<String, Object> view = new LinkedHashMap<>();
-        view.put("items", items);
+        view.put("items", items.subList(from, to));
+        view.put("total", total);
+        view.put("start", from);
+        view.put("size", size <= 0 ? total : size);
         return view;
     }
 
+    /** Finished-case query with tenant + search pushed in. */
+    private org.flowable.cmmn.api.history.HistoricCaseInstanceQuery
+            completedCaseQuery(
+                    org.flowable.cmmn.api.history
+                            .HistoricCaseInstanceQuery query,
+                    String tenant, boolean withoutTenant,
+                    String needle, String rawQuery) {
+        if (withoutTenant) {
+            query.caseInstanceWithoutTenantId();
+        } else {
+            query.caseInstanceTenantId(tenant);
+        }
+        if (needle != null) {
+            String like = WorkTaskService.likePattern(needle);
+            query.or().caseInstanceNameLikeIgnoreCase(like)
+                    .caseInstanceBusinessKeyLikeIgnoreCase(like)
+                    .caseDefinitionKeyLikeIgnoreCase(like)
+                    .caseDefinitionNameLikeIgnoreCase(like)
+                    .startedBy(rawQuery.trim()).endOr();
+        }
+        return query;
+    }
+
+    private Map<String, Object> completedCaseItem(
+            org.flowable.cmmn.api.history.HistoricCaseInstance instance,
+            Map<String, String> definitionNames) {
+        String name = instance.getName() != null
+                && !instance.getName().isBlank() ? instance.getName()
+                : definitionNames.computeIfAbsent(
+                        instance.getCaseDefinitionId(),
+                        this::caseDefinitionName);
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", instance.getId());
+        item.put("caseDefinitionKey", instance.getCaseDefinitionKey());
+        item.put("name", name);
+        item.put("startTime", iso(instance.getStartTime()));
+        item.put("endTime", iso(instance.getEndTime()));
+        item.put("status", instance.getState() != null
+                && instance.getState().contains("terminat")
+                ? "terminated" : "completed");
+        item.put("definitionKey", instance.getCaseDefinitionKey());
+        item.put("businessKey", instance.getBusinessKey());
+        item.put("startedBy", displayStarter(instance.getStartUserId()));
+        item.put("sla", null);
+        item.put("kind", "Case");
+        item.put("scopeType", "case");
+        return item;
+    }
+
+    /**
+     * Unified Work inbox (cases + processes merged): search, Work
+     * filter (open = all running, mine/forMe = started by me or an
+     * open task assigned to me / unassigned pool I am candidate
+     * for), global sort (default/newest/oldest/name/slaDue) and SLA
+     * filter all apply to the whole set before paging; {@code total}
+     * is the true filtered total and row views (child-task SLA
+     * aggregation) are built only for the returned page.
+     */
+    public Map<String, Object> instances(String tenantId, String userId,
+                                         java.util.Set<String> groups,
+                                         int start, int size, String query,
+                                         String sort, String slaFilter,
+                                         String filter) {
+        String wanted = filter == null || filter.isBlank()
+                ? "open" : filter.trim();
+        // Work chips mirror Tasks (wave1b ui-7): completed shows
+        // ended case/process instances from history, all merges
+        // open + completed; mine/open stay the running inbox.
+        if ("completed".equals(wanted) || "all".equals(wanted)) {
+            WorkTaskService.validateSortSla(sort, slaFilter);
+            int limit = size <= 0 ? 0 : Math.max(0, start) + size;
+            Map<String, Object> done = completedInstances(tenantId,
+                    userId, groups, 0, limit, query);
+            Map<String, Object> open = instances(tenantId, userId,
+                    groups, 0, "all".equals(wanted) ? limit : 1,
+                    query, sort, slaFilter, "open", true, true);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> merged = new java.util.ArrayList<>(
+                    "all".equals(wanted)
+                            ? (List<Map<String, Object>>) open.get("items")
+                            : List.of());
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> doneItems =
+                    (List<Map<String, Object>>) done.get("items");
+            merged.addAll(doneItems);
+            int openTotal = ((Number) open.get("total")).intValue();
+            int doneTotal = ((Number) done.get("total")).intValue();
+            int total = "all".equals(wanted)
+                    ? openTotal + doneTotal : doneTotal;
+            int from = Math.max(0, Math.min(start, total));
+            int to = size <= 0 ? total : Math.min(total, from + size);
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("items", new java.util.ArrayList<>(
+                    merged.subList(Math.min(from, merged.size()),
+                            Math.min(to, merged.size()))));
+            view.put("total", total);
+            view.put("start", from);
+            view.put("size", size <= 0 ? total : size);
+            @SuppressWarnings("unchecked")
+            Map<String, Integer> counts = new LinkedHashMap<>(
+                    (Map<String, Integer>) open.get("counts"));
+            if ("completed".equals(wanted)) {
+                counts.put("case", (int) doneItems.stream()
+                        .filter(i -> "Case".equals(i.get("kind")))
+                        .count());
+                counts.put("process", (int) doneItems.stream()
+                        .filter(i -> "Process".equals(i.get("kind")))
+                        .count());
+            }
+            view.put("counts", counts);
+            @SuppressWarnings("unchecked")
+            Map<String, Integer> filterCounts = new LinkedHashMap<>(
+                    (Map<String, Integer>) open.get("filterCounts"));
+            // Chip totals ignore search, like mine/open: recount
+            // completed without the needle when searching.
+            int completedCount = query == null || query.isBlank()
+                    ? doneTotal
+                    : ((Number) completedInstances(tenantId, userId,
+                            groups, 0, 1, null).get("total")).intValue();
+            filterCounts.put("completed", completedCount);
+            filterCounts.put("all",
+                    filterCounts.getOrDefault("open", 0)
+                            + completedCount);
+            view.put("filterCounts", filterCounts);
+            return view;
+        }
+        Map<String, Object> view = instances(tenantId, userId, groups,
+                start, size, query, sort, slaFilter, filter, true, true);
+        // Every Work response carries all four chip counts so the
+        // chips never lose completed/all while mine/open is active.
+        @SuppressWarnings("unchecked")
+        Map<String, Integer> filterCounts = new LinkedHashMap<>(
+                (Map<String, Integer>) view.get("filterCounts"));
+        int completedCount = ((Number) completedInstances(tenantId,
+                userId, groups, 0, 1, null).get("total")).intValue();
+        filterCounts.put("completed", completedCount);
+        filterCounts.put("all", filterCounts.getOrDefault("open", 0)
+                + completedCount);
+        view.put("filterCounts", filterCounts);
+        return view;
+    }
+
+    /** Ended case + process instances, newest end first. */
+    private Map<String, Object> completedInstances(String tenantId,
+            String userId, java.util.Set<String> groups, int start,
+            int size, String query) {
+        int limit = size <= 0 ? 0 : Math.max(0, start) + size;
+        Map<String, Object> cases = completedCaseInstances(tenantId,
+                userId, groups, 0, limit, query);
+        String tenant = effectiveTenant(tenantId);
+        String needle = needle(query);
+        Map<String, String> definitionNames = new HashMap<>();
+        List<Map<String, Object>> processItems = new java.util.ArrayList<>();
+        long processTotal = 0;
+        for (boolean without : tenantVariants(tenant)) {
+            var q = historyService.createHistoricProcessInstanceQuery()
+                    .finished();
+            if (without) {
+                q.processInstanceWithoutTenantId();
+            } else {
+                q.processInstanceTenantId(tenant);
+            }
+            if (needle != null) {
+                String like = WorkTaskService.likePattern(needle);
+                q.or().processInstanceNameLikeIgnoreCase(like)
+                        .processInstanceBusinessKeyLikeIgnoreCase(like)
+                        .processDefinitionKeyLikeIgnoreCase(like)
+                        .processDefinitionNameLikeIgnoreCase(like)
+                        .startedBy(query.trim()).endOr();
+            }
+            processTotal += q.count();
+            q.orderByProcessInstanceEndTime().desc()
+                    .listPage(0, Math.max(limit, 1))
+                    .forEach(i -> processItems.add(
+                            completedProcessItem(i, definitionNames)));
+        }
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = new java.util.ArrayList<>(
+                (List<Map<String, Object>>) cases.get("items"));
+        items.addAll(processItems);
+        items.sort(Comparator.comparing(
+                (Map<String, Object> i) -> String.valueOf(
+                        i.getOrDefault("endTime", "")),
+                Comparator.reverseOrder()));
+        int total = ((Number) cases.get("total")).intValue()
+                + (int) processTotal;
+        int from = Math.max(0, Math.min(start, total));
+        int to = size <= 0 ? total : Math.min(total, from + size);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("items", new java.util.ArrayList<>(items.subList(
+                Math.min(from, items.size()),
+                Math.min(to, items.size()))));
+        view.put("total", total);
+        view.put("start", from);
+        view.put("size", size <= 0 ? total : size);
+        return view;
+    }
+
+    private Map<String, Object> completedProcessItem(
+            org.flowable.engine.history.HistoricProcessInstance instance,
+            Map<String, String> definitionNames) {
+        String name = instance.getName() != null
+                && !instance.getName().isBlank() ? instance.getName()
+                : definitionNames.computeIfAbsent(
+                        instance.getProcessDefinitionId(),
+                        this::processDefinitionName);
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", instance.getId());
+        item.put("processDefinitionKey",
+                instance.getProcessDefinitionKey());
+        item.put("name", name);
+        item.put("startTime", iso(instance.getStartTime()));
+        item.put("endTime", iso(instance.getEndTime()));
+        item.put("status", instance.getDeleteReason() != null
+                ? "terminated" : "completed");
+        item.put("definitionKey", instance.getProcessDefinitionKey());
+        item.put("businessKey", instance.getBusinessKey());
+        item.put("startedBy", displayStarter(instance.getStartUserId()));
+        item.put("sla", null);
+        item.put("kind", "Process");
+        item.put("scopeType", "process");
+        return item;
+    }
+
+    private record Ref(String kind, ProcessInstance process,
+                       CaseInstance caseInstance) {
+        String id() {
+            return process != null ? process.getId() : caseInstance.getId();
+        }
+        java.util.Date startTime() {
+            return process != null ? process.getStartTime()
+                    : caseInstance.getStartTime();
+        }
+        String startedBy() {
+            return process != null ? process.getStartUserId()
+                    : caseInstance.getStartUserId();
+        }
+        String businessKey() {
+            return process != null ? process.getBusinessKey()
+                    : caseInstance.getBusinessKey();
+        }
+        String definitionKey() {
+            return process != null ? process.getProcessDefinitionKey()
+                    : caseInstance.getCaseDefinitionKey();
+        }
+        String instanceName() {
+            return process != null ? process.getName()
+                    : caseInstance.getName();
+        }
+    }
+
+    private Map<String, Object> instances(String tenantId, String userId,
+                                          java.util.Set<String> groups,
+                                          int start, int size, String query,
+                                          String sort, String slaFilter,
+                                          String filter,
+                                          boolean includeProcess,
+                                          boolean includeCase) {
+        String tenant = effectiveTenant(tenantId);
+        Map<String, String> definitionNames = new HashMap<>();
+        java.util.Set<String> effective = effectiveGroups(tenant, userId, groups);
+        // One validation policy on every Work list endpoint:
+        // exact canonical values, anything else is a clean 400
+        // (wave1 adv-5) instead of silently meaning "open".
+        String wantedFilter = filter == null || filter.isBlank()
+                ? "open" : filter.trim();
+        if (!java.util.Set.of("open", "mine", "forMe")
+                .contains(wantedFilter)) {
+            throw new com.example.spike.work.domain.WorkException(
+                    com.example.spike.work.domain.ErrorCodes
+                            .TASK_FILTER_INVALID, 400,
+                    "Unknown work filter '" + filter
+                            + "'; use open or mine");
+        }
+        WorkTaskService.validateSortSla(sort, slaFilter);
+        String needle = needle(query);
+        boolean mineOnly = "mine".equals(wantedFilter)
+                || "forMe".equals(wantedFilter);
+        boolean slaActive = slaFilter != null && !slaFilter.isBlank()
+                && !"all".equals(slaFilter);
+        // Chip counts (For me / Open) need the mine set even when
+        // the open filter is selected, like the Tasks chips
+        // (wave1b ui-3); bounded by the caller's own tasks.
+        java.util.Set<String> mineScopes =
+                mineScopeIds(tenant, userId, effective);
+
+        // Engine-paged fast path (wave1 GEN-3, round2): search is
+        // pushed into the engine queries too (or-group
+        // LikeIgnoreCase on instance name/business key/definition
+        // key/definition name + exact started-by, the fields the
+        // in-memory path matches), so filter, order, page and
+        // totals all happen in engine queries (listPage/count)
+        // instead of loading the tenant. SLA filter/sort and
+        // ABAC policy keys keep the exact in-memory path below.
+        if (size > 0 && !slaActive
+                && (sort == null || sort.isBlank()
+                        || "default".equals(sort)
+                        || "newest".equals(sort)
+                        || "oldest".equals(sort))
+                && !abacResources.hasAnyPolicyKeys(tenant,
+                        "bpmn", "cmmn")) {
+            return instancesEnginePaged(tenant, userId, start, size,
+                    !"oldest".equals(sort), mineOnly, mineScopes,
+                    includeProcess, includeCase, definitionNames,
+                    needle, query);
+        }
+
+        // ABAC without N+1: bulk variable policy keys + definition
+        // keys cached per definition; full resource (variables +
+        // identity links) only for rows carrying a policy key.
+        Map<String, java.util.Set<String>> variableKeys =
+                abacResources.variablePolicyKeysByOwner();
+        Map<String, java.util.Set<String>> definitionKeys =
+                new HashMap<>();
+        java.util.function.BiFunction<String, String, java.util.Set<String>>
+                definitionKeysOf = (modelType, definitionKey) ->
+                        definitionKeys.computeIfAbsent(
+                                modelType + ":" + definitionKey,
+                                k -> abacResources.policyKeysForDefinition(
+                                        tenant, modelType, definitionKey));
+        List<Ref> refs = new java.util.ArrayList<>();
+        if (includeProcess) {
+            for (ProcessInstance i : tenantProcessInstances(tenant)) {
+                java.util.Set<String> keys = new java.util.LinkedHashSet<>(
+                        definitionKeysOf.apply("bpmn",
+                                i.getProcessDefinitionKey()));
+                keys.addAll(variableKeys.getOrDefault(i.getId(),
+                        java.util.Set.of()));
+                if (!keys.isEmpty()) {
+                    var resource = abacResources.forProcess(tenant, i);
+                    if (!securityPolicies.allowsPermission(tenant,
+                            userId, effective, resource.policyKeys(),
+                            "process.view", resource)) {
+                        continue;
+                    }
+                }
+                refs.add(new Ref("Process", i, null));
+            }
+        }
+        if (includeCase) {
+            for (CaseInstance i : tenantCaseInstances(tenant)) {
+                java.util.Set<String> keys = new java.util.LinkedHashSet<>(
+                        definitionKeysOf.apply("cmmn",
+                                i.getCaseDefinitionKey()));
+                keys.addAll(variableKeys.getOrDefault(i.getId(),
+                        java.util.Set.of()));
+                if (!keys.isEmpty()) {
+                    var resource = abacResources.forCase(tenant, i);
+                    if (!securityPolicies.allowsPermission(tenant,
+                            userId, effective, resource.policyKeys(),
+                            "case.view", resource)) {
+                        continue;
+                    }
+                }
+                refs.add(new Ref("Case", null, i));
+            }
+        }
+        java.util.function.Function<Ref, String> displayName = ref -> {
+            String name = ref.instanceName();
+            if (name != null && !name.isBlank()) {
+                return name;
+            }
+            String definitionId = ref.process() != null
+                    ? ref.process().getProcessDefinitionId()
+                    : ref.caseInstance().getCaseDefinitionId();
+            return definitionNames.computeIfAbsent(definitionId,
+                    id -> ref.process() != null
+                            ? processDefinitionName(id)
+                            : caseDefinitionName(id));
+        };
+        // SLA aggregation (child-task query) only when the SLA
+        // filter/sort needs it for every row; otherwise page-only.
+        Map<String, SlaSummaryView> slaCache = new HashMap<>();
+        java.util.function.Function<Ref, SlaSummaryView> slaOf =
+                ref -> slaCache.computeIfAbsent(ref.kind() + "-" + ref.id(),
+                        key -> ref.process() != null
+                                ? aggregateSla(tenant,
+                                        slaView(tenant, ScopeTypes.BPMN, ref.id()),
+                                        taskService.createTaskQuery()
+                                                .processInstanceId(ref.id()).list())
+                                : aggregateSla(tenant,
+                                        slaView(tenant, ScopeTypes.CASE, ref.id()),
+                                        cmmnTaskService.createTaskQuery()
+                                                .scopeId(ref.id()).list()));
+
+        if (slaActive) {
+            refs.removeIf(ref -> !matchesSla(slaOf.apply(ref), slaFilter));
+        }
+        // Filter chip totals ignore the search needle and the
+        // selected filter (same contract as Tasks totalCounts:
+        // a no-result search must not zero every chip), but stay
+        // inside the ABAC + SLA scope above so denied rows never
+        // leak through a count.
+        Map<String, Integer> filterCounts = new LinkedHashMap<>();
+        filterCounts.put("mine", (int) refs.stream()
+                .filter(ref -> (userId != null
+                        && userId.equals(ref.startedBy()))
+                        || mineScopes.contains(ref.id()))
+                .count());
+        filterCounts.put("open", refs.size());
+        refs.removeIf(ref -> needle != null
+                && !matchesText(needle, displayName.apply(ref),
+                        ref.businessKey(), ref.definitionKey(),
+                        ref.startedBy()));
+        if (mineOnly) {
+            refs.removeIf(ref -> !(userId != null
+                    && userId.equals(ref.startedBy()))
+                    && !mineScopes.contains(ref.id()));
+        }
+        Comparator<Ref> byStartDesc = Comparator.comparing(
+                Ref::startTime,
+                Comparator.nullsLast(Comparator.reverseOrder()));
+        Comparator<Ref> order = switch (sort == null ? "default" : sort) {
+            case "oldest" -> Comparator.comparing(Ref::startTime,
+                    Comparator.nullsLast(Comparator.naturalOrder()));
+            case "name" -> Comparator.comparing(
+                    (Ref r) -> {
+                        String n = displayName.apply(r);
+                        return n == null ? "" : n;
+                    }, String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(byStartDesc);
+            case "slaDue" -> Comparator.comparing(
+                    (Ref r) -> slaDue(slaOf.apply(r)),
+                    Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(byStartDesc);
+            // default/newest: most recent first (Work inbox scan).
+            default -> byStartDesc;
+        };
+        refs.sort(order);
+        int total = refs.size();
+        int from = Math.max(0, Math.min(start, total));
+        int to = size <= 0 ? total : Math.min(total, from + size);
+        List<Map<String, Object>> items = new java.util.ArrayList<>();
+        for (Ref ref : refs.subList(from, to)) {
+            Map<String, Object> item = ref.process() != null
+                    ? processView(tenant, ref.process(), definitionNames,
+                            slaOf.apply(ref))
+                    : caseView(tenant, ref.caseInstance(), definitionNames,
+                            slaOf.apply(ref));
+            item.put("kind", ref.kind());
+            item.put("scopeType",
+                    "Case".equals(ref.kind()) ? "case" : "process");
+            items.add(item);
+        }
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("items", items);
+        view.put("total", total);
+        view.put("start", from);
+        view.put("size", size <= 0 ? total : size);
+        // Per-kind filtered totals so Home Case/Process cards show
+        // their own numbers, not the merged total twice (adv-3).
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("case", (int) refs.stream()
+                .filter(r -> "Case".equals(r.kind())).count());
+        counts.put("process", (int) refs.stream()
+                .filter(r -> "Process".equals(r.kind())).count());
+        view.put("counts", counts);
+        view.put("filterCounts", filterCounts);
+        return view;
+    }
+
+
+    /** Engine-paged Work inbox; see fast-path conditions above. */
+    private Map<String, Object> instancesEnginePaged(String tenant,
+            String userId, int start, int size, boolean desc,
+            boolean mineOnly, java.util.Set<String> mineScopes,
+            boolean includeProcess, boolean includeCase,
+            Map<String, String> definitionNames, String needle,
+            String rawQuery) {
+        int limit = Math.max(0, start) + size;
+        List<Ref> refs = new java.util.ArrayList<>();
+        long caseTotal = 0;
+        long processTotal = 0;
+        if (includeProcess) {
+            for (boolean without : tenantVariants(tenant)) {
+                var query = processQuery(tenant, without, mineOnly,
+                        userId, mineScopes, needle, rawQuery);
+                processTotal += query.count();
+                query.orderByStartTime();
+                if (desc) query.desc(); else query.asc();
+                query.listPage(0, limit).forEach(i ->
+                        refs.add(new Ref("Process", i, null)));
+            }
+        }
+        if (includeCase) {
+            for (boolean without : tenantVariants(tenant)) {
+                var query = caseQuery(tenant, without, mineOnly,
+                        userId, mineScopes, needle, rawQuery);
+                caseTotal += query.count();
+                query.orderByStartTime();
+                if (desc) query.desc(); else query.asc();
+                query.listPage(0, limit).forEach(i ->
+                        refs.add(new Ref("Case", null, i)));
+            }
+        }
+        Comparator<java.util.Date> dateOrder = desc
+                ? Comparator.reverseOrder()
+                : Comparator.naturalOrder();
+        Comparator<Ref> byStart = Comparator.comparing(
+                Ref::startTime, Comparator.nullsLast(dateOrder));
+        refs.sort(byStart);
+        int total = (int) (caseTotal + processTotal);
+        int from = Math.max(0, Math.min(start, total));
+        int to = Math.min(total, from + size);
+        List<Map<String, Object>> items = new java.util.ArrayList<>();
+        for (Ref ref : refs.subList(Math.min(from, refs.size()),
+                Math.min(to, refs.size()))) {
+            var sla = ref.process() != null
+                    ? aggregateSla(tenant,
+                            slaView(tenant, ScopeTypes.BPMN, ref.id()),
+                            taskService.createTaskQuery()
+                                    .processInstanceId(ref.id()).list())
+                    : aggregateSla(tenant,
+                            slaView(tenant, ScopeTypes.CASE, ref.id()),
+                            cmmnTaskService.createTaskQuery()
+                                    .scopeId(ref.id()).list());
+            Map<String, Object> item = ref.process() != null
+                    ? processView(tenant, ref.process(),
+                            definitionNames, sla)
+                    : caseView(tenant, ref.caseInstance(),
+                            definitionNames, sla);
+            item.put("kind", ref.kind());
+            item.put("scopeType",
+                    "Case".equals(ref.kind()) ? "case" : "process");
+            items.add(item);
+        }
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("items", items);
+        view.put("total", total);
+        view.put("start", from);
+        view.put("size", size);
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("case", (int) caseTotal);
+        counts.put("process", (int) processTotal);
+        view.put("counts", counts);
+        // Filter chip totals ignore search + selected filter
+        // (Tasks totalCounts contract, wave1b ui-3); this path
+        // only runs without ABAC policy keys, so count() cannot
+        // leak a denied row.
+        Map<String, Integer> filterCounts = new LinkedHashMap<>();
+        filterCounts.put("mine", (int) countInstances(tenant, true,
+                userId, mineScopes, includeProcess, includeCase));
+        filterCounts.put("open", (int) countInstances(tenant, false,
+                userId, mineScopes, includeProcess, includeCase));
+        view.put("filterCounts", filterCounts);
+        return view;
+    }
+
+    /** Tenant-scoped instance count for one Work filter, no search. */
+    private long countInstances(String tenant, boolean mineOnly,
+            String userId, java.util.Set<String> mineScopes,
+            boolean includeProcess, boolean includeCase) {
+        long total = 0;
+        for (boolean without : tenantVariants(tenant)) {
+            if (includeProcess) {
+                total += processQuery(tenant, without, mineOnly,
+                        userId, mineScopes, null, null).count();
+            }
+            if (includeCase) {
+                total += caseQuery(tenant, without, mineOnly,
+                        userId, mineScopes, null, null).count();
+            }
+        }
+        return total;
+    }
+
+    /** Default tenant = blank-tenant rows + explicit default rows. */
+    private List<Boolean> tenantVariants(String tenant) {
+        return WorkDefaults.DEFAULT_TENANT.equals(tenant)
+                ? List.of(true, false) : List.of(false);
+    }
+
+    private org.flowable.engine.runtime.ProcessInstanceQuery
+            processQuery(String tenant, boolean withoutTenant,
+                    boolean mineOnly, String userId,
+                    java.util.Set<String> mineScopes, String needle,
+                    String rawQuery) {
+        var query = runtimeService.createProcessInstanceQuery();
+        if (withoutTenant) {
+            query.processInstanceWithoutTenantId();
+        } else {
+            query.processInstanceTenantId(tenant);
+        }
+        if (mineOnly) {
+            boolean byStarter = userId != null && !userId.isBlank();
+            boolean byScope = !mineScopes.isEmpty();
+            if (byStarter && byScope) {
+                query.or().startedBy(userId)
+                        .processInstanceIds(mineScopes).endOr();
+            } else if (byStarter) {
+                query.startedBy(userId);
+            } else if (byScope) {
+                query.processInstanceIds(mineScopes);
+            } else {
+                query.processInstanceId("");
+            }
+        }
+        if (needle != null) {
+            String like = WorkTaskService.likePattern(needle);
+            query.or().processInstanceNameLikeIgnoreCase(like)
+                    .processInstanceBusinessKeyLikeIgnoreCase(like)
+                    .processDefinitionKeyLikeIgnoreCase(like)
+                    .processDefinitionNameLikeIgnoreCase(like)
+                    .startedBy(rawQuery.trim()).endOr();
+        }
+        return query;
+    }
+
+    private org.flowable.cmmn.api.runtime.CaseInstanceQuery
+            caseQuery(String tenant, boolean withoutTenant,
+                    boolean mineOnly, String userId,
+                    java.util.Set<String> mineScopes, String needle,
+                    String rawQuery) {
+        var query = cmmnRuntimeService.createCaseInstanceQuery();
+        if (withoutTenant) {
+            query.caseInstanceWithoutTenantId();
+        } else {
+            query.caseInstanceTenantId(tenant);
+        }
+        if (mineOnly) {
+            boolean byStarter = userId != null && !userId.isBlank();
+            boolean byScope = !mineScopes.isEmpty();
+            if (byStarter && byScope) {
+                query.or().caseInstanceStartedBy(userId)
+                        .caseInstanceIds(mineScopes).endOr();
+            } else if (byStarter) {
+                query.caseInstanceStartedBy(userId);
+            } else if (byScope) {
+                query.caseInstanceIds(mineScopes);
+            } else {
+                query.caseInstanceId("");
+            }
+        }
+        if (needle != null) {
+            String like = WorkTaskService.likePattern(needle);
+            query.or().caseInstanceNameLikeIgnoreCase(like)
+                    .caseInstanceBusinessKeyLikeIgnoreCase(like)
+                    .caseDefinitionKeyLikeIgnoreCase(like)
+                    .caseDefinitionNameLikeIgnoreCase(like)
+                    .caseInstanceStartedBy(rawQuery.trim()).endOr();
+        }
+        return query;
+    }
+
+    /** Scopes with an open task for me (assigned, or pool candidate). */
+    private java.util.Set<String> mineScopeIds(String tenant, String userId,
+                                               java.util.Set<String> groups) {
+        java.util.Set<String> scopes = new java.util.HashSet<>();
+        if (userId == null || userId.isBlank()) {
+            return scopes;
+        }
+        Map<String, Task> byId = new LinkedHashMap<>();
+        taskService.createTaskQuery().taskAssignee(userId).list()
+                .forEach(t -> byId.put(t.getId(), t));
+        taskService.createTaskQuery().taskCandidateUser(userId).list()
+                .forEach(t -> byId.putIfAbsent(t.getId(), t));
+        if (!groups.isEmpty()) {
+            taskService.createTaskQuery()
+                    .taskCandidateGroupIn(new java.util.ArrayList<>(groups))
+                    .list()
+                    .forEach(t -> byId.putIfAbsent(t.getId(), t));
+        }
+        // Case (CMMN) tasks live in the CMMN task service; without
+        // these a case whose only task is mine never matches For me.
+        cmmnTaskService.createTaskQuery().taskAssignee(userId).list()
+                .forEach(t -> byId.putIfAbsent(t.getId(), t));
+        cmmnTaskService.createTaskQuery().taskCandidateUser(userId).list()
+                .forEach(t -> byId.putIfAbsent(t.getId(), t));
+        if (!groups.isEmpty()) {
+            cmmnTaskService.createTaskQuery()
+                    .taskCandidateGroupIn(new java.util.ArrayList<>(groups))
+                    .list()
+                    .forEach(t -> byId.putIfAbsent(t.getId(), t));
+        }
+        for (Task task : byId.values()) {
+            if (!tenant.equals(effectiveTenant(task.getTenantId()))) {
+                continue;
+            }
+            boolean mine = userId.equals(task.getAssignee())
+                    || task.getAssignee() == null
+                    || task.getAssignee().isBlank();
+            if (!mine) {
+                continue;
+            }
+            if (task.getProcessInstanceId() != null) {
+                scopes.add(task.getProcessInstanceId());
+            }
+            if (task.getScopeId() != null) {
+                scopes.add(task.getScopeId());
+            }
+        }
+        return scopes;
+    }
+
+    private boolean matchesText(String needle, String... values) {
+        for (String value : values) {
+            if (value != null
+                    && value.toLowerCase().contains(needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean matchesSla(SlaSummaryView sla, String slaFilter) {
+        if (sla == null) {
+            return "none".equals(slaFilter);
+        }
+        String status = sla.status();
+        if (status == null || status.isBlank()) {
+            String state = sla.state() == null ? ""
+                    : sla.state().toUpperCase();
+            if (state.equals("COMPLETED")) {
+                status = "completed";
+            } else if (state.equals("SUSPENDED")) {
+                status = "suspended";
+            } else if (sla.breached() || (sla.minutesRemaining() != null
+                    && sla.minutesRemaining() < 0)) {
+                status = "breached";
+            } else if (sla.minutesRemaining() != null
+                    && sla.minutesRemaining() <= 4 * 60) {
+                status = "atRisk";
+            } else {
+                status = "onTrack";
+            }
+        }
+        return status.equals(slaFilter);
+    }
+
+    private String slaDue(SlaSummaryView sla) {
+        if (sla == null) {
+            return null;
+        }
+        return sla.dueAt() != null ? sla.dueAt()
+                : sla.completionDue() != null ? sla.completionDue()
+                : sla.reactionDue();
+    }
+
+    private List<ProcessInstance> tenantProcessInstances(String tenant) {
+        Map<String, ProcessInstance> byId = new LinkedHashMap<>();
+        if (WorkDefaults.DEFAULT_TENANT.equals(tenant)) {
+            runtimeService.createProcessInstanceQuery()
+                    .processInstanceWithoutTenantId().list()
+                    .forEach(i -> byId.put(i.getId(), i));
+            runtimeService.createProcessInstanceQuery()
+                    .processInstanceTenantId(tenant).list()
+                    .forEach(i -> byId.putIfAbsent(i.getId(), i));
+        } else {
+            runtimeService.createProcessInstanceQuery()
+                    .processInstanceTenantId(tenant).list()
+                    .forEach(i -> byId.put(i.getId(), i));
+        }
+        return new java.util.ArrayList<>(byId.values());
+    }
+
+    private List<CaseInstance> tenantCaseInstances(String tenant) {
+        Map<String, CaseInstance> byId = new LinkedHashMap<>();
+        if (WorkDefaults.DEFAULT_TENANT.equals(tenant)) {
+            cmmnRuntimeService.createCaseInstanceQuery()
+                    .caseInstanceWithoutTenantId().list()
+                    .forEach(i -> byId.put(i.getId(), i));
+            cmmnRuntimeService.createCaseInstanceQuery()
+                    .caseInstanceTenantId(tenant).list()
+                    .forEach(i -> byId.putIfAbsent(i.getId(), i));
+        } else {
+            cmmnRuntimeService.createCaseInstanceQuery()
+                    .caseInstanceTenantId(tenant).list()
+                    .forEach(i -> byId.put(i.getId(), i));
+        }
+        return new java.util.ArrayList<>(byId.values());
+    }
+
+    private String needle(String query) {
+        return query == null || query.isBlank()
+                ? null : query.trim().toLowerCase();
+    }
+
     private Map<String, Object> processView(String tenant, ProcessInstance instance,
-                                            Map<String, String> definitionNames) {
+                                            Map<String, String> definitionNames,
+                                            SlaSummaryView sla) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", instance.getId());
         item.put("processDefinitionKey", instance.getProcessDefinitionKey());
@@ -138,13 +1043,14 @@ public class WorkInstanceService {
         item.put("status", instance.isSuspended() ? "suspended" : "running");
         item.put("definitionKey", instance.getProcessDefinitionKey());
         item.put("businessKey", instance.getBusinessKey());
-        item.put("startedBy", instance.getStartUserId());
-        item.put("sla", slaView(tenant, ScopeTypes.BPMN, instance.getId()));
+        item.put("startedBy", displayStarter(instance.getStartUserId()));
+        item.put("sla", sla);
         return item;
     }
 
     private Map<String, Object> caseView(String tenant, CaseInstance instance,
-                                         Map<String, String> definitionNames) {
+                                         Map<String, String> definitionNames,
+                                         SlaSummaryView sla) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", instance.getId());
         item.put("caseDefinitionKey", instance.getCaseDefinitionKey());
@@ -157,9 +1063,65 @@ public class WorkInstanceService {
                 ? "running" : instance.getState().toLowerCase());
         item.put("definitionKey", instance.getCaseDefinitionKey());
         item.put("businessKey", instance.getBusinessKey());
-        item.put("startedBy", instance.getStartUserId());
-        item.put("sla", slaView(tenant, ScopeTypes.CASE, instance.getId()));
+        item.put("startedBy", displayStarter(instance.getStartUserId()));
+        item.put("sla", sla);
         return item;
+    }
+
+    /**
+     * Engine placeholder for "no authenticated starter" is not a
+     * person: expose null so the UI shows a neutral dash instead of
+     * the raw system identifier.
+     */
+    private String displayStarter(String startUserId) {
+        return startUserId == null || startUserId.isBlank()
+                || "anonymousUser".equals(startUserId)
+                ? null : startUserId;
+    }
+
+    /**
+     * Instance SLA: the instance-scope SLA when present, otherwise
+     * the most urgent open child-task SLA (breached first, then
+     * earliest due) so scanning cases/processes shows urgency even
+     * when the SLA lives on the task. Null when neither exists.
+     */
+    private SlaSummaryView aggregateSla(String tenant,
+                                        SlaSummaryView own,
+                                        List<Task> childTasks) {
+        SlaSummaryView best = own;
+        // One batch query for all child-task SLAs (latest per task
+        // wins, repository returns newest first).
+        Map<String, SlaSummaryView> childSla = new HashMap<>();
+        if (!childTasks.isEmpty()) {
+            slaInstanceRepository.findByTaskIdInOrderByIdDesc(
+                            childTasks.stream().map(Task::getId).toList())
+                    .forEach(instance -> {
+                        if (tenant.equals(
+                                effectiveTenant(instance.getTenantId()))) {
+                            childSla.putIfAbsent(instance.getTaskId(),
+                                    slaSummaryService.summarize(instance));
+                        }
+                    });
+        }
+        for (Task child : childTasks) {
+            SlaSummaryView candidate = childSla.get(child.getId());
+            if (candidate != null
+                    && (best == null || moreUrgent(candidate, best))) {
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private boolean moreUrgent(SlaSummaryView a, SlaSummaryView b) {
+        if (a.breached() != b.breached()) {
+            return a.breached();
+        }
+        long aMinutes = a.minutesRemaining() == null
+                ? Long.MAX_VALUE : a.minutesRemaining();
+        long bMinutes = b.minutesRemaining() == null
+                ? Long.MAX_VALUE : b.minutesRemaining();
+        return aMinutes < bMinutes;
     }
 
     /** Scope SLA summary; another tenant's SLA instance reads as none. */

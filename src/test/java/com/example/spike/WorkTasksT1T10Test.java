@@ -36,13 +36,33 @@ class WorkTasksT1T10Test {
     @Autowired private RepositoryService repositoryService;
     @Autowired private RuntimeService runtimeService;
     @Autowired private TaskService taskService;
+    @Autowired private com.example.spike.org.infrastructure.persistence.UserProfileRepository users;
     private final ObjectMapper mapper = new ObjectMapper();
     private MockMvc mvc;
     private final String tenant = "tasks-t1t10-" + System.nanoTime();
 
     @BeforeEach void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        seedUsers("olivia", "reviewer", "requester");
     }
+
+    // Directory seed (wave1b runtime-1): assignee/watcher must be
+    // known users of the tenant, fail-closed.
+    private void seedUsers(String... userIds) {
+        for (String userId : userIds) {
+            if (users.findByTenantIdAndUserId(tenant, userId)
+                    .isEmpty()) {
+                var profile = new com.example.spike.org.infrastructure
+                        .persistence.UserProfile();
+                profile.setTenantId(tenant);
+                profile.setUserId(userId);
+                profile.setDisplayName(userId);
+                profile.setActive(true);
+                users.save(profile);
+            }
+        }
+    }
+
 
     private AbstractMockHttpServletRequestBuilder as(
             AbstractMockHttpServletRequestBuilder b, String user) {
@@ -186,7 +206,7 @@ class WorkTasksT1T10Test {
         assertThat(taskService.getVariablesLocal(taskId))
                 .containsEntry("applicant", "Dung")
                 .containsEntry("amount", 12345)
-                .containsKey("draftSavedAt");
+                .doesNotContainKey("draftSavedAt");
         assertThat(ids(getJson("/api/work/tasks?filter=open", "olivia")))
                 .contains(taskId);
 

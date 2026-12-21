@@ -9,6 +9,10 @@ public final class ProblemIds {
     public static final String TASK_NOT_CANDIDATE = "taskNotCandidate";
     /** Complete attempted on an unassigned task (409): claim first. */
     public static final String TASK_NOT_CLAIMED = "taskNotClaimed";
+    /** Mutation on a completed (read-only) task (409). */
+    public static final String TASK_COMPLETED = "taskCompleted";
+    /** Concurrent claim/complete lost the race (409). */
+    public static final String TASK_CONFLICT = "taskConflict";
     /** Unknown task inbox filter (400). */
     public static final String TASK_FILTER_INVALID = "taskFilterInvalid";
     /** Claim attempted without a user identity header (403). */

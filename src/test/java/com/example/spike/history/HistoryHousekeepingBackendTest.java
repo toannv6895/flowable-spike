@@ -273,20 +273,75 @@ class HistoryHousekeepingBackendTest {
         JsonNode statusView = ok(get("/api/hub/housekeeping"), HUB, tenant);
         assertThat(statusView.path("config").path("retentionDays")
                 .asInt()).isEqualTo(365);
-        assertThat(statusView.path("quickwitRetention")
+        assertThat(statusView.path("projectionRetention")
                 .path("retentionDays").asInt()).isEqualTo(365);
+        assertThat(statusView.toString()).doesNotContain("index\"");
         JsonNode config = ok(put("/api/hub/housekeeping/config"), HUB,
                 tenant, "{\"retentionDays\":365,"
                         + "\"scheduleEnabled\":false}");
         assertThat(config.path("retentionDays").asInt()).isEqualTo(365);
 
+        // Retention 0 is rejected (wave1); backdate the finished
+        // instances and run with the minimum retention instead.
+        mvc.perform(as(post("/api/hub/housekeeping/run"), "olivia", HUB,
+                        tenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dryRun\":true,"
+                                + "\"retentionDays\":0}"))
+                .andExpect(status().isBadRequest());
+        java.sql.Timestamp old = java.sql.Timestamp.from(
+                java.time.Instant.now().minusSeconds(3L * 86400));
+        jdbc.update("update act_hi_procinst set end_time_ = ?"
+                + " where id_ = ?", old, process.getId());
+        jdbc.update("update act_cmmn_hi_case_inst set end_time_ = ?"
+                + " where id_ = ?", old, caseInstance.getId());
+        // Manual gate (wave1): no filter stated -> 400, preview too;
+        // a real run scoped "all" without a definition -> 400.
+        mvc.perform(as(post("/api/hub/housekeeping/preview"), "olivia",
+                        HUB, tenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(as(post("/api/hub/housekeeping/run"), "olivia", HUB,
+                        tenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dryRun\":true,"
+                                + "\"retentionDays\":1}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(as(post("/api/hub/housekeeping/run"), "olivia", HUB,
+                        tenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dryRun\":false,"
+                                + "\"retentionDays\":1,"
+                                + "\"scopeType\":\"all\"}"))
+                .andExpect(status().isBadRequest());
+        // Preview/dry-run scope "all" without a definition is not
+        // a filter either (wave1 regression adversarial-2).
+        mvc.perform(as(post("/api/hub/housekeeping/preview"), "olivia",
+                        HUB, tenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"retentionDays\":1,"
+                                + "\"scopeType\":\"all\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(as(post("/api/hub/housekeeping/run"), "olivia",
+                        HUB, tenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dryRun\":true,"
+                                + "\"retentionDays\":1,"
+                                + "\"scopeType\":\"all\"}"))
+                .andExpect(status().isBadRequest());
         JsonNode dry = ok(post("/api/hub/housekeeping/run"), HUB, tenant,
-                "{\"dryRun\":true,\"retentionDays\":0}");
+                "{\"dryRun\":true,\"retentionDays\":1,"
+                        + "\"scopeType\":\"process\"}");
         assertThat(dry.path("status").asText()).isEqualTo("COMPLETED");
         assertThat(dry.path("counts").path("processInstances").asLong())
                 .isGreaterThanOrEqualTo(1);
-        assertThat(dry.path("counts").path("caseInstances").asLong())
-                .isGreaterThanOrEqualTo(1);
+        JsonNode dryCase = ok(post("/api/hub/housekeeping/run"), HUB,
+                tenant,
+                "{\"dryRun\":true,\"retentionDays\":1,"
+                        + "\"scopeType\":\"case\"}");
+        assertThat(dryCase.path("counts").path("caseInstances")
+                .asLong()).isGreaterThanOrEqualTo(1);
         assertThat(dry.path("counts").path("auditRows").asLong())
                 .isGreaterThanOrEqualTo(1);
         assertThat(dry.path("counts").path("documentRows").asLong())
@@ -309,7 +364,16 @@ class HistoryHousekeepingBackendTest {
                 .contains("HKTEST");
 
         JsonNode run = ok(post("/api/hub/housekeeping/run"), HUB, tenant,
-                "{\"dryRun\":false,\"retentionDays\":0}");
+                "{\"dryRun\":false,\"retentionDays\":1,"
+                        + "\"scopeType\":\"process\"}");
+        // Real runs are async: wait for completion before the
+        // next run (one running run per tenant) and assertions.
+        run = waitForRun(run.path("id").asText());
+        JsonNode caseRun = ok(post("/api/hub/housekeeping/run"), HUB,
+                tenant,
+                "{\"dryRun\":false,\"retentionDays\":1,"
+                        + "\"scopeType\":\"case\"}");
+        waitForRun(caseRun.path("id").asText());
         assertThat(run.path("status").asText()).isEqualTo("COMPLETED");
         assertThat(historyService.createHistoricProcessInstanceQuery()
                 .processInstanceId(process.getId()).count()).isEqualTo(0);
@@ -338,6 +402,8 @@ class HistoryHousekeepingBackendTest {
 
         JsonNode runs = ok(get("/api/hub/housekeeping/runs"), HUB, tenant);
         assertThat(runs.path("items").size()).isGreaterThanOrEqualTo(2);
+        assertThat(runs.path("total").asLong())
+                .isGreaterThanOrEqualTo(2);
         JsonNode detail = ok(get("/api/hub/housekeeping/runs/"
                 + run.path("id").asText()), HUB, tenant);
         assertThat(detail.path("dryRun").asBoolean()).isFalse();
@@ -353,6 +419,19 @@ class HistoryHousekeepingBackendTest {
         Long count = jdbc.queryForObject(sql, Long.class, tenant,
                 instanceId);
         return count == null ? 0 : count;
+    }
+
+    private JsonNode waitForRun(String runId) throws Exception {
+        JsonNode detail = null;
+        for (int i = 0; i < 100; i++) {
+            detail = ok(get("/api/hub/housekeeping/runs/" + runId),
+                    HUB, tenant);
+            if (!"RUNNING".equals(detail.path("status").asText())) {
+                return detail;
+            }
+            Thread.sleep(100);
+        }
+        return detail;
     }
 
     private void seedScopedAudit(String scopeId, String scopeType) {

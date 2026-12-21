@@ -14,6 +14,7 @@ public final class ApiPaths {
     public static final String TASK_COMMENT = "/tasks/{taskId}/comments/{commentId}";
     public static final String TASK_DOCUMENTS = "/tasks/{taskId}/documents";
     public static final String PROCESS_INSTANCES = "/process-instances";
+    public static final String INSTANCES = "/instances";
     public static final String CASE_INSTANCES = "/case-instances";
     public static final String DEFINITIONS = "/definitions";
     public static final String DEFINITION_START = "/definitions/{kind}/{key}/start";

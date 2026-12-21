@@ -11,6 +11,7 @@ import com.example.spike.work.domain.WorkDefaults;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.flowable.cmmn.api.CmmnRepositoryService;
+import org.flowable.common.engine.impl.identity.Authentication;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.repository.CaseDefinition;
 import org.flowable.cmmn.api.runtime.CaseInstance;
@@ -112,19 +113,33 @@ public class SampleCaseService implements ApplicationRunner {
 
     /** Deploy if needed, then start a sample case instance for the tenant. */
     public Map<String, Object> startSample(String tenantId) {
+        return startSample(tenantId, null);
+    }
+
+    /** Start as the caller so startedBy/For-me/audit attribute them. */
+    public Map<String, Object> startSample(String tenantId, String userId) {
         String tenant = effectiveTenant(tenantId);
         deploySample(tenant);
         Map<String, Object> variables = new LinkedHashMap<>();
         variables.put("applicant", "Olivia");
         variables.put("amount", 50000);
         variables.put("loanType", "personal");
+        if (userId != null && !userId.isBlank()) {
+            variables.put("initiator", userId);
+        }
         var builder = cmmnRuntimeService.createCaseInstanceBuilder()
                 .caseDefinitionKey(WorkDefaults.SAMPLE_CASE_KEY)
                 .variables(variables);
         if (!WorkDefaults.DEFAULT_TENANT.equals(tenant)) {
             builder.tenantId(tenant);
         }
-        CaseInstance instance = builder.start();
+        CaseInstance instance;
+        Authentication.setAuthenticatedUserId(userId);
+        try {
+            instance = builder.start();
+        } finally {
+            Authentication.setAuthenticatedUserId(null);
+        }
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("caseInstanceId", instance.getId());
         view.put("caseDefinitionKey", WorkDefaults.SAMPLE_CASE_KEY);

@@ -41,7 +41,11 @@ class ModelingHttpTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(org.springframework.test.web.servlet.request
+                        .MockMvcRequestBuilders.get("/")
+                        .header("X-Groups", "access-modeling-write,access-design"))
+                .build();
     }
 
     @Test
@@ -69,8 +73,16 @@ class ModelingHttpTest {
                 .andExpect(jsonPath("$.xml").value("<definitions/>"))
                 .andExpect(jsonPath("$.updatedAt").isNotEmpty());
 
+        // Overwriting requires expectedVersion (not opt-in protection).
         mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode")
+                        .value("MODELING_VERSION_CONFLICT"));
+        String bodyV2 = body.replace("\"xml\"",
+                "\"expectedVersion\":1,\"xml\"");
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON).content(bodyV2))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(2));
 
@@ -147,10 +159,12 @@ class ModelingHttpTest {
                 "BPMN_EDGE_TARGET_UNKNOWN",
                 "BPMN_BOUNDARY_ATTACHED_TO_MISSING",
                 "MODELING_XML_ID_MISMATCH");
-        // Process-id mismatch is a warning, not an error.
+        // Process-id mismatch is an error: deploy would register the
+        // definition under the XML id and start by key would fail
+        // (wave2 bpmn-qa-adversarial-2).
         for (JsonNode problem : problems) {
             if ("MODELING_XML_ID_MISMATCH".equals(problem.path("id").asString())) {
-                assertThat(problem.path("severity").asString()).isEqualTo("warning");
+                assertThat(problem.path("severity").asString()).isEqualTo("error");
             }
         }
     }
@@ -521,7 +535,7 @@ class ModelingHttpTest {
                 .andExpect(jsonPath("$.version").value(1));
         mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(dmnSaveBody(key, "V2", null)))
+                        .content(dmnSaveBody(key, "V2", 1)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(2));
 
@@ -602,13 +616,14 @@ class ModelingHttpTest {
                 .andExpect(jsonPath("$.locked").value(true))
                 .andExpect(jsonPath("$.owner").value("olivia"));
 
-        // The lock is tenant-scoped: the same key in another tenant is free.
+        // Cross-tenant/ghost keys are 404 like GET/deploy, not orphan locks.
         mockMvc.perform(post(lockPath).header(USER, "bob").header(TENANT, otherTenant))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.owner").value("bob"));
+                .andExpect(status().isNotFound());
         mockMvc.perform(delete(lockPath).header(USER, "bob").header(TENANT, otherTenant))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.locked").value(false));
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post(BASE + "/dmn/ghostNeverExisted/lock")
+                        .header(USER, "bob").header(TENANT, "default"))
+                .andExpect(status().isNotFound());
 
         // Save by a non-owner is blocked; the owner can still save.
         mockMvc.perform(post(BASE).header(USER, "bob").header(TENANT, "default")
@@ -619,7 +634,7 @@ class ModelingHttpTest {
                 .andExpect(jsonPath("$.message").value(containsString("olivia")));
         mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(dmnSaveBody(key, "V2", null)))
+                        .content(dmnSaveBody(key, "V2", 1)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(2));
 
@@ -644,6 +659,10 @@ class ModelingHttpTest {
         mockMvc.perform(delete(lockPath).header(USER, "bob").header(TENANT, "default"))
                 .andExpect(status().isOk());
         String systemKey = "systemLock" + System.nanoTime();
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dmnSaveBody(systemKey, "V1", null)))
+                .andExpect(status().isOk());
         mockMvc.perform(post(BASE + "/dmn/" + systemKey + "/lock").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.locked").value(true))
@@ -673,7 +692,8 @@ class ModelingHttpTest {
                 .andExpect(jsonPath("$.message").value(containsString("expected version 0")))
                 .andExpect(jsonPath("$.message").value(containsString("actual latest version is 1")));
 
-        // Matching expectation passes; omitting it stays backward compatible.
+        // Matching expectation passes; omitting it over an existing
+        // definition conflicts instead of overwriting silently.
         mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(dmnSaveBody(key, "V2", 1)))
@@ -682,8 +702,11 @@ class ModelingHttpTest {
         mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(dmnSaveBody(key, "V3", null)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.version").value(3));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode")
+                        .value("MODELING_VERSION_CONFLICT"))
+                .andExpect(jsonPath("$.message")
+                        .value(containsString("expectedVersion is required")));
         mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(dmnSaveBody(key, "Future", 99)))
@@ -786,11 +809,15 @@ class ModelingHttpTest {
                 "CMMN_TIMER_EXPRESSION_MISSING",
                 "CMMN_HUMAN_TASK_ASSIGNEE_MISSING",
                 "MODELING_XML_ID_MISMATCH");
-        // Reference gaps and the case-id mismatch are warnings; structure is error.
+        // Reference gaps are warnings; structure and the case-id
+        // mismatch (deploy/start would not find the case) are errors.
         for (JsonNode problem : problems) {
             String id = problem.path("id").asString();
-            if (id.endsWith("_REFERENCE_MISSING") || "MODELING_XML_ID_MISMATCH".equals(id)) {
+            if (id.endsWith("_REFERENCE_MISSING")) {
                 assertThat(problem.path("severity").asString()).isEqualTo("warning");
+            }
+            if ("MODELING_XML_ID_MISMATCH".equals(id)) {
+                assertThat(problem.path("severity").asString()).isEqualTo("error");
             }
             if ("CMMN_PARENT_CYCLE".equals(id)) {
                 assertThat(problem.path("severity").asString()).isEqualTo("error");
@@ -852,7 +879,10 @@ class ModelingHttpTest {
                    "props":{"scriptFormat":"groovy","script":"1"}},
                   {"id":"http","type":"httpTask","label":"Http",
                    "props":{"httpMethod":"GET","httpUrl":"https://example.com"}}],
-                 "edges":[],"sentries":[]}
+                 "edges":[
+                   {"id":"sentry_gate","source":"gate","target":"scr","kind":"entry"},
+                   {"id":"sentry_gate2","source":"gate","target":"http","kind":"entry"}],
+                 "sentries":[]}
                 """;
         String xml = """
                 <?xml version="1.0" encoding="UTF-8"?>
@@ -1073,19 +1103,29 @@ class ModelingHttpTest {
                         .content("{\"variables\":{}}"))
                 .andExpect(status().isNotFound());
 
-        // The same key saved in the other tenant deploys/starts under that tenant.
+        // The same key saved in the other tenant is its own definition,
+        // but its form/SLA references do not exist in that tenant, so
+        // deploy fails closed naming the missing reference instead of
+        // wedging the case at runtime (wave1 adv-1), and start never
+        // deploys implicitly: undeployed start is 409 deploy-first.
         mockMvc.perform(post(BASE).header(USER, "other-tenant-user")
                         .header(TENANT, otherTenant)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tenantId").value(otherTenant));
+        mockMvc.perform(post(BASE + "/cmmn/" + key + "/deploy")
+                        .header(USER, "other-tenant-user").header(TENANT, otherTenant))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value(
+                        org.hamcrest.Matchers.containsString(
+                                "does not exist in this tenant")));
         mockMvc.perform(post(BASE + "/cmmn/" + key + "/start")
                         .header(USER, "other-tenant-user").header(TENANT, otherTenant)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"variables\":{\"applicant\":\"Other\"}}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.caseInstanceId").isNotEmpty())
-                .andExpect(jsonPath("$.caseDefinitionKey").value(key));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode")
+                        .value("MODELING_NOT_DEPLOYED"));
     }
 
 
@@ -1288,8 +1328,9 @@ class ModelingHttpTest {
                         .header(USER, "olivia").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
-                // Reference gaps warn only; the draft stays valid.
-                .andExpect(jsonPath("$.valid").value(true))
+                // Reference gaps warn only, but the unclosed completion
+                // condition ${done is a syntax error: not deployable.
+                .andExpect(jsonPath("$.valid").value(false))
                 .andReturn();
         JsonNode problems = objectMapper.readTree(result.getResponse().getContentAsString())
                 .path("problems");
@@ -1308,7 +1349,19 @@ class ModelingHttpTest {
                 "CMMN_DATA_CONTRACT_TYPE_INVALID",
                 "CMMN_DATA_CONTRACT_NAME_INVALID");
         for (JsonNode problem : problems) {
-            assertThat(problem.path("severity").asString()).isEqualTo("warning");
+            // Dangling form/SLA/process/case/decision references and
+            // missing XML block deploy/start, so they are validate
+            // errors too (§7.1, wave1b runtime-2); other gaps warn.
+            String id = problem.path("id").asString();
+            assertThat(problem.path("severity").asString()).isEqualTo(
+                    id.equals("CMMN_SENTRY_CONDITION_INVALID")
+                            || id.equals("CMMN_FORM_REFERENCE_NOT_FOUND")
+                            || id.equals("CMMN_SLA_REFERENCE_NOT_FOUND")
+                            || id.equals("CMMN_PROCESS_REFERENCE_NOT_FOUND")
+                            || id.equals("CMMN_CASE_REFERENCE_NOT_FOUND")
+                            || id.equals("CMMN_DECISION_REFERENCE_NOT_FOUND")
+                            || id.equals("MODELING_XML_MISSING")
+                            ? "error" : "warning");
         }
 
         // References that exist in the tenant produce no NOT_FOUND warnings;
@@ -1542,5 +1595,26 @@ class ModelingHttpTest {
         java.util.List<String> ids = new java.util.ArrayList<>();
         problems.forEach(p -> ids.add(p.path("id").asString()));
         return ids;
+    }
+
+    @Test
+    void saveViaModelingApiRegistersInDesignRegistry() throws Exception {
+        // cmmn-regression-adversarial-1: model lưu qua modeling API không
+        // được mồ côi — Design registry (Ctrl+K/Recent) phải thấy.
+        String key = "armyOrphan" + System.nanoTime();
+        String body = """
+                {"type":"cmmn","key":"%s","name":"Army Orphan Case",
+                 "content":{"nodes":[],"edges":[]},"xml":"<definitions/>"}
+                """.formatted(key);
+        mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS, "access-modeling-write,access-design")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/design/models?type=cmmn&q=" + key)
+                        .header(TENANT, "default")
+                        .header(GROUPS, "access-design"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].key").value(key))
+                .andExpect(jsonPath("$[0].name").value("Army Orphan Case"));
     }
 }

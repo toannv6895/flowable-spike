@@ -15,4 +15,6 @@ public interface SlaInstanceRepository extends JpaRepository<SlaInstanceEntity, 
     List<SlaInstanceEntity> findByTenantIdAndStateOrderByIdDesc(String tenantId, String state);
 
     List<SlaInstanceEntity> findByTenantIdAndScopeIdOrderByIdDesc(String tenantId, String scopeId);
+
+    List<SlaInstanceEntity> findByTaskIdInOrderByIdDesc(List<String> taskIds);
 }
