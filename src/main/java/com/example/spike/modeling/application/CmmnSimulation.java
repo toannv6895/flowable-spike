@@ -103,6 +103,14 @@ final class CmmnSimulation {
     /** User/generic event occur, plan discretionary, complete human. */
     private boolean trigger(Node node) {
         String status = state.status.get(node.id());
+        // Available behind an unsatisfied entry sentry is waiting, not
+        // manually startable (runtime parity): only discretionary
+        // planning and manual activation may start from available.
+        if ("available".equals(status) && !node.flag("discretionary")
+                && !node.flag("manualActivation")
+                && !entrySatisfied(node)) {
+            return false;
+        }
         if (EVENTS.contains(node.type())
                 && ("available".equals(status) || "active".equals(status))) {
             if ("caseFileItem".equals(node.type())) {
@@ -190,11 +198,33 @@ final class CmmnSimulation {
     private boolean activateEligible() {
         boolean changed = false;
         for (Node node : graph.byId.values()) {
-            if (!"waiting".equals(state.status.get(node.id()))) {
+            String current = state.status.get(node.id());
+            if (!"waiting".equals(current)
+                    && !"available".equals(current)) {
                 continue;
             }
-            if (!parentActive(node) || !entrySatisfied(node)) {
+            if (!parentActive(node)) {
                 continue;
+            }
+            if (!entrySatisfied(node)) {
+                // Runtime parity: a plan item whose parent is active
+                // but whose entry sentry has not fired is available
+                // (milestone/task waiting on its criterion), never
+                // completed/active. Containers stay waiting until
+                // their own entry criterion fires.
+                if (!CONTAINERS.contains(node.type())
+                        && !"available".equals(current)) {
+                    setStatus(node, "available",
+                            "Available, waiting for entry criterion");
+                    changed = true;
+                }
+                continue;
+            }
+            if ("available".equals(current)
+                    && (node.flag("discretionary")
+                            || EVENTS.contains(node.type())
+                            || node.flag("manualActivation"))) {
+                continue; // already in its resting available state
             }
             if (node.flag("discretionary")) {
                 String rule = node.prop("applicabilityRule");
@@ -228,7 +258,14 @@ final class CmmnSimulation {
             return true;
         }
         // A plan fragment has no lifecycle: its parent stage governs.
+        // A discretionary fragment that has not been planned yet does
+        // not activate its children, though (runtime: they stay
+        // enabled/waiting until the fragment is planned).
         if ("planFragment".equals(parent.type())) {
+            if (parent.flag("discretionary")
+                    && !"active".equals(state.status.get(parentId))) {
+                return false;
+            }
             return parentActive(parent);
         }
         return "active".equals(state.status.get(parentId));
@@ -248,9 +285,26 @@ final class CmmnSimulation {
         }
         for (Edge edge : entry) {
             String sourceStatus = state.status.get(edge.source());
-            boolean occurred = "completed".equals(sourceStatus)
-                    || "terminated".equals(sourceStatus)
-                    || "active".equals(sourceStatus);
+            // The on-part standard event decides which source state
+            // fires the sentry: complete/occur/exit need a terminal
+            // source (an active task has not completed yet); start /
+            // enable fire when the source becomes active/enabled.
+            String event = edge.standardEvent() == null ? ""
+                    : edge.standardEvent().toLowerCase(
+                            java.util.Locale.ROOT);
+            boolean occurred = switch (event) {
+                case "start", "manualstart" ->
+                        "active".equals(sourceStatus)
+                                || "completed".equals(sourceStatus);
+                case "enable", "reenable" ->
+                        "available".equals(sourceStatus)
+                                || "active".equals(sourceStatus)
+                                || "completed".equals(sourceStatus);
+                case "create" -> sourceStatus != null
+                        && !"waiting".equals(sourceStatus);
+                default -> "completed".equals(sourceStatus)
+                        || "terminated".equals(sourceStatus);
+            };
             boolean condition = edge.condition() == null
                     || Boolean.TRUE.equals(service.condition(
                             edge.condition(), state.variables));
@@ -332,8 +386,13 @@ final class CmmnSimulation {
                 service.condition(neutral, state.variables))) {
             return false;
         }
-        // A waiting child whose entry sentry is unsatisfied does not
-        // block yet; an available/active required child does.
+        // A child whose entry sentry is unsatisfied (waiting, or
+        // available behind its criterion) does not block yet; an
+        // available/active required child that may run does.
+        if (!entrySatisfied(child)
+                && !EVENTS.contains(child.type())) {
+            return false;
+        }
         return !"waiting".equals(status) || entrySatisfied(child);
     }
 

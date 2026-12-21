@@ -64,10 +64,69 @@ public final class AuditDefaults {
     public static final String DENY = "DENY";
     public static final String SUCCESS = "SUCCESS";
     public static final String FAILURE = "FAILURE";
+    /** Every outcome value audit rows can carry; a filter outside
+     * this set is a caller error (400), not an empty result. */
+    public static final Set<String> OUTCOMES = Set.of(SUCCESS,
+            FAILURE, DENIED, ALLOW, DENY);
     public static final int MAX_LIMIT = 500;
     public static final int MAX_EXPORT = 10000;
 
     private AuditDefaults() {
+    }
+
+    /** Normalised category filter, or IllegalArgumentException
+     * (mapped to 400 by controllers) for an unknown value. Blank
+     * means no filter. Case-insensitive input is accepted. */
+    public static String requireCategory(String category) {
+        if (category == null || category.isBlank()) {
+            return null;
+        }
+        String value = category.trim().toUpperCase();
+        if (!CATEGORIES.contains(value)) {
+            throw new IllegalArgumentException(
+                    "Unknown audit category: " + category.trim());
+        }
+        return value;
+    }
+
+    /** Same contract as {@link #requireCategory} for outcome. */
+    public static String requireOutcome(String outcome) {
+        if (outcome == null || outcome.isBlank()) {
+            return null;
+        }
+        String value = outcome.trim().toUpperCase();
+        if (!OUTCOMES.contains(value)) {
+            throw new IllegalArgumentException(
+                    "Unknown audit outcome: " + outcome.trim());
+        }
+        return value;
+    }
+
+    /**
+     * Paging contract (wave1b runtime-2): a non-positive limit or
+     * a negative offset is a caller error (400), never silently
+     * clamped into a page the caller did not ask for. Over-large
+     * limits still cap at {@link #MAX_LIMIT}.
+     */
+    public static void requirePage(int limit, int offset) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException(
+                    "limit must be a positive number");
+        }
+        if (offset < 0) {
+            throw new IllegalArgumentException(
+                    "offset must not be negative");
+        }
+    }
+
+    /** A reversed date range is a caller error (400), not an
+     * empty result that looks like "no data" (wave1b adv-6). */
+    public static void requireRange(java.time.Instant from,
+                                    java.time.Instant to) {
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new IllegalArgumentException(
+                    "from must not be after to");
+        }
     }
 
     public static String normalizeTenant(String tenant) {

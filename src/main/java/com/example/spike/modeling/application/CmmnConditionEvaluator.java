@@ -19,6 +19,38 @@ import org.springframework.stereotype.Component;
 @Component
 public class CmmnConditionEvaluator {
 
+    /**
+     * Grammar support check without variables: true when {@link #evaluate}
+     * can decide the condition for some variable values. Method calls,
+     * arithmetic, ternary, indexing and word operators are outside the
+     * small grammar, so a rule using them can never be enforced and
+     * must be rejected at validate time (fail-closed) instead of
+     * planning the discretionary item unconditionally.
+     */
+    public boolean isSupported(String condition) {
+        if (condition == null || condition.isBlank()) {
+            return false;
+        }
+        String expression = condition.trim();
+        if (expression.startsWith("${") && expression.endsWith("}")) {
+            expression = expression.substring(2, expression.length() - 1);
+        }
+        // Blank out string literals so operators inside them do not count.
+        String stripped = expression
+                .replaceAll("'[^']*'", "''")
+                .replaceAll("\"[^\"]*\"", "\"\"");
+        if (stripped.matches(".*[A-Za-z_]\\w*\\s*\\(.*")) {
+            return false; // method/function call, e.g. checkAmount(amount)
+        }
+        if (stripped.matches(".*[+*/%?:\\[\\]].*")
+                || stripped.contains(" - ")) {
+            return false; // arithmetic / ternary / indexing
+        }
+        return !stripped.matches(
+                ".*\\b(and|or|not|empty|div|mod|eq|ne|lt|gt|le|ge"
+                        + "|instanceof)\\b.*");
+    }
+
     /** True/false when supported, null when the expression is not. */
     public Boolean evaluate(String condition, Map<String, Object> variables) {
         if (condition == null || condition.isBlank()) {

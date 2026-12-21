@@ -51,6 +51,34 @@ public class ModelingValidationService {
     public ValidationResult validate(String tenantId, String type, String key,
                                      JsonNode content, String xml) {
         definitionService.requireSupportedType(type);
+        // Empty/absent payload validates the stored definition, like
+        // deploy/start operate on the stored definition. A payload
+        // carrying only one half (content xor xml) fills the missing
+        // half from the stored definition, so the verdict depends on
+        // the model, not on how the caller packaged the request.
+        if (content == null || xml == null) {
+            var stored = definitionService.findLatest(tenantId, type, key);
+            if (stored.isPresent()) {
+                if (content == null) {
+                    content = stored.get().content();
+                }
+                if (xml == null) {
+                    xml = stored.get().xml();
+                }
+            } else if (content == null && xml == null) {
+                // Nothing stored and nothing sent: 404 like get/deploy.
+                definitionService.getRequired(tenantId, type, key);
+            }
+        }
+        if (!definitionService.exists(tenantId, type, key)
+                && definitionService.existsInAnotherTenant(tenantId, type, key)) {
+            // Fail-closed like get/deploy/start/lock (§7.4): validating
+            // another tenant's key must not return 200 with warnings
+            // that reference that tenant's forms/SLAs. A brand-new key
+            // that exists nowhere still validates statelessly (the
+            // editor validates before the first save).
+            throw definitionService.notFound(type, key);
+        }
         List<ValidationProblem> problems = new ArrayList<>(switch (type) {
             case ModelingTypes.BPMN -> bpmnValidator.validate(tenantId, key, content, xml);
             case ModelingTypes.CMMN -> cmmnValidator.validate(tenantId, key, content, xml);
@@ -81,6 +109,32 @@ public class ModelingValidationService {
                     ProblemIds.AUTHORITY_CONFIG_INCOMPLETE, warning));
         }
         return problems;
+    }
+
+    /**
+     * Deploy guard: the full validator runs on the stored definition
+     * (same problems the Validate endpoint reports) and any error
+     * blocks deploy with 422. Returns warning messages for the
+     * deploy result.
+     */
+    public List<String> requireDeployable(String tenantId,
+                                          ModelingDefinition definition) {
+        ValidationResult result = validate(tenantId, definition.type(),
+                definition.key(), definition.content(), definition.xml());
+        List<String> errors = result.problems().stream()
+                .filter(ValidationProblem::isError)
+                .map(ValidationProblem::message)
+                .toList();
+        if (!errors.isEmpty()) {
+            throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
+                    "Deploy blocked for '" + definition.key()
+                            + "': the model has validation errors: "
+                            + String.join("; ", errors));
+        }
+        return result.problems().stream()
+                .filter(problem -> !problem.isError())
+                .map(ValidationProblem::message)
+                .toList();
     }
 
     /** Deploy guard: assignment target errors block deploy with 422. */

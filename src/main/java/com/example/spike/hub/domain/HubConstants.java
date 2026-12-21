@@ -42,6 +42,11 @@ public final class HubConstants {
     public static final String STATUS_TERMINATED = "terminated";
     public static final String STATUS_ASSIGNED = "assigned";
     public static final String STATUS_UNASSIGNED = "unassigned";
+    /** Status filter vocabulary for the instance list; anything
+     * else is a 400, never a silently empty list (wave1 adv-6). */
+    public static final Set<String> INSTANCE_STATUSES = Set.of(
+            STATUS_RUNNING, STATUS_SUSPENDED, STATUS_COMPLETED,
+            STATUS_TERMINATED, STATUS_ASSIGNED, STATUS_UNASSIGNED);
 
     public static final String ACTION_SUSPEND = "suspend";
     public static final String ACTION_ACTIVATE = "activate";
@@ -53,6 +58,14 @@ public final class HubConstants {
     public static final String ACTION_RESCHEDULE = "reschedule";
     public static final String ACTION_RETRIES = "retries";
     public static final String ACTION_REBUILD = "rebuild";
+    /** Known instance verbs; anything else is rejected before any
+     * audit row is written, so caller-invented tokens (e.g. a fake
+     * "completed") never enter the audit taxonomy. Suspend/activate
+     * stay known verbs: case/task reject them with a specific
+     * message in the service. */
+    public static final Set<String> INSTANCE_ACTIONS = Set.of(
+            ACTION_SUSPEND, ACTION_ACTIVATE, ACTION_TERMINATE,
+            ACTION_DELETE);
 
     /** Audit resource types (category HUB). */
     public static final String RES_INSTANCE = "hubInstance";
@@ -73,11 +86,24 @@ public final class HubConstants {
     public static final int DEFAULT_JOB_RETRIES = 3;
     public static final int MAX_VARIABLES = 200;
     public static final int MAX_VARIABLE_TEXT = 2000;
+    public static final int MAX_VARIABLE_NAME = 255;
+    public static final String MASKED_VALUE = "••••••••";
+    public static final String PERMISSION_HUB_READONLY =
+            "access-hub-readonly";
 
     public static final String ERR_FORBIDDEN = "HUB_FORBIDDEN";
     public static final String ERR_NOT_FOUND = "HUB_NOT_FOUND";
     public static final String ERR_INVALID = "HUB_INVALID";
     public static final String ERR_CONFLICT = "HUB_CONFLICT";
+    /** Variable changed since the caller read it (409, reload). */
+    public static final String ERR_VARIABLE_CONFLICT =
+            "HUB_VARIABLE_CONFLICT";
+    public static final String ERR_INSTANCE_SUSPENDED =
+            "HUB_INSTANCE_SUSPENDED";
+    public static final String ERR_VARIABLE_TRUNCATED =
+            "HUB_VARIABLE_TRUNCATED";
+    /** expectedVersion token for "variable did not exist when read". */
+    public static final String VARIABLE_ABSENT_VERSION = "absent";
 
     private HubConstants() {
     }

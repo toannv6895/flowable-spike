@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.modeling.domain.ErrorCodes;
+import com.example.spike.modeling.domain.ModelingDefaults;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.modeling.domain.ModelingTypes;
@@ -17,8 +18,8 @@ import org.springframework.stereotype.Service;
 /**
  * Deploys saved DMN XML into the Flowable DMN engine and evaluates it.
  * Deploy always publishes the latest saved XML as a new engine version;
- * evaluate deploys first only when the key is not deployed yet in the
- * caller's tenant.
+ * evaluate (and {@link #ensureDeployed}) deploy first only when the key
+ * is not deployed yet in the caller's tenant.
  */
 @Service
 public class DmnRuntimeService {
@@ -69,8 +70,7 @@ public class DmnRuntimeService {
                 dmnRepositoryService.createDeployment()
                         .name(key)
                         .addString(key + ".dmn.xml", xml)
-                        .tenantId(com.example.spike.modeling.domain
-                                .ModelingDefaults.DEFAULT_TENANT)
+                        .tenantId(ModelingDefaults.DEFAULT_TENANT)
                         .deploy();
             }
             DmnDecision deployed = dmnRepositoryService.createDecisionQuery()
@@ -88,6 +88,47 @@ public class DmnRuntimeService {
     }
 
     /**
+     * Deploys the saved DMN model only when it is not in the engine
+     * yet under every engine tenant the caller's tenant resolves
+     * through (default: blank for Work/evaluate plus explicit
+     * {@code default} for CMMN; other tenants: themselves).
+     * Idempotent — an already-deployed model publishes no new
+     * version. Tenant-scoped: a model that exists only in another
+     * tenant is a 404 here and is never deployed across tenants.
+     *
+     * <p>Callers that run inside another engine's command (a CMMN
+     * decision-service delegate during case start) cannot rely on
+     * evaluate's deploy-on-demand: a DMN deployment made inside the
+     * enclosing CMMN command is not visible to the DMN query/execute
+     * that follows in the same command, so the first start of a case
+     * using a not-yet-deployed packaged DMN (the seed decision
+     * service on a fresh stack) failed despite a clean validate
+     * (wave1b cmmn-regression-adversarial-3 reopen). Ensuring before
+     * the enclosing command starts is the fix; this method is that
+     * ensure.
+     */
+    public void ensureDeployed(String tenantId, String key) {
+        // 404 for another tenant's (or a missing) model before
+        // touching the engine: fail-closed, no cross-tenant deploy.
+        definitionService.getRequired(tenantId, ModelingTypes.DMN, key);
+        if (!deployedInEngineTenants(tenantId, key)) {
+            deploy(tenantId, key);
+        }
+    }
+
+    private boolean deployedInEngineTenants(String tenantId,
+                                            String key) {
+        if (!EngineTenant.isDefault(tenantId)) {
+            return latestDeployed(tenantId, key) != null;
+        }
+        return latestDeployed(tenantId, key) != null
+                && dmnRepositoryService.createDecisionQuery()
+                        .decisionKey(key)
+                        .decisionTenantId(ModelingDefaults.DEFAULT_TENANT)
+                        .count() > 0;
+    }
+
+    /**
      * Evaluates one decision inside a DMN model: {@code decisionId}
      * null/blank means the main decision (key = model key), otherwise
      * the named sub-decision of the same DMN XML, through the real
@@ -101,9 +142,7 @@ public class DmnRuntimeService {
         definitionService.getRequired(tenantId, ModelingTypes.DMN, key);
         String decisionKey = decisionId == null || decisionId.isBlank()
                 ? key : decisionId.trim();
-        if (latestDeployed(tenantId, decisionKey) == null) {
-            deploy(tenantId, key);
-        }
+        ensureDeployed(tenantId, key);
         if (latestDeployed(tenantId, decisionKey) == null) {
             throw new ModelingException(ErrorCodes.EVALUATE_FAILED, 422,
                     "DMN model '" + key + "' has no decision '"
@@ -152,10 +191,7 @@ public class DmnRuntimeService {
 
     public EvaluateResult evaluate(String tenantId, String key, Map<String, Object> variables) {
         // 404 for another tenant's (or a missing) definition before touching the engine.
-        definitionService.getRequired(tenantId, ModelingTypes.DMN, key);
-        if (latestDeployed(tenantId, key) == null) {
-            deploy(tenantId, key);
-        }
+        ensureDeployed(tenantId, key);
         try {
             ExecuteDecisionBuilder builder = dmnDecisionService.createExecuteDecisionBuilder()
                     .decisionKey(key)

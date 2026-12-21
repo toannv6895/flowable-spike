@@ -36,8 +36,12 @@ import org.springframework.stereotype.Component;
  * graph can still be saved as a draft), like the BPMN validator's
  * reference warnings. References that are present are checked for
  * existence in the caller's tenant (process/case/decision modeling
- * definitions, form, SLA, case-view page) and also only warn when missing,
- * so a draft can point at a model that is not created yet. Case-level
+ * definitions, decision services and their packaged DMN decisions,
+ * form, SLA, case-view page); a process/case/decision
+ * reference that exists only as an undeployed draft errors, because the
+ * engine resolves it at case start and would fail there (§7.1). A case
+ * task referencing this case itself warns about recursion instead of
+ * blocking the first deploy. Case-level
  * {@code caseProps} and node-level security/sequence/business-status/
  * case-view keys are format-checked (no security/sequence registry exists
  * yet), the data contract ({@code variables} or a {@code dataContract}
@@ -77,6 +81,13 @@ public class CmmnValidator {
             "update", "delete", "addchild", "removechild", "addreference",
             "removereference", "replace");
 
+    /** Sources that only ever emit {@code occur} (listeners, milestone):
+     *  a sentry waiting for e.g. {@code complete} from them never fires. */
+    private static final Set<String> OCCUR_ONLY_TYPES = Set.of(
+            "usereventlistener", TIMER_EVENT, "signaleventlistener",
+            "variableeventlistener", "genericeventlistener", "milestone");
+    private static final String EVENT_OCCUR = "occur";
+
     private static final String KIND_ENTRY = "entry";
     private static final String KIND_EXIT = "exit";
 
@@ -91,6 +102,8 @@ public class CmmnValidator {
 
     private final XmlInspector xmlInspector;
     private final CmmnReferenceChecker referenceChecker;
+    private final CmmnXmlSchemaChecker schemaChecker =
+            new CmmnXmlSchemaChecker();
 
     public CmmnValidator(XmlInspector xmlInspector,
                          CmmnReferenceChecker referenceChecker) {
@@ -107,19 +120,63 @@ public class CmmnValidator {
             problems.add(ValidationProblem.error(ProblemIds.CONTENT_MISSING,
                     "CMMN content object is required"));
         } else {
-            validateGraph(tenant, content, xml, problems);
+            validateGraph(tenant, key, content, xml, problems);
         }
-        validateXml(key, xml, problems);
-        return problems;
+        validateXml(tenant, key, content, xml, problems);
+        validateConditionSyntax(content, xml, problems);
+        // One line per distinct problem (id + message): overlapping
+        // checks must not bury the modeller in duplicate rows.
+        List<ValidationProblem> deduped = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (ValidationProblem problem : problems) {
+            if (seen.add(problem.id() + "\n" + problem.message())) {
+                deduped.add(problem);
+            }
+        }
+        return deduped;
     }
 
-    private void validateGraph(String tenantId, JsonNode content,
+    private void validateGraph(String tenantId, String key, JsonNode content,
             String xml, List<ValidationProblem> problems) {
         JsonNode nodes = JsonNodes.array(content, "nodes");
         if (JsonNodes.size(nodes) == 0) {
-            problems.add(ValidationProblem.error(ProblemIds.CMMN_NODES_EMPTY,
-                    "At least one plan item node is required"));
+            // XML-only definition (imported): the XML is the model, the
+            // empty editor graph is not an error. But an XML shell with no
+            // plan item definitions (the editor generates one for an empty
+            // graph) is still an empty model: validate and deploy must
+            // agree instead of deploying a case that completes instantly
+            // with zero plan items.
+            if (xml != null && !xml.isBlank()
+                    && xmlInspector.wellFormednessProblem(xml).isEmpty()
+                    && !xmlInspector.cmmnPlanItemDefinitions(xml).isEmpty()) {
+                // Explicit empty editor content + full XML: Lifecycle
+                // would show an empty case while runtime runs the XML
+                // plan items — one model, two truths. Import must
+                // derive editor content from the XML (the editor does);
+                // storing an empty graph over full XML is a mismatch,
+                // not an XML-only definition.
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_CONTENT_XML_MISMATCH,
+                        "Editor content is empty but the XML contains plan "
+                                + "items; the editor and runtime would "
+                                + "disagree"));
+            } else if (xml == null || xml.isBlank()
+                    || (xmlInspector.wellFormednessProblem(xml).isEmpty()
+                            && xmlInspector.cmmnPlanItemDefinitions(xml)
+                                    .isEmpty())) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_NODES_EMPTY,
+                        "At least one plan item node is required"));
+            }
             return;
+        }
+        if (xml == null || xml.isBlank()) {
+            // Save rejects content-with-plan-items without XML (422
+            // MODELING_XML_MISSING) and deploy has nothing to run:
+            // validate must not call this valid (sổ tay §7.1).
+            problems.add(ValidationProblem.error(ProblemIds.XML_MISSING,
+                    "CMMN XML is missing; content with plan items cannot "
+                            + "be saved or deployed without its XML"));
         }
         Map<String, JsonNode> nodesById = new HashMap<>();
         Map<String, String> typesById = new HashMap<>();
@@ -144,11 +201,87 @@ public class CmmnValidator {
             }
         }
         validateParents(nodesById, typesById, problems);
-        validateNodeReferences(tenantId, nodesById, typesById, xml, problems);
+        validateNodeReferences(tenantId, key, nodesById, typesById, xml, problems);
         validateCaseProps(tenantId, content, problems);
         validateDataContract(content, problems);
-        validateEdges(content, nodesById, problems);
+        validateEdges(content, nodesById, typesById, problems);
         validateSentries(content, nodesById, typesById, problems);
+        validateSentryVariables(content, xml, problems);
+    }
+
+    /**
+     * Sentry/completion condition syntax: the engine only parses these
+     * expressions when a case starts, so a malformed condition
+     * ({@code ${approved &&}}) must be an error here — otherwise it
+     * passes validate and deploy and the first case start fails with a
+     * raw parser error (validate ⇔ deployable). Both the editor
+     * content and the XML if-parts are checked.
+     */
+    private void validateConditionSyntax(JsonNode content, String xml,
+            List<ValidationProblem> problems) {
+        for (String text : SentryVariableSeeder.conditionTexts(content, xml)) {
+            // Whole-field check: exactly one ${...} wrapper (or a bare
+            // variable). Text outside the wrapper and a '}' inside a
+            // string literal are handled by the checker, not a regex.
+            ExpressionSyntaxChecker.conditionProblem(text)
+                    .ifPresent(reason -> problems.add(
+                            ValidationProblem.error(
+                                    ProblemIds.CMMN_SENTRY_CONDITION_INVALID,
+                                    "Sentry condition '" + text
+                                            + "' is not a valid expression: "
+                                            + reason)));
+        }
+    }
+
+    /**
+     * Sentry if-part variables that are neither declared in the data
+     * contract nor set by convention (form outcome, initiator) warn at
+     * validate time: the case still starts (the runtime seeds an empty
+     * value), but the modeller should declare or seed them explicitly
+     * instead of discovering the dependency at runtime.
+     */
+    private void validateSentryVariables(JsonNode content, String xml,
+            List<ValidationProblem> problems) {
+        java.util.Set<String> declared = new java.util.HashSet<>(
+                java.util.Set.of("outcome", "initiator", "businessKey"));
+        JsonNode variables = JsonNodes.array(content, "variables");
+        if (variables != null) {
+            for (JsonNode variable : variables) {
+                String name = JsonNodes.text(variable, "name");
+                if (name != null) {
+                    declared.add(name);
+                }
+            }
+        }
+        // Method calls resolve against engine beans, not variables: an
+        // unregistered root passes validate/deploy and only blows up at
+        // case start with a raw expression error, so warn here. A root
+        // declared in the data contract is a variable object, not a bean.
+        SentryVariableSeeder.beanMethodCalls(content, xml)
+                .forEach((root, method) -> {
+                    if (!declared.contains(root)) {
+                        problems.add(ValidationProblem.warning(
+                                ProblemIds.CMMN_SENTRY_BEAN_UNKNOWN,
+                                "Sentry condition calls '" + root + "."
+                                        + method + "()' but no service "
+                                        + "named '" + root + "' is "
+                                        + "registered; the case will fail "
+                                        + "to start until the condition "
+                                        + "uses a declared variable or a "
+                                        + "registered service"));
+                    }
+                });
+        for (String variable : SentryVariableSeeder.seeds(content, xml)
+                .keySet()) {
+            if (!declared.contains(variable)) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.CMMN_SENTRY_VARIABLE_UNDECLARED,
+                        "Sentry condition variable '" + variable
+                                + "' is not declared in the data contract; "
+                                + "it starts empty until a task or form "
+                                + "sets it"));
+            }
+        }
     }
 
     /** Parent must exist, be a stage/plan fragment, and not form a cycle. */
@@ -174,19 +307,29 @@ public class CmmnValidator {
                                 + "' is not a stage or plan fragment"));
             }
         }
-        Set<String> cycleReported = new HashSet<>();
+        // One problem per cycle, naming every node in it — not one row
+        // per node that happens to walk into the same cycle.
+        Set<Set<String>> cyclesReported = new HashSet<>();
         for (String id : nodesById.keySet()) {
-            Set<String> seen = new HashSet<>();
+            List<String> chain = new ArrayList<>();
             String current = id;
             while (current != null && parentById.containsKey(current)) {
-                if (!seen.add(current)) {
-                    if (cycleReported.add(current)) {
-                        problems.add(ValidationProblem.error(ProblemIds.CMMN_PARENT_CYCLE,
-                                "Parent chain of node '" + id + "' cycles at '"
-                                        + current + "'"));
+                int repeat = chain.indexOf(current);
+                if (repeat >= 0) {
+                    Set<String> cycle = new HashSet<>(
+                            chain.subList(repeat, chain.size()));
+                    if (cyclesReported.add(cycle)) {
+                        List<String> names = new ArrayList<>(cycle);
+                        java.util.Collections.sort(names);
+                        problems.add(ValidationProblem.error(
+                                ProblemIds.CMMN_PARENT_CYCLE,
+                                "Parent chain cycles between nodes "
+                                        + names + "; a stage cannot "
+                                        + "contain itself"));
                     }
                     break;
                 }
+                chain.add(current);
                 current = parentById.get(current);
             }
         }
@@ -209,10 +352,11 @@ public class CmmnValidator {
      * tenant-scoped existence of process/case/decision/form/SLA references,
      * security/sequence/business-status/case-view key formats,
      * completion-condition shape, and discretionary planning-table owner.
-     * All of these warn rather than error: the graph stays saveable as a
-     * draft pointing at models that do not exist yet.
+     * Missing configuration warns; a present reference to a model that
+     * does not exist in this tenant errors (deploy blocked, draft still
+     * saveable).
      */
-    private void validateNodeReferences(String tenantId,
+    private void validateNodeReferences(String tenantId, String ownKey,
             Map<String, JsonNode> nodesById, Map<String, String> typesById,
             String xml, List<ValidationProblem> problems) {
         for (Map.Entry<String, JsonNode> entry : nodesById.entrySet()) {
@@ -225,13 +369,17 @@ public class CmmnValidator {
                                 "calledElement", "refKey", "referenceKey"},
                         ProblemIds.CMMN_PROCESS_REFERENCE_MISSING,
                         ProblemIds.CMMN_PROCESS_REFERENCE_NOT_FOUND,
-                        referenceChecker::processExists, problems);
+                        ProblemIds.CMMN_PROCESS_REFERENCE_NOT_DEPLOYED,
+                        referenceChecker::processExists,
+                        referenceChecker::processDeployed, null, problems);
                 case CASE_TASK -> checkReference(tenantId, id, node, "case",
                         new String[]{"caseKey", "caseDefinitionKey", "caseRef",
                                 "calledElement", "refKey", "referenceKey"},
                         ProblemIds.CMMN_CASE_REFERENCE_MISSING,
                         ProblemIds.CMMN_CASE_REFERENCE_NOT_FOUND,
-                        referenceChecker::caseExists, problems);
+                        ProblemIds.CMMN_CASE_REFERENCE_NOT_DEPLOYED,
+                        referenceChecker::caseExists,
+                        referenceChecker::caseDeployed, ownKey, problems);
                 case DECISION_TASK -> {
                     // Decision service excludes a decision table [observed].
                     if (propsText(node, "decisionServiceKey") != null
@@ -241,7 +389,11 @@ public class CmmnValidator {
                                 "Decision task '" + id + "' references both "
                                         + "a decision table and a decision "
                                         + "service; choose one"));
-                    } else if (propsText(node, "decisionServiceKey") == null) {
+                    } else if (propsText(node, "decisionServiceKey") != null) {
+                        checkDecisionService(tenantId, id,
+                                propsText(node, "decisionServiceKey"),
+                                problems);
+                    } else {
                         checkReference(tenantId, id, node, "decision",
                                 new String[]{"decisionKey", "decisionTableKey",
                                         "decisionRef",
@@ -249,7 +401,10 @@ public class CmmnValidator {
                                         "referenceKey"},
                                 ProblemIds.CMMN_DECISION_REFERENCE_MISSING,
                                 ProblemIds.CMMN_DECISION_REFERENCE_NOT_FOUND,
-                                referenceChecker::decisionExists, problems);
+                                ProblemIds.CMMN_DECISION_REFERENCE_NOT_DEPLOYED,
+                                referenceChecker::decisionExists,
+                                referenceChecker::decisionDeployed, null,
+                                problems);
                     }
                 }
                 case TIMER_EVENT -> {
@@ -368,16 +523,24 @@ public class CmmnValidator {
         boolean exists(String tenantId, String key);
     }
 
-    /** Required reference: missing warns, present-but-unknown warns. */
+    /**
+     * Required reference: missing warns, present-but-unknown errors, and
+     * present-but-undeployed errors too — the draft exists, so existence
+     * alone passes, yet the engine cannot resolve it at case start.
+     */
     private void checkReference(String tenantId, String id, JsonNode node, String label,
             String[] fields, String missingId, String notFoundId,
-            ReferenceLookup lookup, List<ValidationProblem> problems) {
+            String notDeployedId, ReferenceLookup lookup,
+            ReferenceLookup deployedLookup, String ownCaseKey,
+            List<ValidationProblem> problems) {
         String reference = propsText(node, fields);
         if (reference == null) {
             problems.add(ValidationProblem.warning(missingId,
                     "Node '" + id + "' has no " + label + " reference"));
         } else {
-            checkExists(tenantId, id, label, reference, notFoundId, lookup, problems);
+            checkExists(tenantId, id, label, reference, notFoundId,
+                    notDeployedId, lookup, deployedLookup, ownCaseKey,
+                    problems);
         }
     }
 
@@ -387,21 +550,142 @@ public class CmmnValidator {
             ReferenceLookup lookup, List<ValidationProblem> problems) {
         String reference = propsText(node, fields);
         if (reference != null) {
-            checkExists(tenantId, id, label, reference, notFoundId, lookup, problems);
+            checkExists(tenantId, id, label, reference, notFoundId, null,
+                    lookup, null, null, problems);
         }
     }
 
     private void checkExists(String tenantId, String id, String label, String reference,
-            String notFoundId, ReferenceLookup lookup,
+            String notFoundId, String notDeployedId, ReferenceLookup lookup,
+            ReferenceLookup deployedLookup, String ownCaseKey,
             List<ValidationProblem> problems) {
+        // A present-but-dangling reference blocks deploy: form/SLA (the
+        // task could never complete), and process/case/decision tasks
+        // whose target does not exist in this tenant deploy fine but
+        // fail at case start — valid=true must mean startable (§7.1,
+        // wave1b runtime-2). No cross-tenant fallback: a target that
+        // only exists in the default tenant is still dangling here
+        // (tenant isolation, §7.4). A key that cannot even exist (bad
+        // format) is the same failure as a missing one. Saving the
+        // draft stays allowed; only validate/deploy report the error.
         if (!KEY_PATTERN.matcher(reference).matches()) {
-            problems.add(ValidationProblem.warning(ProblemIds.CMMN_REFERENCE_KEY_INVALID,
-                    "Node '" + id + "' " + label + " reference '" + reference
-                            + "' is not a valid key"));
+            String message = "Node '" + id + "' " + label + " reference '"
+                    + reference + "' is not a valid key";
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_REFERENCE_KEY_INVALID, message));
+        } else if ("case".equals(label) && reference.equals(ownCaseKey)) {
+            // Self-reference (wave1b cmmn-regression-adversarial-4):
+            // this deployment itself satisfies the reference — the
+            // engine resolves the case task at start, when this case
+            // definition is deployed — so it must not block the first
+            // deploy with "deploy '<itself>' first". Warn about the
+            // recursion instead; a sentry/condition has to stop it.
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_CASE_SELF_REFERENCE,
+                    "Node '" + id + "' case reference '" + reference
+                            + "' points at this case itself; it starts a"
+                            + " nested case of the same type — make sure"
+                            + " a condition stops the recursion"));
         } else if (!lookup.exists(tenantId, reference)) {
-            problems.add(ValidationProblem.warning(notFoundId,
-                    "Node '" + id + "' " + label + " reference '" + reference
-                            + "' does not exist in this tenant"));
+            String message = "Node '" + id + "' " + label + " reference '"
+                    + reference + "' does not exist in this tenant"
+                    + "; create and deploy it in this tenant or change"
+                    + " the reference — deploy is blocked";
+            problems.add(ValidationProblem.error(notFoundId, message));
+        } else if (deployedLookup != null
+                && !deployedLookup.exists(tenantId, reference)) {
+            // Saved draft, never deployed (wave1b regression-adversarial-1):
+            // validate said valid, deploy succeeded, start failed with
+            // "process definition ... was not found". Block at validate /
+            // deploy with the one action that clears it.
+            String message = "Node '" + id + "' " + label + " reference '"
+                    + reference + "' exists in this tenant but is not"
+                    + " deployed yet; deploy '" + reference + "' first"
+                    + " — deploy is blocked until then";
+            problems.add(ValidationProblem.error(notDeployedId, message));
+        }
+    }
+
+    /**
+     * Decision-service reference (wave1b cmmn-regression-adversarial-3):
+     * the service must exist in this tenant's registry and every DMN
+     * decision it packages must exist in this tenant — otherwise the
+     * case validated valid, deployed, then failed at start with
+     * "Decision service ... not found" (§7.1). The packaged DMN only
+     * needs to exist as a model: the runtime auto-deploys it on
+     * evaluate. No cross-tenant fallback (§7.4).
+     */
+    private void checkDecisionService(String tenantId, String id,
+            String serviceKey, List<ValidationProblem> problems) {
+        if (!KEY_PATTERN.matcher(serviceKey).matches()) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_REFERENCE_KEY_INVALID,
+                    "Node '" + id + "' decision service reference '"
+                            + serviceKey + "' is not a valid key"));
+            return;
+        }
+        var service = referenceChecker.decisionService(tenantId,
+                serviceKey);
+        if (!service.exists()) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_DECISION_SERVICE_NOT_FOUND,
+                    "Node '" + id + "' decision service reference '"
+                            + serviceKey + "' does not exist in this"
+                            + " tenant; create the decision service in"
+                            + " this tenant or change the reference"
+                            + " — deploy is blocked"));
+            return;
+        }
+        if (service.packaged() == null) {
+            return; // no registry wired (unit tests): do not invent
+        }
+        if (service.packaged().isEmpty()) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_DECISION_SERVICE_EMPTY,
+                    "Node '" + id + "' decision service '" + serviceKey
+                            + "' has no decisions; add a decision to '"
+                            + serviceKey + "' or change the reference"
+                            + " — deploy is blocked"));
+            return;
+        }
+        for (var packaged : service.packaged()) {
+            String decisionKey = packaged.decisionKey();
+            if (decisionKey == null || decisionKey.isBlank()) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_DECISION_SERVICE_EMPTY,
+                        "Node '" + id + "' decision service '"
+                                + serviceKey + "' has a decision without"
+                                + " a decision table; link every decision"
+                                + " in '" + serviceKey + "' to a decision"
+                                + " table or change the reference"
+                                + " — deploy is blocked"));
+            } else if (!referenceChecker.decisionExists(tenantId,
+                    decisionKey)) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds
+                                .CMMN_DECISION_SERVICE_DECISION_NOT_FOUND,
+                        "Node '" + id + "' decision service '"
+                                + serviceKey + "' uses decision '"
+                                + decisionKey + "' which does not exist"
+                                + " in this tenant; create and deploy '"
+                                + decisionKey + "' in this tenant or fix"
+                                + " the decision service — deploy is"
+                                + " blocked"));
+            } else if (packaged.decisionId() != null
+                    && !referenceChecker.decisionTableHasDecision(
+                            tenantId, decisionKey,
+                            packaged.decisionId())) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds
+                                .CMMN_DECISION_SERVICE_DECISION_NOT_FOUND,
+                        "Node '" + id + "' decision service '"
+                                + serviceKey + "' uses decision '"
+                                + packaged.decisionId() + "' of '"
+                                + decisionKey + "' which does not exist"
+                                + " in this tenant; fix the decision"
+                                + " service or the decision table"
+                                + " — deploy is blocked"));
+            }
         }
     }
 
@@ -412,8 +696,20 @@ public class CmmnValidator {
      */
     private void validateCaseFields(String tenantId, String owner, JsonNode node,
             List<ValidationProblem> problems) {
-        checkKeyFormat(owner, "security policy",
-                propsText(node, "securityPolicyKey"), problems);
+        String securityPolicyKey = propsText(node, "securityPolicyKey");
+        checkKeyFormat(owner, "security policy", securityPolicyKey, problems);
+        if (securityPolicyKey != null
+                && KEY_PATTERN.matcher(securityPolicyKey).matches()
+                && !referenceChecker.securityPolicyExists(
+                        tenantId, securityPolicyKey)) {
+            // Start enforces the policy and fails when it is undefined;
+            // validate/deploy must say so up front, not after deploy.
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.CMMN_SECURITY_POLICY_NOT_FOUND,
+                    owner + " security policy '" + securityPolicyKey
+                            + "' is not defined in this tenant; the case"
+                            + " cannot start until the policy exists"));
+        }
         checkKeyFormat(owner, "sequence", propsText(node, "sequenceKey"), problems);
         String businessStatus = propsText(node, "businessStatus");
         if (businessStatus != null
@@ -461,9 +757,10 @@ public class CmmnValidator {
         if (condition == null) {
             return;
         }
-        boolean closedExpression = condition.startsWith("${")
-                && condition.endsWith("}") && condition.length() > 3;
-        if (!closedExpression && !IDENT_PATTERN.matcher(condition).matches()) {
+        // Shape only here: a closed wrapper with bad grammar inside is
+        // the sentry-condition error from validateConditionSyntax, not
+        // a second warning row for the same condition.
+        if (!ExpressionSyntaxChecker.hasConditionShape(condition)) {
             problems.add(ValidationProblem.warning(
                     ProblemIds.CMMN_COMPLETION_CONDITION_INVALID,
                     "Node '" + id + "' completion condition '" + condition
@@ -569,10 +866,21 @@ public class CmmnValidator {
         String applicability = propsText(node, "applicabilityRule");
         if (applicability != null) {
             if (!isCondition(applicability)) {
-                problems.add(ValidationProblem.warning(
+                problems.add(ValidationProblem.error(
                         ProblemIds.CMMN_APPLICABILITY_RULE_INVALID,
                         "Node '" + id + "' applicability rule '" + applicability
                                 + "' is not a closed ${...} expression"));
+            } else if (!new CmmnConditionEvaluator()
+                    .isSupported(applicability)) {
+                // Fail-closed: a rule the runtime grammar cannot decide
+                // (e.g. a method call) must not silently plan the item.
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_APPLICABILITY_RULE_UNSUPPORTED,
+                        "Node '" + id + "' applicability rule '" + applicability
+                                + "' uses an expression the runtime cannot"
+                                + " evaluate (method calls and arithmetic are"
+                                + " not supported); use a comparison such as"
+                                + " ${amount > 1000}"));
             }
             if (!flag(node, "discretionary")) {
                 problems.add(ValidationProblem.warning(
@@ -582,16 +890,15 @@ public class CmmnValidator {
             } else {
                 problems.add(ValidationProblem.warning(
                         ProblemIds.CMMN_APPLICABILITY_ENGINE_IGNORED,
-                        "Node '" + id + "' applicability rule is ignored by "
-                                + "the OSS engine; the modeling runtime "
-                                + "enforces it when listing/planning "
-                                + "discretionary items (partial)"));
+                        "Node '" + id + "' applicability rule decides "
+                                + "when this discretionary item can be "
+                                + "planned; deploy is still allowed"));
             }
         }
         String completionNeutral = propsText(node, "completionNeutralRule");
         if (completionNeutral != null) {
             if (!isCondition(completionNeutral)) {
-                problems.add(ValidationProblem.warning(
+                problems.add(ValidationProblem.error(
                         ProblemIds.CMMN_COMPLETION_NEUTRAL_RULE_INVALID,
                         "Node '" + id + "' completion-neutral rule '"
                                 + completionNeutral
@@ -599,20 +906,15 @@ public class CmmnValidator {
             }
             problems.add(ValidationProblem.warning(
                     ProblemIds.CMMN_COMPLETION_NEUTRAL_NOT_RUNTIME,
-                    "Node '" + id + "' completion-neutral rule "
-                            + "compiles at deploy to a requiredRule of "
-                            + "!(neutral) (the OSS converter XSD rejects "
-                            + "completionNeutralRule itself); the engine "
-                            + "evaluates it when the plan item is created, "
-                            + "so a condition turning true later does not "
-                            + "retroactively unblock the stage (partial)"));
+                    "Node '" + id + "' completion-neutral rule is "
+                            + "checked when the item is created; changing "
+                            + "it later does not reopen the stage. "
+                            + "Deploy is still allowed"));
         }
     }
 
     private boolean isCondition(String value) {
-        return (value.startsWith("${") && value.endsWith("}")
-                && value.length() > 3)
-                || IDENT_PATTERN.matcher(value).matches();
+        return ExpressionSyntaxChecker.conditionProblem(value).isEmpty();
     }
 
     /**
@@ -665,12 +967,10 @@ public class CmmnValidator {
         if (!seen.isEmpty()) {
             problems.add(ValidationProblem.warning(
                     ProblemIds.CMMN_CASE_ROLES_NOT_RUNTIME,
-                    "Case roles " + seen + " are enforced by the "
-                            + "modeling runtime on user-event trigger and "
-                            + "discretionary planning via "
-                            + "authorizedRoleRefs/performerRef (the OSS "
-                            + "engine itself has no case-role model; other "
-                            + "actions are not role-checked, partial)"));
+                    "Case roles " + seen + " apply when triggering "
+                            + "events, planning discretionary items, "
+                            + "reading and terminating the case. "
+                            + "Deploy is still allowed"));
         }
     }
 
@@ -739,7 +1039,7 @@ public class CmmnValidator {
     }
 
     private void validateEdges(JsonNode content, Map<String, JsonNode> nodesById,
-            List<ValidationProblem> problems) {
+            Map<String, String> typesById, List<ValidationProblem> problems) {
         JsonNode edges = JsonNodes.array(content, "edges");
         if (edges == null) {
             return;
@@ -750,11 +1050,34 @@ public class CmmnValidator {
             String target = JsonNodes.text(edge, "target");
             if (source == null || !nodesById.containsKey(source)) {
                 problems.add(ValidationProblem.error(ProblemIds.CMMN_EDGE_SOURCE_UNKNOWN,
-                        "Edge '" + edgeId + "' source '" + source + "' is not a node"));
+                        source == null ? "Edge '" + edgeId + "' is missing its source"
+                                : "Edge '" + edgeId + "' source '" + source
+                                        + "' is not a node"));
             }
             if (target == null || !nodesById.containsKey(target)) {
                 problems.add(ValidationProblem.error(ProblemIds.CMMN_EDGE_TARGET_UNKNOWN,
-                        "Edge '" + edgeId + "' target '" + target + "' is not a node"));
+                        target == null ? "Edge '" + edgeId + "' is missing its target"
+                                : "Edge '" + edgeId + "' target '" + target
+                                        + "' is not a node"));
+            }
+            String edgeEvent = propsText(edge, "standardEvent", "event");
+            if (source != null && edgeEvent != null
+                    && OCCUR_ONLY_TYPES.contains(typesById.get(source))
+                    && !EVENT_OCCUR.equals(normalizedType(edgeEvent))) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_SENTRY_EVENT_INVALID,
+                        "Sentry '" + edgeId + "' waits for '" + edgeEvent
+                                + "' from '" + source + "', but a listener"
+                                + " or milestone only emits 'occur'; the"
+                                + " sentry would never fire"));
+            }
+            if (source != null && source.equals(target)) {
+                // A self-loop sentry can never fire (the item waits for
+                // itself); it must not validate/deploy silently.
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_SENTRY_SOURCE_EQUALS_TARGET,
+                        "Edge '" + edgeId + "' source and target are both '"
+                                + source + "'; a step cannot wait for itself"));
             }
         }
     }
@@ -818,6 +1141,18 @@ public class CmmnValidator {
                             "Sentry '" + label + "' standard event '"
                                     + source.standardEvent() + "' is not a CMMN event"));
                 }
+                if (OCCUR_ONLY_TYPES.contains(typesById.get(source.sourceId()))
+                        && source.standardEvent() != null
+                        && !EVENT_OCCUR.equals(normalizedType(
+                                source.standardEvent()))) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_SENTRY_EVENT_INVALID,
+                            "Sentry '" + label + "' waits for '"
+                                    + source.standardEvent() + "' from '"
+                                    + source.sourceId() + "', but a listener"
+                                    + " or milestone only emits 'occur'; the"
+                                    + " sentry would never fire"));
+                }
                 if ("casefileitem".equals(typesById.get(source.sourceId()))
                         && source.standardEvent() != null
                         && "delete".equals(normalizedType(
@@ -826,18 +1161,13 @@ public class CmmnValidator {
                             ProblemIds.CMMN_CASE_FILE_TRANSITION_NOT_SUPPORTED,
                             "Sentry '" + label + "' waits for case file "
                                     + "item '" + source.sourceId()
-                                    + "' delete: the OSS variable event "
-                                    + "listener has no delete change type, "
-                                    + "so deploy is blocked"));
+                                    + "' to be deleted, which cannot run; "
+                                    + "deploy is blocked"));
                 }
             }
-            String condition = sentry.condition();
-            if (condition != null && condition.startsWith("${") && !condition.endsWith("}")) {
-                problems.add(ValidationProblem.warning(
-                        ProblemIds.CMMN_SENTRY_CONDITION_INVALID,
-                        "Sentry '" + label + "' condition '" + condition
-                                + "' is not a closed ${...} expression"));
-            }
+            // Condition syntax (closed ${...} and EL grammar) is an
+            // error in validateConditionSyntax, shared with the XML
+            // if-parts; no separate warning here.
         }
     }
 
@@ -912,19 +1242,403 @@ public class CmmnValidator {
         return null;
     }
 
-    private void validateXml(String key, String xml, List<ValidationProblem> problems) {
+    private void validateXml(String tenantId, String key, JsonNode content,
+            String xml, List<ValidationProblem> problems) {
         if (xml == null || xml.isBlank()) {
             return;
         }
-        xmlInspector.wellFormednessProblem(xml).ifPresent(message -> problems.add(
+        var wellFormedness = xmlInspector.wellFormednessProblem(xml);
+        wellFormedness.ifPresent(message -> problems.add(
                 ValidationProblem.error(ProblemIds.XML_NOT_WELL_FORMED,
                         "XML is not well-formed: " + message)));
+        // Schema dry-run (validate ⇔ deployable): well-formed XML that
+        // breaks the CMMN XSD fails at deploy, so Validate names it
+        // here with line/column instead of reporting valid.
+        if (wellFormedness.isEmpty()) {
+            schemaChecker.schemaProblem(xml).ifPresent(message -> problems.add(
+                    ValidationProblem.error(
+                            ProblemIds.CMMN_XML_SCHEMA_INVALID, message)));
+        }
         if (key != null) {
             var caseId = xmlInspector.firstElementId(xml, "case");
             if (caseId.isEmpty() || !caseId.get().equals(key)) {
-                problems.add(ValidationProblem.warning(ProblemIds.XML_ID_MISMATCH,
+                problems.add(ValidationProblem.error(ProblemIds.XML_ID_MISMATCH,
                         "CMMN case id '" + caseId.orElse("<none>")
                                 + "' differs from key '" + key + "'"));
+            }
+        }
+        validateXmlReferences(tenantId, key, xml, problems);
+        validateContentMatchesXml(content, xml, problems);
+        validateXmlSentries(content, xml, problems);
+    }
+
+    /**
+     * XML reference integrity (validate ⇔ deployable): duplicate element
+     * ids, a planItem/discretionaryItem whose definitionRef points at no
+     * plan item definition, and an entry/exit criterion whose sentryRef
+     * points at no sentry all fail at deploy (422, or 500 when the
+     * reference resolves to the wrong element type, e.g. the
+     * casePlanModel), so validate names the reference here instead.
+     * Existence alone is not enough: the target element type must match
+     * what the reference means in CMMN.
+     */
+    private void validateXmlReferences(String tenantId, String ownKey, String xml,
+            List<ValidationProblem> problems) {
+        // External process/case/decision references in the XML itself:
+        // the same dangling-reference error as the editor graph check
+        // (identical message, so dedup merges the two), covering models
+        // whose props are empty but whose XML points nowhere in this
+        // tenant (wave1b runtime-2).
+        var externalRefs = xmlInspector.cmmnExternalReferences(xml);
+        // A decision task referencing both a decision table and a
+        // decision service is a deploy 422 (compiler); name it here
+        // with the same message as the graph check so dedup merges.
+        Set<String> bothDecisionNodes = new HashSet<>();
+        for (var ref : externalRefs) {
+            if (!"decisionService".equals(ref.kind())) {
+                continue;
+            }
+            boolean alsoTable = externalRefs.stream().anyMatch(other ->
+                    "decision".equals(other.kind())
+                            && java.util.Objects.equals(other.nodeId(),
+                                    ref.nodeId()));
+            if (alsoTable && bothDecisionNodes.add(ref.nodeId())) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_DECISION_REFERENCE_MISSING,
+                        "Decision task '"
+                                + (ref.nodeId() == null ? "<no id>"
+                                        : ref.nodeId())
+                                + "' references both a decision table and"
+                                + " a decision service; choose one"));
+            }
+        }
+        for (var ref : externalRefs) {
+            String nodeId = ref.nodeId() == null ? "<no id>"
+                    : ref.nodeId();
+            if ("decisionService".equals(ref.kind())) {
+                if (!bothDecisionNodes.contains(ref.nodeId())) {
+                    checkDecisionService(tenantId, nodeId,
+                            ref.reference(), problems);
+                }
+                continue;
+            }
+            if ("decision".equals(ref.kind())
+                    && bothDecisionNodes.contains(ref.nodeId())) {
+                continue;
+            }
+            String notFoundId = switch (ref.kind()) {
+                case "process" ->
+                    ProblemIds.CMMN_PROCESS_REFERENCE_NOT_FOUND;
+                case "case" -> ProblemIds.CMMN_CASE_REFERENCE_NOT_FOUND;
+                default -> ProblemIds.CMMN_DECISION_REFERENCE_NOT_FOUND;
+            };
+            ReferenceLookup lookup = switch (ref.kind()) {
+                case "process" -> referenceChecker::processExists;
+                case "case" -> referenceChecker::caseExists;
+                default -> referenceChecker::decisionExists;
+            };
+            String notDeployedId = switch (ref.kind()) {
+                case "process" ->
+                    ProblemIds.CMMN_PROCESS_REFERENCE_NOT_DEPLOYED;
+                case "case" -> ProblemIds.CMMN_CASE_REFERENCE_NOT_DEPLOYED;
+                default -> ProblemIds.CMMN_DECISION_REFERENCE_NOT_DEPLOYED;
+            };
+            ReferenceLookup deployedLookup = switch (ref.kind()) {
+                case "process" -> referenceChecker::processDeployed;
+                case "case" -> referenceChecker::caseDeployed;
+                default -> referenceChecker::decisionDeployed;
+            };
+            checkExists(tenantId, nodeId,
+                    ref.kind(), ref.reference(), notFoundId, notDeployedId,
+                    lookup, deployedLookup,
+                    "case".equals(ref.kind()) ? ownKey : null, problems);
+        }
+        for (String duplicate : xmlInspector.duplicateElementIds(xml)) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_XML_ID_DUPLICATE,
+                    "Element id '" + duplicate + "' is used more than once "
+                            + "in the XML; ids must be unique before "
+                            + "deploying"));
+        }
+        Set<String> elementIds = xmlInspector.elementIds(xml);
+        if (elementIds.isEmpty()) {
+            return; // unparsable XML: reported as not well-formed already
+        }
+        var definitions = xmlInspector.cmmnPlanItemDefinitions(xml);
+        for (var ref : xmlInspector.cmmnPlanItemRefs(xml)) {
+            String item = ref.id() == null ? "<no id>" : ref.id();
+            if (ref.definitionRef() == null
+                    || ref.definitionRef().isBlank()) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_DEFINITION_REF_UNKNOWN,
+                        "Plan item '" + item + "' has no definitionRef; "
+                                + "it does not point at a plan item "
+                                + "definition"));
+                continue;
+            }
+            var target = definitions.get(ref.definitionRef());
+            // A plan fragment groups discretionary items; it is not a
+            // plan item definition a planItem can run, and a case file
+            // item is data, not work. Anything else that exists but is
+            // not a definition (planItem, sentry, casePlanModel, ...)
+            // fails the same way at deploy.
+            boolean wrongType = target == null
+                    || "casefileitem".equals(target.type())
+                    || ("planfragment".equals(target.type())
+                            && !"discretionaryItem".equals(ref.kind()));
+            if (wrongType) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_DEFINITION_REF_UNKNOWN,
+                        "Plan item '" + item + "' definitionRef '"
+                                + ref.definitionRef() + "' is not a plan "
+                                + "item definition in the model; fix the "
+                                + "reference before deploying"));
+            }
+        }
+        for (String ruleId : xmlInspector.misplacedApplicabilityRules(xml)) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_APPLICABILITY_RULE_MISPLACED,
+                    "Applicability rule '" + ruleId + "' is not inside a "
+                            + "planning table; move it into the planning "
+                            + "table and reference it from the "
+                            + "discretionary item (applicabilityRuleRefs) "
+                            + "before deploying"));
+        }
+        Set<String> sentryIds =
+                xmlInspector.elementIdsByLocalName(xml, "sentry");
+        for (var ref : xmlInspector.cmmnCriterionRefs(xml)) {
+            String criterion = ref.id() == null ? "<no id>" : ref.id();
+            if (ref.sentryRef() == null || ref.sentryRef().isBlank()) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_SENTRY_REF_UNKNOWN,
+                        "Criterion '" + criterion + "' has no sentryRef; "
+                                + "it does not point at a sentry"));
+            } else if (!sentryIds.contains(ref.sentryRef())) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_SENTRY_REF_UNKNOWN,
+                        "Criterion '" + criterion + "' sentryRef '"
+                                + ref.sentryRef() + "' is not a sentry in "
+                                + "the model; fix the reference before "
+                                + "deploying"));
+            }
+        }
+    }
+
+    /**
+     * Sentry relations are part of the one model too: a sentry whose
+     * sourceRef points at a plan item that does not exist is an error
+     * here (not a raw XSD failure at deploy), and every editor
+     * edge/sentry must exist in the XML and vice versa — otherwise the
+     * step silently waits for nothing (or for something the editor
+     * does not show) at runtime.
+     */
+    private void validateXmlSentries(JsonNode content, String xml,
+            List<ValidationProblem> problems) {
+        List<XmlInspector.CmmnSentry> xmlSentries =
+                xmlInspector.cmmnSentries(xml);
+        // A sentry waits on a plan item (or a case file item), not on a
+        // definition: sourceRef at the wrong element type deploys no
+        // better than a dangling one.
+        Set<String> sourceIds = xmlInspector.elementIdsByLocalName(xml,
+                "planItem", "discretionaryItem", "caseFileItem");
+        Map<String, XmlInspector.CmmnDefinition> xmlDefinitions =
+                xmlInspector.cmmnPlanItemDefinitions(xml);
+        for (XmlInspector.CmmnSentry sentry : xmlSentries) {
+            for (XmlInspector.CmmnOnPart onPart : sentry.onParts()) {
+                var definition = xmlDefinitions.get(onPart.sourceId());
+                if (definition != null
+                        && OCCUR_ONLY_TYPES.contains(definition.type())
+                        && onPart.standardEvent() != null
+                        && !EVENT_OCCUR.equals(normalizedType(
+                                onPart.standardEvent()))) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_SENTRY_EVENT_INVALID,
+                            "Sentry '" + sentry.id() + "' waits for '"
+                                    + onPart.standardEvent() + "' from '"
+                                    + onPart.sourceId() + "', but a listener"
+                                    + " or milestone only emits 'occur'; the"
+                                    + " sentry would never fire"));
+                }
+            }
+            for (String ref : sentry.rawSourceRefs()) {
+                if (!sourceIds.contains(ref)) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_SENTRY_SOURCE_UNKNOWN,
+                            "Sentry '" + sentry.id() + "' waits for '"
+                                    + ref + "', which is not a plan item "
+                                    + "in the model; fix the sentry source "
+                                    + "before deploying"));
+                }
+            }
+        }
+        JsonNode nodes = JsonNodes.isObject(content)
+                ? JsonNodes.array(content, "nodes") : null;
+        if (JsonNodes.size(nodes) == 0) {
+            return; // XML-only definition: IDREF check above still applies
+        }
+        Set<String> contentRelations = contentSentryRelations(content);
+        Set<String> xmlRelations = new HashSet<>();
+        for (XmlInspector.CmmnSentry sentry : xmlSentries) {
+            if (sentry.id() != null
+                    && sentry.id().endsWith("_completionSentry")) {
+                continue; // generated from completionCondition, not an edge
+            }
+            addXmlRelations(xmlRelations, sentry, sentry.entryTargets(),
+                    KIND_ENTRY);
+            addXmlRelations(xmlRelations, sentry, sentry.exitTargets(),
+                    KIND_EXIT);
+        }
+        for (String relation : contentRelations) {
+            if (!xmlRelations.contains(relation)) {
+                String[] parts = relation.split("\\|", -1);
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_CONTENT_XML_MISMATCH,
+                        "Sentry from '" + parts[0] + "' to '" + parts[1]
+                                + "' (" + parts[2] + ") is in the editor "
+                                + "but missing from the XML; it would not run"));
+            }
+        }
+        for (String relation : xmlRelations) {
+            if (!contentRelations.contains(relation)) {
+                String[] parts = relation.split("\\|", -1);
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_CONTENT_XML_MISMATCH,
+                        "Sentry from '" + parts[0] + "' to '" + parts[1]
+                                + "' (" + parts[2] + ") is in the XML but "
+                                + "missing from the editor"));
+            }
+        }
+    }
+
+    private void addXmlRelations(Set<String> relations,
+            XmlInspector.CmmnSentry sentry, List<String> targets,
+            String kind) {
+        for (String target : targets) {
+            if (sentry.sources().isEmpty()) {
+                if (sentry.hasIfPart()) {
+                    relations.add("|" + target + "|" + kind);
+                }
+                continue;
+            }
+            for (String source : sentry.sources()) {
+                relations.add(source + "|" + target + "|" + kind);
+            }
+        }
+    }
+
+    /** Editor sentry relations: edges plus explicit sentries, deduped. */
+    private Set<String> contentSentryRelations(JsonNode content) {
+        Set<String> relations = new HashSet<>();
+        JsonNode edges = JsonNodes.array(content, "edges");
+        if (edges != null) {
+            for (JsonNode edge : edges) {
+                String source = JsonNodes.text(edge, "source");
+                String target = JsonNodes.text(edge, "target");
+                if (source == null || target == null) {
+                    continue;
+                }
+                String kind = normalizedKind(
+                        propsText(edge, "kind", "type", "criterion"));
+                relations.add(source + "|" + target + "|"
+                        + (kind == null ? KIND_ENTRY : kind));
+            }
+        }
+        List<Sentry> sentries = new ArrayList<>();
+        collectSentries(JsonNodes.array(content, "sentries"), null, sentries);
+        collectSentries(JsonNodes.array(content, "entrySentries"),
+                KIND_ENTRY, sentries);
+        collectSentries(JsonNodes.array(content, "exitSentries"),
+                KIND_EXIT, sentries);
+        for (Sentry sentry : sentries) {
+            if (sentry.targetId() == null) {
+                continue;
+            }
+            String kind = sentry.kind() == null ? KIND_ENTRY : sentry.kind();
+            if (sentry.sources().isEmpty()) {
+                if (sentry.condition() != null) {
+                    relations.add("|" + sentry.targetId() + "|" + kind);
+                }
+                continue;
+            }
+            for (Source source : sentry.sources()) {
+                if (source.sourceId() != null) {
+                    relations.add(source.sourceId() + "|"
+                            + sentry.targetId() + "|" + kind);
+                }
+            }
+        }
+        return relations;
+    }
+
+    /**
+     * Lifecycle/Diagram/XML are one model: every editor node must exist in
+     * the XML under the same id, name and node type, and vice versa.
+     * Otherwise deploy runs the XML and the step silently vanishes, is
+     * renamed, or runs as a different kind of step at runtime
+     * (own-decision; same severity as the case-id mismatch above).
+     * XML-only definitions (no editor nodes) skip the check.
+     */
+    private void validateContentMatchesXml(JsonNode content, String xml,
+            List<ValidationProblem> problems) {
+        JsonNode nodes = JsonNodes.isObject(content)
+                ? JsonNodes.array(content, "nodes") : null;
+        if (JsonNodes.size(nodes) == 0) {
+            return;
+        }
+        Map<String, XmlInspector.CmmnDefinition> xmlDefinitions =
+                xmlInspector.cmmnPlanItemDefinitions(xml);
+        if (xmlDefinitions.isEmpty()) {
+            return; // unparsable XML: reported as not well-formed already
+        }
+        Set<String> contentIds = new HashSet<>();
+        for (JsonNode node : nodes) {
+            String id = JsonNodes.text(node, "id");
+            if (id == null || !contentIds.add(id)) {
+                continue;
+            }
+            String label = JsonNodes.text(node, "label");
+            if (!xmlDefinitions.containsKey(id)) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_CONTENT_XML_MISMATCH,
+                        "Step '" + (label == null ? id : label) + "' ('" + id
+                                + "') is in the editor but missing from the "
+                                + "XML; it would not run"));
+            } else {
+                var xmlDefinition = xmlDefinitions.get(id);
+                String xmlName = xmlDefinition.name();
+                if (label != null && !xmlName.isBlank()
+                        && !xmlName.equals(label)) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_CONTENT_XML_MISMATCH,
+                            "Step '" + label + "' ('" + id + "') is named '"
+                                    + xmlName + "' in the XML; the editor "
+                                    + "and runtime would disagree"));
+                }
+                String contentType = normalizedType(
+                        JsonNodes.text(node, "type"));
+                if (!contentType.isEmpty()
+                        && !contentType.equals(xmlDefinition.type())) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_CONTENT_XML_MISMATCH,
+                            "Step '" + (label == null ? id : label) + "' ('"
+                                    + id + "') is a "
+                                    + JsonNodes.text(node, "type")
+                                    + " in the editor but a "
+                                    + xmlDefinition.type()
+                                    + " in the XML; the runtime would run "
+                                    + "a different kind of step"));
+                }
+            }
+        }
+        for (var entry : xmlDefinitions.entrySet()) {
+            if (!contentIds.contains(entry.getKey())) {
+                String name = entry.getValue().name().isBlank()
+                        ? entry.getKey() : entry.getValue().name();
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_CONTENT_XML_MISMATCH,
+                        "Step '" + name + "' ('" + entry.getKey()
+                                + "') is in the XML but missing from the "
+                                + "editor"));
             }
         }
     }

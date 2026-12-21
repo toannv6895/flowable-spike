@@ -7,10 +7,12 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.form.application.FormAccessControl;
+import com.example.spike.hub.application.HubAccessControl;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,15 +25,16 @@ import org.springframework.web.bind.annotation.RestController;
  *   &outcome=&from=&to=&limit=&offset= -> {items:[...]}
  * GET /api/audit/export?format=csv|json (same filters, cap 10000)
  * Tenant isolation: only the caller's tenant. Permission: admin,
- * access-identity-admin or access-hub; empty dev/system identity passes
- * (same convention as other modules).
+ * access-identity-admin or access-hub; an empty identity is 403 like
+ * Hub (no system bypass on audit reads/exports).
  */
 @RestController
 @RequestMapping("/api/audit")
 public class UnifiedAuditController {
 
     static final Set<String> PERMISSIONS = Set.of("admin",
-            "access-identity-admin", "access-hub");
+            "access-identity-admin", "access-hub",
+            "access-hub-readonly");
 
     private final UnifiedAuditService audit;
     private final FormAccessControl accessControl;
@@ -50,6 +53,7 @@ public class UnifiedAuditController {
             @RequestParam(required = false) String resourceType,
             @RequestParam(required = false) String resourceId,
             @RequestParam(required = false) String outcome,
+            @RequestParam(required = false) String q,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
             @RequestParam(required = false, defaultValue = "100") int limit,
@@ -61,12 +65,15 @@ public class UnifiedAuditController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         var identity = require(user, tenant, groups);
-        int capped = Math.max(1, Math.min(limit, AuditDefaults.MAX_LIMIT));
+        requirePage(limit, offset);
+        requireRange(parse(from), parse(to));
+        int capped = Math.min(limit, AuditDefaults.MAX_LIMIT);
         List<UnifiedAuditService.AuditView> items = audit.query(
                 identity.effectiveTenant(),
-                new UnifiedAuditService.Query(category, actor, action,
-                        resourceType, resourceId, outcome, parse(from),
-                        parse(to), capped, offset));
+                new UnifiedAuditService.Query(categoryFilter(category), actor,
+                        action, resourceType, resourceId,
+                        outcomeFilter(outcome), parse(from),
+                        parse(to), capped, offset, q));
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("items", items);
         body.put("categories", AuditDefaults.CATEGORIES.stream().sorted()
@@ -84,6 +91,7 @@ public class UnifiedAuditController {
             @RequestParam(required = false) String resourceType,
             @RequestParam(required = false) String resourceId,
             @RequestParam(required = false) String outcome,
+            @RequestParam(required = false) String q,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
             @RequestHeader(value = ApiHeaders.USER, required = false)
@@ -93,11 +101,18 @@ public class UnifiedAuditController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         var identity = require(user, tenant, groups);
+        if (!"csv".equalsIgnoreCase(format)
+                && !"json".equalsIgnoreCase(format)) {
+            throw new AuditBadRequestException(
+                    "format must be csv or json");
+        }
+        requireRange(parse(from), parse(to));
         List<UnifiedAuditService.AuditView> items = audit.query(
                 identity.effectiveTenant(),
-                new UnifiedAuditService.Query(category, actor, action,
-                        resourceType, resourceId, outcome, parse(from),
-                        parse(to), AuditDefaults.MAX_EXPORT, 0));
+                new UnifiedAuditService.Query(categoryFilter(category), actor,
+                        action, resourceType, resourceId,
+                        outcomeFilter(outcome), parse(from),
+                        parse(to), AuditDefaults.MAX_EXPORT, 0, q));
         audit.record(identity.effectiveTenant(), AuditDefaults.CONFIG,
                 "audit.export", identity.userId(), "audit", null,
                 AuditDefaults.SUCCESS,
@@ -116,17 +131,57 @@ public class UnifiedAuditController {
                 .body(toCsv(items));
     }
 
+    /** Unknown category/outcome filter is 400, not an empty list
+     * that looks like "no audit rows" (wave1 adv-6). */
+    private static String categoryFilter(String category) {
+        try {
+            return AuditDefaults.requireCategory(category);
+        } catch (IllegalArgumentException e) {
+            throw new AuditBadRequestException(e.getMessage());
+        }
+    }
+
+    private static String outcomeFilter(String outcome) {
+        try {
+            return AuditDefaults.requireOutcome(outcome);
+        } catch (IllegalArgumentException e) {
+            throw new AuditBadRequestException(e.getMessage());
+        }
+    }
+
+    private static void requirePage(int limit, int offset) {
+        try {
+            AuditDefaults.requirePage(limit, offset);
+        } catch (IllegalArgumentException e) {
+            throw new AuditBadRequestException(e.getMessage());
+        }
+    }
+
+    private static void requireRange(Instant from, Instant to) {
+        try {
+            AuditDefaults.requireRange(from, to);
+        } catch (IllegalArgumentException e) {
+            throw new AuditBadRequestException(e.getMessage());
+        }
+    }
+
     private FormAccessControl.Identity require(String user, String tenant,
                                                String groups) {
         var identity = accessControl.identity(user, tenant, groups);
-        if (identity.isSystem()
-                || identity.groups().stream().anyMatch(PERMISSIONS::contains)) {
+        // Fine-grained hub:permission:audit:read [docs] reads and
+        // exports the same set it can search (wave1b adv-2): the
+        // search/aggregations gate already accepted it, query/export
+        // must not 403 behind a visible CSV/JSON button.
+        if (identity.groups().stream().anyMatch(PERMISSIONS::contains)
+                || HubAccessControl.canRead(identity.groups(),
+                        HubAccessControl.PERM_AUDIT_READ)) {
             return identity;
         }
         throw new AuditForbiddenException(
                 "Permission admin/access-identity-admin/access-hub required");
     }
 
+    /** Strict bound: a malformed date is 400, never a widened query. */
     private static Instant parse(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -134,7 +189,8 @@ public class UnifiedAuditController {
         try {
             return Instant.parse(value.trim());
         } catch (RuntimeException e) {
-            return null;
+            throw new AuditBadRequestException(
+                    "Invalid date bound: " + value);
         }
     }
 
@@ -162,39 +218,47 @@ public class UnifiedAuditController {
         if (value == null) {
             return "";
         }
-        return '"' + value.replace("\"", "\"\"") + '"';
+        // Spreadsheet formula injection: a cell starting with
+        // = + - @ (or tab/CR) is neutralised with a leading quote.
+        String safe = value;
+        String trimmed = safe.stripLeading();
+        if (!trimmed.isEmpty()
+                && "=+-@\t\r".indexOf(trimmed.charAt(0)) >= 0) {
+            safe = "'" + safe;
+        }
+        return '"' + safe.replace("\"", "\"\"") + '"';
     }
 
-    private static String toJson(List<UnifiedAuditService.AuditView> items) {
-        StringBuilder json = new StringBuilder("{\"items\":[");
-        for (int i = 0; i < items.size(); i++) {
-            var item = items.get(i);
-            if (i > 0) {
-                json.append(',');
-            }
-            json.append("{\"id\":").append(item.id())
-                    .append(",\"createdAt\":").append(json(item.createdAt()))
-                    .append(",\"tenantId\":").append(json(item.tenantId()))
-                    .append(",\"category\":").append(json(item.category()))
-                    .append(",\"action\":").append(json(item.action()))
-                    .append(",\"actorType\":").append(json(item.actorType()))
-                    .append(",\"actor\":").append(json(item.actor()))
-                    .append(",\"resourceType\":")
-                    .append(json(item.resourceType()))
-                    .append(",\"resourceId\":").append(json(item.resourceId()))
-                    .append(",\"outcome\":").append(json(item.outcome()))
-                    .append(",\"detail\":").append(json(item.detail()))
-                    .append('}');
+    public static String toJson(List<UnifiedAuditService.AuditView> items) {
+        // Real JSON writer: control characters in detail/content are
+        // escaped, so the export always parses with a standard parser.
+        try {
+            return new tools.jackson.databind.ObjectMapper()
+                    .writeValueAsString(Map.of("items", items));
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("audit export failed", e);
         }
-        return json.append("]}").toString();
     }
 
-    private static String json(String value) {
-        if (value == null) {
-            return "null";
+    @ExceptionHandler(AuditForbiddenException.class)
+    public ResponseEntity<Map<String, Object>> forbidden(
+            AuditForbiddenException e) {
+        return AuditApiErrors.forbidden(e.getMessage());
+    }
+
+    @ExceptionHandler(AuditBadRequestException.class)
+    public ResponseEntity<Map<String, Object>> invalid(
+            AuditBadRequestException e) {
+        return AuditApiErrors.invalid(e.getMessage());
+    }
+
+    /** 400 for a malformed audit filter (date bound / format). */
+    @org.springframework.web.bind.annotation.ResponseStatus(
+            org.springframework.http.HttpStatus.BAD_REQUEST)
+    static class AuditBadRequestException extends RuntimeException {
+        AuditBadRequestException(String message) {
+            super(message);
         }
-        return '"' + value.replace("\\", "\\\\").replace("\"", "\\\"")
-                .replace("\n", "\\n").replace("\r", "\\r") + '"';
     }
 
     /** 403 for audit query without an admin-ish group. */

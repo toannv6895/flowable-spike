@@ -43,6 +43,8 @@ public class InspectController {
     public Map<String, Object> list(
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
             @RequestHeader(value = ApiHeaders.USER, required = false)
             String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false)
@@ -50,7 +52,8 @@ public class InspectController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return instances.list(access.require(user, tenant, groups),
-                type, q);
+                type, q, page == null ? 0 : page,
+                size == null ? 20 : size);
     }
 
     @GetMapping(ApiPaths.INSTANCE)
@@ -154,7 +157,7 @@ public class InspectController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return instances.step(access.require(user, tenant, groups),
-                type, id, text(body, "action"));
+                type, id, text(body, "action"), text(body, "jobId"));
     }
 
     @PostMapping(ApiPaths.BREAKPOINTS)

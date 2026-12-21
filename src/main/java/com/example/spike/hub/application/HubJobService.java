@@ -135,6 +135,62 @@ public class HubJobService {
         });
     }
 
+    public record BulkItem(String engine, String kind, String id) {
+    }
+
+    static final int MAX_BULK = 100;
+
+    /**
+     * Bulk retry/execute/delete over selected jobs [docs Batches
+     * pattern]. Each job runs through the single-job audited action;
+     * one failure does not stop the rest and is reported per item.
+     */
+    public Map<String, Object> bulk(FormAccessControl.Identity identity,
+                                    String action, String reason,
+                                    List<BulkItem> items) {
+        String verb = blank(action);
+        if (!HubConstants.ACTION_RETRY.equals(verb)
+                && !HubConstants.ACTION_EXECUTE.equals(verb)
+                && !HubConstants.ACTION_DELETE.equals(verb)) {
+            throw HubException.invalid(
+                    "bulk action must be retry, execute or delete");
+        }
+        if (items == null || items.isEmpty()) {
+            throw HubException.invalid("items is required");
+        }
+        if (items.size() > MAX_BULK) {
+            throw HubException.invalid(
+                    "bulk is capped at " + MAX_BULK + " jobs");
+        }
+        List<Map<String, Object>> results = new java.util.ArrayList<>();
+        int succeeded = 0;
+        for (BulkItem item : items) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("engine", item.engine());
+            row.put("kind", item.kind());
+            row.put("id", item.id());
+            try {
+                action(identity, item.engine(), item.kind(), item.id(),
+                        new ActionRequest(verb, null,
+                                HubConstants.ACTION_RETRY.equals(verb)
+                                        ? Boolean.TRUE : null,
+                                null, reason));
+                row.put("ok", true);
+                succeeded++;
+            } catch (RuntimeException e) {
+                row.put("ok", false);
+                row.put("error", e.getMessage());
+            }
+            results.add(row);
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("action", verb);
+        body.put("succeeded", succeeded);
+        body.put("failed", results.size() - succeeded);
+        body.put("results", results);
+        return body;
+    }
+
     public Map<String, Object> counts(String tenant) {
         Map<String, Object> counts = new LinkedHashMap<>();
         for (String kind : List.of(HubConstants.JOB_EXECUTABLE,

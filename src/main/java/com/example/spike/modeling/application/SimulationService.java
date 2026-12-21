@@ -222,6 +222,7 @@ public class SimulationService {
         if (request != null && request.setVariables() != null) {
             state.variables.putAll(request.setVariables());
         }
+        requireKnownAction(type, key, graph, kind, action);
         Caller caller = new Caller(tenantId, userId, callerGroups);
         if (ModelingTypes.BPMN.equals(type)) {
             new BpmnSimulation(this, graph, state, caller)
@@ -232,6 +233,52 @@ public class SimulationService {
         }
         state.stepCount++;
         return result(type, key, graph, state);
+    }
+
+    /**
+     * Fail-closed action validation (§7.2): an unknown action kind, or a
+     * trigger/complete/fireBoundary naming a node that is not in the
+     * model, is a clear error — never a 200 with unchanged status and a
+     * stepCount that still advanced (wave1b runtime-3). A known node in
+     * the wrong state stays a warning in the result, as before.
+     */
+    static void requireKnownAction(String type, String key, Graph graph,
+            String kind, SimulationRequest.Action action) {
+        Set<String> kinds = ModelingTypes.BPMN.equals(type)
+                ? Set.of("step", "reset", "complete", "choose",
+                        "fireBoundary", "advanceTime")
+                : Set.of("step", "reset", "trigger", "complete",
+                        "advanceTime");
+        if (!kinds.contains(kind)) {
+            throw new ModelingException(ErrorCodes.SIMULATION_INVALID, 400,
+                    "Unknown simulation action '" + kind + "' for "
+                            + type + " '" + key + "'; use one of "
+                            + kinds.stream().sorted().toList());
+        }
+        if (Set.of("trigger", "complete", "fireBoundary").contains(kind)) {
+            String nodeId = action == null ? null : action.nodeId();
+            if (nodeId == null || nodeId.isBlank()) {
+                throw new ModelingException(ErrorCodes.SIMULATION_INVALID,
+                        400, "Simulation action '" + kind
+                                + "' needs a nodeId");
+            }
+            if (!graph.byId.containsKey(nodeId)) {
+                throw new ModelingException(ErrorCodes.PLAN_ITEM_NOT_FOUND,
+                        404, "Simulation node '" + nodeId
+                                + "' does not exist in " + type + " '"
+                                + key + "'");
+            }
+        }
+        if ("choose".equals(kind)) {
+            String edgeId = action == null ? null : action.edgeId();
+            boolean known = edgeId != null && graph.edges.stream()
+                    .anyMatch(edge -> edgeId.equals(edge.id()));
+            if (!known) {
+                throw new ModelingException(ErrorCodes.SIMULATION_INVALID,
+                        400, "Simulation choose needs an edgeId from the "
+                                + "model; '" + edgeId + "' is not one");
+            }
+        }
     }
 
     record Caller(String tenantId, String userId, Set<String> groups) {

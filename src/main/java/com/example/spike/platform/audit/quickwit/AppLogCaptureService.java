@@ -156,7 +156,6 @@ public class AppLogCaptureService {
         status.put("enabled", properties.isEnabled());
         status.put("captureEnabled", properties.isAppLogsEnabled());
         status.put("captureActive", captureActive());
-        status.put("index", properties.getAppLogIndex());
         status.put("retentionDays", properties.getAppLogRetentionDays());
         status.put("buffered", queue.size());
         status.put("dropped", dropped.get());

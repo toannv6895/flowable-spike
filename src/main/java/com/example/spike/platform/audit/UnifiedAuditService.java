@@ -41,33 +41,82 @@ public class UnifiedAuditService {
 
     private static final Logger LOG =
             LoggerFactory.getLogger(UnifiedAuditService.class);
+    private static final String SECRET_NAMES =
+            "password|passwd|pwd|secret|token|api[-_]?key"
+                    + "|private[-_]?key|access[-_]?key|authorization"
+                    + "|auth[-_]?header|credential|session[-_]?id"
+                    + "|cookie|bearer|jwt";
+    // JSON form: "password": "value with spaces" / 'token': 'v'
+    private static final Pattern SECRET_JSON = Pattern.compile(
+            "(?i)([\"\']?[A-Za-z0-9_-]*(?:" + SECRET_NAMES
+                    + ")[A-Za-z0-9_-]*[\"\']?\\s*:\\s*)"
+                    + "(\"(?:\\\\.|[^\"\\\\])*\""
+                    + "|'(?:\\\\.|[^'\\\\])*'|\\S+)");
+    // Assignment form, incl. compound names (apiToken=...,
+    // clientSecret=...): secret word may sit inside an identifier
+    // (wave1b inspect adversarial-1).
     private static final Pattern SECRET_ASSIGNMENT = Pattern.compile(
-            "(?i)(password|passwd|secret|token|api[-_]?key|authorization)"
-                    + "(\\s*[:=]\\s*)(?!secret://)\\S+");
+            "(?i)([A-Za-z0-9_-]*(?:" + SECRET_NAMES + ")[A-Za-z0-9_-]*)"
+                    + "(\\s*[:=]\\s*)"
+                    + "(?!secret://)"
+                    + "(\"(?:\\\\.|[^\"\\\\])*\""
+                    + "|'(?:\\\\.|[^'\\\\])*'|\\S+)");
+    private static final Pattern BEARER = Pattern.compile(
+            "(?i)\\b(Bearer)\\s+\\S+");
     private static final Pattern SECRET_KEY = Pattern.compile(
-            "(?i).*(password|passwd|secret|token|api[-_]?key|authorization).*");
+            "(?i).*(password|passwd|pwd|secret|token|api[-_]?key"
+                    + "|private[-_]?key|access[-_]?key|authorization"
+                    + "|auth[-_]?header|credential|session|cookie"
+                    + "|bearer|jwt).*");
     /** Cap for the stored payload JSON; larger payloads are marked. */
     static final int MAX_PAYLOAD_JSON = 32768;
     static final int MAX_CONTENT = 2000;
+
+    /** Scoped-trail placement for an operational audit row. */
+    public record Scope(String scopeType, String scopeId,
+                        String subScopeId, String auditType,
+                        String subType) {
+    }
 
     public record AuditEvent(String tenantId, String category, String action,
                              String actorType, String actor,
                              String resourceType, String resourceId,
                              String outcome, String detail,
-                             String correlationId) {
+                             String correlationId, Scope scope) {
         /** Pre-correlation constructor; existing callers unchanged. */
         public AuditEvent(String tenantId, String category, String action,
                           String actorType, String actor,
                           String resourceType, String resourceId,
                           String outcome, String detail) {
             this(tenantId, category, action, actorType, actor, resourceType,
-                    resourceId, outcome, detail, null);
+                    resourceId, outcome, detail, null, null);
+        }
+
+        public AuditEvent(String tenantId, String category, String action,
+                          String actorType, String actor,
+                          String resourceType, String resourceId,
+                          String outcome, String detail,
+                          String correlationId) {
+            this(tenantId, category, action, actorType, actor, resourceType,
+                    resourceId, outcome, detail, correlationId, null);
         }
 
         public AuditEvent withCorrelationId(String correlation) {
             return new AuditEvent(tenantId, category, action, actorType,
                     actor, resourceType, resourceId, outcome, detail,
-                    correlation);
+                    correlation, scope);
+        }
+
+        /** Same row, also placed on the instance scoped trail. */
+        public AuditEvent withScope(String scopeType, String scopeId,
+                                    String subScopeId, String auditType,
+                                    String subType) {
+            return new AuditEvent(tenantId, category, action, actorType,
+                    actor, resourceType, resourceId, outcome, detail,
+                    correlationId, scopeType == null || scopeId == null
+                            ? null
+                            : new Scope(scopeType, scopeId, subScopeId,
+                                    auditType, subType));
         }
 
         public static AuditEvent user(String tenant, String category,
@@ -182,7 +231,8 @@ public class UnifiedAuditService {
                                   String scopeDefinitionId, String type,
                                   String subType, String content,
                                   String creationTime, String creationType,
-                                  String creatorId, String correlationId,
+                                  String creatorId, String outcome,
+                                  String correlationId,
                                   Map<String, Object> payload) {
     }
 
@@ -196,7 +246,14 @@ public class UnifiedAuditService {
     public record Query(String category, String actor, String action,
                         String resourceType, String resourceId,
                         String outcome, Instant from, Instant to,
-                        int limit, int offset) {
+                        int limit, int offset, String q) {
+        public Query(String category, String actor, String action,
+                     String resourceType, String resourceId,
+                     String outcome, Instant from, Instant to,
+                     int limit, int offset) {
+            this(category, actor, action, resourceType, resourceId,
+                    outcome, from, to, limit, offset, null);
+        }
     }
 
     private final UnifiedAuditRepository repository;
@@ -234,6 +291,17 @@ public class UnifiedAuditService {
             row.setDetail(truncate(redact(event.detail()), MAX_CONTENT));
             row.setCorrelationId(truncate(blankToNull(event.correlationId()),
                     255));
+            if (event.scope() != null) {
+                row.setScopeType(truncate(
+                        lower(event.scope().scopeType()), 255));
+                row.setScopeId(truncate(event.scope().scopeId(), 255));
+                row.setSubScopeId(truncate(
+                        blankToNull(event.scope().subScopeId()), 255));
+                row.setAuditType(truncate(
+                        blankToNull(event.scope().auditType()), 255));
+                row.setSubType(truncate(
+                        blankToNull(event.scope().subType()), 255));
+            }
             return persist(row);
         } catch (RuntimeException e) {
             LOG.warn("Unified audit write failed category={} action={}: {}",
@@ -399,10 +467,24 @@ public class UnifiedAuditService {
         Specification<UnifiedAuditEntity> spec = (root, cq, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(cb.equal(root.get("tenantId"), tenant));
-            predicates.add(cb.equal(root.get("scopeType"),
-                    lower(scopeType)));
-            predicates.add(cb.equal(root.get("scopeId"),
-                    scopeId == null ? null : scopeId.trim()));
+            if (AuditDefaults.SCOPE_TASK.equals(lower(scopeType))) {
+                // Task events live on the parent case/process trail
+                // with the task as sub-scope (created/claim/comment/
+                // document/variable); a task trail must find them
+                // there as well as rows scoped to the task itself
+                // (wave1b adversarial-1).
+                String taskId = scopeId == null ? null : scopeId.trim();
+                predicates.add(cb.or(
+                        cb.and(cb.equal(root.get("scopeType"),
+                                        AuditDefaults.SCOPE_TASK),
+                                cb.equal(root.get("scopeId"), taskId)),
+                        cb.equal(root.get("subScopeId"), taskId)));
+            } else {
+                predicates.add(cb.equal(root.get("scopeType"),
+                        lower(scopeType)));
+                predicates.add(cb.equal(root.get("scopeId"),
+                        scopeId == null ? null : scopeId.trim()));
+            }
             eq(cb, predicates, root.get("auditType"), type);
             eq(cb, predicates, root.get("subType"), subType);
             return cb.and(predicates.toArray(new Predicate[0]));
@@ -423,9 +505,16 @@ public class UnifiedAuditService {
                                          String scopeId) {
         Map<String, List<String>> subTypes = new LinkedHashMap<>();
         Map<String, Long> counts = new LinkedHashMap<>();
-        for (Object[] row : repository.scopedTypeCounts(
-                AuditDefaults.normalizeTenant(tenantId), lower(scopeType),
-                scopeId == null ? null : scopeId.trim())) {
+        List<Object[]> rows = AuditDefaults.SCOPE_TASK.equals(
+                lower(scopeType))
+                ? repository.taskScopedTypeCounts(
+                        AuditDefaults.normalizeTenant(tenantId),
+                        scopeId == null ? null : scopeId.trim())
+                : repository.scopedTypeCounts(
+                        AuditDefaults.normalizeTenant(tenantId),
+                        lower(scopeType),
+                        scopeId == null ? null : scopeId.trim());
+        for (Object[] row : rows) {
             String type = (String) row[0];
             String subType = (String) row[1];
             long count = ((Number) row[2]).longValue();
@@ -445,15 +534,22 @@ public class UnifiedAuditService {
     @Transactional(readOnly = true)
     public boolean scopedExistsInTenant(String tenantId, String scopeType,
                                         String scopeId) {
+        String id = scopeId == null ? null : scopeId.trim();
         return repository.existsByTenantIdAndScopeTypeAndScopeId(
                 AuditDefaults.normalizeTenant(tenantId), lower(scopeType),
-                scopeId == null ? null : scopeId.trim());
+                id)
+                || (AuditDefaults.SCOPE_TASK.equals(lower(scopeType))
+                        && repository.existsByTenantIdAndSubScopeId(
+                                AuditDefaults.normalizeTenant(tenantId),
+                                id));
     }
 
     @Transactional(readOnly = true)
     public boolean scopedExistsAnyTenant(String scopeType, String scopeId) {
-        return repository.existsByScopeTypeAndScopeId(lower(scopeType),
-                scopeId == null ? null : scopeId.trim());
+        String id = scopeId == null ? null : scopeId.trim();
+        return repository.existsByScopeTypeAndScopeId(lower(scopeType), id)
+                || (AuditDefaults.SCOPE_TASK.equals(lower(scopeType))
+                        && repository.existsBySubScopeId(id));
     }
 
     /** Read one scoped entry back (POST response / tests). */
@@ -479,7 +575,8 @@ public class UnifiedAuditService {
                         : row.getCreatedAt().toString(),
                 user ? AuditDefaults.CREATION_USER
                         : AuditDefaults.CREATION_SYSTEM,
-                user ? row.getActor() : null, row.getCorrelationId(),
+                user ? row.getActor() : null, row.getOutcome(),
+                row.getCorrelationId(),
                 includePayload ? parsePayload(row.getPayloadJson()) : null);
     }
 
@@ -510,6 +607,17 @@ public class UnifiedAuditService {
                 if (query.to() != null) {
                     predicates.add(cb.lessThanOrEqualTo(
                             root.get("createdAt"), query.to()));
+                }
+                if (query.q() != null && !query.q().isBlank()) {
+                    String like = "%" + query.q().trim().toLowerCase()
+                            .replace("%", "\\%").replace("_", "\\_")
+                            + "%";
+                    predicates.add(cb.or(
+                            cb.like(cb.lower(root.get("detail")), like),
+                            cb.like(cb.lower(root.get("action")), like),
+                            cb.like(cb.lower(root.get("actor")), like),
+                            cb.like(cb.lower(root.get("resourceId")),
+                                    like)));
                 }
             }
             return cb.and(predicates.toArray(new Predicate[0]));
@@ -542,7 +650,13 @@ public class UnifiedAuditService {
         if (detail == null) {
             return null;
         }
-        return SECRET_ASSIGNMENT.matcher(detail)
+        // Bearer first: otherwise authorization: Bearer <token>
+        // would redact only the word Bearer and leak the token.
+        String out = BEARER.matcher(detail)
+                .replaceAll("$1 [redacted]");
+        out = SECRET_JSON.matcher(out)
+                .replaceAll("$1\"[redacted]\"");
+        return SECRET_ASSIGNMENT.matcher(out)
                 .replaceAll("$1$2[redacted]");
     }
 

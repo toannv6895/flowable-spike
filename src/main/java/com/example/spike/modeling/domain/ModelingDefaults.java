@@ -13,6 +13,8 @@ public final class ModelingDefaults {
     public static final String PERMISSION_ACCESS_MODELING = "access-modeling";
     public static final String PERMISSION_ACCESS_MODELING_WRITE = "access-modeling-write";
     public static final String PERMISSION_ADMIN = "admin";
+    public static final String PERMISSION_ACCESS_WORK = "access-work";
+    public static final String PERMISSION_ACCESS_INSPECT = "access-inspect";
 
     private ModelingDefaults() {
     }

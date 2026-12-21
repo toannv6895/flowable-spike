@@ -41,18 +41,39 @@ public final class InspectConstants {
     public static final String STEP_PAUSE = "pause";
     public static final String STEP_RESUME = "resume";
     public static final String STEP_JOB = "step-job";
+    /** Move a dead-letter job back to executable (Hub Jobs Move). */
+    public static final String STEP_RETRY_DEADLETTER = "retry-deadletter";
     public static final Set<String> STEP_ACTIONS = Set.of(
-            STEP_PAUSE, STEP_RESUME, STEP_JOB);
+            STEP_PAUSE, STEP_RESUME, STEP_JOB, STEP_RETRY_DEADLETTER);
 
     /** Variable marking an ad-hoc Inspect test-run instance. */
     public static final String TEST_MARKER_VARIABLE = "_inspectTestRun";
+
+    /** System variables (marker/internal) never shown in the UI. */
+    public static final String SYSTEM_VARIABLE_PREFIX = "_";
+
+    /** Diagram element kinds: container, executable step, sentry. */
+    public static final String KIND_STAGE = "stage";
+    public static final String KIND_STEP = "step";
+    public static final String KIND_SENTRY = "sentry";
+
+    /** Diagram connector kinds. */
+    public static final String CONNECTOR_SEQUENCE = "sequence";
+    public static final String CONNECTOR_SENTRY_ENTRY = "sentry-entry";
+    public static final String CONNECTOR_SENTRY_EXIT = "sentry-exit";
 
     public static final String RES_INSTANCE = "inspectInstance";
     public static final String RES_TEST = "inspectTest";
 
     public static final int MAX_ROWS = 500;
+    /** Rows scanned per source so total/search stay true. */
+    public static final int MAX_SCAN_ROWS = 5000;
     public static final int MAX_VARIABLES = 200;
     public static final int MAX_VARIABLE_TEXT = 2000;
+    /** Variable names stay EL-addressable and within engine limits. */
+    public static final int MAX_VARIABLE_NAME = 100;
+    /** Retries granted when a dead-letter job is moved back. */
+    public static final int DEADLETTER_RETRIES = 3;
 
     public static final String ERR_FORBIDDEN = "INSPECT_FORBIDDEN";
     public static final String ERR_NOT_FOUND = "INSPECT_NOT_FOUND";

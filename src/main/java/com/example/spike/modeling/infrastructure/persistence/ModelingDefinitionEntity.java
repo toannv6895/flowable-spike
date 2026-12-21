@@ -36,10 +36,10 @@ public class ModelingDefinitionEntity {
     @Column(nullable = false)
     private int version;
 
-    @Column(name = "content_json", length = 100000)
+    @Column(name = "content_json", length = 2000000)
     private String contentJson;
 
-    @Column(name = "xml", length = 100000)
+    @Column(name = "xml", length = 2000000)
     private String xml;
 
     @Column(name = "updated_at", nullable = false)

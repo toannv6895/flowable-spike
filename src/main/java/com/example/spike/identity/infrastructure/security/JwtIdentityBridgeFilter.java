@@ -154,15 +154,24 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
     static void writeError(HttpServletResponse response, int status,
                            String errorCode, String message)
             throws IOException {
+        // Bytes + exact Content-Length + commit, same framing
+        // contract as TenantHeaderFilter: an uncommitted Writer
+        // body lets the container error valve stamp a wrong
+        // Content-Length over it (wave1b adv-2 retest).
+        byte[] body = ("{\"errorCode\":\"" + errorCode
+                + "\",\"message\":\""
+                + message.replace("\\", "\\\\").replace("\"", "\\\"")
+                + "\"}").getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8);
         response.setStatus(status);
         response.setContentType("application/json");
+        response.setCharacterEncoding("UTF-8");
         if (status == 401) {
             response.setHeader("WWW-Authenticate", "Bearer");
         }
-        response.getWriter().write("{\"errorCode\":\"" + errorCode
-                + "\",\"message\":\""
-                + message.replace("\\", "\\\\").replace("\"", "\\\"")
-                + "\"}");
+        response.setContentLength(body.length);
+        response.getOutputStream().write(body);
+        response.flushBuffer();
     }
 
     /** Request wrapper replacing the identity headers with claim values. */

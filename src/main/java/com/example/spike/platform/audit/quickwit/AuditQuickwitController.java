@@ -8,10 +8,13 @@ import java.util.Set;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.hub.application.HubAccessControl;
 import com.example.spike.hub.domain.HubException;
+import com.example.spike.platform.audit.AuditApiErrors;
 import com.example.spike.platform.audit.AuditDefaults;
 import com.example.spike.platform.audit.UnifiedAuditService;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -36,17 +39,18 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * Tenant always comes from the caller identity, never a parameter.
  * Search/aggregations/stats use the UnifiedAuditController gate
- * (admin/access-identity-admin/access-hub or system); the Hub
+ * (admin/access-identity-admin/access-hub, no system bypass); the Hub
  * endpoints use HubAccessControl (access-hub/admin, no system
- * bypass). HubExceptionHandler only covers the hub package, so a
- * HubException here is translated to a plain 403.
+ * bypass). Errors use the shared {errorCode, message} contract
+ * (AuditApiErrors), same as /api/hub/**.
  */
 @RestController
 public class AuditQuickwitController {
 
     /** Same gate as UnifiedAuditController (its set is package-private). */
     static final Set<String> AUDIT_READ_PERMISSIONS = Set.of("admin",
-            "access-identity-admin", "access-hub");
+            "access-identity-admin", "access-hub",
+            "access-hub-readonly");
 
     private final AuditSearchService searchService;
     private final AppLogSearchService appLogSearchService;
@@ -96,6 +100,7 @@ public class AuditQuickwitController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         var identity = requireAuditReader(user, tenant, groups);
+        requirePage(limit, offset);
         var result = searchService.search(identity.effectiveTenant(),
                 filters(category, action, actor, resourceType, resourceId,
                         outcome, scopeType, scopeId, auditType, subType,
@@ -180,7 +185,8 @@ public class AuditQuickwitController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = requireHub(user, tenant, groups);
+        var identity = requireHub(user, tenant, groups,
+                HubAccessControl.PERM_AUDIT_READ);
         return statusService.status(identity.effectiveTenant());
     }
 
@@ -192,7 +198,13 @@ public class AuditQuickwitController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        var identity = requireHub(user, tenant, groups);
+        var identity = requireHubWrite(user, tenant, groups);
+        if (!rebuildService.isAvailable()) {
+            // Index switched off: say so instead of reporting a
+            // queue nothing will ever drain (wave1b runtime-3).
+            throw new AuditIndexUnavailableException(
+                    "Audit index is not available");
+        }
         var result = rebuildService.rebuild(identity.effectiveTenant());
         audit.record(identity.effectiveTenant(), AuditDefaults.HUB,
                 "audit-index.rebuild", identity.userId(), "auditIndex",
@@ -212,7 +224,6 @@ public class AuditQuickwitController {
             @RequestParam(required = false) String level,
             @RequestParam(required = false) String logger,
             @RequestParam(required = false) String q,
-            @RequestParam(required = false) String tenantId,
             @RequestParam(required = false) String correlationId,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
@@ -224,9 +235,20 @@ public class AuditQuickwitController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        requireHub(user, tenant, groups);
+        var identity = requireHub(user, tenant, groups,
+                HubAccessControl.PERM_LOG_READ);
+        if (level != null && !level.isBlank()
+                && !java.util.Set.of("TRACE", "DEBUG", "INFO",
+                        "WARN", "ERROR")
+                        .contains(level.trim().toUpperCase())) {
+            throw new AuditBadRequestException(
+                    "Unknown log level: " + level.trim());
+        }
+        requirePage(limit, offset);
+        requireRange(parse(from), parse(to));
         var result = appLogSearchService.search(
-                new AppLogSearchService.Filters(level, logger, q, tenantId,
+                new AppLogSearchService.Filters(level, logger, q,
+                        identity.effectiveTenant(),
                         correlationId, parse(from), parse(to),
                         limit, offset));
         Map<String, Object> body = new LinkedHashMap<>();
@@ -242,9 +264,10 @@ public class AuditQuickwitController {
                                                           String tenant,
                                                           String groups) {
         var identity = accessControl.identity(user, tenant, groups);
-        if (identity.isSystem()
-                || identity.groups().stream()
-                        .anyMatch(AUDIT_READ_PERMISSIONS::contains)) {
+        if (identity.groups().stream()
+                .anyMatch(AUDIT_READ_PERMISSIONS::contains)
+                || HubAccessControl.canRead(identity.groups(),
+                        HubAccessControl.PERM_AUDIT_READ)) {
             return identity;
         }
         throw new AuditIndexForbiddenException(
@@ -252,10 +275,23 @@ public class AuditQuickwitController {
                         + " required");
     }
 
-    private FormAccessControl.Identity requireHub(String user, String tenant,
-                                                  String groups) {
+    private FormAccessControl.Identity requireHubWrite(String user,
+                                                       String tenant,
+                                                       String groups) {
         try {
-            return hubAccessControl.require(user, tenant, groups);
+            return hubAccessControl.requireWrite(user, tenant, groups,
+                    HubAccessControl.PERM_INDEX_REBUILD);
+        } catch (HubException e) {
+            throw new AuditIndexForbiddenException(e.getMessage());
+        }
+    }
+
+    private FormAccessControl.Identity requireHub(String user, String tenant,
+                                                  String groups,
+                                                  String permission) {
+        try {
+            return hubAccessControl.require(user, tenant, groups,
+                    permission);
         } catch (HubException e) {
             throw new AuditIndexForbiddenException(e.getMessage());
         }
@@ -267,12 +303,38 @@ public class AuditQuickwitController {
             String scopeType, String scopeId, String auditType,
             String subType, String q, String from, String to,
             int limit, int offset) {
-        return new AuditSearchService.Filters(category, action, actor,
-                resourceType, resourceId, outcome, q,
+        String wantedCategory;
+        String wantedOutcome;
+        try {
+            wantedCategory = AuditDefaults.requireCategory(category);
+            wantedOutcome = AuditDefaults.requireOutcome(outcome);
+        } catch (IllegalArgumentException e) {
+            throw new AuditBadRequestException(e.getMessage());
+        }
+        requireRange(parse(from), parse(to));
+        return new AuditSearchService.Filters(wantedCategory, action,
+                actor, resourceType, resourceId, wantedOutcome, q,
                 parse(from), parse(to), limit, offset,
                 scopeType, scopeId, auditType, subType);
     }
 
+    private static void requirePage(int limit, int offset) {
+        try {
+            AuditDefaults.requirePage(limit, offset);
+        } catch (IllegalArgumentException e) {
+            throw new AuditBadRequestException(e.getMessage());
+        }
+    }
+
+    private static void requireRange(Instant from, Instant to) {
+        try {
+            AuditDefaults.requireRange(from, to);
+        } catch (IllegalArgumentException e) {
+            throw new AuditBadRequestException(e.getMessage());
+        }
+    }
+
+    /** Strict bound: a malformed date is 400, never a widened query. */
     private static Instant parse(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -280,7 +342,44 @@ public class AuditQuickwitController {
         try {
             return Instant.parse(value.trim());
         } catch (RuntimeException e) {
-            return null;
+            throw new AuditBadRequestException(
+                    "Invalid date bound: " + value);
+        }
+    }
+
+    // Same {errorCode, message} contract as /api/hub/**.
+    @ExceptionHandler(AuditIndexForbiddenException.class)
+    public ResponseEntity<Map<String, Object>> forbidden(
+            AuditIndexForbiddenException e) {
+        return AuditApiErrors.forbidden(e.getMessage());
+    }
+
+    @ExceptionHandler(AuditIndexUnavailableException.class)
+    public ResponseEntity<Map<String, Object>> unavailable(
+            AuditIndexUnavailableException e) {
+        return AuditApiErrors.unavailable(e.getMessage());
+    }
+
+    @ExceptionHandler(AuditBadRequestException.class)
+    public ResponseEntity<Map<String, Object>> invalid(
+            AuditBadRequestException e) {
+        return AuditApiErrors.invalid(e.getMessage());
+    }
+
+    /** 400 for a malformed audit filter. */
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    static class AuditBadRequestException extends RuntimeException {
+        AuditBadRequestException(String message) {
+            super(message);
+        }
+    }
+
+    /** 503 when the audit index is switched off. */
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    static class AuditIndexUnavailableException
+            extends RuntimeException {
+        AuditIndexUnavailableException(String message) {
+            super(message);
         }
     }
 

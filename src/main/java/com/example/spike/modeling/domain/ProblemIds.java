@@ -5,6 +5,9 @@ public final class ProblemIds {
     public static final String CONTENT_MISSING = "MODELING_CONTENT_MISSING";
     public static final String XML_NOT_WELL_FORMED = "MODELING_XML_NOT_WELL_FORMED";
     public static final String XML_ID_MISMATCH = "MODELING_XML_ID_MISMATCH";
+    /** Editor content with plan items but no XML: save/deploy reject it,
+     *  so validate must report it as an error (validate ⇔ deployable). */
+    public static final String XML_MISSING = "MODELING_XML_MISSING";
 
     public static final String DMN_HIT_POLICY_INVALID = "DMN_HIT_POLICY_INVALID";
     public static final String DMN_INPUTS_EMPTY = "DMN_INPUTS_EMPTY";
@@ -31,6 +34,34 @@ public final class ProblemIds {
     public static final String BPMN_AUDIT_TYPE_MISSING = "BPMN_AUDIT_TYPE_MISSING";
     public static final String BPMN_CALL_ELEMENT_MISSING = "BPMN_CALL_ELEMENT_MISSING";
     public static final String BPMN_SLA_REFERENCE_NOT_FOUND = "BPMN_SLA_REFERENCE_NOT_FOUND";
+    /** Sequence-flow / conditional-event condition that does not parse:
+     *  the engine only parses it at runtime, so validate must reject it
+     *  (validate \u21d4 deployable/startable). */
+    public static final String BPMN_CONDITION_INVALID = "BPMN_CONDITION_INVALID";
+    /** Service task with no implementation (class / delegateExpression /
+     *  type / operation / expression / service reference): Enterprise
+     *  validation and deploy both reject it, so validate does too. */
+    public static final String BPMN_SERVICE_IMPLEMENTATION_MISSING =
+            "BPMN_SERVICE_IMPLEMENTATION_MISSING";
+    /** Expression field (assignee, delegate, due date, completion
+     *  condition...) whose ${...} body does not parse. */
+    public static final String BPMN_EXPRESSION_INVALID = "BPMN_EXPRESSION_INVALID";
+    /** Timer duration/date/cycle that is neither ISO-8601 nor a valid
+     *  expression: the engine rejects it when the timer is created. */
+    public static final String BPMN_TIMER_INVALID = "BPMN_TIMER_INVALID";
+    /** formKey naming no form definition in the tenant (warning, like
+     *  the SLA reference: the form may be created before runtime). */
+    public static final String BPMN_FORM_REFERENCE_NOT_FOUND =
+            "BPMN_FORM_REFERENCE_NOT_FOUND";
+    /** serviceKey naming no service definition in the tenant (warning). */
+    public static final String BPMN_SERVICE_REFERENCE_NOT_FOUND =
+            "BPMN_SERVICE_REFERENCE_NOT_FOUND";
+    /** Editor node type outside the known BPMN palette/type set. */
+    public static final String BPMN_NODE_TYPE_UNKNOWN = "BPMN_NODE_TYPE_UNKNOWN";
+    /** Flow node no sequence flow can reach from a start event. */
+    public static final String BPMN_NODE_UNREACHABLE = "BPMN_NODE_UNREACHABLE";
+    /** Two edges share one id: XML ids must be unique at deploy. */
+    public static final String BPMN_EDGE_ID_DUPLICATE = "BPMN_EDGE_ID_DUPLICATE";
     public static final String BPMN_SCRIPT_EMPTY = "BPMN_SCRIPT_EMPTY";
     public static final String BPMN_MESSAGE_NAME_MISSING = "BPMN_MESSAGE_NAME_MISSING";
     public static final String BPMN_MESSAGE_FLOW_SAME_POOL = "BPMN_MESSAGE_FLOW_SAME_POOL";
@@ -93,6 +124,8 @@ public final class ProblemIds {
     public static final String BPMN_CONVERSATION_NOT_COMPILABLE =
             "BPMN_CONVERSATION_NOT_COMPILABLE";
 
+    public static final String CMMN_XML_SCHEMA_INVALID =
+            "CMMN_XML_SCHEMA_INVALID";
     public static final String CMMN_NODES_EMPTY = "CMMN_NODES_EMPTY";
     public static final String CMMN_NODE_ID_MISSING = "CMMN_NODE_ID_MISSING";
     public static final String CMMN_NODE_ID_DUPLICATE = "CMMN_NODE_ID_DUPLICATE";
@@ -113,6 +146,10 @@ public final class ProblemIds {
     public static final String CMMN_SENTRY_SOURCE_UNKNOWN = "CMMN_SENTRY_SOURCE_UNKNOWN";
     public static final String CMMN_SENTRY_SOURCE_EQUALS_TARGET = "CMMN_SENTRY_SOURCE_EQUALS_TARGET";
     public static final String CMMN_SENTRY_CONDITION_INVALID = "CMMN_SENTRY_CONDITION_INVALID";
+    public static final String CMMN_SENTRY_VARIABLE_UNDECLARED =
+            "CMMN_SENTRY_VARIABLE_UNDECLARED";
+    public static final String CMMN_SENTRY_BEAN_UNKNOWN =
+            "CMMN_SENTRY_BEAN_UNKNOWN";
     public static final String CMMN_SENTRY_EVENT_INVALID = "CMMN_SENTRY_EVENT_INVALID";
     public static final String CMMN_SENTRY_EXIT_TARGET_NOT_STAGE = "CMMN_SENTRY_EXIT_TARGET_NOT_STAGE";
     public static final String CMMN_PROCESS_REFERENCE_MISSING = "CMMN_PROCESS_REFERENCE_MISSING";
@@ -123,6 +160,20 @@ public final class ProblemIds {
     public static final String CMMN_PROCESS_REFERENCE_NOT_FOUND = "CMMN_PROCESS_REFERENCE_NOT_FOUND";
     public static final String CMMN_CASE_REFERENCE_NOT_FOUND = "CMMN_CASE_REFERENCE_NOT_FOUND";
     public static final String CMMN_DECISION_REFERENCE_NOT_FOUND = "CMMN_DECISION_REFERENCE_NOT_FOUND";
+    public static final String CMMN_PROCESS_REFERENCE_NOT_DEPLOYED =
+            "CMMN_PROCESS_REFERENCE_NOT_DEPLOYED";
+    public static final String CMMN_CASE_REFERENCE_NOT_DEPLOYED =
+            "CMMN_CASE_REFERENCE_NOT_DEPLOYED";
+    public static final String CMMN_DECISION_REFERENCE_NOT_DEPLOYED =
+            "CMMN_DECISION_REFERENCE_NOT_DEPLOYED";
+    public static final String CMMN_DECISION_SERVICE_NOT_FOUND =
+            "CMMN_DECISION_SERVICE_NOT_FOUND";
+    public static final String CMMN_DECISION_SERVICE_DECISION_NOT_FOUND =
+            "CMMN_DECISION_SERVICE_DECISION_NOT_FOUND";
+    public static final String CMMN_DECISION_SERVICE_EMPTY =
+            "CMMN_DECISION_SERVICE_EMPTY";
+    public static final String CMMN_CASE_SELF_REFERENCE =
+            "CMMN_CASE_SELF_REFERENCE";
     public static final String CMMN_FORM_REFERENCE_NOT_FOUND = "CMMN_FORM_REFERENCE_NOT_FOUND";
     public static final String CMMN_SLA_REFERENCE_NOT_FOUND = "CMMN_SLA_REFERENCE_NOT_FOUND";
     public static final String CMMN_CASE_VIEW_PAGE_NOT_FOUND = "CMMN_CASE_VIEW_PAGE_NOT_FOUND";
@@ -160,6 +211,19 @@ public final class ProblemIds {
      *  them when listing/planning discretionary items (partial). */
     public static final String CMMN_APPLICABILITY_ENGINE_IGNORED =
             "CMMN_APPLICABILITY_ENGINE_IGNORED";
+    /** applicabilityRule element outside planningTable: the CMMN XSD
+     *  rejects it at deploy, so validate must reject it first. */
+    public static final String CMMN_APPLICABILITY_RULE_MISPLACED =
+            "CMMN_APPLICABILITY_RULE_MISPLACED";
+    /** Applicability rule outside the runtime condition grammar: it
+     *  would never be enforced, so validate blocks it (fail-closed)
+     *  instead of planning the item unconditionally. */
+    public static final String CMMN_APPLICABILITY_RULE_UNSUPPORTED =
+            "CMMN_APPLICABILITY_RULE_UNSUPPORTED";
+    /** securityPolicyKey points at no policy in the tenant: start
+     *  would fail, so validate/deploy warn up front. */
+    public static final String CMMN_SECURITY_POLICY_NOT_FOUND =
+            "CMMN_SECURITY_POLICY_NOT_FOUND";
     public static final String CMMN_COMPLETION_NEUTRAL_RULE_INVALID =
             "CMMN_COMPLETION_NEUTRAL_RULE_INVALID";
     /** The OSS converter XSD rejects completionNeutralRule in itemControl,
@@ -185,6 +249,20 @@ public final class ProblemIds {
      *  (unknown sentry source, variable name collision, ...). */
     public static final String CMMN_CASE_FILE_NOT_COMPILABLE =
             "CMMN_CASE_FILE_NOT_COMPILABLE";
+    /** Editor content and CMMN XML disagree on a plan item id or name:
+     *  deploy would silently drop/rename the step at runtime. */
+    public static final String CMMN_CONTENT_XML_MISMATCH =
+            "CMMN_CONTENT_XML_MISMATCH";
+    /** XML element id used twice: the converter XSD rejects the model
+     *  at deploy, so validate must reject it first. */
+    public static final String CMMN_XML_ID_DUPLICATE =
+            "CMMN_XML_ID_DUPLICATE";
+    /** planItem/discretionaryItem definitionRef points at no element. */
+    public static final String CMMN_DEFINITION_REF_UNKNOWN =
+            "CMMN_DEFINITION_REF_UNKNOWN";
+    /** entry/exit criterion sentryRef points at no sentry element. */
+    public static final String CMMN_SENTRY_REF_UNKNOWN =
+            "CMMN_SENTRY_REF_UNKNOWN";
 
     /** AssignmentTarget in node props / sr:reference names an unknown key
      *  or is malformed; deploy blocks. A known-but-empty queue is the

@@ -13,9 +13,10 @@ public class HubException extends RuntimeException {
     }
 
     public static HubException forbidden() {
+        // Fine-grained hub:* permissions also pass their own area,
+        // so the message names the model, not just the flat roles.
         return new HubException(HubConstants.ERR_FORBIDDEN, 403,
-                "Permission " + HubConstants.PERMISSION_HUB + " or "
-                        + HubConstants.PERMISSION_ADMIN + " is required");
+                "A Hub permission for this action is required");
     }
 
     public static HubException notFound(String what) {

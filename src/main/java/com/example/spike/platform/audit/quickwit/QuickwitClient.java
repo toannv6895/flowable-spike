@@ -34,9 +34,13 @@ public class QuickwitClient {
         }
     }
 
+    /** How long a transport failure short-circuits further calls. */
+    static final long CIRCUIT_OPEN_MS = 5_000;
+
     private final QuickwitProperties properties;
     private final QuickwitTransport transport;
     private final ObjectMapper mapper = new ObjectMapper();
+    private volatile long unreachableUntilMs;
 
     public QuickwitClient(QuickwitProperties properties,
                           QuickwitTransport transport) {
@@ -170,21 +174,48 @@ public class QuickwitClient {
     }
 
     public boolean health() {
-        try {
-            return transport.send("GET",
-                    QuickwitConstants.PATH_HEALTH_READY, null, null,
-                    properties.getSearchTimeoutMs()).is2xx();
-        } catch (Exception e) {
+        if (circuitOpen()) {
             return false;
         }
+        try {
+            boolean ok = transport.send("GET",
+                    QuickwitConstants.PATH_HEALTH_READY, null, null,
+                    properties.getSearchTimeoutMs()).is2xx();
+            if (ok) {
+                unreachableUntilMs = 0;
+            }
+            return ok;
+        } catch (Exception e) {
+            openCircuit();
+            return false;
+        }
+    }
+
+    private boolean circuitOpen() {
+        return System.currentTimeMillis() < unreachableUntilMs;
+    }
+
+    private void openCircuit() {
+        unreachableUntilMs = System.currentTimeMillis()
+                + CIRCUIT_OPEN_MS;
     }
 
     private QuickwitTransport.Response send(String method, String path,
                                             String body, String contentType,
                                             int timeoutMs) {
+        // Degraded mode must answer immediately (fallback), not wait
+        // out the full timeout on every call.
+        if (circuitOpen()) {
+            throw new QuickwitException(
+                    "Quickwit unreachable (circuit open)");
+        }
         try {
-            return transport.send(method, path, body, contentType, timeoutMs);
+            QuickwitTransport.Response response = transport.send(
+                    method, path, body, contentType, timeoutMs);
+            unreachableUntilMs = 0;
+            return response;
         } catch (Exception e) {
+            openCircuit();
             throw new QuickwitException("Quickwit " + method + " " + path
                     + " failed: " + e.getMessage(), e);
         }

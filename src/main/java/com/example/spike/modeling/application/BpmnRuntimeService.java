@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.example.spike.modeling.domain.ErrorCodes;
+import com.example.spike.modeling.domain.ModelingDefaults;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.assignment.application.AuthorityEnforcementService;
@@ -19,7 +20,9 @@ import com.example.spike.modeling.domain.ModelingTypes;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.engine.RepositoryService;
 import org.flowable.engine.RuntimeService;
+import org.flowable.engine.HistoryService;
 import org.flowable.engine.TaskService;
+import org.flowable.cmmn.api.CmmnHistoryService;
 import org.flowable.engine.runtime.Execution;
 import org.flowable.engine.repository.Deployment;
 import org.flowable.engine.repository.ProcessDefinition;
@@ -71,6 +74,8 @@ public class BpmnRuntimeService {
     private final CmmnTaskService cmmnTaskService;
     private final AbacResourceService abacResources;
     private final HistoryLevelConfigService historyLevels;
+    private final HistoryService historyService;
+    private final CmmnHistoryService cmmnHistoryService;
 
     public BpmnRuntimeService(ModelingDefinitionService definitionService,
                               LinkEventCompiler linkEventCompiler,
@@ -90,7 +95,9 @@ public class BpmnRuntimeService {
                               TaskService taskService,
                               CmmnTaskService cmmnTaskService,
                               AbacResourceService abacResources,
-                              HistoryLevelConfigService historyLevels) {
+                              HistoryLevelConfigService historyLevels,
+                              HistoryService historyService,
+                              CmmnHistoryService cmmnHistoryService) {
         this.definitionService = definitionService;
         this.linkEventCompiler = linkEventCompiler;
         this.multipleEventCompiler = multipleEventCompiler;
@@ -110,6 +117,8 @@ public class BpmnRuntimeService {
         this.cmmnTaskService = cmmnTaskService;
         this.abacResources = abacResources;
         this.historyLevels = historyLevels;
+        this.historyService = historyService;
+        this.cmmnHistoryService = cmmnHistoryService;
     }
 
     public DeployResult deploy(String tenantId, String key) {
@@ -145,14 +154,21 @@ public class BpmnRuntimeService {
         xml = historyLevels.applyToXml(tenantId,
                 HistoryConstants.KIND_BPMN, key, xml);
         try {
-            var builder = repositoryService.createDeployment()
-                    .name(key)
-                    .addString(key + ".bpmn20.xml", xml);
             String engineTenant = EngineTenant.engineTenantId(tenantId);
-            if (engineTenant != null) {
-                builder.tenantId(engineTenant);
+            Deployment deployment = deployCopy(key, xml, engineTenant);
+            if (engineTenant == null) {
+                // Default tenant deploys blank for Work/Form/SLA, but
+                // CMMN cases deploy under the explicit "default"
+                // tenant and a CMMN process task without
+                // fallbackToDefaultTenant resolves the process in the
+                // case tenant with no blank-tenant fallback
+                // (wave1b cmmn-regression-adversarial-2: validate
+                // valid, deploy 200, start 422). Deploy a second copy
+                // under the explicit tenant, like DMN already does,
+                // so both resolve. Work definition lists dedupe the
+                // pair by kind+key.
+                deployCopy(key, xml, ModelingDefaults.DEFAULT_TENANT);
             }
-            Deployment deployment = builder.deploy();
             ProcessDefinition deployed = repositoryService.createProcessDefinitionQuery()
                     .deploymentId(deployment.getId())
                     .processDefinitionKey(key)
@@ -165,6 +181,18 @@ public class BpmnRuntimeService {
             throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
                     "BPMN deploy failed for '" + key + "': " + e.getMessage());
         }
+    }
+
+    /** One engine deployment of the compiled XML; null tenant = blank. */
+    private Deployment deployCopy(String key, String xml,
+                                  String engineTenant) {
+        var builder = repositoryService.createDeployment()
+                .name(key)
+                .addString(key + ".bpmn20.xml", xml);
+        if (engineTenant != null) {
+            builder.tenantId(engineTenant);
+        }
+        return builder.deploy();
     }
 
     public StartResult start(String tenantId, String key, Map<String, Object> variables) {
@@ -202,8 +230,12 @@ public class BpmnRuntimeService {
             return new StartResult(instance.getId(),
                     instance.getProcessDefinitionKey(), warnings);
         } catch (RuntimeException e) {
+            // Plain language only (wave1b ui-1, sổ tay §2): the raw
+            // engine wording (boundary event / errorCode internals)
+            // never reaches the API message the UI toasts.
             throw new ModelingException(ErrorCodes.START_FAILED, 422,
-                    "Process start failed for '" + key + "': " + e.getMessage());
+                    "This process could not be started. Check the"
+                            + " model for problems, then try again.");
         }
     }
 
@@ -296,6 +328,20 @@ public class BpmnRuntimeService {
                     completer, vars);
             cmmnTaskService.complete(taskId, vars);
             return new CompleteTaskResult(taskId, true);
+        }
+        // Already finished is not "not found": history distinguishes a
+        // completed/terminated task (409, say so) from a task that never
+        // existed in this tenant (404).
+        var historic = historyService.createHistoricTaskInstanceQuery()
+                .taskId(taskId).singleResult();
+        if (historic == null) {
+            historic = cmmnHistoryService.createHistoricTaskInstanceQuery()
+                    .taskId(taskId).singleResult();
+        }
+        if (historic != null && historic.getEndTime() != null) {
+            requireTaskTenant(tenantId, historic.getTenantId(), taskId);
+            throw new ModelingException(ErrorCodes.TASK_NOT_FOUND, 409,
+                    "Task '" + taskId + "' is already completed");
         }
         throw new ModelingException(ErrorCodes.TASK_NOT_FOUND, 404,
                 "No task '" + taskId + "' in this tenant");

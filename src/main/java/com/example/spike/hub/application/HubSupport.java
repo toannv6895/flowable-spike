@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.hub.domain.HubConstants;
@@ -29,7 +30,20 @@ import org.springframework.stereotype.Component;
 @Component
 public class HubSupport {
 
+    // OWASP logging: session/cookie/private-key/auth-header names
+    // are secrets too, not only password/token (wave1 adv-2).
+    private static final Pattern SECRET_KEY = Pattern.compile(
+            "(?i).*(password|passwd|pwd|secret|token|api[-_]?key"
+                    + "|private[-_]?key|access[-_]?key|authorization"
+                    + "|auth[-_]?header|credential|session|cookie"
+                    + "|bearer|refresh[-_]?token|jwt).*");
+
     private final UnifiedAuditService audit;
+    /** Per-boot salt so a version token never exposes a plain hash
+     * of a (possibly secret) variable value; tokens from before a
+     * restart simply conflict and the caller reloads. */
+    private final String versionSalt =
+            java.util.UUID.randomUUID().toString();
 
     public HubSupport(UnifiedAuditService audit) {
         this.audit = audit;
@@ -81,9 +95,71 @@ public class HubSupport {
                     identity.userId(), resourceType, resourceId,
                     AuditDefaults.FAILURE,
                     (detail == null ? "" : detail + " ")
-                            + "error=" + e.getMessage());
+                            + "error=" + failureLabel(e));
             throw e;
         }
+    }
+
+    /** Audited write also placed on the instance scoped trail. */
+    public <T> T auditedScoped(FormAccessControl.Identity identity,
+                               String action, String resourceType,
+                               String resourceId, String detail,
+                               String scopeType, String scopeId,
+                               String auditType, String subType,
+                               Supplier<T> work) {
+        return auditedScoped(identity, action, resourceType, resourceId,
+                detail, scopeType, scopeId, null, auditType, subType,
+                work);
+    }
+
+    /**
+     * As above, with a sub-scope (the task id when the trail scope is
+     * its parent case/process) so the event is also retrievable via
+     * {@code scopeType=task} (wave1b adversarial-1).
+     */
+    public <T> T auditedScoped(FormAccessControl.Identity identity,
+                               String action, String resourceType,
+                               String resourceId, String detail,
+                               String scopeType, String scopeId,
+                               String subScopeId, String auditType,
+                               String subType, Supplier<T> work) {
+        try {
+            T result = work.get();
+            audit.record(UnifiedAuditService.AuditEvent.user(
+                    tenant(identity), AuditDefaults.HUB, action,
+                    identity.userId(), resourceType, resourceId,
+                    AuditDefaults.SUCCESS, detail)
+                    .withScope(scopeType, scopeId, subScopeId, auditType,
+                            subType));
+            return result;
+        } catch (RuntimeException e) {
+            audit.record(UnifiedAuditService.AuditEvent.user(
+                    tenant(identity), AuditDefaults.HUB, action,
+                    identity.userId(), resourceType, resourceId,
+                    AuditDefaults.FAILURE,
+                    (detail == null ? "" : detail + " ")
+                            + "error=" + failureLabel(e))
+                    .withScope(scopeType, scopeId, subScopeId, auditType,
+                            subType));
+            throw e;
+        }
+    }
+
+    /** Rejected caller-invented action: unified audit only, under a
+     * normalised action name, never on the scoped trail. The
+     * attempted token is sanitised + truncated in the detail. */
+    public void auditInvalidAction(FormAccessControl.Identity identity,
+                                   String kind, String verb) {
+        String attempted = verb == null ? ""
+                : verb.replaceAll("[^a-z0-9-]", "-");
+        if (attempted.length() > 40) {
+            attempted = attempted.substring(0, 40);
+        }
+        audit.record(tenant(identity), AuditDefaults.HUB,
+                "instance.invalid", identity.userId(),
+                HubConstants.RES_INSTANCE, null,
+                AuditDefaults.FAILURE,
+                "type=" + kind + " attempted=" + attempted);
     }
 
     public void auditView(FormAccessControl.Identity identity, String action,
@@ -93,12 +169,41 @@ public class HubSupport {
                 AuditDefaults.SUCCESS, null);
     }
 
+    /** View audit placed on the owning scope trail with a human
+     * detail (document name), so the audit detail can name the
+     * object instead of showing blank resource/scope (adv-5). */
+    public void auditViewScoped(FormAccessControl.Identity identity,
+                                String action, String resourceType,
+                                String resourceId, String detail,
+                                String scopeType, String scopeId) {
+        audit.record(UnifiedAuditService.AuditEvent.user(
+                tenant(identity), AuditDefaults.HUB, action,
+                identity.userId(), resourceType, resourceId,
+                AuditDefaults.SUCCESS, detail)
+                .withScope(scopeType, scopeId, null, "document",
+                        "view"));
+    }
+
+    /**
+     * Audit FAILURE detail stays human: only our own HubException
+     * message (already sanitised) is recorded; engine/DB exception
+     * text (definition ids, JDBC, stack hints) never reaches audit.
+     */
+    public static String failureLabel(RuntimeException e) {
+        return e instanceof HubException hub
+                ? hub.getMessage() : "operation failed";
+    }
+
+    public static boolean isSecretKey(String name) {
+        return name != null && SECRET_KEY.matcher(name).matches();
+    }
+
     public Map<String, Object> page(List<Map<String, Object>> all,
                                     int page, int perPage) {
         int size = perPage <= 0 ? HubConstants.DEFAULT_PAGE_SIZE
                 : Math.min(perPage, HubConstants.MAX_PAGE_SIZE);
         int index = Math.max(0, page);
-        int from = Math.min(index * size, all.size());
+        int from = (int) Math.min((long) index * size, all.size());
         int to = Math.min(from + size, all.size());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("items", new ArrayList<>(all.subList(from, to)));
@@ -167,8 +272,37 @@ public class HubSupport {
                 .sorted(Map.Entry.comparingByKey())
                 .limit(HubConstants.MAX_VARIABLES)
                 .forEach(entry -> view.put(entry.getKey(),
-                        variableValue(entry.getValue())));
+                        isSecretKey(entry.getKey())
+                                ? HubConstants.MASKED_VALUE
+                                : variableValue(entry.getValue())));
         return view;
+    }
+
+    /** Names whose text value was capped for display. The UI must
+     * not offer inline edit for these: writing the capped text back
+     * would silently drop the tail (wave1 adv-1, style guide 7.3). */
+    public List<String> truncatedVariableNames(
+            Map<String, Object> variables) {
+        if (variables == null) {
+            return List.of();
+        }
+        return variables.entrySet().stream()
+                .filter(entry -> !isSecretKey(entry.getKey()))
+                .filter(entry -> entry.getValue() instanceof String text
+                        && text.length() > HubConstants.MAX_VARIABLE_TEXT)
+                .map(Map.Entry::getKey).sorted().toList();
+    }
+
+    /** True when {@code candidate} is exactly the capped display
+     * form of a longer stored value — a write-back that would lose
+     * data, rejected by the variable endpoint. */
+    public static boolean isTruncatedWriteBack(Object stored,
+                                               Object candidate) {
+        return stored instanceof String text
+                && text.length() > HubConstants.MAX_VARIABLE_TEXT
+                && candidate instanceof String value
+                && value.equals(text.substring(
+                        0, HubConstants.MAX_VARIABLE_TEXT) + "…");
     }
 
     private Object variableValue(Object value) {
@@ -186,6 +320,59 @@ public class HubSupport {
         return text.length() > HubConstants.MAX_VARIABLE_TEXT
                 ? text.substring(0, HubConstants.MAX_VARIABLE_TEXT) + "…"
                 : text;
+    }
+
+    /**
+     * Optimistic-concurrency token for one variable value
+     * (wave1b adv-3, style guide 7.5): detail responses carry it
+     * per variable, writes echo it back as expectedVersion, and a
+     * mismatch is a 409 instead of a silent stale overwrite.
+     */
+    public String variableVersion(Object value) {
+        String canonical;
+        if (value == null) {
+            canonical = "null:";
+        } else if (value instanceof Number number) {
+            canonical = "number:" + new java.math.BigDecimal(
+                    number.toString()).stripTrailingZeros()
+                    .toPlainString();
+        } else if (value instanceof Boolean bool) {
+            canonical = "boolean:" + bool;
+        } else if (value instanceof Date date) {
+            canonical = "date:" + date.toInstant();
+        } else if (value instanceof byte[] bytes) {
+            canonical = "binary:" + bytes.length + ":"
+                    + java.util.Arrays.hashCode(bytes);
+        } else {
+            canonical = "text:" + value;
+        }
+        try {
+            byte[] digest = java.security.MessageDigest
+                    .getInstance("SHA-256").digest(
+                            (versionSalt + "|" + canonical)
+                                    .getBytes(java.nio.charset
+                                            .StandardCharsets.UTF_8));
+            return "v1:" + java.util.HexFormat.of()
+                    .formatHex(digest).substring(0, 32);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Version token per visible variable, same cap/sort as the
+     * variables view so the UI can echo the one it read. */
+    public Map<String, String> variableVersions(
+            Map<String, Object> variables) {
+        Map<String, String> versions = new LinkedHashMap<>();
+        if (variables == null) {
+            return versions;
+        }
+        variables.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .limit(HubConstants.MAX_VARIABLES)
+                .forEach(entry -> versions.put(entry.getKey(),
+                        variableVersion(entry.getValue())));
+        return versions;
     }
 
     public Map<String, Object> map(Object... keyValues) {

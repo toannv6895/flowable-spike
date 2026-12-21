@@ -2,6 +2,7 @@ package com.example.spike.modeling.api;
 
 import java.util.List;
 
+import com.example.spike.design.application.DesignRegistryService;
 import com.example.spike.history.application.DecisionAuditRecorder;
 import com.example.spike.history.domain.HistoryConstants;
 import com.example.spike.modeling.application.BpmnRuntimeService;
@@ -32,8 +33,8 @@ import org.springframework.web.bind.annotation.RestController;
  * validation, and deploy/start/evaluate against the Flowable engines.
  * Identity headers stand in for OIDC; reads require access-design or
  * access-modeling, writes/deploys access-modeling-write (admin passes
- * both; no X-Groups is the dev/system caller — see
- * ModelingAccessControl). Every operation is scoped to the caller's
+ * both; no X-Groups grants nothing — see ModelingAccessControl).
+ * Every operation is scoped to the caller's
  * tenant (another tenant's definition reads as 404), and a missing
  * X-User acts as 'system' for lock ownership.
  */
@@ -51,6 +52,7 @@ public class ModelingController {
     private final ModelingJsonCodec codec;
     private final SimulationService simulationService;
     private final DecisionAuditRecorder decisionAudit;
+    private final DesignRegistryService designRegistry;
 
     public ModelingController(ModelingDefinitionService definitionService,
                               ModelingLockService lockService,
@@ -61,7 +63,8 @@ public class ModelingController {
                               ModelingAccessControl accessControl,
                               ModelingJsonCodec codec,
                               SimulationService simulationService,
-                              DecisionAuditRecorder decisionAudit) {
+                              DecisionAuditRecorder decisionAudit,
+                              DesignRegistryService designRegistry) {
         this.definitionService = definitionService;
         this.lockService = lockService;
         this.validationService = validationService;
@@ -72,6 +75,7 @@ public class ModelingController {
         this.codec = codec;
         this.simulationService = simulationService;
         this.decisionAudit = decisionAudit;
+        this.designRegistry = designRegistry;
     }
 
     @PostMapping(ApiPaths.DEFINITIONS)
@@ -82,14 +86,27 @@ public class ModelingController {
             @RequestBody SaveDefinitionRequest request) {
         ModelingAccessControl.Identity identity = accessControl.identity(user, tenant, groups);
         accessControl.requireWrite(identity);
-        return definitionService.save(identity.effectiveTenant(), identity.effectiveUser(),
+        ModelingDefinition saved = definitionService.save(
+                identity.effectiveTenant(), identity.effectiveUser(),
                 request.type(), request.key(), request.name(),
                 request.content(), request.xml(), request.expectedVersion());
+        // Model lưu qua API phải tìm/mở được từ Design home (không mồ côi).
+        designRegistry.ensureModel(identity.effectiveTenant(),
+                saved.type(), saved.key(), saved.name(),
+                identity.effectiveUser());
+        return saved;
     }
 
+    /**
+     * Metadata-only list (no content/xml payload) with paging:
+     * {@code page} is 0-based, {@code size} defaults to 100 and is
+     * capped at 500; totals ride in X-Total-Count/X-Page/X-Size.
+     */
     @GetMapping(ApiPaths.DEFINITIONS)
-    public List<ModelingDefinition> list(
+    public org.springframework.http.ResponseEntity<List<ModelingDefinition>> list(
             @RequestParam(required = false) String type,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
@@ -97,7 +114,21 @@ public class ModelingController {
                 accessControl.identity(user, tenant, groups);
         accessControl.requireRead(identity);
         String tenantId = identity.effectiveTenant();
-        return definitionService.list(tenantId, type);
+        List<ModelingDefinition> all = definitionService.list(tenantId, type);
+        int pageSize = size == null ? 100
+                : Math.max(1, Math.min(500, size));
+        int pageIndex = page == null ? 0 : Math.max(0, page);
+        int from = Math.min(all.size(), pageIndex * pageSize);
+        int to = Math.min(all.size(), from + pageSize);
+        List<ModelingDefinition> metadata = all.subList(from, to).stream()
+                .map(d -> new ModelingDefinition(d.type(), d.key(), d.name(),
+                        d.version(), d.tenantId(), null, null, d.updatedAt()))
+                .toList();
+        return org.springframework.http.ResponseEntity.ok()
+                .header("X-Total-Count", String.valueOf(all.size()))
+                .header("X-Page", String.valueOf(pageIndex))
+                .header("X-Size", String.valueOf(pageSize))
+                .body(metadata);
     }
 
     @GetMapping(ApiPaths.DEFINITION)
@@ -146,6 +177,9 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         ModelingAccessControl.Identity identity = accessControl.identity(user, tenant, groups);
         accessControl.requireWrite(identity);
+        // Ghost/cross-tenant keys are 404 like GET/deploy/start, not a
+        // silently created orphan lock in another tenant's namespace.
+        definitionService.getRequired(identity.effectiveTenant(), type, key);
         return lockService.acquire(identity.effectiveTenant(), identity.effectiveUser(),
                 type, key);
     }
@@ -158,6 +192,7 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         ModelingAccessControl.Identity identity = accessControl.identity(user, tenant, groups);
         accessControl.requireWrite(identity);
+        definitionService.getRequired(identity.effectiveTenant(), type, key);
         return lockService.release(identity.effectiveTenant(), identity.effectiveUser(),
                 type, key);
     }
@@ -171,6 +206,7 @@ public class ModelingController {
                 accessControl.identity(user, tenant, groups);
         accessControl.requireRead(identity);
         String tenantId = identity.effectiveTenant();
+        definitionService.getRequired(tenantId, type, key);
         return lockService.status(tenantId, type, key);
     }
 
@@ -302,9 +338,11 @@ public class ModelingController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         ModelingAccessControl.Identity identity =
                 accessControl.identity(user, tenant, groups);
-        accessControl.requireRead(identity);
+        // Runtime variables are Work data, not design data.
+        accessControl.requireCaseRead(identity);
         String tenantId = identity.effectiveTenant();
-        return cmmnRuntimeService.caseView(tenantId, caseInstanceId);
+        return cmmnRuntimeService.caseView(tenantId, caseInstanceId,
+                identity.groups(), identity.userId());
     }
 
     /** Triggers a user event listener; returns the refreshed case view. */
@@ -341,6 +379,23 @@ public class ModelingController {
                 identity.groups(), identity.userId());
     }
 
+    /** Starts an enabled manual-activation plan item; refreshed view. */
+    @PostMapping(ApiPaths.CASE_PLAN_ITEM_START)
+    public CmmnRuntimeService.CaseView startPlanItem(
+            @PathVariable String caseInstanceId,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) PlanItemDefinitionRequest request) {
+        ModelingAccessControl.Identity identity =
+                accessControl.identity(user, tenant, groups);
+        accessControl.requireWrite(identity);
+        return cmmnRuntimeService.startPlanItem(
+                identity.effectiveTenant(), caseInstanceId,
+                request == null ? null : request.planItemDefinitionId(),
+                identity.groups(), identity.userId());
+    }
+
     /** Abandon/terminate a case; another tenant's case reads as 404. */
     @PostMapping(ApiPaths.CASE_TERMINATE)
     public java.util.Map<String, Object> terminateCase(
@@ -352,7 +407,8 @@ public class ModelingController {
                 accessControl.identity(user, tenant, groups);
         accessControl.requireWrite(identity);
         return cmmnRuntimeService.terminateCase(
-                identity.effectiveTenant(), caseInstanceId);
+                identity.effectiveTenant(), caseInstanceId,
+                identity.groups(), identity.userId());
     }
 
     /** Ad-hoc subprocess runtime snapshot of one process instance. */

@@ -83,6 +83,14 @@ public class InspectInstanceService {
     private final UnifiedAuditService audit;
     private final ProcessEngineConfigurationImpl engineConfiguration;
 
+    /** Property access that must never be reachable from evaluate. */
+    private static final java.util.regex.Pattern DANGEROUS_PROPERTY =
+            java.util.regex.Pattern.compile(
+                    "(?i)(\\.\\s*(class|bytes|classLoader"
+                    + "|declaringClass|protectionDomain)\\b)"
+                    + "|(\\[\\s*['\"](class|bytes|classLoader"
+                    + "|declaringClass|protectionDomain)['\"]\\s*\\])");
+
     public InspectInstanceService(RuntimeService runtimeService,
             HistoryService historyService,
             RepositoryService repositoryService,
@@ -111,6 +119,13 @@ public class InspectInstanceService {
 
     public Map<String, Object> list(FormAccessControl.Identity identity,
                                     String type, String query) {
+        return list(identity, type, query, 0,
+                InspectConstants.MAX_ROWS);
+    }
+
+    public Map<String, Object> list(FormAccessControl.Identity identity,
+                                    String type, String query,
+                                    int page, int size) {
         String tenant = identity.effectiveTenant();
         if (type != null && !type.isBlank()
                 && !InspectConstants.TYPES.contains(type)) {
@@ -126,18 +141,41 @@ public class InspectInstanceService {
             rows.addAll(processRows(tenant));
         }
         if (query != null && !query.isBlank()) {
-            String needle = query.toLowerCase();
+            String needle = query.trim().toLowerCase();
+            // Search also matches business variable values (GEN-4):
+            // historic variables cover running and finished instances.
+            Set<String> rowIds = new LinkedHashSet<>();
+            rows.forEach(row -> rowIds.add(String.valueOf(row.get("id"))));
+            Set<String> variableMatches = variableMatchIds(tenant, type,
+                    needle, rowIds);
             rows.removeIf(row -> !String.valueOf(row.values())
-                    .toLowerCase().contains(needle));
+                    .toLowerCase().contains(needle)
+                    && !variableMatches.contains(
+                            String.valueOf(row.get("id"))));
         }
         rows.sort(Comparator.comparing(
                 (Map<String, Object> row) -> str(row.get("startTime")),
                 Comparator.nullsLast(Comparator.naturalOrder()))
                 .reversed());
+        int pageSize = Math.min(Math.max(size, 1),
+                InspectConstants.MAX_ROWS);
+        int pageIndex = Math.max(page, 0);
+        // Long math: page=Integer.MAX_VALUE must not overflow into a
+        // negative subList index (500); it is an empty page.
+        long fromLong = Math.min((long) pageIndex * pageSize,
+                rows.size());
+        int from = (int) fromLong;
+        int to = Math.min(from + pageSize, rows.size());
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("items", rows.size() > InspectConstants.MAX_ROWS
-                ? rows.subList(0, InspectConstants.MAX_ROWS) : rows);
+        body.put("items", rows.subList(from, to));
         body.put("total", rows.size());
+        body.put("page", pageIndex);
+        body.put("size", pageSize);
+        // Scan cap is explicit, never silent (adv-8): when a source
+        // hit the cap, total/search may be partial.
+        body.put("truncated",
+                rows.size() >= InspectConstants.MAX_SCAN_ROWS);
+        body.put("scanLimit", InspectConstants.MAX_SCAN_ROWS);
         return body;
     }
 
@@ -154,7 +192,7 @@ public class InspectInstanceService {
             historic.caseInstanceTenantId(variant);
         }
         for (CaseInstance instance : running.orderByStartTime().desc()
-                .listPage(0, InspectConstants.MAX_ROWS)) {
+                .listPage(0, InspectConstants.MAX_SCAN_ROWS)) {
             byId.put(instance.getId(), map(
                     "id", instance.getId(), "type", InspectConstants.TYPE_CASE,
                     "name", first(instance.getName(),
@@ -168,7 +206,7 @@ public class InspectInstanceService {
                     "endTime", null));
         }
         for (HistoricCaseInstance instance : historic.orderByStartTime()
-                .desc().listPage(0, InspectConstants.MAX_ROWS)) {
+                .desc().listPage(0, InspectConstants.MAX_SCAN_ROWS)) {
             byId.putIfAbsent(instance.getId(), map(
                     "id", instance.getId(), "type", InspectConstants.TYPE_CASE,
                     "name", first(instance.getName(),
@@ -176,9 +214,7 @@ public class InspectInstanceService {
                             instance.getCaseDefinitionKey()),
                     "definitionKey", instance.getCaseDefinitionKey(),
                     "businessKey", instance.getBusinessKey(),
-                    "status", instance.getEndTime() == null
-                            ? InspectConstants.STATUS_RUNNING
-                            : InspectConstants.STATUS_COMPLETED,
+                    "status", caseHistoricStatus(instance),
                     "state", instance.getState(),
                     "startTime", iso(instance.getStartTime()),
                     "endTime", iso(instance.getEndTime())));
@@ -200,7 +236,7 @@ public class InspectInstanceService {
             historic.processInstanceTenantId(variant);
         }
         for (ProcessInstance instance : running.orderByStartTime().desc()
-                .listPage(0, InspectConstants.MAX_ROWS)) {
+                .listPage(0, InspectConstants.MAX_SCAN_ROWS)) {
             byId.put(instance.getId(), map(
                     "id", instance.getId(),
                     "type", InspectConstants.TYPE_PROCESS,
@@ -217,7 +253,7 @@ public class InspectInstanceService {
                     "endTime", null));
         }
         for (HistoricProcessInstance instance : historic.orderByProcessInstanceStartTime()
-                .desc().listPage(0, InspectConstants.MAX_ROWS)) {
+                .desc().listPage(0, InspectConstants.MAX_SCAN_ROWS)) {
             byId.putIfAbsent(instance.getId(), map(
                     "id", instance.getId(),
                     "type", InspectConstants.TYPE_PROCESS,
@@ -226,15 +262,80 @@ public class InspectInstanceService {
                             instance.getProcessDefinitionKey()),
                     "definitionKey", instance.getProcessDefinitionKey(),
                     "businessKey", instance.getBusinessKey(),
-                    "status", instance.getEndTime() == null
-                            ? InspectConstants.STATUS_RUNNING
-                            : InspectConstants.STATUS_COMPLETED,
+                    "status", processHistoricStatus(instance),
                     "state", instance.getState(),
                     "startTime", iso(instance.getStartTime()),
                     "endTime", iso(instance.getEndTime())));
         }
         }
         return new ArrayList<>(byId.values());
+    }
+
+    private static String caseHistoricStatus(
+            HistoricCaseInstance historic) {
+        if (historic.getEndTime() == null) {
+            return InspectConstants.STATUS_RUNNING;
+        }
+        return historic.getState() != null && historic.getState()
+                .toLowerCase().contains("terminat")
+                        ? InspectConstants.STATUS_TERMINATED
+                        : InspectConstants.STATUS_COMPLETED;
+    }
+
+    private static String processHistoricStatus(
+            HistoricProcessInstance historic) {
+        if (historic.getEndTime() == null) {
+            return InspectConstants.STATUS_RUNNING;
+        }
+        return historic.getDeleteReason() != null
+                && !historic.getDeleteReason().isBlank()
+                        ? InspectConstants.STATUS_TERMINATED
+                        : InspectConstants.STATUS_COMPLETED;
+    }
+
+    /** Instance ids whose variable values contain the needle. */
+    private Set<String> variableMatchIds(String tenant, String type,
+                                         String needle,
+                                         Set<String> rowIds) {
+        Set<String> ids = new LinkedHashSet<>();
+        try {
+            if (type == null || type.isBlank()
+                    || InspectConstants.TYPE_PROCESS.equals(type)) {
+                historyService.createHistoricVariableInstanceQuery()
+                        .listPage(0, InspectConstants.MAX_SCAN_ROWS * 4)
+                        .forEach(v -> {
+                            if (!v.getVariableName().startsWith(
+                                    InspectConstants
+                                            .SYSTEM_VARIABLE_PREFIX)
+                                    && rowIds.contains(
+                                            v.getProcessInstanceId())
+                                    && String.valueOf(v.getValue())
+                                            .toLowerCase()
+                                            .contains(needle)) {
+                                ids.add(v.getProcessInstanceId());
+                            }
+                        });
+            }
+            if (type == null || type.isBlank()
+                    || InspectConstants.TYPE_CASE.equals(type)) {
+                cmmnHistoryService.createHistoricVariableInstanceQuery()
+                        .listPage(0, InspectConstants.MAX_SCAN_ROWS * 4)
+                        .forEach(v -> {
+                            if (!v.getVariableName().startsWith(
+                                    InspectConstants
+                                            .SYSTEM_VARIABLE_PREFIX)
+                                    && rowIds.contains(v.getScopeId())
+                                    && String.valueOf(v.getValue())
+                                            .toLowerCase()
+                                            .contains(needle)) {
+                                ids.add(v.getScopeId());
+                            }
+                        });
+            }
+        } catch (RuntimeException ignored) {
+            // Variable search is best-effort; row search still works.
+        }
+        return ids;
     }
 
     // --- detail ----------------------------------------------------
@@ -265,14 +366,14 @@ public class InspectInstanceService {
         String definitionId = instance != null
                 ? instance.getProcessDefinitionId()
                 : historic.getProcessDefinitionId();
-        List<String> current = new ArrayList<>();
+        Set<String> currentSet = new LinkedHashSet<>();
         List<Map<String, Object>> tree = new ArrayList<>();
         if (instance != null) {
             for (Execution execution : runtimeService
                     .createExecutionQuery().processInstanceId(id).list()) {
                 List<String> activities = runtimeService
                         .getActiveActivityIds(execution.getId());
-                current.addAll(activities);
+                currentSet.addAll(activities);
                 tree.add(map("id", execution.getId(),
                         "parentId", execution.getParentId(),
                         "activityIds", activities,
@@ -298,6 +399,11 @@ public class InspectInstanceService {
                     "elementType", activity.getActivityType(),
                     "assignee", activity.getAssignee()));
         }
+        List<String> current = new ArrayList<>(currentSet);
+        List<String> incident = incidentActivities(id, false, current);
+        if (instance == null && tree.isEmpty()) {
+            tree = historicProcessTree(id);
+        }
         Map<String, Object> body = baseDetail(id,
                 InspectConstants.TYPE_PROCESS,
                 instance != null ? first(instance.getName(),
@@ -308,7 +414,7 @@ public class InspectInstanceService {
                                 historic.getProcessDefinitionKey()),
                 instance != null ? instance.getProcessDefinitionKey()
                         : historic.getProcessDefinitionKey(),
-                instance == null ? InspectConstants.STATUS_COMPLETED
+                instance == null ? processHistoricStatus(historic)
                         : instance.isSuspended()
                                 ? InspectConstants.STATUS_SUSPENDED
                                 : InspectConstants.STATUS_RUNNING,
@@ -318,11 +424,12 @@ public class InspectInstanceService {
                         : historic.getStartTime(),
                 historic == null ? null : historic.getEndTime());
         body.put("currentActivities", current);
+        body.put("incidentActivities", incident);
         body.put("executionTree", tree);
-        putDiagram(body, bpmnDiagram(definitionId, current, completed),
-                current);
-        body.put("variables", variables(instance == null ? Map.of()
-                : runtimeService.getVariables(id), historicVariables(id)));
+        putDiagram(body, bpmnDiagram(definitionId, current, completed,
+                incident), current);
+        putVariables(body, instance == null ? Map.of()
+                : runtimeService.getVariables(id), historicVariables(id));
         body.put("jobs", jobs(id, false));
         body.put("waitingEvents", instance == null ? List.of()
                 : waitingEvents(id, false));
@@ -334,6 +441,7 @@ public class InspectInstanceService {
                 InspectConstants.TYPE_PROCESS, id, current));
         body.put("canPause", instance != null && !instance.isSuspended());
         body.put("canResume", instance != null && instance.isSuspended());
+        body.put("isTestRun", isTestRun(false, id, instance != null));
         return body;
     }
 
@@ -355,7 +463,7 @@ public class InspectInstanceService {
         String definitionId = instance != null
                 ? instance.getCaseDefinitionId()
                 : historic.getCaseDefinitionId();
-        List<String> current = new ArrayList<>();
+        Set<String> currentSet = new LinkedHashSet<>();
         List<Map<String, Object>> tree = new ArrayList<>();
         if (instance != null) {
             for (PlanItemInstance planItem : cmmnRuntimeService
@@ -363,7 +471,7 @@ public class InspectInstanceService {
                     .list()) {
                 if ("active".equalsIgnoreCase(planItem.getState())
                         || "enabled".equalsIgnoreCase(planItem.getState())) {
-                    current.add(planItem.getPlanItemDefinitionId());
+                    currentSet.add(planItem.getPlanItemDefinitionId());
                 }
                 tree.add(map("id", planItem.getId(),
                         "parentId", planItem.getStageInstanceId(),
@@ -394,6 +502,11 @@ public class InspectInstanceService {
                     "state", planItem.getState(),
                     "assignee", planItem.getAssignee()));
         }
+        List<String> current = new ArrayList<>(currentSet);
+        List<String> incident = incidentActivities(id, true, current);
+        if (instance == null && tree.isEmpty()) {
+            tree = historicCaseTree(id);
+        }
         Map<String, Object> body = baseDetail(id,
                 InspectConstants.TYPE_CASE,
                 instance != null ? first(instance.getName(),
@@ -404,7 +517,7 @@ public class InspectInstanceService {
                                 historic.getCaseDefinitionKey()),
                 instance != null ? instance.getCaseDefinitionKey()
                         : historic.getCaseDefinitionKey(),
-                instance == null ? InspectConstants.STATUS_COMPLETED
+                instance == null ? caseHistoricStatus(historic)
                         : InspectConstants.STATUS_RUNNING,
                 instance != null ? instance.getBusinessKey()
                         : historic.getBusinessKey(),
@@ -412,11 +525,13 @@ public class InspectInstanceService {
                         : historic.getStartTime(),
                 historic == null ? null : historic.getEndTime());
         body.put("currentActivities", current);
+        body.put("incidentActivities", incident);
         body.put("executionTree", tree);
-        putDiagram(body, cmmnDiagram(definitionId, current, completed),
-                current);
-        body.put("variables", variables(instance == null ? Map.of()
-                : cmmnRuntimeService.getVariables(id), Map.of()));
+        putDiagram(body, cmmnDiagram(definitionId, current, completed,
+                incident), current);
+        putVariables(body, instance == null ? Map.of()
+                : cmmnRuntimeService.getVariables(id),
+                historicCaseVariables(id));
         body.put("jobs", jobs(id, true));
         body.put("waitingEvents", instance == null ? List.of()
                 : waitingEvents(id, true));
@@ -429,6 +544,7 @@ public class InspectInstanceService {
         // Engine cannot suspend a case: pause stays unavailable.
         body.put("canPause", false);
         body.put("canResume", false);
+        body.put("isTestRun", isTestRun(true, id, instance != null));
         return body;
     }
 
@@ -463,7 +579,8 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> bpmnDiagram(String definitionId,
-            List<String> current, Set<String> completed) {
+            List<String> current, Set<String> completed,
+            List<String> incident) {
         List<Map<String, Object>> elements = new ArrayList<>();
         List<Map<String, Object>> connectors = new ArrayList<>();
         if (definitionId == null) {
@@ -490,13 +607,14 @@ public class InspectInstanceService {
                     info == null ? null : info.getY(),
                     info == null ? null : info.getWidth(),
                     info == null ? null : info.getHeight(),
-                    current, completed));
+                    current, completed, incident));
         }
         return map("elements", elements, "connectors", connectors);
     }
 
     private Map<String, Object> cmmnDiagram(String definitionId,
-            List<String> current, Set<String> completed) {
+            List<String> current, Set<String> completed,
+            List<String> incident) {
         List<Map<String, Object>> elements = new ArrayList<>();
         List<Map<String, Object>> connectors = new ArrayList<>();
         if (definitionId == null) {
@@ -514,7 +632,7 @@ public class InspectInstanceService {
         Map<String, String> parentByDefinition = new LinkedHashMap<>();
         collectPlanItemDefinitions(planModel, definitionByPlanItem,
                 parentByDefinition);
-        collectStage(planModel, null, model, current, completed,
+        collectStage(planModel, null, model, current, completed, incident,
                 definitionByPlanItem, parentByDefinition, elements,
                 connectors);
         return map("elements", elements, "connectors", connectors);
@@ -549,14 +667,15 @@ public class InspectInstanceService {
 
     private void collectStage(Stage stage, String parentId,
             CmmnModel model, List<String> current,
-            Set<String> completed,
+            Set<String> completed, List<String> incident,
             Map<String, String> definitionByPlanItem,
             Map<String, String> parentByDefinition,
             List<Map<String, Object>> elements,
             List<Map<String, Object>> connectors) {
         elements.add(diagramElement(stage.getId(), stage.getName(),
                 "Stage", InspectConstants.KIND_STAGE, parentId,
-                model.getGraphicInfo(stage.getId()), current, completed));
+                model.getGraphicInfo(stage.getId()), current, completed,
+                incident));
         // Sentry diamonds belonging to this stage.
         Map<String, Sentry> sentries = new LinkedHashMap<>();
         if (stage.getSentries() != null) {
@@ -566,7 +685,7 @@ public class InspectInstanceService {
                         sentry.getName(), "Sentry",
                         InspectConstants.KIND_SENTRY, stage.getId(),
                         model.getGraphicInfo(sentry.getId()), current,
-                        completed));
+                        completed, incident));
             }
         }
         // Entry/exit wiring: source step -> sentry -> target step.
@@ -594,7 +713,8 @@ public class InspectInstanceService {
                 collectStage(nested,
                         parentByDefinition.getOrDefault(nested.getId(),
                                 stage.getId()),
-                        model, current, completed, definitionByPlanItem,
+                        model, current, completed, incident,
+                        definitionByPlanItem,
                         parentByDefinition, elements, connectors);
             } else {
                 elements.add(diagramElement(definition.getId(),
@@ -604,7 +724,7 @@ public class InspectInstanceService {
                         parentByDefinition.getOrDefault(definition.getId(),
                                 stage.getId()),
                         model.getGraphicInfo(definition.getId()), current,
-                        completed));
+                        completed, incident));
             }
         }
     }
@@ -660,18 +780,37 @@ public class InspectInstanceService {
             String type, String kind, String parentId,
             org.flowable.cmmn.model.GraphicInfo info,
             List<String> current, Set<String> completed) {
+        return diagramElement(id, name, type, kind, parentId, info,
+                current, completed, List.of());
+    }
+
+    private Map<String, Object> diagramElement(String id, String name,
+            String type, String kind, String parentId,
+            org.flowable.cmmn.model.GraphicInfo info,
+            List<String> current, Set<String> completed,
+            List<String> incident) {
         return diagramElement(id, name, type, kind, parentId,
                 info == null ? null : info.getX(),
                 info == null ? null : info.getY(),
                 info == null ? null : info.getWidth(),
-                info == null ? null : info.getHeight(), current, completed);
+                info == null ? null : info.getHeight(), current,
+                completed, incident);
     }
 
     private Map<String, Object> diagramElement(String id, String name,
             String type, String kind, String parentId, Double x, Double y,
             Double width, Double height, List<String> current,
             Set<String> completed) {
-        String state = current.contains(id) ? "current"
+        return diagramElement(id, name, type, kind, parentId, x, y,
+                width, height, current, completed, List.of());
+    }
+
+    private Map<String, Object> diagramElement(String id, String name,
+            String type, String kind, String parentId, Double x, Double y,
+            Double width, Double height, List<String> current,
+            Set<String> completed, List<String> incident) {
+        String state = incident.contains(id) ? "incident"
+                : current.contains(id) ? "current"
                 : completed.contains(id) ? "completed" : "pending";
         return map("id", id, "name", first(name, id), "elementType", type,
                 "kind", kind, "parentId", parentId, "state", state,
@@ -680,28 +819,116 @@ public class InspectInstanceService {
 
     // --- variables / trigger / step --------------------------------
 
+    /** EL-addressable variable name: letter then letters/digits/_/$. */
+    private static final java.util.regex.Pattern VARIABLE_NAME =
+            java.util.regex.Pattern.compile(
+                    "\\p{L}[\\p{L}\\p{N}_$]*");
+
+    /** Credential-looking variable names (audit values redacted). */
+    private static final java.util.regex.Pattern SENSITIVE_NAME =
+            java.util.regex.Pattern.compile("(?i).*(password|passwd"
+                    + "|pwd|secret|token|api[-_]?key|private[-_]?key"
+                    + "|access[-_]?key|authorization|credential"
+                    + "|session|cookie|bearer|jwt).*");
+
+    /**
+     * Variable names must be addressable in evaluate and non-system
+     * (wave1b adversarial-5): "a.b"/"a b" could be created but never
+     * referenced, and an over-long name failed as a generic 409 from
+     * the engine instead of a clear 400 here.
+     */
+    static void requireVariableName(String name) {
+        if (name == null || name.isBlank()
+                || name.length() > InspectConstants.MAX_VARIABLE_NAME
+                || !VARIABLE_NAME.matcher(name).matches()) {
+            throw InspectException.invalid(
+                    "Variable name must start with a letter, contain "
+                    + "only letters, digits, '_' or '$', and be at "
+                    + "most " + InspectConstants.MAX_VARIABLE_NAME
+                    + " characters");
+        }
+    }
+
+    /**
+     * Audit rendering of a variable value: credential-looking names
+     * never carry their value into the audit trail, whatever the
+     * detail format (wave1b adversarial-1: "variable=apiToken ...
+     * after=<value>" slipped past the assignment redactor).
+     */
+    static String auditValue(String name, Object value) {
+        return name != null && SENSITIVE_NAME.matcher(name).matches()
+                ? "[redacted]" : truncate(value);
+    }
+
+    /** Failure audit for write actions (wave1b adversarial-8). */
+    private void auditFailure(String tenant, String action,
+            FormAccessControl.Identity identity, String type,
+            String id, RuntimeException failure) {
+        try {
+            audit.record(tenant, AuditDefaults.INSPECT, action,
+                    identity.userId(), InspectConstants.RES_INSTANCE,
+                    id, AuditDefaults.FAILURE,
+                    "type=" + type + " error="
+                            + truncate(failure.getMessage()));
+        } catch (RuntimeException ignored) {
+            // Audit must never mask the original failure.
+        }
+    }
+
+    /** Reject system ('_') keys in any caller-supplied variable map. */
+    static Map<String, Object> sanitizeVariables(
+            Map<String, Object> variables) {
+        Map<String, Object> vars = variables == null ? Map.of()
+                : variables;
+        vars.keySet().forEach(InspectInstanceService::requireVariableName);
+        return vars;
+    }
+
     public Map<String, Object> setVariable(
+            FormAccessControl.Identity identity, String type, String id,
+            String name, Object value) {
+        try {
+            return setVariableInternal(identity, type, id, name, value);
+        } catch (InspectException e) {
+            auditFailure(identity.effectiveTenant(), "variable.set",
+                    identity, type, id, e);
+            throw e;
+        }
+    }
+
+    private Map<String, Object> setVariableInternal(
             FormAccessControl.Identity identity, String type, String id,
             String name, Object value) {
         String tenant = identity.effectiveTenant();
         requireType(type);
-        if (name == null || name.isBlank()) {
-            throw InspectException.invalid("name is required");
-        }
+        requireVariableName(name);
         requireRunning(tenant, type, id);
         Object before = InspectConstants.TYPE_CASE.equals(type)
                 ? cmmnRuntimeService.getVariable(id, name)
                 : runtimeService.getVariable(id, name);
-        if (InspectConstants.TYPE_CASE.equals(type)) {
-            cmmnRuntimeService.setVariable(id, name, value);
-        } else {
-            runtimeService.setVariable(id, name, value);
+        try {
+            if (InspectConstants.TYPE_CASE.equals(type)) {
+                cmmnRuntimeService.setVariable(id, name, value);
+            } else {
+                runtimeService.setVariable(id, name, value);
+            }
+        } catch (RuntimeException e) {
+            // Suspended process (pause/breakpoint): engine rejects
+            // variable writes; surface a clean 409, never raw 500.
+            throw InspectException.conflict(cleanEngineMessage(
+                    "variable", e));
         }
-        audit.record(tenant, AuditDefaults.INSPECT, "variable.set",
+        audit.record(UnifiedAuditService.AuditEvent.user(tenant,
+                AuditDefaults.INSPECT, "variable.set",
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
                 AuditDefaults.SUCCESS,
                 "type=" + type + " variable=" + name + " before="
-                        + truncate(before) + " after=" + truncate(value));
+                        + auditValue(name, before) + " after="
+                        + auditValue(name, value))
+                .withScope(InspectConstants.TYPE_CASE.equals(type)
+                                ? AuditDefaults.SCOPE_CMMN
+                                : AuditDefaults.SCOPE_BPMN,
+                        id, null, "variable", "set"));
         return detail(identity, type, id);
     }
 
@@ -717,6 +944,20 @@ public class InspectInstanceService {
             FormAccessControl.Identity identity, String type, String id,
             String kind, String name, String executionId, String jobId,
             Map<String, Object> variables) {
+        try {
+            return triggerInternal(identity, type, id, kind, name,
+                    executionId, jobId, variables);
+        } catch (InspectException e) {
+            auditFailure(identity.effectiveTenant(),
+                    "trigger." + kind, identity, type, id, e);
+            throw e;
+        }
+    }
+
+    private Map<String, Object> triggerInternal(
+            FormAccessControl.Identity identity, String type, String id,
+            String kind, String name, String executionId, String jobId,
+            Map<String, Object> variables) {
         String tenant = identity.effectiveTenant();
         requireType(type);
         if (kind == null
@@ -724,7 +965,7 @@ public class InspectInstanceService {
             throw InspectException.invalid("Unknown trigger kind: " + kind);
         }
         requireRunning(tenant, type, id);
-        Map<String, Object> vars = variables == null ? Map.of() : variables;
+        Map<String, Object> vars = sanitizeVariables(variables);
         try {
             switch (kind) {
                 case InspectConstants.TRIGGER_TIMER -> triggerTimer(type, id, jobId);
@@ -736,30 +977,35 @@ public class InspectInstanceService {
                         triggerCaseSignal(id, name, executionId);
                     } else {
                     runtimeService.signalEventReceived(name,
-                            requireExecution(id, executionId), vars);
+                            requireEventExecution(id, executionId,
+                                    InspectConstants.TRIGGER_SIGNAL,
+                                    name), vars);
                     }
                 }
                 case InspectConstants.TRIGGER_MESSAGE -> {
                     requireName(name, kind);
                     if (InspectConstants.TYPE_CASE.equals(type)) {
                         throw InspectException.unsupported(
-                                "Message trigger is BPMN-only in the OSS engine");
+                                "Message events can only be triggered "
+                                + "on a process, not on a case");
                     }
                     runtimeService.messageEventReceived(name,
-                            requireExecution(id, executionId), vars);
+                            requireEventExecution(id, executionId,
+                                    InspectConstants.TRIGGER_MESSAGE,
+                                    name), vars);
                 }
                 default -> throw InspectException.invalid(kind);
             }
         } catch (InspectException e) {
             throw e;
         } catch (RuntimeException e) {
-            throw InspectException.conflict(
-                    "Trigger failed: " + e.getMessage());
+            throw InspectException.conflict(cleanEngineMessage(kind, e));
         }
         audit.record(tenant, AuditDefaults.INSPECT, "trigger." + kind,
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
                 AuditDefaults.SUCCESS,
                 "type=" + type + (name == null ? "" : " name=" + name));
+        enforceBreakpoints(identity, tenant, type, id);
         return detail(identity, type, id);
     }
 
@@ -773,19 +1019,140 @@ public class InspectInstanceService {
                         .caseInstanceId(id).list()
                 : managementService.createTimerJobQuery()
                         .processInstanceId(id).list();
-        Job timer = timers.stream()
+        List<Job> matching = timers.stream()
                 .filter(job -> jobId == null || jobId.equals(job.getId()))
-                .findFirst().orElseThrow(() -> InspectException
-                        .conflict(jobId == null
-                                ? "No timer job on instance"
-                                : "Timer job not found on instance"));
-        if (InspectConstants.TYPE_CASE.equals(type)) {
-            cmmnManagementService.moveTimerToExecutableJob(timer.getId());
-            cmmnManagementService.executeJob(timer.getId());
-        } else {
-            managementService.moveTimerToExecutableJob(timer.getId());
-            managementService.executeJob(timer.getId());
+                .toList();
+        if (matching.isEmpty()) {
+            throw InspectException.conflict(jobId == null
+                    ? "No timer job on instance"
+                    : "Timer job not found on instance");
         }
+        if (jobId == null && matching.size() > 1) {
+            throw InspectException.conflict(
+                    "Several timers are waiting; choose the timer "
+                    + "to trigger");
+        }
+        Job timer = matching.get(0);
+        try {
+            if (InspectConstants.TYPE_CASE.equals(type)) {
+                cmmnManagementService
+                        .moveTimerToExecutableJob(timer.getId());
+                cmmnManagementService.executeJob(timer.getId());
+            } else {
+                managementService.moveTimerToExecutableJob(timer.getId());
+                managementService.executeJob(timer.getId());
+            }
+        } catch (RuntimeException e) {
+            // The async executor may pick the moved job up first and
+            // run it; then executeJob conflicts although the timer
+            // already fired. That is success (audited by the caller),
+            // not a failed trigger with a hidden side effect.
+            if (!jobStillExists(type, timer.getId())) {
+                return;
+            }
+            throw e;
+        }
+    }
+
+    private boolean jobStillExists(String type, String jobId) {
+        try {
+            if (InspectConstants.TYPE_CASE.equals(type)) {
+                return cmmnManagementService.createJobQuery()
+                        .jobId(jobId).count() > 0
+                        || cmmnManagementService.createTimerJobQuery()
+                                .jobId(jobId).count() > 0
+                        || cmmnManagementService
+                                .createDeadLetterJobQuery()
+                                .jobId(jobId).count() > 0
+                        || cmmnManagementService
+                                .createSuspendedJobQuery()
+                                .jobId(jobId).count() > 0;
+            }
+            return managementService.createJobQuery().jobId(jobId)
+                    .count() > 0
+                    || managementService.createTimerJobQuery()
+                            .jobId(jobId).count() > 0
+                    || managementService.createDeadLetterJobQuery()
+                            .jobId(jobId).count() > 0
+                    || managementService.createSuspendedJobQuery()
+                            .jobId(jobId).count() > 0;
+        } catch (RuntimeException ignored) {
+            return true;
+        }
+    }
+
+    /** Engine messages without raw ids / implementation details. */
+    static String cleanEngineMessage(String action, RuntimeException e) {
+        String message = e.getMessage() == null ? "" : e.getMessage();
+        String lower = message.toLowerCase();
+        if (lower.contains("no subscription")
+                || lower.contains("no execution")
+                || lower.contains("not waiting")
+                || lower.contains("cannot find")) {
+            return "Nothing is waiting for this "
+                    + ("signal".equals(action) || "message".equals(action)
+                            ? action : "trigger")
+                    + " on this instance";
+        }
+        if (lower.contains("suspended")) {
+            return "This instance is paused; resume it before "
+                    + "changing variables or triggering events";
+        }
+        if (lower.contains("concurrently")
+                || lower.contains("optimistic")) {
+            return "The instance changed at the same time; "
+                    + "reload and try again";
+        }
+        if (lower.contains("unknown property")
+                || lower.contains("expression")
+                || lower.contains("could not execute")
+                || message.contains("${")
+                || lower.contains("with execution")) {
+            // Raw engine text embeds the model expression and
+            // definition coordinates; never surface it (runtime-5).
+            return "The job could not be completed; check the "
+                    + "model and its variables, then retry";
+        }
+        if (lower.contains("already suspended")
+                || lower.contains("is suspended")
+                || lower.contains("not suspended")
+                || lower.contains("already active")) {
+            return "This instance is already in that state";
+        }
+        String cleaned = message
+                .replaceAll("[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}", "…")
+                .replaceAll("\\b[\\w.$]+@[0-9a-fA-F]+\\b", "…")
+                .replaceAll("(?i)execution id\\s*[:=]?\\s*\\S+", "execution")
+                .replaceAll("(?i)definition id\\s*[:=]?\\s*\\S+",
+                        "definition")
+                .trim();
+        if (cleaned.isBlank() || cleaned.length() > 200) {
+            return "The action could not be completed on this instance";
+        }
+        return cleaned;
+    }
+
+    /**
+     * Dead-letter/timer exception text for the UI: plain language,
+     * never the raw engine message with model expressions or ids
+     * (wave1b runtime-5). The collapsed stacktrace stays available
+     * as operator detail.
+     */
+    static String cleanJobException(String message) {
+        if (message == null || message.isBlank()) {
+            return null;
+        }
+        String cleaned = cleanEngineMessage("job",
+                new RuntimeException(message));
+        // Only the known plain-language categories surface; any
+        // other raw engine text becomes one honest generic line.
+        return cleaned.startsWith("Nothing is waiting")
+                || cleaned.startsWith("This instance")
+                || cleaned.startsWith("The instance changed")
+                || cleaned.startsWith("The job could not")
+                ? cleaned
+                : "The job could not be completed; check the "
+                        + "model and its variables, then retry";
     }
 
     /**
@@ -796,58 +1163,123 @@ public class InspectInstanceService {
      */
     private void triggerCaseSignal(String id, String name,
                                    String executionId) {
-        var listener = cmmnRuntimeService
+        var matches = cmmnRuntimeService
                 .createSignalEventListenerInstanceQuery()
                 .caseInstanceId(id).list().stream()
-                .filter(l -> executionId != null
-                        ? executionId.equals(l.getId())
-                        : name.equals(l.getName()))
-                .findFirst().orElseThrow(() -> InspectException
-                        .conflict("No signal listener '" + name
-                                + "' waiting on this case"));
+                .filter(l -> name.equals(l.getName())
+                        && (executionId == null
+                                || executionId.equals(l.getId())))
+                .toList();
+        if (matches.isEmpty()) {
+            throw InspectException.conflict(
+                    "Nothing is waiting for this signal on this "
+                    + "instance");
+        }
+        if (executionId == null && matches.size() > 1) {
+            throw InspectException.conflict(
+                    "Several listeners wait for this signal; choose "
+                    + "the waiting event to trigger");
+        }
+        var listener = matches.get(0);
         cmmnRuntimeService.triggerPlanItemInstance(listener.getId());
     }
 
     private void triggerWait(String type, String id, String executionId,
                              Map<String, Object> vars) {
         if (InspectConstants.TYPE_CASE.equals(type)) {
+            // Exact listener/plan-item instance id only: never match a
+            // definition id (several instances share it) and never
+            // guess among several candidates (adv-4).
+            List<String> userEvents = cmmnRuntimeService
+                    .createUserEventListenerInstanceQuery()
+                    .caseInstanceId(id).list().stream()
+                    .map(l -> l.getId()).toList();
+            List<String> genericEvents = cmmnRuntimeService
+                    .createGenericEventListenerInstanceQuery()
+                    .caseInstanceId(id).list().stream()
+                    .map(l -> l.getId()).toList();
+            List<PlanItemInstance> enabled = cmmnRuntimeService
+                    .createPlanItemInstanceQuery().caseInstanceId(id)
+                    .planItemInstanceStateEnabled().list();
             if (executionId != null) {
-                boolean userEvent = cmmnRuntimeService
-                        .createUserEventListenerInstanceQuery()
-                        .caseInstanceId(id).list().stream()
-                        .anyMatch(l -> executionId.equals(l.getId()));
-                if (userEvent) {
+                if (userEvents.contains(executionId)) {
                     cmmnRuntimeService
                             .completeUserEventListenerInstance(
                                     executionId);
                     return;
                 }
-                boolean genericEvent = cmmnRuntimeService
-                        .createGenericEventListenerInstanceQuery()
-                        .caseInstanceId(id).list().stream()
-                        .anyMatch(l -> executionId.equals(l.getId()));
-                if (genericEvent) {
+                if (genericEvents.contains(executionId)) {
                     cmmnRuntimeService
                             .completeGenericEventListenerInstance(
                                     executionId);
                     return;
                 }
+                PlanItemInstance target = enabled.stream()
+                        .filter(pl -> executionId.equals(pl.getId()))
+                        .findFirst().orElseThrow(() -> InspectException
+                                .conflict("No enabled plan item "
+                                        + "matches the chosen event"));
+                cmmnRuntimeService.triggerPlanItemInstance(
+                        target.getId());
+                return;
             }
-            // Manual activation of an enabled plan item.
-            List<PlanItemInstance> enabled = cmmnRuntimeService
-                    .createPlanItemInstanceQuery().caseInstanceId(id)
-                    .planItemInstanceStateEnabled().list();
-            PlanItemInstance target = enabled.stream()
-                    .filter(p -> executionId == null
-                            || executionId.equals(p.getId())
-                            || executionId.equals(
-                                    p.getPlanItemDefinitionId()))
-                    .findFirst().orElseThrow(() -> InspectException
-                            .conflict("No enabled plan item to trigger"));
-            cmmnRuntimeService.triggerPlanItemInstance(target.getId());
+            int candidates = userEvents.size() + genericEvents.size()
+                    + enabled.size();
+            if (candidates == 0) {
+                throw InspectException.conflict(
+                        "No enabled plan item to trigger");
+            }
+            if (candidates > 1) {
+                throw InspectException.conflict(
+                        "Several events are waiting; choose the "
+                        + "waiting event to trigger");
+            }
+            if (!userEvents.isEmpty()) {
+                cmmnRuntimeService.completeUserEventListenerInstance(
+                        userEvents.get(0));
+            } else if (!genericEvents.isEmpty()) {
+                cmmnRuntimeService
+                        .completeGenericEventListenerInstance(
+                                genericEvents.get(0));
+            } else {
+                cmmnRuntimeService.triggerPlanItemInstance(
+                        enabled.get(0).getId());
+            }
             return;
         }
         runtimeService.trigger(requireExecution(id, executionId), vars);
+    }
+
+    /**
+     * Execution waiting for exactly this signal/message (adv-4):
+     * an explicit executionId must hold a matching subscription;
+     * without one, only an unambiguous single subscription is used.
+     */
+    private String requireEventExecution(String processInstanceId,
+            String executionId, String kind, String name) {
+        List<EventSubscription> matches = runtimeService
+                .createEventSubscriptionQuery()
+                .processInstanceId(processInstanceId).list().stream()
+                .filter(sub -> kind.equals(sub.getEventType())
+                        && name.equals(sub.getEventName())
+                        && (executionId == null || executionId.isBlank()
+                                || executionId.equals(
+                                        sub.getExecutionId())))
+                .toList();
+        if (matches.isEmpty()) {
+            throw InspectException.conflict(
+                    "Nothing is waiting for this " + kind
+                    + " on this instance");
+        }
+        Set<String> executions = new LinkedHashSet<>();
+        matches.forEach(m -> executions.add(m.getExecutionId()));
+        if ((executionId == null || executionId.isBlank())
+                && executions.size() > 1) {
+            throw InspectException.conflict(
+                    "Several branches wait for this " + kind
+                    + "; choose the waiting event to trigger");
+        }
+        return matches.get(0).getExecutionId();
     }
 
     private String requireExecution(String processInstanceId,
@@ -861,18 +1293,42 @@ public class InspectInstanceService {
             }
             return executionId;
         }
-        List<Execution> executions = runtimeService
+        List<Execution> children = runtimeService
                 .createExecutionQuery().processInstanceId(processInstanceId)
-                .list();
-        return executions.stream()
-                .filter(e -> e.getParentId() != null)
-                .map(Execution::getId).findFirst()
-                .orElseThrow(() -> InspectException
-                        .conflict("No waiting execution to trigger"));
+                .list().stream()
+                .filter(e -> e.getParentId() != null).toList();
+        if (children.isEmpty()) {
+            throw InspectException.conflict(
+                    "No waiting execution to trigger");
+        }
+        if (children.size() > 1) {
+            // Parallel branches: never guess which one (adv-4).
+            throw InspectException.conflict(
+                    "Several branches are waiting; choose the "
+                    + "waiting event to trigger");
+        }
+        return children.get(0).getId();
     }
 
     public Map<String, Object> step(FormAccessControl.Identity identity,
             String type, String id, String action) {
+        return step(identity, type, id, action, null);
+    }
+
+    public Map<String, Object> step(FormAccessControl.Identity identity,
+            String type, String id, String action, String jobId) {
+        try {
+            return stepInternal(identity, type, id, action, jobId);
+        } catch (InspectException e) {
+            auditFailure(identity.effectiveTenant(), "step." + action,
+                    identity, type, id, e);
+            throw e;
+        }
+    }
+
+    private Map<String, Object> stepInternal(
+            FormAccessControl.Identity identity,
+            String type, String id, String action, String jobId) {
         String tenant = identity.effectiveTenant();
         requireType(type);
         if (action == null
@@ -886,28 +1342,50 @@ public class InspectInstanceService {
                 case InspectConstants.STEP_PAUSE -> {
                     if (isCase) {
                         throw InspectException.unsupported(
-                                "OSS engine cannot suspend a case instance");
+                                "A case cannot be paused; only a "
+                                + "process can");
+                    }
+                    if (runtimeService.createProcessInstanceQuery()
+                            .processInstanceId(id).singleResult()
+                            .isSuspended()) {
+                        throw InspectException.conflict(
+                                "This instance is already paused");
                     }
                     runtimeService.suspendProcessInstanceById(id);
                 }
                 case InspectConstants.STEP_RESUME -> {
                     if (isCase) {
                         throw InspectException.unsupported(
-                                "OSS engine cannot suspend a case instance");
+                                "A case cannot be paused or resumed; "
+                                + "only a process can");
+                    }
+                    if (!runtimeService.createProcessInstanceQuery()
+                            .processInstanceId(id).singleResult()
+                            .isSuspended()) {
+                        throw InspectException.conflict(
+                                "This instance is not paused");
                     }
                     runtimeService.activateProcessInstanceById(id);
                 }
                 case InspectConstants.STEP_JOB -> stepJob(type, id);
+                case InspectConstants.STEP_RETRY_DEADLETTER ->
+                        retryDeadLetter(type, id, jobId);
                 default -> throw InspectException.invalid(action);
             }
         } catch (InspectException e) {
             throw e;
         } catch (RuntimeException e) {
-            throw InspectException.conflict("Step failed: " + e.getMessage());
+            throw InspectException.conflict(
+                    cleanEngineMessage(action, e));
         }
         audit.record(tenant, AuditDefaults.INSPECT, "step." + action,
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
                 AuditDefaults.SUCCESS, "type=" + type);
+        // Resume must continue past an armed breakpoint on the
+        // current activity; only execution-moving steps re-check.
+        if (InspectConstants.STEP_JOB.equals(action)) {
+            enforceBreakpoints(identity, tenant, type, id);
+        }
         return detail(identity, type, id);
     }
 
@@ -935,7 +1413,33 @@ public class InspectInstanceService {
                 }
                 return;
             }
-            triggerTimer(type, id);
+            // Never fire a timer from step-job (wave1b
+            // adversarial-2): a 4h timer fired instantly with no
+            // confirmation. Timers go through the explicit trigger
+            // action, which the UI confirms by name.
+            boolean hasTimer = !(isCase
+                    ? cmmnManagementService.createTimerJobQuery()
+                            .caseInstanceId(id).list()
+                    : managementService.createTimerJobQuery()
+                            .processInstanceId(id).list()).isEmpty();
+            if (hasTimer) {
+                throw InspectException.conflict(
+                        "Only a timer is waiting on this instance; "
+                        + "trigger it explicitly from Waiting events");
+            }
+            boolean hasDeadLetter = !(isCase
+                    ? cmmnManagementService.createDeadLetterJobQuery()
+                            .caseInstanceId(id).list()
+                    : managementService.createDeadLetterJobQuery()
+                            .processInstanceId(id).list()).isEmpty();
+            if (hasDeadLetter) {
+                throw InspectException.conflict(
+                        "A job on this instance has failed "
+                        + "permanently; fix the cause and retry it "
+                        + "from Waiting events");
+            }
+            throw InspectException.conflict(
+                    "No executable job on this instance");
         } finally {
             if (wasSuspended && runtimeService
                     .createProcessInstanceQuery().processInstanceId(id)
@@ -945,7 +1449,90 @@ public class InspectInstanceService {
         }
     }
 
+    /**
+     * Move a dead-letter job back to executable with fresh retries
+     * (Hub Jobs "Move" [docs]; wave1b runtime-5). The async executor
+     * then runs it; moving only (not executing inline) keeps the
+     * response honest if the job fails again.
+     */
+    private void retryDeadLetter(String type, String id, String jobId) {
+        boolean isCase = InspectConstants.TYPE_CASE.equals(type);
+        List<Job> dead = isCase
+                ? cmmnManagementService.createDeadLetterJobQuery()
+                        .caseInstanceId(id).list()
+                : managementService.createDeadLetterJobQuery()
+                        .processInstanceId(id).list();
+        List<Job> matching = dead.stream()
+                .filter(job -> jobId == null || jobId.equals(job.getId()))
+                .toList();
+        if (matching.isEmpty()) {
+            throw InspectException.conflict(
+                    "No failed job to retry on this instance");
+        }
+        if (jobId == null && matching.size() > 1) {
+            throw InspectException.conflict(
+                    "Several failed jobs are waiting; choose the "
+                    + "job to retry");
+        }
+        Job job = matching.get(0);
+        if (isCase) {
+            cmmnManagementService.moveDeadLetterJobToExecutableJob(
+                    job.getId(), InspectConstants.DEADLETTER_RETRIES);
+        } else {
+            managementService.moveDeadLetterJobToExecutableJob(
+                    job.getId(), InspectConstants.DEADLETTER_RETRIES);
+        }
+    }
+
     // --- breakpoints ------------------------------------------------
+
+    /**
+     * A breakpoint armed on a pending activity must break when
+     * execution arrives there (runtime-2): after any action that can
+     * move execution, if a current activity has a breakpoint and the
+     * process is still running, suspend it and audit the hit. The
+     * OSS engine has no synchronous breakpoint hook, so this covers
+     * wait-state/async arrivals reached via trigger/step/timer.
+     */
+    private void enforceBreakpoints(
+            FormAccessControl.Identity identity, String tenant,
+            String type, String id) {
+        if (!InspectConstants.TYPE_PROCESS.equals(type)) {
+            return;
+        }
+        try {
+            ProcessInstance instance = runtimeService
+                    .createProcessInstanceQuery().processInstanceId(id)
+                    .singleResult();
+            if (instance == null || instance.isSuspended()) {
+                return;
+            }
+            Set<String> armed = new LinkedHashSet<>();
+            breakpoints.findByTenantIdAndScopeTypeAndScopeId(
+                    tenant, type, id).forEach(b -> armed.add(
+                            b.getActivityId()));
+            if (armed.isEmpty()) {
+                return;
+            }
+            Set<String> current = new LinkedHashSet<>();
+            runtimeService.createExecutionQuery().processInstanceId(id)
+                    .list().forEach(e -> current.addAll(runtimeService
+                            .getActiveActivityIds(e.getId())));
+            current.retainAll(armed);
+            if (current.isEmpty()) {
+                return;
+            }
+            runtimeService.suspendProcessInstanceById(id);
+            audit.record(tenant, AuditDefaults.INSPECT,
+                    "breakpoint.hit", identity.userId(),
+                    InspectConstants.RES_INSTANCE, id,
+                    AuditDefaults.SUCCESS,
+                    "type=" + type + " activity="
+                            + String.join(",", current));
+        } catch (RuntimeException ignored) {
+            // Instance finished concurrently; detail reflects truth.
+        }
+    }
 
     @Transactional
     public Map<String, Object> addBreakpoint(
@@ -957,12 +1544,27 @@ public class InspectInstanceService {
             throw InspectException.invalid("activityId is required");
         }
         requireRunning(tenant, type, id);
-        breakpoints.findByTenantIdAndScopeTypeAndScopeIdAndActivityId(
-                tenant, type, id, activityId).orElseGet(() -> breakpoints
-                        .save(new InspectBreakpointEntity(
-                                UUID.randomUUID().toString(), tenant, type,
-                                id, activityId, identity.userId(),
-                                Instant.now())));
+        Map<String, Object> before = detail(identity, type, id);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> elements =
+                (List<Map<String, Object>>) before.get("diagram");
+        var element = elements.stream()
+                .filter(e -> activityId.equals(e.get("id")))
+                .findFirst().orElseThrow(() -> InspectException.invalid(
+                        "Activity is not part of this instance diagram"));
+        if ("completed".equals(element.get("state"))) {
+            throw InspectException.conflict(
+                    "This step has already finished; a breakpoint "
+                    + "there would never be reached");
+        }
+        boolean exists = breakpoints
+                .findByTenantIdAndScopeTypeAndScopeIdAndActivityId(
+                        tenant, type, id, activityId).isPresent();
+        if (!exists) {
+            breakpoints.save(new InspectBreakpointEntity(
+                    UUID.randomUUID().toString(), tenant, type,
+                    id, activityId, identity.userId(), Instant.now()));
+        }
         // Pause at the activity when it is already current and the
         // engine can pause (process only); otherwise the definition
         // arms a hit report when execution reaches it.
@@ -970,16 +1572,32 @@ public class InspectInstanceService {
         @SuppressWarnings("unchecked")
         List<String> current = (List<String>) detail
                 .get("currentActivities");
+        boolean suspendedNow = false;
         if (InspectConstants.TYPE_PROCESS.equals(type)
                 && current.contains(activityId)
                 && Boolean.TRUE.equals(detail.get("canPause"))) {
             runtimeService.suspendProcessInstanceById(id);
+            suspendedNow = true;
             detail = detail(identity, type, id);
         }
-        audit.record(tenant, AuditDefaults.INSPECT, "breakpoint.add",
-                identity.userId(), InspectConstants.RES_INSTANCE, id,
-                AuditDefaults.SUCCESS,
-                "type=" + type + " activity=" + activityId);
+        if (suspendedNow && exists) {
+            // Duplicate add that re-suspends is a real side effect:
+            // audit it as a hit, never silently (adv-7).
+            audit.record(tenant, AuditDefaults.INSPECT,
+                    "breakpoint.hit", identity.userId(),
+                    InspectConstants.RES_INSTANCE, id,
+                    AuditDefaults.SUCCESS,
+                    "type=" + type + " activity=" + activityId);
+            detail = detail(identity, type, id);
+        }
+        if (!exists) {
+            audit.record(tenant, AuditDefaults.INSPECT,
+                    "breakpoint.add", identity.userId(),
+                    InspectConstants.RES_INSTANCE, id,
+                    AuditDefaults.SUCCESS,
+                    "type=" + type + " activity=" + activityId);
+            detail = detail(identity, type, id);
+        }
         return detail;
     }
 
@@ -989,6 +1607,14 @@ public class InspectInstanceService {
             String activityId) {
         String tenant = identity.effectiveTenant();
         requireType(type);
+        // Instance must exist for this tenant before any delete, so a
+        // stale breakpoint is never removed behind a 404 (adv-7).
+        detail(identity, type, id);
+        if (breakpoints
+                .findByTenantIdAndScopeTypeAndScopeIdAndActivityId(
+                        tenant, type, id, activityId).isEmpty()) {
+            throw InspectException.notFound("Breakpoint");
+        }
         breakpoints.deleteByTenantIdAndScopeTypeAndScopeIdAndActivityId(
                 tenant, type, id, activityId);
         audit.record(tenant, AuditDefaults.INSPECT, "breakpoint.remove",
@@ -1011,31 +1637,81 @@ public class InspectInstanceService {
         return views;
     }
 
-    /** Delete a test-run instance (cleanup), audited. */
+    /**
+     * Delete a test-run instance (cleanup), audited. Removes the
+     * runtime instance and its history, so it disappears from the
+     * list and detail; a finished test run can be cleaned up too.
+     * Non-test instances are never deleted here.
+     */
     public Map<String, Object> deleteTestInstance(
+            FormAccessControl.Identity identity, String type, String id) {
+        try {
+            return deleteTestInstanceInternal(identity, type, id);
+        } catch (InspectException e) {
+            auditFailure(identity.effectiveTenant(), "test.delete",
+                    identity, type, id, e);
+            throw e;
+        }
+    }
+
+    private Map<String, Object> deleteTestInstanceInternal(
             FormAccessControl.Identity identity, String type, String id) {
         String tenant = identity.effectiveTenant();
         requireType(type);
-        requireRunning(tenant, type, id);
-        Object marker = InspectConstants.TYPE_CASE.equals(type)
-                ? cmmnRuntimeService.getVariable(id,
-                        InspectConstants.TEST_MARKER_VARIABLE)
-                : runtimeService.getVariable(id,
-                        InspectConstants.TEST_MARKER_VARIABLE);
-        if (!Boolean.TRUE.equals(marker)) {
+        boolean isCase = InspectConstants.TYPE_CASE.equals(type);
+        boolean running = isCase
+                ? cmmnRuntimeService.createCaseInstanceQuery()
+                        .caseInstanceId(id).singleResult() != null
+                : runtimeService.createProcessInstanceQuery()
+                        .processInstanceId(id).singleResult() != null;
+        // Existence + tenant (404 across tenants) via detail rules.
+        detail(identity, type, id);
+        if (!isTestRun(isCase, id, running)) {
             throw InspectException.conflict(
                     "Only Inspect test-run instances can be deleted here");
         }
-        if (InspectConstants.TYPE_CASE.equals(type)) {
-            // Terminate removes the runtime case instance.
-            cmmnRuntimeService.terminateCaseInstance(id);
+        if (isCase) {
+            if (running) {
+                cmmnRuntimeService.terminateCaseInstance(id);
+            }
+            cmmnHistoryService.deleteHistoricCaseInstance(id);
         } else {
-            runtimeService.deleteProcessInstance(id, "inspect-test-cleanup");
+            if (running) {
+                runtimeService.deleteProcessInstance(id,
+                        "inspect-test-cleanup");
+            }
+            historyService.deleteHistoricProcessInstance(id);
         }
+        breakpoints.findByTenantIdAndScopeTypeAndScopeId(tenant, type, id)
+                .forEach(breakpoints::delete);
         audit.record(tenant, AuditDefaults.INSPECT, "test.delete",
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
                 AuditDefaults.SUCCESS, "type=" + type);
         return map("id", id, "type", type, "deleted", true);
+    }
+
+    private boolean isTestRun(boolean isCase, String id,
+                              boolean running) {
+        try {
+            Object marker = null;
+            if (running) {
+                marker = isCase
+                        ? cmmnRuntimeService.getVariable(id,
+                                InspectConstants.TEST_MARKER_VARIABLE)
+                        : runtimeService.getVariable(id,
+                                InspectConstants.TEST_MARKER_VARIABLE);
+            }
+            if (!Boolean.TRUE.equals(marker)) {
+                Map<String, Object> historic = isCase
+                        ? historicCaseVariables(id)
+                        : historicVariables(id);
+                marker = historic.get(
+                        InspectConstants.TEST_MARKER_VARIABLE);
+            }
+            return Boolean.TRUE.equals(marker);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     // --- waiting events / exceptions / details ---------------------
@@ -1059,7 +1735,8 @@ public class InspectInstanceService {
                     "jobId", timer.getId(),
                     "dueDate", iso(timer.getDuedate()),
                     "retries", timer.getRetries(),
-                    "exception", timer.getExceptionMessage()));
+                    "exception", cleanJobException(
+                            timer.getExceptionMessage())));
         }
         if (!isCase) {
             for (EventSubscription sub : runtimeService
@@ -1132,7 +1809,8 @@ public class InspectInstanceService {
             rows.add(map("jobId", job.getId(),
                     "elementId", job.getElementId(),
                     "elementName", job.getElementName(),
-                    "exception", job.getExceptionMessage(),
+                    "exception", cleanJobException(
+                            job.getExceptionMessage()),
                     "stacktrace", stack == null ? null
                             : stack.length() > 8000
                                     ? stack.substring(0, 8000) : stack,
@@ -1218,15 +1896,21 @@ public class InspectInstanceService {
     public Map<String, Object> deleteVariable(
             FormAccessControl.Identity identity, String type, String id,
             String name) {
+        try {
+            return deleteVariableInternal(identity, type, id, name);
+        } catch (InspectException e) {
+            auditFailure(identity.effectiveTenant(), "variable.delete",
+                    identity, type, id, e);
+            throw e;
+        }
+    }
+
+    private Map<String, Object> deleteVariableInternal(
+            FormAccessControl.Identity identity, String type, String id,
+            String name) {
         String tenant = identity.effectiveTenant();
         requireType(type);
-        if (name == null || name.isBlank()
-                || name.startsWith(
-                        InspectConstants.SYSTEM_VARIABLE_PREFIX)) {
-            throw InspectException.invalid(
-                    "Variable name is required (system variables "
-                    + "cannot be deleted here)");
-        }
+        requireVariableName(name);
         requireRunning(tenant, type, id);
         boolean isCase = InspectConstants.TYPE_CASE.equals(type);
         Object before = isCase
@@ -1238,15 +1922,25 @@ public class InspectInstanceService {
         if (!exists) {
             throw InspectException.notFound("Variable " + name);
         }
-        if (isCase) {
-            cmmnRuntimeService.removeVariable(id, name);
-        } else {
-            runtimeService.removeVariable(id, name);
+        try {
+            if (isCase) {
+                cmmnRuntimeService.removeVariable(id, name);
+            } else {
+                runtimeService.removeVariable(id, name);
+            }
+        } catch (RuntimeException e) {
+            throw InspectException.conflict(cleanEngineMessage(
+                    "variable", e));
         }
-        audit.record(tenant, AuditDefaults.INSPECT, "variable.delete",
+        audit.record(UnifiedAuditService.AuditEvent.user(tenant,
+                AuditDefaults.INSPECT, "variable.delete",
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
                 AuditDefaults.SUCCESS, "type=" + type + " variable="
-                        + name + " before=" + truncate(before));
+                        + name + " before=" + auditValue(name, before))
+                .withScope(InspectConstants.TYPE_CASE.equals(type)
+                                ? AuditDefaults.SCOPE_CMMN
+                                : AuditDefaults.SCOPE_BPMN,
+                        id, null, "variable", "delete"));
         return detail(identity, type, id);
     }
 
@@ -1274,24 +1968,31 @@ public class InspectInstanceService {
         String inner = text.startsWith("${") && text.endsWith("}")
                 || text.startsWith("#{") && text.endsWith("}")
                 ? text.substring(2, text.length() - 1).trim() : text;
-        if (inner.isBlank() || inner.contains("(")
-                || inner.contains(";") || inner.contains(".class")
-                || inner.matches("(?s).*\\bexecution\\b.*")
-                || inner.matches("(?s).*(?<![=!<>])=(?!=).*")) {
-            throw InspectException.invalid(
-                    "Only variable expressions are allowed here "
-                    + "(no method/bean calls or assignment)");
-        }
         requireRunning(tenant, type, id);
         Map<String, Object> variables = InspectConstants.TYPE_CASE
                 .equals(type)
                 ? cmmnRuntimeService.getVariables(id)
                 : runtimeService.getVariables(id);
+        if (!isSafeExpression(inner, variables.keySet())) {
+            // Blocked attempts are audited too (adv-5).
+            audit.record(tenant, AuditDefaults.INSPECT,
+                    "expression.evaluate", identity.userId(),
+                    InspectConstants.RES_INSTANCE, id,
+                    AuditDefaults.FAILURE, "type=" + type
+                            + " expression=" + truncate(inner)
+                            + " blocked=true");
+            throw InspectException.invalid(
+                    "Only variable expressions are allowed here "
+                    + "(no method/bean calls or assignment)");
+        }
         Map<String, Object> safe = new LinkedHashMap<>();
         variables.forEach((key, value) -> {
             if (!key.startsWith(
                     InspectConstants.SYSTEM_VARIABLE_PREFIX)) {
-                safe.put(key, deepJsonSafe(value));
+                // Full values in scope (wave1b runtime-1): display
+                // truncation must never change the evaluated result;
+                // only the returned value is cut, with its flag.
+                safe.put(key, deepJsonSafe(value, false));
             }
         });
         VariableContainer scope = new VariableContainer() {
@@ -1322,42 +2023,135 @@ public class InspectInstanceService {
             Object value = engineConfiguration.getExpressionManager()
                     .createExpression("${" + inner + "}")
                     .getValue(scope);
+            if (value instanceof Class<?> || value instanceof byte[]
+                    || value != null && value.getClass().isArray()) {
+                throw InspectException.invalid(
+                        "Only variable expressions are allowed here "
+                        + "(no method/bean calls or assignment)");
+            }
             audit.record(tenant, AuditDefaults.INSPECT,
                     "expression.evaluate", identity.userId(),
                     InspectConstants.RES_INSTANCE, id,
                     AuditDefaults.SUCCESS, "type=" + type
                             + " expression=" + truncate(inner));
+            Object safeValue = deepJsonSafe(value);
             return map("expression", inner,
-                    "value", deepJsonSafe(value),
+                    "value", safeValue,
+                    "truncated", isTruncated(value),
+                    "originalLength", originalLength(value),
                     "type", value == null ? "null"
                             : value.getClass().getSimpleName());
+        } catch (InspectException e) {
+            throw e;
         } catch (RuntimeException e) {
             audit.record(tenant, AuditDefaults.INSPECT,
                     "expression.evaluate", identity.userId(),
                     InspectConstants.RES_INSTANCE, id,
                     AuditDefaults.FAILURE, "type=" + type
                             + " expression=" + truncate(inner));
-            String message = e.getMessage();
-            throw InspectException.invalid("Expression failed: "
-                    + (message == null ? e.getClass().getSimpleName()
-                            : message.length() > 300
-                                    ? message.substring(0, 300)
-                                    : message));
+            // Never leak engine internals (class names, hashes).
+            throw InspectException.invalid(
+                    "Expression could not be evaluated; check the "
+                    + "variable names and syntax");
         }
     }
 
+    private static final Set<String> EL_KEYWORDS = Set.of(
+            "true", "false", "null", "empty", "and", "or", "not",
+            "div", "mod", "eq", "ne", "lt", "gt", "le", "ge",
+            "instanceof");
+
+    /**
+     * Read-only variable expression check (adv-5): no calls,
+     * assignment, class access in any spelling (including bracket
+     * string concatenation like ['cla'+'ss']), and every root
+     * identifier must be an existing non-system variable, so EL can
+     * never fall back to a bean resolver.
+     */
+    static boolean isSafeExpression(String inner,
+                                    Set<String> variableNames) {
+        if (inner == null || inner.isBlank()) {
+            return false;
+        }
+        // Checks run on the expression with string literals blanked,
+        // so a literal like 'a(b' or 'x=y' is not mistaken for a
+        // call/assignment (wave1b adversarial-6).
+        String stripped = stripLiterals(inner);
+        if (stripped.contains("(") || stripped.contains(";")
+                || stripped.matches("(?s).*(?<![=!<>])=(?!=).*")
+                || DANGEROUS_PROPERTY.matcher(stripped).find()
+                || stripped.contains("._")) {
+            return false;
+        }
+        // Bracket access only with a plain literal index/key, never
+        // a dangerous or system key, never concatenated.
+        java.util.regex.Matcher brackets = java.util.regex.Pattern
+                .compile("\\[([^\\]]*)\\]").matcher(inner);
+        while (brackets.find()) {
+            String index = brackets.group(1).trim();
+            if (index.matches("\\d+")) {
+                continue;
+            }
+            if (index.matches("'[^']*'")
+                    || index.matches("\"[^\"]*\"")) {
+                String key = index.substring(1, index.length() - 1);
+                if (key.startsWith(InspectConstants
+                                .SYSTEM_VARIABLE_PREFIX)
+                        || DANGEROUS_KEYS.contains(
+                                key.toLowerCase())) {
+                    return false;
+                }
+                continue;
+            }
+            return false;
+        }
+        // Root identifiers (not properties after '.') must be known
+        // non-system variables or EL keywords: system variables
+        // (_inspectTestRun) are never addressable here.
+        java.util.regex.Matcher identifiers = java.util.regex.Pattern
+                .compile("(?<![\\w.])[A-Za-z_$][\\w$]*")
+                .matcher(stripped);
+        while (identifiers.find()) {
+            String ident = identifiers.group();
+            if (ident.startsWith(
+                    InspectConstants.SYSTEM_VARIABLE_PREFIX)) {
+                return false;
+            }
+            if (!EL_KEYWORDS.contains(ident)
+                    && !variableNames.contains(ident)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static final Set<String> DANGEROUS_KEYS = Set.of(
+            "class", "bytes", "classloader", "declaringclass",
+            "protectiondomain");
+
+    /** Blank out quoted literals, keeping the quote characters. */
+    static String stripLiterals(String inner) {
+        return inner
+                .replaceAll("'(?:\\\\.|[^'\\\\])*'", "''")
+                .replaceAll("\"(?:\\\\.|[^\"\\\\])*\"", "\"\"");
+    }
+
     private static Object deepJsonSafe(Object value) {
+        return deepJsonSafe(value, true);
+    }
+
+    private static Object deepJsonSafe(Object value, boolean truncate) {
         if (value instanceof Map<?, ?> mapValue) {
             Map<String, Object> copy = new LinkedHashMap<>();
             mapValue.forEach((k, v) -> copy.put(String.valueOf(k),
-                    deepJsonSafe(v)));
+                    deepJsonSafe(v, truncate)));
             return copy;
         }
         if (value instanceof List<?> list) {
             return list.stream()
-                    .map(InspectInstanceService::deepJsonSafe).toList();
+                    .map(v -> deepJsonSafe(v, truncate)).toList();
         }
-        return jsonSafe(value);
+        return jsonSafe(value, truncate);
     }
 
     // --- helpers ----------------------------------------------------
@@ -1367,19 +2161,38 @@ public class InspectInstanceService {
             CaseInstance instance = cmmnRuntimeService
                     .createCaseInstanceQuery().caseInstanceId(id)
                     .singleResult();
-            if (instance == null
-                    || !matchesTenant(tenant, instance.getTenantId())) {
-                throw InspectException.notFound("Case instance");
+            if (instance != null
+                    && matchesTenant(tenant, instance.getTenantId())) {
+                return;
             }
-        } else {
-            ProcessInstance instance = runtimeService
-                    .createProcessInstanceQuery().processInstanceId(id)
-                    .singleResult();
-            if (instance == null
-                    || !matchesTenant(tenant, instance.getTenantId())) {
-                throw InspectException.notFound("Process instance");
+            HistoricCaseInstance historic = cmmnHistoryService
+                    .createHistoricCaseInstanceQuery()
+                    .caseInstanceId(id).singleResult();
+            if (historic != null
+                    && matchesTenant(tenant, historic.getTenantId())) {
+                throw InspectException.conflict(
+                        "This instance has already finished and is "
+                        + "read-only");
             }
+            throw InspectException.notFound("Case instance");
         }
+        ProcessInstance instance = runtimeService
+                .createProcessInstanceQuery().processInstanceId(id)
+                .singleResult();
+        if (instance != null
+                && matchesTenant(tenant, instance.getTenantId())) {
+            return;
+        }
+        HistoricProcessInstance historic = historyService
+                .createHistoricProcessInstanceQuery()
+                .processInstanceId(id).singleResult();
+        if (historic != null
+                && matchesTenant(tenant, historic.getTenantId())) {
+            throw InspectException.conflict(
+                    "This instance has already finished and is "
+                    + "read-only");
+        }
+        throw InspectException.notFound("Process instance");
     }
 
     private static void addJobs(List<Job> all,
@@ -1422,9 +2235,82 @@ public class InspectInstanceService {
                     "handlerType", job.getJobHandlerType(),
                     "retries", job.getRetries(),
                     "dueDate", iso(job.getDuedate()),
-                    "exception", job.getExceptionMessage()));
+                    // R1 wave1b: cùng bản sạch như exceptions[]/
+                    // waitingEvents, không exception thô của engine
+                    // (biểu thức model + UUID) trong payload API.
+                    "exception", cleanJobException(
+                            job.getExceptionMessage())));
         }
         return views;
+    }
+
+    private Map<String, Object> historicCaseVariables(String caseId) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        try {
+            cmmnHistoryService.createHistoricVariableInstanceQuery()
+                    .caseInstanceId(caseId).list()
+                    .forEach(v -> values.put(v.getVariableName(),
+                            v.getValue()));
+        } catch (RuntimeException ignored) {
+            // History variables unavailable; detail still renders.
+        }
+        return values;
+    }
+
+    /** Dead-letter elements: incident highlight, not "current". */
+    private List<String> incidentActivities(String id, boolean isCase,
+                                            List<String> current) {
+        Set<String> incident = new LinkedHashSet<>();
+        try {
+            List<Job> dead = isCase
+                    ? cmmnManagementService.createDeadLetterJobQuery()
+                            .caseInstanceId(id).list()
+                    : managementService.createDeadLetterJobQuery()
+                            .processInstanceId(id).list();
+            dead.forEach(job -> {
+                if (job.getElementId() != null) {
+                    incident.add(job.getElementId());
+                }
+            });
+        } catch (RuntimeException ignored) {
+            // Incident markers are best-effort.
+        }
+        return new ArrayList<>(incident);
+    }
+
+    private List<Map<String, Object>> historicProcessTree(String id) {
+        List<Map<String, Object>> tree = new ArrayList<>();
+        historyService.createHistoricActivityInstanceQuery()
+                .processInstanceId(id)
+                .orderByHistoricActivityInstanceStartTime().asc().list()
+                .forEach(activity -> tree.add(map(
+                        "id", activity.getId(),
+                        "parentId", null,
+                        "activityIds", List.of(activity.getActivityId()),
+                        "name", first(activity.getActivityName(),
+                                activity.getActivityId()),
+                        "state", activity.getEndTime() == null
+                                ? "active" : "completed",
+                        "assignee", activity.getAssignee())));
+        return tree;
+    }
+
+    private List<Map<String, Object>> historicCaseTree(String id) {
+        List<Map<String, Object>> tree = new ArrayList<>();
+        cmmnHistoryService.createHistoricPlanItemInstanceQuery()
+                .planItemInstanceCaseInstanceId(id)
+                .orderByCreateTime().asc().list()
+                .forEach(planItem -> tree.add(map(
+                        "id", planItem.getId(),
+                        "parentId", planItem.getStageInstanceId(),
+                        "activityIds",
+                        List.of(planItem.getPlanItemDefinitionId()),
+                        "name", first(planItem.getName(),
+                                planItem.getPlanItemDefinitionId()),
+                        "state", planItem.getState(),
+                        "stage", planItem.isStage(),
+                        "assignee", planItem.getAssignee())));
+        return tree;
     }
 
     private Map<String, Object> historicVariables(String processId) {
@@ -1433,6 +2319,20 @@ public class InspectInstanceService {
                 .processInstanceId(processId).list()
                 .forEach(v -> values.put(v.getVariableName(), v.getValue()));
         return values;
+    }
+
+    /** Variables plus explicit total/truncated (never silent cap). */
+    private void putVariables(Map<String, Object> body,
+            Map<String, Object> live, Map<String, Object> historic) {
+        List<Map<String, Object>> views = variables(live, historic);
+        Map<String, Object> merged = new LinkedHashMap<>(historic);
+        merged.putAll(live == null ? Map.of() : live);
+        long total = merged.keySet().stream()
+                .filter(k -> !k.startsWith(
+                        InspectConstants.SYSTEM_VARIABLE_PREFIX)).count();
+        body.put("variables", views);
+        body.put("variablesTotal", total);
+        body.put("variablesTruncated", total > views.size());
     }
 
     private List<Map<String, Object>> variables(
@@ -1448,7 +2348,10 @@ public class InspectInstanceService {
                 .forEach(entry -> views.add(map(
                         "name", entry.getKey(),
                         "scope", "instance",
-                        "value", jsonSafe(entry.getValue()),
+                        "value", deepJsonSafe(entry.getValue()),
+                        "truncated", isTruncated(entry.getValue()),
+                        "originalLength",
+                        originalLength(entry.getValue()),
                         "type", entry.getValue() == null ? "null"
                                 : entry.getValue().getClass()
                                         .getSimpleName())));
@@ -1464,6 +2367,9 @@ public class InspectInstanceService {
                 100, 0)).forEach(row -> merged.add(map(
                         "time", row.createdAt(), "kind", "inspect",
                         "label", row.action(), "actor", row.actor(),
+                        // R2 wave1b: outcome thật từ audit để UI phân
+                        // biệt dòng thành công/thất bại.
+                        "outcome", row.outcome(),
                         "detail", row.detail())));
         merged.sort(Comparator.comparing(
                 (Map<String, Object> row) -> str(row.get("time")),
@@ -1507,21 +2413,79 @@ public class InspectInstanceService {
     }
 
     static Object jsonSafe(Object value) {
+        return jsonSafe(value, true);
+    }
+
+    static Object jsonSafe(Object value, boolean truncate) {
         if (value == null || value instanceof Number
-                || value instanceof Boolean || value instanceof String) {
-            return value instanceof String text
+                || value instanceof Boolean) {
+            return value;
+        }
+        if (value instanceof String text) {
+            return truncate
                     && text.length() > InspectConstants.MAX_VARIABLE_TEXT
-                            ? text.substring(0,
-                                    InspectConstants.MAX_VARIABLE_TEXT)
-                            : value;
+                    ? text.substring(0,
+                            InspectConstants.MAX_VARIABLE_TEXT)
+                    : text;
         }
         if (value instanceof Date date) {
             return date.toInstant().toString();
         }
-        if (value instanceof Map || value instanceof List) {
-            return value;
+        if (value instanceof Map<?, ?> mapValue) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            mapValue.forEach((k, v) -> copy.put(String.valueOf(k),
+                    deepJsonSafe(v, truncate)));
+            return copy;
         }
-        return String.valueOf(value);
+        if (value instanceof List<?> list) {
+            return list.stream()
+                    .map(v -> deepJsonSafe(v, truncate)).toList();
+        }
+        if (value instanceof byte[] || value instanceof Class<?>
+                || value.getClass().isArray()) {
+            return "[binary]";
+        }
+        String text = String.valueOf(value);
+        return truncate
+                && text.length() > InspectConstants.MAX_VARIABLE_TEXT
+                ? text.substring(0, InspectConstants.MAX_VARIABLE_TEXT)
+                : text;
+    }
+
+    /** True when any string in the value was cut for display. */
+    static boolean isTruncated(Object value) {
+        return originalLength(value) != null;
+    }
+
+    /** Longest original string length when truncation happened. */
+    static Integer originalLength(Object value) {
+        if (value instanceof String text) {
+            return text.length() > InspectConstants.MAX_VARIABLE_TEXT
+                    ? text.length() : null;
+        }
+        if (value instanceof Map<?, ?> mapValue) {
+            Integer longest = null;
+            for (Object nested : mapValue.values()) {
+                Integer length = originalLength(nested);
+                if (length != null && (longest == null
+                        || length > longest)) {
+                    longest = length;
+                }
+            }
+            return longest;
+        }
+        if (value instanceof List<?> list) {
+            Integer longest = null;
+            for (Object nested : list) {
+                Integer length = originalLength(nested);
+                if (length != null && (longest == null
+                        || length > longest)) {
+                    longest = length;
+                }
+            }
+            return longest;
+        }
+        return null;
     }
 
     private static String truncate(Object value) {

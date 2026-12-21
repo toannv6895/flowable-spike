@@ -10,6 +10,8 @@ import java.util.HashMap;
 
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
+import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
+import com.example.spike.serviceregistry.infrastructure.persistence.ServiceDefinitionRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
 import tools.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,16 +55,23 @@ public class BpmnValidator {
 
     private final XmlInspector xmlInspector;
     private final SlaDefinitionRepository slaRepository;
+    private final FormDefinitionRepository formRepository;
+    private final ServiceDefinitionRepository serviceRepository;
 
     /** Structural-only validation (unit tests without a directory). */
     public BpmnValidator(XmlInspector xmlInspector) {
-        this(xmlInspector, null);
+        this(xmlInspector, null, null, null);
     }
 
     @Autowired
-    public BpmnValidator(XmlInspector xmlInspector, SlaDefinitionRepository slaRepository) {
+    public BpmnValidator(XmlInspector xmlInspector,
+            SlaDefinitionRepository slaRepository,
+            FormDefinitionRepository formRepository,
+            ServiceDefinitionRepository serviceRepository) {
         this.xmlInspector = xmlInspector;
         this.slaRepository = slaRepository;
+        this.formRepository = formRepository;
+        this.serviceRepository = serviceRepository;
     }
 
     public List<ValidationProblem> validate(String key, JsonNode content, String xml) {
@@ -82,13 +91,23 @@ public class BpmnValidator {
             problems.add(ValidationProblem.error(ProblemIds.CONTENT_MISSING,
                     "BPMN content object is required"));
         } else {
-            validateGraph(tenantId, content, problems);
+            validateGraph(tenantId, content, xml, problems);
+            if ((xml == null || xml.isBlank())
+                    && JsonNodes.size(JsonNodes.array(content, "nodes")) > 0) {
+                // Deploy runs the XML, not the editor graph: content
+                // with nodes but no XML deploys nothing (400
+                // MODELING_XML_MISSING), so validate must not call it
+                // valid (sổ tay §7.1, mirroring the CMMN validator).
+                problems.add(ValidationProblem.error(ProblemIds.XML_MISSING,
+                        "BPMN XML is missing; content with nodes cannot "
+                                + "be deployed or started without its XML"));
+            }
         }
         validateXml(key, xml, problems);
         return problems;
     }
 
-    private void validateGraph(String tenantId, JsonNode content,
+    private void validateGraph(String tenantId, JsonNode content, String xml,
                                List<ValidationProblem> problems) {
         JsonNode nodes = JsonNodes.array(content, "nodes");
         JsonNode edges = JsonNodes.array(content, "edges");
@@ -117,6 +136,12 @@ public class BpmnValidator {
             String type = normalizedType(JsonNodes.text(node, "type"));
             nodesById.put(id, node);
             typesById.put(id, type);
+            if (!KNOWN_TYPES.contains(type)) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_NODE_TYPE_UNKNOWN,
+                        "Node '" + id + "' has unknown BPMN type '"
+                                + JsonNodes.text(node, "type") + "'"));
+            }
             String parentId = propsText(node, "parentId");
             String parentType = parentId == null ? null : typesById.get(parentId);
             boolean inSubProcess = "subprocess".equals(parentType)
@@ -161,19 +186,42 @@ public class BpmnValidator {
                                 + attachedTo + "'"));
             }
         }
-        validateExtended(tenantId, nodesById, typesById, problems);
+        validateExtended(tenantId, nodesById, typesById, xml, problems);
         if (edges != null) {
+            Set<String> edgeIds = new HashSet<>();
             for (JsonNode edge : edges) {
                 String edgeId = JsonNodes.text(edge, "id");
+                if (edgeId != null && !edgeIds.add(edgeId)) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.BPMN_EDGE_ID_DUPLICATE,
+                            "Duplicate edge id '" + edgeId
+                                    + "'; XML element ids must be unique"));
+                }
+                String condition = JsonNodes.text(edge, "condition");
+                if (condition != null && !condition.isBlank()) {
+                    ExpressionSyntaxChecker.conditionProblem(condition)
+                            .ifPresent(reason -> problems.add(
+                                    ValidationProblem.error(
+                                            ProblemIds.BPMN_CONDITION_INVALID,
+                                            "Sequence flow '" + edgeId
+                                                    + "' condition '"
+                                                    + condition
+                                                    + "' is not a valid "
+                                                    + "expression: " + reason)));
+                }
                 String source = JsonNodes.text(edge, "source");
                 String target = JsonNodes.text(edge, "target");
                 if (source == null || !nodeIds.contains(source)) {
                     problems.add(ValidationProblem.error(ProblemIds.BPMN_EDGE_SOURCE_UNKNOWN,
-                            "Edge '" + edgeId + "' source '" + source + "' is not a node"));
+                            source == null ? "Edge '" + edgeId + "' is missing its source"
+                                : "Edge '" + edgeId + "' source '" + source
+                                        + "' is not a node"));
                 }
                 if (target == null || !nodeIds.contains(target)) {
                     problems.add(ValidationProblem.error(ProblemIds.BPMN_EDGE_TARGET_UNKNOWN,
-                            "Edge '" + edgeId + "' target '" + target + "' is not a node"));
+                            target == null ? "Edge '" + edgeId + "' is missing its target"
+                                : "Edge '" + edgeId + "' target '" + target
+                                        + "' is not a node"));
                 }
                 if ("message".equals(JsonNodes.text(edge, "kind"))
                         && source != null && target != null) {
@@ -187,10 +235,13 @@ public class BpmnValidator {
                 }
             }
         }
+        validateReachability(nodesById, typesById, edges, problems);
     }
 
     private void validateExtended(String tenantId, Map<String, JsonNode> nodesById,
-            Map<String, String> typesById, List<ValidationProblem> problems) {
+            Map<String, String> typesById, String xml,
+            List<ValidationProblem> problems) {
+        Set<String> xmlServiceImplIds = xmlServiceImplementationIds(xml);
         for (Map.Entry<String, JsonNode> entry : nodesById.entrySet()) {
             String id = entry.getKey();
             JsonNode node = entry.getValue();
@@ -234,6 +285,45 @@ public class BpmnValidator {
                 problems.add(ValidationProblem.warning(
                         ProblemIds.BPMN_SLA_REFERENCE_NOT_FOUND,
                         "Node '" + id + "' SLA reference '" + slaKey
+                                + "' not found in this tenant"));
+            }
+            if ("servicetask".equals(type)
+                    && !hasServiceImplementation(node)
+                    && !xmlServiceImplIds.contains(id)) {
+                // Enterprise validation [docs]: a service task needs an
+                // implementation (class, delegateExpression, type,
+                // operation or expression); deploy rejects it without
+                // one, so validate must reject it first (§7.1).
+                problems.add(ValidationProblem.error(
+                        ProblemIds.BPMN_SERVICE_IMPLEMENTATION_MISSING,
+                        "Service task '" + id + "' has no implementation "
+                                + "(class, delegate expression, type, "
+                                + "operation, expression or service "
+                                + "reference); deploy is blocked until "
+                                + "one is set"));
+            }
+            validateExpressionFields(id, node, problems);
+            validateTimer(id, type, node, problems);
+            String formKey = propsText(node, "formKey");
+            if (formKey != null && !formKey.contains("${")
+                    && tenantId != null && formRepository != null
+                    && formRepository
+                            .findFirstByTenantIdAndFormKeyOrderByVersionDesc(
+                                    tenantId, formKey).isEmpty()) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_FORM_REFERENCE_NOT_FOUND,
+                        "Node '" + id + "' form reference '" + formKey
+                                + "' not found in this tenant"));
+            }
+            String serviceKey = propsText(node, "serviceKey");
+            if (serviceKey != null && !serviceKey.contains("${")
+                    && tenantId != null && serviceRepository != null
+                    && serviceRepository
+                            .findFirstByTenantIdAndServiceKeyOrderByVersionDesc(
+                                    tenantId, serviceKey).isEmpty()) {
+                problems.add(ValidationProblem.warning(
+                        ProblemIds.BPMN_SERVICE_REFERENCE_NOT_FOUND,
+                        "Node '" + id + "' service reference '" + serviceKey
                                 + "' not found in this tenant"));
             }
             if ("callactivity".equals(type)
@@ -697,14 +787,347 @@ public class BpmnValidator {
                                 + "a boolean"));
             }
         }
+        // XML-side conditions/timers: the engine parses these at
+        // runtime, so a malformed one must fail validate even when the
+        // editor content does not carry it (§7.1).
+        xmlInspector.childTextsByParentId(xml, "conditionExpression")
+                .forEach((flowId, condition) ->
+                        ExpressionSyntaxChecker.conditionProblem(condition)
+                                .ifPresent(reason -> problems.add(
+                                        ValidationProblem.error(
+                                                ProblemIds.BPMN_CONDITION_INVALID,
+                                                "Sequence flow '" + flowId
+                                                        + "' XML condition '"
+                                                        + condition
+                                                        + "' is not a valid "
+                                                        + "expression: "
+                                                        + reason))));
+        for (String timerElement : List.of(
+                "timeDuration", "timeDate", "timeCycle")) {
+            xmlInspector.childTextsByParentId(xml, timerElement)
+                    .forEach((eventId, value) -> {
+                        if (!isValidTimerValue(value)) {
+                            problems.add(ValidationProblem.error(
+                                    ProblemIds.BPMN_TIMER_INVALID,
+                                    "Timer event '" + eventId + "' "
+                                            + timerElement + " '" + value
+                                            + "' is not an ISO-8601 "
+                                            + "duration/date/cycle or a "
+                                            + "valid expression"));
+                        }
+                    });
+        }
         if (key != null) {
             var processId = xmlInspector.firstElementId(xml, "process");
             if (processId.isEmpty() || !processId.get().equals(key)) {
-                problems.add(ValidationProblem.warning(ProblemIds.XML_ID_MISMATCH,
+                // Error, not warning: deploy registers the definition
+                // under the XML process id, so a mismatch deploys
+                // "successfully" under a key start-by-key cannot find
+                // (and can shadow the process that owns that id).
+                problems.add(ValidationProblem.error(ProblemIds.XML_ID_MISMATCH,
                         "BPMN process id '" + processId.orElse("<none>")
-                                + "' differs from key '" + key + "'"));
+                                + "' differs from key '" + key
+                                + "'; deploy would register it under the "
+                                + "XML id and start by key would fail"));
             }
         }
+    }
+
+
+    /** Normalized editor/XML node types this validator knows. */
+    private static final Set<String> KNOWN_TYPES = Set.of(
+            "startevent", "messagestart", "timerstart", "signalstart",
+            "escalationstart", "conditionalstart", "multiplestart",
+            "intermediatemessage", "intermediatetimer", "signalcatch",
+            "signalthrow", "escalationthrow", "conditionalcatch",
+            "linkcatch", "linkthrow", "multiplecatch",
+            "parallelmultiplecatch", "intermediatecatchevent",
+            "intermediatethrowevent",
+            "boundarytimer", "boundaryerror", "boundarymessage",
+            "boundarycompensation", "boundarysignal", "boundaryescalation",
+            "boundaryconditional", "boundarycancel", "multipleboundary",
+            "boundaryevent",
+            "endevent", "errorend", "terminateend", "compensateend",
+            "cancelend", "start", "end",
+            "task", "usertask", "humantask", "servicetask", "scripttask",
+            "dmntask", "businessruletask", "callactivity", "sendtask",
+            "receivetask", "manualtask", "audittask",
+            "exclusivegateway", "parallelgateway", "inclusivegateway",
+            "eventgateway", "complexgateway", "gateway",
+            "subprocess", "adhocsubprocess", "transaction", "pool", "lane",
+            "dataobject", "datastore", "datainput", "dataoutput",
+            "textannotation", "group",
+            "choreographytask", "subchoreography", "callchoreography",
+            "conversation", "subconversation", "callconversation");
+
+    /** Types that never need an incoming sequence flow. */
+    private static final Set<String> REACHABILITY_EXEMPT = Set.of(
+            "pool", "lane", "dataobject", "datastore", "datainput",
+            "dataoutput", "textannotation", "group", "conversation",
+            "subconversation", "callconversation", "choreographytask",
+            "subchoreography", "callchoreography", "linkcatch");
+
+    /**
+     * A flow node no sequence flow reaches from a start event never
+     * executes; Enterprise validation checks incoming/outgoing flows
+     * [docs]. Warning (the model still deploys), naming the node.
+     * Boundary events are reached through their host, subprocess
+     * children through the subprocess start, ad-hoc children freely.
+     */
+    private void validateReachability(Map<String, JsonNode> nodesById,
+            Map<String, String> typesById, JsonNode edges,
+            List<ValidationProblem> problems) {
+        Map<String, List<String>> outgoing = new HashMap<>();
+        if (edges != null) {
+            for (JsonNode edge : edges) {
+                String kind = JsonNodes.text(edge, "kind");
+                if (kind != null && !"sequence".equals(kind)) {
+                    continue;
+                }
+                String source = JsonNodes.text(edge, "source");
+                String target = JsonNodes.text(edge, "target");
+                if (source != null && target != null) {
+                    outgoing.computeIfAbsent(source,
+                            k -> new ArrayList<>()).add(target);
+                }
+            }
+        }
+        Set<String> reachable = new HashSet<>();
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (Map.Entry<String, JsonNode> entry : nodesById.entrySet()) {
+                String id = entry.getKey();
+                if (reachable.contains(id)) {
+                    continue;
+                }
+                String type = typesById.get(id);
+                JsonNode node = entry.getValue();
+                String parentId = propsText(node, "parentId");
+                String parentType = parentId == null ? null
+                        : typesById.get(parentId);
+                boolean root = (type.contains("start")
+                        && (parentId == null
+                                || "pool".equals(parentType)
+                                || "lane".equals(parentType)
+                                || reachable.contains(parentId)))
+                        // Event subprocess: triggered by its start
+                        // event, never by an incoming sequence flow.
+                        || propsFlag(node, "eventSubProcess");
+                boolean boundary = type.contains("boundary");
+                String hostId = propsText(node, "hostId");
+                if (hostId == null) {
+                    hostId = JsonNodes.text(node, "attachedTo");
+                }
+                boolean viaHost = boundary && hostId != null
+                        && reachable.contains(hostId);
+                boolean viaParent = parentId != null
+                        && reachable.contains(parentId)
+                        && ("adhocsubprocess".equals(typesById.get(parentId))
+                                || type.contains("start"));
+                boolean viaEdge = outgoing.entrySet().stream().anyMatch(
+                        e -> reachable.contains(e.getKey())
+                                && e.getValue().contains(id));
+                if (root || viaHost || viaParent || viaEdge) {
+                    reachable.add(id);
+                    changed = true;
+                }
+            }
+        }
+        for (Map.Entry<String, JsonNode> entry : nodesById.entrySet()) {
+            String id = entry.getKey();
+            String type = typesById.get(id);
+            if (reachable.contains(id) || REACHABILITY_EXEMPT.contains(type)
+                    || !KNOWN_TYPES.contains(type)) {
+                continue;
+            }
+            problems.add(ValidationProblem.warning(
+                    ProblemIds.BPMN_NODE_UNREACHABLE,
+                    "Node '" + id + "' (" + type + ") is not reachable "
+                            + "from any start event; it will never run"));
+        }
+    }
+
+    /** Content-side service-task implementation (any one suffices). */
+    private boolean hasServiceImplementation(JsonNode node) {
+        for (String field : List.of("delegateExpression", "delegate",
+                "className", "javaClass", "expression", "type",
+                "operation", "operationKey", "serviceKey",
+                "notificationKey", "customEventKey", "automationKind",
+                "documentTemplateKey")) {
+            // 'type' on the node itself is the node type, not an
+            // implementation type: only props.type counts.
+            String value = "type".equals(field)
+                    ? (node.hasNonNull("props")
+                            ? JsonNodes.text(node.get("props"), field) : null)
+                    : propsText(node, field);
+            if (value != null && !value.isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Service-task ids whose XML element carries an implementation. */
+    private Set<String> xmlServiceImplementationIds(String xml) {
+        if (xml == null || xml.isBlank()) {
+            return Set.of();
+        }
+        Set<String> ids = new HashSet<>();
+        for (var attrs : xmlInspector.elementAttributes(xml, "serviceTask")) {
+            String id = attrs.get("id");
+            if (id == null) {
+                continue;
+            }
+            boolean implemented = attrs.keySet().stream().anyMatch(name -> {
+                String local = name.substring(name.lastIndexOf(':') + 1);
+                return Set.of("class", "delegateExpression", "type",
+                        "operation", "expression").contains(local)
+                        && !attrs.get(name).isBlank();
+            });
+            if (implemented) {
+                ids.add(id);
+            }
+        }
+        // sr:service / notification extension references are the
+        // editor's service-registry implementation marker.
+        if (xml.contains(":service ") || xml.contains(":service>")
+                || xml.contains("serviceRegistryTask")) {
+            for (var attrs : xmlInspector.elementAttributes(
+                    xml, "serviceTask")) {
+                if (attrs.get("id") != null) {
+                    ids.add(attrs.get("id"));
+                }
+            }
+        }
+        return ids;
+    }
+
+    private static final List<String> EXPRESSION_FIELDS = List.of(
+            "assignee", "delegateExpression", "candidateUsers",
+            "candidateGroups", "dueDate", "conditionExpression",
+            "miCompletionCondition", "loopCondition",
+            "adHocCompletionCondition", "priority");
+
+    /** ${...} fields whose body must parse before runtime sees it. */
+    private void validateExpressionFields(String id, JsonNode node,
+            List<ValidationProblem> problems) {
+        for (String field : EXPRESSION_FIELDS) {
+            String value = propsText(node, field);
+            if (value == null
+                    || !(value.contains("${") || value.contains("#{"))) {
+                continue;
+            }
+            // Embedded text (e.g. a due-date label) is not a whole
+            // expression; only a field that is one wrapper is checked
+            // as a condition, other wrappers are checked inner-only.
+            String trimmed = value.trim();
+            if (trimmed.startsWith("${") || trimmed.startsWith("#{")) {
+                ExpressionSyntaxChecker.conditionProblem(trimmed)
+                        .ifPresent(reason -> problems.add(
+                                ValidationProblem.error(
+                                        ProblemIds.BPMN_EXPRESSION_INVALID,
+                                        "Node '" + id + "' " + field + " '"
+                                                + value + "' is not a "
+                                                + "valid expression: "
+                                                + reason)));
+            }
+        }
+    }
+
+    private void validateTimer(String id, String type, JsonNode node,
+            List<ValidationProblem> problems) {
+        for (String field : List.of("timerDuration", "timerDate",
+                "timerCycle")) {
+            String value = propsText(node, field);
+            if (value != null && !isValidTimerValue(value)) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.BPMN_TIMER_INVALID,
+                        "Node '" + id + "' (" + type + ") " + field + " '"
+                                + value + "' is not an ISO-8601 "
+                                + "duration/date/cycle or a valid "
+                                + "expression"));
+            }
+        }
+        String definitions = propsText(node, "eventDefinitions");
+        if (definitions != null) {
+            for (String entry : definitions.split(";")) {
+                String[] parts = entry.trim().split(":", 2);
+                if (parts.length == 2
+                        && "timer".equalsIgnoreCase(parts[0].trim())
+                        && !isValidTimerValue(parts[1].trim())) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.BPMN_TIMER_INVALID,
+                            "Node '" + id + "' timer definition '"
+                                    + parts[1].trim() + "' is not an "
+                                    + "ISO-8601 duration/date/cycle or a "
+                                    + "valid expression"));
+                }
+                if (parts.length == 2
+                        && "conditional".equalsIgnoreCase(parts[0].trim())) {
+                    ExpressionSyntaxChecker.conditionProblem(parts[1].trim())
+                            .ifPresent(reason -> problems.add(
+                                    ValidationProblem.error(
+                                            ProblemIds.BPMN_CONDITION_INVALID,
+                                            "Node '" + id + "' conditional "
+                                                    + "definition '"
+                                                    + parts[1].trim()
+                                                    + "' is not a valid "
+                                                    + "expression: "
+                                                    + reason)));
+                }
+            }
+        }
+    }
+
+    /**
+     * ISO-8601 duration (PT4H, P1DT2H), period, date/time, repeating
+     * cycle (R3/PT10H, R/2026-01-01T00:00:00Z/PT1H), a cron-like cycle,
+     * or a ${...} expression that parses.
+     */
+    static boolean isValidTimerValue(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String trimmed = value.trim();
+        if (trimmed.startsWith("${") || trimmed.startsWith("#{")) {
+            return ExpressionSyntaxChecker.conditionProblem(trimmed)
+                    .isEmpty();
+        }
+        if (trimmed.startsWith("R")) {
+            String[] parts = trimmed.split("/");
+            return parts.length >= 2
+                    && parts[0].matches("R\\d*")
+                    && isValidTimerValue(parts[parts.length - 1]);
+        }
+        try {
+            java.time.Duration.parse(trimmed);
+            return true;
+        } catch (RuntimeException ignored) {
+            // fall through to the other ISO-8601 shapes
+        }
+        try {
+            java.time.Period.parse(trimmed);
+            return true;
+        } catch (RuntimeException ignored) {
+            // fall through
+        }
+        for (java.time.format.DateTimeFormatter formatter : List.of(
+                java.time.format.DateTimeFormatter.ISO_INSTANT,
+                java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME,
+                java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME,
+                java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)) {
+            try {
+                formatter.parse(trimmed);
+                return true;
+            } catch (RuntimeException ignored) {
+                // try the next shape
+            }
+        }
+        // Cron-like cycle (Flowable timeCycle accepts cron): 6-7 fields
+        // of digits, *, /, -, comma or month/weekday names.
+        return trimmed.matches(
+                "[0-9A-Za-z*,/\\-?LW#]+(\\s+[0-9A-Za-z*,/\\-?LW#]+){5,6}");
     }
 
     /** {@code bpmn:StartEvent} / {@code startEvent} / {@code start} -> {@code startevent} etc. */

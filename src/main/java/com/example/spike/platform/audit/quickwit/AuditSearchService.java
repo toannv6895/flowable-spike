@@ -390,9 +390,14 @@ public class AuditSearchService {
                         root.get("createdAt"), filters.to()));
             }
             if (filters.q() != null && !filters.q().isBlank()) {
-                predicates.add(cb.like(cb.lower(root.get("detail")),
-                        "%" + escapeLike(filters.q().trim().toLowerCase())
-                                + "%", '\\'));
+                String like = "%" + escapeLike(
+                        filters.q().trim().toLowerCase()) + "%";
+                predicates.add(cb.or(
+                        cb.like(cb.lower(root.get("detail")), like, '\\'),
+                        cb.like(cb.lower(root.get("action")), like, '\\'),
+                        cb.like(cb.lower(root.get("actor")), like, '\\'),
+                        cb.like(cb.lower(root.get("resourceId")), like,
+                                '\\')));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
@@ -425,9 +430,16 @@ public class AuditSearchService {
             params.add(Timestamp.from(filters.to()));
         }
         if (filters.q() != null && !filters.q().isBlank()) {
-            sql.append(" and lower(detail) like ? escape '\\'");
-            params.add("%" + escapeLike(filters.q().trim().toLowerCase())
-                    + "%");
+            String like = "%" + escapeLike(
+                    filters.q().trim().toLowerCase()) + "%";
+            sql.append(" and (lower(detail) like ? escape '\\'"
+                    + " or lower(action) like ? escape '\\'"
+                    + " or lower(actor) like ? escape '\\'"
+                    + " or lower(resource_id) like ? escape '\\')");
+            params.add(like);
+            params.add(like);
+            params.add(like);
+            params.add(like);
         }
         return new Where(sql.toString(), params.toArray());
     }

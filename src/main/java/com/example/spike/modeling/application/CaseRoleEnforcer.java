@@ -54,11 +54,10 @@ public class CaseRoleEnforcer {
             return List.of();
         }
         Set<String> groups = callerGroups == null ? Set.of() : callerGroups;
-        if (groups.isEmpty()
-                || groups.contains(ModelingDefaults.PERMISSION_ADMIN)) {
+        if (groups.contains(ModelingDefaults.PERMISSION_ADMIN)) {
             return List.of("Case roles " + refs + " on plan item '"
                     + planItemDefinitionId + "' were not enforced for "
-                    + action + ": dev/system or admin caller (partial)");
+                    + action + ": admin caller (partial)");
         }
         Map<String, Set<String>> roleGroups = parseCaseRoles(definition);
         Set<String> allowedGroups = new LinkedHashSet<>();
@@ -83,6 +82,57 @@ public class CaseRoleEnforcer {
                                         + "nobody: " + unmapped + ")")
                         + "; caller groups " + groups + " do not include "
                         + "any of them");
+    }
+
+    /**
+     * True when the caller may act on the target: no role refs, an
+     * explicit admin group, or a group mapped to a referenced role.
+     * Used to hide actions the caller cannot perform from case views.
+     */
+    public boolean canAct(ModelingDefinition definition,
+                          String planItemDefinitionId,
+                          Set<String> callerGroups) {
+        Set<String> refs = roleRefs(definition, planItemDefinitionId);
+        if (refs.isEmpty()) {
+            return true;
+        }
+        Set<String> groups = callerGroups == null ? Set.of() : callerGroups;
+        if (groups.contains(ModelingDefaults.PERMISSION_ADMIN)) {
+            return true;
+        }
+        Map<String, Set<String>> roleGroups = parseCaseRoles(definition);
+        return refs.stream()
+                .flatMap(ref -> roleGroups.getOrDefault(ref, Set.of()).stream())
+                .anyMatch(groups::contains);
+    }
+
+    /**
+     * Case-level access: when the model declares case roles, reading or
+     * terminating the case requires membership in at least one mapped
+     * role group (admin passes). No declared roles = no restriction.
+     */
+    public boolean canAccessCase(ModelingDefinition definition,
+                                 Set<String> callerGroups) {
+        Map<String, Set<String>> roleGroups = parseCaseRoles(definition);
+        if (roleGroups.isEmpty()) {
+            return true;
+        }
+        Set<String> groups = callerGroups == null ? Set.of() : callerGroups;
+        if (groups.contains(ModelingDefaults.PERMISSION_ADMIN)) {
+            return true;
+        }
+        return roleGroups.values().stream().flatMap(Set::stream)
+                .anyMatch(groups::contains);
+    }
+
+    /** Throws 403 when {@link #canAccessCase} is false. */
+    public void enforceCaseAccess(ModelingDefinition definition,
+                                  Set<String> callerGroups, String action) {
+        if (!canAccessCase(definition, callerGroups)) {
+            throw new ModelingException(ErrorCodes.CASE_ROLE_FORBIDDEN, 403,
+                    "Case role check failed for " + action
+                            + ": caller is not in any case role of this case");
+        }
     }
 
     /** Role names referenced by the target node (and its table owner). */

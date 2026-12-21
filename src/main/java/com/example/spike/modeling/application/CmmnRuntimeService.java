@@ -11,7 +11,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
+import com.example.spike.decisionservice.application.DecisionServiceExecutionService;
 import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.notification.domain.SrReferenceKeys;
+import com.example.spike.platform.audit.AuditDefaults;
+import com.example.spike.platform.audit.UnifiedAuditService;
 import com.example.spike.history.application.HistoryLevelConfigService;
 import com.example.spike.history.domain.HistoryConstants;
 import com.example.spike.design.application.SequenceService;
@@ -19,6 +23,7 @@ import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.domain.ModelingDefaults;
 import com.example.spike.modeling.domain.ModelingTypes;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.cmmn.api.DynamicCmmnService;
@@ -29,7 +34,10 @@ import org.flowable.cmmn.api.runtime.PlanItemDefinitionType;
 import org.flowable.cmmn.api.runtime.PlanItemInstance;
 import org.flowable.cmmn.api.runtime.PlanItemInstanceState;
 import org.flowable.cmmn.model.CmmnModel;
+import org.flowable.cmmn.api.CmmnHistoryService;
+import org.flowable.cmmn.api.history.HistoricCaseInstance;
 import org.flowable.cmmn.model.PlanItemDefinition;
+import org.flowable.common.engine.impl.identity.Authentication;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 
@@ -40,8 +48,12 @@ import org.springframework.stereotype.Service;
  * discretionary items), triggering a user event listener, and planning a
  * discretionary item (enable + start, so it becomes a real plan item
  * instance). Deploy always publishes the latest saved XML as a new engine
- * version; start deploys first only when the key is not deployed yet in
- * the caller's tenant. Cases deploy/start under the explicit engine
+ * version and is a deliberate, separate action: start never deploys.
+ * Start runs the latest deployed definition, so a saved-but-undeployed
+ * draft (even a broken one) cannot change or block runtime; a model that
+ * was never deployed fails with 409 telling the caller to deploy first
+ * (Flowable docs: Design model versioning is independent of engine
+ * definition versioning; starting uses the latest deployed definition). Cases deploy/start under the explicit engine
  * tenant (including {@code default}) so event-registry subscriptions
  * match channel publishes; legacy blank-tenant cases stay readable in
  * the default tenant, and another tenant's case reads as 404.
@@ -70,6 +82,15 @@ public class CmmnRuntimeService {
                                List<String> warnings) {
     }
 
+    private static final String SAVED_VERSION_MARKER = "#saved-v";
+
+    /** Per-business-key start locks: check-then-start must be atomic
+     *  so two concurrent starts cannot both pass the uniqueness
+     *  check and create duplicate cases with one business key. */
+    private static final java.util.concurrent.ConcurrentHashMap<String, Object>
+            BUSINESS_KEY_LOCKS =
+                    new java.util.concurrent.ConcurrentHashMap<>();
+
     public record StartResult(String caseInstanceId, String caseDefinitionKey,
                               List<String> warnings,
                               String sequenceValue, String businessKey) {
@@ -81,7 +102,9 @@ public class CmmnRuntimeService {
                                String stageInstanceId, String stageDefinitionId,
                                String stageName, boolean discretionary,
                                String lifecycleTransition,
-                               String lifecyclePreset) {
+                               String lifecyclePreset,
+                               Integer order, boolean alternate,
+                               boolean entered) {
     }
 
     /** Case runtime snapshot returned by the view and by both actions. */
@@ -94,6 +117,7 @@ public class CmmnRuntimeService {
                            List<PlanItemView> planItems,
                            List<PlanItemView> userEvents,
                            List<PlanItemView> discretionaryItems,
+                           List<PlanItemView> startableItems,
                            List<String> warnings) {
     }
 
@@ -102,57 +126,68 @@ public class CmmnRuntimeService {
     // Fully qualified: this class shares the Flowable service's simple name.
     private final org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService;
     private final DynamicCmmnService dynamicCmmnService;
-    private final DiscretionaryItemCompiler discretionaryItemCompiler;
-    private final CaseFileCompiler caseFileCompiler;
+    private final CmmnDeployCompiler deployCompiler;
     private final SecurityPolicyService securityPolicyService;
     private final CmmnConditionEvaluator conditionEvaluator;
     private final CaseRoleEnforcer caseRoleEnforcer;
     private final GenericEventListenerRegistrar eventListenerRegistrar;
-    private final HttpTaskCompiler httpTaskCompiler;
-    private final ModelTypeTaskCompiler modelTypeTaskCompiler;
     private final ModelingValidationService validationService;
     private final SequenceService sequenceService;
     private final AbacResourceService abacResources;
     private final HistoryLevelConfigService historyLevels;
+    private final CaseDataContractEnforcer dataContractEnforcer;
+    private final CmmnHistoryService cmmnHistoryService;
+    private final UnifiedAuditService auditService;
+    private final DecisionServiceExecutionService decisionServices;
 
     public CmmnRuntimeService(ModelingDefinitionService definitionService,
                               CmmnRepositoryService cmmnRepositoryService,
                               org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService,
                               DynamicCmmnService dynamicCmmnService,
-                              DiscretionaryItemCompiler discretionaryItemCompiler,
-                              CaseFileCompiler caseFileCompiler,
+                              CmmnDeployCompiler deployCompiler,
                               SecurityPolicyService securityPolicyService,
                               CmmnConditionEvaluator conditionEvaluator,
                               CaseRoleEnforcer caseRoleEnforcer,
                               GenericEventListenerRegistrar eventListenerRegistrar,
-                              HttpTaskCompiler httpTaskCompiler,
-                              ModelTypeTaskCompiler modelTypeTaskCompiler,
                               ModelingValidationService validationService,
                               SequenceService sequenceService,
                               AbacResourceService abacResources,
-                              HistoryLevelConfigService historyLevels) {
+                              HistoryLevelConfigService historyLevels,
+                              CaseDataContractEnforcer dataContractEnforcer,
+                              CmmnHistoryService cmmnHistoryService,
+                              UnifiedAuditService auditService,
+                              DecisionServiceExecutionService decisionServices) {
         this.definitionService = definitionService;
         this.cmmnRepositoryService = cmmnRepositoryService;
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.dynamicCmmnService = dynamicCmmnService;
-        this.discretionaryItemCompiler = discretionaryItemCompiler;
-        this.caseFileCompiler = caseFileCompiler;
+        this.deployCompiler = deployCompiler;
         this.securityPolicyService = securityPolicyService;
         this.conditionEvaluator = conditionEvaluator;
         this.caseRoleEnforcer = caseRoleEnforcer;
         this.eventListenerRegistrar = eventListenerRegistrar;
-        this.httpTaskCompiler = httpTaskCompiler;
-        this.modelTypeTaskCompiler = modelTypeTaskCompiler;
         this.validationService = validationService;
         this.sequenceService = sequenceService;
         this.abacResources = abacResources;
         this.historyLevels = historyLevels;
+        this.dataContractEnforcer = dataContractEnforcer;
+        this.cmmnHistoryService = cmmnHistoryService;
+        this.auditService = auditService;
+        this.decisionServices = decisionServices;
     }
 
     public DeployResult deploy(String tenantId, String key) {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
-        validationService.requireAssignmentDeployable(tenantId, definition);
+        List<String> validationWarnings = validationService
+                .requireDeployable(tenantId, definition);
+        // A decision task referencing a decision service runs the
+        // DMN models that service packages; publish any that only
+        // exist as models (seed service on a fresh stack) now, like
+        // decision-service deploy/evaluate do, so a clean validate
+        // means the deployed case can actually start (§7.1).
+        ensureDecisionServicesDeployed(tenantId, definition,
+                ErrorCodes.DEPLOY_FAILED, "deploy");
         String xml = requireXml(definition);
         // OMG case file is not run by the OSS CMMN engine: compile
         // items to case variables + variable-listener sentries +
@@ -163,11 +198,12 @@ public class CmmnRuntimeService {
             // level as the engine historyLevel extension element.
             String compiled = historyLevels.applyToXml(tenantId,
                     HistoryConstants.KIND_CMMN, key,
-                    modelTypeTaskCompiler.compile(httpTaskCompiler
-                            .compile(discretionaryItemCompiler.compile(
-                                    caseFileCompiler.compile(xml)))));
+                    deployCompiler.compile(xml));
             var builder = cmmnRepositoryService.createDeployment()
-                    .name(key)
+                    // Marker of the saved definition version this
+                    // deployment carries, so start can tell a stale
+                    // deployment from the latest saved model.
+                    .name(key + SAVED_VERSION_MARKER + definition.version())
                     .addString(key + ".cmmn", compiled);
             // Explicit engine tenant (incl. "default"): event-registry
             // subscriptions are tenant-scoped and channels publish
@@ -183,15 +219,19 @@ public class CmmnRuntimeService {
             // Generic event listeners only fire when their event/channel
             // are registered in the Event Registry; ensure that here
             // and warn (not fail) when a piece is still missing.
-            List<String> warnings = eventListenerRegistrar
-                    .ensureRegistered(tenantId, definition);
+            List<String> warnings = new ArrayList<>(validationWarnings);
+            warnings.addAll(eventListenerRegistrar
+                    .ensureRegistered(tenantId, definition));
             return new DeployResult(deployment.getId(), key, version,
                     warnings);
         } catch (ModelingException e) {
             throw e;
         } catch (RuntimeException e) {
             throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
-                    "CMMN deploy failed for '" + key + "': " + e.getMessage());
+                    "CMMN deploy failed for '" + key + "': "
+                            + ModelingErrorMessages.clean(e.getMessage(),
+                                    "the model XML could not be deployed; "
+                                            + "check the XML and try again"));
         }
     }
 
@@ -219,39 +259,94 @@ public class CmmnRuntimeService {
      */
     public StartResult start(String tenantId, String key, Map<String, Object> variables,
                              Set<String> callerGroups, String callerUserId) {
+        Object businessKeyValue = variables == null ? null
+                : variables.get("businessKey");
+        if (businessKeyValue instanceof String text && !text.isBlank()) {
+            Object lock = BUSINESS_KEY_LOCKS.computeIfAbsent(
+                    effectiveTenant(tenantId) + "|" + key + "|"
+                            + text.trim(), ignored -> new Object());
+            synchronized (lock) {
+                return startInternal(tenantId, key, variables,
+                        callerGroups, callerUserId);
+            }
+        }
+        return startInternal(tenantId, key, variables, callerGroups,
+                callerUserId);
+    }
+
+    private StartResult startInternal(String tenantId, String key,
+            Map<String, Object> variables, Set<String> callerGroups,
+            String callerUserId) {
         // 404 for another tenant's (or a missing) definition before touching the engine.
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
-        List<String> warnings = new ArrayList<>(
-                securityPolicyService.enforce(tenantId, callerUserId, callerGroups,
-                        SecurityPolicyKeys.all(definition), "case start"));
-        // Case sequence [observed casesequence]: fail closed before
-        // any deploy side effect when the referenced sequence has no
-        // definition; the value itself is allocated below.
-        CaseSequence caseSequence = caseSequence(definition);
+        // Deploy is deliberate and separate from start: run the latest
+        // deployed definition only. A newer saved draft must neither
+        // leak into runtime nor block start when it is broken.
+        CaseDefinition deployed = latestDeployed(tenantId, key);
+        if (deployed == null) {
+            throw new ModelingException(ErrorCodes.NOT_DEPLOYED, 409,
+                    "Case model '" + key + "' has not been deployed yet; "
+                            + "deploy it before starting a case");
+        }
+        Integer deployedSaved = deployedSavedVersion(deployed);
+        boolean draftAhead = deployedSaved != null
+                && deployedSaved < definition.version();
+        List<String> warnings = new ArrayList<>();
+        if (draftAhead) {
+            warnings.add("A newer saved draft (v" + definition.version()
+                    + ") has not been deployed; the case started on "
+                    + "deployed version " + deployed.getVersion());
+        }
+        // The deployed saved version governs start (policy, sequence,
+        // data contract, event listeners): a newer undeployed draft
+        // must neither leak its configuration into runtime nor switch
+        // the deployed version's controls off (fail-closed).
+        ModelingDefinition governing =
+                governingDefinition(tenantId, deployed, definition);
+        warnings.addAll(securityPolicyService.enforce(tenantId,
+                callerUserId, callerGroups,
+                SecurityPolicyKeys.all(governing), "case start"));
+        // Case sequence [observed casesequence]: fail closed when
+        // the referenced sequence has no definition; the value
+        // itself is allocated below.
+        CaseSequence caseSequence = caseSequence(governing);
         if (caseSequence != null) {
             sequenceService.requireDefined(tenantId, caseSequence.key());
         }
-        if (latestDeployed(tenantId, key) == null) {
-            warnings.addAll(deploy(tenantId, key).warnings());
-        } else {
-            warnings.addAll(eventListenerRegistrar
-                    .ensureRegistered(tenantId, definition));
-        }
+        // Data contract first: no start side effect on violation.
+        dataContractEnforcer.enforce(governing, variables);
+        warnings.addAll(eventListenerRegistrar
+                .ensureRegistered(tenantId, governing));
+        requireDecisionReferences(tenantId, governing);
+        // Before the engine start command, not inside it: the
+        // decision-service delegate's evaluate cannot deploy its
+        // packaged DMN mid-command and then see it, so a case
+        // deployed before this ensure existed (or whose packaged
+        // DMN was undeployed since) would fail its first start
+        // despite a clean validate. Idempotent when already
+        // deployed; fail-closed when the service/DMN is missing in
+        // this tenant, before any case is created.
+        ensureDecisionServicesDeployed(tenantId, governing,
+                ErrorCodes.START_FAILED, "start");
         try {
             Map<String, Object> startVariables = new LinkedHashMap<>(
                     variables == null ? Map.of() : variables);
-            // Approval entry criteria read ${outcome == ...} before the
-            // approval task completes; seed it so the engine can evaluate
-            // the sentry at case start instead of failing on an unknown
-            // variable. The form submission overwrites it on completion.
-            if (definition.content() != null
-                    && definition.content().toString().contains("outcome")) {
+            // Sentry if-parts are evaluated at case start, before any
+            // task could set the variables they read (e.g. an entry
+            // criterion ${approved == true}); seed every referenced
+            // variable with a type-appropriate empty value so start
+            // does not fail on an unknown property. Explicit start
+            // variables win; form/task completion overwrites the seed.
+            SentryVariableSeeder.seedMissing(startVariables,
+                    governing.content(), deployedXml(deployed));
+            if (governing.content() != null
+                    && governing.content().toString().contains("outcome")) {
                 startVariables.putIfAbsent("outcome", "");
             }
             if (callerUserId != null && !callerUserId.isBlank()) {
                 startVariables.putIfAbsent("initiator", callerUserId);
-                String initiatorVariable = initiatorVariable(definition);
+                String initiatorVariable = initiatorVariable(governing);
                 if (initiatorVariable != null) {
                     startVariables.putIfAbsent(initiatorVariable, callerUserId);
                 }
@@ -274,6 +369,9 @@ public class CmmnRuntimeService {
                     businessKey = sequenceValue;
                 }
             }
+            if (businessKey != null) {
+                requireBusinessKeyFree(tenantId, key, businessKey);
+            }
             var builder = cmmnRuntimeService.createCaseInstanceBuilder()
                     .caseDefinitionKey(key)
                     .variables(startVariables);
@@ -281,24 +379,110 @@ public class CmmnRuntimeService {
                 builder.businessKey(businessKey);
             }
             builder.tenantId(effectiveTenant(tenantId));
-            CaseInstance instance = builder.start();
+            // The caller is the case starter (startedBy), not the
+            // anonymous engine identity.
+            String previousUser = Authentication.getAuthenticatedUserId();
+            if (callerUserId != null && !callerUserId.isBlank()) {
+                Authentication.setAuthenticatedUserId(callerUserId);
+            }
+            CaseInstance instance;
+            try {
+                instance = builder.start();
+            } finally {
+                Authentication.setAuthenticatedUserId(previousUser);
+            }
             return new StartResult(instance.getId(),
                     instance.getCaseDefinitionKey(), warnings,
                     sequenceValue, instance.getBusinessKey());
+        } catch (ModelingException e) {
+            throw e;
         } catch (RuntimeException e) {
             throw new ModelingException(ErrorCodes.START_FAILED, 422,
-                    "Case start failed for '" + key + "': " + e.getMessage());
+                    "This case could not be started: "
+                            + startFailureMessage(e, governing));
         }
     }
 
     /** Runtime snapshot of one case in the caller's tenant; 404 otherwise. */
     public CaseView caseView(String tenantId, String caseInstanceId) {
-        return caseView(tenantId, caseInstanceId, List.of());
+        return caseView(tenantId, caseInstanceId, Set.of());
+    }
+
+    /**
+     * As {@link #caseView(String, String)}, filtered for the caller:
+     * user events and discretionary items the caller's case roles do
+     * not allow are hidden, and discretionary items whose applicability
+     * rule is false do not appear as available anywhere in the view.
+     * A case that already ended returns its historic snapshot with a
+     * completed/terminated state instead of 404.
+     */
+    public CaseView caseView(String tenantId, String caseInstanceId,
+                             Set<String> callerGroups) {
+        return caseView(tenantId, caseInstanceId, List.of(), callerGroups);
+    }
+
+    /**
+     * Read view for an identified caller: the case security policy and
+     * declared case roles gate the whole snapshot (variables included);
+     * access-design alone does not read runtime data of a restricted
+     * case. The case starter (participant) always reads their case.
+     */
+    public CaseView caseView(String tenantId, String caseInstanceId,
+                             Set<String> callerGroups, String callerUserId) {
+        CaseInstance instance = findCase(tenantId, caseInstanceId);
+        if (instance != null) {
+            enforceCaseRead(tenantId, instance.getCaseDefinitionId(),
+                    instance.getCaseDefinitionKey(),
+                    instance.getStartUserId(), callerGroups, callerUserId);
+        } else {
+            // Ended case: same read gate from its historic definition.
+            var historic = cmmnHistoryService
+                    .createHistoricCaseInstanceQuery()
+                    .caseInstanceId(caseInstanceId).singleResult();
+            if (historic != null && historic.getEndTime() != null) {
+                enforceCaseRead(tenantId, historic.getCaseDefinitionId(),
+                        historic.getCaseDefinitionKey(),
+                        historic.getStartUserId(), callerGroups,
+                        callerUserId);
+            }
+        }
+        return caseView(tenantId, caseInstanceId, List.of(), callerGroups);
+    }
+
+    private void enforceCaseRead(String tenantId, String caseDefinitionId,
+                                 String definitionKey,
+                                 String startUserId,
+                                 Set<String> callerGroups,
+                                 String callerUserId) {
+        if (callerUserId != null && callerUserId.equals(startUserId)) {
+            return;
+        }
+        // The case's own deployed version governs, not the latest
+        // saved draft.
+        ModelingDefinition definition = governingForCase(tenantId,
+                caseDefinitionId, definitionKey);
+        if (definition == null) {
+            return;
+        }
+        securityPolicyService.enforce(tenantId, callerUserId, callerGroups,
+                SecurityPolicyKeys.forNode(definition, null), "case view");
+        caseRoleEnforcer.enforceCaseAccess(definition, callerGroups,
+                "case view");
     }
 
     private CaseView caseView(String tenantId, String caseInstanceId,
                               List<String> actionWarnings) {
-        CaseInstance instance = requireCase(tenantId, caseInstanceId);
+        return caseView(tenantId, caseInstanceId, actionWarnings, Set.of());
+    }
+
+    private CaseView caseView(String tenantId, String caseInstanceId,
+                              List<String> actionWarnings,
+                              Set<String> callerGroups) {
+        CaseInstance instance = findCase(tenantId, caseInstanceId);
+        if (instance == null) {
+            return historicCaseView(tenantId, caseInstanceId,
+                    actionWarnings);
+        }
         List<PlanItemInstance> items = planItems(caseInstanceId);
         Map<String, GraphNode> discretionaryNodes =
                 discretionaryNodes(tenantId, instance);
@@ -307,6 +491,8 @@ public class CmmnRuntimeService {
         List<PlanItemView> userEvents = planItems.stream()
                 .filter(item -> "userEventListener".equals(item.type()))
                 .filter(item -> PlanItemInstanceState.AVAILABLE.equals(item.state()))
+                .filter(item -> callerCanAct(tenantId, instance,
+                        item.definitionId(), callerGroups))
                 .toList();
         List<PlanItemView> discretionaryItems = new ArrayList<>(planItems.stream()
                 .filter(PlanItemView::discretionary)
@@ -320,6 +506,36 @@ public class CmmnRuntimeService {
         List<String> warnings = new ArrayList<>(actionWarnings);
         discretionaryItems = applicableOnly(caseInstanceId, discretionaryItems,
                 discretionaryNodes, warnings);
+        discretionaryItems = discretionaryItems.stream()
+                .filter(item -> callerCanAct(tenantId, instance,
+                        item.definitionId(), callerGroups))
+                .toList();
+        // One source of truth: a discretionary item hidden above
+        // (applicability false or no case role) must not still show as
+        // enabled/available in the plan-item tree.
+        java.util.Set<String> visibleDiscretionary = discretionaryItems
+                .stream().map(PlanItemView::definitionId)
+                .collect(java.util.stream.Collectors.toSet());
+        planItems = planItems.stream()
+                .filter(item -> !item.discretionary()
+                        || visibleDiscretionary.contains(item.definitionId())
+                        || PlanItemInstanceState.TERMINAL_STATES
+                                .contains(item.state())
+                        || PlanItemInstanceState.ACTIVE.equals(item.state()))
+                .toList();
+        // Manual-activation items waiting in enabled state are startable
+        // actions (Work button + POST .../plan-items/start), not open
+        // tasks and not discretionary planning.
+        List<PlanItemView> startableItems = planItems.stream()
+                .filter(item -> PlanItemInstanceState.ENABLED
+                        .equals(item.state()))
+                .filter(item -> !item.discretionary())
+                .filter(item -> !"userEventListener".equals(item.type()))
+                .filter(item -> callerCanAct(tenantId, instance,
+                        item.definitionId(), callerGroups))
+                .toList();
+        Map<String, Object> viewVariables = jsonVariables(
+                cmmnRuntimeService.getVariables(caseInstanceId));
         return new CaseView(instance.getId(), instance.getCaseDefinitionId(),
                 instance.getCaseDefinitionKey(), instance.getCaseDefinitionName(),
                 instance.getCaseDefinitionVersion(), instance.getName(),
@@ -327,19 +543,130 @@ public class CmmnRuntimeService {
                 instance.getBusinessStatus(),
                 instance.getTenantId() == null || instance.getTenantId().isBlank()
                         ? tenantId : instance.getTenantId(),
-                iso(instance.getStartTime()), instance.getStartUserId(),
+                iso(instance.getStartTime()),
+                startedBy(instance.getStartUserId(), viewVariables),
                 instance.isCompletable(),
-                jsonVariables(cmmnRuntimeService.getVariables(caseInstanceId)),
-                planItems, userEvents, discretionaryItems, warnings);
+                viewVariables,
+                planItems, userEvents, discretionaryItems, startableItems,
+                warnings);
     }
 
-    /** Abandon/terminate a case in the caller's tenant; 404 otherwise. */
+    /**
+     * Abandon/terminate a case in the caller's tenant; 404 only when the
+     * case never existed there. Terminating an already-ended case is
+     * idempotent (200, alreadyTerminated) instead of a false 404 while
+     * the case view still reads it from history.
+     */
+    /** Internal/system terminate (already authorised upstream). */
     public Map<String, Object> terminateCase(String tenantId,
                                              String caseInstanceId) {
-        CaseInstance instance = requireCase(tenantId, caseInstanceId);
+        return terminateCase(tenantId, caseInstanceId, null, null, true);
+    }
+
+    /**
+     * Terminate for an identified caller: the case security policy and
+     * declared case roles apply exactly like trigger/plan actions.
+     */
+    public Map<String, Object> terminateCase(String tenantId,
+                                             String caseInstanceId,
+                                             Set<String> callerGroups,
+                                             String callerUserId) {
+        return terminateCase(tenantId, caseInstanceId, callerGroups,
+                callerUserId, false);
+    }
+
+    private Map<String, Object> terminateCase(String tenantId,
+                                              String caseInstanceId,
+                                              Set<String> callerGroups,
+                                              String callerUserId,
+                                              boolean trusted) {
+        CaseInstance instance = findCase(tenantId, caseInstanceId);
+        if (!trusted && instance != null) {
+            enforcePolicy(tenantId, instance, null,
+                    callerGroups == null ? Set.of() : callerGroups,
+                    callerUserId, "case terminate");
+        }
+        if (instance == null) {
+            // Fail-closed on every verb: an already-ended case goes
+            // through the same policy/case-role gate as a live one
+            // before its state is reported back.
+            if (!trusted) {
+                var historic = cmmnHistoryService
+                        .createHistoricCaseInstanceQuery()
+                        .caseInstanceId(caseInstanceId).singleResult();
+                boolean tenantMatches = historic != null
+                        && (effectiveTenant(tenantId)
+                                .equals(historic.getTenantId())
+                                || (EngineTenant.isDefault(tenantId)
+                                        && (historic.getTenantId() == null
+                                                || historic.getTenantId()
+                                                        .isBlank())));
+                if (tenantMatches && historic.getEndTime() != null) {
+                    ModelingDefinition governing = governingForCase(
+                            tenantId, historic.getCaseDefinitionId(),
+                            historic.getCaseDefinitionKey());
+                    if (governing != null) {
+                        Set<String> groups = callerGroups == null
+                                ? Set.of() : callerGroups;
+                        securityPolicyService.enforce(tenantId,
+                                callerUserId, groups,
+                                SecurityPolicyKeys.forNode(governing,
+                                        null),
+                                "case terminate");
+                        caseRoleEnforcer.enforceCaseAccess(governing,
+                                groups, "case terminate");
+                    }
+                }
+            }
+            // Throws 404 when the case never existed in this tenant.
+            CaseView ended = historicCaseView(tenantId, caseInstanceId,
+                    List.of());
+            return Map.of("caseInstanceId", ended.caseInstanceId(),
+                    "terminated", true, "alreadyTerminated", true,
+                    "state", ended.state());
+        }
         cmmnRuntimeService.terminateCaseInstance(instance.getId());
         return Map.of("caseInstanceId", instance.getId(),
                 "terminated", true);
+    }
+
+    /**
+     * Starts an enabled (manual-activation) plan item by definition id
+     * and returns the refreshed view. Unknown definition 404; known but
+     * not currently enabled (still available behind a sentry, already
+     * active/completed) 409 naming the state.
+     */
+    public CaseView startPlanItem(String tenantId, String caseInstanceId,
+                                  String planItemDefinitionId,
+                                  Set<String> callerGroups,
+                                  String callerUserId) {
+        CaseInstance instance = requireCase(tenantId, caseInstanceId);
+        List<String> warnings = enforcePolicy(tenantId, instance,
+                planItemDefinitionId, callerGroups, callerUserId,
+                "plan item start");
+        String definitionId = requireDefinitionId(planItemDefinitionId);
+        List<PlanItemInstance> matches = matches(caseInstanceId, definitionId);
+        if (matches.isEmpty() && !definitionKnown(instance, definitionId)) {
+            throw planItemNotFound(caseInstanceId, definitionId);
+        }
+        PlanItemInstance enabled = matches.stream()
+                .filter(item -> PlanItemInstanceState.ENABLED
+                        .equals(item.getState()))
+                .findFirst()
+                .orElseThrow(() -> notAvailable(caseInstanceId, definitionId,
+                        matches, "started"));
+        try {
+            cmmnRuntimeService.startPlanItemInstance(enabled.getId());
+        } catch (RuntimeException e) {
+            throw new ModelingException(ErrorCodes.PLAN_ITEM_NOT_AVAILABLE,
+                    409, "Plan item '" + definitionId + "' in case '"
+                            + caseInstanceId + "' could not be started: "
+                            + ModelingErrorMessages.clean(e.getMessage(),
+                                    "it is not startable now"));
+        }
+        recordCaseAction(tenantId, instance, "planItem", "started",
+                definitionId, callerUserId);
+        return caseView(tenantId, caseInstanceId, warnings, callerGroups);
     }
 
     /**
@@ -389,10 +716,16 @@ public class CmmnRuntimeService {
             cmmnRuntimeService.completeUserEventListenerInstance(available.getId());
         } catch (RuntimeException e) {
             throw new ModelingException(ErrorCodes.PLAN_ITEM_NOT_TRIGGERABLE, 409,
-                    "User event '" + definitionId + "' in case '" + caseInstanceId
-                            + "' could not be triggered: " + e.getMessage());
+                    "User event '" + definitionId
+                            + "' could not be triggered: "
+                            + ModelingErrorMessages.clean(e.getMessage(),
+                                    "the case could not continue; check the "
+                                            + "model references (form/SLA) "
+                                            + "and try again"));
         }
-        return caseView(tenantId, caseInstanceId, warnings);
+        recordCaseAction(tenantId, instance, "userEvent", "triggered",
+                definitionId, callerUserId);
+        return caseView(tenantId, caseInstanceId, warnings, callerGroups);
     }
 
     /**
@@ -456,12 +789,16 @@ public class CmmnRuntimeService {
                                     + "' is false for the case variables");
                 }
                 if (applicable == null) {
-                    warnings = new ArrayList<>(warnings);
-                    warnings.add("Applicability rule '"
-                            + node.applicabilityRule() + "' of discretionary "
-                            + "item '" + definitionId + "' is outside the "
-                            + "supported condition grammar; planning was "
-                            + "allowed (partial)");
+                    // Fail-closed: an undecidable rule must not plan the
+                    // item unconditionally (validate blocks such rules;
+                    // this guards models deployed before that check).
+                    throw new ModelingException(
+                            ErrorCodes.PLAN_ITEM_NOT_AVAILABLE, 409,
+                            "Discretionary item '" + definitionId + "' in case '"
+                                    + caseInstanceId + "' cannot be planned: "
+                                    + "applicability rule '"
+                                    + node.applicabilityRule()
+                                    + "' cannot be evaluated");
                 }
             }
         }
@@ -524,13 +861,179 @@ public class CmmnRuntimeService {
             throw e;
         } catch (RuntimeException e) {
             throw new ModelingException(ErrorCodes.PLAN_ITEM_NOT_AVAILABLE, 409,
-                    "Discretionary item '" + definitionId + "' in case '"
-                            + caseInstanceId + "' could not be planned: "
-                            + e.getMessage());
+                    "Discretionary item '" + definitionId
+                            + "' could not be planned: "
+                            + ModelingErrorMessages.clean(e.getMessage(),
+                                    "the case could not continue; check the "
+                                            + "model references (form/SLA) "
+                                            + "and try again"));
         }
-        return caseView(tenantId, caseInstanceId, warnings);
+        recordCaseAction(tenantId, instance, "discretionary", "planned",
+                definitionId, callerUserId);
+        return caseView(tenantId, caseInstanceId, warnings, callerGroups);
     }
 
+
+    /** Scoped audit entry for one user-driven case action, written
+     *  once after the action succeeded (trigger/plan/start), so the
+     *  audit trail shows who did it, not only case/task lifecycle. */
+    private void recordCaseAction(String tenantId, CaseInstance instance,
+            String type, String subType, String definitionId,
+            String callerUserId) {
+        try {
+            auditService.recordScoped(UnifiedAuditService.scopedBuilder()
+                    .tenantId(effectiveTenant(tenantId))
+                    .scopeType(AuditDefaults.SCOPE_CMMN)
+                    .scopeId(instance.getId())
+                    .subScopeId(definitionId)
+                    .scopeDefinitionId(instance.getCaseDefinitionId())
+                    .type(type).subType(subType)
+                    .content(definitionId)
+                    .creatorId(callerUserId)
+                    .payload(Map.of("planItemDefinitionId", definitionId)));
+        } catch (RuntimeException ignored) {
+            // Audit must never roll back a completed case action.
+        }
+    }
+
+    /** Decision keys referenced by decision tasks in the model. */
+    static List<String> decisionReferences(ModelingDefinition definition) {
+        java.util.LinkedHashSet<String> refs =
+                new java.util.LinkedHashSet<>();
+        JsonNode content = definition.content();
+        JsonNode nodes = content == null ? null : content.get("nodes");
+        if (nodes != null && nodes.isArray()) {
+            for (JsonNode node : nodes) {
+                String type = node.path("type").asText("");
+                if (!"decisionTask".equalsIgnoreCase(type)
+                        && !"decision".equalsIgnoreCase(type)) {
+                    continue;
+                }
+                JsonNode props = node.get("props");
+                for (String field : List.of("decisionKey",
+                        "decisionTableKey", "decisionRef",
+                        "decisionTableReferenceKey", "refKey",
+                        "referenceKey")) {
+                    String value = props == null ? null
+                            : props.path(field).asText(null);
+                    if (value != null && !value.isBlank()) {
+                        refs.add(value.trim());
+                        break;
+                    }
+                }
+            }
+        }
+        String xml = definition.xml();
+        if (xml != null) {
+            var matcher = java.util.regex.Pattern.compile(
+                    "decisionTableReferenceKey\\s*=\\s*\"([^\"]+)\"")
+                    .matcher(xml);
+            while (matcher.find()) {
+                refs.add(matcher.group(1).trim());
+            }
+        }
+        return List.copyOf(refs);
+    }
+
+    /** Decision service keys referenced by tasks in the model
+     *  (editor props and the sr:reference the deploy compiler turns
+     *  into the decision-service delegate). */
+    static List<String> decisionServiceReferences(
+            ModelingDefinition definition) {
+        java.util.LinkedHashSet<String> refs =
+                new java.util.LinkedHashSet<>();
+        JsonNode content = definition.content();
+        JsonNode nodes = content == null ? null : content.get("nodes");
+        if (nodes != null && nodes.isArray()) {
+            for (JsonNode node : nodes) {
+                JsonNode props = node.get("props");
+                String value = props == null ? null : props
+                        .path(SrReferenceKeys.DECISION_SERVICE_KEY)
+                        .asText(null);
+                if (value != null && !value.isBlank()) {
+                    refs.add(value.trim());
+                }
+            }
+        }
+        String xml = definition.xml();
+        if (xml != null) {
+            var matcher = java.util.regex.Pattern.compile(
+                    SrReferenceKeys.DECISION_SERVICE_KEY
+                            + "\\s*=\\s*\"([^\"]+)\"")
+                    .matcher(xml);
+            while (matcher.find()) {
+                refs.add(matcher.group(1).trim());
+            }
+        }
+        return List.copyOf(refs);
+    }
+
+    /**
+     * Publishes the packaged DMN of every decision service the case
+     * references, in the case's tenant only, before deploy/start
+     * enters the engine command. A service or packaged DMN missing
+     * in this tenant fails the action in plain language naming the
+     * service (validate already blocks it; this covers a service
+     * deleted or a DMN removed after deploy) instead of a raw
+     * engine failure mid-start.
+     */
+    private void ensureDecisionServicesDeployed(String tenantId,
+            ModelingDefinition definition, String errorCode,
+            String action) {
+        for (String serviceKey : decisionServiceReferences(definition)) {
+            try {
+                decisionServices.ensurePackagedDeployed(tenantId,
+                        serviceKey);
+            } catch (ModelingException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                throw new ModelingException(errorCode, 422,
+                        "Case cannot " + action + ": decision service '"
+                                + serviceKey + "' cannot run in this "
+                                + "tenant (" + e.getMessage()
+                                + "); create/deploy that decision "
+                                + "service and its decision, or change "
+                                + "the decision task reference");
+            }
+        }
+    }
+
+    /** A dangling decision reference fails start in plain language
+     *  naming the missing key, like a dangling process reference,
+     *  instead of the engine's internal "decisionKey is null". */
+    private void requireDecisionReferences(String tenantId,
+            ModelingDefinition governing) {
+        for (String ref : decisionReferences(governing)) {
+            boolean exists = definitionService.exists(tenantId,
+                    ModelingTypes.DMN, ref)
+                    || definitionService.exists(
+                            ModelingDefaults.DEFAULT_TENANT,
+                            ModelingTypes.DMN, ref);
+            if (!exists) {
+                throw new ModelingException(ErrorCodes.START_FAILED, 422,
+                        "Case cannot start: decision '" + ref
+                                + "' does not exist in this tenant; "
+                                + "create and deploy that decision or "
+                                + "change the decision task reference");
+            }
+        }
+    }
+
+    private String startFailureMessage(RuntimeException e,
+            ModelingDefinition governing) {
+        String raw = e.getMessage() == null ? "" : e.getMessage();
+        if (raw.contains("decisionKey is null")) {
+            List<String> refs = decisionReferences(governing);
+            String named = refs.isEmpty() ? "the referenced decision"
+                    : "decision '" + String.join("', '", refs) + "'";
+            return named + " is not deployed; deploy that decision "
+                    + "or change the decision task reference, then "
+                    + "start the case again";
+        }
+        return ModelingErrorMessages.clean(raw,
+                "the case could not be started; check "
+                        + "the start variables and sentry conditions");
+    }
 
     /**
      * Security-policy enforcement for a case action: case-level keys
@@ -541,19 +1044,23 @@ public class CmmnRuntimeService {
                                        String planItemDefinitionId,
                                        Set<String> callerGroups, String callerUserId,
                                        String action) {
-        String key = instance.getCaseDefinitionKey();
-        if (key == null || !definitionService.exists(
-                tenantId, ModelingTypes.CMMN, key)) {
+        ModelingDefinition definition = governingForCase(tenantId,
+                instance.getCaseDefinitionId(),
+                instance.getCaseDefinitionKey());
+        if (definition == null) {
             return List.of();
         }
-        ModelingDefinition definition = definitionService.getRequired(
-                tenantId, ModelingTypes.CMMN, key);
         List<String> warnings = new ArrayList<>(
                 securityPolicyService.enforce(tenantId, callerUserId, callerGroups,
                         SecurityPolicyKeys.forNode(definition,
                                 planItemDefinitionId),
                         action,
                         abacResources.forCase(tenantId, instance)));
+        // Case-level roles gate every case action (start/trigger/plan)
+        // exactly like case view/terminate: an outsider must not start
+        // a manual item or receive the case variables in the response.
+        caseRoleEnforcer.enforceCaseAccess(definition, callerGroups,
+                action);
         // Case roles (authorizedRoleRefs/performerRef -> groups) are
         // ignored by the engine; enforce them here for trigger/plan.
         warnings.addAll(caseRoleEnforcer.enforce(definition,
@@ -587,10 +1094,11 @@ public class CmmnRuntimeService {
                 continue;
             }
             if (applicable == null) {
+                // Fail-closed in the list too: planning it would 409.
                 warnings.add("Applicability rule '" + rule
                         + "' of discretionary item '" + item.definitionId()
-                        + "' is outside the supported condition grammar; "
-                        + "item stays visible (partial)");
+                        + "' cannot be evaluated; item is hidden");
+                continue;
             }
             result.add(item);
         }
@@ -598,6 +1106,48 @@ public class CmmnRuntimeService {
     }
 
     private CaseInstance requireCase(String tenantId, String caseInstanceId) {
+        CaseInstance instance = findCase(tenantId, caseInstanceId);
+        if (instance != null) {
+            return instance;
+        }
+        // Distinguish "never existed" (404) from "already ended" (409):
+        // the case view still reads an ended case, so an action on it
+        // must not claim it does not exist.
+        var historic = cmmnHistoryService
+                .createHistoricCaseInstanceQuery()
+                .caseInstanceId(caseInstanceId)
+                .singleResult();
+        boolean tenantMatches = historic != null
+                && (effectiveTenant(tenantId).equals(historic.getTenantId())
+                        || (EngineTenant.isDefault(tenantId)
+                                && (historic.getTenantId() == null
+                                        || historic.getTenantId().isBlank())));
+        if (tenantMatches && historic.getEndTime() != null) {
+            String state = historic.getState() != null
+                    && historic.getState().contains("terminat")
+                    ? "terminated" : "completed";
+            throw new ModelingException(ErrorCodes.CASE_ENDED, 409,
+                    "Case '" + caseInstanceId + "' has already ended ("
+                            + state + ") and cannot be changed");
+        }
+        throw new ModelingException(ErrorCodes.CASE_NOT_FOUND, 404,
+                "No case instance '" + caseInstanceId + "' in this tenant");
+    }
+
+    /** Deployed CMMN XML of one engine definition, or null if unreadable. */
+    private String deployedXml(CaseDefinition deployed) {
+        try (var stream = cmmnRepositoryService.getResourceAsStream(
+                deployed.getDeploymentId(), deployed.getResourceName())) {
+            return stream == null ? null
+                    : new String(stream.readAllBytes(),
+                            java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Live case in the caller's tenant, or null (ended/missing/other tenant). */
+    private CaseInstance findCase(String tenantId, String caseInstanceId) {
         CaseInstance instance = cmmnRuntimeService.createCaseInstanceQuery()
                 .caseInstanceId(caseInstanceId)
                 .singleResult();
@@ -608,11 +1158,256 @@ public class CmmnRuntimeService {
                         || (EngineTenant.isDefault(tenantId)
                                 && (instance.getTenantId() == null
                                         || instance.getTenantId().isBlank())));
-        if (!tenantMatches) {
+        return tenantMatches ? instance : null;
+    }
+
+    /**
+     * Snapshot of an ended case from history: state completed or
+     * terminated, no actionable items. 404 only when the case never
+     * existed in this tenant.
+     */
+    private CaseView historicCaseView(String tenantId, String caseInstanceId,
+                                      List<String> actionWarnings) {
+        HistoricCaseInstance historic = cmmnHistoryService
+                .createHistoricCaseInstanceQuery()
+                .caseInstanceId(caseInstanceId)
+                .singleResult();
+        boolean tenantMatches = historic != null
+                && (effectiveTenant(tenantId).equals(historic.getTenantId())
+                        || (EngineTenant.isDefault(tenantId)
+                                && (historic.getTenantId() == null
+                                        || historic.getTenantId().isBlank())));
+        if (!tenantMatches || historic.getEndTime() == null) {
             throw new ModelingException(ErrorCodes.CASE_NOT_FOUND, 404,
                     "No case instance '" + caseInstanceId + "' in this tenant");
         }
-        return instance;
+        String state = historic.getState() != null
+                && historic.getState().contains("terminat")
+                ? "terminated" : "completed";
+        Map<String, Object> variables = new LinkedHashMap<>();
+        try {
+            cmmnHistoryService.createHistoricVariableInstanceQuery()
+                    .caseInstanceId(caseInstanceId).list()
+                    .forEach(variable -> variables.put(variable.getVariableName(),
+                            jsonValue(variable.getValue())));
+        } catch (RuntimeException e) {
+            // Variables are detail; the ended state is the contract.
+        }
+        List<PlanItemView> historicItems =
+                historicPlanItems(tenantId, historic);
+        return new CaseView(historic.getId(), historic.getCaseDefinitionId(),
+                historic.getCaseDefinitionKey(),
+                historic.getCaseDefinitionName(),
+                historic.getCaseDefinitionVersion(), historic.getName(),
+                state, historic.getBusinessKey(),
+                historic.getBusinessStatus(),
+                historic.getTenantId() == null
+                        || historic.getTenantId().isBlank()
+                        ? tenantId : historic.getTenantId(),
+                iso(historic.getStartTime()),
+                startedBy(historic.getStartUserId(), variables),
+                false, variables, historicItems, List.of(), List.of(),
+                List.of(), new ArrayList<>(actionWarnings));
+    }
+
+    /** Real starter: engine start user, else the initiator variable. */
+    private String startedBy(String startUserId,
+                             Map<String, Object> variables) {
+        if (startUserId != null && !startUserId.isBlank()
+                && !"anonymousUser".equals(startUserId)) {
+            return startUserId;
+        }
+        Object initiator = variables == null ? null
+                : variables.get("initiator");
+        // No real starter: null (neutral dash in the UI), never the
+        // engine's anonymous placeholder identifier.
+        return initiator instanceof String text && !text.isBlank()
+                && !"anonymousUser".equals(text) ? text : null;
+    }
+
+    /** Case-role visibility for one actionable item in the view. */
+    private boolean callerCanAct(String tenantId, CaseInstance instance,
+                                 String definitionId,
+                                 Set<String> callerGroups) {
+        ModelingDefinition governing = governingForCase(tenantId,
+                instance.getCaseDefinitionId(),
+                instance.getCaseDefinitionKey());
+        if (governing == null) {
+            return true;
+        }
+        return caseRoleEnforcer.canAct(governing, definitionId,
+                callerGroups);
+    }
+
+    /** Saved definition version a deployment carries, or null (legacy). */
+    private Integer deployedSavedVersion(CaseDefinition deployed) {
+        if (deployed == null || deployed.getDeploymentId() == null) {
+            return null;
+        }
+        var deployment = cmmnRepositoryService.createDeploymentQuery()
+                .deploymentId(deployed.getDeploymentId()).singleResult();
+        String name = deployment == null ? null : deployment.getName();
+        if (name == null) {
+            return null;
+        }
+        int marker = name.lastIndexOf(SAVED_VERSION_MARKER);
+        if (marker < 0) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(
+                    name.substring(marker + SAVED_VERSION_MARKER.length()));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The saved definition version a deployment carries: runtime
+     * gating (policy, case roles, discretionary/applicability, data
+     * contract, sequence) reads this version, never a newer
+     * undeployed draft. Legacy deployments without the saved-version
+     * marker fall back to the latest saved definition (the only
+     * version known for them).
+     */
+    private ModelingDefinition governingDefinition(String tenantId,
+            CaseDefinition deployed, ModelingDefinition latest) {
+        Integer savedVersion = deployedSavedVersion(deployed);
+        if (savedVersion == null
+                || savedVersion == latest.version()) {
+            return latest;
+        }
+        return definitionService.getVersion(tenantId,
+                ModelingTypes.CMMN, latest.key(), savedVersion);
+    }
+
+    /** Governing definition for one case instance, or null when the
+     *  case has no modeling definition in this tenant. */
+    private ModelingDefinition governingForCase(String tenantId,
+            String caseDefinitionId, String key) {
+        if (key == null || !definitionService.exists(
+                tenantId, ModelingTypes.CMMN, key)) {
+            return null;
+        }
+        ModelingDefinition latest = definitionService.getRequired(
+                tenantId, ModelingTypes.CMMN, key);
+        if (caseDefinitionId == null) {
+            return latest;
+        }
+        CaseDefinition deployed = cmmnRepositoryService
+                .createCaseDefinitionQuery()
+                .caseDefinitionId(caseDefinitionId).singleResult();
+        return deployed == null ? latest
+                : governingDefinition(tenantId, deployed, latest);
+    }
+
+    /** Business keys are unique per case definition in the tenant. */
+    private void requireBusinessKeyFree(String tenantId, String key,
+                                        String businessKey) {
+        boolean taken = cmmnRuntimeService.createCaseInstanceQuery()
+                .caseDefinitionKey(key)
+                .caseInstanceBusinessKey(businessKey)
+                .list().stream()
+                .anyMatch(instance -> effectiveTenant(tenantId)
+                        .equals(instance.getTenantId())
+                        || (EngineTenant.isDefault(tenantId)
+                                && (instance.getTenantId() == null
+                                        || instance.getTenantId().isBlank())));
+        if (taken) {
+            throw new ModelingException(ErrorCodes.START_FAILED, 409,
+                    "Case start blocked for '" + key + "': business key '"
+                            + businessKey
+                            + "' is already used by a running case");
+        }
+    }
+
+    private static Integer lifecycleOrder(JsonNode node, int index) {
+        JsonNode value = node == null ? null : node.get("lifecycleOrder");
+        if ((value == null || !value.isNumber()) && node != null
+                && node.hasNonNull("props")) {
+            value = node.get("props").get("lifecycleOrder");
+        }
+        // Real order: explicit lifecycleOrder, else position in the
+        // saved graph. Never a sentinel such as Integer.MAX_VALUE.
+        return value != null && value.isNumber() ? value.asInt() : index;
+    }
+
+    /** Ended case plan items from history, in Lifecycle order. */
+    /**
+     * Plan-item state in an ended case: history can still carry
+     * available/enabled/active for items that never ran when the case
+     * terminated/completed; the view must not present them as actionable.
+     */
+    private static String endedState(String state) {
+        if (state == null
+                || PlanItemInstanceState.TERMINAL_STATES.contains(state)) {
+            return state;
+        }
+        return PlanItemInstanceState.TERMINATED;
+    }
+
+    private List<PlanItemView> historicPlanItems(String tenantId,
+            HistoricCaseInstance historic) {
+        try {
+            var items = cmmnHistoryService
+                    .createHistoricPlanItemInstanceQuery()
+                    .planItemInstanceCaseInstanceId(historic.getId())
+                    .list();
+            ModelingDefinition governing = governingForCase(tenantId,
+                    historic.getCaseDefinitionId(),
+                    historic.getCaseDefinitionKey());
+            Map<String, GraphNode> nodes = governing == null ? null
+                    : discretionaryNodesFrom(governing);
+            Map<String, String> names =
+                    definitionNames(historic.getCaseDefinitionId());
+            Map<String, String> stageNames = new HashMap<>();
+            Map<String, String> stageDefinitions = new HashMap<>();
+            items.forEach(item -> {
+                stageNames.put(item.getId(), firstNonBlank(item.getName(),
+                        names.get(item.getPlanItemDefinitionId())));
+                stageDefinitions.put(item.getId(),
+                        item.getPlanItemDefinitionId());
+            });
+            List<PlanItemView> views = new ArrayList<>();
+            for (var item : items) {
+                GraphNode node = nodes == null ? null
+                        : nodes.get(item.getPlanItemDefinitionId());
+                views.add(new PlanItemView(item.getId(), item.getElementId(),
+                        item.getPlanItemDefinitionId(),
+                        firstNonBlank(item.getName(),
+                                names.get(item.getPlanItemDefinitionId())),
+                        node != null && node.type() != null ? node.type()
+                                : editorType(item.getPlanItemDefinitionType()),
+                        endedState(item.getState()),
+                        item.getStageInstanceId(),
+                        item.getStageInstanceId() == null ? null
+                                : stageDefinitions.get(
+                                        item.getStageInstanceId()),
+                        item.getStageInstanceId() == null ? null
+                                : stageNames.get(item.getStageInstanceId()),
+                        node != null && node.discretionary(),
+                        node == null ? null : node.lifecycleTransition(),
+                        node == null ? null : node.lifecyclePreset(),
+                        node == null ? null : node.order(),
+                        node != null && node.alternate(),
+                        item.getLastStartedTime() != null));
+            }
+            views.sort(planItemOrder());
+            return views;
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    /** Lifecycle order: primary before alternate, then stage/step order. */
+    private Comparator<PlanItemView> planItemOrder() {
+        return Comparator.comparing(PlanItemView::alternate)
+                .thenComparing(PlanItemView::order,
+                        Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(PlanItemView::definitionId,
+                        Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(PlanItemView::id,
+                        Comparator.nullsLast(Comparator.naturalOrder()));
     }
 
     private List<PlanItemInstance> planItems(String caseInstanceId) {
@@ -640,9 +1435,10 @@ public class CmmnRuntimeService {
     }
 
     /** One discretionary node of the saved editor graph. */
-    private record GraphNode(String id, String type, String label, String parentId,
+    record GraphNode(String id, String type, String label, String parentId,
                              String applicabilityRule, boolean discretionary,
-                             String lifecycleTransition, String lifecyclePreset) {
+                             String lifecycleTransition, String lifecyclePreset,
+                             Integer order, boolean alternate) {
     }
 
     /**
@@ -652,16 +1448,29 @@ public class CmmnRuntimeService {
      */
     private Map<String, GraphNode> discretionaryNodes(String tenantId,
                                                       CaseInstance instance) {
-        String key = instance.getCaseDefinitionKey();
-        if (key == null || !definitionService.exists(tenantId, ModelingTypes.CMMN, key)) {
-            return null;
-        }
-        JsonNode content = definitionService
-                .getRequired(tenantId, ModelingTypes.CMMN, key).content();
+        ModelingDefinition governing = governingForCase(tenantId,
+                instance.getCaseDefinitionId(),
+                instance.getCaseDefinitionKey());
+        return governing == null ? null
+                : discretionaryNodesFrom(governing);
+    }
+
+    /**
+     * Graph nodes merged with the XML planning table: a discretionary
+     * item or applicability rule declared only in CMMN XML (not mirrored
+     * in editor props) still governs the runtime view and planning, so
+     * save/deploy of a standard planning table has the effect it reports
+     * (wave1b runtime-1). Editor props win when both carry a rule.
+     */
+    static Map<String, GraphNode> discretionaryNodesFrom(
+            ModelingDefinition definition) {
+        JsonNode content = definition.content();
         Map<String, GraphNode> nodes = new LinkedHashMap<>();
         JsonNode graphNodes = JsonNodes.array(content, "nodes");
         if (graphNodes != null) {
+            int index = 0;
             for (JsonNode node : graphNodes) {
+                index++;
                 JsonNode props = node.hasNonNull("props") ? node.get("props") : null;
                 boolean discretionary = flag(node, "discretionary")
                         || (props != null && flag(props, "discretionary"));
@@ -674,7 +1483,43 @@ public class CmmnRuntimeService {
                             JsonNodes.text(node, "label"), parentId,
                             propsText(node, "applicabilityRule"), discretionary,
                             propsText(node, "lifecycleTransition"),
-                            propsText(node, "lifecyclePreset")));
+                            propsText(node, "lifecyclePreset"),
+                            lifecycleOrder(node, index),
+                            "alternate".equals(propsText(node,
+                                    "lifecycleKind"))));
+                }
+            }
+        }
+        XmlInspector inspector = new XmlInspector();
+        var xmlItems = inspector.cmmnDiscretionaryItems(definition.xml());
+        if (!xmlItems.isEmpty()) {
+            var xmlDefinitions =
+                    inspector.cmmnPlanItemDefinitions(definition.xml());
+            int order = nodes.size();
+            for (var item : xmlItems.values()) {
+                GraphNode existing = nodes.get(item.definitionRef());
+                if (existing == null) {
+                    var xmlDefinition =
+                            xmlDefinitions.get(item.definitionRef());
+                    nodes.put(item.definitionRef(), new GraphNode(
+                            item.definitionRef(),
+                            xmlDefinition == null ? null
+                                    : editorType(xmlDefinition.type()),
+                            xmlDefinition == null ? null
+                                    : xmlDefinition.name(),
+                            item.parentId(), item.applicabilityRule(), true,
+                            null, null, ++order, false));
+                } else if (!existing.discretionary()
+                        || existing.applicabilityRule() == null) {
+                    nodes.put(existing.id(), new GraphNode(existing.id(),
+                            existing.type(), existing.label(),
+                            firstNonBlank(existing.parentId(),
+                                    item.parentId()),
+                            firstNonBlank(existing.applicabilityRule(),
+                                    item.applicabilityRule()),
+                            true, existing.lifecycleTransition(),
+                            existing.lifecyclePreset(), existing.order(),
+                            existing.alternate()));
                 }
             }
         }
@@ -682,7 +1527,7 @@ public class CmmnRuntimeService {
     }
 
     /** First non-blank string among fields, flat on the node or under props. */
-    private String propsText(JsonNode node, String... fields) {
+    private static String propsText(JsonNode node, String... fields) {
         for (String field : fields) {
             String value = JsonNodes.text(node, field);
             if (value == null && node != null && node.hasNonNull("props")) {
@@ -722,7 +1567,8 @@ public class CmmnRuntimeService {
                     stage == null ? null : firstNonBlank(stage.getName(),
                             definitionNames.get(node.parentId())),
                     true, node.lifecycleTransition(),
-                    node.lifecyclePreset()));
+                    node.lifecyclePreset(), node.order(), node.alternate(),
+                    false));
         }
         return result;
     }
@@ -762,7 +1608,7 @@ public class CmmnRuntimeService {
                 .findFirst().orElse(null);
     }
 
-    private boolean flag(JsonNode node, String field) {
+    private static boolean flag(JsonNode node, String field) {
         JsonNode value = node == null ? null : node.get(field);
         return value != null && value.isBoolean() && value.asBoolean();
     }
@@ -809,21 +1655,24 @@ public class CmmnRuntimeService {
                             definitionNames.get(stage.getPlanItemDefinitionId())),
                     discretionary,
                     graphNode == null ? null : graphNode.lifecycleTransition(),
-                    graphNode == null ? null : graphNode.lifecyclePreset()));
+                    graphNode == null ? null : graphNode.lifecyclePreset(),
+                    graphNode == null ? null : graphNode.order(),
+                    graphNode != null && graphNode.alternate(),
+                    item.getStartTime() != null));
         }
-        views.sort(Comparator
-                .comparing(PlanItemView::definitionId,
-                        Comparator.nullsLast(Comparator.naturalOrder()))
-                .thenComparing(PlanItemView::id,
-                        Comparator.nullsLast(Comparator.naturalOrder())));
+        views.sort(planItemOrder());
         return views;
     }
 
     private Map<String, String> definitionNames(CaseInstance instance) {
+        return definitionNames(instance.getCaseDefinitionId());
+    }
+
+    private Map<String, String> definitionNames(String caseDefinitionId) {
         Map<String, String> names = new HashMap<>();
         try {
             CmmnModel model = cmmnRepositoryService
-                    .getCmmnModel(instance.getCaseDefinitionId());
+                    .getCmmnModel(caseDefinitionId);
             if (model != null && model.getPrimaryCase() != null) {
                 for (PlanItemDefinition definition : model.getPrimaryCase()
                         .findPlanItemDefinitionsOfType(PlanItemDefinition.class)) {
@@ -890,7 +1739,7 @@ public class CmmnRuntimeService {
     }
 
     /** Engine type (humantask) -> editor node type (humanTask). */
-    private String editorType(String engineType) {
+    private static String editorType(String engineType) {
         if (engineType == null) {
             return null;
         }
@@ -913,7 +1762,7 @@ public class CmmnRuntimeService {
         };
     }
 
-    private String firstNonBlank(String first, String second) {
+    private static String firstNonBlank(String first, String second) {
         return first != null && !first.isBlank() ? first : second;
     }
 

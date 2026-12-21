@@ -38,7 +38,10 @@ public class AuditIndexStatusService {
         status.put("enabled", properties.isEnabled());
         status.put("captureEnabled", properties.isCaptureEnabled());
         status.put("relayEnabled", properties.isRelayEnabled());
-        status.put("index", properties.getIndex());
+        // UI disables the rebuild button on this instead of
+        // offering a queue nothing drains (wave1b runtime-3).
+        status.put("rebuildAvailable", properties.isEnabled()
+                && properties.isRelayEnabled());
 
         boolean reachable = false;
         Long latencyMs = null;

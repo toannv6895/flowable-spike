@@ -223,7 +223,7 @@ public class PageDefinitionService {
         // create-instance button and a repeat subform.
         return """
                 {"key":"operationsDashboard","modelType":"page","schemaVersion":2,
-                 "name":{"vi":"Bảng điều hành vận hành","en":"Operations dashboard"},
+                 "name":{"vi":"Bảng điều khiển vận hành","en":"Operations dashboard"},
                  "favorite":true,"outcomes":[],
                  "components":[
                    {"id":"title","type":"heading","span":12,

@@ -107,6 +107,29 @@ public class ScopedAuditAccess {
         }
     }
 
+    /**
+     * Writing into a built-in engine scope (cmmn/bpmn/task): the
+     * instance must exist in the caller's tenant (or its audit
+     * outlive it, same orphan rule as reads) — otherwise the entry
+     * would be an orphan no reader could ever reach, so 404 like
+     * GET. Custom scopes are created by writing, so they are not
+     * checked here.
+     */
+    public void requireExistingEngineScope(
+            FormAccessControl.Identity identity,
+            String scopeType, String scopeId) {
+        String scope = scopeType.trim().toLowerCase();
+        switch (scope) {
+            case AuditDefaults.SCOPE_CMMN, AuditDefaults.SCOPE_BPMN,
+                    AuditDefaults.SCOPE_TASK ->
+                    requireRead(identity, scope, scopeId);
+            default -> {
+                // Custom/conversation/user scope: first write
+                // creates it (Enterprise custom-scope semantics).
+            }
+        }
+    }
+
     /** Writing business audit via REST: tenant admin/hub or system. */
     public void requireWrite(FormAccessControl.Identity identity) {
         if (isAdmin(identity)) {
@@ -118,7 +141,8 @@ public class ScopedAuditAccess {
     }
 
     public boolean isAdmin(FormAccessControl.Identity identity) {
-        return identity.isSystem() || identity.groups().stream()
+        // No empty-identity system bypass on audit reads/writes.
+        return identity.groups().stream()
                 .anyMatch(ADMIN_PERMISSIONS::contains);
     }
 
@@ -203,6 +227,22 @@ public class ScopedAuditAccess {
         }
         if (task != null) {
             if (!tenant.equals(effectiveTenant(task.getTenantId()))) {
+                throw new ScopeNotFoundException(
+                        AuditDefaults.SCOPE_TASK, scopeId);
+            }
+            return;
+        }
+        // Completed task: its trail outlives it (same rule as
+        // case/process history above).
+        var historic = historyService.createHistoricTaskInstanceQuery()
+                .taskId(scopeId).singleResult();
+        if (historic == null) {
+            historic = cmmnHistoryService
+                    .createHistoricTaskInstanceQuery().taskId(scopeId)
+                    .singleResult();
+        }
+        if (historic != null) {
+            if (!tenant.equals(effectiveTenant(historic.getTenantId()))) {
                 throw new ScopeNotFoundException(
                         AuditDefaults.SCOPE_TASK, scopeId);
             }

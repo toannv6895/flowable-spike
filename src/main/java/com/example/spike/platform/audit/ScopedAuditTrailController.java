@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  *       &amp;size=50&amp;sort=creationTime,asc|desc]
  *      -&gt; {items:[{id:"AUD-…",auditId,scopeId,scopeType,subScopeId,
  *          scopeDefinitionId,type,subType,content,creationTime,
- *          creationType:system|user,creatorId,correlationId,
+ *          creationType:system|user,creatorId,outcome,correlationId,
  *          payload?}], total, page, size}
  *      payload is present only with includePayload=true.
  * GET  /api/work/audit-trail-type-info?scopeId=&amp;scopeType=
@@ -41,7 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
  * </pre>
  *
  * Identity headers stand in for OIDC like the other Work endpoints:
- * access-forms required (system identity bypasses), then the
+ * access-forms required (no empty-identity bypass), then the
  * scope-derived permission in {@link ScopedAuditAccess}
  * (case/process.audittrail.view via the security-policy matrix,
  * admin/hub for custom scopes and for POST). Errors:
@@ -135,22 +135,41 @@ public class ScopedAuditTrailController {
             throw new IllegalArgumentException("body is required");
         }
         String creationType = text(body, "creationType");
-        String creatorId = text(body, "creatorId");
-        if (AuditDefaults.CREATION_USER.equalsIgnoreCase(
-                creationType == null ? "" : creationType)
-                && (creatorId == null || creatorId.isBlank())) {
-            creatorId = identity.userId();
+        // Creator is server-verified: a body creatorId is never
+        // trusted (forgery), and a REST caller can never mint an
+        // anonymous system entry — system entries are produced
+        // internally only. Omitting creationType means the
+        // authenticated caller (Enterprise creatorId default).
+        String creation = creationType == null ? null
+                : creationType.trim().toLowerCase();
+        if (AuditDefaults.CREATION_SYSTEM.equals(creation)) {
+            throw new IllegalArgumentException(
+                    "creationType system is reserved for internal "
+                            + "entries; omit it or use user");
         }
+        if (creation != null && !creation.isEmpty()
+                && !AuditDefaults.CREATION_USER.equals(creation)) {
+            // Never silently coerce an unknown provenance to user:
+            // audit provenance must be explicit or absent.
+            throw new IllegalArgumentException(
+                    "creationType must be user");
+        }
+        String creatorId = identity.userId();
+        String scopeType = text(body, "scopeType");
+        String scopeId = text(body, "scopeId");
+        requireScopeParams(scopeType, scopeId);
+        // Engine scope must exist: no orphan entries (404 as GET).
+        access.requireExistingEngineScope(identity, scopeType, scopeId);
         Long id = audit.recordScoped(UnifiedAuditService.scopedBuilder()
                 .tenantId(identity.effectiveTenant())
-                .scopeType(text(body, "scopeType"))
-                .scopeId(text(body, "scopeId"))
+                .scopeType(scopeType)
+                .scopeId(scopeId)
                 .subScopeId(text(body, "subScopeId"))
                 .scopeDefinitionId(text(body, "scopeDefinitionId"))
                 .type(text(body, "type"))
                 .subType(text(body, "subType"))
                 .content(text(body, "content"))
-                .creationType(creationType)
+                .creationType(AuditDefaults.CREATION_USER)
                 .creatorId(creatorId)
                 .payload(payload(body))
                 .correlationId(text(body, "correlationId")));
@@ -179,6 +198,7 @@ public class ScopedAuditTrailController {
         out.put("creationTime", item.creationTime());
         out.put("creationType", item.creationType());
         out.put("creatorId", item.creatorId());
+        out.put("outcome", item.outcome());
         out.put("correlationId", item.correlationId());
         if (includePayload) {
             out.put("payload", item.payload());
@@ -190,8 +210,10 @@ public class ScopedAuditTrailController {
                                                          String tenant,
                                                          String groups) {
         var identity = accessControl.identity(user, tenant, groups);
-        if (!accessControl.hasAccessForms(identity)
-                && !access.isAdmin(identity)) {
+        boolean workAccess = identity.groups().contains(
+                com.example.spike.form.domain.FormDefaults
+                        .PERMISSION_ACCESS_FORMS);
+        if (!workAccess && !access.isAdmin(identity)) {
             throw new ScopedAuditAccess.ScopeForbiddenException(
                     "Permission access-forms is required");
         }

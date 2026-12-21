@@ -43,15 +43,24 @@ public class AuditIndexRebuildService {
     private final AuditOutboxRepository outboxRepository;
     private final AuditEventDocument document;
     private final TransactionTemplate transactions;
+    private final QuickwitProperties properties;
 
     public AuditIndexRebuildService(UnifiedAuditRepository auditRepository,
                                     AuditOutboxRepository outboxRepository,
                                     AuditEventDocument document,
-                                    PlatformTransactionManager txManager) {
+                                    PlatformTransactionManager txManager,
+                                    QuickwitProperties properties) {
         this.auditRepository = auditRepository;
         this.outboxRepository = outboxRepository;
         this.document = document;
         this.transactions = new TransactionTemplate(txManager);
+        this.properties = properties;
+    }
+
+    /** Rebuild only makes sense while the index and its relay are
+     * on; otherwise queued rows would never drain (runtime-3). */
+    public boolean isAvailable() {
+        return properties.isEnabled() && properties.isRelayEnabled();
     }
 
     public RebuildResult rebuild(String tenantId) {
@@ -105,6 +114,10 @@ public class AuditIndexRebuildService {
                 outbox.setLastError(null);
                 outbox.setUpdatedAt(now);
                 outboxRepository.save(outbox);
+                queued++;
+            } else {
+                // Already PENDING/SENDING: it will relay, so it is
+                // part of the queued total the operator sees.
                 queued++;
             }
         }
