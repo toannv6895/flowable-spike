@@ -49,6 +49,10 @@ function text(
   svgAttr(el, {
     x, y, 'text-anchor': anchor, 'font-size': size,
     'font-family': 'sans-serif', fill: STROKE,
+    // White halo: labels stay readable where a boundary icon or a
+    // flow passes behind the text instead of being struck through.
+    style: 'paint-order:stroke;stroke:#fff;stroke-width:3px;'
+      + 'stroke-linejoin:round',
   });
   el.textContent = value || '';
   svgAppend(parent, el);
@@ -479,9 +483,8 @@ class Renderer extends BaseRenderer {
           text(g, glyph, 16, 22, 15);
         }
         text(g, label, w / 2, h / 2 + 4, 12);
-        const sub = props.formKey || props.serviceKey || props.decisionKey
-          || props.auditType || props.calledElement || props.assignee;
-        if (sub) text(g, sub, w / 2, h - 8, 10);
+        // No reference key under the label: canvas stays minimal,
+        // form/service/SLA detail lives in the properties panel.
         if (props.loopType === 'standard') {
           text(g, '↻', w / 2, h - 8, 14);
         } else if (props.multiInstance && props.multiInstance !== 'none') {
@@ -519,8 +522,31 @@ class Renderer extends BaseRenderer {
         });
         svgAppend(g, head);
       }
-      const label = el.condition || el.name;
-      if (label) text(g, label, (a.x + b.x) / 2, (a.y + b.y) / 2 - 6, 11);
+      const label = el.name || el.condition;
+      if (label) {
+        // Midpoint of the whole polyline, not the last segment, so
+        // the label does not sit on the target gateway/node.
+        let total = 0;
+        const lengths = pts.slice(1).map((point: any, i: number) => {
+          const length = Math.hypot(point.x - pts[i].x, point.y - pts[i].y);
+          total += length;
+          return length;
+        });
+        let remaining = total / 2;
+        let mid = pts[pts.length - 1];
+        for (let i = 0; i < lengths.length; i += 1) {
+          if (remaining <= lengths[i]) {
+            const ratio = lengths[i] === 0 ? 0 : remaining / lengths[i];
+            mid = {
+              x: pts[i].x + (pts[i + 1].x - pts[i].x) * ratio,
+              y: pts[i].y + (pts[i + 1].y - pts[i].y) * ratio,
+            };
+            break;
+          }
+          remaining -= lengths[i];
+        }
+        text(g, label, mid.x, mid.y - 6, 11);
+      }
     }
     return g;
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  auditIconKind, auditTarget, decisionEntries, displayValue,
+  auditFailed, auditIconKind, auditTarget, auditTypeLabel,
+  decisionEntries, displayValue,
   formatDuration, payloadEntries,
 } from './logic';
 
@@ -13,12 +14,18 @@ describe('audit trail logic', () => {
       .toBe('system');
   });
 
-  it('payload gọn, ẩn id điều hướng và UUID thô', () => {
+  it('payload nhãn tiếng người, ẩn key hệ thống lạ/id/UUID thô', () => {
     const entries = payloadEntries({
-      taskId: 't1', amount: 500, ref: '550e8400-e29b-41d4-a716-446655440000',
+      taskId: 't1', taskName: 'Review loan case', assignee: 'olivia',
+      amount: 500, ref: '550e8400-e29b-41d4-a716-446655440000',
       empty: '',
     });
-    expect(entries).toEqual([['amount', '500'], ['ref', '•••']]);
+    // Không lộ 'taskName'/'assignee'/'amount' thô trên UI.
+    expect(entries.map(([k]) => k)).not.toContain('taskName');
+    expect(entries.map(([k]) => k)).not.toContain('assignee');
+    expect(entries).toHaveLength(2);
+    expect(entries[0][1]).toBe('Review loan case');
+    expect(entries[1][1]).toBe('olivia');
     expect(displayValue({ a: 1 })).toBe('a: 1');
   });
 
@@ -38,5 +45,17 @@ describe('audit trail logic', () => {
     expect(decisionEntries({ score: 720, ok: true }))
       .toEqual([['score', '720'], ['ok', '✓']]);
     expect(decisionEntries([{ a: 1 }])).toEqual([['a', '1']]);
+  });
+});
+
+describe('outcome scoped trail (regression adversarial-2)', () => {
+  it('failure phân biệt được, nhãn subType VI', () => {
+    expect(auditFailed({ id: '1', outcome: 'FAILURE' })).toBe(true);
+    expect(auditFailed({ id: '1', outcome: 'SUCCESS' })).toBe(false);
+    expect(auditFailed({ id: '1' })).toBe(false);
+    expect(auditTypeLabel('suspend')).toBe('Tạm dừng');
+    expect(auditTypeLabel('terminate')).toBe('Kết thúc');
+    expect(auditTypeLabel('completed')).toBe('Đã xong');
+    expect(auditTypeLabel('assigned')).toBe('Đã giao');
   });
 });

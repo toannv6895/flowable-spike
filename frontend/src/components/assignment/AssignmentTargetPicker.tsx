@@ -34,15 +34,15 @@ export const ASSIGNMENT_TYPE_META: Record<AssignmentTargetType, {
   expression: { get label() { return tr('common.expression'); }, icon: <FunctionOutlined aria-hidden /> },
 };
 
-const KEY_PLACEHOLDER: Partial<Record<AssignmentTargetType, string>> = {
-  user: 'user', group: 'group', role: 'role', orgUnit: 'unit',
-  position: 'position', caseRole: 'case role',
-  managerOf: 'initiator', orgUnitManager: 'unit',
-};
+// Placeholder says what to choose in the user's language, never a raw
+// internal type name such as "user".
+const keyPlaceholder = (type: AssignmentTargetType): string =>
+  tr('assignment.chooseTarget', [
+    ASSIGNMENT_TYPE_META[type].label.toLowerCase()]);
 
 export function AssignmentTargetPicker({
   identity, value, onChange, types, caseRoles, allowClear = true,
-  showPreview = true, depth = 0, ariaLabel = 'Assignment target',
+  showPreview = true, depth = 0, ariaLabel = tr('assignment.target'),
 }: {
   identity?: Identity;
   value: AssignmentTarget | null;
@@ -175,7 +175,7 @@ export function AssignmentTargetPicker({
     <div className="assignment-picker" aria-label={ariaLabel}>
       <div className="assignment-row">
         <Select<AssignmentTargetType>
-          aria-label={`${ariaLabel} type`}
+          aria-label={tr('assignment.targetType')}
           value={target.type}
           onChange={changeType}
           popupMatchSelectWidth={false}
@@ -191,13 +191,13 @@ export function AssignmentTargetPicker({
         />
         {needsKey && (
           <Select<string>
-            aria-label={`${ariaLabel} key`}
+            aria-label={tr('assignment.targetKey')}
             showSearch
             allowClear={target.type === 'managerOf'
               || target.type === 'orgUnitManager'}
             loading={loading}
             value={target.key}
-            placeholder={KEY_PLACEHOLDER[target.type]}
+            placeholder={keyPlaceholder(target.type)}
             filterOption={false}
             options={selectOptions}
             onSearch={(q) => {
@@ -290,7 +290,7 @@ export function AssignmentTargetPicker({
         )
       )}
 
-      {showPreview && depth === 0 && (
+      {showPreview && depth === 0 && normalizeAssignmentTarget(value) && (
         <div className="assignment-preview" aria-label={tr('assignment.previewRecipients')}>
           <span className="assignment-preview-label">
             <EyeOutlined aria-hidden /> {tr('assignment.recipient')}
@@ -303,7 +303,7 @@ export function AssignmentTargetPicker({
             onChange={(e) => setInitiator(e.target.value)}
           />
           <span className="assignment-preview-result">
-            {preview?.assignee && (
+            {preview?.assignee && preview.assignee !== initiator.trim() && (
               <span className="badge" title={tr('common.assignee')}>
                 <UserOutlined aria-hidden /> {preview.assignee}
               </span>
@@ -323,11 +323,18 @@ export function AssignmentTargetPicker({
                 <WarningOutlined aria-hidden /> {tr('assignment.noRecipientsYet')}
               </span>
             )}
-            {preview?.warnings.map((warning) => (
-              <span key={warning} className="badge warning" title={warning}>
-                <WarningOutlined aria-hidden /> {warning}
-              </span>
-            ))}
+            {preview?.warnings.map((warning) => {
+              const org = /^User (.+) has no org profile; assigned as-is$/.exec(warning);
+              const text = org ? tr('assignment.noOrgProfile', [org[1]])
+                : /target requires key/.test(warning)
+                  ? tr('assignment.targetRequiresKey') : warning;
+              return (
+              <Tooltip key={warning} title={text}>
+                <span className="badge warning" role="img" aria-label={text}>
+                  <WarningOutlined aria-hidden />
+                </span>
+              </Tooltip>);
+            })}
           </span>
         </div>
       )}
@@ -369,7 +376,7 @@ export function AuthorityFields({ value, onChange }: {
           checked={Boolean(value.segregationOfDuties)}
           onChange={(checked) => onChange({ segregationOfDuties: checked })}
         />
-        {tr('assignment.soD')}
+        {tr('assignment.segregationOfDuties')}
         <Hint text={tr('assignment.segregationOfDutiesTheInitiatorCannotApprove')} />
       </label>
     </div>

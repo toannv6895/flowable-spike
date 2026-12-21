@@ -16,15 +16,17 @@ import { FormSchema, Locale } from '../formspike/schema';
 import type { WorkTask } from '../formspike/normalize';
 import { AntdFormView } from './AntdFormView';
 import {
-  buildCreateItems, CreateFilter, CreateItem, filterCreateItems,
-  normalizeDefinitions,
+  buildCreateItems, createKindLabel, CreateFilter, CreateItem,
+  filterCreateItems, normalizeDefinitions,
 } from './createNewLogic';
 import { FormProblems } from './FormProblems';
 import { EditorLoading, IconBtn, InlineError, toastError, toastSuccess } from './ui';
 import type { WorkspaceAppSummary } from './workspaceapp/api';
 
-// Create New theo definition thật: case/process đã deploy (GET
-// /api/work/definitions) + Workspace App page mở được. Process có
+// Create New theo definition thật: chỉ thứ tạo được — case/process
+// đã deploy (GET /api/work/definitions) + việc độc lập; trang ứng
+// dụng là lối MỞ (sidebar), không trộn vào modal tạo (wave1b ui-4).
+// Process có
 // start form thì mở form ngay trong modal, submit là tạo instance;
 // còn lại chọn là start instance thật. Không creation hardcode.
 
@@ -41,7 +43,7 @@ function kindIcon(item: CreateItem) {
   return <RocketOutlined aria-hidden />;
 }
 
-export function CreateNewModal({ identity, locale, open, apps, handlers,
+export function CreateNewModal({ identity, locale, open, handlers,
   onClose, onOpenApp, onStarted, onCreatedTask }: {
   identity: Identity;
   locale: Locale;
@@ -93,8 +95,8 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
 
   const items = useMemo(
     () => filterCreateItems(
-      buildCreateItems(definitions, apps, locale), query, filter),
-    [definitions, apps, locale, query, filter]);
+      buildCreateItems(definitions, [], locale), query, filter),
+    [definitions, locale, query, filter]);
 
   const select = async (item: CreateItem) => {
     if (busyId) return;
@@ -157,7 +159,7 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
   return (
     <Modal open={open} onCancel={onClose} footer={null} width={640}
       destroyOnHidden className="work-create-modal"
-      title={startForm ? startForm.item.name : 'Create New'}>
+      title={startForm ? startForm.item.name : tr('work.createNew')}>
       {startForm ? (
         <div>
           <div className="row" style={{ marginBottom: 8 }}>
@@ -240,10 +242,7 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
               <FormOutlined aria-hidden />
             </span>
             <span className="work-create-text">
-              <strong>{tr('common.task')}</strong>
-              <span className="muted">
-                {tr('design.standaloneTask')}
-              </span>
+              <strong>{tr('design.standaloneTask')}</strong>
             </span>
           </button>
           <Input allowClear autoFocus prefix={<SearchOutlined aria-hidden />}
@@ -253,9 +252,8 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
             aria-label={tr('common.filter')}
             options={[
               { label: tr('common.all'), value: 'all' },
-              { label: tr('common.case'), value: 'case' },
-              { label: tr('common.process'), value: 'process' },
-              { label: tr('common.app'), value: 'app' },
+              { label: tr('work.kindCase'), value: 'case' },
+              { label: tr('work.kindProcess'), value: 'process' },
             ]}
             onChange={(value) => setFilter(value as CreateFilter)} />
           {error && (
@@ -279,6 +277,9 @@ export function CreateNewModal({ identity, locale, open, apps, handlers,
                       <span className="work-create-text">
                         <strong>{item.name}</strong>
                         <span className="muted">{item.subtitle}</span>
+                      </span>
+                      <span className="badge">
+                        {createKindLabel(item.kind)}
                       </span>
                       {item.hasStartForm && (
                         <span className="badge">

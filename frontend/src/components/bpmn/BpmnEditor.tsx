@@ -539,6 +539,15 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     editorRef.current = editor;
     // Canvas ẩn (mode XML/tab khác): zoomFit với width 0 cho scale NaN.
     if (canvasRef.current.clientWidth > 0) editor.zoomFit();
+    // Refit once layout settles: on narrow screens the palette strip
+    // and wrapped toolbar resize the canvas after first paint, which
+    // otherwise leaves the diagram clipped at the right edge.
+    const refit = window.requestAnimationFrame(() => {
+      if (canvasRef.current && canvasRef.current.clientWidth > 0) {
+        editor.zoomFit();
+        setViewport(editor.getViewport());
+      }
+    });
     setViewport(editor.getViewport());
     let wasHidden = canvasRef.current.clientWidth === 0;
     const observer = new ResizeObserver(() => {
@@ -548,6 +557,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     });
     observer.observe(canvasRef.current);
     return () => {
+      window.cancelAnimationFrame(refit);
       observer.disconnect();
       editor.destroy();
       editorRef.current = null;
@@ -820,23 +830,23 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           onClick={() => editorRef.current?.zoomBy(1 / 1.2)}><ZoomOutOutlined /></IconBtn>
         <IconBtn label={tr('bpmn.deleteSelectedElement')} danger disabled={!selection}
           onClick={() => editorRef.current?.removeSelected()}><DeleteOutlined /></IconBtn>
-        <IconBtn label={tr('bpmn.lassoMultiSelect')} onClick={() => editorRef.current?.startLasso()}>
+        <IconBtn className="toolbar-secondary" label={tr('bpmn.lassoMultiSelect')} onClick={() => editorRef.current?.startLasso()}>
           <SelectOutlined /></IconBtn>
-        <IconBtn label={tr('bpmn.alignLeftSelect2')} onClick={() => editorRef.current?.alignSelected('left')}>
+        <IconBtn className="toolbar-secondary" label={tr('bpmn.alignLeftSelect2')} onClick={() => editorRef.current?.alignSelected('left')}>
           <AlignLeftOutlined /></IconBtn>
-        <IconBtn label={tr('bpmn.alignMiddleVertically')} onClick={() => editorRef.current?.alignSelected('center')}>
+        <IconBtn className="toolbar-secondary" label={tr('bpmn.alignMiddleVertically')} onClick={() => editorRef.current?.alignSelected('center')}>
           <AlignCenterOutlined /></IconBtn>
-        <IconBtn label={tr('common.alignRight')} onClick={() => editorRef.current?.alignSelected('right')}>
+        <IconBtn className="toolbar-secondary" label={tr('common.alignRight')} onClick={() => editorRef.current?.alignSelected('right')}>
           <AlignRightOutlined /></IconBtn>
-        <IconBtn label={tr('common.alignCenterHorizontally')} onClick={() => editorRef.current?.alignSelected('middle')}>
+        <IconBtn className="toolbar-secondary" label={tr('common.alignCenterHorizontally')} onClick={() => editorRef.current?.alignSelected('middle')}>
           <VerticalAlignMiddleOutlined /></IconBtn>
-        <IconBtn label={tr('bpmn.distributeEvenlyHorizontallySelect3')} onClick={() => editorRef.current?.distributeSelected('x')}>
+        <IconBtn className="toolbar-secondary" label={tr('bpmn.distributeEvenlyHorizontallySelect3')} onClick={() => editorRef.current?.distributeSelected('x')}>
           <ColumnWidthOutlined /></IconBtn>
-        <IconBtn label={tr('common.autoLayout')} onClick={() => editorRef.current?.autoLayout()}>
+        <IconBtn className="toolbar-secondary" label={tr('common.autoLayout')} onClick={() => editorRef.current?.autoLayout()}>
           <LayoutOutlined /></IconBtn>
         <span className="bpmn-search">
           <SearchOutlined aria-hidden />
-          <input value={search} aria-label={tr('common.searchElements')} placeholder={tr('common.search7bed')}
+          <input value={search} aria-label={tr('common.searchElements')} placeholder={tr('bpmn.searchInDiagram')}
             onChange={(e) => setSearch(e.target.value)} />
           {searchResults.length > 0 && (
             <span className="bpmn-search-results">
@@ -846,20 +856,20 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     editorRef.current?.selectElement(node.id);
                     setSearch('');
                   }}>
-                  {PALETTE_GLYPH[node.type]} {node.label} <code>{node.id}</code>
+                  {PALETTE_GLYPH[node.type]} {node.label}
                 </button>
               ))}
             </span>
           )}
         </span>
-        <IconBtn label={tr('common.minimap')} active={showMinimap}
+        <IconBtn className="toolbar-secondary" label={tr('common.minimap')} active={showMinimap}
           onClick={() => setShowMinimap((v) => !v)}><ExpandOutlined /></IconBtn>
         {hasChoreography && (
           <IconBtn label={tr('bpmn.separateChoreographyDiagramFiltersChoreographyConver')}
             active={choreoOnly}
             onClick={() => setChoreoOnly((v) => !v)}><SwapOutlined /></IconBtn>
         )}
-        <IconBtn label={tr('bpmn.diffSavedVersion', [diff.length])} active={showDiff}
+        <IconBtn className="toolbar-secondary" label={tr('bpmn.diffSavedVersion', [diff.length])} active={showDiff}
           onClick={() => setShowDiff((v) => !v)}><ColumnWidthOutlined /></IconBtn>
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
@@ -882,13 +892,17 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           disabled={busy || loading} aria-label={tr('common.deploy')}
           onClick={() => void run(deploy)}>
           <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
-        <IconBtn label={tr('bpmn.testStartProcess')} active={showStart}
-          onClick={() => setShowStart((v) => !v)}><PlayCircleOutlined /></IconBtn>
-        <IconBtn label={tr('bpmn.tokenSimulation')} active={showSim}
+        <button type="button" className="btn secondary builder-mini"
+          aria-label={tr('bpmn.testStartProcess')} aria-pressed={showStart}
+          onClick={() => setShowStart((v) => !v)}>
+          <PlayCircleOutlined aria-hidden /> {tr('bpmn.startTest')}</button>
+        <button type="button" className="btn secondary builder-mini"
+          aria-label={tr('bpmn.tokenSimulation')} aria-pressed={showSim}
           onClick={() => {
             setShowSim((v) => !v);
             if (!showSim && !simRef.current) resetSim();
-          }}><StepForwardOutlined /></IconBtn>
+          }}>
+          <StepForwardOutlined aria-hidden /> {tr('bpmn.simulate')}</button>
         <IconBtn label={tr('bpmn.exportBPMNXML')} disabled={busy}
           onClick={() => void onExport()}><DownloadOutlined /></IconBtn>
         <IconBtn label={tr('bpmn.importBPMNXML')}
@@ -934,11 +948,11 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       )}
       <div className="bpmn-layout"
         style={editMode === 'xml' ? { display: 'none' } : undefined}>
-        <ModelingPalette ariaLabel="Palette BPMN"
+        <ModelingPalette ariaLabel={tr('bpmn.paletteTasks')}
           dragMime="application/x-bpmn-node"
           hint={tr('bpmn.connectFlowSelectANodeThenDrag')}
           groups={BPMN_PALETTE_GROUPS.map((group) => ({
-            name: group,
+            name: tr(`bpmn.palette${group}` as never),
             items: (Object.keys(BPMN_NODE_TYPES) as BpmnNodeType[])
               .filter((type) => BPMN_NODE_TYPES[type].group === group)
               .map((type) => ({
@@ -1087,9 +1101,10 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               <div className="bpmn-where-used">
                 {whereUsed.map((entry) => (
                   <button key={`${entry.kind}:${entry.key}`} type="button"
-                    title={`${entry.kind}: ${entry.key} (${entry.nodeIds.length})`}
+                    title={`${tr(`bpmn.ref${entry.kind[0].toUpperCase()}${entry.kind.slice(1)}` as never)}: ${entry.key} (${entry.nodeIds.length})`}
                     onClick={() => editorRef.current?.selectElement(entry.nodeIds[0])}>
-                    {entry.kind}:{entry.key} ·{entry.nodeIds.length}
+                    {tr(`bpmn.ref${entry.kind[0].toUpperCase()}${entry.kind.slice(1)}` as never)}
+                    {': '}{entry.key} · {entry.nodeIds.length}
                   </button>
                 ))}
               </div>
@@ -1099,10 +1114,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           {selectedNode && (
             <>
               <div className="bpmn-properties-title">
-                {BPMN_NODE_TYPES[selectedNode.type].label}
-                <code>{selectedNode.id}</code>
+                <span>{selectedNode.label
+                  || BPMN_NODE_TYPES[selectedNode.type].label}</span>
+                <span className="muted">
+                  {BPMN_NODE_TYPES[selectedNode.type].label}</span>
               </div>
-              {propField('Label', tr('bpmn.displayNameOnTheCanvasAndIn'),
+              {propField(tr('bpmn.propLabel'), tr('bpmn.displayNameOnTheCanvasAndIn'),
                 selectedNode.label,
                 (label) => patchNode({}, label))}
               {(selectedNode.type === 'userTask') && (
@@ -1121,7 +1138,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                       onChange={(patch) => patchNode(patch)}
                     />
                   </div>
-                  {propField('Form key', tr('bpmn.formOpenedWhenWorkingTheTaskSr'),
+                  {propField(tr('bpmn.propForm'), tr('bpmn.formOpenedWhenWorkingTheTaskSr'),
                     selectedNode.props.formKey,
                     (formKey) => patchNode({ formKey }), 'vd: loanApplication')}
                   <div className="field">
@@ -1134,39 +1151,39 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     && !effectiveAssignmentTarget(undefined, selectedNode.props)
                     && (selectedNode.props.candidateUsers
                       || selectedNode.props.candidateGroups) && (<>
-                    {propField('Candidate users', tr('bpmn.legacyMultipleCandidatesCommaSeparated'),
+                    {propField(tr('bpmn.propCandidateUsers'), tr('bpmn.legacyMultipleCandidatesCommaSeparated'),
                       selectedNode.props.candidateUsers,
                       (candidateUsers) => patchNode({ candidateUsers }))}
-                    {propField('Candidate groups', tr('bpmn.legacyMultipleCandidatesCommaSeparated'),
+                    {propField(tr('bpmn.propCandidateGroups'), tr('bpmn.legacyMultipleCandidatesCommaSeparated'),
                       selectedNode.props.candidateGroups,
                       (candidateGroups) => patchNode({ candidateGroups }))}
                   </>)}
-                  {propField('Due date', tr('bpmn.iSODateOrExpressionEGDueDate'),
+                  {propField(tr('bpmn.propDueDate'), tr('bpmn.iSODateOrExpressionEGDueDate'),
                     selectedNode.props.dueDate,
                     (dueDate) => patchNode({ dueDate }))}
-                  {propField('Priority', tr('bpmn.taskPriorityNumber'),
+                  {propField(tr('bpmn.propPriority'), tr('bpmn.taskPriorityNumber'),
                     selectedNode.props.priority,
                     (priority) => patchNode({ priority }), '50')}
-                  {propField('Category', tr('bpmn.taskGroup'),
+                  {propField(tr('bpmn.propCategory'), tr('bpmn.taskGroup'),
                     selectedNode.props.category,
                     (category) => patchNode({ category }))}
                 </>
               )}
               {selectedNode.type === 'serviceTask' && (
                 <>
-                  {propField('Service key',
+                  {propField(tr('bpmn.propService'),
                     tr('bpmn.serviceRegistryKeyDelegateServiceRegistryTaskCallsBy'),
                     selectedNode.props.serviceKey,
                     (serviceKey) => patchNode({ serviceKey }),
                     'vd: customerService')}
-                  {propField('Operation', 'Operation key trong service (sr:reference operationKey).',
+                  {propField(tr('bpmn.propOperation'), tr('bpmn.propOperation'),
                     selectedNode.props.operationKey,
                     (operationKey) => patchNode({ operationKey }))}
-                  {propField('Notification', 'Notification model key.',
+                  {propField(tr('bpmn.propNotification'), tr('bpmn.propNotification'),
                     selectedNode.props.notificationKey,
                     (notificationKey) => patchNode({ notificationKey }),
                     'loanTaskNotification')}
-                  {propField('Custom event', tr('common.customEntryNeedsRaise'),
+                  {propField(tr('bpmn.propCustomEvent'), tr('common.customEntryNeedsRaise'),
                     selectedNode.props.customEventKey,
                     (customEventKey) => patchNode({ customEventKey }),
                     'loanReminder')}
@@ -1184,10 +1201,10 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {(selectedNode.type === 'userTask'
                 || selectedNode.type === 'serviceTask') && (
                 <>
-                  {propField('Event key', tr('bpmn.relatedEventRegistryKeySrReferenceEventKey'),
+                  {propField(tr('bpmn.propEvent'), tr('bpmn.relatedEventRegistryKeySrReferenceEventKey'),
                     selectedNode.props.eventKey,
                     (eventKey) => patchNode({ eventKey }))}
-                  {propField('Data key', tr('bpmn.relatedDataObjectKeySrReferenceDataObjectKey'),
+                  {propField(tr('bpmn.propData'), tr('bpmn.relatedDataObjectKeySrReferenceDataObjectKey'),
                     selectedNode.props.dataObjectKey,
                     (dataObjectKey) => patchNode({ dataObjectKey }))}
                 </>
@@ -1234,7 +1251,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               )}
               {selectedNode.type === 'scriptTask' && (
                 <>
-                  {propField('Format', tr('bpmn.scriptLanguageEGGroovyJavascript'),
+                  {propField(tr('bpmn.propFormat'), tr('bpmn.scriptLanguageEGGroovyJavascript'),
                     selectedNode.props.scriptFormat,
                     (scriptFormat) => patchNode({ scriptFormat }), 'groovy')}
                   <div className="field">
@@ -1247,8 +1264,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               )}
               {selectedNode.type === 'dmnTask' && (
                 <>
-                  {propField('Decision key',
-                    'Decision table key, vd loanDecision.',
+                  {propField(tr('bpmn.propDecision'),
+                    tr('bpmn.propDecision'),
                     selectedNode.props.decisionKey,
                     (decisionKey) => patchNode({
                       decisionKey,
@@ -1256,43 +1273,43 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                         ? undefined
                         : selectedNode.props.decisionServiceKey,
                     }), 'loanDecision')}
-                  {propField('Decision service', 'Thay decision table.',
+                  {propField(tr('bpmn.propDecisionService'), tr('bpmn.propDecisionService'),
                     selectedNode.props.decisionServiceKey,
                     (decisionServiceKey) => patchNode({
                       decisionServiceKey,
                       decisionKey: decisionServiceKey
                         ? undefined : selectedNode.props.decisionKey,
                     }), 'loanDecisionService')}
-                  {propField('Mapping',
+                  {propField(tr('bpmn.propMapping'),
                     tr('bpmn.inOutVariableMappingLikeSalarySalary'),
                     selectedNode.props.decisionMapping,
                     (decisionMapping) => patchNode({ decisionMapping }))}
-                  {propField('Result var', tr('bpmn.variableHoldingTheDMNResult'),
+                  {propField(tr('bpmn.propResultVariable'), tr('bpmn.variableHoldingTheDMNResult'),
                     selectedNode.props.resultVariable,
                     (resultVariable) => patchNode({ resultVariable }))}
                 </>
               )}
               {selectedNode.type === 'auditTask' && (
                 <>
-                  {propField('Type', 'approval, case, content…',
+                  {propField(tr('bpmn.propType'), 'approval, case, content…',
                     selectedNode.props.auditType,
                     (auditType) => patchNode({ auditType }), 'approval')}
-                  {propField('Sub-type', 'approved, finalized…',
+                  {propField(tr('bpmn.propSubType'), 'approved, finalized…',
                     selectedNode.props.auditSubType,
                     (auditSubType) => patchNode({ auditSubType }),
                     'approved')}
-                  {propField('Content', '${variable}',
+                  {propField(tr('bpmn.propContent'), '${variable}',
                     selectedNode.props.auditContent,
                     (auditContent) => patchNode({ auditContent }),
                     'Approved ${customerName}')}
-                  {propField('Category', 'loan, claim…',
+                  {propField(tr('bpmn.propCategory'), 'loan, claim…',
                     selectedNode.props.auditCategory,
                     (auditCategory) => patchNode({ auditCategory }))}
-                  {propField('Payload', 'amount=${amount}; status',
+                  {propField(tr('bpmn.propPayload'), 'amount=${amount}; status',
                     selectedNode.props.auditPayload,
                     (auditPayload) => patchNode({ auditPayload }),
                     'amount=${amount}')}
-                  {propField('Creator var', 'initiator',
+                  {propField(tr('bpmn.propCreatorVariable'), 'initiator',
                     selectedNode.props.auditCreator,
                     (auditCreator) => patchNode({ auditCreator }))}
                 </>
@@ -1311,7 +1328,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               )}
               {selectedNode.type === 'businessRuleTask' && (
                 <>
-                  {propField('Rule key',
+                  {propField(tr('bpmn.propRule'),
                     tr('bpmn.needsDroolsKIEDeployIsBlockedWithout'),
                     selectedNode.props.decisionKey,
                     (decisionKey) => patchNode({
@@ -1320,24 +1337,24 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                         ? undefined
                         : selectedNode.props.decisionServiceKey,
                     }), 'vd: loanRules')}
-                  {propField('Decision service', 'Thay rule key.',
+                  {propField(tr('bpmn.propDecisionService'), tr('bpmn.propDecisionService'),
                     selectedNode.props.decisionServiceKey,
                     (decisionServiceKey) => patchNode({
                       decisionServiceKey,
                       decisionKey: decisionServiceKey
                         ? undefined : selectedNode.props.decisionKey,
                     }), 'loanDecisionService')}
-                  {propField('Result var', tr('bpmn.variableHoldingTheRuleResult'),
+                  {propField(tr('bpmn.propResultVariable'), tr('bpmn.variableHoldingTheRuleResult'),
                     selectedNode.props.resultVariable,
                     (resultVariable) => patchNode({ resultVariable }))}
                 </>
               )}
               {['dataStore', 'dataInput', 'dataOutput'].includes(selectedNode.type) && (
                 <>
-                  {propField('Data name', tr('bpmn.dataVariableStoreName'),
+                  {propField(tr('bpmn.propDataName'), tr('bpmn.dataVariableStoreName'),
                     selectedNode.props.dataName,
                     (dataName) => patchNode({ dataName }), 'vd: loanRecord')}
-                  {propField('State', tr('bpmn.dataStateEGApproved'),
+                  {propField(tr('bpmn.propState'), tr('bpmn.dataStateEGApproved'),
                     selectedNode.props.dataState,
                     (dataState) => patchNode({ dataState }))}
                   {selectedNode.type === 'dataStore' && propField(
@@ -1350,7 +1367,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     selectedNode.props.dataReference,
                     (dataReference) => patchNode({ dataReference }),
                     'vd: loanStore')}
-                  {propField('Item type',
+                  {propField(tr('bpmn.propItemType'),
                     tr('bpmn.structureRefOfBpmnItemDefinitionItemSubjectRefEG'),
                     selectedNode.props.itemSubjectRef,
                     (itemSubjectRef) => patchNode({ itemSubjectRef }),
@@ -1381,7 +1398,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {['choreographyTask', 'subChoreography', 'callChoreography']
                 .includes(selectedNode.type) && (
                 <>
-                  {propField('Initiating',
+                  {propField(tr('bpmn.propInitiating'),
                     tr('bpmn.upperParticipantBandInitiatingParticipantRefModeling'),
                     selectedNode.props.initiatingParticipantName
                       ?? selectedNode.props.participantName,
@@ -1389,7 +1406,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                       initiatingParticipantName,
                       participantName: initiatingParticipantName,
                     }), 'vd: Customer')}
-                  {propField('Non-initiating',
+                  {propField(tr('bpmn.propNonInitiating'),
                     tr('bpmn.lowerParticipantBandSecondParticipantRef'),
                     selectedNode.props.nonInitiatingParticipantName,
                     (nonInitiatingParticipantName) => patchNode({
@@ -1417,7 +1434,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               {['conversation', 'subConversation', 'callConversation']
                 .includes(selectedNode.type) && (
                 <>
-                  {propField('Participants',
+                  {propField(tr('bpmn.propParticipants'),
                     tr('bpmn.participantsPoolNamesCommaSeparatedConnectConversati'),
                     selectedNode.props.participantName,
                     (participantName) => patchNode({ participantName }),
@@ -1472,7 +1489,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                       <option value="sequential">{tr('bpmn.sequential')}</option>
                     </select>
                   </div>
-                  {propField('Complete when',
+                  {propField(tr('bpmn.propCompleteWhen'),
                     tr('bpmn.adHocCompletionConditionCompletionConditionEG'),
                     selectedNode.props.adHocCompletionCondition,
                     (adHocCompletionCondition) => patchNode({
@@ -1489,16 +1506,16 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 </>
               )}
               {(selectedNode.type === 'sendTask' || selectedNode.type === 'receiveTask')
-                && propField('Message', tr('bpmn.sentReceivedMessageName'),
+                && propField(tr('bpmn.propMessage'), tr('bpmn.sentReceivedMessageName'),
                   selectedNode.props.messageName,
                   (messageName) => patchNode({ messageName }))}
               {selectedNode.type === 'sendTask' && (
                 <>
-                  {propField('Notification', 'Notification model key.',
+                  {propField(tr('bpmn.propNotification'), tr('bpmn.propNotification'),
                     selectedNode.props.notificationKey,
                     (notificationKey) => patchNode({ notificationKey }),
                     'loanTaskNotification')}
-                  {propField('Custom event', tr('common.customEntryNeedsRaise'),
+                  {propField(tr('bpmn.propCustomEvent'), tr('common.customEntryNeedsRaise'),
                     selectedNode.props.customEventKey,
                     (customEventKey) => patchNode({ customEventKey }),
                     'loanReminder')}
@@ -1506,7 +1523,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               )}
               {(selectedNode.type === 'timerStart'
                 || selectedNode.type === 'intermediateTimer')
-                && propField('Timer', 'ISO-8601 duration, vd PT4H.',
+                && propField(tr('bpmn.propTimer'), tr('bpmn.iSO8601DurationEGPT4H4'),
                   selectedNode.props.timerDuration,
                   (timerDuration) => patchNode({ timerDuration }), 'PT4H')}
               {selectedNode.type === 'errorEnd' && propField(
@@ -1515,21 +1532,21 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 (errorCode) => patchNode({ errorCode }))}
               {selectedNode.type === 'dataObject' && (
                 <>
-                  {propField('Variable', tr('bpmn.dataVariableName'),
+                  {propField(tr('bpmn.propVariable'), tr('bpmn.dataVariableName'),
                     selectedNode.props.dataObjectName,
                     (dataObjectName) => patchNode({ dataObjectName }))}
-                  {propField('State', tr('bpmn.dataStateEGApproved'),
+                  {propField(tr('bpmn.propState'), tr('bpmn.dataStateEGApproved'),
                     selectedNode.props.dataState,
                     (dataState) => patchNode({ dataState }))}
-                  {propField('Data key', tr('bpmn.relatedDataObjectDefinitionKey'),
+                  {propField(tr('bpmn.propData'), tr('bpmn.relatedDataObjectDefinitionKey'),
                     selectedNode.props.dataObjectKey,
                     (dataObjectKey) => patchNode({ dataObjectKey }))}
-                  {propField('Reference',
+                  {propField(tr('bpmn.propReference'),
                     tr('bpmn.referencedDataObjectDataObjectRefMultipleReferencesS'),
                     selectedNode.props.dataReference,
                     (dataReference) => patchNode({ dataReference }),
                     'vd: loanData')}
-                  {propField('Item type',
+                  {propField(tr('bpmn.propItemType'),
                     tr('bpmn.structureRefOfBpmnItemDefinitionItemSubjectRef'),
                     selectedNode.props.itemSubjectRef,
                     (itemSubjectRef) => patchNode({ itemSubjectRef }),
@@ -1603,12 +1620,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                       </div>
                       {selectedNode.props.loopType === 'standard' && (
                         <>
-                          {propField('Loop condition',
+                          {propField(tr('bpmn.propLoopCondition'),
                             tr('bpmn.loopContinuationConditionLoopConditionEGRetry'),
                             selectedNode.props.loopCondition,
                             (loopCondition) => patchNode({ loopCondition }),
                             '${retry < 3}')}
-                          {propField('Loop maximum',
+                          {propField(tr('bpmn.propLoopMaximum'),
                             tr('bpmn.maximumLoopCountLoopMaximumPositiveInteger'),
                             selectedNode.props.loopMaximum,
                             (loopMaximum) => patchNode({ loopMaximum }), '3')}
@@ -1627,17 +1644,19 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                   {selectedNode.props.multiInstance
                     && selectedNode.props.multiInstance !== 'none' && (
                     <>
-                      {propField('Collection', tr('bpmn.collectionVariableEGApprovers'),
+                      {propField(tr('bpmn.propCollection'), tr('bpmn.collectionVariableEGApprovers'),
                         selectedNode.props.miCollection,
                         (miCollection) => patchNode({ miCollection }))}
-                      {propField('Element var', tr('bpmn.perElementVariable'),
+                      {propField(tr('bpmn.propElementVariable'), tr('bpmn.perElementVariable'),
                         selectedNode.props.miElementVariable,
                         (miElementVariable) => patchNode({ miElementVariable }))}
-                      {propField('Complete when', tr('bpmn.earlyCompletionCondition'),
+                      {propField(tr('bpmn.propCompleteWhen'), tr('bpmn.earlyCompletionCondition'),
                         selectedNode.props.miCompletionCondition,
                         (miCompletionCondition) => patchNode({ miCompletionCondition }))}
                     </>
                   )}
+                  <details className="bpmn-advanced">
+                    <summary>{tr('bpmn.advancedProps')}</summary>
                   <div className="field">
                     <label>{tr('bpmn.listeners')} <Hint text={tr('bpmn.oneEventClassOrEventExpressionPer')} /></label>
                     <textarea rows={2} aria-label={tr('bpmn.listeners')}
@@ -1651,16 +1670,17 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                       value={selectedNode.props.documentation ?? ''}
                       onChange={(e) => patchNode({ documentation: e.target.value })} />
                   </div>
+                  </details>
                 </>
               )}
               {BPMN_ACTIVITY_TYPES.includes(selectedNode.type) && (
                 <>
-                  {propField('IO inputs',
+                  {propField(tr('bpmn.propIoInputs'),
                     tr('bpmn.ioSpecificationDataInputEachItemNameItemTypeSeparate'),
                     selectedNode.props.ioDataInputs,
                     (ioDataInputs) => patchNode({ ioDataInputs }),
                     'vd: amount:xsd:double')}
-                  {propField('IO outputs',
+                  {propField(tr('bpmn.propIoOutputs'),
                     tr('bpmn.ioSpecificationDataOutputEachItemNameItemTypeSeparat'),
                     selectedNode.props.ioDataOutputs,
                     (ioDataOutputs) => patchNode({ ioDataOutputs }),
@@ -1669,24 +1689,24 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               )}
               {selectedNode.type === 'pool' && (
                 <>
-                  {propField('Multiplicity min',
+                  {propField(tr('bpmn.propMultiplicityMin'),
                     tr('bpmn.participantMultiplicityMinimumMinimumParticipantCoun'),
                     selectedNode.props.participantMultiplicityMin,
                     (participantMultiplicityMin) => patchNode({
                       participantMultiplicityMin,
                     }), '1')}
-                  {propField('Multiplicity max',
-                    'participantMultiplicity maximum.',
+                  {propField(tr('bpmn.propMultiplicityMax'),
+                    tr('bpmn.propMultiplicityMax'),
                     selectedNode.props.participantMultiplicityMax,
                     (participantMultiplicityMax) => patchNode({
                       participantMultiplicityMax,
                     }), '5')}
-                  {propField('Interface',
-                    'bpmn:Interface participant implement (interfaceRef).',
+                  {propField(tr('bpmn.propInterface'),
+                    tr('bpmn.propInterface'),
                     selectedNode.props.interfaceName,
                     (interfaceName) => patchNode({ interfaceName }),
                     'vd: LoanService')}
-                  {propField('Operations',
+                  {propField(tr('bpmn.propOperations'),
                     tr('bpmn.interfaceOperationsOpInMessageOutMessageOp2'),
                     selectedNode.props.interfaceOperations,
                     (interfaceOperations) => patchNode({ interfaceOperations }),
@@ -1697,7 +1717,10 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                 || selectedNode.props.parentId) && (
                 <p className="muted">
                   {selectedNode.props.parentId
-                    ? `Trong: ${selectedNode.props.parentId}` : tr('bpmn.externalLevel')}
+                    ? graph.nodes.find(
+                        (n) => n.id === selectedNode.props.parentId)?.label
+                      || tr('bpmn.externalLevel')
+                    : tr('bpmn.externalLevel')}
                 </p>
               )}
               {selectedNode.type === 'boundaryTimer' && propField(
@@ -1726,7 +1749,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     {graph.nodes
                       .filter((n) => ['userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity', 'sendTask', 'receiveTask', 'manualTask', 'task', 'businessRuleTask', 'subProcess', 'adHocSubProcess'].includes(n.type))
                       .map((n) => (
-                        <option key={n.id} value={n.id}>{n.label} ({n.id})</option>
+                        <option key={n.id} value={n.id}>{n.label}</option>
                       ))}
                   </select>
                 </div>
@@ -1736,20 +1759,30 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           {selectedEdge && (
             <>
               <div className="bpmn-properties-title">
-                {selectedEdge.kind === 'message' ? 'Message' : selectedEdge.kind === 'association' ? 'Association' : selectedEdge.kind === 'conversationLink' ? 'Conversation link' : 'Sequence'}
-                <code>{selectedEdge.id}</code>
+                <span>{selectedEdge.label
+                  || tr(selectedEdge.kind === 'message'
+                    ? 'bpmn.edgeMessage'
+                    : selectedEdge.kind === 'association'
+                      ? 'bpmn.edgeAssociation'
+                      : selectedEdge.kind === 'conversationLink'
+                        ? 'bpmn.edgeConversationLink'
+                        : 'bpmn.edgeSequence')}</span>
               </div>
               <p className="muted">
-                {selectedEdge.source} → {selectedEdge.target}
+                {graph.nodes.find((n) => n.id === selectedEdge.source)?.label
+                  || selectedEdge.source}
+                {' → '}
+                {graph.nodes.find((n) => n.id === selectedEdge.target)?.label
+                  || selectedEdge.target}
                 {' · '}{tr('bpmn.bendpoint')} {selectedEdge.waypoints?.length ?? 0}
                 {' '}<Hint text={tr('bpmn.dragTheRoundHandleOnAFlow')} />
               </p>
-              {propField('Label', tr('bpmn.flowNameEGYesNo'),
+              {propField(tr('bpmn.propLabel'), tr('bpmn.flowNameEGYesNo'),
                 selectedEdge.label,
                 (label) => editorRef.current?.updateEdge(
                   selectedEdge.id, label, selectedEdge.condition ?? '',
                 ))}
-              {propField('Condition',
+              {propField(tr('bpmn.propCondition'),
                 tr('bpmn.jUELConditionForTheGatewayEG'),
                 selectedEdge.condition,
                 (condition) => editorRef.current?.updateEdge(

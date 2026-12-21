@@ -9,7 +9,10 @@ import type { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { EditorLoading, InlineError, Pager, ScrollCue } from '../ui';
 import { historyApi, type HistoryRow } from './api';
-import { decisionEntries, displayValue, formatDuration } from './logic';
+import {
+  decisionEntries, displayValue, formatDuration, historyKindLabel,
+  historyStateLabel,
+} from './logic';
 
 // Tab History (batch E): timeline activity (process) / plan-item
 // (case) + decisions DMN list/detail inputs/outputs (redact sẵn ở
@@ -20,7 +23,10 @@ const text = (v: unknown) => (v == null || v === '' ? '—' : String(v));
 const fmt = (v: unknown) => {
   if (typeof v !== 'string' || !v) return '—';
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? v : formatDateTime(d);
+  return Number.isNaN(d.getTime()) ? '—' : formatDateTime(d, {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  });
 };
 
 export function HistoryPanel({ identity, scope, scopeId }: {
@@ -96,10 +102,10 @@ export function HistoryPanel({ identity, scope, scopeId }: {
           {view === 'timeline' && rows.map((row, i) => {
             const done = Boolean(row.endTime ?? row.completedTime
               ?? row.endedTime ?? row.exitTime);
-            const name = text(row.activityName ?? row.name
-              ?? row.activityId ?? row.elementId);
-            const kind = text(row.activityType
+            const kind = historyKindLabel(row.activityType
               ?? row.planItemDefinitionType ?? row.state);
+            const name = row.activityName ?? row.name
+              ? text(row.activityName ?? row.name) : kind;
             const start = row.startTime ?? row.createTime
               ?? row.lastStartedTime;
             const end = row.endTime ?? row.completedTime
@@ -114,7 +120,8 @@ export function HistoryPanel({ identity, scope, scopeId }: {
                   <strong title={name}>{name}</strong>
                   <span className="muted">
                     {kind}
-                    {row.state ? ` · ${text(row.state)}` : ''}
+                    {row.state
+                      ? ` · ${historyStateLabel(row.state)}` : ''}
                     {row.assignee ? ` · ${text(row.assignee)}` : ''}
                     {row.completedBy ? ` · ${text(row.completedBy)}` : ''}
                   </span>

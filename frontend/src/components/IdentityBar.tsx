@@ -43,13 +43,13 @@ export function IdentityBar({ identity, onChange, session }: Props) {
               }
             }} />
         </div>
-        <button type="button" aria-label={tr('identity.continueSignIn')}
+        <button type="button" className="btn" aria-label={tr('identity.continueSignIn')}
           disabled={!session.bffLogin}
           onClick={() => startLogin(window.location.pathname, hint)}>
           <LoginOutlined aria-hidden /> {tr('identity.signIn')}
         </button>
         {session.samlLogin && (
-          <button type="button" aria-label={tr('identity.sAMLSignIn')}
+          <button type="button" className="btn secondary" aria-label={tr('identity.sAMLSignIn')}
             onClick={() => startSamlLogin(window.location.pathname)}>
             <LoginOutlined aria-hidden /> SAML
           </button>
@@ -99,6 +99,7 @@ export function IdentityBar({ identity, onChange, session }: Props) {
       </div>
       <button
         type="button"
+        className="btn secondary"
         aria-label={tr('identity.signOut')}
         title={tr('identity.signOut')}
         onClick={() => void logout()}

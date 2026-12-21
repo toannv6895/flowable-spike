@@ -1,23 +1,49 @@
 // Audit search: filter + aggregation + detail. Không nêu tên công
 // nghệ nền trong UI; degraded chỉ hiện badge trung tính. Index status /
 // rebuild chỉ hiện khi API Hub cho phép (403 thì ẩn lặng).
-import { formatDateTime, t as tr, type MessageKey } from '../../i18n';
+import { t as tr, type MessageKey } from '../../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DownloadOutlined, ReloadOutlined, SearchOutlined, SyncOutlined,
+  BuildOutlined, DownloadOutlined, ReloadOutlined, SearchOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
-import { Button, Input, Modal, Select, Tag } from 'antd';
+import { Button, Input, Modal, Select, Skeleton, Tag } from 'antd';
 import type { Identity } from '../../api/types';
 import { fetchBlob, requestJson } from '../../formspike/api';
 import { IconBtn, ScrollCue, toastApiError, toastSuccess } from '../ui';
 import {
   AUDIT_OUTCOMES, AUDIT_RANGES, AuditAggregations,
   AuditFilters, AuditIndexStatus, AuditRange, AuditSearchItem,
-  AuditSearchResult, AuditStats, actorLabel,
-  auditQueryParams, dayLabel, indexDot, maskUuids, outcomeColor,
-  recentDays, resourceLabel, topBuckets,
+  AuditSearchResult, AuditStats, actorLabel, auditActionLabel,
+  auditDegraded, auditDetailText, auditQueryParams, auditTimeLabel, dayLabel,
+  auditRebuildAvailable, outcomeColor, recentDays,
+  resourceDetailLabel, resourceLabel,
+  scopeLabel, toggleChipValue, topBuckets,
 } from './auditSearchLogic';
+import { HubEmpty } from '../hub/shared';
+import { hasHubPermission } from '../hub/logic';
+
+const OUTCOME_KEYS: Record<string, MessageKey> = {
+  SUCCESS: 'audit.outcomeSuccess',
+  FAILURE: 'audit.outcomeFailure',
+  DENIED: 'audit.outcomeDenied',
+};
+const CATEGORY_KEYS: Record<string, MessageKey> = {
+  BUSINESS: 'audit.catBusiness',
+  CONTENT: 'audit.catContent',
+  CONFIG: 'audit.catConfig',
+  HUB: 'audit.catHub',
+  INSPECT: 'audit.catInspect',
+  LOGIN: 'audit.catLogin',
+  SECURITY: 'audit.catSecurity',
+  SYSTEM: 'audit.catSystem',
+};
+const outcomeLabel = (value?: string | null): string =>
+  (value && OUTCOME_KEYS[value] ? tr(OUTCOME_KEYS[value]) : value ?? '—');
+const categoryLabel = (value?: string | null): string =>
+  (value && CATEGORY_KEYS[value]
+    ? tr(CATEGORY_KEYS[value]) : value ?? '—');
+const actionLabel = auditActionLabel;
 
 const RANGE_LABELS: Record<AuditRange, MessageKey> = {
   '24h': 'audit.range24h',
@@ -26,14 +52,7 @@ const RANGE_LABELS: Record<AuditRange, MessageKey> = {
   all: 'common.all',
 };
 
-const shortTime = (value?: string | null): string => {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—'
-    : formatDateTime(date, {
-      day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
-    });
-};
+const shortTime = auditTimeLabel;
 
 export function AuditSearchPanel({ identity, showIndex = false }: {
   identity: Identity;
@@ -52,6 +71,7 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
     useState<AuditIndexStatus | null>(null);
   const [selected, setSelected] = useState<AuditSearchItem | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showAllActions, setShowAllActions] = useState(false);
   const [nonce, setNonce] = useState(0);
   const requestSeq = useRef(0);
 
@@ -122,10 +142,11 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
   };
 
   const exportAs = async (format: 'csv' | 'json') => {
-    const params = new URLSearchParams({ format, limit: '500' });
-    if (filters.category) params.set('category', filters.category);
-    if (filters.actor.trim()) params.set('actor', filters.actor.trim());
-    if (filters.action.trim()) params.set('action', filters.action.trim());
+    // Export đúng tập đang lọc: q/category/action/actor/outcome/range.
+    const params = auditQueryParams(filters, 0);
+    params.delete('limit');
+    params.delete('offset');
+    params.set('format', format);
     try {
       const blob = await fetchBlob(
         identity, `/api/audit/export?${params}`);
@@ -143,46 +164,32 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
   const days = useMemo(
     () => recentDays(aggs?.byDay ?? [], 14), [aggs]);
   const maxDay = Math.max(1, ...days.map((d) => d.count));
-  const pending = (indexStatus?.outbox?.pending ?? 0)
-    + (indexStatus?.outbox?.sending ?? 0);
-  const dot = indexDot(indexStatus);
+  const showFallback = auditDegraded(degraded,
+    showIndex ? indexStatus : null);
   const patch = (part: Partial<AuditFilters>) =>
     setFilters((prev) => ({ ...prev, ...part }));
 
   return (
     <section className="hub-panel audit-search"
-      aria-label={tr('common.audit')}>
+      aria-label={tr('hub.sectionAudit')}>
       <div className="hub-filters">
         <strong className="audit-title">
-          <UnorderedListOutlined aria-hidden /> {tr('common.audit')}
+          <UnorderedListOutlined aria-hidden /> {tr('hub.sectionAudit')}
         </strong>
-        {degraded && (
+        {showFallback && (
           <Tag color="gold">{tr('audit.fallback')}</Tag>
         )}
-        {stats && (
-          <span className="muted">
-            {tr('common.total')} {stats.total}
-          </span>
-        )}
-        {showIndex && indexStatus && (
-          <span className="audit-index-status">
-            <span className={`status-dot ${dot}`} aria-hidden />
-            {indexStatus.indexDocCount != null && (
-              <span className="muted">
-                {indexStatus.indexDocCount} {tr('audit.indexDocs')}
-              </span>
-            )}
-            {pending > 0 && (
-              <span className="muted">
-                {pending} {tr('audit.pending')}
-              </span>
-            )}
-            <IconBtn label={tr('audit.rebuildIndex')} onClick={rebuild}>
-              <SyncOutlined aria-hidden />
-            </IconBtn>
-          </span>
-        )}
         <span className="audit-head-actions">
+          {showIndex && indexStatus
+            && hasHubPermission(identity.groups, 'hub:index:rebuild') && (
+            <Button size="small" icon={<BuildOutlined aria-hidden />}
+              disabled={!auditRebuildAvailable(indexStatus)}
+              title={auditRebuildAvailable(indexStatus)
+                ? undefined : tr('audit.rebuildUnavailable')}
+              onClick={rebuild}>
+              {tr('audit.rebuildIndex')}
+            </Button>
+          )}
           <Button size="small" icon={<DownloadOutlined aria-hidden />}
             aria-label={tr('audit.exportAuditCSV')}
             onClick={() => void exportAs('csv')}>CSV</Button>
@@ -208,7 +215,9 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
           placeholder={tr('common.category')}
           value={filters.category}
           onChange={(category) => patch({ category })}
-          options={categories.map((c) => ({ value: c, label: c }))} />
+          options={categories.map((c) => ({
+            value: c, label: categoryLabel(c),
+          }))} />
         <Input className="hub-filter" placeholder={tr('common.action')}
           aria-label={tr('common.action')} value={filters.action}
           onChange={(e) => patch({ action: e.target.value })} />
@@ -220,7 +229,9 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
           placeholder={tr('audit.outcome')}
           value={filters.outcome}
           onChange={(outcome) => patch({ outcome })}
-          options={AUDIT_OUTCOMES.map((o) => ({ value: o, label: o }))} />
+          options={AUDIT_OUTCOMES.map((o) => ({
+            value: o, label: outcomeLabel(o),
+          }))} />
         <Select className="hub-filter" aria-label={tr('common.time')}
           value={filters.range}
           onChange={(range) => patch({ range })}
@@ -238,6 +249,7 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
                 {days.map((day) => (
                   <span key={day.key} className="audit-bar"
                     title={`${dayLabel(day.key)} · ${day.count}`}>
+                    <small className="audit-bar-count">{day.count}</small>
                     <span className="audit-bar-fill" style={{
                       height: `${Math.max(8,
                         (day.count / maxDay) * 100)}%`,
@@ -252,13 +264,30 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
             <div className="audit-agg" aria-label={tr('audit.byAction')}>
               <span className="muted">{tr('audit.byAction')}</span>
               <span className="hub-chips">
-                {topBuckets(aggs.byAction, 5).map((bucket) => (
+                {(showAllActions
+                  ? topBuckets(aggs.byAction, aggs.byAction.length)
+                  : topBuckets(aggs.byAction, 5)).map((bucket) => (
                   <button key={bucket.key} type="button"
-                    className="hub-chip"
-                    onClick={() => patch({ action: bucket.key })}>
-                    {bucket.key} {bucket.count}
+                    className={`hub-chip${filters.action === bucket.key
+                      ? ' selected' : ''}`}
+                    aria-pressed={filters.action === bucket.key}
+                    onClick={() => patch({
+                      action: toggleChipValue(
+                        filters.action || undefined, bucket.key) ?? '',
+                    })}>
+                    {actionLabel(bucket.key)} {bucket.count}
                   </button>
                 ))}
+                {aggs.byAction.length > 5 && (
+                  <button type="button" className="hub-chip"
+                    aria-expanded={showAllActions}
+                    onClick={() => setShowAllActions((v) => !v)}>
+                    {showAllActions
+                      ? tr('audit.showLess')
+                      : tr('audit.moreActions',
+                        [aggs.byAction.length - 5])}
+                  </button>
+                )}
               </span>
             </div>
           )}
@@ -268,9 +297,14 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
               <span className="hub-chips">
                 {aggs.byOutcome.map((bucket) => (
                   <button key={bucket.key} type="button"
-                    className="hub-chip"
-                    onClick={() => patch({ outcome: bucket.key })}>
-                    {bucket.key} {bucket.count}
+                    className={`hub-chip${filters.outcome === bucket.key
+                      ? ' selected' : ''}`}
+                    aria-pressed={filters.outcome === bucket.key}
+                    onClick={() => patch({
+                      outcome: toggleChipValue(
+                        filters.outcome, bucket.key),
+                    })}>
+                    {outcomeLabel(bucket.key)} {bucket.count}
                   </button>
                 ))}
               </span>
@@ -280,67 +314,120 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
       )}
 
       <div className="audit-body">
-        <ScrollCue className="hub-list audit-list">
+        <div className="audit-list-col">
+        <ScrollCue className="hub-list audit-list" chip={false}>
         <div>
+          {loading && items.length === 0 && (
+            <div className="hub-loading" aria-busy="true">
+              <Skeleton active paragraph={{ rows: 4 }} />
+            </div>
+          )}
           {items.map((item, index) => (
             <div key={`${item.eventId ?? item.auditId ?? index}`}
               className={`hub-row${selected === item ? ' selected' : ''}`}>
               <button type="button" className="hub-row-main"
                 onClick={() => setSelected(item)}>
-                <strong>{item.action ?? '—'}</strong>
+                <strong>{actionLabel(item.action)}</strong>
                 <span className="muted">
                   {actorLabel(item)} · {resourceLabel(item)}
+                  {item.scopeId && scopeLabel(item) !== resourceLabel(item)
+                    ? ` · ${scopeLabel(item)}` : ''}
                 </span>
               </button>
               <span className="hub-row-meta muted">
                 {shortTime(item.occurredAt)}
               </span>
-              {item.category && <Tag>{item.category}</Tag>}
+              {item.category && <Tag>{categoryLabel(item.category)}</Tag>}
               {item.outcome && (
                 <Tag color={outcomeColor(item.outcome)}>
-                  {item.outcome}
+                  {outcomeLabel(item.outcome)}
                 </Tag>
               )}
             </div>
           ))}
           {items.length === 0 && !loading && (
-            <div className="hub-empty muted">—</div>
-          )}
-          {hasMore && (
-            <Button type="link" loading={loading}
-              onClick={() => void load(items.length)}>
-              {tr('audit.loadMore')} ({items.length})
-            </Button>
+            <HubEmpty text={tr('audit.emptyFiltered')}
+              actionLabel={tr('hub.clearFilters')}
+              onAction={() => setFilters({
+                q: '', action: '', actor: '', range: 'all',
+              })} />
           )}
         </div>
         </ScrollCue>
+        {items.length > 0 && (
+          <div className="audit-list-footer">
+            <span className="muted">
+              1–{items.length}
+              {stats ? ` / ${stats.total}` : ''}
+            </span>
+            {hasMore && (
+              <Button size="small" loading={loading}
+                onClick={() => void load(items.length)}>
+                {tr('audit.loadMore')}
+              </Button>
+            )}
+          </div>
+        )}
+        </div>
 
         {selected && (
           <aside className="audit-detail"
             aria-label={tr('audit.detail')}>
             <div className="hub-detail-head">
-              <strong>{selected.action ?? '—'}</strong>
+              <strong>{actionLabel(selected.action)}</strong>
               {selected.outcome && (
                 <Tag color={outcomeColor(selected.outcome)}>
-                  {selected.outcome}
+                  {outcomeLabel(selected.outcome)}
                 </Tag>
               )}
             </div>
             {([
               [tr('common.time'), shortTime(selected.occurredAt)],
-              [tr('common.category'), selected.category ?? '—'],
+              [tr('common.category'), categoryLabel(selected.category)],
               [tr('audit.actor'), actorLabel(selected)],
-              [tr('audit.resource'), resourceLabel(selected)],
+              [tr('audit.resource'), resourceDetailLabel(selected)],
+              ...(scopeLabel(selected) !== '—'
+                ? [[tr('audit.scope'), scopeLabel(selected)] as const]
+                : []),
             ] as const).map(([label, value]) => (
               <div key={label} className="hub-meta-row">
                 <span className="muted">{label}</span>
                 <span className="hub-meta-value">{value}</span>
               </div>
             ))}
-            {selected.detail && (
+            {auditDetailText(selected.detail) && (
               <p className="audit-detail-text">
-                {maskUuids(selected.detail)}
+                {auditDetailText(selected.detail)}
               </p>
+            )}
+            {(selected.resourceId || selected.scopeId
+              || selected.correlationId) && (
+              <details className="hub-tech">
+                <summary>{tr('audit.technical')}</summary>
+                {selected.resourceId && (
+                  <div className="hub-tech-row">
+                    <span className="muted">{tr('audit.resource')}</span>
+                    <code>{selected.resourceId}</code>
+                  </div>
+                )}
+                {selected.scopeId
+                  && selected.scopeId !== selected.resourceId && (
+                  <div className="hub-tech-row">
+                    <span className="muted">{tr('audit.scope')}</span>
+                    <code>{selected.scopeId}</code>
+                  </div>
+                )}
+                {selected.correlationId
+                  && selected.correlationId !== selected.resourceId
+                  && selected.correlationId !== selected.scopeId && (
+                  <div className="hub-tech-row">
+                    <span className="muted">
+                      {tr('audit.correlation')}
+                    </span>
+                    <code>{selected.correlationId}</code>
+                  </div>
+                )}
+              </details>
             )}
           </aside>
         )}

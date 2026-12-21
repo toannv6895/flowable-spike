@@ -14,6 +14,9 @@ import { FormSchema, Locale } from '../formspike/schema';
 import { AntdFormView } from './AntdFormView';
 import { FormProblems } from './FormProblems';
 import { EditorLoading, InlineError } from './ui';
+import {
+  isKnownNoFormTask, rememberNoFormTask,
+} from './workFormNoFormCache';
 
 // Form thật trong detail: task form hoặc scope form của case/process,
 // render bằng form engine hiện có, submit theo endpoint hiện tại.
@@ -33,7 +36,8 @@ const NO_FORM_CODES = new Set([
 ]);
 
 export function WorkFormPane({ identity, locale, target, handlers,
-  readOnly = false, onValuesChange }: {
+  readOnly = false, onValuesChange, onFormPresence, summary,
+  noFormHint }: {
   identity: Identity;
   locale: Locale;
   target: WorkFormTarget;
@@ -42,6 +46,13 @@ export function WorkFormPane({ identity, locale, target, handlers,
   readOnly?: boolean;
   /** Live form values for Save draft (T3). */
   onValuesChange?: (values: Record<string, unknown>) => void;
+  /** Reports whether a form exists (Save hides when it does not). */
+  onFormPresence?: (hasForm: boolean) => void;
+  /** Useful facts shown instead of a blank no-form panel. */
+  summary?: { label: string; value: string }[];
+  /** Next step for the no-form state, by task state (claim/complete
+      live in the header; the hint points there, no duplicate CTA). */
+  noFormHint?: string;
 }) {
   const [schema, setSchema] = useState<FormSchema | null>(null);
   const [variables, setVariables] = useState<Record<string, unknown>>({});
@@ -50,11 +61,27 @@ export function WorkFormPane({ identity, locale, target, handlers,
   const [error, setError] = useState<string | null>(null);
   const [problems, setProblems] = useState<FormProblem[]>([]);
   const loadSeq = useRef(0);
+  // formKey === null là đã biết chắc không có form (detail/list trả
+  // về): hiện Chưa gắn form ngay, không gọi endpoint form để nhận
+  // 404 lặp lại (wave1 runtime-2). formKey undefined = chưa biết.
+  const knownNoForm = target.kind === 'task'
+    && (target.formKey === null
+      || isKnownNoFormTask(identity.tenant, target.taskId));
   const targetKey = target.kind === 'task'
-    ? `task:${target.taskId}` : `${target.kind}:${target.instanceId}`;
+    ? `task:${target.taskId}:${knownNoForm ? 'noform' : 'form'}`
+    : `${target.kind}:${target.instanceId}`;
 
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
+    if (knownNoForm) {
+      setSchema(null);
+      setNoForm(true);
+      setError(null);
+      setProblems([]);
+      setLoading(false);
+      onFormPresence?.(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     setNoForm(false);
@@ -88,10 +115,15 @@ export function WorkFormPane({ identity, locale, target, handlers,
       }
       if (seq !== loadSeq.current) return;
       if (!nextSchema) {
+        if (target.kind === 'task') {
+          rememberNoFormTask(identity.tenant, target.taskId);
+        }
         setSchema(null);
         setNoForm(true);
+        onFormPresence?.(false);
         return;
       }
+      onFormPresence?.(true);
       setSchema(nextSchema);
       setVariables(nextVariables);
       const files = extractFileRefs(nextVariables);
@@ -100,8 +132,12 @@ export function WorkFormPane({ identity, locale, target, handlers,
       if (seq !== loadSeq.current) return;
       if (loadError instanceof FormApiError
           && NO_FORM_CODES.has(loadError.errorCode)) {
+        if (target.kind === 'task') {
+          rememberNoFormTask(identity.tenant, target.taskId);
+        }
         setSchema(null);
         setNoForm(true);
+        onFormPresence?.(false);
         return;
       }
       setError(describeError(loadError));
@@ -111,7 +147,10 @@ export function WorkFormPane({ identity, locale, target, handlers,
     // handlers identity changes per render in the parent; loading is
     // keyed by target + identity only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [identity, targetKey]);
+    // identity object có thể được tạo lại mỗi render ở cha; khoá
+    // theo tenant/user/groups để không fetch lại form (404) lặp.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity.tenant, identity.user, identity.groups, targetKey]);
 
   useEffect(() => {
     setSchema(null);
@@ -133,9 +172,19 @@ export function WorkFormPane({ identity, locale, target, handlers,
   }
   if (noForm || !schema) {
     return (
-      <p className="muted work-empty">
-        {tr('work.noFormAttached')}
-      </p>
+      <div className="work-empty-state work-no-form" role="status">
+        <p><strong>{tr('work.noFormAttached')}</strong></p>
+        <p className="muted">{noFormHint ?? tr('work.noFormHint')}</p>
+        {summary && summary.length > 0 && (
+          <dl className="work-no-form-summary">
+            {summary.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt><dd>{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
     );
   }
   return (

@@ -320,7 +320,7 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
           onChange={(e) => setName(e.target.value)} />
       </Modal>
 
-      <Drawer title={tr('dashboards.widget')} open={widgetOpen} onClose={() => setWidgetOpen(false)} width={340}>
+      <Drawer title={tr('dashboards.widget')} open={widgetOpen} onClose={() => setWidgetOpen(false)} size={340}>
         <Space direction="vertical" style={{ width: '100%' }}>
           <Input placeholder={tr('common.title')} value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })} />

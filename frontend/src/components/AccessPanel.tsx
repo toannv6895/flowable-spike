@@ -134,7 +134,7 @@ export function AccessPanel({ identity, mode }:
             <input aria-label={tr('identity.permissions')} placeholder={tr('identity.permissionsROLE')}
               title={knownPerms.join(', ')} value={form.permissions ?? ''}
               onChange={(e) => set('permissions', e.target.value)} />
-            <button type="button" onClick={() => void run(tr('common.saved'), async () => {
+            <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
               await call(identity, '/groups', {
                 method: 'PUT',
                 body: JSON.stringify({
@@ -168,7 +168,7 @@ export function AccessPanel({ identity, mode }:
             <input aria-label={tr('identity.orgUnitCode')} placeholder={tr('identity.unitCode')}
               value={form.orgUnitCode ?? ''}
               onChange={(e) => set('orgUnitCode', e.target.value)} />
-            <button type="button" onClick={() => void run(tr('common.saved'), async () => {
+            <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
               await call(identity, '/department-mappings', {
                 method: 'PUT',
                 body: JSON.stringify({
@@ -208,7 +208,7 @@ export function AccessPanel({ identity, mode }:
             <input aria-label={tr('common.to')} type="datetime-local"
               value={form.oooTo ?? ''}
               onChange={(e) => set('oooTo', e.target.value)} />
-            <button type="button" onClick={() => void run(tr('common.saved'), async () => {
+            <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
               await call(identity, '/availability', {
                 method: 'PUT',
                 body: JSON.stringify({
@@ -258,7 +258,7 @@ export function AccessPanel({ identity, mode }:
             onChange={(e) => set('fallbackRef', e.target.value)} />
           <input aria-label={tr('identity.notify')} placeholder={tr('identity.notifyEmailUser')}
             value={form.notify ?? ''} onChange={(e) => set('notify', e.target.value)} />
-          <button type="button" onClick={() => void run(tr('common.saved'), async () => {
+          <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
             await call(identity, '/deprovision-policies', {
               method: 'PUT',
               body: JSON.stringify({
@@ -296,7 +296,7 @@ export function AccessPanel({ identity, mode }:
           <input aria-label={tr('common.actions')} placeholder={tr('identity.deployIdentityConfig')}
             value={form.actions ?? join(stepUp.actions as string[])}
             onChange={(e) => set('actions', e.target.value)} />
-          <button type="button" onClick={() => void run(tr('common.saved'), async () => {
+          <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
             await call(identity, '/step-up-policy', {
               method: 'PUT',
               body: JSON.stringify({
@@ -337,7 +337,7 @@ export function AccessPanel({ identity, mode }:
               ? formatDateTime(String(schedule.nextRunAt))
               : '—'}
           </span>
-          <button type="button" onClick={() => void run(tr('common.saved'), async () => {
+          <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
             await call(identity, '/sync-schedule', {
               method: 'PUT',
               body: JSON.stringify({
@@ -371,7 +371,7 @@ export function AccessPanel({ identity, mode }:
           <textarea aria-label={tr('identity.idPMetadataXML')} placeholder={tr('identity.idPMetadataXML')}
             rows={4} value={form.samlMetadata ?? ''}
             onChange={(e) => set('samlMetadata', e.target.value)} />
-          <button type="button" onClick={() => void run(tr('identity.imported'), async () => {
+          <button type="button" className="btn secondary" onClick={() => void run(tr('identity.imported'), async () => {
             const result = await call<Record<string, unknown>>(
               identity, '/saml/metadata/import', {
                 method: 'POST',

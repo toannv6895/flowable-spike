@@ -1,4 +1,4 @@
-import { t as tr } from '../i18n';
+import { formatDate, t as tr, useLocale } from '../i18n';
 import { ReactNode, useMemo, useState } from 'react';
 import { Segmented, Select } from 'antd';
 import {
@@ -45,6 +45,7 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
   onToggleLock: (model: DesignModel) => void;
   onHistory?: (model: DesignModel) => void;
 }) {
+  useLocale(); // re-render labels/dates on locale switch
   const [tab, setTab] = useState<OverviewTab>('all');
   const [sort, setSort] = useState('updated');
   const [page, setPage] = useState(0);
@@ -110,14 +111,13 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
             key={`${model.type}/${model.key}`}>
             <button type="button" className="explorer-open"
               aria-label={`${tr('editorDepth.openEditor')} ${model.name}`}
-              title={`${typeLabel(model)} · ${model.key}`}
+              title={typeLabel(model)}
               onClick={() => onOpen(model)}>
               <span className="def-icon" aria-hidden>
                 {typeIcon(model)}
               </span>
               <span className="explorer-name">
                 {model.name}
-                <code>{model.key}</code>
               </span>
             </button>
             <span>{typeLabel(model)}</span>
@@ -136,7 +136,7 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
                 ? ` / v${model.deployedVersion}` : ''}</span>
             <span>{model.updatedBy ?? '—'}</span>
             <span>{model.updatedAt
-              ? new Date(model.updatedAt).toLocaleDateString() : '—'}</span>
+              ? formatDate(model.updatedAt) : '—'}</span>
             <span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
               <IconBtn
                 label={`${model.starred
@@ -160,7 +160,9 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
           </div>
         ))}
       </div>
-      <Pager page={safePage} perPage={PAGE_SIZE} total={visible.length} onPage={setPage} />
+      <div className="explorer-pager">
+        <Pager page={safePage} perPage={PAGE_SIZE} total={visible.length} onPage={setPage} />
+      </div>
     </div>
   );
 }

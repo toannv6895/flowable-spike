@@ -19,8 +19,13 @@ import {
   BugOutlined, SafetyCertificateOutlined, ToolOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
+import { parseDesignHash } from './components/designHash';
+import { isHubHash } from './components/hub/logic';
 import { parsePageHash } from './components/workspaceapp/logic';
-import { LocaleSelect } from './components/ui';
+import { isBadTaskLink, parseTaskHash } from './components/taskLogic';
+import { parseInspectHash } from './components/inspect/logic';
+import { EditorLoading, LocaleSelect } from './components/ui';
+import { DS_ANTD_THEME } from './designSystem';
 import type { DocumentItem } from './formspike/api';
 
 const WorkPanel = lazy(() =>
@@ -70,25 +75,65 @@ function loadIdentity(): Identity {
   }
   // Mặc định khớp identity seed backend (olivia: access-forms/slas/events/channels + approvers/managers)
   // để inbox mine/claim thấy task candidateGroups=approvers ngay.
-  return { tenant: 'default', user: 'olivia', groups: 'access-forms,access-slas,access-events,access-channels,access-hub,access-inspect,approvers,managers' };
+  return { tenant: 'default', user: 'olivia', groups: 'access-forms,access-slas,access-events,access-channels,access-hub,access-inspect,access-design,access-modeling-write,approvers,managers' };
 }
 
 export default function App() {
   const [identity, setIdentity] = useState<Identity>(loadIdentity);
   const locale = useLocale();
-  // Deep-link #/<appUrl>/<pageUrl> opens straight into Work.
+  // Deep-links #/<appUrl>/<pageUrl> and #/tasks/<filter>[/<taskId>]
+  // open straight into Work (cold open keeps its context).
+  const opensWork = (hash: string) =>
+    Boolean(parsePageHash(hash) || parseTaskHash(hash));
+  // A #/tasks/... link with an unknown filter is a broken task
+  // link, not Design Home: land on the default task list and say so.
+  const badTaskLink = isBadTaskLink;
   const [area, setArea] = useState<Area>(
-    () => (parsePageHash(window.location.hash) ? 'work' : 'design'));
+    () => (opensWork(window.location.hash)
+      || badTaskLink(window.location.hash) ? 'work'
+      : isHubHash(window.location.hash) ? 'hub'
+        : parseInspectHash(window.location.hash) ? 'inspect'
+          : 'design'));
   useEffect(() => {
-    const onHashChange = () => {
-      if (parsePageHash(window.location.hash)) {
+    const fixBadTaskLink = () => {
+      if (badTaskLink(window.location.hash)) {
+        window.history.replaceState(null, '', '#/tasks/open');
         setArea('work');
+        // Toast do WorkPanel hiện khi list đã mount; bắn ngay lúc
+        // chờ session thì hết hạn trước khi người dùng thấy
+        // (wave1b runtime-2).
+        sessionStorage.setItem('badTaskLinkNotice', '1');
+        window.dispatchEvent(new Event('bad-task-link'));
+        return true;
+      }
+      return false;
+    };
+    fixBadTaskLink();
+    const onHashChange = () => {
+      if (fixBadTaskLink()) return;
+      if (opensWork(window.location.hash)) {
+        setArea('work');
+      } else if (isHubHash(window.location.hash)) {
+        setArea('hub');
+      } else if (parseInspectHash(window.location.hash)) {
+        setArea('inspect');
+      } else if (parseDesignHash(window.location.hash)) {
+        // Deep-link dán vào tab đang mở (kể cả đang ở Work): chuyển
+        // sang Design; DesignShell nghe hashchange để mở đúng model.
+        setArea('design');
+        setDesignView('models');
       }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
   const [session, setSession] = useState<IdentitySession | null>(null);
+  // Tab title follows the screen; no module/parity claim in the title.
+  useEffect(() => {
+    const label = { design: 'Design', work: 'Work', hub: 'Hub',
+      inspect: 'Inspect' }[area];
+    document.title = `${label} · Orchestrate Studio`;
+  }, [area]);
   // Menu Design: Models/Organization/Identity/Logs/Import OpenAPI nằm
   // trong dropdown của nút Design, không còn thanh tab riêng.
   const [designView, setDesignView] = useState<UtilityView>('models');
@@ -156,13 +201,13 @@ export default function App() {
       .has('identity_error');
     return (
       <ConfigProvider locale={locale === 'vi' ? viVN : enUS}
-        theme={{ token: { colorPrimary: '#0e7490', borderRadius: 4 } }}>
+        theme={DS_ANTD_THEME}>
       <div className="app">
         <div className="empty-state">
           {failed ? (
             <>
               <p>{tr('app.signInFailed')}</p>
-              <button type="button" onClick={() => startLogin('/')}>
+              <button type="button" className="btn" onClick={() => startLogin('/')}>
                 {tr('common.retry')}
               </button>
             </>
@@ -177,7 +222,7 @@ export default function App() {
 
   return (
     <ConfigProvider locale={locale === 'vi' ? viVN : enUS}
-        theme={{ token: { colorPrimary: '#0e7490', borderRadius: 4 } }}>
+        theme={DS_ANTD_THEME}>
     <div className="app">
       <header className="topbar">
         <div className="brand">
@@ -226,7 +271,12 @@ export default function App() {
             <ToolOutlined aria-hidden /> {tr('common.hub')}
           </button>
           <button type="button" className={`tab${area === 'inspect' ? ' active' : ''}`}
-            onClick={() => setArea('inspect')}>
+            onClick={() => {
+              setArea('inspect');
+              if (!parseInspectHash(window.location.hash)) {
+                window.history.replaceState(null, '', '#/inspect');
+              }
+            }}>
             <BugOutlined aria-hidden /> {tr('common.inspect')}
           </button>
         </nav>
@@ -245,19 +295,19 @@ export default function App() {
           }} />
       )}
       {area === 'work' && (
-        <Suspense fallback={<p className="muted">{tr('common.loading01fc')}</p>}>
+        <Suspense fallback={<EditorLoading centered />}>
           <WorkPanel identity={identity} locale={locale}
             pendingDocument={pendingDocument}
             onPendingDocumentConsumed={() => setPendingDocument(null)} />
         </Suspense>
       )}
       {area === 'hub' && (
-        <Suspense fallback={<p className="muted">{tr('common.loading01fc')}</p>}>
+        <Suspense fallback={<EditorLoading centered />}>
           <HubShell identity={identity} />
         </Suspense>
       )}
       {area === 'inspect' && (
-        <Suspense fallback={<p className="muted">{tr('common.loading01fc')}</p>}>
+        <Suspense fallback={<EditorLoading centered />}>
           <InspectShell identity={identity} />
         </Suspense>
       )}

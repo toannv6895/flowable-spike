@@ -98,11 +98,17 @@ export interface CaseViewPlanItem {
   /** Backend nói rõ còn trigger/thêm được hay không (nếu có). */
   available?: boolean;
   enabled?: boolean;
+  /** Lifecycle order (stage/step); alternate stages sort after primary. */
+  order?: number;
+  alternate?: boolean;
+  /** False when the item completed without ever being entered. */
+  entered?: boolean;
 }
 
 export interface CaseView {
   caseInstanceId: string;
   caseDefinitionKey?: string;
+  caseDefinitionName?: string;
   name?: string;
   businessStatus?: string;
   businessKey?: string;
@@ -114,6 +120,8 @@ export interface CaseView {
   planItems: CaseViewPlanItem[];
   userEvents: CaseViewPlanItem[];
   discretionaryItems: CaseViewPlanItem[];
+  /** Enabled manual-activation items waiting to be started. */
+  startableItems: CaseViewPlanItem[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -240,6 +248,9 @@ function toCasePlanItem(
     enabled: disabled === undefined
       ? asBool(record.enabled) ?? asBool(record.isEnabled)
       : !disabled,
+    order: typeof record.order === 'number' ? record.order : undefined,
+    alternate: asBool(record.alternate),
+    entered: asBool(record.entered),
   };
 }
 
@@ -277,6 +288,10 @@ function collectCasePlanItems(
   }
 }
 
+function normalizeState(state?: string): string {
+  return (state ?? '').trim().toLowerCase();
+}
+
 function dedupeCasePlanItems(items: CaseViewPlanItem[]): CaseViewPlanItem[] {
   const seen = new Set<string>();
   return items.filter((item) => {
@@ -311,6 +326,7 @@ export function normalizeCaseView(
   const planItems: CaseViewPlanItem[] = [];
   const userEvents: CaseViewPlanItem[] = [];
   const discretionaryItems: CaseViewPlanItem[] = [];
+  const startableItems: CaseViewPlanItem[] = [];
 
   if (Array.isArray(payload)) collectCasePlanItems(payload, planItems);
   for (const source of sources) {
@@ -333,6 +349,7 @@ export function normalizeCaseView(
     ]) {
       collectCasePlanItems(source[key], discretionaryItems);
     }
+    collectCasePlanItems(source.startableItems, startableItems);
     if (isRecord(source.actions)) {
       collectCasePlanItems(source.actions.userEvents, userEvents, 'userEvent');
       collectCasePlanItems(source.actions.discretionary, discretionaryItems);
@@ -376,6 +393,9 @@ export function normalizeCaseView(
     caseDefinitionKey: firstTextFrom(sources, [
       'caseDefinitionKey', 'definitionKey', 'caseDefinitionId', 'definitionId',
     ]),
+    caseDefinitionName: firstTextFrom(sources, [
+      'caseDefinitionName', 'definitionName',
+    ]),
     name: firstTextFrom(sources, ['name', 'caseName', 'title'])
       ?? sources.map((source) => localizedText(source.name)).find(Boolean),
     businessStatus: firstTextFrom(sources, ['businessStatus', 'businessState'])
@@ -392,6 +412,11 @@ export function normalizeCaseView(
     discretionaryItems: dedupeCaseActions(
       discretionaryItems.length > 0 ? discretionaryItems : derivedDiscretionary)
       .map((item) => ({ ...item, discretionary: true })),
+    startableItems: dedupeCaseActions(startableItems.length > 0
+      ? startableItems
+      : dedupedPlanItems.filter((item) =>
+        normalizeState(item.state) === 'enabled'
+        && item.discretionary !== true && item.kind !== 'userEvent')),
   };
 }
 
@@ -401,6 +426,8 @@ export function normalizeCaseView(
 export interface LatestStartedCase {
   caseInstanceId: string;
   caseDefinitionKey?: string;
+  /** Tên hiển thị của case/model; list Work không hiện key thô. */
+  name?: string;
   tenantId: string;
   startedAt: string;
 }
@@ -409,12 +436,14 @@ const LATEST_CASE_STORAGE_KEY = 'orchestrate-latest-started-case';
 
 export function rememberLatestStartedCase(
   identity: Identity,
-  result: { caseInstanceId: string; caseDefinitionKey?: string },
+  result: { caseInstanceId: string; caseDefinitionKey?: string;
+    name?: string },
 ): LatestStartedCase | null {
   if (!result.caseInstanceId) return null;
   const latest: LatestStartedCase = {
     caseInstanceId: result.caseInstanceId,
     caseDefinitionKey: result.caseDefinitionKey,
+    name: result.name,
     tenantId: identity.tenant || 'default',
     startedAt: new Date().toISOString(),
   };
@@ -437,6 +466,7 @@ export function readLatestStartedCase(identity?: Identity): LatestStartedCase | 
     return {
       caseInstanceId: parsed.caseInstanceId,
       caseDefinitionKey: parsed.caseDefinitionKey,
+      name: parsed.name,
       tenantId: parsed.tenantId ?? identity?.tenant ?? 'default',
       startedAt: parsed.startedAt,
     };
@@ -478,6 +508,12 @@ export const modelingApi = {
     method: 'POST',
     body: JSON.stringify(definition),
   }),
+
+  // List is metadata-only + paged on the server; ask for the max
+  // page so Ctrl+K still sees every orphan definition.
+  listDefinitions: (identity: Identity, type?: ModelingType) =>
+    requestJson<ModelingDefinition[]>(identity,
+      type ? `${BASE}?type=${type}&size=500` : `${BASE}?size=500`),
 
   getDefinition: (identity: Identity, type: ModelingType, key: string) =>
     requestJson<ModelingDefinition>(identity, `${BASE}/${type}/${enc(key)}`),
@@ -546,13 +582,14 @@ export const modelingApi = {
 
   startCmmn: async (
     identity: Identity, key: string, variables: Record<string, unknown>,
+    name?: string,
   ): Promise<CmmnStartResult> => {
     const result = await requestJson<CmmnStartResult>(
       identity, `${BASE}/cmmn/${enc(key)}/start`, {
         method: 'POST',
         body: JSON.stringify({ variables }),
       });
-    rememberLatestStartedCase(identity, result);
+    rememberLatestStartedCase(identity, { ...result, name });
     return result;
   },
 
@@ -576,6 +613,15 @@ export const modelingApi = {
         method: 'POST',
         body: JSON.stringify({}),
       }),
+
+  startCasePlanItem: (
+    identity: Identity, caseInstanceId: string, planItemDefinitionId: string,
+  ) => requestJson<unknown>(
+    identity,
+    `/api/modeling/cases/${enc(caseInstanceId)}/plan-items/start`, {
+      method: 'POST',
+      body: JSON.stringify({ planItemDefinitionId }),
+    }),
 
   addCaseDiscretionaryPlanItem: (
     identity: Identity, caseInstanceId: string, planItemDefinitionId: string,

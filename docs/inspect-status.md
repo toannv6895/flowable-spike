@@ -34,8 +34,12 @@ chép code/text/asset proprietary.
   deadletter), timeline (historic activity/plan item + audit
   INSPECT), breakpoints + hit.
 - `POST .../variables` sửa biến thật, audit category `INSPECT`
-  action `variable.set` kèm before/after (redact credential như
-  audit chung).
+  action `variable.set` kèm before/after; biến tên nhạy cảm
+  (token/secret/password...) luôn `[redacted]` trong audit
+  (adversarial-1). Tên biến phải addressable trong evaluate
+  (chữ cái đầu, chữ/số/_/$, ≤100 ký tự) else 400
+  (adversarial-5). Evaluate nạp giá trị đầy đủ, chỉ kết quả hiển
+  thị bị cắt kèm `truncated/originalLength` (runtime-1).
 - `POST .../trigger` kind `timer|signal|message|trigger`:
   timer move+execute job thật; signal/message BPMN correlate
   execution thật (CMMN 422 unsupported, không fake); trigger =
@@ -45,8 +49,13 @@ chép code/text/asset proprietary.
   lưu definition (V13 `inspect_breakpoint`), hit khi activity
   đang current; tạo breakpoint trên activity current của process
   thì pause (suspend) thật. `POST .../step` action
-  `pause|resume|step-job`: step-job execute đúng 1 async/timer
-  job rồi re-pause nếu đang suspended.
+  `pause|resume|step-job|retry-deadletter`: step-job execute đúng
+  1 async job (không bao giờ bắn timer — timer qua trigger có xác
+  nhận theo tên, wave1b adversarial-2); retry-deadletter move
+  dead-letter job về executable với 3 retries (Hub Jobs Move
+  [docs], runtime-5). Async executor luôn bật: timer/async tự
+  chạy, job lỗi hết retry vào dead-letter (runtime-2); hành động
+  ghi thất bại cũng có audit FAILURE (adversarial-8).
 - Test run: `GET /api/inspect/definitions` (Design bpmn/cmmn
   latest), `POST /api/inspect/test-runs` start instance thật gắn
   marker `_inspectTestRun`, `DELETE .../instances/{type}/{id}`

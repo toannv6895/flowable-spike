@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BpmnGraph, defaultBpmnGraph, normalizeBpmnGraph } from './model';
 import {
-  bpmnGraphDiff, bpmnGraphToXml, bpmnLocalProblemItems, bpmnLocalProblems,
+  bpmnConditionSyntaxOk, bpmnGraphDiff, bpmnGraphToXml,
+  bpmnLocalProblemItems, bpmnLocalProblems,
   bpmnWhereUsed, bpmnXmlToGraph,
 } from './xml';
 
@@ -1066,12 +1067,35 @@ describe('runtime extension elements', () => {
       auditContent: 'Approved ${customerName}', auditCategory: 'loan',
       auditPayload: 'amount=${amount}; status', auditCreator: 'initiator',
     });
-    expect(bpmnLocalProblems(graph).join(' ')).not.toContain('audit type');
+    expect(bpmnLocalProblems(graph).join(' ')).not.toContain('loại kiểm toán');
     const bad: BpmnGraph = {
       ...graph,
       nodes: graph.nodes.map((n) => (n.id === 'auditLoan'
         ? { ...n, props: {} } : n)),
     };
-    expect(bpmnLocalProblems(bad).join(' ')).toContain('audit type');
+    expect(bpmnLocalProblems(bad).join(' ')).toContain('loại kiểm toán');
+  });
+});
+
+describe('wave2 dev round1 local problems', () => {
+  it('condition sai cú pháp và service task thiếu implementation bị bắt tại chỗ', () => {
+    expect(bpmnConditionSyntaxOk('${amount >>== }')).toBe(false);
+    expect(bpmnConditionSyntaxOk('${amount > }')).toBe(false);
+    expect(bpmnConditionSyntaxOk('${amount > 100}')).toBe(true);
+    expect(bpmnConditionSyntaxOk("${outcome == 'approve'}")).toBe(true);
+    const graph: BpmnGraph = {
+      nodes: [
+        { id: 'start', type: 'startEvent', label: 'Start', x: 0, y: 0, props: {} },
+        { id: 'svc', type: 'serviceTask', label: 'Svc', x: 100, y: 0, props: {} },
+        { id: 'end', type: 'endEvent', label: 'End', x: 260, y: 0, props: {} },
+      ],
+      edges: [
+        { id: 'f1', source: 'start', target: 'svc', condition: '${amount >>== }' },
+        { id: 'f2', source: 'svc', target: 'end' },
+      ],
+    };
+    const problems = bpmnLocalProblems(graph).join('\n');
+    expect(problems).toContain('chưa đúng cú pháp');
+    expect(problems).toContain('chưa chọn dịch vụ');
   });
 });

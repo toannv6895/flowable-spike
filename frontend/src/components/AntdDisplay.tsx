@@ -11,6 +11,7 @@ import enUS from 'antd/locale/en_US';
 import { ProTable } from '@ant-design/pro-components';
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { Identity } from '../api/types';
+import { DS_ANTD_THEME } from '../designSystem';
 import { documentsApi, downloadFile, identityHeaders, requestJson, workApi } from '../formspike/api';
 import {
   effectiveDatasource, isDatasourceComplete, isDisabled,
@@ -50,7 +51,7 @@ export function AntdLocale(props: { locale: Locale; children: React.ReactNode })
   return (
     <ConfigProvider
       locale={props.locale === 'vi' ? viVN : enUS}
-      theme={{ algorithm: theme.defaultAlgorithm, token: { colorPrimary: '#0e7490', borderRadius: 4 } }}
+      theme={{ algorithm: theme.defaultAlgorithm, ...DS_ANTD_THEME }}
     >
       {props.children}
     </ConfigProvider>
@@ -1998,7 +1999,7 @@ function RowDetailDrawer(props: {
   const title = props.row
     ? formatCell(props.row.name) || id : '';
   return (
-    <Drawer open={Boolean(props.row)} onClose={props.onClose} width="min(440px, 100vw)"
+    <Drawer open={Boolean(props.row)} onClose={props.onClose} size="min(440px, 100vw)"
       title={title} data-testid="row-detail-drawer" destroyOnClose>
       {props.row && (
         <Descriptions size="small" column={1} bordered

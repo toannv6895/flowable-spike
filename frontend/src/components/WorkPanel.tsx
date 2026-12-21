@@ -3,14 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApartmentOutlined, AppstoreOutlined, BarChartOutlined,
   CalendarOutlined, CheckSquareOutlined, CloseOutlined,
-  DashboardOutlined, DownOutlined, FolderOutlined, HomeOutlined,
+  DashboardOutlined, FolderOutlined, HomeOutlined,
   InboxOutlined, PlusOutlined, ReloadOutlined, RocketOutlined,
   SearchOutlined, UserOutlined,
 } from '@ant-design/icons';
-import { Dropdown, Input, Tabs } from 'antd';
+import { Input, Tabs } from 'antd';
 import { Identity } from '../api/types';
 import {
-  readLatestStartedCase, rememberLatestStartedCase,
+  modelingApi, readLatestStartedCase, rememberLatestStartedCase,
   type LatestStartedCase,
 } from '../api/modeling';
 import { describeError, workApi } from '../formspike/api';
@@ -31,25 +31,29 @@ import { ReportsPanel } from './reports/ReportsPanel';
 import type { SearchItem } from './reports/api';
 import { SlaChip, SlaDetail } from './sla/SlaIndicator';
 import {
-  SLA_FILTER_OPTIONS, SlaStatusFilter, compareSlaDue, matchesSlaFilter,
+  SLA_FILTER_OPTIONS, SlaStatusFilter,
 } from './sla/slaIndicator';
 import { TaskDetailPanel } from './TaskDetailPanel';
-import { EditorLoading, IconBtn, InlineError, Pager, ScrollCue, toastError, toastSuccess } from './ui';
+import { EditorLoading, IconBtn, InlineError, Pager, ScrollCue, tabsMoreProps, toastError, toastSuccess, toastWarning } from './ui';
 import { AuditTrailPanel } from './audittrail/AuditTrailPanel';
 import { HistoryPanel } from './audittrail/HistoryPanel';
 import type { AuditTarget } from './audittrail/logic';
-import { clampPage, pageSlice } from './pagination';
 import { WorkFormPane } from './WorkFormPane';
 import { WorkspaceAppWork } from './workspaceapp/WorkspaceAppWork';
 import {
   WorkspaceAppRef, WorkspaceAppSummary, workspaceAppApi,
 } from './workspaceapp/api';
 import { pageHash, parsePageHash } from './workspaceapp/logic';
-import { mergeLatestCase } from './caseViewLogic';
-import { nextAutoSelection } from './workSelectionLogic';
+import { displayPersonName, mergeLatestCase } from './caseViewLogic';
 import {
-  TASK_FILTER_CHIPS, TASK_FILTER_MORE, TaskFilter, isCompletedTask,
-  isUnassignedTask, nextInvolvedTask, parseTaskHash, taskBadge, taskHash,
+  nextAutoSelection, workDetailEmptyVariant,
+} from './workSelectionLogic';
+import { assignmentApi } from './assignment/api';
+import {
+  TASK_FILTERS, TaskFilter, canCreateFromTaskEmpty,
+  assigneeDisplayLabel, emptyTaskHint, isCompletedTask, personLabel,
+  isUnassignedTask, nextInvolvedTask, parseTaskHash, taskBadge,
+  taskBadgeLabel, taskHash, taskSummaryChanged,
 } from './taskLogic';
 
 // Work shell: sidebar (Create New theo definition thật + app + section),
@@ -63,8 +67,10 @@ type WorkItem = WorkInstance & { kind: 'Case' | 'Process' };
 
 function formatDate(value?: string | null): string {
   if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : formatDateTime(date);
+  return Number.isNaN(Date.parse(value)) ? '—' : formatDateTime(value, {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  });
 }
 
 export function WorkPanel({ identity, locale, pendingDocument = null,
@@ -91,6 +97,20 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   }, []);
 
   const [initialTaskLink] = useState(() => parseTaskHash(window.location.hash));
+  // Link việc hỏng: App ghi cờ trước khi Work mount (toast bắn lúc
+  // màn hình chờ session sẽ hết hạn trước khi list hiện — wave1b
+  // runtime-2); Work hiện toast khi đã vào được danh sách.
+  useEffect(() => {
+    const showNotice = () => {
+      if (sessionStorage.getItem('badTaskLinkNotice')) {
+        sessionStorage.removeItem('badTaskLinkNotice');
+        toastWarning(tr('work.badTaskLink'), 10);
+      }
+    };
+    showNotice();
+    window.addEventListener('bad-task-link', showNotice);
+    return () => window.removeEventListener('bad-task-link', showNotice);
+  }, []);
   const [section, setSection] = useState<Section>(
     initialTaskLink ? 'tasks' : 'work');
   useEffect(() => {
@@ -109,19 +129,37 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       .catch(() => setApps([]));
   }, [identity]);
 
+  const [userOptions, setUserOptions] = useState<
+    { value: string; label: string }[]>([]);
+  useEffect(() => {
+    assignmentApi.options(identity, 'user')
+      .then((options) => setUserOptions(options.map((option) => ({
+        value: option.key, label: option.label,
+      }))))
+      .catch(() => setUserOptions([]));
+  }, [identity]);
   const [tasks, setTasks] = useState<WorkTask[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(false);
   const [taskError, setTaskError] = useState<string | null>(null);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>(
-    initialTaskLink?.filter ?? 'open');
-  const [taskCounts, setTaskCounts] = useState<Record<string, number>>({});
+    initialTaskLink?.filter ?? 'mine');
+  const [taskCounts, setTaskCounts] = useState<Record<string, number> | null>(null);
+  const [taskTotalCounts, setTaskTotalCounts] =
+    useState<Record<string, number> | null>(null);
   const [taskTotal, setTaskTotal] = useState(0);
   const formValuesRef = useRef<Record<string, unknown>>({});
   const [detailTask, setDetailTask] = useState<WorkTask | null>(null);
   const [extraTask, setExtraTask] = useState<WorkTask | null>(null);
 
-  const [processInstances, setProcessInstances] = useState<WorkInstance[]>([]);
-  const [caseInstances, setCaseInstances] = useState<WorkInstance[]>([]);
+  const [workInstances, setWorkInstances] = useState<WorkInstance[]>([]);
+  const [workFilter, setWorkFilter] = useState<
+    'mine' | 'open' | 'completed' | 'all'>('mine');
+  const [instanceTotal, setInstanceTotal] = useState(0);
+  const [instanceCounts, setInstanceCounts] = useState<
+    { case: number; process: number } | null>(null);
+  const [instanceFilterCounts, setInstanceFilterCounts] = useState<
+    Record<string, number> | null>(null);
+  const [taskHasForm, setTaskHasForm] = useState(true);
   const [loadingInstances, setLoadingInstances] = useState(false);
   const [instanceError, setInstanceError] = useState<string | null>(null);
   const [latestCase, setLatestCase] = useState<LatestStartedCase | null>(null);
@@ -134,11 +172,65 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   useEffect(() => {
     setLatestCase(readLatestStartedCase(identity));
   }, [identity]);
-  const displayedCaseInstances = mergeLatestCase(caseInstances, latestCase);
+  // Bản ghi cũ chưa có tên hiển thị: tra tên model một lần để list
+  // không hiện key thô (tiêu đề list khớp detail).
+  useEffect(() => {
+    if (!latestCase || latestCase.name || !latestCase.caseDefinitionKey) {
+      return;
+    }
+    let cancelled = false;
+    modelingApi.getDefinition(identity, 'cmmn', latestCase.caseDefinitionKey)
+      .then((definition) => {
+        if (!cancelled && definition.name) {
+          setLatestCase(rememberLatestStartedCase(identity, {
+            caseInstanceId: latestCase.caseInstanceId,
+            caseDefinitionKey: latestCase.caseDefinitionKey,
+            name: definition.name,
+          }));
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [identity, latestCase]);
+  const displayedInstances = mergeLatestCase(
+    workInstances.filter((i) => i.scopeType === 'case'), latestCase)
+    .concat(workInstances.filter((i) => i.scopeType !== 'case'));
 
+  // Mở detail từ global search / reports / Create New: ghim lựa chọn
+  // (kể cả item ngoài danh sách hiện tại) để auto-select không nhảy.
+  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
   const [uploadedFiles, setUploadedFiles] = useState<FileRef[]>([]);
   const [filesNonce, setFilesNonce] = useState(0);
-  const [listSearch, setListSearch] = useState('');
+  // Search is scoped per section (wave1b adv-5, sổ tay §5.3):
+  // a Tasks search must not silently filter the Work list (and
+  // vice versa) when switching sections — each list keeps its
+  // own query, and the placeholder names its scope.
+  const [taskSearch, setTaskSearch] = useState('');
+  const [workSearch, setWorkSearch] = useState('');
+  const listSearch = section === 'tasks' ? taskSearch : workSearch;
+  const setListSearch = useCallback((value: string) => {
+    // Typing a new query is a new list context: drop any pinned
+    // detail from the previous context so a 0-result search can
+    // never keep showing (and acting on) a task that is no
+    // longer in the list (wave1b ui-2).
+    setPinnedKey(null);
+    if (section === 'tasks') setTaskSearch(value);
+    else setWorkSearch(value);
+  }, [section]);
+  // Tìm kiếm phía server (q) trên toàn bộ theo filter, không chỉ
+  // trang đã tải; debounce để không gọi API mỗi phím.
+  const [taskDebouncedSearch, setTaskDebouncedSearch] = useState('');
+  const [workDebouncedSearch, setWorkDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setTaskDebouncedSearch(taskSearch.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [taskSearch]);
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setWorkDebouncedSearch(workSearch.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [workSearch]);
   const [workPage, setWorkPage] = useState(0);
   const [listSort, setListSort] = useState('default');
   const [slaFilter, setSlaFilter] = useState<SlaStatusFilter>('all');
@@ -151,10 +243,6 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   const [taskAutoSuppressed, setTaskAutoSuppressed] = useState(false);
   const [forceWorkSelection, setForceWorkSelection] = useState(true);
   const [forceTaskSelection, setForceTaskSelection] = useState(false);
-  // Mở detail từ global search / reports / Create New: ghim lựa chọn
-  // (kể cả item ngoài danh sách hiện tại) để auto-select không nhảy.
-  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
-
   // Ctrl+K trong Work: global search (Design giữ Ctrl+K riêng của nó).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -167,40 +255,29 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Sort/SLA/search/filter/paging are server-side over the whole
+  // set; the client only prepends a pinned item (just claimed /
+  // deep-linked) that is not on the loaded page yet, so the detail
+  // always has its row visible + highlighted in the list.
   const visibleTasks = useMemo(() => (extraTask
       && !tasks.some((t) => t.taskId === extraTask.taskId)
-      ? [extraTask, ...tasks] : tasks)
-    .filter((t) => t.name.toLowerCase().includes(listSearch.toLowerCase()))
-    .filter((t) => matchesSlaFilter(t.sla, slaFilter))
-    .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
-      : listSort === 'slaDue' ? compareSlaDue(a.sla, b.sla)
-        || String(b.createTime).localeCompare(String(a.createTime))
-      : listSort === 'oldest' ? String(a.createTime).localeCompare(String(b.createTime))
-      : listSort === 'newest'
-        ? String(b.createTime).localeCompare(String(a.createTime))
-        : 0),
-  [tasks, extraTask, listSearch, listSort, slaFilter]);
+      ? [extraTask, ...tasks] : tasks),
+  [tasks, extraTask]);
 
   const visibleWorkItems = useMemo(() => [
-    ...(extraWorkItem ? [extraWorkItem] : []),
-    ...displayedCaseInstances.map((i) => ({ ...i, kind: 'Case' as const })),
-    ...processInstances.map((i) => ({ ...i, kind: 'Process' as const })),
+    ...(extraWorkItem
+        && !displayedInstances.some((i) => i.id === extraWorkItem.id)
+        ? [extraWorkItem] : []),
+    ...displayedInstances.map((i) => ({
+      ...i,
+      kind: (i.scopeType === 'case' ? 'Case' : 'Process') as 'Case' | 'Process',
+    })),
   ].filter((item, index, all) =>
-      all.findIndex((o) => `${o.kind}-${o.id}` === `${item.kind}-${item.id}`) === index)
-    .filter((i) => `${i.name} ${i.definitionKey}`.toLowerCase()
-      .includes(listSearch.toLowerCase()))
-    .filter((i) => matchesSlaFilter(i.sla, slaFilter))
-    .sort((a, b) => listSort === 'name' ? a.name.localeCompare(b.name)
-      : listSort === 'slaDue' ? compareSlaDue(a.sla, b.sla)
-        || String(b.startTime).localeCompare(String(a.startTime))
-      : listSort === 'oldest' ? String(a.startTime).localeCompare(String(b.startTime))
-      : String(b.startTime).localeCompare(String(a.startTime))),
-  [displayedCaseInstances, processInstances, extraWorkItem,
-    listSearch, listSort, slaFilter]);
+      all.findIndex((o) => `${o.kind}-${o.id}` === `${item.kind}-${item.id}`) === index),
+  [displayedInstances, extraWorkItem]);
 
   const WORK_PAGE_SIZE = 20;
-  const safeWorkPage = clampPage(workPage, visibleWorkItems.length, WORK_PAGE_SIZE);
-  const pagedWorkItems = pageSlice(visibleWorkItems, safeWorkPage, WORK_PAGE_SIZE);
+  const pagedWorkItems = visibleWorkItems;
 
   // Vào lại Work/Tasks: chọn ngay mục đầu tiên.
   useEffect(() => {
@@ -210,15 +287,22 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   }, [section, pinnedKey]);
   // Đổi filter/search/sort là ngữ cảnh danh sách mới: hết suppressed,
   // nhưng giữ lựa chọn nếu vẫn còn trong danh sách.
-  const listContextRef = useRef(`${taskFilter}|${listSearch}|${listSort}|${slaFilter}`);
+  const listContextRef = useRef(
+    `${taskFilter}|${workFilter}|${listSearch}|${listSort}|${slaFilter}`);
   useEffect(() => {
-    const context = `${taskFilter}|${listSearch}|${listSort}|${slaFilter}`;
+    const context =
+      `${taskFilter}|${workFilter}|${listSearch}|${listSort}|${slaFilter}`;
     if (listContextRef.current !== context) {
       listContextRef.current = context;
       setWorkAutoSuppressed(false);
       setTaskAutoSuppressed(false);
+      setWorkPage(0);
+      // Ngữ cảnh list mới (filter/search/sort): về đầu danh sách,
+      // không giữ scroll cũ làm khuất card đầu (wave1 ui-4).
+      document.querySelector('.work-listcards')
+        ?.scrollTo({ top: 0 });
     }
-  }, [taskFilter, listSearch, listSort, slaFilter]);
+  }, [taskFilter, workFilter, listSearch, listSort, slaFilter]);
 
   const refreshTasks = useCallback(async (
     start = 0, append = false,
@@ -226,7 +310,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     setLoadingTasks(true);
     try {
       const body = await workApi.listTasksFiltered(
-        identity, taskFilter, start, 20);
+        identity, taskFilter, start, 20, taskDebouncedSearch,
+        listSort, slaFilter);
       const items = Array.isArray(body.items)
         ? (body.items as WorkTask[]).map((t) => ({
           ...t, sla: normalizeWorkSla(t.sla),
@@ -237,7 +322,9 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
         : items);
       setTaskTotal(typeof body.total === 'number' ? body.total : items.length);
       setTaskCounts(isRecord(body.counts)
-        ? body.counts as Record<string, number> : {});
+        ? body.counts as Record<string, number> : null);
+      setTaskTotalCounts(isRecord(body.totalCounts)
+        ? body.totalCounts as Record<string, number> : null);
       setTaskError(null);
       return items;
     } catch (loadError) {
@@ -246,7 +333,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     } finally {
       setLoadingTasks(false);
     }
-  }, [identity, taskFilter]);
+    }, [identity, taskFilter, taskDebouncedSearch, listSort, slaFilter]);
 
   useEffect(() => {
     void refreshTasks();
@@ -254,20 +341,22 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
 
   const refreshInstances = useCallback(async () => {
     setLoadingInstances(true);
-    const errors: string[] = [];
     try {
-      setProcessInstances(await workApi.listProcessInstances(identity));
+      const page = await workApi.listInstances(
+        identity, workPage * WORK_PAGE_SIZE, WORK_PAGE_SIZE,
+        workDebouncedSearch, listSort, slaFilter, workFilter);
+      setWorkInstances(page.items);
+      setInstanceTotal(page.total);
+      setInstanceCounts(page.counts ?? null);
+      setInstanceFilterCounts(page.filterCounts ?? null);
+      setInstanceError(null);
     } catch (loadError) {
-      errors.push(describeError(loadError));
+      setInstanceError(describeError(loadError));
+    } finally {
+      setLoadingInstances(false);
     }
-    try {
-      setCaseInstances(await workApi.listCaseInstances(identity));
-    } catch (loadError) {
-      errors.push(describeError(loadError));
-    }
-    setInstanceError(errors.length > 0 ? errors.join('; ') : null);
-    setLoadingInstances(false);
-  }, [identity]);
+  }, [identity, workDebouncedSearch, listSort, slaFilter, workFilter,
+    workPage]);
 
   useEffect(() => {
     void refreshInstances();
@@ -287,11 +376,41 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     }
   }, []);
 
+  useEffect(() => {
+    setTaskHasForm(Boolean(detailTask?.formKey));
+  }, [detailTask?.taskId, detailTask?.formKey]);
+
   const selectTask = useCallback((task: WorkTask) => {
     setPinnedKey(null);
     setDetailTask(task);
     setForceTaskSelection(false);
     setTaskAutoSuppressed(false);
+  }, []);
+
+  // Đổi filter = ngữ cảnh list mới (wave1 ui-1): gỡ ghim/extra của
+  // task vừa claim (pinnedKey giữ detail ngoài filter) và auto-select
+  // mục đầu của list mới, URL khớp task đang hiện.
+  const changeTaskFilter = useCallback((filter: TaskFilter) => {
+    setTaskFilter(filter);
+    setPinnedKey(null);
+    setExtraTask(null);
+    setForceTaskSelection(true);
+    setTaskAutoSuppressed(false);
+  }, []);
+
+  // Detail thật đã tải: đồng bộ mọi bề mặt đang giữ object task
+  // (detail + grid tóm tắt, card ghim đầu list, hàng list) để
+  // placeholder deep-link không ghi sai assignee/thiếu trường
+  // (regression runtime-2/ui-2/adv-1). Guard changed tránh loop.
+  const syncTaskDetail = useCallback((merged: WorkTask) => {
+    const sync = (current: WorkTask | null) => (
+      current && current.taskId === merged.taskId
+        && taskSummaryChanged(current, merged)
+        ? { ...current, ...merged, sla: current.sla ?? merged.sla }
+        : current);
+    setDetailTask(sync);
+    setExtraTask(sync);
+    setTasks((list) => list.map((t) => sync(t) ?? t));
   }, []);
 
   useEffect(() => {
@@ -333,21 +452,76 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   }, [section, visibleTasks, detailTask, forceTaskSelection,
     taskAutoSuppressed, loadingTasks, selectTask, pinnedKey]);
 
-  // Deep-link #/tasks/<filter>/<taskId>: mở đúng task khi vào trang,
-  // đồng bộ hash khi đổi filter/lựa chọn trong Tasks.
+  // Search with 0 results: detail returns to the empty state,
+  // never keeps the previous item actionable (wave1b ui-2).
+  useEffect(() => {
+    if (section === 'tasks' && taskDebouncedSearch && !loadingTasks
+        && tasks.length === 0) {
+      setDetailTask(null);
+      setExtraTask(null);
+      setPinnedKey(null);
+    }
+  }, [section, taskDebouncedSearch, loadingTasks, tasks.length]);
+  useEffect(() => {
+    if (section === 'work' && workDebouncedSearch && !loadingInstances
+        && workInstances.length === 0) {
+      setSelectedWorkKey(null);
+      setSelectedCaseView(null);
+      setSelectedProcess(null);
+      setExtraWorkItem(null);
+      setPinnedKey(null);
+    }
+  }, [section, workDebouncedSearch, loadingInstances,
+    workInstances.length]);
+
+  // Deep-link #/tasks/<filter>[/<taskId>]: mở đúng filter/task khi
+  // vào trang (lạnh) và khi hash đổi lúc app đang mở (ấm — dán
+  // link, back/forward; regression runtime-1). Đồng bộ hash khi
+  // đổi filter/lựa chọn trong Tasks dùng replaceState nên không
+  // kích hoạt hashchange, không vòng lặp.
+  const applyTaskLink = useCallback((
+    link: { filter: TaskFilter; taskId: string | null },
+  ) => {
+    // Hash trỏ đúng lựa chọn hiện tại: giữ nguyên detail đã tải.
+    if (link.taskId && link.taskId === detailTask?.taskId
+        && link.filter === taskFilter) {
+      setSection('tasks');
+      return;
+    }
+    setSection('tasks');
+    setTaskFilter(link.filter);
+    setTaskAutoSuppressed(false);
+    if (link.taskId) {
+      const task: WorkTask = {
+        taskId: link.taskId, name: tr('common.task'),
+        candidateUsers: [], candidateGroups: [],
+      };
+      setExtraTask(task);
+      setDetailTask(task);
+      setPinnedKey(`Task-${task.taskId}`);
+      setForceTaskSelection(false);
+    } else {
+      // Link chỉ có filter: ngữ cảnh list mới, bỏ ghim/placeholder
+      // của filter cũ và auto-select mục đầu như deep-link lạnh.
+      setExtraTask(null);
+      setPinnedKey(null);
+      setForceTaskSelection(true);
+    }
+  }, [detailTask?.taskId, taskFilter]);
   const initialTaskAppliedRef = useRef(false);
   useEffect(() => {
     if (initialTaskAppliedRef.current || !initialTaskLink?.taskId) return;
     initialTaskAppliedRef.current = true;
-    const task: WorkTask = {
-      taskId: initialTaskLink.taskId, name: tr('common.task'),
-      candidateUsers: [], candidateGroups: [],
+    applyTaskLink(initialTaskLink);
+  }, [initialTaskLink, applyTaskLink]);
+  useEffect(() => {
+    const onHashChange = () => {
+      const link = parseTaskHash(window.location.hash);
+      if (link) applyTaskLink(link);
     };
-    setExtraTask(task);
-    setDetailTask(task);
-    setPinnedKey(`Task-${task.taskId}`);
-    setTaskAutoSuppressed(false);
-  }, [initialTaskLink]);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [applyTaskLink]);
   useEffect(() => {
     if (section !== 'tasks') return;
     const hash = taskHash(taskFilter, detailTask?.taskId);
@@ -355,6 +529,21 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       window.history.replaceState(null, '', hash);
     }
   }, [section, taskFilter, detailTask?.taskId]);
+
+  // Keep the selected row visible in its list (e.g. right after
+  // claim switches filter and the row is pinned at the top).
+  useEffect(() => {
+    if (section !== 'tasks' || !detailTask) return;
+    document.querySelector(
+      `[data-task-id="${CSS.escape(detailTask.taskId)}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [section, detailTask, visibleTasks]);
+  useEffect(() => {
+    if (section !== 'work' || !selectedWorkKey) return;
+    document.querySelector(
+      `[data-work-key="${CSS.escape(selectedWorkKey)}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [section, selectedWorkKey, visibleWorkItems]);
 
   const closeWorkDetail = useCallback(() => {
     setSelectedCaseView(null);
@@ -368,7 +557,14 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     if (!result.ok) return;
     if (result.kind === 'task') {
       const body = isRecord(result.body) ? result.body : {};
-      toastSuccess(`✓${detailTask ? ` ${detailTask.name}` : ''}`
+      if (body.resolved === true && body.completed === false) {
+        // Delegatee resolved back to the owner: task stays open.
+        toastSuccess(tr('work.resolvedToOwner'));
+        void refreshTasks();
+        void refreshInstances();
+        return;
+      }
+      toastSuccess(tr('work.completedTask')
         + `${body.outcome ? ` · ${String(body.outcome)}` : ''}`);
       // Loại task vừa complete khỏi list ngay: refresh chưa về mà
       // auto-select chạy trên list cũ sẽ chọn lại task đã xong và
@@ -391,16 +587,21 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           setPinnedKey(`Task-${next.taskId}`);
           setForceTaskSelection(false);
           setTaskAutoSuppressed(false);
+        } else {
+          // Giữ nguyên từ khoá lọc sau complete (wave1b ui-6):
+          // hết kết quả trong tập lọc thì empty state cạnh ô tìm
+          // kiếm có nút Xoá tìm kiếm, không tự nhảy ngữ cảnh.
+          setForceTaskSelection(true);
         }
       });
       void refreshInstances();
     }
     if (result.kind === 'processScope' || result.kind === 'caseScope') {
-      toastSuccess('✓');
+      toastSuccess(tr('work.taskUpdated'));
       void refreshInstances();
       void refreshTasks();
     }
-  }, [detailTask, refreshInstances, refreshTasks]);
+  }, [detailTask, listSearch, refreshInstances, refreshTasks]);
 
   // Instance vừa tạo từ Create New: ghim + mở detail ngay, refresh list.
   const handleStarted = useCallback((kind: 'case' | 'process',
@@ -416,7 +617,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     };
     if (kind === 'case') {
       setLatestCase(rememberLatestStartedCase(identity, {
-        caseInstanceId: instanceId, caseDefinitionKey: definitionKey,
+        caseInstanceId: instanceId, caseDefinitionKey: definitionKey, name,
       }));
     }
     setExtraWorkItem(item);
@@ -553,9 +754,39 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     },
   };
 
+  // Roving tabindex in the card list: Tab enters once, arrows move
+  // between cards, Enter/Space opens (button semantics kept).
+  const onCardKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const cards = [...document.querySelectorAll<HTMLElement>(
+      '.work-listcards .work-listcard')];
+    const index = cards.indexOf(event.currentTarget);
+    const next = cards[index + (event.key === 'ArrowDown' ? 1 : -1)];
+    next?.focus();
+    next?.scrollIntoView({ block: 'nearest' });
+  };
+  const scrollDetailIntoView = () => {
+    if (window.innerWidth <= 900) {
+      window.setTimeout(() => document.querySelector(
+        '.work-detailcol')?.scrollIntoView({ block: 'start' }), 60);
+    }
+  };
+
   const listLoading = section === 'tasks' ? loadingTasks : loadingInstances;
   const listEmpty = section === 'tasks'
     ? visibleTasks.length === 0 : visibleWorkItems.length === 0;
+  // Search-no-results: cột list (cạnh ô tìm kiếm) là nơi duy nhất
+  // hiện empty state + Xoá tìm kiếm; panel detail chỉ giữ
+  // placeholder yên tĩnh, không lặp thông điệp/hành động
+  // (sổ tay §2 không bề mặt trùng lặp; NN/g: một message + một
+  // hành động cho mỗi trạng thái trống).
+  const searchEmptyDetail = (
+    <div className="work-empty-state work-empty-quiet" role="status">
+      <InboxOutlined aria-hidden className="work-empty-icon" />
+      <p className="muted">{tr('work.searchEmptyDetail')}</p>
+    </div>
+  );
 
   return (
     <WorkspaceAppWork
@@ -570,13 +801,14 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           onClick={() => setCreateOpen(true)}>
           <PlusOutlined aria-hidden /> {tr('work.createNew')}
         </button>
-        <button type="button" className="work-nav"
-          onClick={() => setSearchOpen(true)}>
-          <SearchOutlined aria-hidden /> {tr('form.search')}
-          <kbd className="work-nav-kbd">{tr('common.ctrlK')}</kbd>
-        </button>
-        <div className="work-sidebar-actions">
-          <WorkActions identity={identity} locale={locale}
+        <div className="work-sidebar-searchrow">
+          <button type="button" className="work-nav"
+            onClick={() => setSearchOpen(true)}>
+            <SearchOutlined aria-hidden /> {tr('form.search')}
+            <kbd className="work-nav-kbd">{tr('common.ctrlK')}</kbd>
+          </button>
+          <WorkActions identity={identity} locale={locale} labeled
+            excludeKeys={['createLoanCaseAction']}
             onExecuted={() => { void refreshInstances(); void refreshTasks(); }} />
         </div>
         <button type="button"
@@ -589,6 +821,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             <div className="work-nav-group">
               {tr('work.apps')} · {apps.length}
             </div>
+            {apps.length > 8 && (
             <div className="work-app-search">
               <Input allowClear size="small"
                 prefix={<SearchOutlined aria-hidden />}
@@ -596,6 +829,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                 aria-label={tr('work.appsSearch')} value={appSearch}
                 onChange={(e) => setAppSearch(e.target.value)} />
             </div>
+            )}
             <ScrollCue className="work-app-list"
               total={apps.filter((a) => a.appName.toLowerCase()
                 .includes(appSearch.toLowerCase())).length}
@@ -628,7 +862,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
         )}
         <div className="work-nav-group">{tr('work.general')}</div>
         {([['work', <InboxOutlined aria-hidden />, 'Work'],
-           ['tasks', <CheckSquareOutlined aria-hidden />, tr('common.tasks')],
+           ['tasks', <CheckSquareOutlined aria-hidden />, tr('work.taskLabel')],
            ['reports', <BarChartOutlined aria-hidden />, tr('reports.reports')],
            ['dashboards', <DashboardOutlined aria-hidden />, tr('dashboards.dashboards')],
            ['documents', <FolderOutlined aria-hidden />, tr('common.documents')]] as const)
@@ -647,7 +881,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           onOpenApp={(appUrl, pageUrl) => navigateHash(pageHash(appUrl, pageUrl))}
           onStarted={handleStarted}
           onCreatedTask={(task) => {
-            setTaskFilter('open');
+            setTaskFilter(task.assignee === identity.user
+              ? 'mine' : 'open');
             setExtraTask(task);
             setDetailTask(task);
             setPinnedKey(`Task-${task.taskId}`);
@@ -676,8 +911,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             <div className="work-report-grid">
               <button type="button" className="work-report-card"
                 onClick={() => setSection('tasks')}>
-                <CheckSquareOutlined aria-hidden /><span>{tr('common.tasks')}</span>
-                <strong>{taskCounts.open ?? tasks.length}</strong>
+                <CheckSquareOutlined aria-hidden /><span>{tr('work.taskLabel')}</span>
+                <strong>{(taskTotalCounts ?? taskCounts)?.open ?? tasks.length}</strong>
               </button>
               <button type="button" className="work-report-card"
                 onClick={() => {
@@ -685,17 +920,17 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                   setSection('tasks');
                 }}>
                 <UserOutlined aria-hidden /><span>{tr('common.forMe')}</span>
-                <strong>{taskCounts.mine ?? 0}</strong>
+                <strong>{(taskTotalCounts ?? taskCounts)?.mine ?? '…'}</strong>
               </button>
               <button type="button" className="work-report-card"
                 onClick={() => setSection('work')}>
                 <ApartmentOutlined aria-hidden /><span>{tr('common.case')}</span>
-                <strong>{displayedCaseInstances.length}</strong>
+                <strong>{instanceCounts?.case ?? '…'}</strong>
               </button>
               <button type="button" className="work-report-card"
                 onClick={() => setSection('work')}>
                 <RocketOutlined aria-hidden /><span>{tr('common.process')}</span>
-                <strong>{processInstances.length}</strong>
+                <strong>{instanceCounts?.process ?? '…'}</strong>
               </button>
             </div>
           </section>
@@ -705,41 +940,47 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           <div className="work-listcol">
             <div className="work-list-search">
               <Input allowClear prefix={<SearchOutlined aria-hidden />}
-                placeholder={tr('form.search')} value={listSearch}
+                placeholder={tr(section === 'tasks'
+                  ? 'work.searchTasks' : 'work.searchWork')}
+                aria-label={tr(section === 'tasks'
+                  ? 'work.searchTasks' : 'work.searchWork')}
+                value={listSearch}
                 onChange={(e) => setListSearch(e.target.value)} />
-              <IconBtn label={tr('common.refresh')}
-                onClick={() => { void refreshTasks(); void refreshInstances(); }}>
-                <ReloadOutlined spin={loadingTasks || loadingInstances} />
-              </IconBtn>
             </div>
+            {section === 'work' && (
             <div className="work-list-filters">
-              {TASK_FILTER_CHIPS.map((filter) => (
-                <button key={filter.value} type="button"
-                  className={`work-chip${taskFilter === filter.value ? ' active' : ''}`}
-                  onClick={() => setTaskFilter(filter.value)}>
-                  {filter.label} ({taskCounts[filter.value] ?? 0})
+              {([['mine', tr('common.forMe')],
+                 ['open', tr('common.open')],
+                 ['completed', tr('common.completed')],
+                 ['all', tr('common.all')]] as const).map(
+                ([value, label]) => (
+                <button key={value} type="button"
+                  className={`work-chip${workFilter === value ? ' active' : ''}`}
+                  aria-pressed={workFilter === value}
+                  onClick={() => setWorkFilter(value)}>
+                  {/* Cùng pattern chip+count như Tasks (wave1b ui-3). */}
+                  {label}{instanceFilterCounts
+                    ? ` (${instanceFilterCounts[value]})` : ''}
                 </button>
               ))}
-              <Dropdown trigger={['click']} placement="bottomRight" menu={{
-                items: TASK_FILTER_MORE.map((filter) => ({
-                  key: filter.value,
-                  label: `${filter.label} (${taskCounts[filter.value] ?? 0})`,
-                })),
-                onClick: ({ key }) => setTaskFilter(key as TaskFilter),
-              }}>
-                <button type="button" aria-label={tr('work.addFilterSet')}
-                  className={`work-chip work-chip-more${TASK_FILTER_MORE.some((f) => f.value === taskFilter) ? ' active' : ''}`}>
-                  {TASK_FILTER_MORE.find((f) => f.value === taskFilter)
-                    ? `${TASK_FILTER_MORE.find((f) => f.value === taskFilter)?.label} (${taskCounts[taskFilter] ?? 0})`
-                    : null}
-                  <DownOutlined />
-                </button>
-              </Dropdown>
             </div>
+            )}
+            {section === 'tasks' && (
+            <div className="work-list-filters">
+              {TASK_FILTERS.map((filter) => (
+                <button key={filter.value} type="button"
+                  className={`work-chip${taskFilter === filter.value ? ' active' : ''}`}
+                  aria-pressed={taskFilter === filter.value}
+                  onClick={() => changeTaskFilter(filter.value)}>
+                  {filter.label}{(taskTotalCounts ?? taskCounts) ? ` (${(taskTotalCounts ?? taskCounts)?.[filter.value] ?? 0})` : ''}
+                </button>
+              ))}
+            </div>
+            )}
             <div className="work-list-sortrow">
               <select value={listSort}
                 onChange={(e) => setListSort(e.target.value)}
-                className="work-list-sort" aria-label={tr('common.sort')}>
+                className="work-list-sort" aria-label={tr('common.sort')} title={tr('common.sort')}>
                 <option value="default">{tr('work.sortByDefault')}</option>
                 <option value="newest">{tr('work.sortByNewest')}</option>
                 <option value="oldest">{tr('work.sortByOldest')}</option>
@@ -748,110 +989,240 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
               </select>
               <select value={slaFilter}
                 onChange={(e) => setSlaFilter(e.target.value as SlaStatusFilter)}
-                className="work-list-sort work-sla-filter" aria-label={tr('work.filterSLA')}>
+                className="work-list-sort work-sla-filter" aria-label={tr('work.filterSLA')} title={tr('work.filterSLA')}>
                 {SLA_FILTER_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
               </select>
+              {/* Refresh ở cuối hàng lọc + nhãn chữ: đoán được
+                  không cần hover, không kẹp giữa hai select
+                  (wave1 adversarial-2, sổ tay §5.3/§8). */}
+              <button type="button" className="btn secondary work-refresh"
+                onClick={() => { void refreshTasks(); void refreshInstances(); }}>
+                <ReloadOutlined spin={loadingTasks || loadingInstances} />
+                {' '}{tr('common.refresh')}
+              </button>
             </div>
-            {taskError && (
-              <InlineError error={taskError}
+            {taskError && section === 'tasks' && (
+              <InlineError error={visibleTasks.length > 0
+                  ? `${tr('work.staleData')} ${taskError}` : taskError}
                 onRetry={() => void refreshTasks()}
                 onDismiss={() => setTaskError(null)} />
             )}
-            {instanceError && (
-              <InlineError error={instanceError}
+            {instanceError && section === 'work' && (
+              <InlineError error={visibleWorkItems.length > 0
+                  ? `${tr('work.staleData')} ${instanceError}`
+                  : instanceError}
                 onRetry={() => void refreshInstances()}
                 onDismiss={() => setInstanceError(null)} />
             )}
             <ScrollCue className="work-listcards"
-              total={section === 'tasks' ? taskTotal : visibleWorkItems.length}>
+              chip={!((section !== 'tasks'
+                  && instanceTotal > WORK_PAGE_SIZE)
+                || (section === 'tasks' && taskTotal > 20))}
+              total={undefined}>
             <div className="work-listcards-inner">
-              {listLoading && listEmpty && <EditorLoading />}
+              {listLoading && listEmpty && <EditorLoading centered />}
               {section === 'tasks'
-                ? visibleTasks.map((t) => (
+                ? visibleTasks.map((t, cardIndex) => (
                     <button key={t.taskId} type="button"
+                      data-task-id={t.taskId}
+                      tabIndex={detailTask?.taskId === t.taskId
+                        || (!detailTask && cardIndex === 0) ? 0 : -1}
+                      onKeyDown={onCardKeyDown}
                       className={`work-listcard${detailTask?.taskId === t.taskId ? ' active' : ''}`}
-                      onClick={() => selectTask(t)}>
-                      <strong>{t.name}</strong>
+                      onClick={() => { selectTask(t); scrollDetailIntoView(); }}>
+                      <strong title={t.name}>{t.name}</strong>
                       {t.rootName && <span>{t.rootName}</span>}
                       <span>
                         <CalendarOutlined aria-hidden /> {formatDate(t.createTime)}
                         {isCompletedTask(t)
-                          ? ` · Completed ${formatDate(t.endTime)}`
+                          ? ` · ${t.state === 'abandoned'
+                              ? tr('work.abandonedState')
+                              : tr('common.completed')} ${formatDate(t.endTime)}`
                           : t.dueDate
-                            ? ` · Due ${formatDate(t.dueDate)}`
-                            : ' · No due date'}
+                            ? ` · ${tr('work.due')} ${formatDate(t.dueDate)}`
+                            : ` · ${tr('work.noDueDate')}`}
                       </span>
                       <span>
                         <span className={`task-badge task-badge-${taskBadge(t).toLowerCase()}`}>
-                          {taskBadge(t)}
+                          {taskBadgeLabel(taskBadge(t))}
                         </span>
-                        {t.assignee
-                          ? <> <UserOutlined aria-hidden /> {t.assignee}</>
-                          : !isCompletedTask(t) ? ' · nobody' : null}
+                        {!isCompletedTask(t) && (
+                          <> · <UserOutlined aria-hidden />
+                            {' '}{assigneeDisplayLabel(t, userOptions)}</>
+                        )}
                       </span>
                       {t.sla && <span><SlaChip sla={t.sla} /></span>}
                     </button>))
-                : pagedWorkItems.map((i) => (
+                : pagedWorkItems.map((i, cardIndex) => (
                     <button key={`${i.kind}-${i.id}`} type="button"
+                      data-work-key={`${i.kind}-${i.id}`}
+                      tabIndex={selectedWorkKey === `${i.kind}-${i.id}`
+                        || (!selectedWorkKey && cardIndex === 0) ? 0 : -1}
+                      onKeyDown={onCardKeyDown}
                       className={`work-listcard${selectedWorkKey === `${i.kind}-${i.id}` ? ' active' : ''}`}
-                      onClick={() => selectWorkItem(i)}>
-                      <strong>{i.name}</strong>
+                      onClick={() => { selectWorkItem(i); scrollDetailIntoView(); }}>
+                      <strong title={i.name}>{i.name}</strong>
                       <span>
                         <span className="badge">
                           {i.kind === 'Case'
                             ? <ApartmentOutlined aria-hidden />
-                            : <RocketOutlined aria-hidden />} {i.kind}
+                            : <RocketOutlined aria-hidden />}{' '}
+                          {i.kind === 'Case'
+                            ? tr('work.kindCase') : tr('work.kindProcess')}
                         </span>
                         {' '}<CalendarOutlined aria-hidden /> {formatDate(i.startTime)}
+                        {i.endTime
+                          ? ` · ${tr('common.completed')} ${formatDate(i.endTime)}`
+                          : ''}
                         {i.businessKey ? ` · ${i.businessKey}` : ''}
                       </span>
                       {i.sla && <span><SlaChip sla={i.sla} /></span>}
                     </button>))}
-              {listEmpty && !listLoading && (
-                <p className="muted work-empty">{tr('common.noItemsYet')}</p>
+              {/* Trống không tìm kiếm: panel chi tiết là nơi duy nhất
+                  hiện câu hướng dẫn + hành động tiếp theo; cột list
+                  chỉ giữ khung + số đếm (0) trên chip, không lặp câu.
+                  Tìm kiếm không kết quả thì ngược lại: cột list cạnh
+                  ô tìm kiếm sở hữu thông điệp + xoá tìm kiếm. */}
+              {listEmpty && !listLoading && !listSearch
+                && !(section === 'tasks' ? taskError : instanceError) && (
+                <div className="work-empty-state" role="status">
+                  {/* Work: panel detail sở hữu câu hướng dẫn duy
+                      nhất; cột list chỉ icon yên tĩnh, không lặp
+                      cùng câu (wave1 ui-6). Tasks: list giữ hint
+                      theo filter, detail chỉ nhãn filter + hành
+                      động, hai câu khác nhau. */}
+                  {section === 'tasks'
+                    ? <p className="muted">{emptyTaskHint(taskFilter)}</p>
+                    : <InboxOutlined aria-hidden
+                        className="work-empty-icon" />}
+                </div>
+              )}
+              {listEmpty && !listLoading && listSearch
+                && !(section === 'tasks' ? taskError : instanceError) && (
+                <div className="work-empty-state" role="status">
+                  <p className="muted">
+                    {tr('work.noResultsFor', [listSearch])}
+                  </p>
+                    <>
+                    <button type="button" className="btn"
+                      onClick={() => setListSearch('')}>
+                      {tr('work.clearSearch')}
+                    </button>
+                    {section === 'tasks' && taskCounts
+                      && (taskCounts[taskFilter] ?? 0) === 0
+                      && TASK_FILTERS.filter((f) =>
+                        f.value !== taskFilter
+                        && (taskCounts[f.value] ?? 0) > 0)
+                        .slice(0, 1).map((f) => (
+                        <button key={f.value} type="button"
+                          className="btn secondary"
+                          onClick={() => changeTaskFilter(f.value)}>
+                          {tr('work.resultsInFilter',
+                            [f.label, taskCounts[f.value]])}
+                        </button>
+                      ))}
+                    </>
+                </div>
               )}
             </div>
             </ScrollCue>
+            {((section !== 'tasks' && instanceTotal > WORK_PAGE_SIZE)
+              || (section === 'tasks' && taskTotal > 20)) && (
             <div className="work-list-footer">
               {section !== 'tasks' ? (
                 <>
+                  {instanceTotal > WORK_PAGE_SIZE && (
                   <span className="muted">
-                    {tr('common.total')}: {visibleWorkItems.length}
-                  </span>
-                  <Pager page={safeWorkPage} perPage={WORK_PAGE_SIZE}
-                    total={visibleWorkItems.length} onPage={setWorkPage} />
+                    {`${workPage * WORK_PAGE_SIZE + 1}–${Math.min(
+                          instanceTotal,
+                          workPage * WORK_PAGE_SIZE
+                            + pagedWorkItems.length)}/${instanceTotal}`}
+                  </span>)}
+                  <Pager page={workPage} perPage={WORK_PAGE_SIZE}
+                    total={instanceTotal} onPage={setWorkPage} />
                 </>
               ) : (
                 <>
+                  {taskTotal > 20 && (
                   <span className="muted">
-                    {visibleTasks.length}/{taskTotal}
-                  </span>
+                    {`1–${Math.min(taskTotal, tasks.length)}/${taskTotal}`}
+                  </span>)}
                   {tasks.length < taskTotal && (
-                    <button type="button" className="btn"
+                    <button type="button" className="btn secondary"
                       disabled={loadingTasks}
                       onClick={() => void refreshTasks(tasks.length, true)}>
-                      {tr('work.loadMore')}{tasks.length}/{taskTotal})
+                      {tr('work.loadMore')} ({tasks.length}/{taskTotal})
                     </button>
                   )}
                 </>
               )}
             </div>
+            )}
           </div>
           <div className="work-detailcol">
             <FileDownloadLinks identity={identity} files={uploadedFiles} />
             {section === 'work' && !selectedCaseView && !selectedProcess && (
               <section className="card work-empty-detail">
                 {loadingInstances
-                  ? <EditorLoading />
-                  : (
-                    <div>
-                      <p className="muted">{tr('common.noItemsYet')}</p>
+                  ? <EditorLoading centered />
+                  : workDetailEmptyVariant({
+                      hasError: Boolean(instanceError),
+                      listEmpty, listSearch,
+                    }) === 'search' ? (
+                    searchEmptyDetail
+                  ) : workDetailEmptyVariant({
+                      hasError: Boolean(instanceError),
+                      listEmpty, listSearch,
+                    }) === 'error' ? (
+                    <div className="work-empty-state" role="status">
+                      <InboxOutlined aria-hidden
+                        className="work-empty-icon" />
+                      <p><strong>{tr('work.loadFailedHint')}</strong></p>
                       <button type="button" className="btn"
-                        onClick={() => setCreateOpen(true)}>
-                        <PlusOutlined aria-hidden /> {tr('work.createNew')}
+                        onClick={() => void refreshInstances()}>
+                        {tr('common.retry')}
                       </button>
+                    </div>
+                  ) : (
+                    <div className="work-empty-state" role="status">
+                      <InboxOutlined aria-hidden
+                        className="work-empty-icon" />
+                      <p><strong>{listEmpty
+                        ? tr('work.noWorkHint')
+                        : tr('work.selectWorkHint')}</strong></p>
+                      {/* Không lặp nút Tạo mới của sidebar
+                          (wave1 adversarial-1); lối tạo duy nhất
+                          ở sidebar, app là lối mở riêng. */}
+                      {listEmpty && apps.length > 0 && (
+                        <div className="work-empty-apps">
+                          {apps.slice(0, 6).map((app) => (
+                            <button key={app.appKey} type="button"
+                              className="btn secondary builder-mini"
+                              title={app.appName}
+                              onClick={() => {
+                                const pg = app.pages[0];
+                                if (pg) navigateHash(
+                                  pageHash(app.urlSegment, pg.urlSegment));
+                              }}>
+                              <AppstoreOutlined aria-hidden /> {app.appName}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {listSearch ? (
+                        <button type="button" className="btn secondary"
+                          onClick={() => setListSearch('')}>
+                          {tr('work.clearSearch')}
+                        </button>
+                      ) : listEmpty ? null : (
+                        <button type="button" className="btn secondary"
+                          onClick={() => visibleWorkItems[0]
+                            && selectWorkItem(visibleWorkItems[0])}>
+                          {tr('work.selectFirst')}
+                        </button>
+                      )}
                     </div>
                   )}
               </section>
@@ -859,22 +1230,128 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             {section === 'tasks' && !detailTask && (
               <section className="card work-empty-detail">
                 {loadingTasks
-                  ? <EditorLoading />
-                  : <p className="muted">{tr('work.noTasksYet')}</p>}
+                  ? <EditorLoading centered />
+                  : workDetailEmptyVariant({
+                      hasError: Boolean(taskError),
+                      listEmpty, listSearch,
+                    }) === 'search' ? (
+                    searchEmptyDetail
+                  ) : workDetailEmptyVariant({
+                      hasError: Boolean(taskError),
+                      listEmpty, listSearch,
+                    }) === 'error' ? (
+                    <div className="work-empty-state" role="status">
+                      <InboxOutlined aria-hidden
+                        className="work-empty-icon" />
+                      <p><strong>{tr('work.loadFailedHint')}</strong></p>
+                      <button type="button" className="btn"
+                        onClick={() => void refreshTasks()}>
+                        {tr('common.retry')}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="work-empty-state" role="status">
+                      <InboxOutlined aria-hidden
+                        className="work-empty-icon" />
+                      <p><strong>{listEmpty
+                        ? TASK_FILTERS.find(
+                            (f) => f.value === taskFilter)?.label
+                        : tr('work.selectTaskHint')}</strong></p>
+                      {/* Completed/Chưa giao trống: Tạo mới/app
+                          không tạo mục thuộc filter này và trùng
+                          nút sidebar — hành động tiếp theo là xem
+                          việc đang sống (wave1 ui-1). */}
+                      {/* Tạo mới duy nhất ở sidebar, không lặp
+                          trong empty detail (wave1 adversarial-1). */}
+                      {listEmpty && !listSearch
+                        && !canCreateFromTaskEmpty(taskFilter) && (
+                        <button type="button" className="btn"
+                          onClick={() => changeTaskFilter(
+                            taskFilter === 'completed' ? 'open' : 'mine')}>
+                          {taskFilter === 'completed'
+                            ? tr('work.viewOpenTasks')
+                            : tr('work.viewMyTasks')}
+                        </button>
+                      )}
+                      {listEmpty && canCreateFromTaskEmpty(taskFilter)
+                        && apps.length > 0 && (
+                        <div className="work-empty-apps">
+                          {apps.slice(0, 6).map((app) => (
+                            <button key={app.appKey} type="button"
+                              className="btn secondary builder-mini"
+                              title={app.appName}
+                              onClick={() => {
+                                const pg = app.pages[0];
+                                if (pg) navigateHash(
+                                  pageHash(app.urlSegment, pg.urlSegment));
+                              }}>
+                              <AppstoreOutlined aria-hidden /> {app.appName}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {listSearch ? (
+                        <button type="button" className="btn secondary"
+                          onClick={() => setListSearch('')}>
+                          {tr('work.clearSearch')}
+                        </button>
+                      ) : listEmpty ? null : (
+                        <button type="button" className="btn secondary"
+                          onClick={() => visibleTasks[0]
+                            && selectTask(visibleTasks[0])}>
+                          {tr('work.selectFirst')}
+                        </button>
+                      )}
+                    </div>
+                  )}
               </section>
             )}
             {section === 'tasks' && detailTask && (
               <>
-                <div className="row" style={{ marginBottom: 8 }}>
-                  <WorkActions identity={identity} locale={locale}
-                    scopeType="task" scopeId={detailTask.taskId}
-                    onExecuted={() => {
-                      void refreshTasks();
-                      void refreshInstances();
-                    }} />
-                </div>
                 <TaskDetailPanel identity={identity} task={detailTask}
+                  hasForm={taskHasForm}
+                  onDetailLoaded={syncTaskDetail}
+                  onNotFound={(taskId) => {
+                    // Link id không tồn tại/khác tenant: bỏ card +
+                    // detail ma, toast sạch, auto-select việc thật
+                    // đầu tiên trong filter (wave1b adv-1).
+                    setExtraTask((extra) => (
+                      extra?.taskId === taskId ? null : extra));
+                    setDetailTask((current) => (
+                      current?.taskId === taskId ? null : current));
+                    setPinnedKey(null);
+                    setTaskAutoSuppressed(false);
+                    setForceTaskSelection(true);
+                    toastWarning(tr('work.taskNotFoundLink'), 10);
+                  }}
+                  headerActions={(
+                    <WorkActions identity={identity} locale={locale}
+                      scopeType="task" scopeId={detailTask.taskId}
+                      onExecuted={() => {
+                        void refreshTasks();
+                        void refreshInstances();
+                      }} />
+                  )}
                   getFormValues={() => formValuesRef.current}
+                  onClaimed={() => {
+                    // Nhận việc: giữ nguyên hàng đợi đang xem
+                    // (Chưa giao vẫn là Chưa giao, wave1 ui-4);
+                    // việc vừa nhận ở lại detail đang mở, list
+                    // refresh bỏ nó khỏi hàng đợi.
+                    // Cập nhật ngay detailTask + hàng list: tóm tắt
+                    // "Chưa gắn form" đọc detailTask.assignee, header
+                    // đọc detail refetch — thiếu dòng này hai chỗ
+                    // lệch nhau (header olivia, tóm tắt Chưa giao).
+                    const claimed = { ...detailTask,
+                      assignee: identity.user };
+                    setDetailTask(claimed);
+                    setTasks((list) => list.map((t) => (
+                      t.taskId === claimed.taskId ? claimed : t)));
+                    setExtraTask(null);
+                    setPinnedKey(`Task-${detailTask.taskId}`);
+                    setTaskAutoSuppressed(false);
+                    void refreshTasks();
+                  }}
                   onCompleted={(nextTaskId) => {
                     const completedTask = detailTask;
                     setTasks((list) => list.filter(
@@ -893,6 +1370,9 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                         setPinnedKey(`Task-${next.taskId}`);
                         setForceTaskSelection(false);
                         setTaskAutoSuppressed(false);
+                      } else {
+                        // Giữ search đang lọc (wave1b ui-6).
+                        setForceTaskSelection(true);
                       }
                     });
                     void refreshInstances();
@@ -908,6 +1388,47 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       onValuesChange={(values) => {
                         formValuesRef.current = values;
                       }}
+                      onFormPresence={setTaskHasForm}
+                      noFormHint={isCompletedTask(detailTask)
+                        ? tr('work.noFormHint')
+                        : isUnassignedTask(detailTask)
+                          ? tr('work.noFormClaimHint')
+                          : detailTask.delegationState === 'PENDING'
+                            ? tr('work.noFormResolveHint')
+                            : tr('work.noFormCompleteHint')}
+                      summary={[
+                        ...(detailTask.assignee ? [{
+                          label: tr('common.assignee'),
+                          value: personLabel(detailTask.assignee, userOptions),
+                        }] : []),
+                        ...(detailTask.endTime ? [{
+                          label: tr('common.completed'),
+                          value: formatDate(detailTask.endTime),
+                        }] : []),
+                        ...(detailTask.owner
+                            && detailTask.owner !== detailTask.assignee
+                          ? [{ label: tr('work.owner').replace(/:$/, ''),
+                              value: personLabel(detailTask.owner, userOptions) }] : []),
+                        ...((detailTask.candidateUsers.length > 0
+                            || detailTask.candidateGroups.length > 0)
+                          ? [{ label: tr('work.candidate'),
+                              value: [...detailTask.candidateUsers.map(
+                                  (u) => personLabel(u, userOptions)),
+                                ...detailTask.candidateGroups].join(', ') }]
+                          : []),
+                        ...(detailTask.rootName ? [{
+                          label: tr('common.work'),
+                          value: detailTask.rootName,
+                        }] : []),
+                        ...(detailTask.createTime ? [{
+                          label: tr('work.createdAt'),
+                          value: formatDate(detailTask.createTime),
+                        }] : []),
+                        ...(detailTask.description ? [{
+                          label: tr('common.description'),
+                          value: detailTask.description,
+                        }] : []),
+                      ]}
                       handlers={handlers} />
                   )}
                   onClose={() => {
@@ -949,21 +1470,30 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             )}
             {section === 'work' && selectedProcess && (
               <section className="card work-detail-card"
-                style={{ marginBottom: 16 }} aria-label={tr('work.processDetail')}>
+                aria-label={tr('work.processDetail')}>
                 <div className="row"
                   style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                  <h2 style={{ margin: 0 }}>{selectedProcess.name}</h2>
+                  <h2 className="work-detail-title" title={selectedProcess.name}>{selectedProcess.name}</h2>
+                  <WorkActions identity={identity} locale={locale}
+                    scopeType="bpmn" scopeId={selectedProcess.id}
+                    definitionKey={selectedProcess.definitionKey}
+                    state={selectedProcess.status ?? undefined}
+                    onExecuted={() => {
+                      void refreshInstances();
+                      void refreshTasks();
+                    }} />
                   <IconBtn label={tr('common.close')} onClick={closeWorkDetail}>
                     <CloseOutlined />
                   </IconBtn>
                 </div>
                 <div className="work-detail-meta">
                   <span className="badge">
-                    <RocketOutlined aria-hidden /> {tr('common.process')}
+                    <RocketOutlined aria-hidden /> {tr('work.kindProcess')}
                   </span>
-                  {selectedProcess.startedBy && (
+                  {displayPersonName(selectedProcess.startedBy) !== '—' && (
                     <span title={tr('work.startedBy')}>
-                      <UserOutlined aria-hidden /> {selectedProcess.startedBy}
+                      <UserOutlined aria-hidden />
+                      {' '}{displayPersonName(selectedProcess.startedBy)}
                     </span>
                   )}
                   <span title={tr('common.started')}>
@@ -974,24 +1504,15 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                     <span>{selectedProcess.businessKey}</span>
                   )}
                 </div>
-                <div className="row" style={{ marginBottom: 8 }}>
-                  <WorkActions identity={identity} locale={locale}
-                    scopeType="bpmn" scopeId={selectedProcess.id}
-                    definitionKey={selectedProcess.definitionKey}
-                    state={selectedProcess.status ?? undefined}
-                    onExecuted={() => {
-                      void refreshInstances();
-                      void refreshTasks();
-                    }} />
-                </div>
-                <div className="work-detail-grid">
-                  <span><b>{tr('work.status')}</b>{selectedProcess.status ?? '—'}</span>
-                  <span><b>{tr('work.ownerLabel')}</b>{selectedProcess.startedBy ?? '—'}</span>
-                  <span><b>{tr('work.createdAt')}</b>{formatDate(selectedProcess.startTime)}</span>
-                  <span><b>{tr('work.businessKey')}</b>{selectedProcess.businessKey ?? '—'}</span>
-                </div>
+                {selectedProcess.status === 'suspended' && (
+                  <div className="work-detail-meta">
+                    <span className="badge">{tr('work.stateSuspended')}</span>
+                  </div>
+                )}
                 <SlaDetail sla={selectedProcess.sla} />
-                <Tabs className="work-detail-tabs" items={[
+                <Tabs className="work-detail-tabs"
+                  locale={{ dropdownAriaLabel: tr('work.tabsMore') }}
+                  more={tabsMoreProps(tr('work.tabsMore'))} items={[
                   { key: 'form', label: tr('common.form'), children: (
                     <WorkFormPane identity={identity} locale={locale}
                       target={{ kind: 'process', instanceId: selectedProcess.id }}

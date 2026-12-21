@@ -1,3 +1,5 @@
+import { t as tr } from '../../i18n';
+
 // Logic thuần audit trail / history (batch E): phân loại icon theo
 // type, payload key:value gọn (không UUID thô), đích điều hướng từ
 // payload/subScope, format duration. Test ở logic.test.ts.
@@ -10,6 +12,7 @@ export interface AuditEntry {
   creationTime?: string | null;
   creationType?: string | null;
   creatorId?: string | null;
+  outcome?: string | null;
   subScopeId?: string | null;
   payload?: Record<string, unknown> | null;
 }
@@ -17,6 +20,12 @@ export interface AuditEntry {
 export type AuditIconKind =
   | 'task' | 'document' | 'comment' | 'decision' | 'variable'
   | 'status' | 'user' | 'system' | 'other';
+
+/** Entry thất bại phải phân biệt được với sự kiện đã xảy ra. */
+export function auditFailed(entry: AuditEntry): boolean {
+  const outcome = (entry.outcome ?? '').toUpperCase();
+  return outcome === 'FAILURE' || outcome === 'DENIED';
+}
 
 export function auditIconKind(entry: AuditEntry): AuditIconKind {
   const text = `${entry.type ?? ''} ${entry.subType ?? ''}`.toLowerCase();
@@ -62,14 +71,30 @@ const HIDDEN_PAYLOAD_KEYS = new Set([
   'subScopeId', 'instanceId', 'caseInstanceId', 'processInstanceId',
 ]);
 
+// Payload key hệ thống -> nhãn tiếng người theo locale; key lạ bị
+// ẩn thay vì lộ biến hệ thống trên UI (sổ tay mục 2).
+const PAYLOAD_LABEL_KEYS: Record<string, Parameters<typeof tr>[0]> = {
+  taskName: 'work.taskLabel',
+  name: 'common.name60f6',
+  assignee: 'common.assignee',
+  owner: 'work.ownerLabel',
+  documentName: 'common.documents',
+  status: 'common.status',
+  state: 'common.status',
+  priority: 'work.priority',
+  dueDate: 'common.dueDate',
+  reason: 'common.reason',
+};
+
 export function payloadEntries(
   payload?: Record<string, unknown> | null,
 ): [string, string][] {
   if (!payload) return [];
   return Object.entries(payload)
-    .filter(([k, v]) => !HIDDEN_PAYLOAD_KEYS.has(k) && v != null && v !== '')
+    .filter(([k, v]) => !HIDDEN_PAYLOAD_KEYS.has(k)
+      && k in PAYLOAD_LABEL_KEYS && v != null && v !== '')
     .slice(0, 8)
-    .map(([k, v]) => [k, displayValue(v)]);
+    .map(([k, v]) => [tr(PAYLOAD_LABEL_KEYS[k]), displayValue(v)]);
 }
 
 export type AuditTarget =
@@ -91,6 +116,73 @@ export function auditTarget(entry: AuditEntry): AuditTarget | null {
   const conversationId = str(p.conversationId);
   if (conversationId) return { kind: 'conversation', id: conversationId };
   return null;
+}
+
+/** Loại bước/activity -> nhãn nghiệp vụ theo locale, không mã thô. */
+export function historyKindLabel(kind: unknown): string {
+  const key = String(kind ?? '').toLowerCase().replace(/[\s_-]/g, '');
+  if (key.includes('humantask') || key === 'usertask') {
+    return tr('work.humanTask');
+  }
+  if (key.includes('userevent')) return tr('work.userEvent');
+  if (key.includes('stage')) return tr('work.stage');
+  if (key.includes('milestone')) return tr('work.milestone');
+  if (key.includes('timer')) return tr('work.timerEvent');
+  if (key.includes('event')) return tr('work.eventListener');
+  if (key.includes('processtask') || key.includes('callactivity')) {
+    return tr('work.processTask');
+  }
+  if (key.includes('casetask')) return tr('work.caseTask');
+  return tr('work.step');
+}
+
+/** Trạng thái bước -> nhãn theo locale. */
+export function historyStateLabel(state: unknown): string {
+  const key = String(state ?? '').toLowerCase();
+  if (!key) return '';
+  if (key.includes('complet') || key.includes('finish')
+      || key.includes('done')) return tr('common.completed');
+  if (key.includes('suspend')) return tr('work.stateSuspended');
+  if (key.includes('terminat') || key.includes('cancel')) {
+    return tr('caseViewLogic.cancelled');
+  }
+  return tr('work.stateActive');
+}
+
+/** Loại sự kiện kiểm toán -> nhãn nghiệp vụ theo locale. */
+const SUBTYPE_LABEL_KEYS: Record<string, Parameters<typeof tr>[0]> = {
+  suspend: 'audit.tokSuspend', activate: 'audit.tokActivate',
+  terminate: 'audit.tokTerminate', delete: 'audit.tokDelete',
+  created: 'audit.tokCreated', upload: 'audit.tokUpload',
+  set: 'audit.tokSet', note: 'audit.tokNote',
+  completed: 'audit.tokCompleted', complete: 'audit.tokCompleted',
+  assigned: 'common.assigned', assign: 'audit.tokAssign',
+};
+
+export function auditTypeLabel(type: unknown): string {
+  const key = String(type ?? '').toLowerCase();
+  if (SUBTYPE_LABEL_KEYS[key]) {
+    const label = tr(SUBTYPE_LABEL_KEYS[key]);
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
+  if (!key) return tr('work.historyUpdated');
+  if (key.includes('task') || key.includes('plan')) {
+    return tr('common.task');
+  }
+  if (key.includes('document') || key.includes('file')
+      || key.includes('content')) return tr('common.documents');
+  if (key.includes('comment') || key.includes('conversation')) {
+    return tr('work.comment');
+  }
+  if (key.includes('decision')) return tr('history.decisions');
+  if (key.includes('variable')) return tr('history.variables');
+  if (key.includes('assign') || key.includes('user')
+      || key.includes('people')) return tr('work.people');
+  if (key.includes('case')) return tr('work.kindCase');
+  if (key.includes('process')) return tr('work.kindProcess');
+  if (key.includes('status') || key.includes('state')
+      || key.includes('stage')) return tr('work.status');
+  return tr('work.historyUpdated');
 }
 
 export function formatDuration(ms?: number | null): string {

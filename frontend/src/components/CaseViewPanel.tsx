@@ -4,7 +4,8 @@ import {
   ApartmentOutlined, CalendarOutlined, CheckCircleOutlined,
   ClockCircleOutlined, CloseOutlined, FlagOutlined, PauseCircleOutlined,
   PlayCircleOutlined, PlusOutlined, ProfileOutlined, ReloadOutlined,
-  StopOutlined, TagOutlined, ThunderboltOutlined, UserOutlined,
+  MoreOutlined, StopOutlined, TagOutlined, ThunderboltOutlined,
+  UserOutlined,
   DeleteOutlined,
 } from '@ant-design/icons';
 import { Button, Dropdown, Input, Modal, Tabs, Tooltip } from 'antd';
@@ -19,9 +20,11 @@ import { taskDocumentContentUrl } from '../formspike/constants';
 import {
   buildCasePlanTree, canAddDiscretionary, canTriggerUserEvent,
   caseStateLabel, caseStateTone, caseVariableEntries,
+  displayPersonName, sortCaseStages, stageDisplayLabel, stageDisplayTone,
+  openCasePlanTasks, openCaseTaskCount,
   type CasePlanNode, type CaseStateTone,
 } from './caseViewLogic';
-import { EditorLoading, IconBtn, InlineError, toastApiError, toastError, toastSuccess } from './ui';
+import { EditorLoading, IconBtn, InlineError, tabsMoreProps, toastApiError, toastError, toastSuccess } from './ui';
 import { WorkActions } from './modeltypes/WorkActions';
 import { AuditTrailPanel } from './audittrail/AuditTrailPanel';
 import { HistoryPanel } from './audittrail/HistoryPanel';
@@ -45,8 +48,7 @@ const TONE_COLORS: Record<CaseStateTone, string> = {
 
 function formatDate(value?: string): string {
   if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : formatDateTime(date);
+  return Number.isNaN(Date.parse(value)) ? value : formatDateTime(value);
 }
 
 function kindIcon(kind: CasePlanItemKind) {
@@ -70,12 +72,22 @@ function stateIcon(state?: string) {
   }
 }
 
-function StateBadge({ state }: { state?: string }) {
-  const color = TONE_COLORS[caseStateTone(state)];
+function StateBadge({ state, item }: {
+  state?: string; item?: CaseViewPlanItem;
+}) {
+  const waitingEntry = item && item.kind === 'task'
+    && (item.state ?? '').toLowerCase() === 'available'
+    && item.discretionary !== true;
+  const tone = item?.kind === 'stage'
+    ? stageDisplayTone(item) : caseStateTone(state);
+  const color = TONE_COLORS[tone];
+  const label = waitingEntry ? tr('work.waitingEntry')
+    : item?.kind === 'stage' ? stageDisplayLabel(item)
+      : caseStateLabel(state);
   return (
-    <span className="badge" title={state ?? undefined}
+    <span className="badge" title={label}
       style={{ color, borderColor: color, whiteSpace: 'nowrap' }}>
-      {stateIcon(state)} {caseStateLabel(state)}
+      {stateIcon(state)} {label}
     </span>
   );
 }
@@ -140,7 +152,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
   }, [identity, taskIdsKey]);
 
   const runAction = async (
-    kind: 'userEvent' | 'discretionary', item: CaseViewPlanItem,
+    kind: 'userEvent' | 'discretionary' | 'start', item: CaseViewPlanItem,
   ) => {
     const key = `${kind}:${item.planItemDefinitionId}`;
     setBusyKey(key);
@@ -148,11 +160,14 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       if (kind === 'userEvent') {
         await modelingApi.triggerCaseUserEvent(
           identity, instance.id, item.planItemDefinitionId);
+      } else if (kind === 'start') {
+        await modelingApi.startCasePlanItem(
+          identity, instance.id, item.planItemDefinitionId);
       } else {
         await modelingApi.addCaseDiscretionaryPlanItem(
           identity, instance.id, item.planItemDefinitionId);
       }
-      toastSuccess(`✓ ${item.name}`);
+      toastSuccess(`${tr('work.taskUpdated')} · ${item.name}`);
       await load();
       onChanged?.();
     } catch (actionError) {
@@ -164,8 +179,11 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
 
   const userEvents = view?.userEvents ?? [];
   const discretionaryItems = view?.discretionaryItems ?? [];
+  const startableItems = view?.startableItems ?? [];
   const variables = caseVariableEntries(view?.variables ?? {});
-  const title = view?.name ?? instance.name;
+  const title = view?.name
+    ?? (instance.name && instance.name !== instance.definitionKey
+      ? instance.name : view?.caseDefinitionName ?? instance.name);
   const definitionKey = view?.caseDefinitionKey ?? instance.definitionKey;
   const busy = busyKey !== null;
 
@@ -186,6 +204,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
   // Một hành động hủy duy nhất: Abandon trong More Actions (Cancel
   // Case action seed cùng semantics terminate bị ẩn qua excludeKeys).
   const abandon = () => Modal.confirm({
+    centered: true,
     title: tr('work.abandonCase'),
     okText: tr('work.abandon'), okButtonProps: { danger: true },
     cancelText: tr('common.cancel'),
@@ -238,8 +257,15 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
     onChanged?.();
   };
 
-  const stages = view?.planItems.filter((item) => item.kind === 'stage') ?? [];
-  const planTasks = view?.planItems.filter((item) => item.kind === 'task') ?? [];
+  const stageItems = sortCaseStages(
+    view?.planItems.filter((item) => item.kind === 'stage') ?? []);
+  // Flat cases (no stage plan items) still show progress: the
+  // top-level tasks/milestones in plan order act as the stepper.
+  const stages = stageItems.length > 0 ? stageItems
+    : (view?.planItems ?? []).filter((item) =>
+        !item.parentRef && !item.discretionary
+        && (item.kind === 'task' || item.kind === 'milestone'));
+  const planTasks = openCasePlanTasks(view?.planItems);
   const variablesTable = variables.length === 0
     ? <p className="muted">{tr('work.noVariablesYet')}</p>
     : (
@@ -255,71 +281,37 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       </div>
     );
   return (
-    <section className="card work-detail-card" style={{ marginBottom: 16 }}
+    <section className="card work-detail-card"
       aria-label={tr('work.caseDetail')}>
-      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <h2 style={{ margin: 0 }}>{title}</h2>
+      <div className="row work-detail-head">
+        <h2 className="work-detail-title" title={title}>{title}</h2>
         <div className="row" style={{ gap: 4 }}>
           <IconBtn label={tr('common.refresh')} disabled={loading || busy}
             onClick={() => void load(true)}>
             <ReloadOutlined spin={loading} />
           </IconBtn>
-          <IconBtn label={tr('common.close')} onClick={onClose}><CloseOutlined /></IconBtn>
-        </div>
-      </div>
-      <div className="work-detail-meta">
-        <span className="badge"><ApartmentOutlined aria-hidden /> {tr('common.case')}</span>
-        <span title={tr('work.startedBy')}>
-          <UserOutlined aria-hidden /> {textOf(startedBy)}
-        </span>
-        {dueDate && (
-          <span title={tr('form.due')}>
-            <CalendarOutlined aria-hidden /> {formatDate(dueDate)}
-          </span>
-        )}
-        {view?.businessStatus && (
-          <span className="badge"><TagOutlined aria-hidden /> {view.businessStatus}</span>
-        )}
-        {view?.state && <StateBadge state={view.state} />}
-        {instance.sla && <SlaChip sla={instance.sla} />}
-      </div>
-      <div className="work-detail-grid">
-        <span><b>{tr('work.status')}</b>{view?.businessStatus ?? caseStateLabel(view?.state ?? instance.status ?? undefined)}</span>
-        <span><b>{tr('work.ownerLabel')}</b>{assignees.join(', ') || textOf(startedBy)}</span>
-        <span><b>{tr('work.createdAt')}</b>{formatDate(view?.startTime ?? instance.startTime ?? undefined)}</span>
-        <span><b>{tr('work.businessKey')}</b>{textOf(view?.businessKey ?? instance.businessKey)}</span>
-      </div>
-
-      {stages.length > 0 && (
-        <div className="work-stage-stepper" role="list" aria-label={tr('work.stages')}>
-          {stages.map((item, index) => (
-            <div key={`${item.planItemDefinitionId}-${index}`} role="listitem"
-              className={`work-stage ${caseStateTone(item.state)}`}
-              title={`${item.name}: ${caseStateLabel(item.state)}`}>
-              <span className="work-stage-num">
-                {caseStateTone(item.state) === 'completed'
-                  ? <CheckCircleOutlined aria-hidden /> : index + 1}
-              </span>
-              <span>{item.name}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="row" style={{ flexWrap: 'wrap' }}>
         <Dropdown trigger={['click']} placement="bottomLeft" menu={{
           items: [
             ...userEvents.map((item, i) => ({
               key: `event-${i}`, icon: <ThunderboltOutlined aria-hidden />,
               label: item.name, disabled: busy || !canTriggerUserEvent(item),
             })),
+            ...startableItems.map((item, i) => ({
+              key: `start-${i}`, icon: <PlayCircleOutlined aria-hidden />,
+              label: tr('work.startPlanItem', [item.name]),
+              disabled: busy,
+            })),
             ...discretionaryItems.map((item, i) => ({
               key: `plan-${i}`, icon: <PlusOutlined aria-hidden />,
-              label: `Plan: ${item.name}`,
+              label: tr('work.planItem', [item.name]),
               disabled: busy || !canAddDiscretionary(item),
             })),
-            { key: 'refresh', icon: <ReloadOutlined aria-hidden />, label: tr('common.refresh') },
-            { type: 'divider' },
+            // Không lặp Tải lại trong ⋯: icon refresh ngay cạnh
+            // là lối duy nhất (wave1b ui-2, sổ tay §5.3 không
+            // action trùng lặp). Divider chỉ khi có mục phụ trên.
+            ...(userEvents.length + startableItems.length
+                + discretionaryItems.length > 0
+              ? [{ type: 'divider' as const }] : []),
             {
               key: 'abandon', icon: <DeleteOutlined aria-hidden />,
               label: tr('work.abandonCase7412'), danger: true, disabled: loading || busy,
@@ -329,20 +321,69 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
             if (key.startsWith('event-')) {
               const item = userEvents[Number(key.split('-').pop())];
               if (item) void runAction('userEvent', item);
+            } else if (key.startsWith('start-')) {
+              const item = startableItems[Number(key.split('-').pop())];
+              if (item) void runAction('start', item);
             } else if (key.startsWith('plan-')) {
               const item = discretionaryItems[Number(key.split('-').pop())];
               if (item) void runAction('discretionary', item);
-            } else if (key === 'refresh') void load(true);
-            else if (key === 'abandon') abandon();
+            } else if (key === 'abandon') abandon();
           },
         }}>
-          <Button>{tr('work.moreActions')}</Button>
+          <Button icon={<MoreOutlined />}
+            aria-label={tr('work.moreActions')}
+            title={tr('work.moreActions')} />
         </Dropdown>
         <WorkActions identity={identity} locale="vi" scopeType="cmmn"
           scopeId={instance.id} definitionKey={definitionKey}
           excludeKeys={['cancelCaseAction']}
           onExecuted={() => { void load(); onChanged?.(); }} />
+          <IconBtn label={tr('common.close')} onClick={onClose}><CloseOutlined /></IconBtn>
+        </div>
       </div>
+      <div className="work-detail-meta">
+        {displayPersonName(startedBy) !== '—' && (
+          <span title={tr('work.startedBy')}>
+            <UserOutlined aria-hidden /> {displayPersonName(startedBy)}
+          </span>
+        )}
+        {dueDate && (
+          <span title={tr('form.due')}>
+            <CalendarOutlined aria-hidden /> {formatDate(dueDate)}
+          </span>
+        )}
+        {view?.businessStatus && (
+          <span className="badge"><TagOutlined aria-hidden /> {view.businessStatus}</span>
+        )}
+        {view?.state && <StateBadge state={view.state} />}
+        <span title={tr('work.createdAt')}>
+          <CalendarOutlined aria-hidden />
+          {' '}{formatDate(view?.startTime ?? instance.startTime ?? undefined)}
+        </span>
+        {(view?.businessKey ?? instance.businessKey) && (
+          <span title={tr('work.businessKey')}>
+            {textOf(view?.businessKey ?? instance.businessKey)}
+          </span>
+        )}
+        {instance.sla && <SlaChip sla={instance.sla} />}
+      </div>
+
+      {stages.length > 0 && (
+        <div className="work-stage-stepper" role="list" aria-label={tr('work.stages')}>
+          {stages.map((item, index) => (
+            <div key={`${item.planItemDefinitionId}-${index}`} role="listitem"
+              className={`work-stage ${stageDisplayTone(item, view?.planItems, view?.state)}`}
+              title={`${item.name}: ${stageDisplayLabel(item, view?.planItems, view?.state)}`}>
+              <span className="work-stage-num">
+                {stageDisplayTone(item, view?.planItems, view?.state) === 'completed'
+                  ? <CheckCircleOutlined aria-hidden /> : index + 1}
+              </span>
+              <span className="work-stage-name">{item.name}</span>
+              <span className="muted"> · {stageDisplayLabel(item, view?.planItems, view?.state)}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {error && (
         <InlineError error={error} onRetry={() => void load(true)}
@@ -351,23 +392,52 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       {loading && !view && <EditorLoading />}
 
       {view && (
-        <Tabs className="work-detail-tabs" items={[
-          { key: 'open-tasks', label: `Open tasks (${tasks.length})`, children: (
+        <Tabs className="work-detail-tabs"
+          locale={{ dropdownAriaLabel: tr('work.tabsMore') }}
+          more={tabsMoreProps(tr('work.tabsMore'))} items={[
+          { key: 'open-tasks', label: tr('work.openTasks', [openCaseTaskCount(tasks.length, view.planItems)]), children: (
             <div>
+              <div className="work-open-tasks">
               {tasks.map((task) => (
                 <button key={task.taskId} type="button" className="work-listcard"
-                  style={{ width: '100%', marginBottom: 8 }}
                   onClick={() => onOpenTask?.(task)}>
                   <strong>{task.name}</strong>
-                  <span>{task.assignee ?? 'Unassigned'}{task.dueDate ? ` · ${formatDate(task.dueDate)}` : ''}</span>
+                  <span>{task.assignee ? displayPersonName(task.assignee) : tr('work.unassigned')}{task.dueDate ? ` · ${formatDate(task.dueDate)}` : ''}</span>
                 </button>
               ))}
-              {tasks.length === 0 && planTasks.map((item, i) => (
-                <p key={i}><ProfileOutlined aria-hidden /> {item.name}{' '}
-                  <StateBadge state={item.state} /></p>
+              </div>
+              {tasks.length === 0 && planTasks.length > 0 && (
+                <div className="work-open-tasks">
+                  {planTasks.map((item, i) => (
+                    <div key={i} className="work-listcard">
+                      <strong><ProfileOutlined aria-hidden /> {item.name}</strong>
+                      <span><StateBadge state={item.state} item={item} /></span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {startableItems.map((item, i) => (
+                <p key={`start-${i}`}>
+                  <Button size="small" disabled={busy}
+                    icon={<PlayCircleOutlined aria-hidden />}
+                    onClick={() => void runAction('start', item)}>
+                    {tr('work.startPlanItem', [item.name])}
+                  </Button>
+                </p>
               ))}
               {tasks.length === 0 && planTasks.length === 0
-                && <p className="muted">{tr('work.noOpenTasks')}</p>}
+                && startableItems.length === 0 && (
+                <div className="work-empty-state" role="status">
+                  <p className="muted">{tr('work.noOpenTasks')}</p>
+                  {view.state && (
+                    <p><StateBadge state={view.state} />
+                      {' · '}{view.planItems.filter(
+                        (item) => item.state === 'completed').length}
+                      /{view.planItems.length} {tr('common.completed').toLowerCase()}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>) },
           { key: 'form', label: tr('common.form'), children: (
             <div>
@@ -377,10 +447,10 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
                 {variablesTable}
               </details>
             </div>) },
-          { key: 'comments', label: `Comments (${comments.length})`, children: (
+          { key: 'comments', label: tr('work.commentsCount', [comments.length]), children: (
             <div>
               {comments.map((c, i) => (
-                <p key={i}><b>{textOf(c.userId)}</b> · {textOf(c.message)}
+                <p key={i}><b>{displayPersonName(c.userId)}</b> · {textOf(c.message)}
                   <span className="muted"> {formatDate(textOf(c.time))}</span></p>
               ))}
               {comments.length === 0 && <p className="muted">{tr('work.noCommentsYet')}</p>}
@@ -395,10 +465,10 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
             </div>) },
           { key: 'people', label: tr('work.people'), children: (
             <div className="work-people-grid">
-              <p><b>{tr('work.startedByc5a7')}</b><br />{textOf(startedBy)}</p>
-              <p><b>{tr('common.assignee')}</b><br />{assignees.join(', ') || '—'}</p>
-              <p><b>{tr('work.candidate')}</b><br />{candidates.join(', ') || '—'}</p>
-              <p><b>{tr('work.watchers')}</b><br />{watchers.join(', ') || '—'}</p>
+              <p><b>{tr('work.startedByc5a7')}</b><br />{displayPersonName(startedBy)}</p>
+              <p><b>{tr('common.assignee')}</b><br />{assignees.map(displayPersonName).join(', ') || '—'}</p>
+              <p><b>{tr('work.candidate')}</b><br />{candidates.map(displayPersonName).join(', ') || '—'}</p>
+              <p><b>{tr('work.watchers')}</b><br />{watchers.map(displayPersonName).join(', ') || '—'}</p>
             </div>) },
           { key: 'sub-items', label: tr('work.subItems'), children: (
             <div>
@@ -410,12 +480,12 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
               ))}
               {subtasks.map((task, i) => (
                 <p key={`sub-${i}`}><ProfileOutlined aria-hidden /> {textOf(task.name)}
-                  <span className="muted"> {textOf(task.assignee)}</span></p>
+                  <span className="muted"> {task.assignee ? displayPersonName(task.assignee) : ''}</span></p>
               ))}
               {view.planItems.length === 0 && subtasks.length === 0
                 && <p className="muted">{tr('work.noSubItemsYet')}</p>}
             </div>) },
-          { key: 'documents', label: `Documents (${documents.length})`, children: (
+          { key: 'documents', label: `${tr('common.documents')} (${documents.length})`, children: (
             <div>
               {documents.map((doc, i) => (
                 <p key={i}>
@@ -502,7 +572,7 @@ function PlanNode({ node, depth, busy, triggerable, onTrigger }: {
         <span style={{ marginLeft: 'auto' }} className="row">
           {item.assignee && (
             <span className="muted" title={tr('common.assignee')}>
-              <UserOutlined aria-hidden /> {item.assignee}
+              <UserOutlined aria-hidden /> {displayPersonName(item.assignee)}
             </span>
           )}
           {item.dueDate && (
@@ -510,7 +580,7 @@ function PlanNode({ node, depth, busy, triggerable, onTrigger }: {
               <CalendarOutlined aria-hidden /> {formatDate(item.dueDate)}
             </span>
           )}
-          <StateBadge state={item.state} />
+          <StateBadge state={item.state} item={item} />
           {action && (
             <IconBtn label={`Trigger ${item.name}`} disabled={busy}
               onClick={() => onTrigger(action)}>

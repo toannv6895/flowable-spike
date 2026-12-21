@@ -12,6 +12,7 @@ import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import dayjs from 'dayjs';
 import { Identity } from '../api/types';
+import { DS_ANTD_THEME } from '../designSystem';
 import { identityHeaders, requestJson } from '../formspike/api';
 import {
   collectPayload, effectiveDatasource, fieldNames,
@@ -747,7 +748,7 @@ function FieldControl(props: {
           {resolveLabel(c.label, ctx.locale)}
         </Checkbox>
       );
-    case 'switch': return <Switch disabled={props.disabled} checked={Boolean(props.checked ?? props.value)} onChange={(v) => props.onChange?.(v)} />;
+    case 'switch': return <Switch disabled={props.disabled} aria-label={resolveLabel(c.label, ctx.locale)} title={resolveLabel(c.label, ctx.locale)} checked={Boolean(props.checked ?? props.value)} onChange={(v) => props.onChange?.(v)} />;
     case 'slider':
       return (
         <Slider
@@ -844,7 +845,7 @@ function renderComponent(
           style={{ width: '100%', height: 'auto', display: 'block' }} />
       );
     case 'badge': {
-      const colors = { info: 'blue', success: 'green', warning: 'orange', danger: 'red' } as const;
+      const colors = { info: 'cyan', success: 'green', warning: 'orange', danger: 'red' } as const;
       return (
         <Space>
           {label ? <Typography.Text>{label}</Typography.Text> : null}
@@ -861,7 +862,7 @@ function renderComponent(
       return (
         <div>
           {label ? <Typography.Text>{label}</Typography.Text> : null}
-          <Progress percent={percent} />
+          <Progress percent={percent} strokeColor="#0e7490" />
         </div>
       );
     }
@@ -1566,6 +1567,12 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         setErrors(fields.map((f) => ({
           name: f.name.join('.'), errors: f.errors,
         })));
+        // Lỗi tại trường (rules) + toast nêu rõ còn thiếu gì:
+        // không im lặng sau khi bấm Hoàn thành (wave1b ui-1).
+        if (fields.length > 0) {
+          handlersRef.current?.onApiError?.(
+            fields.flatMap((f) => f.errors).join(' '));
+        }
         if (fields[0]) {
           form.scrollToField(fields[0].name, { behavior: 'smooth' });
         }
@@ -1658,7 +1665,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   return (
     <ConfigProvider
       locale={props.locale === 'vi' ? viVN : enUS}
-      theme={{ algorithm: theme.defaultAlgorithm, token: { colorPrimary: '#0e7490', borderRadius: 4 } }}
+      theme={{ algorithm: theme.defaultAlgorithm, ...DS_ANTD_THEME }}
     >
       <Form
         form={form}

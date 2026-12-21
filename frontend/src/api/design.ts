@@ -153,7 +153,8 @@ export const designApi = {
         body: JSON.stringify({ workspaceKey }),
       }),
   // Backend: GET .../package/status trả manifest mới nhất
-  // (packageVersion), 404 khi app chưa deploy package lần nào.
+  // (packageVersion); chưa deploy lần nào là 200 NOT_DEPLOYED
+  // với packageVersion null (không phải lỗi 404).
   getAppPackage: async (identity: Identity, appKey: string,
     workspaceKey?: string): Promise<AppPackageInfo> => {
     try {

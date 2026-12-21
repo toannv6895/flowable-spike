@@ -5,13 +5,14 @@ import {
   FileOutlined, FlagOutlined, HistoryOutlined, RobotOutlined,
   TagOutlined, UserOutlined,
 } from '@ant-design/icons';
-import { Select } from 'antd';
+import { Select, Tag } from 'antd';
 import type { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { EditorLoading, InlineError, Pager, ScrollCue } from '../ui';
 import { auditTrailApi, isForbidden, type AuditTypeInfo } from './api';
 import {
-  auditIconKind, auditTarget, payloadEntries,
+  auditFailed, auditIconKind, auditTarget, auditTypeLabel,
+  payloadEntries,
   type AuditEntry, type AuditTarget,
 } from './logic';
 
@@ -80,7 +81,10 @@ export function AuditTrailPanel({ identity, scopeType, scopeId,
   const fmt = (v?: string | null) => {
     if (!v) return '—';
     const d = new Date(v);
-    return Number.isNaN(d.getTime()) ? v : formatDateTime(d);
+    return Number.isNaN(d.getTime()) ? '—' : formatDateTime(d, {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit',
+    });
   };
 
   return (
@@ -90,7 +94,8 @@ export function AuditTrailPanel({ identity, scopeType, scopeId,
           placeholder={tr('auditTrail.allTypes')}
           aria-label={tr('work.auditType')} style={{ minWidth: 180 }}
           options={types.map((t) => ({
-            value: t.type, label: `${t.type} (${t.count})`,
+            value: t.type,
+            label: `${auditTypeLabel(t.type)} (${t.count})`,
           }))}
           onChange={(value) => {
             setType(value); setSubType(undefined); setPage(0);
@@ -98,7 +103,9 @@ export function AuditTrailPanel({ identity, scopeType, scopeId,
         <Select allowClear size="small" value={subType} disabled={!type}
           placeholder={tr('auditTrail.allSubTypes')}
           aria-label={tr('auditTrail.allSubTypes')} style={{ minWidth: 160 }}
-          options={subTypes.map((s) => ({ value: s, label: s }))}
+          options={subTypes.map((s) => ({
+            value: s, label: auditTypeLabel(s),
+          }))}
           onChange={(value) => { setSubType(value); setPage(0); }} />
         <span className="muted">{tr('common.total')}: {total}</span>
       </div>
@@ -115,6 +122,7 @@ export function AuditTrailPanel({ identity, scopeType, scopeId,
           {items.map((entry) => {
             const target = auditTarget(entry);
             const payload = payloadEntries(entry.payload);
+            const failed = auditFailed(entry);
             const creator = entry.creationType === 'system'
               ? tr('auditTrail.creatorSystem')
               : entry.creatorId ?? tr('auditTrail.creatorSystem');
@@ -124,12 +132,20 @@ export function AuditTrailPanel({ identity, scopeType, scopeId,
                   {ICONS[auditIconKind(entry)]}
                 </span>
                 <span className="audit-trail-main">
-                  <strong title={entry.content ?? undefined}>
-                    {entry.content || entry.subType || entry.type || '—'}
+                  <strong title={failed ? undefined
+                    : entry.content ?? undefined}>
+                    {/* Thất bại: không hiện content lỗi thô, nhãn
+                        sự kiện + chip Thất bại bên dưới. */}
+                    {failed
+                      ? auditTypeLabel(entry.subType ?? entry.type)
+                      : entry.content
+                        || auditTypeLabel(entry.subType ?? entry.type)}
                   </strong>
+                  {failed && (
+                    <Tag color="red">{tr('audit.outcomeFailure')}</Tag>
+                  )}
                   <span className="muted">
-                    {entry.type}
-                    {entry.subType ? ` · ${entry.subType}` : ''}
+                    {auditTypeLabel(entry.type)}
                     {' · '}{creator} · {fmt(entry.creationTime)}
                   </span>
                   {payload.length > 0 && (

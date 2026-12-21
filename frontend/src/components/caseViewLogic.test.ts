@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { modelingApi, normalizeCaseView } from '../api/modeling';
 import {
   buildCasePlanTree, canAddDiscretionary, canTriggerUserEvent,
-  caseStateLabel, caseStateTone, caseVariableEntries, mergeLatestCase,
+  caseStateLabel, caseStateTone, caseVariableEntries,
+  displayPersonName, mergeLatestCase,
+  openCasePlanTasks, openCaseTaskCount, sortCaseStages,
+  stageDisplayLabel, stageDisplayTone,
 } from './caseViewLogic';
 
 const identity = { tenant: 'default', user: 'olivia', groups: 'approvers' };
@@ -139,7 +142,7 @@ describe('case view logic', () => {
     expect(caseStateTone('terminated')).toBe('terminated');
     expect(caseStateTone('weird')).toBe('unknown');
     expect(caseStateLabel('enabled')).toBe('Sẵn sàng');
-    expect(caseStateLabel('customState')).toBe('customState');
+    expect(caseStateLabel('customState')).toBe('Đang hoạt động');
   });
 
   it('điều kiện trigger/thêm tôn trọng cờ và state', () => {
@@ -182,7 +185,8 @@ describe('case view logic', () => {
       caseInstanceId: 'case-new', caseDefinitionKey: 'loanCase',
       tenantId: 'default', startedAt: '2026-12-16T09:00:00.000Z',
     };
-    const merged = mergeLatestCase([], latest);
+    const merged = mergeLatestCase([], { ...latest, name: 'Army Case' });
+    expect(merged[0].name).toBe('Army Case');
     expect(merged[0]).toMatchObject({ id: 'case-new', scopeType: 'case' });
     expect(mergeLatestCase(merged, latest)).toBe(merged);
     expect(mergeLatestCase(merged, null)).toBe(merged);
@@ -217,5 +221,66 @@ describe('modelingApi case view', () => {
     const discretionaryInit = fetchMock.mock.calls[2][1] as RequestInit;
     expect(JSON.parse(String(discretionaryInit.body)))
       .toEqual({ planItemDefinitionId: 'extraCheck' });
+  });
+});
+
+describe('openCaseTaskCount (ui-14)', () => {
+  it('chỉ đếm plan task active (available chờ entry không phải việc mở)', () => {
+    const items = [
+      { kind: 'task', name: 'Review loan', state: 'active' },
+      { kind: 'task', name: 'Waiting', state: 'available' },
+      { kind: 'task', name: 'Done', state: 'completed' },
+      { kind: 'stage', name: 'S', state: 'active' },
+    ] as never[];
+    expect(openCaseTaskCount(0, items)).toBe(1);
+    expect(openCaseTaskCount(3, items)).toBe(3);
+    expect(openCaseTaskCount(0, undefined)).toBe(0);
+  });
+});
+
+describe('displayPersonName (wave-1 round-2)', () => {
+  it('placeholder hệ thống thành dấu gạch, tên thật giữ nguyên', () => {
+    expect(displayPersonName('anonymousUser')).toBe('—');
+    expect(displayPersonName(null)).toBe('—');
+    expect(displayPersonName('')).toBe('—');
+    expect(displayPersonName('olivia')).toBe('Olivia');
+    expect(displayPersonName('loan.officer1')).toBe('Loan Officer1');
+    expect(displayPersonName('Olivia Nguyen')).toBe('Olivia Nguyen');
+  });
+});
+
+describe('wave1 work open tasks + stage timeline', () => {
+  const item = (partial: Record<string, unknown>) => ({
+    planItemDefinitionId: 'x', name: 'X', kind: 'task', ...partial,
+  }) as never;
+  it('available/discretionary không phải việc đang mở', () => {
+    const items = [
+      item({ name: 'Chờ trigger', state: 'available' }),
+      item({ name: 'Chưa plan', state: 'available', discretionary: true }),
+      item({ name: 'Đang làm', state: 'active' }),
+      item({ name: 'Enabled', state: 'enabled' }),
+    ];
+    expect(openCasePlanTasks(items).map((i) => i.name))
+      .toEqual(['Đang làm']);
+    expect(openCaseTaskCount(0, items)).toBe(1);
+  });
+  it('alternate sau primary, stage chưa vào không phải done', () => {
+    const stages = [
+      item({ kind: 'stage', name: 'Alternate', alternate: true, order: 0,
+        state: 'completed', entered: false }),
+      item({ kind: 'stage', name: 'Xem xét', order: 1, state: 'active' }),
+      item({ kind: 'stage', name: 'Stage 3', order: 2,
+        state: 'completed', entered: false }),
+    ];
+    expect(sortCaseStages(stages).map((i) => i.name))
+      .toEqual(['Xem xét', 'Stage 3', 'Alternate']);
+    expect(stageDisplayTone(stages[0])).toBe('waiting');
+    expect(stageDisplayLabel(stages[2])).not.toBe('Xong');
+    // Case already completed: stage must not read "not reached"
+    // next to a completed case badge (cmmn-qa-ui-7).
+    expect(stageDisplayTone(stages[2], stages, 'completed'))
+      .toBe('completed');
+    expect(stageDisplayLabel(stages[2], stages, 'completed'))
+      .toBe('Xong');
   });
 });

@@ -19,7 +19,7 @@ import {
   canDecide, changeMark, diffSummary, humanizeSegment, isInternalChange,
   revisionLabel, summarizeChanges,
 } from './governanceLogic';
-import { IconBtn, toastError, toastSuccess } from './ui';
+import { IconBtn, toastApiError, toastSuccess } from './ui';
 
 const FIELD_LABEL_KEYS: Record<string, string> = {
   name: 'gov.fieldName', label: 'gov.fieldLabel',
@@ -195,7 +195,7 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
     try {
       await action();
     } catch (e) {
-      toastError(e instanceof Error ? e.message : String(e));
+      toastApiError(e);
     } finally {
       setBusy(false);
     }

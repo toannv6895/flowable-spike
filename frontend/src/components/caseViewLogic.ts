@@ -45,31 +45,32 @@ export function caseStateTone(state?: string): CaseStateTone {
   }
 }
 
-const STATE_LABELS: Record<string, string> = {
-  active: tr('common.running'),
-  running: tr('common.running'),
-  in_progress: tr('common.running'),
-  available: tr('caseViewLogic.ready'),
-  enabled: tr('caseViewLogic.ready'),
-  ready: tr('caseViewLogic.ready'),
-  completed: 'Xong',
-  complete: 'Xong',
-  done: 'Xong',
-  finished: 'Xong',
-  terminated: tr('caseViewLogic.stopped'),
-  failed: tr('common.error'),
-  cancelled: tr('caseViewLogic.cancelled'),
-  canceled: tr('caseViewLogic.cancelled'),
-  waiting: tr('caseViewLogic.waiting'),
-  suspended: tr('sla.suspend'),
-  disabled: tr('caseViewLogic.off'),
-  pending: tr('caseViewLogic.waiting'),
-  created: tr('caseViewLogic.new'),
+const STATE_LABEL_KEYS: Record<string, Parameters<typeof tr>[0]> = {
+  active: 'common.running',
+  running: 'common.running',
+  in_progress: 'common.running',
+  available: 'caseViewLogic.ready',
+  enabled: 'caseViewLogic.ready',
+  ready: 'caseViewLogic.ready',
+  completed: 'common.done',
+  complete: 'common.done',
+  done: 'common.done',
+  finished: 'common.done',
+  terminated: 'caseViewLogic.stopped',
+  failed: 'common.error',
+  cancelled: 'caseViewLogic.cancelled',
+  canceled: 'caseViewLogic.cancelled',
+  waiting: 'caseViewLogic.waiting',
+  suspended: 'sla.suspend',
+  disabled: 'caseViewLogic.off',
+  pending: 'caseViewLogic.waiting',
+  created: 'caseViewLogic.new',
 };
 
 export function caseStateLabel(state?: string): string {
   if (!state) return '—';
-  return STATE_LABELS[normalizeCaseState(state)] ?? state;
+  const key = STATE_LABEL_KEYS[normalizeCaseState(state)];
+  return key ? tr(key) : tr('work.stateActive');
 }
 
 function isFinished(item: CaseViewPlanItem): boolean {
@@ -107,8 +108,11 @@ const TONE_ORDER: Record<CaseStateTone, number> = {
 };
 
 function comparePlanItems(a: CaseViewPlanItem, b: CaseViewPlanItem): number {
-  return TONE_ORDER[caseStateTone(a.state)] - TONE_ORDER[caseStateTone(b.state)]
+  return Number(a.alternate ?? false) - Number(b.alternate ?? false)
+    || (a.order ?? Number.MAX_SAFE_INTEGER)
+      - (b.order ?? Number.MAX_SAFE_INTEGER)
     || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]
+    || TONE_ORDER[caseStateTone(a.state)] - TONE_ORDER[caseStateTone(b.state)]
     || a.name.localeCompare(b.name, 'vi');
 }
 
@@ -183,14 +187,114 @@ export function mergeLatestCase(
   cases: WorkInstance[],
   latest: LatestStartedCase | null,
 ): WorkInstance[] {
-  if (!latest || cases.some((item) => item.id === latest.caseInstanceId)) {
-    return cases;
+  if (!latest) return cases;
+  if (cases.some((item) => item.id === latest.caseInstanceId)) {
+    // Tên list khớp tên detail (tên model người dùng đặt), không lệch
+    // giữa tên definition trong XML và tên model ở editor.
+    return latest.name
+      ? cases.map((item) => (item.id === latest.caseInstanceId
+        ? { ...item, name: latest.name as string } : item))
+      : cases;
   }
   return [{
     id: latest.caseInstanceId,
     scopeType: 'case',
     definitionKey: latest.caseDefinitionKey ?? '',
-    name: latest.caseDefinitionKey ?? latest.caseInstanceId,
+    name: latest.name ?? latest.caseDefinitionKey ?? latest.caseInstanceId,
     startTime: latest.startedAt,
   }, ...cases];
+}
+
+/** Việc đang mở của case: chỉ việc làm được ngay — task thật, hoặc
+ * plan item task đang active. Item available (chờ entry criterion)
+ * và discretionary chưa plan không phải việc mở; item enabled
+ * (manual activation) hiện qua hành động Bắt đầu riêng. */
+export function openCasePlanTasks(
+  planItems: CaseViewPlanItem[] | undefined,
+): CaseViewPlanItem[] {
+  return (planItems ?? []).filter((item) => item.kind === 'task'
+    && item.discretionary !== true
+    && normalizeCaseState(item.state) === 'active');
+}
+export function openCaseTaskCount(
+  taskCount: number, planItems: CaseViewPlanItem[] | undefined,
+): number {
+  if (taskCount > 0) return taskCount;
+  return openCasePlanTasks(planItems).length;
+}
+
+/** Stage timeline order: primary stages in Lifecycle order first,
+ * alternate stages after — never alphabetical by definition id. */
+export function sortCaseStages(
+  items: CaseViewPlanItem[],
+): CaseViewPlanItem[] {
+  return [...items].sort((a, b) =>
+    Number(a.alternate ?? false) - Number(b.alternate ?? false)
+    || (a.order ?? Number.MAX_SAFE_INTEGER)
+      - (b.order ?? Number.MAX_SAFE_INTEGER)
+    || a.name.localeCompare(b.name, 'vi'));
+}
+
+/** Display tone for a stage: a stage that completed without ever
+ * being entered (empty autoComplete / alternate not taken) is not
+ * "done" — it was never reached. */
+export function stageNotEntered(
+  item: CaseViewPlanItem, allItems?: CaseViewPlanItem[],
+): boolean {
+  if (caseStateTone(item.state) !== 'completed') return false;
+  if (item.entered === false) return true;
+  // An empty autoComplete stage completes the instant it is created,
+  // so its timestamps look "entered"; no child plan item ever ran in
+  // it, which is the honest signal it was never really entered.
+  if (allItems) {
+    return !allItems.some((child) => child !== item
+      && (child.parentRef === item.id
+        || child.parentRef === item.planItemDefinitionId));
+  }
+  return false;
+}
+
+export function stageDisplayTone(
+  item: CaseViewPlanItem, allItems?: CaseViewPlanItem[],
+  caseState?: string,
+): CaseStateTone {
+  // A completed case never shows a stage as not reached: the case
+  // badge and the stage must tell the same story.
+  if (caseStateTone(caseState ?? '') === 'completed'
+    && caseStateTone(item.state) === 'completed') {
+    return 'completed';
+  }
+  return stageNotEntered(item, allItems)
+    ? 'waiting' : caseStateTone(item.state);
+}
+
+export function stageDisplayLabel(
+  item: CaseViewPlanItem, allItems?: CaseViewPlanItem[],
+  caseState?: string,
+): string {
+  if (caseStateTone(caseState ?? '') === 'completed'
+    && caseStateTone(item.state) === 'completed') {
+    return caseStateLabel(item.state);
+  }
+  if (stageNotEntered(item, allItems)) {
+    return item.alternate
+      ? tr('work.alternateNotEntered') : tr('work.notEntered');
+  }
+  return caseStateLabel(item.state);
+}
+
+/** Tên người để hiển thị: placeholder hệ thống của engine cho
+ * "không có người khởi tạo xác thực" không phải tên người — hiện
+ * dấu gạch trung tính thay vì identifier thô. Id thô còn lại
+ * viết hoa như personLabel ở bề mặt task (olivia -> Olivia) để
+ * nhãn người nhất quán mọi bề mặt (wave1 regression-adv-3);
+ * tên đã có khoảng trắng giữ nguyên. */
+export function displayPersonName(value: unknown): string {
+  if (value == null) return '—';
+  const text = String(value).trim();
+  if (text === '' || text === 'anonymousUser') return '—';
+  if (text.includes(' ')) return text;
+  return text.split(/[._-]+/).filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ') || text;
 }

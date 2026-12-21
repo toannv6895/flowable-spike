@@ -2011,6 +2011,39 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
   return graph;
 }
 
+/**
+ * Cú pháp điều kiện cơ bản phía client (backend kiểm đầy đủ): một
+ * wrapper ${...} khép kín, không rỗng, không kết thúc bằng toán tử,
+ * không toán tử đôi sai (>>==, ===), ngoặc/nháy cân bằng. Bắt đúng
+ * lớp lỗi validate-valid-nhưng-start-422 ngay khi đang vẽ.
+ */
+export function bpmnConditionSyntaxOk(condition: string): boolean {
+  const trimmed = condition.trim();
+  if (!trimmed) return true;
+  const match = /^[$#]\{([\s\S]*)\}$/.exec(trimmed);
+  if (!match) return /^[A-Za-z_][\w.]*$/.test(trimmed);
+  const inner = match[1].trim();
+  if (!inner) return false;
+  if (/(>>|<<|===|!==|&&&|\|\|\|)/.test(inner)) return false;
+  if (/[+\-*/%<>=!&|?:.,]$/.test(inner)) return false;
+  if (/^[+*/%<>=&|?:.,]/.test(inner)) return false;
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < inner.length; i += 1) {
+    const c = inner[i];
+    if (quote) {
+      if (c === '\\') i += 1;
+      else if (c === quote) quote = '';
+    } else if (c === "'" || c === '"') quote = c;
+    else if (c === '(' || c === '[') depth += 1;
+    else if (c === ')' || c === ']') {
+      depth -= 1;
+      if (depth < 0) return false;
+    }
+  }
+  return depth === 0 && !quote;
+}
+
 /** Kiểm tra nhanh phía client trước khi gọi validate backend. */
 export function bpmnLocalProblems(graph: BpmnGraph): string[] {
   const problems: string[] = [];
@@ -2031,7 +2064,18 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
     connected.add(edge.source);
     connected.add(edge.target);
   });
+  for (const edge of graph.edges) {
+    if (edge.condition && !bpmnConditionSyntaxOk(edge.condition)) {
+      problems.push(tr('bpmn.conditionInvalid', [edge.condition]));
+    }
+  }
   for (const node of graph.nodes) {
+    if (node.type === 'serviceTask' && !node.props.serviceKey
+      && !node.props.operationKey && !node.props.notificationKey
+      && !node.props.customEventKey
+      && !node.props.documentTemplateKey) {
+      problems.push(tr('bpmn.serviceNoImplementation', [node.label]));
+    }
     if (isBoundary(node.type) && !node.props.hostId) {
       problems.push(tr('bpmn.boundaryIsNotAttachedToAnyTask', [node.label]));
     }

@@ -1,6 +1,9 @@
 import { formatDateTime, t as tr } from '../i18n';
-import { ReactNode, useCallback, useEffect, useState } from 'react';
-import { Button, Dropdown, Input, Modal, Select, Tabs, Tag } from 'antd';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Button, DatePicker, Dropdown, Input, Modal, Select, Tabs, Tag,
+} from 'antd';
+import dayjs from 'dayjs';
 import {
   CalendarOutlined, CheckOutlined, CloseOutlined, DeleteOutlined,
   DownloadOutlined, EditOutlined, FlagOutlined, MoreOutlined,
@@ -14,9 +17,12 @@ import { taskDocumentContentUrl } from '../formspike/constants';
 import { assignmentApi } from './assignment/api';
 import { saveBlob } from './documents/blob';
 import {
-  canTask, isCompletedTask, isUnassignedTask, taskBadge,
+  assigneeDisplayLabel, canTask, isCompletedTask, isUnassignedTask,
+  mergeTaskDetail,
+  personLabel, priorityLabel,
+  taskBadge, taskBadgeLabel, taskHistoryDetail, taskHistoryLabel,
 } from './taskLogic';
-import { EditorLoading, IconBtn, toastApiError, toastError, toastSuccess } from './ui';
+import { EditorLoading, IconBtn, tabsMoreProps, toastApiError, toastError, toastSuccess } from './ui';
 
 type Row = Record<string, unknown>;
 const rows = (v: unknown): Row[] => Array.isArray(v) ? v.filter(isRecord) : [];
@@ -33,16 +39,32 @@ const list = (v: unknown): string[] => Array.isArray(v)
  * Completed: read-only, badge + endTime.
  */
 export function TaskDetailPanel({ identity, task, formContent, onClose,
-  onChanged, getFormValues, onCompleted }: {
+  onChanged, getFormValues, onCompleted, onClaimed, onDetailLoaded,
+  onNotFound, hasForm = true, headerActions }: {
   identity: Identity;
   task: WorkTask;
   formContent: ReactNode;
   onClose: () => void;
   onChanged: () => void;
+  /** Detail thật đã tải: cha đồng bộ card list + grid tóm tắt
+   * (placeholder deep-link không còn ghi sai assignee). */
+  onDetailLoaded?: (task: WorkTask) => void;
   getFormValues?: () => Record<string, unknown>;
   onCompleted?: (nextTaskId: string | null) => void;
+  onClaimed?: () => void;
+  /** Detail 404 (link hỏng/khác tenant): cha bỏ placeholder + toast. */
+  onNotFound?: (taskId: string) => void;
+  /** False when no form is attached: Save would save nothing. */
+  hasForm?: boolean;
+  /** Scope actions grouped into the header row, not an orphan row. */
+  headerActions?: ReactNode;
 }) {
   const [detail, setDetail] = useState<Row | null>(null);
+  // Detail thuộc task nào: đổi hash filter+id lúc panel đang mở
+  // thì render đầu tiên vẫn giữ detail/loading của task cũ, gate
+  // theo cờ loading lọt và form pane placeholder (formKey
+  // chưa biết) dò endpoint nhận 404 (wave1 runtime-2 reopen).
+  const [detailFor, setDetailFor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('form');
   const [comment, setComment] = useState('');
@@ -56,23 +78,75 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
     { value: string; label: string }[]>([]);
   const [docSort, setDocSort] = useState<'name' | 'date'>('date');
   const [busy, setBusy] = useState(false);
+  // Synchronous guard: state updates are async, so a double-click
+  // on Complete/Claim would otherwise fire two requests and show
+  // a success toast plus a conflict toast (wave1 ui-1).
+  const busyRef = useRef(false);
+  const beginBusy = () => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(true);
+    return true;
+  };
+  const endBusy = () => {
+    busyRef.current = false;
+    setBusy(false);
+  };
+  // Controlled prompt modal (inside the theme provider, unlike
+  // Modal.confirm): OK stays disabled until a value is chosen and
+  // the error sits at the field, not as a pageerror.
+  const [prompt, setPrompt] = useState<{
+    title: string; action: string; key: string;
+    kind: 'input' | 'select' | 'confirm'; okText?: string;
+    note?: string;
+    done?: (result: Row) => void;
+  } | null>(null);
+  const [promptValueState, setPromptValueState] = useState<
+    string | undefined>(undefined);
+  const [promptTouched, setPromptTouched] = useState(false);
+
+  // Mọi đường nhận detail (load, thêm/gỡ người) đều báo lên cha
+  // để mọi bề mặt cùng một dữ liệu.
+  const applyDetail = useCallback((next: Row) => {
+    setDetail(next);
+    setDetailFor(task.taskId);
+    const row = isRecord(next.task) ? next.task : {};
+    const peopleRow = isRecord(next.people) ? next.people : {};
+    onDetailLoaded?.(mergeTaskDetail(task, row, peopleRow));
+    // task là placeholder/list row lúc mở; merge theo id hiện tại.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.taskId, onDetailLoaded]);
 
   const load = useCallback(async () => {
     try {
-      setDetail(await workApi.taskDetail(identity, task.taskId));
+      applyDetail(await workApi.taskDetail(identity, task.taskId));
     } catch (e) {
+      // Detail lỗi: coi như đã settled cho task này để form pane
+      // không kẹt spinner (hành vi cũ sau khi load xong).
+      setDetailFor(task.taskId);
       const status = (e as { status?: unknown })?.status;
-      if (status !== 404) toastError(describeError(e));
+      if (status === 404) {
+        // Không dựng task ma từ placeholder: báo cha gỡ lựa chọn,
+        // toast sạch + về danh sách thật (wave1b adv-1).
+        onNotFound?.(task.taskId);
+      } else {
+        toastError(describeError(e));
+      }
     } finally {
       setLoading(false);
     }
-  }, [identity, task.taskId]);
+  }, [identity, task.taskId, applyDetail, onNotFound]);
+  // Chỉ tải lại khi đổi task/identity: load đổi identity mỗi lần
+  // cha render (callback inline) mà effect theo [load] thì detail
+  // fetch lặp vô hạn, header action chớp tắt (wave1b fresh).
+  const loadRef = useRef(load);
+  loadRef.current = load;
   useEffect(() => {
     setDetail(null);
     setLoading(true);
     setActiveTab('form');
-    void load();
-  }, [load]);
+    void loadRef.current();
+  }, [task.taskId, identity.tenant, identity.user, identity.groups]);
   useEffect(() => {
     assignmentApi.options(identity, 'user')
       .then((options) => setUserOptions(options.map((option) => ({
@@ -93,8 +167,11 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
     endTime: (detailTask.endTime as string) ?? task.endTime,
   });
   const assignee = (people.assignee as string | null) ?? task.assignee;
+  const taskStatus = (detailTask.status as string | undefined)
+    ?? task.status;
   const unassigned = isUnassignedTask({
     assignee, state: completed ? 'completed' : 'open', endTime: null,
+    status: taskStatus,
   });
   const sla = task.sla ?? normalizeWorkSla(detailTask.sla);
   const priority = detailTask.priority ?? task.priority;
@@ -104,16 +181,27 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
   const fmt = (v: unknown) => {
     if (v == null || v === '') return '—';
     const d = new Date(String(v));
-    return Number.isNaN(d.getTime()) ? String(v) : formatDateTime(d);
+    return Number.isNaN(d.getTime()) ? '—' : formatDateTime(d, {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit',
+    });
   };
   const can = (permission: string) =>
     canTask(permissions, permission, completed);
 
   const act = async (body: Row, done?: (result: Row) => void) => {
-    setBusy(true);
+    if (!beginBusy()) return null;
     try {
       const result = await workApi.taskAction(identity, task.taskId, body);
-      toastSuccess('✓');
+      if (result.saved === false) {
+        toastError(tr('work.nothingToSave'));
+      } else {
+        toastSuccess(body.action === 'complete'
+          ? tr('work.completedTask')
+          : body.action === 'resolve'
+            ? tr('work.resolvedToOwner')
+            : tr('work.taskUpdated'));
+      }
       onChanged();
       if (done) done(result); else await load();
       return result;
@@ -121,38 +209,50 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       toastApiError(e);
       return null;
     } finally {
-      setBusy(false);
+      endBusy();
     }
   };
 
+  const openPrompt = (next: NonNullable<typeof prompt>) => {
+    setPromptValueState(undefined);
+    setPromptTouched(false);
+    setPrompt(next);
+  };
+
   const promptValue = (title: string, action: string, key: string,
-    done?: (result: Row) => void) => {
-    let value = '';
-    Modal.confirm({
-      title,
-      content: <Input onChange={(e) => { value = e.target.value; }} />,
-      onOk: () => act({ action, [key]: value }, done),
+    done?: (result: Row) => void) => openPrompt({
+      title, action, key, kind: 'input', done,
+    });
+
+  const promptDelegate = () => {
+    // Resolve trả việc về owner [docs]; owner khác người đang giao
+    // thì nói rõ trước khi xác nhận, không mất việc lặng lẽ (adv-1).
+    const ownerId = text(people.owner ?? detailTask.owner);
+    const owner = personLabel(ownerId, userOptions);
+    openPrompt({
+      title: tr('work.delegateTo'), action: 'delegate',
+      key: 'assignee', kind: 'select',
+      note: ownerId && ownerId !== '—' && ownerId !== identity.user
+        ? tr('work.delegateReturnsTo', [owner]) : undefined,
     });
   };
 
+  // Claim is reversible (unclaim), so one click + toast; no
+  // confirm modal in the way of every task.
   const claim = () => {
-    Modal.confirm({
-      title: tr('work.claimTask'),
-      okText: tr('work.claim'),
-      onOk: async () => {
-        setBusy(true);
-        try {
-          await workApi.claimTask(identity, task.taskId);
-          toastSuccess('✓');
-          onChanged();
-          await load();
-        } catch (e) {
-          toastError(describeError(e));
-        } finally {
-          setBusy(false);
-        }
-      },
-    });
+    if (!beginBusy()) return;
+    void (async () => {
+      try {
+        await workApi.claimTask(identity, task.taskId);
+        toastSuccess(tr('work.claimedTask'));
+        if (onClaimed) onClaimed(); else onChanged();
+        await load();
+      } catch (e) {
+        toastError(describeError(e));
+      } finally {
+        endBusy();
+      }
+    })();
   };
 
   const saveDraft = () => void act({
@@ -163,24 +263,87 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
   const complete = () => {
     if (task.formKey || detailTask.formKey) {
       setActiveTab('form');
+      // Hoàn thành đi qua đúng nút kết quả chính của form: submit
+      // validate hiện lỗi đỏ tại từng trường thiếu + toast nêu
+      // trường cần sửa, không chỉ nhảy focus im lặng (wave1b ui-1;
+      // NN/g lỗi cạnh trường). Nút ignoreValidation (Từ chối)
+      // không phải đường Hoàn thành.
+      window.setTimeout(() => {
+        const outcome = document.querySelector<HTMLElement>(
+          '.work-form-pane .flw-outcome-btn.ant-btn-primary:not([disabled])');
+        if (outcome) {
+          outcome.click();
+          return;
+        }
+        toastError(tr('work.completeNeedsForm'));
+      }, 50);
       return;
     }
-    Modal.confirm({
-      title: tr('work.completeTask'),
-      okText: tr('common.complete'),
-      onOk: () => act({ action: 'complete' }, (result) => {
-        const nextTaskId = typeof result.nextTaskId === 'string'
-          ? result.nextTaskId : null;
-        if (onCompleted) onCompleted(nextTaskId); else onClose();
-      }),
+    // No form to fill: complete is irreversible, so confirm first
+    // naming the consequence (wave1 ui-8; NN/g #3/#5). A PENDING
+    // delegation resolves back to the owner instead.
+    const pending = detailTask.delegationState === 'PENDING'
+      || task.delegationState === 'PENDING';
+    openPrompt({
+      title: pending ? tr('work.resolveTask')
+        : tr('work.completeTask'),
+      action: pending ? 'resolve' : 'complete',
+      key: 'complete', kind: 'confirm',
+      okText: pending ? tr('work.resolveTask')
+        : tr('common.complete'),
+      note: pending ? tr('work.resolveConfirmNote')
+        : tr('work.completeConfirmNote'),
+      done: (result) => {
+      if (result.resolved === true && result.completed === false) {
+        // Resolved back to owner: stay on the task, refresh.
+        void load();
+        return;
+      }
+      const nextTaskId = typeof result.nextTaskId === 'string'
+        ? result.nextTaskId : null;
+      if (onCompleted) onCompleted(nextTaskId); else onClose();
+      },
     });
+  };
+
+  const promptNeedsValue = prompt?.kind !== 'confirm';
+  const promptValid = !promptNeedsValue
+    || (promptValueState != null && promptValueState.trim() !== '');
+  const submitPrompt = async () => {
+    if (!prompt || !promptValid) {
+      setPromptTouched(true);
+      return;
+    }
+    const current = prompt;
+    setPrompt(null);
+    if (current.action === 'claim') {
+      if (!beginBusy()) return;
+      try {
+        await workApi.claimTask(identity, task.taskId);
+        toastSuccess(tr('work.claimedTask'));
+        if (onClaimed) onClaimed(); else onChanged();
+        await load();
+      } catch (e) {
+        toastError(describeError(e));
+      } finally {
+        endBusy();
+      }
+      return;
+    }
+    await act(current.kind === 'confirm'
+      ? { action: current.action }
+      : {
+          action: current.action,
+          [current.key]: current.key === 'priority'
+            ? Number(promptValueState) : promptValueState,
+        }, current.done);
   };
 
   const upload = async (file: File) => {
     const buf = await file.arrayBuffer();
     let binary = '';
     new Uint8Array(buf).forEach((b) => { binary += String.fromCharCode(b); });
-    setBusy(true);
+    if (!beginBusy()) return;
     try {
       await workApi.addTaskDocument(identity, task.taskId, {
         name: file.name, contentType: file.type || 'application/octet-stream',
@@ -191,7 +354,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
     } catch (e) {
       toastApiError(e);
     } finally {
-      setBusy(false);
+      endBusy();
     }
   };
 
@@ -211,14 +374,20 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
     .find((value) => typeof value === 'string') as string | undefined;
 
   const tabItems = [
-    { key: 'form', get label() { return tr('common.form'); }, children: formContent },
+    { key: 'form', get label() { return tr('common.form'); },
+      // Placeholder deep-link/search chưa biết formKey: chờ detail
+      // (mang formKey thật) rồi mới mount form pane, không dò
+      // endpoint form nhận 404 (wave1 runtime-2).
+      children: detailFor !== task.taskId
+        ? <EditorLoading /> : formContent },
     ...(can('task.comment.view') ? [{
-      key: 'comments', label: `Comments (${comments.length})`,
+      key: 'comments', label: tr('work.comments', [comments.length]),
       children: (
         <div>
           {comments.map((c) => (
             <p key={text(c.id)}>
-              <b>{text(c.userId)}</b> · {text(c.message)}
+              <b>{personLabel(text(c.userId), userOptions)}</b>
+            {' · '}{text(c.message)}
               <span className="muted"> {fmt(c.time)}</span>
               {!completed && text(c.userId) === identity.user && (
                 <>
@@ -257,7 +426,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                   }
                   setComment('');
                   await load();
-                })}>{editingComment ? 'Save' : 'Submit'}</Button>
+                })}>{editingComment ? tr('common.save') : tr('work.submit')}</Button>
             </div>
           )}
         </div>
@@ -267,27 +436,31 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       key: 'people', label: tr('work.people'), children: (
         <div>
           <p>
-            {tr('work.assignee')} <b>{assignee ?? 'nobody'}</b>
-            {' · '}{tr('work.owner')} {text(people.owner)}
+            {tr('work.assignee')} <b>{personLabel(assignee, userOptions)}</b>
+            {' · '}{tr('work.owner')} {personLabel(text(people.owner), userOptions)}
           </p>
           <p>
-            {tr('work.candidate4b16')} {[
-              ...list(people.candidateUsers),
-              ...list(people.candidateGroups),
-            ].join(', ') || '—'}
+            {tr('work.candidate4b16')}{' '}
+            {list(people.candidateUsers).map((personId) => (
+              <Tag key={personId}
+                closable={!completed && can('task.identitylink.delete')}
+                onClose={() => void guard(async () => {
+                  applyDetail(await workApi.taskWatcher(
+                    identity, task.taskId,
+                    { userId: personId, remove: true, type: 'candidate' }));
+                })}>{personLabel(personId, userOptions)}</Tag>
+            ))}
+            {list(people.candidateGroups).join(', ')}
+            {list(people.candidateUsers).length === 0
+              && list(people.candidateGroups).length === 0 ? '—' : null}
           </p>
+          {list(people.participants ?? people.watchers).length > 0 && (
           <p>
-            {tr('work.participants')} {list(people.participants ?? people.watchers)
-              .map((personId) => (
-                <Tag key={personId}
-                  closable={!completed && can('task.identitylink.delete')}
-                  onClose={() => void guard(async () => {
-                    setDetail(await workApi.taskWatcher(
-                      identity, task.taskId,
-                      { userId: personId, remove: true, type: 'participant' }));
-                  })}>{personId}</Tag>
-              ))}
+            {tr('work.participants')}{' '}
+            {list(people.participants ?? people.watchers)
+              .map((id) => personLabel(id, userOptions)).join(', ')}
           </p>
+          )}
           {can('task.identitylink.create') && (
             <div className="row">
               <Select showSearch allowClear value={person}
@@ -296,9 +469,9 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                 onChange={(value) => setPerson(value)} />
               <Button icon={<PlusOutlined />} disabled={!person}
                 onClick={() => void guard(async () => {
-                  setDetail(await workApi.taskWatcher(
+                  applyDetail(await workApi.taskWatcher(
                     identity, task.taskId,
-                    { userId: person, type: 'participant' }));
+                    { userId: person, type: 'candidate' }));
                   setPerson(undefined);
                 })}>{tr('common.add9b1c')}</Button>
             </div>
@@ -307,15 +480,16 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       ),
     }] : []),
     {
-      key: 'subtasks', label: `Sub-items (${subtasks.length})`,
+      key: 'subtasks', label: tr('work.subItemsCount', [subtasks.length]),
       children: (
         <div>
           {subtasks.map((s) => (
             <div key={text(s.taskId)} className="row"
               style={{ justifyContent: 'space-between' }}>
               <span>
-                {text(s.name)} · {text(s.assignee)}
-                {' '}<span className="task-badge">{text(s.state ?? 'open')}</span>
+                {text(s.name)} · {personLabel(text(s.assignee), userOptions)}
+                {' '}<span className="task-badge">{s.state === 'completed'
+                  ? tr('common.completed') : tr('common.open')}</span>
               </span>
               {s.state !== 'completed' && !completed && (
                 <Button size="small" icon={<CheckOutlined />}
@@ -339,9 +513,11 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                 placeholder={tr('common.assignee')} aria-label={tr('work.subtaskAssignee')}
                 options={userOptions}
                 onChange={(value) => setSubAssignee(value)} />
-              <Input type="datetime-local" value={subDue}
+              <DatePicker showTime format="DD/MM/YYYY HH:mm"
+                value={subDue ? dayjs(subDue) : null}
                 aria-label={tr('work.subtaskDueDate')}
-                onChange={(e) => setSubDue(e.target.value)} />
+                onChange={(value) => setSubDue(
+                  value ? value.toISOString() : '')} />
               <Input.TextArea value={subDescription}
                 placeholder={tr('common.description')} aria-label={tr('work.subtaskDescription')}
                 onChange={(e) => setSubDescription(e.target.value)} />
@@ -350,8 +526,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                   await workApi.createSubtask(identity, task.taskId, {
                     name: subName.trim(),
                     ...(subAssignee ? { assignee: subAssignee } : {}),
-                    ...(subDue
-                      ? { dueDate: new Date(subDue).toISOString() } : {}),
+                    ...(subDue ? { dueDate: subDue } : {}),
                     ...(subDescription
                       ? { description: subDescription } : {}),
                   });
@@ -368,7 +543,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       ),
     },
     ...(can('task.document.view') ? [{
-      key: 'documents', label: `Documents (${documents.length})`,
+      key: 'documents', label: `${tr('common.documents')} (${documents.length})`,
       children: (
         <div>
           <div className="row" style={{ marginBottom: 8 }}>
@@ -437,9 +612,9 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
         <div>
           {history.map((h, i) => (
             <p key={i}>
-              <Tag>{text(h.type)}</Tag>
-              {text(h.userId)} · {fmt(h.time)}
-              {h.detail ? <span className="muted"> · {text(h.detail)}</span> : null}
+              <Tag>{taskHistoryLabel(h.type)}</Tag>
+              {personLabel(text(h.userId), userOptions)} · {fmt(h.time)}
+              {taskHistoryDetail(h.detail) ? <span className="muted"> · {taskHistoryDetail(h.detail)}</span> : null}
             </p>
           ))}
           {history.length === 0 && !loading && (
@@ -450,124 +625,203 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
     },
   ];
 
+  // Card detail giãn hết cột tới cùng mốc đáy với sidebar/list
+  // như case detail (wave1b runtime-1, sổ tay §5.3/§8.3): không
+  // form thì vùng tab + hộp tóm tắt giãn theo card, không để nửa
+  // dưới cột là nền xám trống không khung.
   return (
-    <section className="card work-detail-card" style={{ marginBottom: 16 }}
+    <section className="card work-detail-card"
       aria-label={tr('work.taskDetail')}>
       {(rootName !== '—' || parentName !== '—') && (
-        <div className="task-breadcrumb">
+        <div className="task-breadcrumb" title={name}>
           {[rootName, parentName].filter((part) => part !== '—')
             .join(' / ')}
           {' / '}{name}
         </div>
       )}
-      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <h2 style={{ margin: 0 }}>{name}</h2>
+      <div className="row work-detail-head">
+        <h2 className="work-detail-title" title={name}>{name}</h2>
         <div className="row" style={{ flexWrap: 'wrap' }}>
           {!completed && unassigned && (
             <Button type="primary" loading={busy} onClick={claim}>
               {tr('work.claim')}
             </Button>
           )}
-          {!completed && !unassigned && activeTab === 'form' && (
+          {!completed && !unassigned && can('task.complete') && (
             <>
+              {hasForm && (
               <Button icon={<SaveOutlined />} loading={busy}
                 onClick={saveDraft}>
                 {tr('common.save')}
               </Button>
+              )}
               <Button type="primary" icon={<CheckOutlined />} loading={busy}
                 onClick={complete}>
-                {tr('common.complete')}
+                {(detailTask.delegationState === 'PENDING'
+                  || task.delegationState === 'PENDING')
+                  ? tr('work.resolveTask') : tr('common.complete')}
               </Button>
             </>
           )}
-          {!completed && (
+          {!completed && (can('task.name.edit')
+            || can('task.change-assignee') || can('task.edit')
+            || can('task.delete')) && (
             <Dropdown trigger={['click']} menu={{
               items: [
-                { key: 'rename', label: tr('work.rename') },
-                { key: 'unclaim', label: tr('work.unclaim') },
-                { key: 'delegate', label: tr('work.delegate') },
-                { key: 'priority', label: tr('work.priorityff08') },
-                { type: 'divider' },
-                {
-                  key: 'abandon', label: tr('work.abandon8da1'), danger: true,
-                  icon: <DeleteOutlined />,
-                },
+                ...(can('task.name.edit')
+                  ? [{ key: 'rename', label: tr('work.rename') }] : []),
+                ...(can('task.change-assignee') ? [
+                  // State-aware menu: nobody holds an unassigned
+                  // task, so there is nothing to unclaim (ui-2).
+                  ...(unassigned ? [] : [
+                    { key: 'unclaim', label: tr('work.unclaim') },
+                  ]),
+                  { key: 'delegate', label: tr('work.delegate') },
+                ] : []),
+                ...(can('task.edit')
+                  ? [{ key: 'priority', label: tr('work.priorityff08') }]
+                  : []),
+                ...(can('task.delete') ? [
+                  { type: 'divider' as const },
+                  {
+                    key: 'abandon', label: tr('work.abandon8da1'),
+                    danger: true, icon: <DeleteOutlined />,
+                  },
+                ] : []),
               ],
               onClick: ({ key }) => {
-                if (key === 'rename') promptValue('Rename task', 'rename', 'name');
+                if (key === 'rename') promptValue(tr('work.renameTask'), 'rename', 'name');
                 if (key === 'unclaim') void act({ action: 'unclaim' });
-                if (key === 'delegate') promptValue('Delegate to', 'delegate', 'assignee');
-                if (key === 'priority') promptValue('Priority', 'priority', 'priority');
+                if (key === 'delegate') promptDelegate();
+                if (key === 'priority') promptValue(tr('work.priority'), 'priority', 'priority');
                 if (key === 'abandon') {
-                  promptValue('Abandon reason', 'abandon', 'reason',
+                  promptValue(tr('work.abandonReason'), 'abandon', 'reason',
                     () => onClose());
                 }
               },
             }}>
-              <Button icon={<MoreOutlined />}>{tr('work.moreActions')}</Button>
+              <Button icon={<MoreOutlined />}
+                aria-label={tr('work.moreActions')}
+                title={tr('work.moreActions')} />
             </Dropdown>
           )}
+          {headerActions}
           <IconBtn label={tr('common.close')} onClick={onClose}><CloseOutlined /></IconBtn>
         </div>
       </div>
       <div className="work-detail-meta">
-        <span className="badge">{tr('common.task')}</span>
         <span className={`task-badge task-badge-${taskBadge({
-          state: completed ? 'completed' : 'open',
-          endTime: task.endTime, dueDate: task.dueDate,
+          state: (detailTask.state as string) ?? task.state,
+          endTime: (detailTask.endTime as string) ?? task.endTime, dueDate: task.dueDate,
           overdue: task.overdue,
         }).toLowerCase()}`}>
-          {taskBadge({
-            state: completed ? 'completed' : 'open',
-            endTime: task.endTime, dueDate: task.dueDate,
+          {taskBadgeLabel(taskBadge({
+            state: (detailTask.state as string) ?? task.state,
+            endTime: (detailTask.endTime as string) ?? task.endTime, dueDate: task.dueDate,
             overdue: task.overdue,
-          })}
+          }))}
         </span>
         <span title={tr('common.assignee')}>
           <UserOutlined aria-hidden />{' '}
           {completed || !can('task.change-assignee')
-            ? (assignee ?? 'nobody')
+            ? assigneeDisplayLabel(
+                { assignee, status: taskStatus }, userOptions)
             : (
               <Select showSearch allowClear size="small"
-                value={assignee ?? undefined} placeholder="nobody"
-                aria-label={tr('common.assignee')} options={userOptions}
+                value={assignee ?? undefined} placeholder={tr('work.nobody')}
+                aria-label={tr('common.assignee')}
+                options={assignee
+                    && !userOptions.some((o) => o.value === assignee)
+                  ? [{ value: assignee,
+                      label: personLabel(assignee, userOptions) },
+                    ...userOptions]
+                  : userOptions}
                 style={{ minWidth: 150 }}
                 onChange={(value) => void act({
                   action: 'reassign', assignee: value ?? null,
                 })} />
             )}
         </span>
+        {!completed && (
         <span title={tr('form.due')}>
           <CalendarOutlined aria-hidden />{' '}
-          {completed || !can('task.edit')
-            ? (task.dueDate ? fmt(task.dueDate) : 'No due date')
+          {!can('task.edit')
+            ? (task.dueDate ? fmt(task.dueDate) : tr('work.noDueDate'))
             : (
-              <Input type="datetime-local" size="small"
+              <DatePicker showTime size="small"
+                format="DD/MM/YYYY HH:mm"
                 aria-label={tr('common.dueDate')} style={{ width: 190 }}
-                value={task.dueDate
-                  ? new Date(task.dueDate).toISOString().slice(0, 16) : ''}
-                onChange={(e) => void act({
+                value={task.dueDate ? dayjs(task.dueDate) : null}
+                onChange={(value) => void act({
                   action: 'dueDate',
-                  dueDate: e.target.value
-                    ? new Date(e.target.value).toISOString() : null,
+                  dueDate: value ? value.toISOString() : null,
                 })} />
             )}
         </span>
+        )}
         {completed && detailTask.endTime != null && (
-          <span title={tr('common.completed')}>
+          <span title={((detailTask.state as string) ?? task.state)
+              === 'abandoned'
+            ? tr('work.abandonedState') : tr('common.completed')}>
             <CheckOutlined aria-hidden /> {fmt(detailTask.endTime)}
           </span>
         )}
         {priority != null && priority !== '' && (
           <span title={tr('work.priority')}>
-            <FlagOutlined aria-hidden /> {text(priority)}
+            <FlagOutlined aria-hidden />
+            {' '}{tr('work.priorityLabel', [priorityLabel(priority)])}
           </span>
         )}
       </div>
-      <SlaDetail sla={sla} />
-      {loading && !detail && <EditorLoading />}
+      <SlaDetail sla={sla} hideCompletionDue />
+      {loading && !detail && activeTab !== 'form' && <EditorLoading />}
       <Tabs className="work-detail-tabs" activeKey={activeTab}
+        locale={{ dropdownAriaLabel: tr('work.tabsMore') }}
+        more={tabsMoreProps(tr('work.tabsMore'))}
         onChange={setActiveTab} items={tabItems} />
+      <Modal centered open={prompt != null} title={prompt?.title}
+        onCancel={() => setPrompt(null)}
+        onOk={() => void submitPrompt()}
+        okText={prompt?.okText}
+        okButtonProps={{ disabled: !promptValid, loading: busy }}
+        destroyOnHidden>
+        {prompt?.kind === 'select' && (
+          <>
+            <Select showSearch allowClear style={{ width: '100%' }}
+              placeholder={tr('work.select')}
+              aria-label={prompt.title} options={userOptions}
+              status={promptTouched && !promptValid ? 'error' : undefined}
+              value={promptValueState}
+              onChange={(selected) => {
+                setPromptValueState(selected);
+                setPromptTouched(true);
+              }} />
+            {prompt.note && (
+              <p className="muted work-delegate-note">{prompt.note}</p>
+            )}
+            {promptTouched && !promptValid && (
+              <p className="field-error" role="alert">
+                {tr('work.delegateRequired')}
+              </p>
+            )}
+          </>
+        )}
+        {prompt?.kind === 'confirm' && prompt.note && (
+          <p className="muted work-delegate-note">{prompt.note}</p>
+        )}
+        {prompt?.kind === 'input' && (
+          <Input aria-label={prompt.title} autoFocus
+            type={prompt.key === 'priority' ? 'number' : 'text'}
+            min={prompt.key === 'priority' ? 0 : undefined}
+            max={prompt.key === 'priority' ? 100 : undefined}
+            value={promptValueState ?? ''}
+            onChange={(e) => {
+              setPromptValueState(e.target.value);
+              setPromptTouched(true);
+            }}
+            onPressEnter={() => void submitPrompt()} />
+        )}
+      </Modal>
     </section>
   );
 }

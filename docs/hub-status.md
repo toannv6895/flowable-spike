@@ -23,10 +23,17 @@ theo Flowable Enterprise Hub documentation 2026.1 [docs]; demo Hub
 
 ## Quyết định [own-decision]
 
-- Gate Hub là group sẵn có `access-hub` hoặc `admin`, không implement
-  ma trận `hub:<area>:<type>:<action>` của Enterprise ở phase 1.
-  `access-hub` **không** mở Identity admin write (gate đó giữ
-  `admin|access-identity-admin`).
+- Gate Hub theo ma trận permission mịn `hub:<area>:<type>:<action>`
+  [docs] (wave1 adv-11): permission string nằm trong groups của
+  caller (IdP claim/identity admin), `*` wildcard một cấp (cuối
+  chuỗi phủ phần còn lại), cấp action nào cũng kéo theo `read` của
+  area/type đó. Role dựng sẵn map lên group cũ [own-decision]:
+  `access-hub`/`admin` = Operator (mọi action),
+  `access-hub-readonly` = Reader (chỉ read). Housekeeping execute
+  đúng tên docs `hub:instance:housekeeping:execute`, audit read
+  `hub:permission:audit:read`. `access-hub` **không** mở Identity
+  admin write (gate đó giữ `admin|access-identity-admin`); một
+  permission mịn đơn lẻ không mở Inspect (gate phẳng cũ).
 - Không có system bypass cho identity rỗng trên `/api/hub/**` (khác
   Work/Form): Hub là bề mặt vận hành phá huỷ được, identity rỗng = 403.
 - Audit category mới `HUB`, bật sẵn local (Enterprise mặc định tắt
@@ -51,7 +58,9 @@ theo Flowable Enterprise Hub documentation 2026.1 [docs]; demo Hub
 - Area `hub` cạnh Design/Work (nút topbar icon + nhãn Hub, HubShell
   lazy), sidebar ít chữ: Instances, Jobs, Deployments, Content,
   Indexes, Identity, Audit + badge count (dead-letter đỏ khi > 0).
-- Backend enforce 403 mọi `/api/hub/**` khi thiếu `access-hub`/`admin`;
+- Backend enforce 403 mọi `/api/hub/**` theo permission mịn của
+  từng endpoint (operator/reader qua theo vai, custom role chỉ qua
+  area được cấp);
   frontend hiện panel 403 gọn (`canAccessHub` có vitest). Tenant khác
   = 404 mọi lookup; tenant `default` = engine tenant rỗng, tenant
   khác exact (quy tắc chung của spike).
@@ -106,8 +115,19 @@ theo Flowable Enterprise Hub documentation 2026.1 [docs]; demo Hub
 ## API contract
 
 Identity header `X-User`/`X-Tenant`/`X-Groups`; cần `access-hub` hoặc
-`admin`. Lỗi `{errorCode, message}` (`HUB_FORBIDDEN` 403,
-`HUB_NOT_FOUND` 404, `HUB_INVALID` 400, `HUB_CONFLICT` 409).
+`admin`. `X-Tenant-Id` là alias của `X-Tenant` ở mọi module: gửi một
+trong hai đều được, gửi cả hai mà khác nhau thì 400
+`TENANT_HEADER_CONFLICT` (không chạy lặng lẽ ở tenant mặc định).
+Lỗi `{errorCode, message}` (`HUB_FORBIDDEN` 403,
+`HUB_NOT_FOUND` 404, `HUB_INVALID` 400, `HUB_CONFLICT` 409,
+`HUB_VARIABLE_CONFLICT` 409, `HUB_INSTANCE_SUSPENDED` 400,
+`HUB_VARIABLE_TRUNCATED` 400, `HUB_UNAVAILABLE` 503 khi chỉ mục
+kiểm toán tắt). Ghi biến: detail trả `variableVersions` (token mỗi
+biến), write gửi lại `expectedVersion` (alias `version`; `"absent"`
+khi tạo mới) — token cũ hoặc ghi đè biến đã có mà không gửi token
+đều 409 `HUB_VARIABLE_CONFLICT`, tải lại rồi thử lại. Tạo biến mới
+không cần token. `limit<=0`/`offset<0`/khoảng ngày ngược ở audit +
+instances là 400, không kẹp lặng lẽ.
 
 - `GET /api/hub/overview`
 - `GET /api/hub/instances?type=&status=&definitionKey=&q=&from=&to=&page=&perPage=`
@@ -129,15 +149,24 @@ Identity header `X-User`/`X-Tenant`/`X-Groups`; cần `access-hub` hoặc
 - `GET /api/hub/content-items/{id}`, `GET .../download`,
   `GET .../preview?kind=thumbnail|pdf`, `POST .../delete` `{reason?}`
 - `GET /api/hub/indexes`, `POST /api/hub/indexes/rebuild`
-- `GET /api/hub/identity`, `GET /api/hub/audit?category=&action=&limit=&offset=`
+- `GET /api/hub/identity`, `GET /api/hub/audit?category=&action=&from=&to=&limit=&offset=`
+  (from/to ISO instant, lọc thật; ngày ngược/sai định dạng → 400 như
+  mọi endpoint audit khác — wave1b adv-6)
 
 ## Partial / not-done (phase 2 đề xuất)
 
 - Migration/instance migration (đổi definition version cho instance
   đang chạy), secret/OAuth client quản trị, housekeeping/cleanup job
   [docs] — not-done phase 2.
-- Ma trận permission `hub:<area>:<type>:<action>` [docs] — phase 1
-  dùng `access-hub`/`admin` phẳng.
+- Ma trận permission mịn đã enforce (trên); chưa có UI quản trị
+  role/permission riêng trong Hub Configuration (gán qua identity
+  groups) và chưa tách cluster/hub role type như docs — partial.
+- Housekeeping wizard thủ công [docs]: phạm vi Process/Case, lọc
+  definition + retention, preview counts + sample trước khi xoá
+  (preview rỗng không cho chạy), tên run + batch size, run thật
+  async có Stop (STOPPED, giữ counts một phần), monitor lọc
+  status/scope. Chưa có filter business key/start-finish range
+  riêng và compute/delete parts như docs — partial.
 - Sửa biến instance, bulk action (retry/delete hàng loạt), incident
   producer riêng, async rebuild index, content reindex riêng (hiện
   rebuild index work + đếm content; content search vẫn DB query).
@@ -161,3 +190,16 @@ Identity header `X-User`/`X-Tenant`/`X-Groups`; cần `access-hub` hoặc
   báo cáo + screenshot đánh số, PNG giữ local), pageerror 0, mobile
   390 overflow 0, suspend/activate + rebuild thật qua UI, seed đã dọn,
   stack đã tắt, port sạch.
+
+- Wave1 dev (đợt finding r2, 2026-12-20): sửa 15/15 finding qua vote
+  (audit detail tiếng người, empty state đúng ngữ cảnh, chỉ mục gắn
+  nhãn mốc, instances 1 mục có khung + chi tiết có tên, chip
+  aggregation toggle + xem thêm, nhật ký tắt có bước tiếp theo,
+  chi tiết kỹ thuật có nhãn, nút dựng lại có chữ, biến dài không
+  ghi ngược bản cắt, masking mở rộng session/cookie/privateKey/
+  pwd/authHeader, xoá biến không tồn tại 404, housekeeping config
+  rỗng 400, content audit có scope + tên tài liệu, filter sai giá
+  trị 400 nhất quán). Evidence: reports wave1
+  `hub-audit-dev-r2-*.png`, `hub-audit-dev-r2-api-probe.txt`;
+  Maven suite BLOCKED (parent POM không có trong local repo),
+  compile javac + probe API/Chromium thật PASS. Chưa push.
