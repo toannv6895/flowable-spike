@@ -1,13 +1,19 @@
 import { t as tr } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
-  CheckCircleOutlined, CloseOutlined, ColumnWidthOutlined, DeleteOutlined,
-  DownloadOutlined, EditOutlined, ExpandOutlined, LayoutOutlined,
-  MinusOutlined, PauseCircleOutlined, PlayCircleOutlined,
-  PlusOutlined, RedoOutlined, ReloadOutlined, RocketOutlined, SaveOutlined,
-  SearchOutlined, SelectOutlined, StepForwardOutlined, SwapOutlined,
-  UndoOutlined, UploadOutlined,
+  AimOutlined, AlignCenterOutlined, AlignLeftOutlined,
+  AlignRightOutlined, ApiOutlined, AuditOutlined, BlockOutlined,
+  CheckCircleOutlined, ClockCircleOutlined,
+  CloseOutlined, CodeOutlined, ColumnWidthOutlined, CompassOutlined,
+  ContainerOutlined, DatabaseOutlined, DeleteOutlined,
+  DeploymentUnitOutlined, DiffOutlined, DownloadOutlined,
+  EditOutlined, ExpandOutlined, FlagOutlined, FolderOutlined,
+  FormOutlined, LayoutOutlined, MinusOutlined,
+  PartitionOutlined, PauseCircleOutlined, PlayCircleOutlined,
+  PlusOutlined, ProfileOutlined, RadarChartOutlined, RedoOutlined,
+  ReloadOutlined, RocketOutlined, SaveOutlined, SearchOutlined,
+  SelectOutlined, StepForwardOutlined, SwapOutlined, WarningOutlined,
+  ThunderboltOutlined, UndoOutlined, UploadOutlined, UserOutlined,
   VerticalAlignMiddleOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from '@ant-design/icons';
 import { Modal } from 'antd';
@@ -26,7 +32,7 @@ import { usePublishEditorVersion } from '../editorVersion';
 import { registerSaveHandler } from '../saveAll';
 import {
   ModelingEditMode, ModelingLockButton, ModelingPalette,
-  XmlCodeEditor,
+  ToolbarOverflowMenu, ToolbarSeparator, XmlCodeEditor,
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
 import {
@@ -71,13 +77,26 @@ import {
   LIFECYCLE_AUTOMATION_DELEGATE, patchLifecycleNode,
 } from './lifecycle';
 
-const GLYPH: Record<CmmnNodeType, string> = {
-  stage: '⬠', planFragment: '▱', humanTask: '▭', processTask: '⧉',
-  caseTask: '▣', decisionTask: '▦', auditTask: '☰', userEventListener: '◎',
-  timerEvent: '◷', milestone: '⚑', task: '▢', serviceTask: '⚙',
-  scriptTask: '≡', httpTask: '⇄', signalEventListener: '≋',
-  variableEventListener: '𝑥', genericEventListener: '⚡',
-  caseFileItem: '▤',
+/** Icon palette mot nghia (UI-army round3): antd SVG rieng tung loai. */
+const GLYPH: Record<CmmnNodeType, React.ReactNode> = {
+  stage: <ContainerOutlined aria-hidden />,
+  planFragment: <PartitionOutlined aria-hidden />,
+  humanTask: <UserOutlined aria-hidden />,
+  processTask: <DeploymentUnitOutlined aria-hidden />,
+  caseTask: <BlockOutlined aria-hidden />,
+  decisionTask: <FormOutlined aria-hidden />,
+  auditTask: <AuditOutlined aria-hidden />,
+  userEventListener: <AimOutlined aria-hidden />,
+  timerEvent: <ClockCircleOutlined aria-hidden />,
+  milestone: <FlagOutlined aria-hidden />,
+  task: <ProfileOutlined aria-hidden />,
+  serviceTask: <ApiOutlined aria-hidden />,
+  scriptTask: <CodeOutlined aria-hidden />,
+  httpTask: <SwapOutlined aria-hidden />,
+  signalEventListener: <RadarChartOutlined aria-hidden />,
+  variableEventListener: <DatabaseOutlined aria-hidden />,
+  genericEventListener: <ThunderboltOutlined aria-hidden />,
+  caseFileItem: <FolderOutlined aria-hidden />,
 };
 
 /** Event listeners wait for a trigger; they never "will run" on start. */
@@ -760,6 +779,9 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
 
   return (
     <section className="card modeling-editor">
+      {/* UI-army round3: toolbar <=14 cum thay duoc o Diagram (toggle,
+          undo, redo, zoom-fit/in/out, can-chinh, tim, xoa, lock, luu,
+          kiem tra, trien khai, tran) + StatusDot; phu vao menu tran. */}
       <div className="modeling-toolbar">
         <span className="builder-mode-toggle" role="group" aria-label={tr('cmmn.cMMNEditMode')}>
           {([['lifecycle', 'Lifecycle'], ['canvas', 'Diagram'], ['xml', 'XML']] as const)
@@ -770,45 +792,57 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 onClick={() => switchMode(value)}>{label}</button>
             ))}
         </span>
-        <IconBtn className="toolbar-secondary" label={tr('common.undo')}
+        <ToolbarSeparator />
+        <IconBtn label={tr('common.undo')}
           disabled={mode === 'xml'
             || (mode === 'lifecycle' ? !lifecycleUndo.undo : !undoRedo.undo)}
           onClick={() => (mode === 'lifecycle'
             ? lifecycleUndoRedo('undo') : editorRef.current?.undo())}>
           <UndoOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('common.redo')}
+        <IconBtn label={tr('common.redo')}
           disabled={mode === 'xml'
             || (mode === 'lifecycle' ? !lifecycleUndo.redo : !undoRedo.redo)}
           onClick={() => (mode === 'lifecycle'
             ? lifecycleUndoRedo('redo') : editorRef.current?.redo())}>
           <RedoOutlined /></IconBtn>
         {mode === 'canvas' && (<>
+        <ToolbarSeparator />
         <IconBtn label={tr('common.zoomFit')} onClick={() => editorRef.current?.zoomFit()}>
           <ExpandOutlined /></IconBtn>
         <IconBtn label={tr('common.zoomIn')} onClick={() => editorRef.current?.zoomBy(1.2)}>
           <ZoomInOutlined /></IconBtn>
         <IconBtn label={tr('common.zoomOut')} onClick={() => editorRef.current?.zoomBy(1 / 1.2)}>
           <ZoomOutOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('cmmn.deleteElement')} danger disabled={!selection}
-          onClick={() => editorRef.current?.removeSelected()}><DeleteOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('cmmn.lasso')} onClick={() => editorRef.current?.startLasso()}>
-          <SelectOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('cmmn.alignLeft')} onClick={() => editorRef.current?.alignSelected('left')}>
-          <AlignLeftOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('cmmn.center')} onClick={() => editorRef.current?.alignSelected('center')}>
-          <AlignCenterOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('common.alignRight')} onClick={() => editorRef.current?.alignSelected('right')}>
-          <AlignRightOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('common.alignCenterHorizontally')} onClick={() => editorRef.current?.alignSelected('middle')}>
-          <VerticalAlignMiddleOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('cmmn.distributeEvenly')} onClick={() => editorRef.current?.distributeSelected('x')}>
-          <ColumnWidthOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('common.autoLayout')} onClick={() => {
-          editorRef.current?.autoLayout();
-          setNotice(tr('cmmn.autoLayoutDoneForStageContainerSentry'));
-        }}><LayoutOutlined /></IconBtn>
-        </>)}
-        {mode === 'canvas' && (<span className="bpmn-search">
+        <ToolbarSeparator />
+        <ToolbarOverflowMenu label={tr('bpmn.alignMenu')} align="left"
+          trigger={<><AlignLeftOutlined aria-hidden /> {tr('bpmn.alignMenu')}</>}
+          items={[
+            { key: 'lasso', label: tr('cmmn.lasso'),
+              icon: <SelectOutlined aria-hidden />,
+              onClick: () => editorRef.current?.startLasso() },
+            { key: 'left', label: tr('cmmn.alignLeft'),
+              icon: <AlignLeftOutlined aria-hidden />,
+              onClick: () => editorRef.current?.alignSelected('left') },
+            { key: 'center', label: tr('cmmn.center'),
+              icon: <AlignCenterOutlined aria-hidden />,
+              onClick: () => editorRef.current?.alignSelected('center') },
+            { key: 'right', label: tr('common.alignRight'),
+              icon: <AlignRightOutlined aria-hidden />,
+              onClick: () => editorRef.current?.alignSelected('right') },
+            { key: 'middle', label: tr('common.alignCenterHorizontally'),
+              icon: <VerticalAlignMiddleOutlined aria-hidden />,
+              onClick: () => editorRef.current?.alignSelected('middle') },
+            { key: 'distribute', label: tr('cmmn.distributeEvenly'),
+              icon: <ColumnWidthOutlined aria-hidden />,
+              onClick: () => editorRef.current?.distributeSelected('x') },
+            { key: 'autoLayout', label: tr('common.autoLayout'),
+              icon: <LayoutOutlined aria-hidden />,
+              onClick: () => {
+                editorRef.current?.autoLayout();
+                setNotice(tr('cmmn.autoLayoutDoneForStageContainerSentry'));
+              } },
+          ]} />
+        <span className="bpmn-search">
           <SearchOutlined aria-hidden />
           <input value={search} aria-label={tr('common.searchElements')} placeholder={tr('cmmn.searchElementPlaceholder')}
             onChange={(e) => setSearch(e.target.value)}
@@ -838,24 +872,10 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               ))}
             </span>
           )}
-        </span>)}
-        {mode === 'canvas' && (<>
-        <IconBtn className="toolbar-secondary" label={tr('common.minimap')} active={showMinimap}
-          onClick={() => setShowMinimap((v) => !v)}><ExpandOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('cmmn.diffChanges', [localDiff.length])} active={showDiff}
-          onClick={() => {
-            setShowDiff((v) => !v);
-            if (showDiff) editorRef.current?.setDiffMarkers([], []);
-          }}><SwapOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('cmmn.caseSimulation')} active={showSim}
-          onClick={() => {
-            setShowSim((v) => !v);
-            if (!showSim) resetSim();
-            else {
-              setSimPlaying(false);
-              editorRef.current?.setSimulationMarkers({}, []);
-            }
-          }}><StepForwardOutlined /></IconBtn>
+        </span>
+        <ToolbarSeparator />
+        <IconBtn label={tr('cmmn.deleteElement')} danger disabled={!selection}
+          onClick={() => editorRef.current?.removeSelected()}><DeleteOutlined /></IconBtn>
         </>)}
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
@@ -902,15 +922,50 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           aria-label={tr('common.deploy')}
           onClick={() => void run(deploy)}>
           <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
-        <IconBtn label={tr('cmmn.testStartCase')} active={showStart}
-          onClick={() => setShowStart((v) => !v)}><PlayCircleOutlined /></IconBtn>
-        <IconBtn className="toolbar-keep" label={tr('cmmn.exportCMMNXML')} disabled={busy}
-          onClick={() => void run(async () => downloadText(`${key}.cmmn`,
-            modeRef.current === 'xml' ? xmlRef.current
-              : await cmmnGraphToXml(graph, key, model.name, identity.tenant)))}>
-          <DownloadOutlined /></IconBtn>
-        <IconBtn className="toolbar-keep" label={tr('cmmn.importCMMNXML')} onClick={() => fileRef.current?.click()}>
-          <UploadOutlined /></IconBtn>
+        {/* Round4: Mo phong/Chay thu co nhan ngoai menu tran;
+            aria-label day du, nhan ngan de toolbar mot hang. */}
+        {mode === 'canvas' && (
+          <button type="button"
+            className={`btn secondary builder-mini toolbar-run-btn${showSim ? ' active' : ''}`}
+            aria-label={tr('cmmn.caseSimulation')} aria-pressed={showSim}
+            onClick={() => {
+              setShowSim((v) => !v);
+              if (!showSim) resetSim();
+              else {
+                setSimPlaying(false);
+                editorRef.current?.setSimulationMarkers({}, []);
+              }
+            }}>
+            <StepForwardOutlined aria-hidden /> {tr('cmmn.simulateShort')}
+          </button>
+        )}
+        <button type="button"
+          className={`btn secondary builder-mini toolbar-run-btn${showStart ? ' active' : ''}`}
+          aria-label={tr('cmmn.testStartCase')} aria-pressed={showStart}
+          onClick={() => setShowStart((v) => !v)}>
+          <PlayCircleOutlined aria-hidden /> {tr('cmmn.startShort')}
+        </button>
+        <ToolbarOverflowMenu label={tr('work.moreActions')} items={[
+          ...(mode === 'canvas' ? [
+            { key: 'minimap', label: tr('common.minimap'),
+              active: showMinimap, icon: <CompassOutlined aria-hidden />,
+              onClick: () => setShowMinimap((v) => !v) },
+            { key: 'diff', label: tr('cmmn.diffChanges', [localDiff.length]),
+              active: showDiff, icon: <DiffOutlined aria-hidden />,
+              onClick: () => {
+                setShowDiff((v) => !v);
+                if (showDiff) editorRef.current?.setDiffMarkers([], []);
+              } },
+          ] : []),
+          { key: 'export', label: tr('cmmn.exportCMMNXML'), disabled: busy,
+            icon: <DownloadOutlined aria-hidden />,
+            onClick: () => void run(async () => downloadText(`${key}.cmmn`,
+              modeRef.current === 'xml' ? xmlRef.current
+                : await cmmnGraphToXml(graph, key, model.name, identity.tenant))) },
+          { key: 'import', label: tr('cmmn.importCMMNXML'),
+            icon: <UploadOutlined aria-hidden />,
+            onClick: () => fileRef.current?.click() },
+        ]} />
         <input ref={fileRef} type="file" accept=".cmmn,.xml" hidden
           aria-label={tr('cmmn.importCMMNXML')}
           onChange={(e) => {
@@ -937,7 +992,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               <button type="button" className="bpmn-problem-link"
                 disabled={!item.nodeId}
                 onClick={() => item.nodeId && editorRef.current?.selectElement(item.nodeId)}>
-                ⚠ {item.message}
+                <WarningOutlined aria-hidden /> {item.message}
               </button>
             </li>
           ))}
@@ -949,7 +1004,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   disabled={!nodeId}
                   onClick={() => nodeId
                     && editorRef.current?.selectElement(nodeId)}>
-                  ⚠ {problemText(p, graph)}
+                  <WarningOutlined aria-hidden /> {problemText(p, graph)}
                 </button>
               </li>
             );
@@ -1843,7 +1898,9 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     className="btn secondary builder-mini"
                     onClick={() => simRef.current
                       && applySim(simRef.current.trigger(node.id))}>
-                    {node.type === 'timerEvent' ? '◷' : '○'} {node.label}
+                    {node.type === 'timerEvent'
+                      ? <ClockCircleOutlined aria-hidden />
+                      : <AimOutlined aria-hidden />} {node.label}
                   </button>
                 ))}
             </div>

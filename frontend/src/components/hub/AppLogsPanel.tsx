@@ -1,13 +1,13 @@
 import { formatDateTime, t as tr } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  LeftOutlined, ReloadOutlined, RightOutlined, SearchOutlined,
+  LeftOutlined, RightOutlined, SearchOutlined,
 } from '@ant-design/icons';
 import { Input, Select, Tag } from 'antd';
 import type { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { hubApi, HubAppLog } from './api';
-import { IconBtn, InlineError } from '../ui';
+import { IconBtn, InlineError, RefreshBtn } from '../ui';
 
 // Hub app logs: filter level/logger/text, danh sách gọn, chấm trạng
 // thái capture. Không tên công nghệ, không UUID thô.
@@ -90,9 +90,7 @@ export function AppLogsPanel({ identity }: { identity: Identity }) {
           onChange={(e) => setQ(e.target.value)}
           onPressEnter={() => { setPage(0); void load(); }} />
         </>)}
-        <button type="button" className="btn secondary hub-refresh" onClick={() => void load()}>
-          <ReloadOutlined aria-hidden /> {tr('hub.reload')}
-        </button>
+        <RefreshBtn label={tr('hub.reload')} onClick={() => void load()} />
       </div>
       {error && <InlineError error={error} onRetry={() => void load()} />}
       {!loading && items.length === 0 && !error && (

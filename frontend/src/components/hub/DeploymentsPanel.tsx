@@ -3,11 +3,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, Checkbox, Drawer, Input, Select, Tag } from 'antd';
 import {
   CodeOutlined, DeleteOutlined, PauseCircleOutlined,
-  PlayCircleOutlined, ReloadOutlined, SearchOutlined,
+  PlayCircleOutlined, SearchOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
-import { IconBtn, toastError, toastSuccess } from '../ui';
+import { IconBtn, toastError, toastSuccess, RefreshBtn } from '../ui';
 import { HubDeployment, hubApi } from './api';
 import { formatDateTime } from './logic';
 import {
@@ -127,9 +127,7 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
         <Input className="hub-search" placeholder={tr('hub.searchDeployments')} aria-label={tr('hub.searchDeployments')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
-        <button type="button" className="btn secondary hub-refresh" onClick={() => setNonce((n) => n + 1)}>
-          <ReloadOutlined aria-hidden /> {tr('hub.reload')}
-        </button>
+        <RefreshBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)} />
       </div>
       <HubError error={error} />
       <div className="hub-list" aria-busy={loading}>

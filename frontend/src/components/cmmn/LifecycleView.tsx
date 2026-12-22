@@ -560,46 +560,53 @@ export function LifecycleView({ graph, onChange, onOpenDiagram, stageStatus, ide
            width: '100%',
            maxWidth: '100%',
          }}>
-        <div className="lifecycle-chevrons" role="list" aria-label={tr('cmmn.stage')}
+        {/* UI-CMMN-01: một stage = một khối DOM chevron + cột của
+            chính nó (desktop lưới cột như cũ, mobile chevron kề ngay
+            trên cột, +Stage cuối danh sách) — không còn hai hàng
+            DOM riêng tách chevron khỏi cột ở mobile. */}
+        <div className="lifecycle-stages" role="list"
+          aria-label={tr('cmmn.stage')}
           style={{ gridTemplateColumns: lifecycleStageColumns(visiblePrimary.length) }}>
           {visiblePrimary.map((stage) => {
             const index = projection.primary.indexOf(stage);
             return (
-            <button key={stage.node.id} type="button" draggable data-node-id={stage.node.id}
-              role="listitem"
-              className={`lifecycle-chevron${selectedId === stage.node.id ? ' selected' : ''}${stageStatus?.[stage.node.id] === 'completed' ? ' done' : ''}${stageStatus?.[stage.node.id] === 'active' ? ' now' : ''}`}
-              title={stage.node.label}
-              aria-label={`${tr('cmmn.stage')} ${stage.node.label}`}
-              onClick={() => setSelectedId(stage.node.id)}
-              onDragStart={(e) => e.dataTransfer.setData(
-                'application/x-lifecycle-stage', stage.node.id)}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={dropStep(stage.node.id)}>
-              <span className="lifecycle-chevron-num"
-                title={stageStatus?.[stage.node.id] === 'completed'
-                  ? tr('cmmn.stageCompletedSimulationRuntimeShowsACheck')
-                  : stageStatus?.[stage.node.id] === 'active'
-                    ? tr('cmmn.stageRunningShowsItsNumberNoCheck')
-                    : tr('cmmn.stageNotReachedShowsItsNumber')}>
-                {stageStatus?.[stage.node.id] === 'completed'
-                  ? <CheckCircleOutlined aria-hidden /> : index + 1}
-              </span>
-              <span className="lifecycle-chevron-label">{stage.node.label}</span>
-            </button>
+            <div key={stage.node.id} className="lifecycle-stage"
+              role="listitem">
+              <button key={stage.node.id} type="button" draggable data-node-id={stage.node.id}
+                className={`lifecycle-chevron${stage === visiblePrimary[0] ? ' first' : ''}${selectedId === stage.node.id ? ' selected' : ''}${stageStatus?.[stage.node.id] === 'completed' ? ' done' : ''}${stageStatus?.[stage.node.id] === 'active' ? ' now' : ''}`}
+                title={stage.node.label}
+                aria-label={`${tr('cmmn.stage')} ${stage.node.label}`}
+                onClick={() => setSelectedId(stage.node.id)}
+                onDragStart={(e) => e.dataTransfer.setData(
+                  'application/x-lifecycle-stage', stage.node.id)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={dropStep(stage.node.id)}>
+                <span className="lifecycle-chevron-num"
+                  title={stageStatus?.[stage.node.id] === 'completed'
+                    ? tr('cmmn.stageCompletedSimulationRuntimeShowsACheck')
+                    : stageStatus?.[stage.node.id] === 'active'
+                      ? tr('cmmn.stageRunningShowsItsNumberNoCheck')
+                      : tr('cmmn.stageNotReachedShowsItsNumber')}>
+                  {stageStatus?.[stage.node.id] === 'completed'
+                    ? <CheckCircleOutlined aria-hidden /> : index + 1}
+                </span>
+                <span className="lifecycle-chevron-label">{stage.node.label}</span>
+              </button>
+
+              {stageColumn(stage)}
+            </div>
             );
           })}
-          <button type="button" className="lifecycle-add-stage"
-            aria-label={tr('cmmn.addStage')}
-            onClick={() => {
-              const added = addLifecycleStage(graph);
-              onChange(added.graph); setSelectedId(added.id);
-            }}>
-            <PlusOutlined aria-hidden /> {tr('cmmn.stage')}
-          </button>
-        </div>
-        <div className="lifecycle-cols"
-          style={{ gridTemplateColumns: lifecycleStageColumns(visiblePrimary.length) }}>
-          {visiblePrimary.map(stageColumn)}
+          <div className="lifecycle-stage lifecycle-stage-add">
+            <button type="button" className="lifecycle-add-stage"
+              aria-label={tr('cmmn.addStage')}
+              onClick={() => {
+                const added = addLifecycleStage(graph);
+                onChange(added.graph); setSelectedId(added.id);
+              }}>
+              <PlusOutlined aria-hidden /> {tr('cmmn.stage')}
+            </button>
+          </div>
         </div>
         {projection.orphans.some((step) => matchesSearch(step.node.label)) && (
           <div className="lifecycle-orphans">

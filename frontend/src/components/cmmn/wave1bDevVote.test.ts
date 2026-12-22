@@ -1,4 +1,3 @@
-// @ts-expect-error @types/node chưa cài; vitest chạy bằng Node thật.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { lifecycleStageColumns } from './lifecycle';

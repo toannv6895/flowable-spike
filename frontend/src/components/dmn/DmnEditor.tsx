@@ -16,8 +16,9 @@ import { Hint, IconBtn, StatusDot, toastWarning, useToastNotice } from '../ui';
 import { usePublishEditorVersion } from '../editorVersion';
 import { registerSaveHandler } from '../saveAll';
 import {
-  ModelingLockButton, XmlCodeEditor, describeError,
-  downloadText, readFileText, useModelingLock,
+  ModelingLockButton, ToolbarOverflowMenu, ToolbarSeparator,
+  XmlCodeEditor, describeError, downloadText, readFileText,
+  useModelingLock,
 } from '../modelingShared';
 import { FormApiError } from '../../formspike/api';
 import {
@@ -575,9 +576,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           disabled={view === 'xml'} aria-label={tr('dmn.addDecision')}
           onClick={() => onAddDecision(true)}>
           <PlusOutlined aria-hidden /> Decision</button>
-        <IconBtn label={tr('dmn.deleteSelectedDecision')} danger
-          disabled={view === 'xml' || dmnModel.decisions.length <= 1}
-          onClick={onRemoveDecision}><DeleteOutlined /></IconBtn>
+        <ToolbarSeparator />
         {view === 'table' && (
           <>
             {content.id !== key && (
@@ -634,13 +633,6 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           onToggle={() => void modelingLock.toggle()} />
         <IconBtn label={tr('common.saveDefinition')} disabled={busy || loading}
           onClick={() => void onSave()}><SaveOutlined /></IconBtn>
-        <IconBtn label={tr('dmn.exportDMNXMLAllDecisionsDRDDI')}
-          onClick={() => downloadText(
-            `${key}.dmn`,
-            view === 'xml' ? xmlText : dmnModelToXml(dmnModel, key, model.name),
-          )}><DownloadOutlined /></IconBtn>
-        <IconBtn label={tr('dmn.importDMNXML')}
-          onClick={() => fileRef.current?.click()}><UploadOutlined /></IconBtn>
         <input ref={fileRef} type="file" accept=".dmn,.xml" hidden
           aria-label={tr('dmn.importDMNXML')}
           onChange={(e) => {
@@ -659,9 +651,30 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           disabled={busy || loading} aria-label={tr('common.deploy')}
           onClick={() => void run(deploy)}>
           <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
-        <IconBtn label={tr('dmn.evaluateDecisionService')} active={showEvaluate}
-          className="dmn-evaluate-btn"
-          onClick={() => setShowEvaluate((v) => !v)}><PlayCircleOutlined /></IconBtn>
+        <button type="button"
+          className={`btn secondary builder-mini toolbar-run-btn dmn-evaluate-btn${showEvaluate ? ' active' : ''}`}
+          aria-label={tr('dmn.evaluateDecisionService')}
+          aria-pressed={showEvaluate}
+          onClick={() => setShowEvaluate((v) => !v)}>
+          <PlayCircleOutlined aria-hidden /> {tr('dmn.evaluateService')}
+        </button>
+        <ToolbarOverflowMenu label={tr('work.moreActions')} items={[
+          { key: 'export', label: tr('dmn.exportDMNXMLAllDecisionsDRDDI'),
+            icon: <DownloadOutlined aria-hidden />,
+            onClick: () => downloadText(
+              `${key}.dmn`,
+              view === 'xml' ? xmlText
+                : dmnModelToXml(dmnModel, key, model.name),
+            ) },
+          { key: 'import', label: tr('dmn.importDMNXML'),
+            icon: <UploadOutlined aria-hidden />,
+            onClick: () => fileRef.current?.click() },
+          { key: 'deleteDecision', label: tr('dmn.deleteSelectedDecision'),
+            danger: true,
+            disabled: view === 'xml' || dmnModel.decisions.length <= 1,
+            icon: <DeleteOutlined aria-hidden />,
+            onClick: onRemoveDecision },
+        ]} />
       </div>
 
       {showProblems && displayProblems.length > 0 && (
@@ -724,6 +737,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
               ))}
               <th className="dmn-add-col">
                 <button type="button" className="btn secondary builder-mini"
+                  style={{ minWidth: 'max-content' }}
                   aria-label={tr('dmn.addInput')} onClick={addInput}>
                   <PlusOutlined aria-hidden /> Input</button>
               </th>
@@ -776,6 +790,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
               ))}
               <th className="dmn-add-col">
                 <button type="button" className="btn secondary builder-mini"
+                  style={{ minWidth: 'max-content' }}
                   aria-label={tr('dmn.addOutput')} onClick={addOutput}>
                   <PlusOutlined aria-hidden /> Output</button>
               </th>

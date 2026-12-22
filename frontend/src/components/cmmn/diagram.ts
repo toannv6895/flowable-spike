@@ -30,6 +30,7 @@ import {
 import { fitContainerBoxes, layoutCmmnGraph } from './layout';
 import type { CmmnDiffItem } from './xml';
 import type { CmmnSimStatus } from './simulation';
+import { CanvasIconKind, drawCanvasIcon } from '../canvasIcons';
 
 const STROKE = '#333', FILL = '#fff';
 
@@ -38,8 +39,11 @@ function text(
   size = 12, anchor = 'middle',
 ): SVGElement {
   const el = svgCreate('text');
+  // tiny-svg drops text-anchor (CSS-property table); set it directly
+  // or labels anchor at their start edge and overflow right (score9).
+  el.setAttribute('text-anchor', anchor);
   svgAttr(el, {
-    x, y, 'text-anchor': anchor, 'font-size': size,
+    x, y, 'font-size': size,
     'font-family': 'sans-serif', fill: STROKE,
   });
   el.textContent = value || '';
@@ -90,8 +94,9 @@ function labelText(
   const lines = wrapLabelLines(value, maxWidth, maxLines);
   if (!lines.length) return;
   const el = svgCreate('text');
+  el.setAttribute('text-anchor', anchor);
   svgAttr(el, {
-    x, y: y - ((lines.length - 1) * 7), 'text-anchor': anchor,
+    x, y: y - ((lines.length - 1) * 7),
     'font-size': 12, 'font-family': 'sans-serif', fill: STROKE,
   });
   const title = svgCreate('title');
@@ -134,17 +139,31 @@ class Renderer extends BaseRenderer {
     const { width: w, height: h, name: label, props = {} } = el;
     const g = svgCreate('g');
     svgAppend(parent, g);
-    // Decorator plan item control dùng chung mọi type:
-    // # repeatable, ! required, ▷ manual activation, ◇ discretionary,
-    // ∥ non-blocking. Planning table owner: badge ▦n (n discretionary).
-    const markers = [
-      props.repeatable ? '#' : '', props.required ? '!' : '',
-      props.manualActivation ? '▷' : '', props.discretionary ? '◇' : '',
-      props.blocking === false ? '∥' : '',
-    ].filter(Boolean).join(' ');
+    // Decorator plan item control dùng chung mọi type (round4 SVG):
+    // # repeatable, ! required (ASCII chuẩn CMMN), manual activation/
+    // discretionary/non-blocking là icon; planning badge icon + số.
+    const markers: (CanvasIconKind | '#' | '!')[] = [
+      ...(props.repeatable ? ['#' as const] : []),
+      ...(props.required ? ['!' as const] : []),
+      ...(props.manualActivation ? ['manualActivation' as const] : []),
+      ...(props.discretionary ? ['discretionary' as const] : []),
+      ...(props.blocking === false ? ['nonBlocking' as const] : []),
+    ];
+    const drawMarkers = (rightX: number, cy: number) => {
+      markers.forEach((marker, i) => {
+        const cx = rightX - (markers.length - 1 - i) * 15 - 6;
+        if (marker === '#' || marker === '!') {
+          text(g, marker, cx, cy + 4, 11);
+        } else {
+          drawCanvasIcon(g, marker, cx, cy, 12);
+        }
+      });
+    };
     const planningBadge = () => {
       if (el.planningCount) {
-        text(g, `▦${el.planningCount}`, w - 10, 20, 11, 'end');
+        const digits = String(el.planningCount).length;
+        drawCanvasIcon(g, 'planning', w - 16 - digits * 7, 16, 13);
+        text(g, String(el.planningCount), w - 10, 20, 11, 'end');
       }
     };
     switch (el.type as CmmnNodeType) {
@@ -166,7 +185,7 @@ class Renderer extends BaseRenderer {
           text(g, autoLabel, w - 10 - badgeWidth, 20, 10, 'end');
         }
         planningBadge();
-        if (markers) text(g, markers, w - 10, h - 8, 11, 'end');
+        drawMarkers(w - 10, h - 13);
         break;
       }
       case 'milestone': {
@@ -175,9 +194,9 @@ class Renderer extends BaseRenderer {
           d: `M 0 0 L ${w - 18} 0 L ${w} ${h / 2} L ${w - 18} ${h} L 0 ${h} Z`,
           'stroke-dasharray': props.discretionary ? '5 3' : 'none',
         });
-        text(g, '⚑', 16, h / 2 + 5, 14);
+        drawCanvasIcon(g, 'flag', 16, h / 2, 18);
         labelText(g, label, w / 2 + 6, h / 2 + 4, w - 44);
-        if (markers) text(g, markers, w - 24, h - 6, 10, 'end');
+        drawMarkers(w - 24, h - 11);
         break;
       }
       case 'caseFileItem': {
@@ -190,10 +209,10 @@ class Renderer extends BaseRenderer {
         shapeEl(g, 'path', {
           d: `M ${w - 14} 0 L ${w - 14} 14 L ${w} 14`, fill: 'none',
         });
-        text(g, '▤', 16, 22, 15);
+        drawCanvasIcon(g, 'document', 16, 16, 18);
         labelText(g, label, w / 2, h / 2 + 4, w - 24);
 
-        if (markers) text(g, markers, w - 10, h - 8, 11, 'end');
+        drawMarkers(w - 10, h - 13);
         break;
       }
       case 'userEventListener':
@@ -212,14 +231,16 @@ class Renderer extends BaseRenderer {
             fill: 'none',
           });
         } else {
-          const glyph = el.type === 'signalEventListener' ? '≋'
-            : el.type === 'variableEventListener' ? '𝑥'
-              : el.type === 'genericEventListener' ? '⚡' : '✋';
-          text(g, glyph, 26, h / 2 + 5, 13);
+          const icon: CanvasIconKind =
+            el.type === 'signalEventListener' ? 'signal'
+              : el.type === 'variableEventListener' ? 'variable'
+                : el.type === 'genericEventListener' ? 'bolt'
+                  : 'userEvent';
+          drawCanvasIcon(g, icon, 26, h / 2, 16);
         }
         labelText(g, label, 52, h / 2 + 4, w - 54, 'start', 3);
 
-        if (markers) text(g, markers, w - 8, h - 8, 11, 'end');
+        drawMarkers(w - 8, h - 13);
         break;
       }
       default: { // tasks
@@ -232,17 +253,17 @@ class Renderer extends BaseRenderer {
           shapeEl(g, 'circle', { cx: 16, cy: 13, r: 5, fill: 'none' });
           shapeEl(g, 'path', { d: 'M 7 26 Q 16 18 25 26', fill: 'none' });
         } else {
-          const glyph = el.type === 'auditTask' ? '☰'
-            : el.type === 'decisionTask' ? '▦'
-            : el.type === 'caseTask' ? '▣'
-              : el.type === 'serviceTask' ? '⚙'
-                : el.type === 'scriptTask' ? '≡'
-                  : el.type === 'httpTask' ? '⇄'
-                    : el.type === 'task' ? '▢' : '⧉';
-          text(g, glyph, 16, 22, 15);
+          const icon: CanvasIconKind = el.type === 'auditTask' ? 'audit'
+            : el.type === 'decisionTask' ? 'table'
+              : el.type === 'caseTask' ? 'caseTask'
+                : el.type === 'serviceTask' ? 'service'
+                  : el.type === 'scriptTask' ? 'code'
+                    : el.type === 'httpTask' ? 'http'
+                      : el.type === 'task' ? 'task' : 'callActivity';
+          drawCanvasIcon(g, icon, 16, 16, 18);
         }
         planningBadge();
-        if (markers) text(g, markers, w - 10, h - 8, 11, 'end');
+        drawMarkers(w - 10, h - 13);
         labelText(g, label, w / 2, h / 2 + 4, w - 16);
         const sub = props.assignee;
         if (sub) text(g, sub, w / 2, h - 8, 10);
@@ -1042,7 +1063,7 @@ export function createCmmnEditor(
         });
         canvas.addShape(shape, root);
         canvas.addMarker(shape, 'diff-remove');
-        badge(shape, 'remove', '−');
+        badge(shape, 'remove', '-');
       });
     },
     focusDiffElement(id) {
@@ -1059,7 +1080,17 @@ export function createCmmnEditor(
       overlays.remove({ type: 'sim-badge' });
       const badge = (el: any, symbol: string, color: string, title: string) => {
         const node = document.createElement('div');
-        node.textContent = symbol;
+        // Icon SVG trắng (round4), không glyph Unicode lệch font.
+        const paths: Record<string, string> = {
+          active: 'M8 5 L19 12 L8 19 Z',
+          available: 'M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12',
+          completed: 'M5 13 L10 18 L19 6',
+          terminated: 'M6 6 L18 18 M18 6 L6 18',
+        };
+        node.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24"'
+          + ' fill="none" stroke="#fff" stroke-width="2.6"'
+          + ' stroke-linecap="round" stroke-linejoin="round"'
+          + ` aria-hidden="true"><path d="${paths[symbol] ?? ''}"/></svg>`;
         node.title = title;
         node.setAttribute('aria-hidden', 'true');
         node.style.cssText = 'width:20px;height:20px;border-radius:999px;'
@@ -1082,15 +1113,15 @@ export function createCmmnEditor(
         const value = status[el.id];
         if (value === 'active') {
           canvas.addMarker(el, 'sim-active');
-          badge(el, '▶', '#1677ff', 'active');
+          badge(el, 'active', '#1677ff', 'active');
         } else if (value === 'available') {
-          badge(el, '○', '#d48806', 'available — click trigger/plan');
+          badge(el, 'available', '#d48806', 'available - click trigger/plan');
         } else if (value === 'completed') {
           canvas.addMarker(el, 'sim-visited');
-          badge(el, '✓', '#389e0d', 'completed');
+          badge(el, 'completed', '#389e0d', 'completed');
         } else if (value === 'terminated') {
           canvas.addMarker(el, 'diff-dim');
-          badge(el, '✕', '#cf1322', 'terminated');
+          badge(el, 'terminated', '#cf1322', 'terminated');
         }
       });
     },

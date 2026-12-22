@@ -2,12 +2,12 @@ import { t as tr } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Drawer, Input, Select } from 'antd';
 import {
-  DeleteOutlined, DownloadOutlined, FileOutlined, ReloadOutlined,
+  DeleteOutlined, DownloadOutlined, FileOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
-import { IconBtn, toastError, toastSuccess } from '../ui';
+import { IconBtn, toastError, toastSuccess, RefreshBtn } from '../ui';
 import { cachedBlobUrl, saveBlob } from '../documents/blob';
 import { HubContentItem, hubApi } from './api';
 import { formatBytes, formatDateTime, typeLabel } from './logic';
@@ -115,9 +115,7 @@ export function ContentPanel({ identity }: { identity: Identity }) {
         <Input className="hub-search" placeholder={tr('hub.searchContent')} aria-label={tr('hub.searchContent')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
-        <button type="button" className="btn secondary hub-refresh" onClick={() => setNonce((n) => n + 1)}>
-          <ReloadOutlined aria-hidden /> {tr('hub.reload')}
-        </button>
+        <RefreshBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)} />
       </div>
       <HubError error={error} />
       <div className="hub-list" aria-busy={loading}>
