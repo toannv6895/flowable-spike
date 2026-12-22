@@ -384,6 +384,126 @@ public class DesignController {
                 identity.effectiveUser());
     }
 
+    /**
+     * Exports the app package as a zip archive (DES-04): current
+     * models, or one DEPLOYED package version with ?version=N.
+     */
+    @GetMapping(ApiPaths.APP_PACKAGE_EXPORT)
+    public org.springframework.http.ResponseEntity<byte[]> exportPackage(
+            @PathVariable String appKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestParam(required = false) Integer version,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        ModelingAccessControl.Identity identity;
+        try {
+            identity = read(user, tenant, groups);
+            requirePackagePermission(identity, workspaceKey, appKey,
+                    com.example.spike.governance.domain
+                            .GovernanceConstants.VIEW);
+        } catch (RuntimeException gate) {
+            auditGateRejection(user, tenant, appKey, "EXPORT", gate);
+            throw gate;
+        }
+        var exported = packages.exportArchive(identity.effectiveTenant(),
+                appKey, workspaceKey, version, identity.effectiveUser());
+        return org.springframework.http.ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType
+                        .parseMediaType("application/zip"))
+                .header(org.springframework.http.HttpHeaders
+                                .CONTENT_DISPOSITION,
+                        "attachment; filename=\""
+                                + exported.fileName() + "\"")
+                .body(exported.content());
+    }
+
+    /**
+     * Imports an app-package zip archive (DES-04) into the caller's
+     * tenant, creating workspace/app/models as needed and deploying
+     * the definitions as a new package version. Overwriting an
+     * existing app needs overwrite=true; importing over an existing
+     * app also needs edit+deploy permission on it and passes the
+     * same approval/step-up gates as deploy.
+     */
+    @PostMapping(ApiPaths.APP_PACKAGE_IMPORT)
+    public Map<String, Object> importPackage(
+            @RequestParam("file") org.springframework.web.multipart
+                    .MultipartFile file,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestParam(required = false, defaultValue = "false")
+                    boolean overwrite,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            jakarta.servlet.http.HttpServletRequest request)
+            throws java.io.IOException {
+        var identity = write(user, tenant, groups);
+        if (stepUp != null) {
+            stepUp.require(identity.effectiveTenant(), "deploy", request);
+        }
+        byte[] zipBytes = file.getBytes();
+        return packages.importArchive(identity.effectiveTenant(),
+                zipBytes, workspaceKey, overwrite,
+                identity.effectiveUser(), target -> {
+                    if (governance != null && target.appExists()) {
+                        governance.requireAppPermission(identity,
+                                target.workspaceKey(), target.appKey(),
+                                com.example.spike.governance.domain
+                                        .GovernanceConstants.EDIT);
+                        governance.requireAppPermission(identity,
+                                target.workspaceKey(), target.appKey(),
+                                com.example.spike.governance.domain
+                                        .GovernanceConstants.DEPLOY);
+                        if (governance.approvalRequired(
+                                identity.effectiveTenant(),
+                                target.workspaceKey(), target.appKey())) {
+                            throw new com.example.spike.design.domain
+                                    .DesignException(
+                                    com.example.spike.governance.domain
+                                            .GovernanceConstants
+                                            .ERR_APPROVAL_REQUIRED,
+                                    409, "Deployment approval is "
+                                    + "required for app '"
+                                    + target.appKey()
+                                    + "'; import deploys definitions, "
+                                    + "so it waits for approval like "
+                                    + "deploy");
+                        }
+                    }
+                });
+    }
+
+    /**
+     * Undeploys the app package (EVT-05): removes the Workspace App
+     * mounting and stores an UNDEPLOYED package version. Idempotent.
+     */
+    @PostMapping(ApiPaths.APP_PACKAGE_UNDEPLOY)
+    public Map<String, Object> undeployPackage(
+            @PathVariable String appKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body,
+            jakarta.servlet.http.HttpServletRequest request) {
+        ModelingAccessControl.Identity identity;
+        try {
+            identity = write(user, tenant, groups);
+            requirePackagePermission(identity, text(body, "workspaceKey"),
+                    appKey, com.example.spike.governance.domain
+                            .GovernanceConstants.DEPLOY);
+            if (stepUp != null) {
+                stepUp.require(identity.effectiveTenant(), "deploy",
+                        request);
+            }
+        } catch (RuntimeException gate) {
+            auditGateRejection(user, tenant, appKey, "UNDEPLOY", gate);
+            throw gate;
+        }
+        return packages.undeploy(identity.effectiveTenant(), appKey,
+                text(body, "workspaceKey"), identity.effectiveUser());
+    }
+
     // --- security policies ---
 
     @GetMapping(ApiPaths.SECURITY_POLICIES)

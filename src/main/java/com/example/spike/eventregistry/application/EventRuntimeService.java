@@ -76,11 +76,19 @@ public class EventRuntimeService {
     private final BrokerConnectionTester brokerConnectionTester;
     private final ExternalChannelService externalChannelService;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    // Striped locks making dedup check + deliver + audit atomic per dedup
-    // key within this instance (W3-CHAN-2). Multi-instance deployments
-    // still need a DB unique constraint on (tenant, channel, dedup_key).
-    private final java.util.concurrent.ConcurrentHashMap<String, Object> dedupLocks =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    // Fixed stripe locks making dedup check + deliver + audit atomic per
+    // dedup key within this instance (W3-CHAN-2); a fixed stripe table
+    // keeps memory bounded however many distinct keys arrive. Multi-
+    // instance deployments still need a DB unique constraint on
+    // (tenant, channel, dedup_key).
+    private static final int DEDUP_LOCK_STRIPES = 64;
+    private final Object[] dedupLocks = new Object[DEDUP_LOCK_STRIPES];
+
+    {
+        for (int i = 0; i < DEDUP_LOCK_STRIPES; i++) {
+            dedupLocks[i] = new Object();
+        }
+    }
 
     private PublishResult withDedupLock(String tenant, String channelKey, String direction,
                                         String dedupKey,
@@ -88,8 +96,8 @@ public class EventRuntimeService {
         if (dedupKey == null || dedupKey.isBlank()) {
             return action.get();
         }
-        Object lock = dedupLocks.computeIfAbsent(
-                tenant + "|" + channelKey + "|" + direction + "|" + dedupKey, k -> new Object());
+        String lockKey = tenant + "|" + channelKey + "|" + direction + "|" + dedupKey;
+        Object lock = dedupLocks[Math.floorMod(lockKey.hashCode(), DEDUP_LOCK_STRIPES)];
         synchronized (lock) {
             return action.get();
         }
@@ -164,6 +172,16 @@ public class EventRuntimeService {
     }
 
     /** Send through an outbound channel: internal delivery or real REST webhook. */
+    // AG-1 BLOCKED (operational timeout): outbound channel sends are
+    // not yet registered with OperationalTimeoutService. Unlike the
+    // Service Registry execution contract, this path has duplicate/
+    // dedup semantics (a duplicate returns without sending) and
+    // per-channel result statuses instead of exceptions, and there
+    // is no per-channel timeout configuration; wrapping it as-is
+    // would register timeouts for sends that never happened. The
+    // event contract (OperationalTimeoutEvents + dead-letter
+    // listener) is the seam to wire once channel timeout config and
+    // duplicate handling are designed.
     public PublishResult sendOutbound(String tenant, String channelKey, String eventKeyOverride,
                                       Map<String, Object> payload, String dedupKey, String source) {
         return withDedupLock(tenant, channelKey, ChannelTypes.OUTBOUND, dedupKey,

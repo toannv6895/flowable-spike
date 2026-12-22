@@ -32,6 +32,8 @@ import com.example.spike.design.infrastructure.persistence.DesignModelEntity;
 import com.example.spike.design.infrastructure.persistence.DesignModelRepository;
 import com.example.spike.design.infrastructure.persistence.DesignPackageEntity;
 import com.example.spike.design.infrastructure.persistence.DesignPackageRepository;
+import com.example.spike.design.infrastructure.persistence.DesignWorkspaceEntity;
+import com.example.spike.design.infrastructure.persistence.DesignWorkspaceRepository;
 import com.example.spike.eventregistry.application.ChannelDefinitionService;
 import com.example.spike.workspaceapp.application.WorkspaceAppConfigService;
 import com.example.spike.eventregistry.application.EventDefinitionService;
@@ -91,9 +93,11 @@ public class AppPackageService {
     public static final String STATUS_DEPLOYED = "DEPLOYED";
     public static final String STATUS_ROLLED_BACK = "ROLLED_BACK";
     public static final String STATUS_FAILED = "FAILED";
+    public static final String STATUS_UNDEPLOYED = "UNDEPLOYED";
     public static final String MODEL_DEPLOYED = "DEPLOYED";
     public static final String MODEL_FAILED = "FAILED";
     public static final String MODEL_SKIPPED = "SKIPPED";
+    public static final String MODEL_UNDEPLOYED = "UNDEPLOYED";
     public static final String COMPENSATION_ROLLED_BACK = "ROLLED_BACK";
     public static final String COMPENSATION_FAILED = "FAILED";
     public static final String COMPENSATION_NO_PREVIOUS =
@@ -129,6 +133,7 @@ public class AppPackageService {
     private final DesignAppRepository apps;
     private final DesignModelRepository models;
     private final DesignPackageRepository packages;
+    private final DesignWorkspaceRepository workspaces;
     private final ModelingDefinitionService modelingDefinitions;
     private final BpmnRuntimeService bpmnRuntime;
     private final CmmnRuntimeService cmmnRuntime;
@@ -164,6 +169,7 @@ public class AppPackageService {
     public AppPackageService(DesignAppRepository apps,
                              DesignModelRepository models,
                              DesignPackageRepository packages,
+                             DesignWorkspaceRepository workspaces,
                              ModelingDefinitionService modelingDefinitions,
                              BpmnRuntimeService bpmnRuntime,
                              CmmnRuntimeService cmmnRuntime,
@@ -195,6 +201,7 @@ public class AppPackageService {
         this.apps = apps;
         this.models = models;
         this.packages = packages;
+        this.workspaces = workspaces;
         this.modelingDefinitions = modelingDefinitions;
         this.bpmnRuntime = bpmnRuntime;
         this.cmmnRuntime = cmmnRuntime;
@@ -483,6 +490,492 @@ public class AppPackageService {
         }
     }
 
+    // --- zip export / import (DES-04) and undeploy (EVT-05) ---
+
+    /** A downloadable app-package archive. */
+    public record ExportedArchive(String fileName, byte[] content) {
+    }
+
+    /**
+     * Where an import will land, handed to the caller's permission
+     * gate after archive validation and before any mutation.
+     */
+    public record ImportTarget(String workspaceKey, String appKey,
+                               boolean appExists) {
+    }
+
+    /**
+     * Exports the app as a zip archive: current model snapshots, or
+     * the snapshots of one DEPLOYED package version when
+     * {@code version} is given. Fail-closed: a model that cannot be
+     * snapshotted fails the whole export (no partial zip). Tenant and
+     * optimistic-lock tokens are stripped from snapshots; the archive
+     * carries no tenant identity and imports into the caller's tenant.
+     */
+    public ExportedArchive exportArchive(String tenantId, String appKey,
+                                         String workspaceKey,
+                                         Integer version, String actor) {
+        try {
+            return exportInternal(tenant(tenantId), appKey, workspaceKey,
+                    version, actor);
+        } catch (RuntimeException e) {
+            throw rejected(tenant(tenantId), appKey, "EXPORT", actor, e);
+        }
+    }
+
+    private ExportedArchive exportInternal(String tenant, String appKey,
+                                           String workspaceKey,
+                                           Integer version, String actor) {
+        DesignAppEntity app = requireApp(tenant, appKey, workspaceKey);
+        List<AppPackageArchive.ArchiveModel> archiveModels =
+                new ArrayList<>();
+        JsonNode workspaceApp;
+        Integer packageVersion;
+        if (version != null) {
+            DesignPackageEntity pkg = packages
+                    .findByTenantIdAndWorkspaceKeyAndAppKeyAndVersion(
+                            tenant, app.getWorkspaceKey(), appKey, version)
+                    .orElseThrow(() -> new DesignException(
+                            ErrorCodes.PACKAGE_NOT_DEPLOYED, 404,
+                            "App '" + appKey + "' has no package version "
+                                    + version));
+            if (!STATUS_DEPLOYED.equals(pkg.getStatus())) {
+                throw new DesignException(ErrorCodes.CONFLICT, 409,
+                        "App '" + appKey + "' package version " + version
+                                + " is " + pkg.getStatus()
+                                + ", not DEPLOYED; only a deployed package"
+                                + " version can be exported");
+            }
+            JsonNode manifest = readManifest(pkg);
+            for (JsonNode entry : manifest.path("models")) {
+                JsonNode snapshot = entry.get("snapshot");
+                if (snapshot == null || snapshot.isNull()) {
+                    throw new DesignException(
+                            ErrorCodes.PACKAGE_ARCHIVE_INVALID, 422,
+                            "Package version " + version + " has no "
+                                    + "snapshot for model "
+                                    + entry.path("type").asText() + "/"
+                                    + entry.path("key").asText()
+                                    + "; export aborted");
+                }
+                String type = entry.path("type").asText();
+                String key = entry.path("key").asText();
+                archiveModels.add(new AppPackageArchive.ArchiveModel(
+                        type, key, entry.path("refKey").asText(key),
+                        registryName(tenant, type, key),
+                        registryDescription(tenant, type, key),
+                        entry.path("registryVersion").asInt(0),
+                        entry.hasNonNull("definitionVersion")
+                                ? entry.get("definitionVersion").asInt()
+                                : null,
+                        sanitizedSnapshot(snapshot, null)));
+            }
+            JsonNode stored = manifest.get("workspaceApp");
+            workspaceApp = stored == null || stored.isNull() ? null
+                    : sanitizedSnapshot(stored, null);
+            packageVersion = version;
+        } else {
+            List<DesignModelEntity> appModels =
+                    latestAppModels(tenant, app);
+            if (appModels.isEmpty()) {
+                throw new DesignException(ErrorCodes.PACKAGE_EMPTY, 422,
+                        "App '" + appKey + "' in workspace '"
+                                + app.getWorkspaceKey()
+                                + "' has no models to export");
+            }
+            for (DesignModelEntity model : appModels) {
+                Snapshot taken;
+                try {
+                    taken = snapshotCurrent(tenant, model.getModelType(),
+                            refKey(model));
+                } catch (RuntimeException e) {
+                    throw new DesignException(
+                            ErrorCodes.PACKAGE_ARCHIVE_INVALID, 422,
+                            "Model " + model.getModelType() + "/"
+                                    + model.getModelKey()
+                                    + " cannot be exported: "
+                                    + e.getMessage()
+                                    + "; export aborted, no partial "
+                                    + "archive");
+                }
+                archiveModels.add(new AppPackageArchive.ArchiveModel(
+                        model.getModelType(), model.getModelKey(),
+                        refKey(model), model.getName(),
+                        model.getDescription(), model.getVersion(),
+                        taken.definitionVersion(),
+                        sanitizedSnapshot(taken.content(), null)));
+            }
+            Map<String, Object> config =
+                    workspaceAppConfigs.snapshot(tenant, appKey);
+            workspaceApp = config == null ? null : sanitizedSnapshot(
+                    objectMapper.valueToTree(config), null);
+            packageVersion = baseline(tenant, app).version();
+        }
+        ObjectNode manifest = objectMapper.createObjectNode();
+        manifest.put("format", AppPackageArchive.FORMAT);
+        manifest.put("formatVersion", AppPackageArchive.FORMAT_VERSION);
+        manifest.put("appKey", app.getAppKey());
+        manifest.put("appName", app.getName());
+        if (app.getDescription() != null) {
+            manifest.put("appDescription", app.getDescription());
+        }
+        manifest.put("workspaceKey", app.getWorkspaceKey());
+        manifest.put("workspaceName", workspaces
+                .findFirstByTenantIdAndWorkspaceKeyOrderByVersionDesc(
+                        tenant, app.getWorkspaceKey())
+                .map(DesignWorkspaceEntity::getName)
+                .orElse(app.getWorkspaceKey()));
+        if (packageVersion != null) {
+            manifest.put("packageVersion", packageVersion);
+        }
+        manifest.put("exportedAt", Instant.now().toString());
+        manifest.put("exportedBy", actor);
+        byte[] content = AppPackageArchive.encode(manifest,
+                archiveModels, workspaceApp);
+        audit.record(tenant,
+                com.example.spike.platform.audit.AuditDefaults.CONFIG,
+                "app-package.export", actor, "appPackage", appKey,
+                com.example.spike.platform.audit.AuditDefaults.SUCCESS,
+                "workspace=" + app.getWorkspaceKey()
+                        + " packageVersion=" + packageVersion
+                        + " models=" + archiveModels.size()
+                        + " bytes=" + content.length);
+        String fileName = appKey + "-"
+                + (packageVersion != null ? "v" + packageVersion
+                        : "current")
+                + ".zip";
+        return new ExportedArchive(fileName, content);
+    }
+
+    /**
+     * Imports an app-package archive into the caller's tenant.
+     * Validation (archive shape, quotas, checksums, key resolution,
+     * conflicts) completes before anything mutates; the caller's
+     * permission {@code gate} then runs with the resolved target,
+     * still before any mutation. Definitions deploy through the same
+     * two-phase atomic path as package deploy (compensation from the
+     * previous DEPLOYED baseline on failure) and the result is stored
+     * as a new package version with action IMPORT, so status /
+     * rollback / undeploy / export-by-version stay coherent.
+     *
+     * <p>Overwrite is never implicit: when the app already exists in
+     * the target workspace, {@code overwrite} must be true, otherwise
+     * 409. A model that currently belongs to another app/workspace is
+     * a 409 conflict (import never steals or moves models silently),
+     * as is a model locked by another user. Snapshot tenant identity
+     * is rewritten to the caller's tenant: several owning modules
+     * deploy by the tenant inside the definition, so trusting the
+     * archive's tenant would write across tenants.
+     */
+    public Map<String, Object> importArchive(
+            String tenantId, byte[] zipBytes, String workspaceOverride,
+            boolean overwrite, String actor,
+            java.util.function.Consumer<ImportTarget> gate) {
+        String tenant = tenant(tenantId);
+        String[] appKeyHolder = { "(unparsed)" };
+        try {
+            AppPackageArchive.Archive archive =
+                    AppPackageArchive.decode(zipBytes);
+            appKeyHolder[0] = archive.appKey();
+            return importInternal(tenant, archive, workspaceOverride,
+                    overwrite, actor, gate);
+        } catch (RuntimeException e) {
+            throw rejected(tenant, appKeyHolder[0], "IMPORT", actor, e);
+        }
+    }
+
+    private Map<String, Object> importInternal(
+            String tenant, AppPackageArchive.Archive archive,
+            String workspaceOverride, boolean overwrite, String actor,
+            java.util.function.Consumer<ImportTarget> gate) {
+        String targetWorkspace = workspaceOverride != null
+                && !workspaceOverride.isBlank() ? workspaceOverride.trim()
+                        : archive.workspaceKey();
+        if (!targetWorkspace.matches(DesignDefaults.KEY_PATTERN)) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "workspaceKey must match "
+                            + DesignDefaults.KEY_PATTERN);
+        }
+        synchronized (lockFor(tenant, targetWorkspace,
+                archive.appKey())) {
+            var existingApp = apps
+                    .findFirstByTenantIdAndAppKeyOrderByVersionDesc(tenant,
+                            archive.appKey());
+            if (existingApp.isPresent()
+                    && !existingApp.get().getWorkspaceKey()
+                            .equals(targetWorkspace)) {
+                throw new DesignException(
+                        ErrorCodes.PACKAGE_ARCHIVE_CONFLICT, 409,
+                        "App '" + archive.appKey()
+                                + "' already exists in workspace '"
+                                + existingApp.get().getWorkspaceKey()
+                                + "'; import into workspace '"
+                                + targetWorkspace
+                                + "' would move it. Import into its "
+                                + "current workspace instead");
+            }
+            if (existingApp.isPresent() && !overwrite) {
+                throw new DesignException(
+                        ErrorCodes.PACKAGE_ARCHIVE_CONFLICT, 409,
+                        "App '" + archive.appKey()
+                                + "' already exists in workspace '"
+                                + targetWorkspace
+                                + "'; re-send with overwrite=true to "
+                                + "replace its models with the archive");
+            }
+            // Conflict precheck over the whole graph, before mutation.
+            Map<String, DesignModelEntity> previousModels =
+                    new LinkedHashMap<>();
+            for (AppPackageArchive.ArchiveModel model
+                    : archive.models()) {
+                models.findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
+                        tenant, model.type(), model.key())
+                        .ifPresent(previous -> {
+                            if (!archive.appKey()
+                                    .equals(previous.getAppKey())
+                                    || !targetWorkspace.equals(
+                                            previous.getWorkspaceKey())) {
+                                throw new DesignException(
+                                        ErrorCodes.PACKAGE_ARCHIVE_CONFLICT,
+                                        409,
+                                        "Model " + model.id()
+                                                + " already belongs to app '"
+                                                + previous.getAppKey()
+                                                + "' in workspace '"
+                                                + previous.getWorkspaceKey()
+                                                + "'; import will not move "
+                                                + "it into app '"
+                                                + archive.appKey() + "'");
+                            }
+                            String holder = previous.getLockedBy();
+                            if (holder != null
+                                    && !holder.equals(actor)) {
+                                throw new DesignException(
+                                        ErrorCodes.CONFLICT, 409,
+                                        "Model " + model.id()
+                                                + " is locked by "
+                                                + holder);
+                            }
+                            previousModels.put(model.id(), previous);
+                        });
+            }
+            if (gate != null) {
+                gate.accept(new ImportTarget(targetWorkspace,
+                        archive.appKey(), existingApp.isPresent()));
+            }
+            Instant now = Instant.now();
+            if (workspaces
+                    .findFirstByTenantIdAndWorkspaceKeyOrderByVersionDesc(
+                            tenant, targetWorkspace).isEmpty()) {
+                workspaces.save(new DesignWorkspaceEntity(tenant,
+                        targetWorkspace,
+                        targetWorkspace.equals(archive.workspaceKey())
+                                ? archive.workspaceName()
+                                : targetWorkspace,
+                        null, 1, now));
+            }
+            DesignAppEntity app = apps.save(new DesignAppEntity(tenant,
+                    targetWorkspace, archive.appKey(), archive.appName(),
+                    archive.appDescription(),
+                    existingApp.map(e -> e.getVersion() + 1).orElse(1),
+                    now));
+            List<AppPackageArchive.ArchiveModel> ordered =
+                    new ArrayList<>(archive.models());
+            ordered.sort(Comparator
+                    .comparingInt((AppPackageArchive.ArchiveModel m) -> {
+                        int index = DEPLOY_ORDER.indexOf(m.type());
+                        return index < 0 ? DEPLOY_ORDER.size() : index;
+                    })
+                    .thenComparing(AppPackageArchive.ArchiveModel::key));
+            List<Prepared> prepared = new ArrayList<>();
+            for (AppPackageArchive.ArchiveModel model : ordered) {
+                DesignModelEntity previous =
+                        previousModels.get(model.id());
+                int registryVersion = previous == null ? 1
+                        : previous.getVersion() + 1;
+                ObjectNode entry = baseEntry(model.type(), model.key(),
+                        model.refKey(), registryVersion);
+                JsonNode snapshot = sanitizedSnapshot(model.snapshot(),
+                        tenant);
+                entry.set("snapshot", snapshot);
+                if (model.definitionVersion() != null) {
+                    entry.put("definitionVersion",
+                            model.definitionVersion());
+                }
+                prepared.add(new Prepared(entry, model.type(),
+                        model.refKey(), snapshot));
+            }
+            // Registry rows land before deploy, at the versions the
+            // manifest records: form/page/modeling deploy auto-
+            // registers unknown models into the default app
+            // (ensureModel), which would otherwise collide with the
+            // imported row and orphan the model outside this app.
+            // If the deploy phase then fails, the package is stored
+            // FAILED/ROLLED_BACK and the catalog keeps the imported
+            // models for fix-and-redeploy, exactly like a manual
+            // create followed by a failed deploy.
+            for (AppPackageArchive.ArchiveModel model : ordered) {
+                DesignModelEntity previous =
+                        previousModels.get(model.id());
+                DesignModelEntity row = new DesignModelEntity(tenant,
+                        targetWorkspace, archive.appKey(),
+                        model.type(), model.key(), model.name(),
+                        model.description(), model.refKey(),
+                        registryContent(model),
+                        previous == null ? 1
+                                : previous.getVersion() + 1,
+                        Instant.now());
+                if (previous != null) {
+                    row.setStarred(previous.isStarred());
+                    row.setLockedBy(previous.getLockedBy());
+                }
+                row.setUpdatedBy(actor);
+                models.save(row);
+            }
+            JsonNode workspaceApp = archive.workspaceApp() == null ? null
+                    : sanitizedSnapshot(archive.workspaceApp(), tenant);
+            return execute(tenant, app, "IMPORT",
+                    archive.packageVersion(), prepared, actor,
+                    workspaceApp);
+        }
+    }
+
+    /**
+     * Undeploys the app package (EVT-05). Semantics [own-decision]:
+     * the Workspace App mounting is removed so the app leaves Work,
+     * and a new package version with status UNDEPLOYED is stored
+     * (sourceVersion = the DEPLOYED version withdrawn), audited once
+     * as SUCCESS. Engine definitions are deliberately NOT deleted:
+     * running instances keep resolving them, and other apps may share
+     * the same models; undeploy withdraws this app's package, it does
+     * not cascade-delete definitions. Rollback after undeploy
+     * redeploys the withdrawn version; deploy after undeploy starts
+     * from the same baseline compensation as before.
+     *
+     * <p>Idempotent: undeploying an already-UNDEPLOYED app returns
+     * the existing UNDEPLOYED version with {@code idempotent=true},
+     * storing nothing and auditing nothing new. An app that was never
+     * deployed (or only ever failed) is a 409, not a silent success.
+     */
+    public Map<String, Object> undeploy(String tenantId, String appKey,
+                                        String workspaceKey,
+                                        String actor) {
+        try {
+            return undeployInternal(tenant(tenantId), appKey,
+                    workspaceKey, actor);
+        } catch (RuntimeException e) {
+            throw rejected(tenant(tenantId), appKey, "UNDEPLOY", actor,
+                    e);
+        }
+    }
+
+    private Map<String, Object> undeployInternal(String tenant,
+                                                 String appKey,
+                                                 String workspaceKey,
+                                                 String actor) {
+        DesignAppEntity app = requireApp(tenant, appKey, workspaceKey);
+        synchronized (lockFor(tenant, app)) {
+            List<DesignPackageEntity> history = packages
+                    .findByTenantIdAndWorkspaceKeyAndAppKeyOrderByVersionDesc(
+                            tenant, app.getWorkspaceKey(), appKey);
+            if (!history.isEmpty()
+                    && STATUS_UNDEPLOYED.equals(
+                            history.get(0).getStatus())) {
+                Map<String, Object> view = view(history.get(0));
+                view.put("idempotent", true);
+                return view;
+            }
+            DesignPackageEntity deployed = history.stream()
+                    .filter(e -> STATUS_DEPLOYED.equals(e.getStatus()))
+                    .findFirst()
+                    .orElseThrow(() -> new DesignException(
+                            ErrorCodes.PACKAGE_NOT_DEPLOYED, 409,
+                            "App '" + appKey
+                                    + "' has no deployed package to "
+                                    + "undeploy"));
+            JsonNode manifest = readManifest(deployed);
+            ArrayNode entries = objectMapper.createArrayNode();
+            for (JsonNode sourceEntry : manifest.path("models")) {
+                ObjectNode entry = baseEntry(
+                        sourceEntry.path("type").asText(),
+                        sourceEntry.path("key").asText(),
+                        sourceEntry.path("refKey").asText(),
+                        sourceEntry.path("registryVersion").asInt(0));
+                JsonNode snapshot = sourceEntry.get("snapshot");
+                if (snapshot != null && !snapshot.isNull()) {
+                    entry.set("snapshot", snapshot.deepCopy());
+                }
+                if (sourceEntry.hasNonNull("definitionVersion")) {
+                    entry.put("definitionVersion",
+                            sourceEntry.get("definitionVersion").asInt());
+                }
+                entry.put("status", MODEL_UNDEPLOYED);
+                entries.add(entry);
+            }
+            // Remove the Work mounting first (retry-safe: removing an
+            // absent mounting is a no-op), then store the UNDEPLOYED
+            // version. The reverse order could report UNDEPLOYED
+            // while the app still mounts in Work.
+            workspaceAppConfigs.restoreSnapshot(tenant, appKey, null);
+            return storePackage(tenant, app, "UNDEPLOY",
+                    deployed.getVersion(), entries, STATUS_UNDEPLOYED,
+                    "Package v" + deployed.getVersion()
+                            + " undeployed: Workspace App mounting "
+                            + "removed; engine definitions retained for "
+                            + "running instances",
+                    deployed.getVersion(), actor, null);
+        }
+    }
+
+    /**
+     * Snapshot copy safe to leave/enter the tenant: tenant identity
+     * and optimistic-lock tokens never travel in an archive. On
+     * import ({@code importTenant} non-null) the tenant is rewritten
+     * to the caller's, because service/dataDictionary/dataObject/
+     * masterData deploy by the tenant inside the definition.
+     */
+    private JsonNode sanitizedSnapshot(JsonNode snapshot,
+                                       String importTenant) {
+        JsonNode copy = snapshot.deepCopy();
+        if (copy.isObject()) {
+            ObjectNode object = (ObjectNode) copy;
+            object.remove("expectedVersion");
+            if (importTenant != null) {
+                object.put("tenantId", importTenant);
+            } else {
+                object.remove("tenantId");
+            }
+        }
+        return copy;
+    }
+
+    private String registryName(String tenant, String type, String key) {
+        return models
+                .findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
+                        tenant, type, key)
+                .map(DesignModelEntity::getName).orElse(key);
+    }
+
+    private String registryDescription(String tenant, String type,
+                                       String key) {
+        return models
+                .findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
+                        tenant, type, key)
+                .map(DesignModelEntity::getDescription).orElse(null);
+    }
+
+    /** Inline registry content for modeling types (their XML). */
+    private String registryContent(
+            AppPackageArchive.ArchiveModel model) {
+        if (ModelTypes.BPMN.equals(model.type())
+                || ModelTypes.CMMN.equals(model.type())
+                || ModelTypes.DMN.equals(model.type())) {
+            JsonNode xml = model.snapshot().get("xml");
+            return xml != null && xml.isString() ? xml.asText() : null;
+        }
+        return null;
+    }
+
     /** One model ready for phase 2; snapshot null = phase 1 failed. */
     private record Prepared(ObjectNode entry, String type, String refKey,
                             JsonNode snapshot) {
@@ -646,8 +1139,13 @@ public class AppPackageService {
     }
 
     private Object lockFor(String tenant, DesignAppEntity app) {
+        return lockFor(tenant, app.getWorkspaceKey(), app.getAppKey());
+    }
+
+    private Object lockFor(String tenant, String workspaceKey,
+                           String appKey) {
         return APP_LOCKS.computeIfAbsent(
-                tenant + "/" + app.getWorkspaceKey() + "/" + app.getAppKey(),
+                tenant + "/" + workspaceKey + "/" + appKey,
                 key -> new Object());
     }
 
@@ -999,6 +1497,7 @@ public class AppPackageService {
                     "app-package." + action.toLowerCase(),
                     actor, "appPackage", app.getAppKey(),
                     STATUS_DEPLOYED.equals(status)
+                            || STATUS_UNDEPLOYED.equals(status)
                             ? com.example.spike.platform.audit.AuditDefaults.SUCCESS
                             : com.example.spike.platform.audit.AuditDefaults.FAILURE,
                     "workspace=" + app.getWorkspaceKey()

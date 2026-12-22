@@ -15,6 +15,10 @@ public final class ApiPaths {
     public static final String APP_PACKAGE_ROLLBACK = "/apps/{appKey}/package/rollback";
     public static final String APP_PACKAGE_STATUS = "/apps/{appKey}/package/status";
     public static final String APP_PACKAGE_VERSIONS = "/apps/{appKey}/package/versions";
+    public static final String APP_PACKAGE_EXPORT = "/apps/{appKey}/package/export";
+    public static final String APP_PACKAGE_UNDEPLOY = "/apps/{appKey}/package/undeploy";
+    /** Import creates the app from the archive, so no appKey in the path. */
+    public static final String APP_PACKAGE_IMPORT = "/apps/package/import";
     public static final String SECURITY_POLICIES = "/security-policies";
     public static final String SECURITY_POLICY = "/security-policies/{key}";
     public static final String SECURITY_POLICY_EVALUATE = "/security-policies/evaluate";
