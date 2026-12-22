@@ -340,6 +340,9 @@ class ValidationEventBackendTest {
                    "validations":[{"type":"custom","condition":"value % 3 == 0",
                      "message":{"vi":"Phải là bội số của 3","en":"Multiple of 3"}}]},
                   {"id":"tags","type":"checkboxGroup","variable":"tags",
+                   "datasource":{"type":"static","options":[
+                     {"label":"A","value":"a"},{"label":"B","value":"b"},
+                     {"label":"C","value":"c"}]},
                    "validations":[{"type":"maxLength","value":2}]}],
                  "outcomes":[{"value":"save","primary":true}]}
                 """);
