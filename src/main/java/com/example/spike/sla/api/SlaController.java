@@ -10,7 +10,9 @@ import com.example.spike.sla.application.SlaDashboardService;
 import com.example.spike.sla.application.SlaDefinitionService;
 import com.example.spike.sla.application.SlaPreviewService;
 import com.example.spike.sla.application.SlaRuntimeService;
+import com.example.spike.sla.domain.ErrorCodes;
 import com.example.spike.sla.domain.HolidayCalendar;
+import com.example.spike.sla.domain.SlaException;
 import com.example.spike.sla.domain.SlaDefinition;
 import com.example.spike.sla.domain.ValidationProblem;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
@@ -109,6 +111,20 @@ public class SlaController {
                                           @RequestBody JsonNode content) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessSlas(identity);
+        // PUT is update-only (QA2-16): the key must already exist in
+        // the caller's tenant (another tenant's key is 404, never a
+        // silent upsert into the wrong tenant), and a body key that
+        // disagrees with the path is 422 instead of deploying a
+        // different definition than the URL names. Creation is POST.
+        definitionService.getRequired(identity.effectiveTenant(), key,
+                null);
+        JsonNode bodyKey = content == null ? null : content.get("key");
+        if (bodyKey != null && !bodyKey.isNull()
+                && (!bodyKey.isString()
+                        || !key.equals(bodyKey.asString()))) {
+            throw new SlaException(ErrorCodes.DEFINITION_INVALID, 422,
+                    "Definition key in body does not match path key");
+        }
         return definitionService.deploy(identity.effectiveTenant(), content, identity.userId());
     }
 

@@ -223,7 +223,16 @@ public record RepeatingEscalationTemplate(
     }
 
     private void validate() {
-        if (templateKey != null && !templateKey.isBlank()
+        // Declared-but-blank is a caller bug, not "use the default":
+        // silently substituting the sample key would generate step ids
+        // the caller never asked for (retest carry-over, §7
+        // validate⇔deployable). Omitting the field (null) still
+        // defaults, so the empty-body sample keeps working.
+        if (templateKey != null && templateKey.isBlank()) {
+            throw invalid("templateKey must not be blank when declared; "
+                    + "omit it to use the default key");
+        }
+        if (templateKey != null
                 && !TEMPLATE_KEY.matcher(templateKey).matches()) {
             throw invalid("templateKey must match "
                     + Phase1Constants.TEMPLATE_KEY_PATTERN

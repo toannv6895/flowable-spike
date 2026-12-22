@@ -16,4 +16,14 @@ public interface SlaAuditRepository extends JpaRepository<SlaAuditEntity, Long> 
 
     List<SlaAuditEntity> findByTenantIdAndEventTypeInOrderByIdDesc(String tenantId,
                                                                     List<String> eventTypes);
+
+    /** DB-capped variant for recent-breach reads (AG-3). */
+    List<SlaAuditEntity> findByTenantIdAndEventTypeInOrderByIdDesc(
+            String tenantId, List<String> eventTypes, Pageable pageable);
+
+    /** Batch suspend/resume intervals for percentile math (F-11). */
+    List<SlaAuditEntity>
+            findByTenantIdAndSlaInstanceIdInAndEventTypeInOrderByIdAsc(
+                    String tenantId, List<Long> slaInstanceIds,
+                    List<String> eventTypes);
 }

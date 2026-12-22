@@ -9,20 +9,32 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.platform.audit.quickwit.AuditSearchService;
+import com.example.spike.platform.audit.quickwit.QuickwitProperties;
 import com.example.spike.sla.api.SlaDashboardView;
+import com.example.spike.sla.application.BusinessCalendarEngine;
+import com.example.spike.sla.application.HolidayCalendarService;
+import com.example.spike.sla.application.SlaBusinessCalendar;
 import com.example.spike.sla.application.SlaDashboardService;
 import com.example.spike.sla.domain.AuditEventTypes;
+import com.example.spike.sla.domain.CalendarTypes;
 import com.example.spike.sla.domain.ErrorCodes;
+import com.example.spike.sla.domain.HolidayCalendar;
 import com.example.spike.sla.domain.InstanceStates;
+import com.example.spike.sla.domain.SlaDefinition;
 import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.domain.WorkingSchedule;
+import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
 import com.example.spike.sla.phase1.api.SlaPhase1Views;
 import com.example.spike.sla.phase1.domain.Phase1Constants;
+import com.example.spike.sla.phase1.domain.UrgencyRanking;
 import com.example.spike.sla.phase1.domain.UrgencyScorer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -30,10 +42,12 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Phase-1 read model: urgency inbox + overview over existing data.
- * The tenant's instances are loaded exactly once per call and the
+ * The tenant's instances are loaded exactly once per call — DB-capped
+ * (AG-3, {@code scanTruncated} flags a capped read) — and the
  * dashboard KPIs/at-risk, urgency inbox and percentiles are all
  * computed from that single load (review M4; the previous version
  * loaded them twice, once inside {@code SlaDashboardService}).
+ * Inbox/risk reads load open instances only, earliest due first.
  * Dashboard semantics mirror {@code SlaDashboardService} — a
  * regression test asserts both produce the same view on the same
  * data, so the two cannot silently drift.
@@ -64,13 +78,44 @@ public class SlaOverviewService {
     private final SlaInstanceRepository instanceRepository;
     private final SlaAuditRepository auditRepository;
     private final AuditSearchService auditSearchService;
+    private final BusinessCalendarEngine calendarEngine;
+    private final HolidayCalendarService holidayCalendars;
+    private final List<SlaBusinessCalendar> customCalendars;
+    private final QuickwitProperties quickwitProperties;
+    private final SlaRiskEventDetector riskDetector;
 
+    @Autowired
     public SlaOverviewService(SlaInstanceRepository instanceRepository,
                               SlaAuditRepository auditRepository,
-                              AuditSearchService auditSearchService) {
+                              AuditSearchService auditSearchService,
+                              BusinessCalendarEngine calendarEngine,
+                              HolidayCalendarService holidayCalendars,
+                              List<SlaBusinessCalendar> customCalendars,
+                              QuickwitProperties quickwitProperties,
+                              SlaRiskEventDetector riskDetector) {
         this.instanceRepository = instanceRepository;
         this.auditRepository = auditRepository;
         this.auditSearchService = auditSearchService;
+        this.calendarEngine = calendarEngine;
+        this.holidayCalendars = holidayCalendars;
+        this.customCalendars = customCalendars == null
+                ? List.of() : customCalendars;
+        this.quickwitProperties = quickwitProperties;
+        this.riskDetector = riskDetector;
+    }
+
+    /**
+     * Narrow constructor for unit tests / embedders without the
+     * business-calendar and risk-event collaborators: percentiles
+     * then report the business sample as fully excluded (honest
+     * denominator, never wall-clock in disguise) and no risk events
+     * are published.
+     */
+    public SlaOverviewService(SlaInstanceRepository instanceRepository,
+                              SlaAuditRepository auditRepository,
+                              AuditSearchService auditSearchService) {
+        this(instanceRepository, auditRepository, auditSearchService,
+                null, null, List.of(), null, null);
     }
 
     @Transactional(readOnly = true)
@@ -88,14 +133,16 @@ public class SlaOverviewService {
                                                     Instant now) {
         int windowHours = validateWindow(atRiskWithinHours);
         int cappedLimit = validateLimit(limit);
-        List<Scored> scored = scoredInbox(
-                instanceRepository.findByTenantIdOrderByIdDesc(tenantId),
-                windowHours, now);
+        List<SlaInstanceEntity> open = openInstances(tenantId);
+        List<Scored> scored = scoredInbox(open, windowHours, now);
         List<SlaPhase1Views.InboxItem> items = scored.stream()
                 .limit(cappedLimit).map(SlaOverviewService::toInboxItem)
                 .toList();
+        boolean truncated = open.size()
+                >= Phase1Constants.INBOX_SCAN_CAP;
         return new SlaPhase1Views.UrgencyInbox(tenantId, now, windowHours,
-                cappedLimit, scored.size() > cappedLimit, items);
+                cappedLimit, scored.size() > cappedLimit || truncated,
+                truncated, items);
     }
 
     @Transactional(readOnly = true)
@@ -109,24 +156,87 @@ public class SlaOverviewService {
                                             Integer atRiskWithinHours,
                                             Instant now) {
         int windowHours = validateWindow(atRiskWithinHours);
-        // Single instance load for dashboard + inbox + percentiles.
-        List<SlaInstanceEntity> instances =
-                instanceRepository.findByTenantIdOrderByIdDesc(tenantId);
+        // Single DB-capped instance load for dashboard + inbox +
+        // percentiles (AG-3); truncation is flagged, never silent.
+        List<SlaInstanceEntity> scanned = instanceRepository
+                .findByTenantIdOrderByIdDesc(tenantId, PageRequest.of(0,
+                        Phase1Constants.OVERVIEW_SCAN_CAP + 1));
+        boolean scanTruncated = scanned.size()
+                > Phase1Constants.OVERVIEW_SCAN_CAP;
+        List<SlaInstanceEntity> instances = scanTruncated
+                ? scanned.subList(0, Phase1Constants.OVERVIEW_SCAN_CAP)
+                : scanned;
         SlaDashboardView dashboard = dashboardOf(tenantId, instances,
-                windowHours, now);
+                windowHours, now, scanTruncated);
         List<Scored> scored = scoredInbox(instances, windowHours, now);
 
         AuditPart audit = auditPart(tenantId);
+        // At-risk/breach detection over the same single load. The
+        // detector dedupes per instance/milestone/window, so repeat
+        // overview opens publish nothing; counts are reported so the
+        // side effect of this read is never hidden.
+        SlaRiskEventDetector.ScanResult risk = riskDetector == null
+                ? new SlaRiskEventDetector.ScanResult(0, 0, 0, 0)
+                : riskDetector.detect(tenantId, instances, windowHours,
+                        now);
+        Map<Long, List<Instant[]>> suspendIntervals =
+                suspendIntervals(tenantId, instances);
+        boolean projectionEnabled = quickwitProperties != null
+                && quickwitProperties.isEnabled();
+        boolean auditStale = !Phase1Constants.AUDIT_FRESHNESS_LIVE
+                .equals(audit.freshness());
 
         return new SlaPhase1Views.Overview(tenantId, now, dashboard,
                 scored.stream()
                         .limit(Phase1Constants.DEFAULT_INBOX_LIMIT)
                         .map(SlaOverviewService::toInboxItem).toList(),
                 scored.size() > Phase1Constants.DEFAULT_INBOX_LIMIT,
-                percentiles(instances, true),
-                percentiles(instances, false),
+                percentiles(tenantId, instances, true, suspendIntervals),
+                percentiles(tenantId, instances, false,
+                        suspendIntervals),
                 audit.source(), audit.degraded(), audit.hasMore(),
-                audit.freshness(), audit.events());
+                audit.freshness(), audit.events(),
+                projectionEnabled, auditStale,
+                risk.eventsPublished(), risk.eventsDeduped(),
+                scanTruncated);
+    }
+
+    /**
+     * Explicit at-risk/breach scan (same dedupe as the overview
+     * pass): for schedulers/operators that want the events without
+     * rendering the dashboard.
+     */
+    @Transactional(readOnly = true)
+    public SlaPhase1Views.RiskScan riskScan(String tenantId,
+                                            Integer atRiskWithinHours) {
+        return riskScan(tenantId, atRiskWithinHours, Instant.now());
+    }
+
+    @Transactional(readOnly = true)
+    public SlaPhase1Views.RiskScan riskScan(String tenantId,
+                                            Integer atRiskWithinHours,
+                                            Instant now) {
+        int windowHours = validateWindow(atRiskWithinHours);
+        List<SlaInstanceEntity> instances = openInstances(tenantId);
+        SlaRiskEventDetector.ScanResult risk = riskDetector == null
+                ? new SlaRiskEventDetector.ScanResult(0, 0, 0, 0)
+                : riskDetector.detect(tenantId, instances, windowHours,
+                        now);
+        return new SlaPhase1Views.RiskScan(tenantId, now, windowHours,
+                risk.atRiskDetected(), risk.breachesDetected(),
+                risk.eventsPublished(), risk.eventsDeduped(),
+                instances.size() >= Phase1Constants.INBOX_SCAN_CAP);
+    }
+
+    /** Open instances only, earliest due first, DB-capped (AG-3). */
+    private List<SlaInstanceEntity> openInstances(String tenantId) {
+        return instanceRepository
+                .findByTenantIdAndStateInOrderByCompletionDueAscIdDesc(
+                        tenantId,
+                        List.of(InstanceStates.ACTIVE,
+                                InstanceStates.SUSPENDED),
+                        PageRequest.of(0,
+                                Phase1Constants.INBOX_SCAN_CAP));
     }
 
     /** Audit slice of the overview; failure degrades, never sinks KPIs. */
@@ -167,7 +277,8 @@ public class SlaOverviewService {
      */
     private SlaDashboardView dashboardOf(String tenantId,
                                          List<SlaInstanceEntity> instances,
-                                         int windowHours, Instant now) {
+                                         int windowHours, Instant now,
+                                         boolean scanTruncated) {
         Instant riskHorizon = now.plus(Duration.ofHours(windowHours));
         Counts total = new Counts();
         Map<String, Counts> byDefinition = new LinkedHashMap<>();
@@ -198,9 +309,10 @@ public class SlaOverviewService {
         List<SlaDashboardView.RecentBreach> recentBreaches = auditRepository
                 .findByTenantIdAndEventTypeInOrderByIdDesc(tenantId,
                         List.of(AuditEventTypes.REACTION_BREACHED,
-                                AuditEventTypes.COMPLETION_BREACHED))
+                                AuditEventTypes.COMPLETION_BREACHED),
+                        PageRequest.of(0,
+                                Phase1Constants.RECENT_BREACH_LIMIT))
                 .stream()
-                .limit(Phase1Constants.RECENT_BREACH_LIMIT)
                 .map(e -> new SlaDashboardView.RecentBreach(e.getId(),
                         e.getSlaInstanceId(),
                         definitionKeyByInstance.get(e.getSlaInstanceId()),
@@ -236,7 +348,7 @@ public class SlaOverviewService {
                         .toList(),
                 atRisk.stream().limit(Phase1Constants.AT_RISK_LIMIT)
                         .toList(),
-                recentBreaches);
+                recentBreaches, scanTruncated);
     }
 
     private static SlaDashboardView.AtRisk atRiskOf(
@@ -309,18 +421,29 @@ public class SlaOverviewService {
             scored.add(new Scored(instance, UrgencyScorer.score(
                     snapshotOf(instance), now, window)));
         }
-        scored.sort(Comparator
-                .comparing((Scored s) -> InstanceStates.SUSPENDED
-                        .equals(s.instance().getState()))
-                .thenComparing(Comparator.comparingInt(
-                        (Scored s) -> s.score().total()).reversed())
-                .thenComparing(s -> s.score().nearestDue(),
-                        Comparator.nullsLast(Comparator.naturalOrder()))
-                .thenComparingLong(s -> s.instance().getId()));
+        // Shared queue ranking: urgency desc, then completion (case)
+        // deadline, then age. Impact is not carried by SLA instances
+        // (Work supplies task priority there), so it is 0 here rather
+        // than invented.
+        scored.sort(Comparator.comparing(
+                (Scored s) -> rankingOf(s), UrgencyRanking.ORDER));
         return scored;
     }
 
-    static UrgencyScorer.Snapshot snapshotOf(SlaInstanceEntity instance) {
+    private static UrgencyRanking rankingOf(Scored scored) {
+        SlaInstanceEntity instance = scored.instance();
+        int tier = InstanceStates.SUSPENDED.equals(instance.getState())
+                ? UrgencyRanking.TIER_SUSPENDED
+                : UrgencyRanking.TIER_ACTIVE;
+        return new UrgencyRanking(String.valueOf(instance.getId()), tier,
+                scored.score().total(), scored.score().breakdown(),
+                instance.getCompletionDue(), scored.score().nearestDue(),
+                0, instance.getCreatedAt());
+    }
+
+    /** Scoring snapshot of an instance; shared with the Work inbox. */
+    public static UrgencyScorer.Snapshot snapshotOf(
+            SlaInstanceEntity instance) {
         return new UrgencyScorer.Snapshot(instance.getState(),
                 instance.getReactionDue(), instance.getReactionActual(),
                 instance.isReactionBreached(), instance.getCompletionDue(),
@@ -330,7 +453,7 @@ public class SlaOverviewService {
     }
 
     /** Fired step ids are stored comma-separated by the core runtime. */
-    static int firedEscalationCount(String firedStepIds) {
+    public static int firedEscalationCount(String firedStepIds) {
         if (firedStepIds == null || firedStepIds.isBlank()) {
             return 0;
         }
@@ -360,7 +483,7 @@ public class SlaOverviewService {
                                 c.code(), c.points()))
                         .toList(),
                 score.nearestDue(), score.minutesRemaining(),
-                score.overdue());
+                score.overdue(), rankingOf(scored).reason());
     }
 
     /**
@@ -386,21 +509,208 @@ public class SlaOverviewService {
         return null;
     }
 
-    private static SlaPhase1Views.DurationPercentiles percentiles(
-            List<SlaInstanceEntity> instances, boolean reaction) {
-        List<Long> minutes = new ArrayList<>();
+    /**
+     * Wall-clock + business-time percentiles with explicit
+     * denominators (see {@link SlaPhase1Views.DurationPercentiles}).
+     * Business minutes come from the instance's own definition
+     * snapshot calendar — the same schedule resolution the runtime
+     * uses — minus business time inside suspend intervals, so a
+     * Friday-evening to
+     * Monday-morning completion is not reported as three days of
+     * work. Instances whose calendar cannot be resolved are counted
+     * as business-excluded, never folded into the business sample as
+     * wall-clock.
+     */
+    private SlaPhase1Views.DurationPercentiles percentiles(
+            String tenantId, List<SlaInstanceEntity> instances,
+            boolean reaction,
+            Map<Long, List<Instant[]>> suspendIntervals) {
+        List<Long> wall = new ArrayList<>();
+        List<Long> business = new ArrayList<>();
+        long businessExcluded = 0;
+        Map<String, HolidayCalendar> holidayCache = new LinkedHashMap<>();
         for (SlaInstanceEntity instance : instances) {
             Instant actual = reaction ? instance.getReactionActual()
                     : instance.getCompletionActual();
-            if (actual != null && instance.getCreatedAt() != null
-                    && !actual.isBefore(instance.getCreatedAt())) {
-                minutes.add(Duration.between(instance.getCreatedAt(),
-                        actual).toMinutes());
+            if (actual == null || instance.getCreatedAt() == null
+                    || actual.isBefore(instance.getCreatedAt())) {
+                continue;
+            }
+            wall.add(Duration.between(instance.getCreatedAt(), actual)
+                    .toMinutes());
+            Long businessMinutes = businessMinutes(tenantId, instance,
+                    actual, holidayCache,
+                    suspendIntervals.get(instance.getId()));
+            if (businessMinutes == null) {
+                businessExcluded++;
+            } else {
+                business.add(businessMinutes);
             }
         }
-        minutes.sort(Long::compareTo);
-        return new SlaPhase1Views.DurationPercentiles(minutes.size(),
-                percentile(minutes, 50), percentile(minutes, 95));
+        wall.sort(Long::compareTo);
+        business.sort(Long::compareTo);
+        return new SlaPhase1Views.DurationPercentiles(wall.size(),
+                percentile(wall, 50), percentile(wall, 95),
+                percentile(wall, 99), business.size(), businessExcluded,
+                percentile(business, 50), percentile(business, 95),
+                percentile(business, 99));
+    }
+
+    /**
+     * Suspend intervals per instance from the audit trail (batch,
+     * F-11): SUSPENDED paired with the next RESUMED/AUTO_RESUMED.
+     * Only instances that ever suspended are queried.
+     */
+    private Map<Long, List<Instant[]>> suspendIntervals(
+            String tenantId, List<SlaInstanceEntity> instances) {
+        List<Long> suspendedIds = instances.stream()
+                .filter(i -> i.getSuspendCount() > 0
+                        || i.getSuspendedTotalSeconds() > 0)
+                .map(SlaInstanceEntity::getId).toList();
+        Map<Long, List<Instant[]>> intervals = new LinkedHashMap<>();
+        if (suspendedIds.isEmpty() || auditRepository == null) {
+            return intervals;
+        }
+        Map<Long, Instant> openSince = new LinkedHashMap<>();
+        for (SlaAuditEntity event : auditRepository
+                .findByTenantIdAndSlaInstanceIdInAndEventTypeInOrderByIdAsc(
+                        tenantId, suspendedIds,
+                        List.of(AuditEventTypes.SUSPENDED,
+                                AuditEventTypes.RESUMED,
+                                AuditEventTypes.AUTO_RESUMED))) {
+            if (AuditEventTypes.SUSPENDED.equals(event.getEventType())) {
+                openSince.putIfAbsent(event.getSlaInstanceId(),
+                        event.getCreatedAt());
+            } else {
+                Instant start = openSince.remove(
+                        event.getSlaInstanceId());
+                if (start != null) {
+                    intervals.computeIfAbsent(event.getSlaInstanceId(),
+                            k -> new ArrayList<>())
+                            .add(new Instant[] {start,
+                                    event.getCreatedAt()});
+                }
+            }
+        }
+        // Still-open suspension: interval runs to the actual end,
+        // clamped by the caller.
+        openSince.forEach((id, start) -> intervals
+                .computeIfAbsent(id, k -> new ArrayList<>())
+                .add(new Instant[] {start, Instant.MAX}));
+        return intervals;
+    }
+
+    /** Business minutes created->actual, or null when unresolvable. */
+    private Long businessMinutes(String tenantId,
+                                 SlaInstanceEntity instance,
+                                 Instant actual,
+                                 Map<String, HolidayCalendar> cache,
+                                 List<Instant[]> suspendIntervals) {
+        if (calendarEngine == null) {
+            return null;
+        }
+        SlaDefinition definition = definitionOf(instance);
+        if (definition == null) {
+            return null;
+        }
+        try {
+            WorkingSchedule schedule = scheduleOf(definition);
+            if (schedule == null) {
+                return null;
+            }
+            HolidayCalendar holidays = null;
+            String holidayKey = definition.holidayCalendarKey();
+            if (holidayKey != null && !holidayKey.isBlank()
+                    && holidayCalendars != null) {
+                if (!cache.containsKey(holidayKey)) {
+                    cache.put(holidayKey,
+                            holidayCalendars.find(tenantId, holidayKey));
+                }
+                holidays = cache.get(holidayKey);
+            }
+            java.time.ZoneId zone = zoneOf(instance, definition);
+            long workingSeconds = calendarEngine.workingSecondsBetween(
+                    instance.getCreatedAt(), actual, zone, schedule,
+                    holidays);
+            // F-11: subtract only the business time inside suspend
+            // intervals. suspendedTotalSeconds is wall-clock, so
+            // subtracting it erased whole weekends of business time.
+            // A suspended instance whose intervals cannot be
+            // reconstructed is excluded, never approximated.
+            if ((instance.getSuspendCount() > 0
+                    || instance.getSuspendedTotalSeconds() > 0)
+                    && (suspendIntervals == null
+                            || suspendIntervals.isEmpty())) {
+                return null;
+            }
+            long suspendedBusinessSeconds = 0;
+            if (suspendIntervals != null) {
+                for (Instant[] interval : suspendIntervals) {
+                    Instant from = interval[0].isBefore(
+                            instance.getCreatedAt())
+                            ? instance.getCreatedAt() : interval[0];
+                    Instant to = interval[1].isAfter(actual)
+                            ? actual : interval[1];
+                    if (to.isAfter(from)) {
+                        suspendedBusinessSeconds += Math.max(0,
+                                calendarEngine.workingSecondsBetween(
+                                        from, to, zone, schedule,
+                                        holidays));
+                    }
+                }
+            }
+            long net = Math.max(0,
+                    workingSeconds - suspendedBusinessSeconds);
+            return net / 60;
+        } catch (RuntimeException e) {
+            LOG.debug("Business percentile excluded instance {}: {}",
+                    instance.getId(), e.getMessage());
+            return null;
+        }
+    }
+
+    private SlaDefinition definitionOf(SlaInstanceEntity instance) {
+        String snapshot = instance.getDefinitionSnapshot();
+        if (snapshot == null || snapshot.isBlank()
+                || "{}".equals(snapshot.trim())) {
+            return null;
+        }
+        try {
+            return MAPPER.readValue(snapshot, SlaDefinition.class);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Same schedule resolution as SlaRuntimeService.scheduleOf. */
+    private WorkingSchedule scheduleOf(SlaDefinition definition) {
+        return switch (definition.effectiveCalendarType()) {
+            case CalendarTypes.ALWAYS -> WorkingSchedule.always();
+            case CalendarTypes.WORKING_WEEK ->
+                    definition.workingWeekIntervals() != null
+                            && !definition.workingWeekIntervals()
+                                    .isEmpty()
+                            ? WorkingSchedule.fromIntervals(
+                                    definition.workingWeekIntervals())
+                            : WorkingSchedule.preset(
+                                    definition.businessCalendarValue());
+            case CalendarTypes.CUSTOM -> customCalendars.stream()
+                    .filter(c -> c.name().equals(
+                            definition.businessCalendarValue()))
+                    .findFirst().map(SlaBusinessCalendar::schedule)
+                    .orElse(null);
+            default -> null;
+        };
+    }
+
+    private static java.time.ZoneId zoneOf(SlaInstanceEntity instance,
+                                           SlaDefinition definition) {
+        String timezone = instance.getTimezone() != null
+                && !instance.getTimezone().isBlank()
+                ? instance.getTimezone() : definition.timezone();
+        return timezone == null || timezone.isBlank()
+                ? java.time.ZoneOffset.UTC
+                : java.time.ZoneId.of(timezone.trim());
     }
 
     private static Long percentile(List<Long> sorted, int percent) {

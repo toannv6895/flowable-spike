@@ -6,12 +6,16 @@ import java.util.List;
 
 import com.example.spike.sla.application.SlaRuntimeService;
 import com.example.spike.sla.domain.ScopeTypes;
+import com.example.spike.sla.multilevel.domain.MlConstants;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import jakarta.annotation.PostConstruct;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.common.engine.api.delegate.event.FlowableEngineEventType;
 import org.flowable.task.api.Task;
+import org.flowable.cmmn.api.event.FlowableCaseEndedEvent;
+import org.flowable.cmmn.api.event.FlowableCaseStageEndedEvent;
 import org.flowable.cmmn.api.runtime.CaseInstance;
+import org.flowable.cmmn.api.runtime.PlanItemInstance;
 import org.flowable.cmmn.engine.CmmnEngineConfiguration;
 import org.flowable.cmmn.model.Case;
 import org.flowable.cmmn.model.CmmnModel;
@@ -27,7 +31,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Hooks SLA lifecycle into CMMN human-task and case events (SLA-02/SLA-09).
+ * Hooks SLA lifecycle into CMMN human-task, stage and case events
+ * (SLA-02/SLA-09, AG-1 multilevel wiring): CASE_STARTED opens the
+ * CASE clock, STAGE_STARTED/ENDED the STAGE clock (scopeKey = stage
+ * definition id, so re-entering a stage opens the next run),
+ * human-task create/complete the TASK clock, CASE_ENDED closes
+ * every clock still active for the case. A clock is opened only
+ * where the model carries an {@code sla:reference}; the runtime
+ * service derives goal/deadline from that definition.
  */
 @Component
 public class SlaCmmnEventListener implements FlowableEventListener {
@@ -53,7 +64,9 @@ public class SlaCmmnEventListener implements FlowableEventListener {
                 FlowableEngineEventType.TASK_ASSIGNED,
                 FlowableEngineEventType.TASK_COMPLETED,
                 FlowableEngineEventType.CASE_STARTED,
-                FlowableEngineEventType.CASE_ENDED);
+                FlowableEngineEventType.CASE_ENDED,
+                FlowableEngineEventType.STAGE_STARTED,
+                FlowableEngineEventType.STAGE_ENDED);
     }
 
     @Override
@@ -76,7 +89,32 @@ public class SlaCmmnEventListener implements FlowableEventListener {
                 case CASE_STARTED -> onCaseStarted((CaseInstance) entity);
                 case CASE_ENDED -> {
                     if (entity instanceof CaseInstance caseInstance) {
-                        completeAfterCommit(ScopeTypes.CASE, caseInstance.getId(), null);
+                        String outcome = event instanceof FlowableCaseEndedEvent ended
+                                && FlowableCaseEndedEvent.ENDING_STATE_TERMINATED
+                                        .equals(ended.getEndingState())
+                                ? MlConstants.STATE_CANCELLED
+                                : MlConstants.STATE_COMPLETED;
+                        completeAfterCommit(ScopeTypes.CASE, caseInstance.getId(),
+                                null, MlConstants.LEVEL_CASE, caseInstance.getId(),
+                                "case:" + caseInstance.getId(), outcome);
+                    }
+                }
+                case STAGE_STARTED -> {
+                    if (entity instanceof PlanItemInstance stage) {
+                        onStageStarted(stage);
+                    }
+                }
+                case STAGE_ENDED -> {
+                    if (entity instanceof PlanItemInstance stage) {
+                        String outcome = event instanceof FlowableCaseStageEndedEvent ended
+                                && FlowableCaseStageEndedEvent.ENDING_STATE_TERMINATED
+                                        .equals(ended.getEndingState())
+                                ? MlConstants.STATE_CANCELLED
+                                : MlConstants.STATE_COMPLETED;
+                        completeAfterCommit(SlaRuntimeService.SCOPE_STAGE,
+                                stage.getId(), stage.getCompletedBy(),
+                                MlConstants.LEVEL_STAGE, stage.getCaseInstanceId(),
+                                stage.getPlanItemDefinitionId(), outcome);
                     }
                 }
                 default -> { /* not subscribed */ }
@@ -106,7 +144,10 @@ public class SlaCmmnEventListener implements FlowableEventListener {
         Instant createdAt = task.getCreateTime() == null ? Instant.now() : task.getCreateTime().toInstant();
         SlaInstanceEntity instance = runtimeService.createInstance(reference.key(), reference.version(),
                 new SlaRuntimeService.ScopeBinding(task.getTenantId(), ScopeTypes.TASK, task.getId(),
-                        task.getId(), null, task.getScopeId(), task.getAssignee(), createdAt));
+                        task.getId(), null, task.getScopeId(), task.getAssignee(), createdAt,
+                        MlConstants.LEVEL_TASK,
+                        task.getScopeId() != null ? task.getScopeId() : task.getId(),
+                        "task:" + task.getId()));
         if (instance.getCompletionDue() != null) {
             task.setDueDate(Date.from(instance.getCompletionDue()));
         }
@@ -127,7 +168,65 @@ public class SlaCmmnEventListener implements FlowableEventListener {
                         caseInstance.getId(), null, null, caseInstance.getId(),
                         caseInstance.getStartUserId(),
                         caseInstance.getStartTime() == null ? Instant.now()
-                                : caseInstance.getStartTime().toInstant()));
+                                : caseInstance.getStartTime().toInstant(),
+                        MlConstants.LEVEL_CASE, caseInstance.getId(),
+                        "case:" + caseInstance.getId()));
+    }
+
+    private void onStageStarted(PlanItemInstance stageInstance) {
+        if (stageInstance.getCaseDefinitionId() == null
+                || stageInstance.getPlanItemDefinitionId() == null) {
+            return;
+        }
+        CmmnModel model = cmmnRepositoryService
+                .getCmmnModel(stageInstance.getCaseDefinitionId());
+        if (model == null || model.getPrimaryCase() == null) {
+            return;
+        }
+        Stage stage = findStage(model.getPrimaryCase().getPlanModel(),
+                stageInstance.getPlanItemDefinitionId());
+        if (stage == null) {
+            return;
+        }
+        SlaReference reference = SlaReference.fromCmmn(stage.getExtensionElements());
+        if (reference == null || reference.key() == null) {
+            return;
+        }
+        Instant enteredAt = stageInstance.getLastStartedTime() != null
+                ? stageInstance.getLastStartedTime().toInstant()
+                : stageInstance.getCreateTime() != null
+                        ? stageInstance.getCreateTime().toInstant() : Instant.now();
+        runtimeService.createInstance(reference.key(), reference.version(),
+                new SlaRuntimeService.ScopeBinding(stageInstance.getTenantId(),
+                        SlaRuntimeService.SCOPE_STAGE, stageInstance.getId(),
+                        null, null, stageInstance.getCaseInstanceId(),
+                        stageInstance.getAssignee() != null
+                                ? stageInstance.getAssignee()
+                                : stageInstance.getStartUserId(),
+                        enteredAt, MlConstants.LEVEL_STAGE,
+                        stageInstance.getCaseInstanceId(),
+                        stageInstance.getPlanItemDefinitionId()));
+    }
+
+    private Stage findStage(Stage stage, String stageDefinitionId) {
+        if (stage == null) {
+            return null;
+        }
+        if (stageDefinitionId.equals(stage.getId())) {
+            return stage;
+        }
+        List<PlanItemDefinition> definitions = stage.getPlanItemDefinitions();
+        if (definitions != null) {
+            for (PlanItemDefinition definition : definitions) {
+                if (definition instanceof Stage subStage) {
+                    Stage found = findStage(subStage, stageDefinitionId);
+                    if (found != null) {
+                        return found;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private HumanTask findHumanTask(Stage stage, String taskDefinitionKey) {
@@ -155,9 +254,16 @@ public class SlaCmmnEventListener implements FlowableEventListener {
     /** SLA completion only after the engine transaction commits. */
     private void completeAfterCommit(String scopeType, String scopeId,
             String actor) {
+        completeAfterCommit(scopeType, scopeId, actor, null, null, null, null);
+    }
+
+    private void completeAfterCommit(String scopeType, String scopeId,
+            String actor, String clockLevel, String clockSubjectId,
+            String clockScopeKey, String clockOutcome) {
         AfterCommit.run(() -> {
             try {
-                runtimeService.onScopeCompleted(scopeType, scopeId, actor);
+                runtimeService.onScopeCompleted(scopeType, scopeId, actor,
+                        clockLevel, clockSubjectId, clockScopeKey, clockOutcome);
             } catch (Exception e) {
                 log.error("SLA completion failed for {} {}: {}",
                         scopeType, scopeId, e.getMessage(), e);

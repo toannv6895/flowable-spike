@@ -13,6 +13,7 @@ import com.example.spike.serviceregistry.domain.ParameterMapping;
 import com.example.spike.serviceregistry.domain.ServiceDefinition;
 import com.example.spike.serviceregistry.domain.ServiceRegistryException;
 import com.example.spike.serviceregistry.execution.OperationExecutor;
+import com.example.spike.sla.operationaltimeout.application.OperationalTimeoutCallTracker;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 
@@ -31,12 +32,15 @@ public class ServiceExecutionService {
     private final OutputSchemaValidator outputSchemaValidator;
     private final OutputMapper outputMapper;
     private final ExecutionLogger executionLogger;
+    private final OperationalTimeoutCallTracker timeoutTracker;
     private final Map<String, OperationExecutor> executorsByType;
 
     public ServiceExecutionService(ServiceDefinitionService definitionService, CurrentUserContext userContext,
                                    InputCollector inputCollector, InputValidator inputValidator,
                                    OutputSchemaValidator outputSchemaValidator, OutputMapper outputMapper,
-                                   ExecutionLogger executionLogger, List<OperationExecutor> executors) {
+                                   ExecutionLogger executionLogger,
+                                   OperationalTimeoutCallTracker timeoutTracker,
+                                   List<OperationExecutor> executors) {
         this.definitionService = definitionService;
         this.userContext = userContext;
         this.inputCollector = inputCollector;
@@ -44,6 +48,7 @@ public class ServiceExecutionService {
         this.outputSchemaValidator = outputSchemaValidator;
         this.outputMapper = outputMapper;
         this.executionLogger = executionLogger;
+        this.timeoutTracker = timeoutTracker;
         this.executorsByType = executors.stream()
                 .collect(Collectors.toMap(OperationExecutor::serviceType, Function.identity()));
     }
@@ -64,6 +69,30 @@ public class ServiceExecutionService {
                         List<ErrorMapping> errorMappings,
                         Function<String, Object> variableReader,
                         BiConsumer<String, Object> variableWriter) {
+        // AG-1: the engine service-task path is a machine call, so
+        // it runs under an operational timeout (register/heartbeat/
+        // complete/fail); a hung call is detected by the timeout
+        // scan instead of blocking invisibly.
+        String tenant = userContext.tenantOrDefault();
+        String actor = userContext.get() == null ? null
+                : userContext.get().userId();
+        timeoutTracker.track(tenant, actor, serviceKey, operationKey,
+                "SERVICE_CALL", serviceKey + ":" + operationKey,
+                () -> {
+                    executeTracked(serviceKey, operationKey, version,
+                            inputMappings, outputMappings, errorMappings,
+                            variableReader, variableWriter);
+                    return null;
+                });
+    }
+
+    private void executeTracked(String serviceKey, String operationKey,
+                                Integer version,
+                                List<ParameterMapping> inputMappings,
+                                List<ParameterMapping> outputMappings,
+                                List<ErrorMapping> errorMappings,
+                                Function<String, Object> variableReader,
+                                BiConsumer<String, Object> variableWriter) {
         String tenant = userContext.tenantOrDefault();
         long start = System.currentTimeMillis();
         ServiceDefinition definition = definitionService.getRequired(tenant, serviceKey, version);

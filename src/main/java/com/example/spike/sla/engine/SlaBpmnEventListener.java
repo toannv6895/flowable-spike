@@ -5,6 +5,7 @@ import java.util.Date;
 
 import com.example.spike.sla.application.SlaRuntimeService;
 import com.example.spike.sla.domain.ScopeTypes;
+import com.example.spike.sla.multilevel.domain.MlConstants;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import jakarta.annotation.PostConstruct;
 import org.flowable.bpmn.model.BpmnModel;
@@ -28,6 +29,11 @@ import org.springframework.stereotype.Component;
  * Hooks SLA lifecycle into BPMN task/process events without forking the
  * engine. SLA failures are logged and audited by the runtime service; they
  * do not break process execution (deploy-time validation is the gate).
+ * AG-1 multilevel wiring: PROCESS_STARTED opens the PROCESS clock, a
+ * user task carrying an {@code sla:reference} opens the STEP clock for
+ * that task (overriding the PROCESS clock while it runs), task
+ * completion closes the STEP clock and process end closes every clock
+ * still active for the process instance.
  */
 @Component
 public class SlaBpmnEventListener implements FlowableEventListener {
@@ -76,11 +82,18 @@ public class SlaBpmnEventListener implements FlowableEventListener {
                 }
                 case PROCESS_STARTED -> onProcessStarted((ProcessInstance) entity);
                 case PROCESS_COMPLETED, PROCESS_CANCELLED -> {
-                    if (entity instanceof ProcessInstance processInstance) {
-                        completeAfterCommit(ScopeTypes.BPMN, processInstance.getProcessInstanceId(), null);
-                    } else if (event instanceof FlowableEngineEvent engineEvent) {
-                        completeAfterCommit(ScopeTypes.BPMN,
-                                engineEvent.getProcessInstanceId(), null);
+                    String outcome = event.getType()
+                            == FlowableEngineEventType.PROCESS_CANCELLED
+                            ? MlConstants.STATE_CANCELLED
+                            : MlConstants.STATE_COMPLETED;
+                    String processInstanceId = entity instanceof ProcessInstance pi
+                            ? pi.getProcessInstanceId()
+                            : event instanceof FlowableEngineEvent engineEvent
+                                    ? engineEvent.getProcessInstanceId() : null;
+                    if (processInstanceId != null) {
+                        completeAfterCommit(ScopeTypes.BPMN, processInstanceId,
+                                null, MlConstants.LEVEL_PROCESS, processInstanceId,
+                                "process:" + processInstanceId, outcome);
                     }
                 }
                 default -> { /* not subscribed */ }
@@ -110,7 +123,9 @@ public class SlaBpmnEventListener implements FlowableEventListener {
         SlaInstanceEntity instance = runtimeService.createInstance(reference.key(), reference.version(),
                 new SlaRuntimeService.ScopeBinding(task.getTenantId(), ScopeTypes.TASK, task.getId(),
                         task.getId(), task.getProcessInstanceId(), ((Task) task).getScopeId(),
-                        task.getAssignee(), createdAt));
+                        task.getAssignee(), createdAt,
+                        MlConstants.LEVEL_STEP, task.getProcessInstanceId(),
+                        "step:" + task.getId()));
         if (instance.getCompletionDue() != null) {
             task.setDueDate(Date.from(instance.getCompletionDue()));
         }
@@ -132,15 +147,25 @@ public class SlaBpmnEventListener implements FlowableEventListener {
                         processInstance.getProcessInstanceId(), null,
                         processInstance.getStartUserId(),
                         processInstance.getStartTime() == null ? Instant.now()
-                                : processInstance.getStartTime().toInstant()));
+                                : processInstance.getStartTime().toInstant(),
+                        MlConstants.LEVEL_PROCESS,
+                        processInstance.getProcessInstanceId(),
+                        "process:" + processInstance.getProcessInstanceId()));
     }
 
     /** SLA completion only after the engine transaction commits. */
     private void completeAfterCommit(String scopeType, String scopeId,
             String actor) {
+        completeAfterCommit(scopeType, scopeId, actor, null, null, null, null);
+    }
+
+    private void completeAfterCommit(String scopeType, String scopeId,
+            String actor, String clockLevel, String clockSubjectId,
+            String clockScopeKey, String clockOutcome) {
         AfterCommit.run(() -> {
             try {
-                runtimeService.onScopeCompleted(scopeType, scopeId, actor);
+                runtimeService.onScopeCompleted(scopeType, scopeId, actor,
+                        clockLevel, clockSubjectId, clockScopeKey, clockOutcome);
             } catch (Exception e) {
                 log.error("SLA completion failed for {} {}: {}",
                         scopeType, scopeId, e.getMessage(), e);

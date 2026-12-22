@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.example.spike.sla.domain.ActionTypes;
 import com.example.spike.sla.domain.AuditEventTypes;
 import com.example.spike.sla.domain.CalendarTypes;
 import com.example.spike.sla.domain.ErrorCodes;
@@ -25,10 +26,16 @@ import com.example.spike.sla.domain.WorkingSchedule;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
+import com.example.spike.sla.multilevel.api.MlRequests;
+import com.example.spike.sla.multilevel.application.MlClockLifecycleFacade;
+import com.example.spike.sla.multilevel.domain.MlConstants;
+import tools.jackson.databind.JsonNode;
 import org.flowable.engine.TaskService;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.identitylink.api.IdentityLink;
 import org.flowable.task.api.Task;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +48,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class SlaRuntimeService {
 
+    private static final Logger log =
+            LoggerFactory.getLogger(SlaRuntimeService.class);
+
+    /** Scope type for a CMMN stage plan item (level STAGE clock). */
+    public static final String SCOPE_STAGE = MlConstants.LEVEL_STAGE;
+
     private final SlaDefinitionService definitionService;
     private final HolidayCalendarService holidayCalendarService;
     private final BusinessCalendarEngine calendarEngine;
@@ -52,6 +65,7 @@ public class SlaRuntimeService {
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
     private final List<SlaBusinessCalendar> customCalendars;
+    private final MlClockLifecycleFacade clockFacade;
     private final String defaultTimezone;
 
     public SlaRuntimeService(SlaDefinitionService definitionService,
@@ -65,6 +79,7 @@ public class SlaRuntimeService {
                              TaskService taskService,
                              CmmnTaskService cmmnTaskService,
                              List<SlaBusinessCalendar> customCalendars,
+                             MlClockLifecycleFacade clockFacade,
                              @Value("${sla.default-timezone:" + SlaDefaults.DEFAULT_TIMEZONE + "}")
                              String defaultTimezone) {
         this.definitionService = definitionService;
@@ -78,19 +93,57 @@ public class SlaRuntimeService {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.customCalendars = customCalendars == null ? List.of() : customCalendars;
+        this.clockFacade = clockFacade;
         this.defaultTimezone = defaultTimezone;
     }
 
-    /** Scope a new SLA instance binds to. */
+    /**
+     * Scope a new SLA instance binds to. {@code clockLevel} /
+     * {@code clockSubjectId} / {@code clockScopeKey} name the
+     * multilevel clock opened for this scope (AG-1): subject is the
+     * case id for CASE/STAGE/TASK clocks (what the case panel
+     * reads) and the process instance id for PROCESS/STEP clocks;
+     * scopeKey is stable per scope definition for STAGE (re-entry
+     * opens the next run) and per scope instance otherwise. Null
+     * coordinates are derived from the scope fields.
+     */
     public record ScopeBinding(String tenantId, String scopeType, String scopeId, String taskId,
                                String processInstanceId, String caseInstanceId, String initialAssignee,
-                               Instant createdAt) {
+                               Instant createdAt, String clockLevel, String clockSubjectId,
+                               String clockScopeKey) {
+
+        public ScopeBinding(String tenantId, String scopeType, String scopeId, String taskId,
+                            String processInstanceId, String caseInstanceId,
+                            String initialAssignee, Instant createdAt) {
+            this(tenantId, scopeType, scopeId, taskId, processInstanceId,
+                    caseInstanceId, initialAssignee, createdAt, null, null, null);
+        }
+    }
+
+    /** Multilevel clock coordinates for one runtime scope. */
+    record ClockCoordinates(String level, String subjectId, String scopeKey) {
     }
 
     @Transactional
     public SlaInstanceEntity createInstance(String definitionKey, Integer versionPin, ScopeBinding binding) {
         String tenant = binding.tenantId() == null || binding.tenantId().isBlank()
                 ? SlaDefaults.DEFAULT_TENANT : binding.tenantId();
+        // Producer retry (engine event redelivery / command retry):
+        // the same scope + definition already has a live instance,
+        // return it instead of duplicating instance, timers and the
+        // multilevel clock. A completed instance does not block a
+        // genuine re-entry, which arrives under a new scope id.
+        SlaInstanceEntity existing = instanceRepository
+                .findFirstByScopeTypeAndScopeIdOrderByIdDesc(
+                        binding.scopeType(), binding.scopeId())
+                .filter(i -> tenant.equals(i.getTenantId())
+                        && definitionKey != null
+                        && definitionKey.equals(i.getDefinitionKey())
+                        && !InstanceStates.COMPLETED.equals(i.getState()))
+                .orElse(null);
+        if (existing != null) {
+            return existing;
+        }
         SlaDefinition definition = definitionService.getRequired(tenant, definitionKey, versionPin);
         Instant createdAt = binding.createdAt() == null ? Instant.now() : binding.createdAt();
 
@@ -140,6 +193,7 @@ public class SlaRuntimeService {
                     binding.initialAssignee());
         }
         scheduleTimers(instance, definition);
+        enterMultilevelClock(instance, definition, binding, schedule, holidays, zone);
         return instance;
     }
 
@@ -177,10 +231,31 @@ public class SlaRuntimeService {
     // would never commit (W3-SLA-3).
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void onScopeCompleted(String scopeType, String scopeId, String actor) {
+        onScopeCompleted(scopeType, scopeId, actor, null, null, null, null);
+    }
+
+    /**
+     * Scope ended. The clock coordinates are explicit for STAGE
+     * scopes (the stage definition id is not stored on the classic
+     * instance); other scopes derive them from the instance.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public void onScopeCompleted(String scopeType, String scopeId, String actor,
+                                 String clockLevel, String clockSubjectId,
+                                 String clockScopeKey, String clockOutcome) {
         SlaInstanceEntity instance = ScopeTypes.TASK.equals(scopeType)
                 ? instanceRepository.findFirstByTaskIdOrderByIdDesc(scopeId).orElse(null)
                 : instanceRepository.findFirstByScopeTypeAndScopeIdOrderByIdDesc(scopeType, scopeId).orElse(null);
-        if (instance == null || InstanceStates.COMPLETED.equals(instance.getState())) {
+        if (instance == null) {
+            // No classic instance (definition tracked neither
+            // reaction nor completion, or already cleaned up): the
+            // clock coordinates, when the producer knows them, are
+            // still closed so no clock outlives its scope.
+            exitMultilevelClock(null, scopeType, scopeId, actor,
+                    clockLevel, clockSubjectId, clockScopeKey, clockOutcome);
+            return;
+        }
+        if (InstanceStates.COMPLETED.equals(instance.getState())) {
             return;
         }
         SlaDefinition definition = definitionService.fromJson(instance.getDefinitionSnapshot());
@@ -193,6 +268,8 @@ public class SlaRuntimeService {
         instance.setCompletionActor(actor);
         instanceRepository.save(instance);
         audit(instance, AuditEventTypes.COMPLETED, actor, null);
+        exitMultilevelClock(instance, scopeType, scopeId, actor,
+                clockLevel, clockSubjectId, clockScopeKey, clockOutcome);
     }
 
     @Transactional
@@ -579,6 +656,223 @@ public class SlaRuntimeService {
             return instanceRepository.findByTenantIdAndStateOrderByIdDesc(tenant, state);
         }
         return instanceRepository.findByTenantIdOrderByIdDesc(tenant);
+    }
+
+
+    // ------------------------------------------------------------------
+    // Multilevel clock wiring (AG-1): every SLA definition reference
+    // that creates a runtime instance also opens the independent
+    // CASE/STAGE/PROCESS/STEP/TASK clock for that scope, and scope
+    // end closes it. Deadline derives from the completion due (or
+    // the reaction due for reaction-only definitions), Goal from
+    // the reaction due when it precedes the deadline.
+    // ------------------------------------------------------------------
+
+    private void enterMultilevelClock(SlaInstanceEntity instance,
+                                      SlaDefinition definition,
+                                      ScopeBinding binding,
+                                      WorkingSchedule schedule,
+                                      HolidayCalendar holidays, ZoneId zone) {
+        Instant deadlineDue = instance.getCompletionDue() != null
+                ? instance.getCompletionDue() : instance.getReactionDue();
+        if (deadlineDue == null) {
+            // slaType=none: nothing to measure, no clock. The
+            // classic instance still runs its lifecycle steps.
+            return;
+        }
+        ClockCoordinates coordinates = coordinatesOf(binding, instance);
+        String preset = clockPresetOf(definition);
+        boolean presetSchedule = preset != null;
+        long deadlineMinutes = clockMinutes(instance.getCreatedAt(), deadlineDue,
+                presetSchedule, schedule, holidays, zone);
+        if (deadlineMinutes < 1 || deadlineMinutes > MlConstants.MAX_MINUTES) {
+            audit(instance, AuditEventTypes.ACTION_FAILED, binding.initialAssignee(),
+                    "multilevel clock skipped: deadlineMinutes=" + deadlineMinutes
+                            + " outside 1.." + MlConstants.MAX_MINUTES);
+            return;
+        }
+        Long goalMinutes = null;
+        if (instance.getCompletionDue() != null
+                && SlaTypes.tracksReaction(definition.effectiveSlaType())) {
+            // Goal = reaction target. The classic instance only
+            // materialises reactionDue for TASK scope, so for
+            // CASE/STAGE/PROCESS/STEP derive it from the definition
+            // reaction value directly.
+            long goal;
+            if (instance.getReactionDue() != null
+                    && instance.getReactionDue().isBefore(instance.getCompletionDue())) {
+                goal = clockMinutes(instance.getCreatedAt(),
+                        instance.getReactionDue(), presetSchedule, schedule,
+                        holidays, zone);
+            } else if (instance.getReactionDue() == null) {
+                try {
+                    Duration reaction = dueDuration(
+                            definition.inProgressStartDueDateValue(),
+                            definition.inProgressStartDueDateExpression(),
+                            definition.inProgressStartDueDateTimeUnit(), schedule,
+                            actionExecutor.context(instance,
+                                    binding.initialAssignee()));
+                    goal = (reaction.getSeconds() + 59) / 60;
+                } catch (RuntimeException e) {
+                    goal = 0;
+                }
+            } else {
+                goal = 0;
+            }
+            if (goal >= 1 && goal < deadlineMinutes) {
+                goalMinutes = goal;
+            }
+        }
+        clockFacade.enter(instance.getTenantId(), binding.initialAssignee(),
+                new MlRequests.CreateClock(
+                        coordinates.subjectId(), null, null,
+                        coordinates.level(), coordinates.scopeKey(),
+                        instance.getTaskId(), MlConstants.ANCHOR_SELF,
+                        goalMinutes == null ? null : String.valueOf(goalMinutes),
+                        String.valueOf(deadlineMinutes),
+                        null, null, null,
+                        presetSchedule ? preset : CalendarTypes.ALWAYS,
+                        instance.getTimezone(),
+                        // Only pass the holiday key when the tenant
+                        // calendar exists; the multilevel resolver
+                        // fails closed on an unknown key.
+                        holidays == null ? null : definition.holidayCalendarKey(),
+                        null, clockRecipientOf(definition, binding),
+                        null, null, instance.getCreatedAt()));
+    }
+
+    /**
+     * Close the clock(s) of an ended scope. CASE/PROCESS end closes
+     * every still-active clock of the subject (child stage/step/
+     * task scopes ended with it). A close failure is audited on the
+     * classic instance and logged, never silently dropped, and does
+     * not roll back the classic completion (facade exit runs in its
+     * own transaction).
+     */
+    private void exitMultilevelClock(SlaInstanceEntity instance, String scopeType,
+                                     String scopeId, String actor,
+                                     String clockLevel, String clockSubjectId,
+                                     String clockScopeKey, String clockOutcome) {
+        ClockCoordinates coordinates = clockLevel != null
+                ? new ClockCoordinates(clockLevel, clockSubjectId, clockScopeKey)
+                : instance == null ? null
+                        : coordinatesOf(null, instance);
+        if (coordinates == null || coordinates.subjectId() == null) {
+            return;
+        }
+        String tenant = instance == null ? SlaDefaults.DEFAULT_TENANT
+                : instance.getTenantId();
+        String outcome = clockOutcome != null
+                && MlConstants.CLOSED_STATES.contains(clockOutcome)
+                ? clockOutcome : MlConstants.STATE_COMPLETED;
+        try {
+            if (MlConstants.LEVEL_CASE.equals(coordinates.level())
+                    || MlConstants.LEVEL_PROCESS.equals(coordinates.level())) {
+                clockFacade.exitAll(tenant, actor, coordinates.subjectId(),
+                        outcome, Instant.now());
+            } else {
+                clockFacade.exit(tenant, actor, coordinates.subjectId(),
+                        coordinates.level(), coordinates.scopeKey(),
+                        outcome, Instant.now());
+            }
+        } catch (RuntimeException e) {
+            log.error("Multilevel clock exit failed for {} {} level={} subject={}: {}",
+                    scopeType, scopeId, coordinates.level(),
+                    coordinates.subjectId(), e.getMessage(), e);
+            if (instance != null) {
+                audit(instance, AuditEventTypes.ACTION_FAILED, actor,
+                        "multilevel clock exit failed level="
+                                + coordinates.level() + " scope="
+                                + coordinates.scopeKey() + ": " + e.getMessage());
+            }
+        }
+    }
+
+    private ClockCoordinates coordinatesOf(ScopeBinding binding,
+                                           SlaInstanceEntity instance) {
+        if (binding != null && binding.clockLevel() != null) {
+            return new ClockCoordinates(binding.clockLevel(),
+                    binding.clockSubjectId(), binding.clockScopeKey());
+        }
+        return switch (instance.getScopeType()) {
+            case ScopeTypes.CASE -> new ClockCoordinates(MlConstants.LEVEL_CASE,
+                    instance.getScopeId(), "case:" + instance.getScopeId());
+            case ScopeTypes.BPMN -> new ClockCoordinates(MlConstants.LEVEL_PROCESS,
+                    instance.getScopeId(), "process:" + instance.getScopeId());
+            case SCOPE_STAGE -> new ClockCoordinates(MlConstants.LEVEL_STAGE,
+                    instance.getCaseInstanceId(), instance.getScopeId());
+            default -> instance.getProcessInstanceId() != null
+                    // BPMN user task = process step.
+                    ? new ClockCoordinates(MlConstants.LEVEL_STEP,
+                            instance.getProcessInstanceId(),
+                            "step:" + instance.getTaskId())
+                    // CMMN human task = work task of the case.
+                    : new ClockCoordinates(MlConstants.LEVEL_TASK,
+                            instance.getCaseInstanceId() != null
+                                    ? instance.getCaseInstanceId()
+                                    : instance.getTaskId(),
+                            "task:" + instance.getTaskId());
+        };
+    }
+
+    /**
+     * Multilevel calendar preset representing the definition
+     * calendar, or null when the definition calendar (custom
+     * intervals / custom calendar) has no preset: the clock then
+     * runs 24_7 with wall-clock minutes so its deadline instant
+     * still matches the classic completion due.
+     */
+    private String clockPresetOf(SlaDefinition definition) {
+        return switch (definition.effectiveCalendarType()) {
+            case CalendarTypes.ALWAYS -> CalendarTypes.ALWAYS;
+            case CalendarTypes.WORKING_WEEK -> definition.workingWeekIntervals() == null
+                    || definition.workingWeekIntervals().isEmpty()
+                    ? (CalendarTypes.PRESETS.contains(definition.businessCalendarValue())
+                            ? definition.businessCalendarValue() : null)
+                    : null;
+            default -> null;
+        };
+    }
+
+    private long clockMinutes(Instant from, Instant due, boolean business,
+                              WorkingSchedule schedule, HolidayCalendar holidays,
+                              ZoneId zone) {
+        long seconds = business
+                ? calendarEngine.workingSecondsBetween(from, due, zone, schedule,
+                        holidays)
+                : Duration.between(from, due).getSeconds();
+        return (seconds + 59) / 60;
+    }
+
+    /**
+     * Clock recipient: the static assignee of the first escalation
+     * assignment step (the reassign target at the deadline), else
+     * the initial assignee (notified at the goal).
+     */
+    private String clockRecipientOf(SlaDefinition definition, ScopeBinding binding) {
+        for (SlaDefinition.EscalationStep step : definition.safeEscalation()) {
+            if (!ActionTypes.ASSIGNMENT.equals(step.action())
+                    || step.actionConfig() == null) {
+                continue;
+            }
+            JsonNode payload = step.actionConfig()
+                    .get(ActionTypes.PAYLOAD_ASSIGNMENT);
+            if (payload == null || !payload.isArray()) {
+                continue;
+            }
+            for (JsonNode entry : payload) {
+                JsonNode type = entry.get("type");
+                JsonNode selection = entry.get("selection");
+                JsonNode value = entry.get("value");
+                if (type != null && "assignee".equals(type.asString())
+                        && (selection == null
+                                || ActionTypes.SELECTION_STATIC.equals(selection.asString()))
+                        && value != null && !value.asString().isBlank()) {
+                    return value.asString();
+                }
+            }
+        }
+        return binding.initialAssignee();
     }
 
     private void audit(SlaInstanceEntity instance, String eventType, String actor, String detail) {

@@ -33,6 +33,7 @@ public final class ProblemIds {
     public static final String INVALID_SUSPEND_ROLE = "invalidSuspendRole";
     public static final String INVALID_SUSPEND_TIME_LIMIT = "invalidSuspendTimeLimit";
     public static final String INVALID_STEP_CONFIG = "invalidStepConfig";
+    public static final String DUPLICATE_STEP_ID = "duplicateStepId";
     public static final String INVALID_DEFINITION = "invalidDefinition";
     public static final String INVALID_TIMEZONE = "invalidTimezone";
     // Preview-only problem ids (due-date preview endpoint).

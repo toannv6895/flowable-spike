@@ -45,18 +45,47 @@ public final class SlaPhase1Views {
                             String state, int urgency,
                             List<UrgencyComponent> breakdown,
                             Instant nearestDue, Long minutesRemaining,
-                            boolean overdue) {
+                            boolean overdue, String rankingReason) {
     }
 
+    /** {@code scanTruncated}: the DB scan cap was hit, so ranking
+     *  covered the earliest-due open instances only (AG-3). */
     public record UrgencyInbox(String tenantId, Instant generatedAt,
                                int atRiskWithinHours, int limit,
-                               boolean hasMore,
+                               boolean hasMore, boolean scanTruncated,
                                List<InboxItem> items) {
     }
 
-    /** Reaction/completion duration percentiles (minutes). */
+    /**
+     * Reaction/completion duration percentiles (minutes), wall-clock
+     * and business-time. Denominators are explicit: {@code sampleCount}
+     * counts instances with a recorded actual at/after creation (the
+     * wall-clock sample); {@code businessSampleCount} counts the subset
+     * whose definition snapshot calendar could be resolved, and
+     * {@code businessExcludedCount} the rest (missing/unparseable
+     * snapshot or unknown custom calendar — excluded, never silently
+     * counted as wall-clock). Business minutes use the instance's own
+     * snapshot calendar (working week/preset/custom + holiday calendar
+     * + timezone) minus the business time inside recorded suspend
+     * intervals (audit SUSPENDED/RESUMED pairs — never wall-clock
+     * suspended seconds, F-11; instances whose suspend intervals
+     * cannot be reconstructed are business-excluded). Percentiles are
+     * nearest-rank; null when the sample is empty.
+     */
     public record DurationPercentiles(long sampleCount, Long p50Minutes,
-                                      Long p95Minutes) {
+                                      Long p95Minutes, Long p99Minutes,
+                                      long businessSampleCount,
+                                      long businessExcludedCount,
+                                      Long businessP50Minutes,
+                                      Long businessP95Minutes,
+                                      Long businessP99Minutes) {
+    }
+
+    /** Risk-scan outcome: detected vs published vs deduped counts. */
+    public record RiskScan(String tenantId, Instant generatedAt,
+                           int atRiskWithinHours, int atRiskDetected,
+                           int breachesDetected, int eventsPublished,
+                           int eventsDeduped, boolean scanTruncated) {
     }
 
     /** Recent SLA audit row via unified audit / Quickwit projection. */
@@ -76,6 +105,13 @@ public final class SlaPhase1Views {
      * PostgreSQL source, "projection" for Quickwit (lag unknown, never
      * claimed live) and "unavailable" on audit failure;
      * {@code auditHasMore} passes the audit search paging through.
+     * {@code auditProjectionEnabled} says whether the Quickwit
+     * projection is switched on at all; {@code auditStale} is true
+     * whenever the audit part is not read live from PostgreSQL
+     * (projection lag is unknown, or audit unavailable) — the API
+     * never claims projection data is live. {@code riskEventsPublished}
+     * / {@code riskEventsDeduped} report the at-risk/breach detection
+     * pass this overview ran (deduped, so repeat opens publish 0).
      */
     public record Overview(String tenantId, Instant generatedAt,
                            SlaDashboardView dashboard,
@@ -85,6 +121,11 @@ public final class SlaPhase1Views {
                            DurationPercentiles completionDuration,
                            String auditSource, boolean auditDegraded,
                            boolean auditHasMore, String auditFreshness,
-                           List<AuditEvent> recentAuditEvents) {
+                           List<AuditEvent> recentAuditEvents,
+                           boolean auditProjectionEnabled,
+                           boolean auditStale,
+                           int riskEventsPublished,
+                           int riskEventsDeduped,
+                           boolean scanTruncated) {
     }
 }

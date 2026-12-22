@@ -143,6 +143,50 @@ public class WorkController {
                 identity.groups(), taskId);
     }
 
+    /**
+     * Get Next Work: highest-urgency claimable task for the caller
+     * (see WorkTaskService.getNextWork). Body optional:
+     * {minUrgency 0..100, queue candidate-group, claim default true;
+     * claim=false peeks without taking the task}.
+     */
+    @PostMapping(ApiPaths.NEXT_WORK)
+    public Map<String, Object> nextWork(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) Map<String, Object> body) {
+        var identity = requireAccess(user, tenant, groups);
+        Map<String, Object> request = body == null ? Map.of() : body;
+        // Strict typing (QA2-13): a string "false" must never claim,
+        // a numeric queue must never be silently ignored, and a
+        // fractional minUrgency must never truncate.
+        Integer minUrgency = null;
+        Object minUrgencyValue = request.get("minUrgency");
+        if (minUrgencyValue != null) {
+            if (!(minUrgencyValue instanceof Number n)
+                    || n.doubleValue() != Math.floor(n.doubleValue())) {
+                throw new WorkException(ErrorCodes.TASK_FILTER_INVALID,
+                        400, "minUrgency must be a number 0..100");
+            }
+            minUrgency = n.intValue();
+        }
+        Object queueValue = request.get("queue");
+        if (queueValue != null && !(queueValue instanceof String)) {
+            throw new WorkException(ErrorCodes.TASK_FILTER_INVALID, 422,
+                    "queue must be a string");
+        }
+        String queue = (String) queueValue;
+        Object claimValue = request.get("claim");
+        if (claimValue != null && !(claimValue instanceof Boolean)) {
+            throw new WorkException(ErrorCodes.TASK_FILTER_INVALID, 422,
+                    "claim must be a boolean");
+        }
+        boolean claim = claimValue == null || (Boolean) claimValue;
+        return taskService.getNextWork(identity.effectiveTenant(),
+                identity.userId(), identity.groups(), minUrgency, queue,
+                claim);
+    }
+
     @GetMapping(ApiPaths.PROCESS_INSTANCES)
     public Map<String, Object> processInstances(
             @RequestParam(required = false, defaultValue = "0") int start,

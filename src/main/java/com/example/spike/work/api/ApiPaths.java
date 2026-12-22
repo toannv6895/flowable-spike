@@ -5,6 +5,7 @@ public final class ApiPaths {
     public static final String BASE = "/api/work";
     public static final String TASKS = "/tasks";
     public static final String TASK_CLAIM = "/tasks/{taskId}/claim";
+    public static final String NEXT_WORK = "/tasks/next";
     public static final String TASK_DETAIL = "/tasks/{taskId}";
     public static final String TASK_ACTIONS = "/tasks/{taskId}/actions";
     public static final String TASK_SUBTASKS = "/tasks/{taskId}/subtasks";

@@ -14,6 +14,30 @@ public final class Phase1Constants {
             "/escalation-templates/expand";
     public static final String PATH_URGENCY_INBOX = "/urgency/inbox";
     public static final String PATH_OVERVIEW = "/dashboard/overview";
+    public static final String PATH_RISK_SCAN = "/dashboard/risk-scan";
+
+    /**
+     * At-risk event dedupe window: one event per (tenant, instance,
+     * milestone) per window bucket, so opening the overview repeatedly
+     * never spams consumers/audit; a still-at-risk instance re-notifies
+     * once per window. Breach-observed is once per instance+milestone
+     * for the life of the process (the core already audits the breach
+     * itself when it happens).
+     */
+    public static final long RISK_DEDUPE_WINDOW_MINUTES = 60;
+    public static final String MILESTONE_AT_RISK_REACTION =
+            "AT_RISK_REACTION";
+    public static final String MILESTONE_AT_RISK_COMPLETION =
+            "AT_RISK_COMPLETION";
+    public static final String MILESTONE_BREACHED_REACTION =
+            "BREACHED_REACTION";
+    public static final String MILESTONE_BREACHED_COMPLETION =
+            "BREACHED_COMPLETION";
+    /** Unified-audit actions for risk events (category CONFIG/sla). */
+    public static final String AUDIT_ACTION_AT_RISK =
+            "sla.at_risk_detected";
+    public static final String AUDIT_ACTION_BREACH_OBSERVED =
+            "sla.breach_observed";
 
     /** Internal event contract version (see events package). */
     public static final int EVENT_VERSION = 1;
@@ -42,6 +66,14 @@ public final class Phase1Constants {
     public static final int URGENCY_CAP = 100;
     public static final int DEFAULT_INBOX_LIMIT = 50;
     public static final int MAX_INBOX_LIMIT = 200;
+    /**
+     * Explicit DB-side scan caps (AG-3): overview/inbox/risk reads
+     * never load a tenant's whole history. Beyond the cap the
+     * response flags {@code scanTruncated} instead of silently
+     * presenting partial numbers as exact.
+     */
+    public static final int OVERVIEW_SCAN_CAP = 10_000;
+    public static final int INBOX_SCAN_CAP = 5_000;
     public static final int RECENT_AUDIT_LIMIT = 20;
     public static final int RECENT_BREACH_LIMIT = 20;
     public static final int AT_RISK_LIMIT = 50;

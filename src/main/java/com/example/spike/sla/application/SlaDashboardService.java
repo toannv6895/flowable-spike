@@ -14,6 +14,7 @@ import com.example.spike.sla.domain.InstanceStates;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,14 +25,19 @@ import org.springframework.transaction.annotation.Transactional;
  * state); at-risk = ACTIVE, not yet breached, whose nearest pending due
  * (reaction while unreacted, otherwise completion) is overdue or falls
  * within the at-risk window. Suspended instances are not at-risk (their
- * clock is frozen). Aggregation is in-memory over the tenant's instances —
- * fine at spike scale; a reporting store is the scale-out path.
+ * clock is frozen). Aggregation is in-memory over a DB-capped scan
+ * (AG-3, same cap as the overview): fetch cap+1 rows so truncation is
+ * detected exactly and flagged via {@code scanTruncated} instead of
+ * presenting partial KPIs as exact; a reporting store is the
+ * scale-out path.
  */
 @Service
 public class SlaDashboardService {
 
     public static final int DEFAULT_AT_RISK_WITHIN_HOURS = 4;
     public static final int MAX_AT_RISK_WITHIN_HOURS = 24 * 30;
+    /** DB scan cap, aligned with the overview scan cap (AG-3). */
+    public static final int SCAN_CAP = 10_000;
     static final int AT_RISK_LIMIT = 50;
     static final int RECENT_BREACH_LIMIT = 20;
     static final String DUE_REACTION = "REACTION";
@@ -57,7 +63,12 @@ public class SlaDashboardService {
                 ? DEFAULT_AT_RISK_WITHIN_HOURS
                 : Math.max(0, Math.min(MAX_AT_RISK_WITHIN_HOURS, atRiskWithinHours));
         Instant riskHorizon = now.plus(Duration.ofHours(windowHours));
-        List<SlaInstanceEntity> instances = instanceRepository.findByTenantIdOrderByIdDesc(tenantId);
+        List<SlaInstanceEntity> scanned = instanceRepository
+                .findByTenantIdOrderByIdDesc(tenantId,
+                        PageRequest.of(0, SCAN_CAP + 1));
+        boolean scanTruncated = scanned.size() > SCAN_CAP;
+        List<SlaInstanceEntity> instances = scanTruncated
+                ? scanned.subList(0, SCAN_CAP) : scanned;
 
         Counts total = new Counts();
         Map<String, Counts> byDefinition = new LinkedHashMap<>();
@@ -82,9 +93,9 @@ public class SlaDashboardService {
 
         List<SlaDashboardView.RecentBreach> recentBreaches = auditRepository
                 .findByTenantIdAndEventTypeInOrderByIdDesc(tenantId,
-                        List.of(AuditEventTypes.REACTION_BREACHED, AuditEventTypes.COMPLETION_BREACHED))
+                        List.of(AuditEventTypes.REACTION_BREACHED, AuditEventTypes.COMPLETION_BREACHED),
+                        PageRequest.of(0, RECENT_BREACH_LIMIT))
                 .stream()
-                .limit(RECENT_BREACH_LIMIT)
                 .map(e -> new SlaDashboardView.RecentBreach(e.getId(), e.getSlaInstanceId(),
                         definitionKeyByInstance.get(e.getSlaInstanceId()), e.getEventType(),
                         e.getDetail(), e.getCreatedAt()))
@@ -110,7 +121,7 @@ public class SlaDashboardService {
                         .sorted(Comparator.comparing(SlaDashboardView.ByScope::scopeType))
                         .toList(),
                 atRisk.stream().limit(AT_RISK_LIMIT).toList(),
-                recentBreaches);
+                recentBreaches, scanTruncated);
     }
 
     private SlaDashboardView.AtRisk atRiskOf(SlaInstanceEntity instance, boolean breached,

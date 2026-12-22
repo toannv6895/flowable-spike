@@ -86,10 +86,19 @@ public class SlaDefinitionValidator {
                     "Missing reaction (in-progress start) time configuration", problems);
         }
         validateSuspend(content, problems);
-        validateSteps(tenantId, content.get("initializationDefinitions"), problems);
-        validateSteps(tenantId, content.get("assignmentDefinitions"), problems);
-        validateSteps(tenantId, content.get("completionDefinitions"), problems);
-        validateEscalationSteps(tenantId, content.get("escalationDefinitions"), problems);
+        // Step ids share one namespace per definition (fired ids are
+        // stored comma-separated): duplicates shadow later steps at
+        // runtime, so validate/deploy must reject them (QA2-12).
+        java.util.Set<String> seenStepIds = new java.util.HashSet<>();
+        validateSteps(tenantId, content.get("initializationDefinitions"),
+                problems, seenStepIds);
+        validateSteps(tenantId, content.get("assignmentDefinitions"),
+                problems, seenStepIds);
+        validateSteps(tenantId, content.get("completionDefinitions"),
+                problems, seenStepIds);
+        validateEscalationSteps(tenantId,
+                content.get("escalationDefinitions"), problems,
+                seenStepIds);
         return problems;
     }
 
@@ -252,7 +261,9 @@ public class SlaDefinitionValidator {
         }
     }
 
-    private void validateSteps(String tenantId, JsonNode steps, List<ValidationProblem> problems) {
+    private void validateSteps(String tenantId, JsonNode steps,
+                               List<ValidationProblem> problems,
+                               java.util.Set<String> seenStepIds) {
         if (steps == null || steps.isNull()) {
             return;
         }
@@ -261,11 +272,38 @@ public class SlaDefinitionValidator {
             return;
         }
         for (JsonNode step : steps) {
+            if (step != null && step.isObject()) {
+                checkStepId(text(step, "stepId"), problems, seenStepIds);
+            }
             validateStep(tenantId, step, problems);
         }
     }
 
-    private void validateEscalationSteps(String tenantId, JsonNode steps, List<ValidationProblem> problems) {
+    private void checkStepId(String stepId,
+                             List<ValidationProblem> problems,
+                             java.util.Set<String> seenStepIds) {
+        if (isBlank(stepId)) {
+            return;
+        }
+        String id = stepId.trim();
+        if (id.contains(",") || id.chars().anyMatch(
+                Character::isWhitespace)) {
+            problems.add(ValidationProblem.of(
+                    ProblemIds.INVALID_STEP_CONFIG,
+                    "stepId must not contain commas or whitespace: "
+                            + id));
+            return;
+        }
+        if (!seenStepIds.add(id)) {
+            problems.add(ValidationProblem.of(
+                    ProblemIds.DUPLICATE_STEP_ID,
+                    "Duplicate stepId in definition: " + id));
+        }
+    }
+
+    private void validateEscalationSteps(String tenantId, JsonNode steps,
+                                         List<ValidationProblem> problems,
+                                         java.util.Set<String> seenStepIds) {
         if (steps == null || steps.isNull()) {
             return;
         }
@@ -283,6 +321,8 @@ public class SlaDefinitionValidator {
             if (isBlank(text(step, "stepId"))) {
                 problems.add(ValidationProblem.of(ProblemIds.MISSING_ESCALATION_STEP_ID,
                         "Missing escalation stepId"));
+            } else {
+                checkStepId(text(step, "stepId"), problems, seenStepIds);
             }
             String type = text(step, "escalationType");
             if (!SlaTypes.COMPLETION.equals(type) && !SlaTypes.IN_PROGRESS_START.equals(type)) {
