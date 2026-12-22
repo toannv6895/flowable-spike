@@ -26,10 +26,7 @@ import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.search.application.SearchIndexingService;
 import com.example.spike.search.domain.SearchConstants;
 import com.example.spike.sla.api.SlaSummaryView;
-import com.example.spike.sla.application.SlaSummaryService;
-import com.example.spike.sla.domain.ScopeTypes;
-import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
-import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
+import com.example.spike.sla.api.SlaWorkQuery;
 import com.example.spike.work.domain.ErrorCodes;
 import com.example.spike.work.domain.ProblemIds;
 import com.example.spike.work.domain.WorkDefaults;
@@ -86,7 +83,9 @@ public class WorkTaskService {
     /** Canonical list parameters: exact values only, unknown = 400
      *  on every Work endpoint (wave1 adv-5). */
     static final java.util.Set<String> SORTS = java.util.Set.of(
-            "default", "newest", "oldest", "name", "slaDue");
+            "default", "newest", "oldest", "name", "slaDue", "urgency");
+    /** Get Next Work claim attempts before giving up on races. */
+    static final int NEXT_WORK_MAX_CLAIM_ATTEMPTS = 5;
     static final java.util.Set<String> SLA_FILTERS = java.util.Set.of(
             "all", "onTrack", "atRisk", "breached", "suspended",
             "completed", "none");
@@ -116,8 +115,8 @@ public class WorkTaskService {
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
     private final FormTaskService formTaskService;
-    private final SlaInstanceRepository slaInstanceRepository;
-    private final SlaSummaryService slaSummaryService;
+    /** SLA reads only through the sla/api contract (AG-2). */
+    private final SlaWorkQuery slaWorkQuery;
     private final CanonicalMembershipService membership;
     private final AssignmentTargetService assignmentTargets;
     private final SecurityPolicyService securityPolicies;
@@ -136,8 +135,7 @@ public class WorkTaskService {
 
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
                            FormTaskService formTaskService,
-                           SlaInstanceRepository slaInstanceRepository,
-                           SlaSummaryService slaSummaryService,
+                           SlaWorkQuery slaWorkQuery,
                            CanonicalMembershipService membership,
                            AssignmentTargetService assignmentTargets,
                            SecurityPolicyService securityPolicies,
@@ -153,8 +151,7 @@ public class WorkTaskService {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.formTaskService = formTaskService;
-        this.slaInstanceRepository = slaInstanceRepository;
-        this.slaSummaryService = slaSummaryService;
+        this.slaWorkQuery = slaWorkQuery;
         this.membership = membership;
         this.assignmentTargets = assignmentTargets;
         this.securityPolicies = securityPolicies;
@@ -417,6 +414,14 @@ public class WorkTaskService {
                 }
             }
         }
+        // Urgency ranking over the whole filtered set before paging
+        // (never page-local): one tenant SLA load, scored with the
+        // phase-1 UrgencyScorer, ordered by the shared tie-break
+        // (urgency -> case deadline -> impact -> age).
+        boolean urgencySort = "urgency".equals(sort);
+        Map<String, SlaWorkQuery.Urgency> rankings = urgencySort
+                ? urgencyRankings(tenant, openMatching, Instant.now())
+                : Map.of();
         Comparator<RowRef> byCreatedDesc = Comparator.comparing(
                 RowRef::created,
                 Comparator.nullsLast(Comparator.reverseOrder()));
@@ -432,6 +437,17 @@ public class WorkTaskService {
                             ? null : slaDue(slaOf.apply(r.openTask())),
                             Comparator.nullsLast(Comparator.naturalOrder()))
                     .thenComparing(byCreatedDesc);
+            case "urgency" -> Comparator.comparing(
+                    (RowRef r) -> r.openTask() != null
+                            ? rankings.get(r.openTask().getId())
+                            : SlaWorkQuery.Urgency.completed(
+                                    r.historic().getId(),
+                                    r.historic().getPriority(),
+                                    r.historic().getStartTime() == null
+                                            ? null
+                                            : r.historic().getStartTime()
+                                                    .toInstant()),
+                    SlaWorkQuery.Urgency.ORDER);
             default -> wanted.equals("completed")
                     ? Comparator.comparing(
                             (RowRef r) -> r.historic() == null
@@ -461,6 +477,23 @@ public class WorkTaskService {
                         : historicListView(tenant, userId, callerGroups,
                                 r.historic()))
                 .toList();
+        // Row urgency always (QA3-4): the card/detail must show why
+        // a task ranks where it does under every sort, not only
+        // sort=urgency. Page rows only when not sorting by urgency
+        // (bounded batch through the sla/api contract, AG-3).
+        Map<String, SlaWorkQuery.Urgency> rowRankings = urgencySort
+                ? rankings
+                : urgencyRankings(tenant,
+                        refs.subList(from, to).stream()
+                                .map(RowRef::openTask)
+                                .filter(java.util.Objects::nonNull)
+                                .toList(), Instant.now());
+        for (Map<String, Object> row : rows) {
+            SlaWorkQuery.Urgency ranking = rowRankings.get(
+                    String.valueOf(row.get("taskId")));
+            row.put("urgency", ranking == null
+                    ? completedUrgencyView() : urgencyView(ranking));
+        }
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("items", new ArrayList<>(rows));
         view.put("total", total);
@@ -591,15 +624,27 @@ public class WorkTaskService {
         };
         int from = Math.max(0, Math.min(start, total));
         int to = Math.min(total, from + size);
-        List<Map<String, Object>> items = rows
-                .subList(Math.min(from, rows.size()),
-                        Math.min(to, rows.size())).stream()
+        List<Row> pageRows = rows.subList(Math.min(from, rows.size()),
+                Math.min(to, rows.size()));
+        List<Map<String, Object>> items = pageRows.stream()
                 .map(r -> r.open() != null
                         ? listView(tenant, userId, userGroups, r.open(),
                                 candidates(r.open()))
                         : historicListView(tenant, userId, userGroups,
                                 r.done()))
                 .toList();
+        // Row urgency under every sort (QA3-4), page-batched.
+        Map<String, SlaWorkQuery.Urgency> pageRankings =
+                urgencyRankings(tenant, pageRows.stream()
+                        .map(Row::open)
+                        .filter(java.util.Objects::nonNull).toList(),
+                        Instant.now());
+        for (Map<String, Object> item : items) {
+            SlaWorkQuery.Urgency ranking = pageRankings.get(
+                    String.valueOf(item.get("taskId")));
+            item.put("urgency", ranking == null
+                    ? completedUrgencyView() : urgencyView(ranking));
+        }
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("items", new ArrayList<>(items));
         view.put("total", total);
@@ -848,11 +893,22 @@ public class WorkTaskService {
 
     /** Shared sort/SLA validation (tasks + instances parity). */
     static void validateSortSla(String sort, String slaFilter) {
+        validateSortSla(sort, slaFilter, true);
+    }
+
+    /**
+     * {@code urgency} ranking is a valid sort on task AND instance
+     * lists (QA3-4): the shared sort state must never make the
+     * instances query 400. {@code allowUrgency} is retained for
+     * call-site compatibility and no longer rejects.
+     */
+    static void validateSortSla(String sort, String slaFilter,
+                                boolean allowUrgency) {
         if (sort != null && !sort.isBlank() && !SORTS.contains(sort)) {
             throw new WorkException(ErrorCodes.TASK_FILTER_INVALID, 400,
                     ProblemIds.TASK_FILTER_INVALID,
                     "Unknown sort " + sort
-                            + " (default|newest|oldest|name|slaDue)");
+                            + " (default|newest|oldest|name|slaDue|urgency)");
         }
         if (slaFilter != null && !slaFilter.isBlank()
                 && !SLA_FILTERS.contains(slaFilter)) {
@@ -1050,6 +1106,216 @@ public class WorkTaskService {
         } catch (RuntimeException race) {
             throw conflictFailure(race, true);
         }
+    }
+
+    /**
+     * Urgency ranking per open task through the sla/api contract
+     * (AG-2/AG-3: bounded by the supplied tasks, no tenant load):
+     * task SLA score, case deadline tie-break, impact = task
+     * priority. Tasks without SLA score 0; suspended sorts last.
+     */
+    private Map<String, SlaWorkQuery.Urgency> urgencyRankings(
+            String tenant, List<Task> tasks, Instant now) {
+        return slaWorkQuery.urgencyForTasks(tenant,
+                tasks.stream().map(task -> new SlaWorkQuery.TaskRef(
+                        task.getId(), task.getScopeId(),
+                        task.getPriority(),
+                        task.getCreateTime() == null ? null
+                                : task.getCreateTime().toInstant(),
+                        task.isSuspended())).toList(), now);
+    }
+
+    private Map<String, Object> urgencyView(SlaWorkQuery.Urgency ranking) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("score", ranking.score());
+        view.put("breakdown", ranking.breakdown().stream()
+                .map(c -> {
+                    Map<String, Object> component = new LinkedHashMap<>();
+                    component.put("code", c.code());
+                    component.put("points", c.points());
+                    return component;
+                }).toList());
+        view.put("caseDeadline", iso(ranking.caseDeadline()));
+        view.put("nearestDue", iso(ranking.nearestDue()));
+        view.put("impact", ranking.impact());
+        view.put("suspended", ranking.suspended());
+        view.put("rankingReason", ranking.rankingReason());
+        return view;
+    }
+
+    private Map<String, Object> completedUrgencyView() {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("score", null);
+        view.put("breakdown", List.of());
+        view.put("caseDeadline", null);
+        view.put("nearestDue", null);
+        view.put("impact", null);
+        view.put("suspended", false);
+        view.put("rankingReason", "completed");
+        return view;
+    }
+
+    /**
+     * Get Next Work: pick the highest-urgency task the caller may
+     * actually take — unassigned, not suspended (task or SLA),
+     * delegation not pending, candidate user/group ("skill") match
+     * or no candidates, ABAC task.view+task.claim allowed when policy
+     * keys exist, urgency at/above the queue threshold, optional
+     * queue (candidate group) filter. Completed tasks are never in
+     * the open set. Tie-break is the shared ranking rule (case
+     * deadline -> impact -> age) and the response carries the
+     * ranking reason plus exact considered/eligible/below-threshold
+     * counts.
+     *
+     * <p>{@code claim=true} (default) claims through the existing
+     * claim path (candidate/ABAC re-enforced there; a race loser
+     * moves to the next candidate, up to
+     * {@link #NEXT_WORK_MAX_CLAIM_ATTEMPTS}); {@code claim=false} is a
+     * peek with no effect, labelled {@code claimed=false}. No
+     * eligible work is a 200 with {@code task=null} and
+     * {@code reason=NO_ELIGIBLE_WORK}, never an error.
+     *
+     * <p>Transactional so the nested claim runs in a real
+     * transaction (its flush/optimistic-lock mapping depends on it);
+     * a caught race exception does not mark the transaction
+     * rollback-only because it never crosses a proxy boundary.
+     */
+    @Transactional
+    public Map<String, Object> getNextWork(String tenantId, String userId,
+                                           Set<String> userGroups,
+                                           Integer minUrgency,
+                                           String queue, boolean claim) {
+        if (userId == null || userId.isBlank()) {
+            throw new WorkException(ErrorCodes.FORBIDDEN, 403,
+                    ProblemIds.MISSING_USER_IDENTITY,
+                    "Get Next Work requires a user identity");
+        }
+        int threshold = minUrgency == null ? 0 : minUrgency;
+        if (threshold < 0 || threshold > 100) {
+            throw new WorkException(ErrorCodes.TASK_FILTER_INVALID, 400,
+                    ProblemIds.TASK_FILTER_INVALID,
+                    "minUrgency must be 0..100");
+        }
+        String tenant = effectiveTenant(tenantId);
+        Set<String> groups = effectiveGroups(tenant, userId, userGroups);
+        String queueName = queue == null || queue.isBlank()
+                ? null : queue.trim();
+
+        List<Task> open = new ArrayList<>();
+        for (Task task : tenantTasks(tenant)) {
+            if (tenant.equals(effectiveTenant(task.getTenantId()))) {
+                open.add(task);
+            }
+        }
+        Map<String, SlaWorkQuery.Urgency> rankings =
+                urgencyRankings(tenant, open, Instant.now());
+        boolean abacActive = abacResources.hasAnyPolicyKeys(tenant,
+                "bpmn", "cmmn");
+
+        List<Task> eligible = new ArrayList<>();
+        int belowThreshold = 0;
+        for (Task task : open) {
+            SlaWorkQuery.Urgency ranking = rankings.get(task.getId());
+            if (!isUnassigned(task) || task.isSuspended()
+                    || ranking.tier() != SlaWorkQuery.Urgency.TIER_ACTIVE
+                    || (task.getDelegationState() != null
+                            && "PENDING".equals(
+                                    task.getDelegationState().name()))) {
+                continue;
+            }
+            Candidates candidates = candidates(task);
+            if (queueName != null
+                    && !candidates.groups().contains(queueName)) {
+                continue;
+            }
+            if (!candidates.isEmpty()
+                    && !candidates.contains(userId, groups)) {
+                continue;
+            }
+            if (abacActive) {
+                var resource = resource(tenant, task);
+                if (!resource.policyKeys().isEmpty()
+                        && (!securityPolicies.allowsPermission(tenant,
+                                userId, groups, resource.policyKeys(),
+                                "task.view", resource)
+                                || !securityPolicies.allowsPermission(
+                                        tenant, userId, groups,
+                                        resource.policyKeys(),
+                                        "task.claim", resource))) {
+                    continue;
+                }
+            }
+            if (ranking.score() < threshold) {
+                belowThreshold++;
+                continue;
+            }
+            eligible.add(task);
+        }
+        eligible.sort(Comparator.comparing(
+                (Task t) -> rankings.get(t.getId()),
+                SlaWorkQuery.Urgency.ORDER));
+
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("minUrgency", threshold);
+        view.put("queue", queueName);
+        view.put("considered", open.size());
+        view.put("eligible", eligible.size());
+        view.put("belowThreshold", belowThreshold);
+        if (eligible.isEmpty()) {
+            view.put("task", null);
+            view.put("claimed", false);
+            view.put("urgency", null);
+            view.put("rankingReason", null);
+            view.put("reason", "NO_ELIGIBLE_WORK");
+            return view;
+        }
+        if (!claim) {
+            Task next = eligible.get(0);
+            Map<String, Object> row = listView(tenant, userId, groups,
+                    next, candidates(next));
+            row.put("urgency", urgencyView(rankings.get(next.getId())));
+            view.put("task", row);
+            view.put("claimed", false);
+            view.put("urgency", urgencyView(rankings.get(next.getId())));
+            view.put("rankingReason",
+                    rankings.get(next.getId()).rankingReason());
+            view.put("reason", "SELECTED");
+            return view;
+        }
+        int attempts = 0;
+        for (Task next : eligible) {
+            if (++attempts > NEXT_WORK_MAX_CLAIM_ATTEMPTS) {
+                break;
+            }
+            try {
+                Map<String, Object> row = claim(tenant, userId, groups,
+                        next.getId());
+                row.put("urgency",
+                        urgencyView(rankings.get(next.getId())));
+                view.put("task", row);
+                view.put("claimed", true);
+                view.put("urgency",
+                        urgencyView(rankings.get(next.getId())));
+                view.put("rankingReason",
+                        rankings.get(next.getId()).rankingReason());
+                view.put("reason", "SELECTED");
+                return view;
+            } catch (WorkException race) {
+                // Taken/completed/denied between selection and claim:
+                // move to the next candidate instead of failing the
+                // whole Get Next Work. Other errors stay loud.
+                if (race.getStatus() != 409 && race.getStatus() != 403
+                        && race.getStatus() != 404) {
+                    throw race;
+                }
+            }
+        }
+        view.put("task", null);
+        view.put("claimed", false);
+        view.put("urgency", null);
+        view.put("rankingReason", null);
+        view.put("reason", "NO_ELIGIBLE_WORK");
+        return view;
     }
 
     /** Task comments (ABAC view to read, comment to add). */
@@ -2650,7 +2916,9 @@ public class WorkTaskService {
                                          Set<String> userGroups,
                                          Task task,
                                          Candidates candidates) {
-        Map<String, Object> view = toView(task, candidates);
+        // List rows get urgency from the caller's page batch
+        // (AG-3), not a per-row query here.
+        Map<String, Object> view = toView(task, candidates, false);
         boolean involved = isAdmin(tenant, userId, userGroups)
                 || (userId != null && !userId.isBlank()
                         && (userId.equals(task.getAssignee())
@@ -3143,6 +3411,11 @@ public class WorkTaskService {
     }
 
     private Map<String, Object> toView(Task task, Candidates candidates) {
+        return toView(task, candidates, true);
+    }
+
+    private Map<String, Object> toView(Task task, Candidates candidates,
+                                       boolean includeUrgency) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("taskId", task.getId());
         item.put("id", task.getId());
@@ -3170,6 +3443,13 @@ public class WorkTaskService {
         item.put("processInstanceId", task.getProcessInstanceId());
         item.put("formKey", formTaskService.formKeyFor(task));
         item.put("sla", slaView(task));
+        // Detail/single rows carry urgency + ranking reason
+        // (QA3-4); list rows are filled by the page batch.
+        item.put("urgency", includeUrgency
+                ? urgencyView(urgencyRankings(
+                        effectiveTenant(task.getTenantId()),
+                        List.of(task), Instant.now()).get(task.getId()))
+                : null);
         item.putAll(breadcrumb(task.getProcessInstanceId(),
                 task.getScopeId(), task.getParentTaskId()));
         return item;
@@ -3305,12 +3585,7 @@ public class WorkTaskService {
     }
 
     private SlaSummaryView slaView(Task task) {
-        SlaInstanceEntity instance = slaInstanceRepository
-                .findFirstByTaskIdOrderByIdDesc(task.getId())
-                .or(() -> slaInstanceRepository
-                        .findFirstByScopeTypeAndScopeIdOrderByIdDesc(ScopeTypes.TASK, task.getId()))
-                .orElse(null);
-        return instance == null ? null : slaSummaryService.summarize(instance);
+        return slaWorkQuery.summaryForTask(task.getId()).orElse(null);
     }
 
     /**

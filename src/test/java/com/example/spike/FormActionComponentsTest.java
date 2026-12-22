@@ -6,6 +6,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.example.spike.dataobject.application.DataObjectInstanceService;
+import com.example.spike.serviceregistry.application.CurrentUserContext;
+import com.example.spike.serviceregistry.application.ServiceDefinitionService;
+import com.example.spike.serviceregistry.domain.ServiceDefinition;
 
 import com.example.spike.form.domain.ComponentTypes;
 import tools.jackson.databind.JsonNode;
@@ -52,13 +59,43 @@ class FormActionComponentsTest {
     @Autowired private CmmnRepositoryService cmmnRepositoryService;
     @Autowired private CmmnRuntimeService cmmnRuntimeService;
     @Autowired private CmmnTaskService cmmnTaskService;
+    @Autowired private ServiceDefinitionService serviceDefinitionService;
+    @Autowired private DataObjectInstanceService dataObjectInstanceService;
+    @Autowired private CurrentUserContext userContext;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockMvc mockMvc;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        // Runtime-1 existence: submitted record values must be real.
+        // Seed the customer record and a script tier service offering
+        // gold/silver, the values these tests submit.
+        serviceDefinitionService.deploy(new ServiceDefinition(
+                "tierService", "Tiers", "SCRIPT", "default", 0, null,
+                ServiceDefinition.AuthProfile.none(), List.of(),
+                Map.of("listTiers", new ServiceDefinition.OperationDefinition(
+                        "listTiers", "search", null, null, Map.of(), null,
+                        List.of(), List.of(), List.of(),
+                        "{'items': {{'value':'gold','label':'Gold'},"
+                                + " {'value':'silver','label':'Silver'}}}",
+                        null, null))));
+        userContext.set(new CurrentUserContext.Principal(
+                "olivia", "default", Set.of(ACCESS_FORMS)));
+        try {
+            boolean exists = dataObjectInstanceService.listAll("customer")
+                    .stream().anyMatch(instance -> instance.data() != null
+                            && "C-1".equals(instance.data()
+                                    .path("id").asString()));
+            if (!exists) {
+                dataObjectInstanceService.create("customer",
+                        objectMapper.readTree(
+                                "{\"id\":\"C-1\",\"name\":\"Alpha\"}"));
+            }
+        } finally {
+            userContext.clear();
+        }
     }
 
     private <B extends AbstractMockHttpServletRequestBuilder<B>> B as(B builder, String user,
@@ -122,8 +159,8 @@ class FormActionComponentsTest {
                "maxRows":10},
               {"id":"sms","type":"serviceModelSelect","label":"Tier",
                "variable":"tierRef",
-               "datasource":{"type":"serviceRegistry","serviceKey":"customerService",
-                             "operationKey":"lookupCustomer"}},
+               "datasource":{"type":"serviceRegistry","serviceKey":"tierService",
+                             "operationKey":"listTiers"}},
               {"id":"smt","type":"serviceModelTable","label":"Tiers",
                "serviceKey":"customerService","operationKey":"lookupCustomer",
                "columns":[{"name":"label","label":"Name"},
@@ -205,7 +242,7 @@ class FormActionComponentsTest {
                    "definitionKey":"customer"},
                   {"id":"sms","type":"serviceModelSelect","label":"Tier",
                    "variable":"tierRef","required":true,
-                   "serviceKey":"customerService","operationKey":"lookupCustomer"}],
+                   "serviceKey":"tierService","operationKey":"listTiers"}],
                  "outcomes":[{"value":"save","primary":true}]}
                 """;
         mockMvc.perform(as(post("/api/forms"), "olivia", "default")

@@ -11,9 +11,7 @@ import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.sla.api.SlaSummaryView;
-import com.example.spike.sla.application.SlaSummaryService;
-import com.example.spike.sla.domain.ScopeTypes;
-import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
+import com.example.spike.sla.api.SlaWorkQuery;
 import com.example.spike.work.domain.WorkDefaults;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.cmmn.api.CmmnHistoryService;
@@ -48,8 +46,8 @@ public class WorkInstanceService {
     private final SecurityPolicyService securityPolicies;
     private final AbacResourceService abacResources;
     private final CanonicalMembershipService membership;
-    private final SlaInstanceRepository slaInstanceRepository;
-    private final SlaSummaryService slaSummaryService;
+    /** SLA reads only through the sla/api contract (AG-2). */
+    private final SlaWorkQuery slaWorkQuery;
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
     private final CmmnHistoryService cmmnHistoryService;
@@ -61,8 +59,7 @@ public class WorkInstanceService {
                                SecurityPolicyService securityPolicies,
                                AbacResourceService abacResources,
                                CanonicalMembershipService membership,
-                               SlaInstanceRepository slaInstanceRepository,
-                               SlaSummaryService slaSummaryService,
+                               SlaWorkQuery slaWorkQuery,
                                TaskService taskService,
                                CmmnTaskService cmmnTaskService,
                                CmmnHistoryService cmmnHistoryService,
@@ -74,8 +71,7 @@ public class WorkInstanceService {
         this.securityPolicies = securityPolicies;
         this.abacResources = abacResources;
         this.membership = membership;
-        this.slaInstanceRepository = slaInstanceRepository;
-        this.slaSummaryService = slaSummaryService;
+        this.slaWorkQuery = slaWorkQuery;
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.cmmnHistoryService = cmmnHistoryService;
@@ -296,6 +292,7 @@ public class WorkInstanceService {
         item.put("businessKey", instance.getBusinessKey());
         item.put("startedBy", displayStarter(instance.getStartUserId()));
         item.put("sla", null);
+        item.put("urgency", urgencyView(null));
         item.put("kind", "Case");
         item.put("scopeType", "case");
         return item;
@@ -321,7 +318,7 @@ public class WorkInstanceService {
         // ended case/process instances from history, all merges
         // open + completed; mine/open stay the running inbox.
         if ("completed".equals(wanted) || "all".equals(wanted)) {
-            WorkTaskService.validateSortSla(sort, slaFilter);
+            WorkTaskService.validateSortSla(sort, slaFilter, false);
             int limit = size <= 0 ? 0 : Math.max(0, start) + size;
             Map<String, Object> done = completedInstances(tenantId,
                     userId, groups, 0, limit, query);
@@ -471,6 +468,7 @@ public class WorkInstanceService {
         item.put("businessKey", instance.getBusinessKey());
         item.put("startedBy", displayStarter(instance.getStartUserId()));
         item.put("sla", null);
+        item.put("urgency", urgencyView(null));
         item.put("kind", "Process");
         item.put("scopeType", "process");
         return item;
@@ -526,7 +524,7 @@ public class WorkInstanceService {
                     "Unknown work filter '" + filter
                             + "'; use open or mine");
         }
-        WorkTaskService.validateSortSla(sort, slaFilter);
+        WorkTaskService.validateSortSla(sort, slaFilter, false);
         String needle = needle(query);
         boolean mineOnly = "mine".equals(wantedFilter)
                 || "forMe".equals(wantedFilter);
@@ -629,11 +627,11 @@ public class WorkInstanceService {
                 ref -> slaCache.computeIfAbsent(ref.kind() + "-" + ref.id(),
                         key -> ref.process() != null
                                 ? aggregateSla(tenant,
-                                        slaView(tenant, ScopeTypes.BPMN, ref.id()),
+                                        slaView(tenant, SlaWorkQuery.SCOPE_PROCESS, ref.id()),
                                         taskService.createTaskQuery()
                                                 .processInstanceId(ref.id()).list())
                                 : aggregateSla(tenant,
-                                        slaView(tenant, ScopeTypes.CASE, ref.id()),
+                                        slaView(tenant, SlaWorkQuery.SCOPE_CASE, ref.id()),
                                         cmmnTaskService.createTaskQuery()
                                                 .scopeId(ref.id()).list()));
 
@@ -664,6 +662,12 @@ public class WorkInstanceService {
         Comparator<Ref> byStartDesc = Comparator.comparing(
                 Ref::startTime,
                 Comparator.nullsLast(Comparator.reverseOrder()));
+        // Urgency sort is real on instances too (QA3-4): ranking
+        // over the whole filtered set before paging, through the
+        // sla/api contract (bounded by the refs, AG-3).
+        boolean urgencySort = "urgency".equals(sort);
+        Map<String, SlaWorkQuery.Urgency> rankings = urgencySort
+                ? instanceRankings(tenant, refs) : Map.of();
         Comparator<Ref> order = switch (sort == null ? "default" : sort) {
             case "oldest" -> Comparator.comparing(Ref::startTime,
                     Comparator.nullsLast(Comparator.naturalOrder()));
@@ -677,6 +681,10 @@ public class WorkInstanceService {
                     (Ref r) -> slaDue(slaOf.apply(r)),
                     Comparator.nullsLast(Comparator.naturalOrder()))
                     .thenComparing(byStartDesc);
+            case "urgency" -> Comparator.comparing(
+                    (Ref r) -> rankings.get(r.id()),
+                    Comparator.nullsLast(SlaWorkQuery.Urgency.ORDER))
+                    .thenComparing(byStartDesc);
             // default/newest: most recent first (Work inbox scan).
             default -> byStartDesc;
         };
@@ -684,13 +692,17 @@ public class WorkInstanceService {
         int total = refs.size();
         int from = Math.max(0, Math.min(start, total));
         int to = size <= 0 ? total : Math.min(total, from + size);
+        List<Ref> pageRefs = refs.subList(from, to);
+        Map<String, SlaWorkQuery.Urgency> pageRankings = urgencySort
+                ? rankings : instanceRankings(tenant, pageRefs);
         List<Map<String, Object>> items = new java.util.ArrayList<>();
-        for (Ref ref : refs.subList(from, to)) {
+        for (Ref ref : pageRefs) {
             Map<String, Object> item = ref.process() != null
                     ? processView(tenant, ref.process(), definitionNames,
                             slaOf.apply(ref))
                     : caseView(tenant, ref.caseInstance(), definitionNames,
                             slaOf.apply(ref));
+            item.put("urgency", urgencyView(pageRankings.get(ref.id())));
             item.put("kind", ref.kind());
             item.put("scopeType",
                     "Case".equals(ref.kind()) ? "case" : "process");
@@ -756,16 +768,19 @@ public class WorkInstanceService {
         int total = (int) (caseTotal + processTotal);
         int from = Math.max(0, Math.min(start, total));
         int to = Math.min(total, from + size);
+        List<Ref> pageRefs = refs.subList(Math.min(from, refs.size()),
+                Math.min(to, refs.size()));
+        Map<String, SlaWorkQuery.Urgency> pageRankings =
+                instanceRankings(tenant, pageRefs);
         List<Map<String, Object>> items = new java.util.ArrayList<>();
-        for (Ref ref : refs.subList(Math.min(from, refs.size()),
-                Math.min(to, refs.size()))) {
+        for (Ref ref : pageRefs) {
             var sla = ref.process() != null
                     ? aggregateSla(tenant,
-                            slaView(tenant, ScopeTypes.BPMN, ref.id()),
+                            slaView(tenant, SlaWorkQuery.SCOPE_PROCESS, ref.id()),
                             taskService.createTaskQuery()
                                     .processInstanceId(ref.id()).list())
                     : aggregateSla(tenant,
-                            slaView(tenant, ScopeTypes.CASE, ref.id()),
+                            slaView(tenant, SlaWorkQuery.SCOPE_CASE, ref.id()),
                             cmmnTaskService.createTaskQuery()
                                     .scopeId(ref.id()).list());
             Map<String, Object> item = ref.process() != null
@@ -773,6 +788,7 @@ public class WorkInstanceService {
                             definitionNames, sla)
                     : caseView(tenant, ref.caseInstance(),
                             definitionNames, sla);
+            item.put("urgency", urgencyView(pageRankings.get(ref.id())));
             item.put("kind", ref.kind());
             item.put("scopeType",
                     "Case".equals(ref.kind()) ? "case" : "process");
@@ -1091,18 +1107,10 @@ public class WorkInstanceService {
         SlaSummaryView best = own;
         // One batch query for all child-task SLAs (latest per task
         // wins, repository returns newest first).
-        Map<String, SlaSummaryView> childSla = new HashMap<>();
-        if (!childTasks.isEmpty()) {
-            slaInstanceRepository.findByTaskIdInOrderByIdDesc(
-                            childTasks.stream().map(Task::getId).toList())
-                    .forEach(instance -> {
-                        if (tenant.equals(
-                                effectiveTenant(instance.getTenantId()))) {
-                            childSla.putIfAbsent(instance.getTaskId(),
-                                    slaSummaryService.summarize(instance));
-                        }
-                    });
-        }
+        Map<String, SlaSummaryView> childSla = childTasks.isEmpty()
+                ? Map.of()
+                : slaWorkQuery.summariesForTasks(tenant,
+                        childTasks.stream().map(Task::getId).toList());
         for (Task child : childTasks) {
             SlaSummaryView candidate = childSla.get(child.getId());
             if (candidate != null
@@ -1126,11 +1134,49 @@ public class WorkInstanceService {
 
     /** Scope SLA summary; another tenant's SLA instance reads as none. */
     private SlaSummaryView slaView(String tenant, String scopeType, String scopeId) {
-        return slaInstanceRepository
-                .findFirstByScopeTypeAndScopeIdOrderByIdDesc(scopeType, scopeId)
-                .filter(instance -> tenant.equals(effectiveTenant(instance.getTenantId())))
-                .map(slaSummaryService::summarize)
+        return slaWorkQuery.summaryForScope(tenant, scopeType, scopeId)
                 .orElse(null);
+    }
+
+    private Map<String, SlaWorkQuery.Urgency> instanceRankings(
+            String tenant, List<Ref> refs) {
+        return slaWorkQuery.urgencyForInstances(tenant,
+                refs.stream().map(ref -> new SlaWorkQuery.InstanceRef(
+                        ref.id(), ref.startTime() == null ? null
+                                : ref.startTime().toInstant()))
+                        .toList(),
+                java.time.Instant.now());
+    }
+
+    /** Row urgency view (same shape as task rows, QA3-4). */
+    static Map<String, Object> urgencyView(SlaWorkQuery.Urgency ranking) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        if (ranking == null) {
+            view.put("score", null);
+            view.put("breakdown", List.of());
+            view.put("caseDeadline", null);
+            view.put("nearestDue", null);
+            view.put("impact", null);
+            view.put("suspended", false);
+            view.put("rankingReason", "completed");
+            return view;
+        }
+        view.put("score", ranking.score());
+        view.put("breakdown", ranking.breakdown().stream()
+                .map(c -> {
+                    Map<String, Object> component = new LinkedHashMap<>();
+                    component.put("code", c.code());
+                    component.put("points", c.points());
+                    return component;
+                }).toList());
+        view.put("caseDeadline", ranking.caseDeadline() == null
+                ? null : ranking.caseDeadline().toString());
+        view.put("nearestDue", ranking.nearestDue() == null
+                ? null : ranking.nearestDue().toString());
+        view.put("impact", ranking.impact());
+        view.put("suspended", ranking.suspended());
+        view.put("rankingReason", ranking.rankingReason());
+        return view;
     }
 
     private String processDefinitionName(String processDefinitionId) {

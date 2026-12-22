@@ -25,10 +25,48 @@ class FormPageMatrixBackendTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final FormDefinitionValidator definitionValidator =
             new FormDefinitionValidator();
+    // Existence lookup stub: the seed identities/records these tests use
+    // exist; everything else is a ghost (runtime-1 remainder).
     private final FormSubmissionValidator submissionValidator =
             new FormSubmissionValidator(
                     new ConditionEvaluator(new FlwExpressionEvaluator()),
-                    new RichTextSanitizer());
+                    new RichTextSanitizer(),
+                    new com.example.spike.form.application.PickerExistenceLookup() {
+                        private Verdict in(java.util.Set<String> ids, String id) {
+                            return ids.contains(id) ? Verdict.EXISTS
+                                    : Verdict.NOT_FOUND;
+                        }
+
+                        @Override
+                        public Verdict userExists(Caller caller, String userId) {
+                            return in(java.util.Set.of("olivia", "bob"), userId);
+                        }
+
+                        @Override
+                        public Verdict groupExists(Caller caller, String groupId) {
+                            return in(java.util.Set.of("approvers"), groupId);
+                        }
+
+                        @Override
+                        public Verdict assignmentKeyExists(Caller caller,
+                                                           String type, String key) {
+                            return Verdict.NOT_FOUND;
+                        }
+
+                        @Override
+                        public Verdict recordValuesExist(Caller caller,
+                                tools.jackson.databind.JsonNode component,
+                                java.util.List<tools.jackson.databind.JsonNode> values,
+                                java.util.Map<String, Object> variables) {
+                            for (var value : values) {
+                                if (!java.util.Set.of("c1").contains(
+                                        value.asString())) {
+                                    return Verdict.NOT_FOUND;
+                                }
+                            }
+                            return Verdict.EXISTS;
+                        }
+                    });
 
     private JsonNode json(String text) throws Exception {
         return mapper.readTree(text);
@@ -83,8 +121,8 @@ class FormPageMatrixBackendTest {
         assertThat(submit(pickers,
                 "{\"p\":\"olivia\",\"u\":\"bob\",\"g\":[\"approvers\"],\"d\":\"c1\"}")
                 .problems()).isEmpty();
-        // Object payloads and duplicates are rejected; existence cannot be
-        // checked without an identity/datasource lookup in the validator.
+        // Object payloads and duplicates are rejected; ghost existence is
+        // covered by FormPickerExistenceTest.
         assertThat(submit(pickers, "{\"p\":\"olivia\",\"u\":{\"anything\":1}}").problems()).isNotEmpty();
         assertThat(submit(pickers, "{\"p\":\"olivia\",\"g\":[\"approvers\",\"approvers\"]}").problems())
                 .isNotEmpty();
