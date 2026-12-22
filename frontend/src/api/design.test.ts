@@ -78,6 +78,51 @@ describe('designApi app package', () => {
       .toBe('/api/design/apps/loanApp/package/status?workspaceKey=default');
   });
 
+  it('export/import/undeploy zip đúng contract (DES-04/EVT-05)', async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify(String(url).includes('/package/status')
+        ? { packageVersion: 3, status: 'UNDEPLOYED' }
+        : { packageVersion: 3, status: 'DEPLOYED', appKey: 'loanApp' }),
+      { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const file = new File(['zip-bytes'], 'loanApp.zip',
+      { type: 'application/zip' });
+    const imported = await designApi.importAppPackage(
+      identity, file, true);
+    expect(imported.packageVersion).toBe(3);
+    expect(String(fetchMock.mock.calls[0][0]))
+      .toBe('/api/design/apps/package/import');
+    const form = (fetchMock.mock.calls[0][1] as RequestInit)
+      .body as FormData;
+    expect(form.get('overwrite')).toBe('true');
+    expect((form.get('file') as File).name).toBe('loanApp.zip');
+
+    await designApi.undeployAppPackage(identity, 'loanApp', 'default');
+    expect(String(fetchMock.mock.calls[1][0]))
+      .toBe('/api/design/apps/loanApp/package/undeploy');
+    expect(JSON.parse(String(
+      (fetchMock.mock.calls[1][1] as RequestInit).body,
+    ))).toEqual({ workspaceKey: 'default' });
+
+    const info = await designApi.getAppPackage(
+      identity, 'loanApp', 'default');
+    expect(info.currentVersion).toBe(3);
+    expect(info.status).toBe('UNDEPLOYED');
+  });
+
+  it('export zip lỗi ném FormApiError giữ errorCode', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({
+        errorCode: 'DESIGN_PACKAGE_EMPTY', message: 'no models',
+      }), { status: 422 })));
+    await expect(designApi.exportAppPackage(
+      identity, 'loanApp', 'default'))
+      .rejects.toMatchObject({
+        status: 422, errorCode: 'DESIGN_PACKAGE_EMPTY',
+      });
+  });
+
   it('403 permission ném FormApiError status 403 cho UI toast', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(
       JSON.stringify({ errorCode: 'FORBIDDEN', message: 'no deploy permission' }),
@@ -95,7 +140,7 @@ describe('design shell locale labels (ui-4)', () => {
     const labels = Object.fromEntries(
       MODEL_TYPES.map((t) => [t.type, t.label]));
     expect(labels.form).toBe('Biểu mẫu');
-    expect(labels.page).toBe('Trang');
+    expect(labels.page).toBe('Trang mẫu');
     expect(labels.service).toBe('Dịch vụ');
     expect(labels.event).toBe('Sự kiện');
     expect(labels.channel).toBe('Kênh');

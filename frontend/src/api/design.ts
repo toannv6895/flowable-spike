@@ -1,6 +1,6 @@
 import { t as tr } from '../i18n';
 import { Identity } from './types';
-import { FormApiError, requestJson } from '../formspike/api';
+import { FormApiError, identityHeaders, requestJson } from '../formspike/api';
 
 // Design shell registry client (/api/design): workspace/app/model metadata.
 // The real definitions stay in their owning modules (form/page/service/...).
@@ -88,6 +88,8 @@ export interface AppPackageResult {
 /** Trạng thái app package: version hiện tại + lịch sử version. */
 export interface AppPackageInfo {
   currentVersion: number | null;
+  /** DEPLOYED / UNDEPLOYED / FAILED / ROLLED_BACK / NOT_DEPLOYED. */
+  status?: string;
   versions: unknown[];
 }
 
@@ -158,12 +160,18 @@ export const designApi = {
   getAppPackage: async (identity: Identity, appKey: string,
     workspaceKey?: string): Promise<AppPackageInfo> => {
     try {
-      const status = await requestJson<{ packageVersion?: number }>(
+      const status = await requestJson<{
+        packageVersion?: number; status?: string;
+      }>(
         identity,
         `${BASE}/apps/${encodeURIComponent(appKey)}/package/status`
         + (workspaceKey
           ? `?workspaceKey=${encodeURIComponent(workspaceKey)}` : ''));
-      return { currentVersion: status.packageVersion ?? null, versions: [] };
+      return {
+        currentVersion: status.packageVersion ?? null,
+        status: status.status,
+        versions: [],
+      };
     } catch (e) {
       if (e instanceof FormApiError && e.status === 404) {
         return { currentVersion: null, versions: [] };
@@ -171,4 +179,48 @@ export const designApi = {
       throw e;
     }
   },
+  // DES-04: tải app package dạng zip (model hiện tại của app).
+  exportAppPackage: async (identity: Identity, appKey: string,
+    workspaceKey?: string): Promise<void> => {
+    const response = await fetch(
+      `${BASE}/apps/${encodeURIComponent(appKey)}/package/export`
+      + (workspaceKey
+        ? `?workspaceKey=${encodeURIComponent(workspaceKey)}` : ''),
+      { credentials: 'same-origin', headers: identityHeaders(identity) });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as
+        { errorCode?: string; message?: string } | null;
+      throw new FormApiError(
+        body?.errorCode ?? `HTTP_${response.status}`,
+        body?.message ?? response.statusText, response.status);
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get('Content-Disposition') ?? '';
+    const match = /filename="([^"]+)"/.exec(disposition);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = match?.[1] ?? `${appKey}.zip`;
+    link.click();
+    URL.revokeObjectURL(url);
+  },
+  // DES-04: nhập zip app package; app đã tồn tại cần overwrite=true
+  // (UI hỏi xác nhận khi backend trả 409 conflict).
+  importAppPackage: (identity: Identity, file: File,
+    overwrite: boolean) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('overwrite', String(overwrite));
+    return requestJson<AppPackageResult & { appKey?: string }>(
+      identity, `${BASE}/apps/package/import`,
+      { method: 'POST', body: form });
+  },
+  // EVT-05: gỡ triển khai app package (idempotent phía backend).
+  undeployAppPackage: (identity: Identity, appKey: string,
+    workspaceKey: string) =>
+    requestJson<AppPackageResult>(identity,
+      `${BASE}/apps/${encodeURIComponent(appKey)}/package/undeploy`, {
+        method: 'POST',
+        body: JSON.stringify({ workspaceKey }),
+      }),
 };

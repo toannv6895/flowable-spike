@@ -402,4 +402,6 @@ export interface SlaDashboard {
   byScope: SlaDashboardByScope[];
   atRisk: SlaDashboardAtRisk[];
   recentBreaches: SlaDashboardRecentBreach[];
+  /** DB scan cap hit: KPIs cover a capped subset only (AG-3). */
+  scanTruncated?: boolean;
 }

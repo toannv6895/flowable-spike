@@ -4,11 +4,11 @@ import {
   ApartmentOutlined, CalendarOutlined, CheckCircleOutlined,
   ClockCircleOutlined, CloseOutlined, FlagOutlined, PauseCircleOutlined,
   PlayCircleOutlined, PlusOutlined, ProfileOutlined, ReloadOutlined,
-  MoreOutlined, StopOutlined, TagOutlined, ThunderboltOutlined,
+  DownOutlined, MoreOutlined, StopOutlined, TagOutlined, ThunderboltOutlined,
   UserOutlined,
   DeleteOutlined,
 } from '@ant-design/icons';
-import { Button, Dropdown, Input, Modal, Tabs, Tooltip } from 'antd';
+import { Button, Dropdown, Modal, Tabs, Tooltip } from 'antd';
 import type { Identity } from '../api/types';
 import {
   modelingApi, type CasePlanItemKind, type CaseView,
@@ -24,12 +24,14 @@ import {
   openCasePlanTasks, openCaseTaskCount,
   type CasePlanNode, type CaseStateTone,
 } from './caseViewLogic';
-import { EditorLoading, IconBtn, InlineError, tabsMoreProps, toastApiError, toastError, toastSuccess } from './ui';
+import { cueTabBar, EditorLoading, IconBtn, InlineError, tabsMoreProps, toastApiError, toastError, toastSuccess } from './ui';
 import { WorkActions } from './modeltypes/WorkActions';
 import { AuditTrailPanel } from './audittrail/AuditTrailPanel';
 import { HistoryPanel } from './audittrail/HistoryPanel';
 import type { AuditTarget } from './audittrail/logic';
 import { SlaChip } from './sla/SlaIndicator';
+import { CommentsPanel } from './comments/CommentsPanel';
+import { SlaMultilevelPanel } from './sla-multilevel/SlaMultilevelPanel';
 
 // Work case view model-driven: stage/task/milestone theo trạng thái,
 // quick menu trigger user event + thêm discretionary plan item,
@@ -39,11 +41,12 @@ import { SlaChip } from './sla/SlaIndicator';
 
 const TONE_COLORS: Record<CaseStateTone, string> = {
   active: '#0e7490',
-  available: '#d48806',
-  completed: '#389e0d',
+  // AA trên nền trắng (UI-army W-K): cũ #d48806 2.87 / #389e0d 3.46.
+  available: '#92400e',
+  completed: '#157347',
   terminated: '#cf1322',
-  waiting: '#8c8c8c',
-  unknown: '#8c8c8c',
+  waiting: '#52616c',
+  unknown: '#52616c',
 };
 
 function formatDate(value?: string): string {
@@ -113,8 +116,9 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [taskDetails, setTaskDetails] = useState<Row[]>([]);
-  const [comment, setComment] = useState('');
+  const [commentCount, setCommentCount] = useState<number | null>(null);
   const [auditForbidden, setAuditForbidden] = useState(false);
+  const [activeTab, setActiveTab] = useState('open-tasks');
   const loadSeq = useRef(0);
 
   const load = useCallback(async (manual = false) => {
@@ -187,7 +191,6 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
   const definitionKey = view?.caseDefinitionKey ?? instance.definitionKey;
   const busy = busyKey !== null;
 
-  const comments = taskDetails.flatMap((d) => rowsOf(d.comments));
   const documents = taskDetails.flatMap((d, i) => rowsOf(d.documents)
     .map((doc): Row => ({ ...doc, taskId: tasks[i]?.taskId })));
   const subtasks = taskDetails.flatMap((d) => rowsOf(d.subtasks));
@@ -220,21 +223,6 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       onClose();
     },
   });
-
-  const addComment = async () => {
-    const target = tasks[0];
-    if (!target || !comment.trim()) return;
-    try {
-      await workApi.addTaskComment(identity, target.taskId, comment.trim());
-    } catch (e) {
-      toastApiError(e);
-      return;
-    }
-    setComment('');
-    setTaskDetails(await Promise.all(tasks.map((t) =>
-      workApi.taskDetail(identity, t.taskId).catch(() => null)))
-      .then((d) => d.filter(isRecord)));
-  };
 
   const uploadDocument = async (file: File) => {
     const target = tasks[0];
@@ -280,6 +268,178 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
         </tbody></table>
       </div>
     );
+  // IA tab: 4 tab chính luôn hiện; tab phụ (Mục con/Tài liệu/SLA/
+  // Kiểm toán/Lịch sử) gom vào menu "Thêm tab" có nhãn ở cuối hàng
+  // tab thay vì cuộn ngang cắt SLA khỏi tầm nhìn trên màn hẹp
+  // (cueTabBar vẫn lo cue cuộn cho hàng tab chính). Tab phụ đang
+  // mở hiện thành tab thật cạnh menu để biết đang ở đâu.
+  const moreTabItems = [
+    { key: 'sub-items', label: tr('work.subItems') },
+    { key: 'documents', label: documents.length
+      ? `${tr('common.documents')} (${documents.length})`
+      : tr('common.documents') },
+    { key: 'sla', label: 'SLA' },
+    ...(!auditForbidden
+      ? [{ key: 'audit', label: tr('work.auditTrail') }] : []),
+    { key: 'history', label: tr('common.history') },
+  ];
+  const activeMoreTab = moreTabItems.find((item) => item.key === activeTab);
+  function visibleTabItems<T extends { key: string }>(items: T[]): T[] {
+    return items.filter((item) => item.key === activeTab
+      || !moreTabItems.some((more) => more.key === item.key));
+  }
+  const completedPlanCount = (view?.planItems ?? []).filter(
+    (item) => (item.state ?? '').toLowerCase() === 'completed').length;
+  const totalPlanCount = view?.planItems.length ?? 0;
+  const currentStage = stages.find((item) => stageDisplayTone(
+    item, view?.planItems, view?.state) === 'active') ?? stages[0];
+  const caseSummary = (
+    <div className="work-case-summary">
+      <div className="work-case-summary-item">
+        <span className="work-case-summary-label">
+          {tr('common.completed')}</span>
+        <strong>{completedPlanCount}/{totalPlanCount}</strong>
+        <span className="work-progress" role="progressbar"
+          aria-label={tr('common.completed')}
+          aria-valuemin={0} aria-valuemax={100}
+          aria-valuenow={totalPlanCount
+            ? Math.round((completedPlanCount / totalPlanCount) * 100) : 0}>
+          <i style={{ width: `${totalPlanCount
+            ? (completedPlanCount / totalPlanCount) * 100 : 0}%` }} />
+        </span>
+      </div>
+      <button type="button" className="work-case-summary-item"
+        onClick={() => setActiveTab('sub-items')}>
+        <span className="work-case-summary-label">{tr('work.stage')}</span>
+        <strong>{currentStage?.name ?? '—'}</strong>
+      </button>
+      <button type="button" className="work-case-summary-item"
+        onClick={() => setActiveTab('documents')}>
+        <span className="work-case-summary-label">
+          {tr('common.documents')}</span>
+        <strong>{documents.length}</strong>
+      </button>
+      <button type="button" className="work-case-summary-item"
+        onClick={() => setActiveTab('comments')}>
+        <span className="work-case-summary-label">{tr('work.comment')}</span>
+        <strong>{commentCount ?? '—'}</strong>
+      </button>
+      <button type="button" className="work-case-summary-item"
+        onClick={() => setActiveTab('form')}>
+        <span className="work-case-summary-label">
+          {tr('common.variables')}</span>
+        <strong>{variables.length}</strong>
+      </button>
+      <button type="button" className="work-case-summary-item"
+        onClick={() => setActiveTab('people')}>
+        <span className="work-case-summary-label">{tr('work.people')}</span>
+        <strong>{new Set([...assignees, ...candidates, ...watchers]
+          .filter(Boolean)).size}</strong>
+      </button>
+    </div>
+  );
+  // Panel giữa tab Việc đang mở: tiến trình kế hoạch + tài liệu/
+  // người thật (dữ liệu đã tải sẵn) lấp khoảng trống hero↔tóm tắt
+  // ở mọi số việc đang mở (round5: bỏ cổng ≤2 việc — thẻ việc thật
+  // chỉ 2 dòng nên nhiều việc vẫn còn trắng; pane cuộn dọc khi
+  // nội dung vượt khung, panel không bị ép/clip). Không filler:
+  // mọi hàng là plan item/tài liệu/người thật, bấm sang tab chi tiết.
+  const planProgressItems = (view?.planItems ?? []).filter((item) =>
+    item.kind === 'stage' || item.kind === 'task'
+    || item.kind === 'milestone');
+  const peopleNames = [...new Set([...assignees, ...candidates,
+    ...watchers].filter(Boolean))];
+  // Nhiều việc: bản gọn chỉ tiến trình kế hoạch 2 cột (~150px)
+  // vừa khoảng trắng trước tóm tắt, tóm tắt không bị đẩy khỏi
+  // khung; Tài liệu/Người đã có ô tóm tắt + tab riêng.
+  const caseMiddleCompact = (
+    <div className="work-case-middle work-case-middle--compact">
+      <section className="work-case-panel"
+        aria-label={tr('work.subItems')}>
+        <button type="button" className="work-case-panel-head"
+          onClick={() => setActiveTab('sub-items')}>
+          <span>{tr('work.subItems')}</span>
+          <span className="muted">{completedPlanCount}/{totalPlanCount}</span>
+        </button>
+        <ul className="work-plan-progress work-plan-progress--compact">
+          {planProgressItems.slice(0, 6).map((item, i) => (
+            <li key={`${item.planItemDefinitionId}-${i}`}
+              className={item.parentRef ? 'child' : ''}>
+              <span className="work-plan-progress-icon" aria-hidden>
+                {kindIcon(item.kind)}</span>
+              <span className="work-plan-progress-name" title={item.name}>
+                {item.name}</span>
+              <StateBadge state={item.state} item={item} />
+            </li>
+          ))}
+          {planProgressItems.length === 0 && (
+            <li className="muted">{tr('work.noSubItemsYet')}</li>
+          )}
+        </ul>
+      </section>
+    </div>
+  );
+  const caseMiddle = tasks.length > 2 ? caseMiddleCompact : (
+    <div className="work-case-middle">
+      <section className="work-case-panel"
+        aria-label={tr('work.subItems')}>
+        <button type="button" className="work-case-panel-head"
+          onClick={() => setActiveTab('sub-items')}>
+          <span>{tr('work.subItems')}</span>
+          <span className="muted">{completedPlanCount}/{totalPlanCount}</span>
+        </button>
+        <ul className="work-plan-progress">
+          {planProgressItems.slice(0, 7).map((item, i) => (
+            <li key={`${item.planItemDefinitionId}-${i}`}
+              className={item.parentRef ? 'child' : ''}>
+              <span className="work-plan-progress-icon" aria-hidden>
+                {kindIcon(item.kind)}</span>
+              <span className="work-plan-progress-name" title={item.name}>
+                {item.name}</span>
+              <StateBadge state={item.state} item={item} />
+            </li>
+          ))}
+          {planProgressItems.length === 0 && (
+            <li className="muted">{tr('work.noSubItemsYet')}</li>
+          )}
+        </ul>
+      </section>
+      <div className="work-case-side">
+        <section className="work-case-panel"
+          aria-label={tr('common.documents')}>
+          <button type="button" className="work-case-panel-head"
+            onClick={() => setActiveTab('documents')}>
+            <span>{tr('common.documents')}</span>
+            <span className="muted">{documents.length}</span>
+          </button>
+          <ul className="work-case-mini-list">
+            {documents.slice(0, 4).map((doc, i) => (
+              <li key={i} title={textOf(doc.name)}>{textOf(doc.name)}</li>
+            ))}
+            {documents.length === 0 && (
+              <li className="muted">{tr('work.noDocumentsYet')}</li>
+            )}
+          </ul>
+        </section>
+        <section className="work-case-panel"
+          aria-label={tr('work.people')}>
+          <button type="button" className="work-case-panel-head"
+            onClick={() => setActiveTab('people')}>
+            <span>{tr('work.people')}</span>
+            <span className="muted">{peopleNames.length}</span>
+          </button>
+          <ul className="work-case-mini-list">
+            {peopleNames.slice(0, 4).map((person) => (
+              <li key={person}>
+                <UserOutlined aria-hidden /> {displayPersonName(person)}
+              </li>
+            ))}
+            {peopleNames.length === 0 && <li className="muted">—</li>}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
   return (
     <section className="card work-detail-card"
       aria-label={tr('work.caseDetail')}>
@@ -343,12 +503,12 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       </div>
       <div className="work-detail-meta">
         {displayPersonName(startedBy) !== '—' && (
-          <span title={tr('work.startedBy')}>
+          <span className="work-meta-item" title={tr('work.startedBy')}>
             <UserOutlined aria-hidden /> {displayPersonName(startedBy)}
           </span>
         )}
         {dueDate && (
-          <span title={tr('form.due')}>
+          <span className="work-meta-item" title={tr('form.due')}>
             <CalendarOutlined aria-hidden /> {formatDate(dueDate)}
           </span>
         )}
@@ -356,7 +516,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
           <span className="badge"><TagOutlined aria-hidden /> {view.businessStatus}</span>
         )}
         {view?.state && <StateBadge state={view.state} />}
-        <span title={tr('work.createdAt')}>
+        <span className="work-meta-item" title={tr('work.createdAt')}>
           <CalendarOutlined aria-hidden />
           {' '}{formatDate(view?.startTime ?? instance.startTime ?? undefined)}
         </span>
@@ -365,11 +525,21 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
             {textOf(view?.businessKey ?? instance.businessKey)}
           </span>
         )}
-        {instance.sla && <SlaChip sla={instance.sla} />}
+        {instance.sla && (
+          <button type="button" aria-label="SLA"
+            onClick={() => setActiveTab('sla')}
+            style={{ border: 0, background: 'none', padding: 0,
+              cursor: 'pointer', font: 'inherit' }}>
+            <SlaChip sla={instance.sla} />
+          </button>
+        )}
       </div>
 
       {stages.length > 0 && (
-        <div className="work-stage-stepper" role="list" aria-label={tr('work.stages')}>
+        <div className="work-stage-stepper" role="list"
+          aria-label={tr('work.stages')}
+          style={stages.length <= 2
+            ? { justifyContent: 'center' } : undefined}>
           {stages.map((item, index) => (
             <div key={`${item.planItemDefinitionId}-${index}`} role="listitem"
               className={`work-stage ${stageDisplayTone(item, view?.planItems, view?.state)}`}
@@ -392,13 +562,46 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
       {loading && !view && <EditorLoading />}
 
       {view && (
-        <Tabs className="work-detail-tabs"
+        <Tabs className="work-detail-tabs" renderTabBar={cueTabBar}
+          activeKey={activeTab} onChange={setActiveTab}
+          tabBarExtraContent={{ right: (
+            <Dropdown trigger={['click']} placement="bottomRight" menu={{
+              items: moreTabItems,
+              selectedKeys: activeMoreTab ? [activeMoreTab.key] : [],
+              onClick: ({ key }) => setActiveTab(key),
+            }}>
+              <Button size="small"
+                className={`work-tabs-more-btn${activeMoreTab ? ' active' : ''}`}
+                aria-haspopup="menu">
+                {activeMoreTab ? activeMoreTab.label : tr('work.tabsMore')}
+                {' '}<DownOutlined aria-hidden />
+              </Button>
+            </Dropdown>
+          ) }}
           locale={{ dropdownAriaLabel: tr('work.tabsMore') }}
-          more={tabsMoreProps(tr('work.tabsMore'))} items={[
+          more={tabsMoreProps(tr('work.tabsMore'))}
+          items={visibleTabItems([
           { key: 'open-tasks', label: tr('work.openTasks', [openCaseTaskCount(tasks.length, view.planItems)]), children: (
-            <div>
+            <div className="work-open-tasks-pane">
+              {tasks.length > 0 && onOpenTask && (
+                <div className="work-next-task">
+                  <div className="work-next-task-main">
+                    <strong>{tasks[0].name}</strong>
+                    <span>{tasks[0].assignee
+                      ? displayPersonName(tasks[0].assignee)
+                      : tr('work.unassigned')}
+                      {tasks[0].dueDate
+                        ? ` · ${tr('form.due')} ${formatDate(tasks[0].dueDate)}`
+                        : ''}</span>
+                  </div>
+                  <Button type="primary" className="work-next-task-cta"
+                    onClick={() => onOpenTask(tasks[0])}>
+                    {tr('common.open')}
+                  </Button>
+                </div>
+              )}
               <div className="work-open-tasks">
-              {tasks.map((task) => (
+              {(onOpenTask ? tasks.slice(1) : tasks).map((task) => (
                 <button key={task.taskId} type="button" className="work-listcard"
                   onClick={() => onOpenTask?.(task)}>
                   <strong>{task.name}</strong>
@@ -438,6 +641,8 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
                   )}
                 </div>
               )}
+              {caseMiddle}
+              {caseSummary}
             </div>) },
           { key: 'form', label: tr('common.form'), children: (
             <div>
@@ -447,22 +652,19 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
                 {variablesTable}
               </details>
             </div>) },
-          { key: 'comments', label: tr('work.commentsCount', [comments.length]), children: (
-            <div>
-              {comments.map((c, i) => (
-                <p key={i}><b>{displayPersonName(c.userId)}</b> · {textOf(c.message)}
-                  <span className="muted"> {formatDate(textOf(c.time))}</span></p>
-              ))}
-              {comments.length === 0 && <p className="muted">{tr('work.noCommentsYet')}</p>}
-              {tasks.length > 0 && (
-                <div className="row">
-                  <Input value={comment} onChange={(e) => setComment(e.target.value)}
-                    placeholder={tr('work.user')} aria-label={tr('work.comment')} />
-                  <Button icon={<PlusOutlined />} disabled={!comment.trim()}
-                    onClick={() => void addComment()}>{tr('common.add9b1c')}</Button>
-                </div>
-              )}
-            </div>) },
+          { key: 'comments',
+            label: !commentCount ? tr('work.comment')
+              : tr('work.commentsCount', [commentCount]),
+            children: (
+              <CommentsPanel showHeading={false} identity={identity} scopeType="CASE"
+                scopeId={instance.id}
+                participants={[...new Set([
+                  startedBy, ...assignees, ...watchers,
+                  ...tasks.flatMap((t) => t.candidateUsers),
+                ].filter((id): id is string => Boolean(id)))]
+                  .map((id) => ({ id, label: displayPersonName(id) }))}
+                onCountChange={setCommentCount} />
+            ) },
           { key: 'people', label: tr('work.people'), children: (
             <div className="work-people-grid">
               <p><b>{tr('work.startedByc5a7')}</b><br />{displayPersonName(startedBy)}</p>
@@ -470,7 +672,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
               <p><b>{tr('work.candidate')}</b><br />{candidates.map(displayPersonName).join(', ') || '—'}</p>
               <p><b>{tr('work.watchers')}</b><br />{watchers.map(displayPersonName).join(', ') || '—'}</p>
             </div>) },
-          { key: 'sub-items', label: tr('work.subItems'), children: (
+          { key: 'sub-items', label: <span className="work-tab-secondary">{tr('work.subItems')}</span>, children: (
             <div>
               {buildCasePlanTree(view.planItems).map((node, index) => (
                 <PlanNode key={`${node.item.id ?? node.item.planItemDefinitionId}-${index}`}
@@ -485,7 +687,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
               {view.planItems.length === 0 && subtasks.length === 0
                 && <p className="muted">{tr('work.noSubItemsYet')}</p>}
             </div>) },
-          { key: 'documents', label: `${tr('common.documents')} (${documents.length})`, children: (
+          { key: 'documents', label: <span className="work-tab-secondary">{documents.length ? `${tr('common.documents')} (${documents.length})` : tr('common.documents')}</span>, children: (
             <div>
               {documents.map((doc, i) => (
                 <p key={i}>
@@ -506,20 +708,24 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
                 </label>
               )}
             </div>) },
+          { key: 'sla', label: <span className="work-tab-secondary">SLA</span>, children: (
+            <SlaMultilevelPanel identity={identity} caseId={instance.id}
+              variant="case" />
+          ) },
           ...(!auditForbidden ? [{
-            key: 'audit', label: tr('work.auditTrail'),
+            key: 'audit', label: <span className="work-tab-secondary">{tr('work.auditTrail')}</span>,
             children: (
               <AuditTrailPanel identity={identity} scopeType="cmmn"
                 scopeId={instance.id}
-                onForbidden={() => setAuditForbidden(true)}
+                onForbidden={() => { setAuditForbidden(true); setActiveTab('open-tasks'); }}
                 onOpenTarget={onOpenAuditTarget} />
             ),
           }] : []),
-          { key: 'history', label: tr('common.history'), children: (
+          { key: 'history', label: <span className="work-tab-secondary">{tr('common.history')}</span>, children: (
             <HistoryPanel identity={identity} scope="case"
               scopeId={instance.id} />
           ) },
-        ]} />
+        ])} />
       )}
     </section>
   );

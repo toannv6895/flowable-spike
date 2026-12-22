@@ -1,6 +1,6 @@
 import { t as tr } from './i18n';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { App as AntdApp, ConfigProvider } from 'antd';
+import { App as AntdApp, Button, ConfigProvider, Spin } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import { setLocale, useLocale } from './i18n';
@@ -12,9 +12,11 @@ import {
   loadIdentitySession,
   loginRedirectFor,
   startLogin,
+  startSamlLogin,
 } from './api/identitySession';
 import {
   ApartmentOutlined, AppstoreOutlined, CheckOutlined, DownOutlined,
+  ExclamationCircleOutlined,
   ImportOutlined, InboxOutlined, PartitionOutlined,
   BugOutlined, SafetyCertificateOutlined, ToolOutlined,
   UnorderedListOutlined,
@@ -202,19 +204,88 @@ export default function App() {
     return (
       <ConfigProvider locale={locale === 'vi' ? viVN : enUS}
         theme={DS_ANTD_THEME}>
-      <div className="app">
-        <div className="empty-state">
+      <div className="app" style={{
+        minHeight: '100dvh', display: 'flex', alignItems: 'center',
+        justifyContent: 'center', padding: 16, boxSizing: 'border-box',
+      }}>
+        <main style={{
+          width: '100%', maxWidth: 400, boxSizing: 'border-box',
+          alignSelf: 'center', height: 'fit-content',
+          background: 'var(--surface)', border: '1px solid var(--border)',
+          borderRadius: 16, padding: '32px 24px',
+          boxShadow: '0 12px 32px rgb(15 40 50 / 10%)',
+          display: 'flex', flexDirection: 'column', alignItems: 'center',
+          gap: 12, textAlign: 'center',
+        }}>
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 8,
+            color: 'var(--accent)', fontWeight: 700, fontSize: 16,
+            lineHeight: 1.4, marginBottom: 12,
+          }}>
+            <span aria-hidden style={{
+              width: 36, height: 36, borderRadius: 10, flexShrink: 0,
+              display: 'inline-flex', alignItems: 'center',
+              justifyContent: 'center', fontSize: 18,
+              background: 'var(--ds-primary-tint, var(--surface))',
+            }}>
+              <PartitionOutlined aria-hidden />
+            </span>
+            <span>{tr('app.orchestrateStudio')}</span>
+          </div>
+          {failed && (
+            <span aria-hidden style={{
+              width: 44, height: 44, borderRadius: '50%',
+              display: 'inline-flex', alignItems: 'center',
+              justifyContent: 'center', fontSize: 22,
+              color: 'var(--danger)',
+              background: 'color-mix(in srgb, var(--danger) 8%, #fff)',
+            }}>
+              <ExclamationCircleOutlined aria-hidden />
+            </span>
+          )}
+          <h1 style={{ margin: 0, fontSize: 20, lineHeight: 1.4 }}>
+            {failed
+              ? tr('app.signInFailedTitle')
+              : tr('app.signInWaitingTitle')}
+          </h1>
+          <p className="muted" style={{
+            margin: 0, fontSize: 14, lineHeight: 1.5, maxWidth: 320,
+          }}>
+            {failed
+              ? tr('app.signInFailedHint')
+              : tr('app.signInWaitingHint')}
+          </p>
           {failed ? (
             <>
-              <p>{tr('app.signInFailed')}</p>
-              <button type="button" className="btn" onClick={() => startLogin('/')}>
-                {tr('common.retry')}
-              </button>
+              <Button type="primary" block size="large"
+                style={{ minHeight: 44, marginTop: 12 }}
+                onClick={() => startLogin('/')}>
+                {tr('app.signInAgain')}
+              </Button>
+              {session?.samlLogin && (
+                <Button block size="large"
+                  icon={<ApartmentOutlined aria-hidden />}
+                  aria-label={tr('identity.organizationSignIn')}
+                  style={{ minHeight: 44 }}
+                  onClick={() => startSamlLogin('/')}>
+                  {tr('identity.organizationSignIn')}
+                </Button>
+              )}
             </>
           ) : (
-            <EditorLoading centered />
+            <div style={{ marginTop: 12 }} role="status"
+              aria-label={tr('app.signInWaitingTitle')}>
+              <Spin />
+            </div>
           )}
-        </div>
+          <p className="muted" style={{
+            margin: 0, fontSize: 12, lineHeight: 1.5, maxWidth: 320,
+          }}>
+            {failed
+              ? tr('app.signInFailedNote')
+              : tr('app.signInWaitingNote')}
+          </p>
+        </main>
       </div>
       </ConfigProvider>
     );

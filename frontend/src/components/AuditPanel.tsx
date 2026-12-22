@@ -118,32 +118,48 @@ export function AuditPanel({ identity }: { identity: Identity }) {
 
   return (
     <section className="audit-panel" aria-label={tr('common.audit')}>
-      <div className="assignment-row">
-        <UnorderedListOutlined aria-hidden /> {tr('common.audit')}
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+        marginBottom: 8,
+      }}>
+        <strong style={{
+          display: 'inline-flex', alignItems: 'center', gap: 6,
+          marginRight: 'auto',
+        }}>
+          <UnorderedListOutlined aria-hidden /> {tr('common.audit')}
+        </strong>
+        <IconBtn label={tr('audit.reloadAudit')} onClick={() => void load()}>
+          <ReloadOutlined spin={loading} aria-hidden />
+        </IconBtn>
+        <button type="button" className="btn secondary small"
+          aria-label={tr('audit.exportAuditCSV')}
+          onClick={() => void exportAs('csv')}>
+          <DownloadOutlined aria-hidden /> CSV
+        </button>
+        <button type="button" className="btn secondary small"
+          aria-label={tr('audit.exportAuditJSON')}
+          onClick={() => void exportAs('json')}>
+          <DownloadOutlined aria-hidden /> JSON
+        </button>
+      </div>
+      <div className="assignment-row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
         <Select<string>
           aria-label={tr('audit.auditCategory')}
           value={category}
           allowClear
           placeholder={tr('common.category')}
           onChange={setCategory}
+          style={{ flex: '1 1 140px', minWidth: 140 }}
           options={CATEGORIES.map((c) => ({ value: c, label: categoryLabel(c) }))}
         />
         <Input aria-label={tr('audit.auditActor')} placeholder={tr('audit.actor')} value={actor}
+          style={{ flex: '1 1 150px', minWidth: 150 }}
           onChange={(e) => setActor(e.target.value)}
           onPressEnter={() => void load()} />
         <Input aria-label={tr('audit.auditAction')} placeholder={tr('common.action')} value={action}
+          style={{ flex: '1 1 150px', minWidth: 150 }}
           onChange={(e) => setAction(e.target.value)}
           onPressEnter={() => void load()} />
-        <IconBtn label={tr('audit.reloadAudit')} onClick={() => void load()}>
-          <ReloadOutlined spin={loading} aria-hidden />
-        </IconBtn>
-        <IconBtn label={tr('audit.exportAuditCSV')} onClick={() => void exportAs('csv')}>
-          <DownloadOutlined aria-hidden /> CSV
-        </IconBtn>
-        <IconBtn label={tr('audit.exportAuditJSON')}
-          onClick={() => void exportAs('json')}>
-          <DownloadOutlined aria-hidden /> JSON
-        </IconBtn>
       </div>
       <table className="audit-table">
         <thead>
@@ -166,8 +182,10 @@ export function AuditPanel({ identity }: { identity: Identity }) {
               <td>{outcomeLabel(item.outcome)}</td>
             </tr>
           ))}
-          {items.length === 0 && (
-            <tr><td colSpan={6}>—</td></tr>
+          {items.length === 0 && !loading && (
+            <tr><td colSpan={6}>
+              <span className="muted">{tr('common.noData')}</span>
+            </td></tr>
           )}
         </tbody>
       </table>

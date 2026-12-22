@@ -32,8 +32,8 @@ import {
   isValidExpression, parseAssignments, resolveTemplateValue,
 } from '../formspike/expression';
 import {
-  FieldValidationError, numericBounds, validateComponents, validateValue,
-  validationDependencies,
+  errorsTouchFields, FieldValidationError, modalReopenKey, numericBounds,
+  validateComponents, validateValue, validationDependencies,
 } from '../formspike/validation';
 import {
   CREATE_INSTANCE_ACTION_URL, DATA_OBJECT_DATASOURCE_URL, EVENT_PUBLISH_URL,
@@ -86,6 +86,9 @@ interface Ctx {
   form: FormInstance;
   handlers?: FormHandlers;
   errors: { name: string; errors: string[] }[];
+  /** Tăng mỗi lần nộp/action bị chặn validation: modal chứa trường lỗi
+   *  mở lại cả khi lỗi giống hệt lần nộp trước (ui-4). */
+  submitAttempt: number;
   setValues: (updater: (prev: Values) => Values) => void;
   pageContext: PageContext;
   userGroups: string[];
@@ -780,27 +783,30 @@ function ModalView(props: {
   const disabled = props.disabled || isDisabled(c, scope);
   // Submit lỗi ở field trong modal: mở lại để người dùng sửa tại chỗ.
   const innerNames = fieldNames(c.components ?? [], scope);
-  const errorsKey = ctx.errors.map((e) => e.name).join(',');
+  const errorsKey = modalReopenKey(ctx.errors, ctx.submitAttempt);
   useEffect(() => {
-    if (ctx.errors.some((e) => innerNames.some(
-      (name) => e.name === name || e.name.startsWith(`${name}.`)))) {
+    if (errorsTouchFields(ctx.errors, innerNames)) {
       setOpen(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [errorsKey]);
   const save = async () => {
     const errors = validateComponents(c.components ?? [], scope, ctx.locale);
+    let formInvalid = false;
     try {
       await ctx.form.validateFields(innerNames.map(
         (name) => (props.prefix ? [...props.prefix, name] : name)));
     } catch {
-      // Lỗi tại field đã hiện; giữ modal mở.
-      if (errors.length === 0) {
-        setModalErrors([tr('form.currentStepHasValidationErrors')]);
-      }
+      // Rules antd bắt lỗi mà validateComponents không thấy (vd rule
+      // chéo chỉ ở tầng field): vẫn giữ modal mở, không đóng lặng lẽ.
+      formInvalid = true;
     }
     if (errors.length > 0) {
       setModalErrors(errors.map((e) => e.message));
+      return;
+    }
+    if (formInvalid) {
+      setModalErrors([tr('form.currentStepHasValidationErrors')]);
       return;
     }
     setModalErrors([]);
@@ -1023,7 +1029,8 @@ function renderComponent(
             + ' fill=%22%23e5e7eb%22/%3E%3C/svg%3E'}
           wrapperStyle={{ display: 'block', maxWidth: '100%' }}
           style={{
-            maxWidth: '100%', height: 'auto', display: 'block',
+            width: 'auto', maxWidth: '100%', height: 'auto',
+            display: 'block',
             ...(c.height ? { maxHeight: clampHeight(c.height, 240) } : {}),
           }} />
       );
@@ -1535,6 +1542,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   }, [props.schema, props.initialData]);
   const [values, setValuesState] = useState<Values>(initial);
   const [errors, setErrors] = useState<{ name: string; errors: string[] }[]>([]);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
   const [submitting, setSubmitting] = useState('');
   const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({});
   const handlersRef = useRef(props.handlers);
@@ -1789,6 +1797,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         }
         setErrors([...grouped.entries()]
           .map(([name, messages]) => ({ name, errors: messages })));
+        setSubmitAttempt((attempt) => attempt + 1);
         const first = fieldErrors.find((error) => error.variable);
         if (first?.variable) {
           try {
@@ -1820,6 +1829,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     form,
     handlers: props.handlers,
     errors,
+    submitAttempt,
     setValues: (updater) => setValues(updater(valuesRef.current)),
     pageContext,
     userGroups,
@@ -1855,6 +1865,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         }
         setErrors([...grouped.entries()]
           .map(([name, messages]) => ({ name, errors: messages })));
+        setSubmitAttempt((attempt) => attempt + 1);
         // Lỗi phải hiện inline cạnh trường (NN/g errors-in-forms):
         // setErrors một mình chỉ nuôi validationPanel/modal, form không
         // có panel thì bấm outcome im lặng (finding form-page-qa-ui-1).
@@ -1878,6 +1889,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         setErrors(fields.map((f) => ({
           name: f.name.join('.'), errors: f.errors,
         })));
+        setSubmitAttempt((attempt) => attempt + 1);
         // Lỗi tại trường (rules) + toast nêu rõ còn thiếu gì:
         // không im lặng sau khi bấm Hoàn thành (wave1b ui-1).
         if (fields.length > 0) {

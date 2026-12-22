@@ -471,7 +471,7 @@ function MasterDetailField(props: {
       const src = safeImageSrc(
         typeof value === 'string' ? value : detail.src);
       return src
-        ? <Image src={src} alt={label} style={{ maxWidth: '100%' }} />
+        ? <Image src={src} alt={label} style={{ width: 'auto', maxWidth: '100%' }} />
         : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={tr('form.noImages')} />;
     }

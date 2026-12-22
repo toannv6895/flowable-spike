@@ -95,6 +95,13 @@ export function AccessPanel({ identity, mode }:
               <ReloadOutlined />
             </IconBtn>
           </div>
+          {groups.length === 0 && (
+            <div className="empty-state" role="status"
+              style={{ padding: '12px', gap: 6 }}>
+              <TeamOutlined aria-hidden />
+              <span className="muted">{tr('common.noData')}</span>
+            </div>
+          )}
           {groups.map((g) => (
             <p key={`${g.kind}-${g.key}`} className="access-row"
               title={`${g.source ?? ''}${g.externalId ? ` · ${g.externalId}` : ''}`}>
@@ -150,6 +157,13 @@ export function AccessPanel({ identity, mode }:
 
         <div className="card" aria-label={tr('identity.departmentMapping')}>
           <h3><TeamOutlined aria-hidden /> {tr('identity.departmentUnit')}</h3>
+          {dept.length === 0 && (
+            <div className="empty-state" role="status"
+              style={{ padding: '12px', gap: 6 }}>
+              <TeamOutlined aria-hidden />
+              <span className="muted">{tr('common.noData')}</span>
+            </div>
+          )}
           {dept.map((d) => (
             <p key={d.id} className="access-row">
               <span>{d.department}</span><span className="muted">→</span>
@@ -182,6 +196,13 @@ export function AccessPanel({ identity, mode }:
 
         <div className="card" aria-label={tr('identity.availability')}>
           <h3><CalendarOutlined aria-hidden /> {tr('identity.oOODelegate')}</h3>
+          {ooo.length === 0 && (
+            <div className="empty-state" role="status"
+              style={{ padding: '12px', gap: 6 }}>
+              <CalendarOutlined aria-hidden />
+              <span className="muted">{tr('common.noData')}</span>
+            </div>
+          )}
           {ooo.map((a) => (
             <p key={String(a.id)} className="access-row"
               title={`${String(a.startsAt)} → ${String(a.endsAt)}`}>
