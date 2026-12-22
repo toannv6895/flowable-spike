@@ -83,17 +83,16 @@ public class FileTypeDetector {
             throw typeNotAllowed(extension);
         }
         if (extension == null) {
-            String mime = usableHint(contentTypeHint);
-            return new Detected(null,
-                    mime == null ? ContentConstants.MIME_OCTET_STREAM : mime, "file");
+            // Never trust the client-declared Content-Type (OWASP file
+            // upload; finding form-page-qa-adversarial-7).
+            return new Detected(null, ContentConstants.MIME_OCTET_STREAM, "file");
         }
         return detected(extension, contentTypeHint);
     }
 
     public String mimeForExtension(String extension, String contentTypeHint) {
         if (extension == null) {
-            String mime = usableHint(contentTypeHint);
-            return mime == null ? ContentConstants.MIME_OCTET_STREAM : mime;
+            return ContentConstants.MIME_OCTET_STREAM;
         }
         return detected(extension.toLowerCase(Locale.ROOT), contentTypeHint).mimeType();
     }
@@ -138,26 +137,16 @@ public class FileTypeDetector {
     }
 
     private Detected detected(String extension, String contentTypeHint) {
-        String mime = MIME_BY_EXTENSION.get(extension);
-        if (mime == null || !ContentConstants.STRICT_EXTENSIONS.contains(extension)) {
-            String hint = usableHint(contentTypeHint);
-            if (hint != null && !ContentConstants.STRICT_EXTENSIONS.contains(extension)) {
-                mime = hint;
-            }
-        }
-        if (mime == null) {
-            mime = ContentConstants.MIME_OCTET_STREAM;
-        }
+        // The served Content-Type comes from the extension allowlist map
+        // only; the client hint is ignored, so x.txt declared text/html is
+        // stored and served as text/plain (finding
+        // form-page-qa-adversarial-7). Unknown extensions (allowed only via
+        // operator config) fall back to octet-stream, never to the hint.
+        String mime = MIME_BY_EXTENSION.getOrDefault(extension,
+                ContentConstants.MIME_OCTET_STREAM);
         return new Detected(extension, mime, simpleType(mime, false));
     }
 
-    private String usableHint(String contentTypeHint) {
-        if (contentTypeHint == null || contentTypeHint.isBlank()
-                || ContentConstants.MIME_OCTET_STREAM.equals(contentTypeHint.trim())) {
-            return null;
-        }
-        return contentTypeHint.trim();
-    }
 
     private void requireNonEmpty(byte[] bytes) {
         if (bytes == null || bytes.length == 0) {

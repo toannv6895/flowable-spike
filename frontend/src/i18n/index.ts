@@ -39,6 +39,10 @@ export function getLocale(): AppLocale {
 }
 
 export function setLocale(locale: AppLocale): void {
+  // Giá trị lạ (vd 'EN' hoa, '' từ select bị set ngoài) không được
+  // làm current trỏ vào bảng messages không tồn tại -> trắng app
+  // với pageerror đọc key trên undefined (ui-1).
+  if (locale !== 'vi' && locale !== 'en') return;
   if (locale === current) return;
   current = locale;
   dayjs.locale(locale);
@@ -75,7 +79,7 @@ export type MessageKey = keyof typeof messages.en;
  * Tham số thay vào `{0}`, `{1}`, … theo thứ tự.
  */
 export function t(key: MessageKey, params?: readonly unknown[]): string {
-  const table = messages[current] as Record<string, string>;
+  const table = (messages[current] ?? messages.en) as Record<string, string>;
   const fallback = messages.en as Record<string, string>;
   const template = table[key] ?? fallback[key] ?? key;
   if (!params?.length) return template;

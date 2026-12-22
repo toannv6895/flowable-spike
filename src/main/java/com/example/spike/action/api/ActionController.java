@@ -8,6 +8,7 @@ import com.example.spike.action.application.ActionDefinitionService;
 import com.example.spike.action.application.ActionDefinitionService.ActionModel;
 import com.example.spike.action.application.ActionExecutionService;
 import com.example.spike.action.domain.ActionConstants;
+import com.example.spike.form.application.ComponentPermissionService;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.serviceregistry.api.ApiHeaders;
@@ -37,15 +38,18 @@ public class ActionController {
     private final ActionExecutionService execution;
     private final ModelingAccessControl designAccess;
     private final FormAccessControl workAccess;
+    private final ComponentPermissionService componentPermissions;
 
     public ActionController(ActionDefinitionService definitions,
                             ActionExecutionService execution,
                             ModelingAccessControl designAccess,
-                            FormAccessControl workAccess) {
+                            FormAccessControl workAccess,
+                            ComponentPermissionService componentPermissions) {
         this.definitions = definitions;
         this.execution = execution;
         this.designAccess = designAccess;
         this.workAccess = workAccess;
+        this.componentPermissions = componentPermissions;
     }
 
     @GetMapping(ApiPaths.ACTION_MODELS)
@@ -103,8 +107,13 @@ public class ActionController {
 
     /**
      * Executes an action: {scopeType?, scopeId?, variables?,
-     * formValues?}. When the action has form.key the client opens
-     * that form first and sends its values as formValues.
+     * formValues?, componentRef?}. When the action has form.key the
+     * client opens that form first and sends its values as formValues.
+     * A work-action component naming itself via componentRef must
+     * declare this action and the caller must be in its
+     * permissionGroups; a ref-less Work-menu call is denied when some
+     * component protects this action with groups the caller lacks
+     * (matrix adv-14, same fail-closed rule as adv-1).
      */
     @PostMapping(ApiPaths.ACTION_EXECUTE)
     public Map<String, Object> execute(
@@ -117,6 +126,11 @@ public class ActionController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         var identity = workIdentity(user, tenant, groups);
+        componentPermissions.requireAction(identity.effectiveTenant(),
+                identity.groups(), identity.isSystem(),
+                body == null ? null : body.get("componentRef"),
+                ComponentPermissionService.ActionRequest.workAction(key),
+                false);
         return execution.execute(identity.effectiveTenant(),
                 identity.userId(), identity.groups(), key, body);
     }

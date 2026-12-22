@@ -16,6 +16,7 @@ import com.example.spike.content.domain.ContentConstants;
 import com.example.spike.content.domain.ContentException;
 import com.example.spike.content.infrastructure.persistence.ContentDefinitionEntity;
 import com.example.spike.content.infrastructure.persistence.ContentDefinitionRepository;
+import com.example.spike.content.infrastructure.persistence.AtomicSeedInserter;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
 import org.springframework.stereotype.Service;
@@ -44,13 +45,16 @@ public class ContentDefinitionService {
     private final ContentItemRepository items;
     private final FormDefinitionRepository forms;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final AtomicSeedInserter seedInserter;
 
     public ContentDefinitionService(ContentDefinitionRepository repository,
                                     ContentItemRepository items,
-                                    FormDefinitionRepository forms) {
+                                    FormDefinitionRepository forms,
+                                    AtomicSeedInserter seedInserter) {
         this.repository = repository;
         this.items = items;
         this.forms = forms;
+        this.seedInserter = seedInserter;
     }
 
     /** One authored document model (latest version of a key). */
@@ -181,6 +185,7 @@ public class ContentDefinitionService {
         return snapshot;
     }
 
+    @Transactional
     public int modelVersion(String tenant, String key) {
         return latestRequired(tenant, key).getVersion();
     }
@@ -348,14 +353,19 @@ public class ContentDefinitionService {
         return value.asString();
     }
 
+    // W4-DOC-1 (wave4, reopened): seed atomically in the caller's own
+    // transaction/connection. No JVM lock and no REQUIRES_NEW second
+    // connection, so concurrent first-use requests cannot exhaust the
+    // pool waiting on each other; the unique constraint plus savepoint
+    // handling in AtomicSeedInserter makes exactly one seeder win.
     private void ensureDefaults(String tenant) {
         Instant now = Instant.now();
         for (ContentConstants.DefaultDefinition def
                 : ContentConstants.DEFAULT_DEFINITIONS) {
-            if (!repository.existsByTenantIdAndDefinitionKey(tenant, def.key())) {
-                repository.save(new ContentDefinitionEntity(
-                        UUID.randomUUID().toString(), tenant, def.key(),
-                        def.name(), 1, now));
+            if (!repository.existsByTenantIdAndDefinitionKey(
+                    tenant, def.key())) {
+                seedInserter.insertContentDefinitionIfAbsent(
+                        tenant, def.key(), def.name(), now);
             }
         }
     }

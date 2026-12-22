@@ -54,6 +54,17 @@ describe('i18n dictionary', () => {
     expect(t('common.khongTonTai' as never)).toBe('common.khongTonTai');
   });
 
+  it('locale lạ không làm trắng app (ui-1)', () => {
+    setLocale('vi');
+    setLocale('EN' as never);
+    expect(getLocale()).toBe('vi');
+    setLocale('' as never);
+    expect(getLocale()).toBe('vi');
+    expect(t('app.orchestrateStudio')).toBe('Orchestrate Studio');
+    setLocale('en');
+    expect(t('app.orchestrateStudio')).toBe('Orchestrate Studio');
+  });
+
   it('lưu lựa chọn locale', () => {
     const store = new Map<string, string>();
     const original = globalThis.localStorage;

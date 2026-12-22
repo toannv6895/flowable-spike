@@ -119,6 +119,7 @@ function validateComponents(
   prefix = '',
 ): void {
   for (const component of components) {
+    if (component.ignored) continue;
     // Ẩn theo visibleWhen hoặc disabled (enabledWhen sai) thì không
     // validate — khớp hành vi submit của antd.
     if (!evaluateCondition(component.visibleWhen, values, true)) {
@@ -135,6 +136,9 @@ function validateComponents(
           : undefined;
     if (sections) {
       for (const section of sections) {
+        if (!evaluateCondition(section.visibleWhen, values, true)) continue;
+        if (section.disabled
+          || !evaluateCondition(section.enabledWhen, values, true)) continue;
         validateComponents(section.components, values, locale, errors, prefix);
       }
       continue;

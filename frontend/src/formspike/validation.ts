@@ -4,7 +4,8 @@ import {
   resolveLabel,
 } from './schema';
 import {
-  evaluateCondition, evaluateExpression, isEmptyValue,
+  conditionVariables, evaluateCondition, evaluateExpression,
+  expressionVariables, isEmptyValue,
 } from './expression';
 import { validateAttachmentValue } from './attachment';
 
@@ -227,7 +228,10 @@ export function validateComponents(
     list: FormComponent[], scope: Record<string, unknown>, prefix: string,
   ): void => {
     for (const component of list) {
+      if (component.ignored) continue;
       if (!evaluateCondition(component.visibleWhen, scope, true)) continue;
+      // Container/field disabled: không bắt required con (khớp backend
+      // suppressRequired; UI truyền disabled xuống con).
       if (component.disabled
         || !evaluateCondition(component.enabledWhen, scope, true)) continue;
       const sections = component.type === 'tabs' ? component.tabs
@@ -235,7 +239,12 @@ export function validateComponents(
           : component.type === 'accordion' ? component.sections
             : undefined;
       if (sections) {
-        for (const section of sections) walk(section.components, scope, prefix);
+        for (const section of sections) {
+          if (!evaluateCondition(section.visibleWhen, scope, true)) continue;
+          if (section.disabled
+            || !evaluateCondition(section.enabledWhen, scope, true)) continue;
+          walk(section.components, scope, prefix);
+        }
         continue;
       }
       if ((component.type === 'panel' || component.type === 'modal')
@@ -249,9 +258,24 @@ export function validateComponents(
         || component.variable);
       const value = scope[component.variable];
       if (component.type === 'subform') {
+        const subRequired = Boolean(component.required)
+          || evaluateCondition(component.requiredWhen, scope, false);
         const rows = component.repeat
           ? (Array.isArray(value) ? value : [])
           : [value];
+        const subEmpty = component.repeat
+          ? rows.length === 0
+          : !value || typeof value !== 'object' || Array.isArray(value)
+            || Object.keys(value as Record<string, unknown>).length === 0;
+        if (subRequired && subEmpty) {
+          errors.push({
+            variable: component.variable,
+            componentId: component.id,
+            label,
+            message: MESSAGES[locale].required(label),
+          });
+          continue;
+        }
         rows.forEach((row, index) => {
           if (row && typeof row === 'object' && !Array.isArray(row)) {
             walk(component.components ?? [],
@@ -278,4 +302,27 @@ export function validateComponents(
   };
   walk(components, values ?? {}, '');
   return errors;
+}
+
+/**
+ * Biến khác mà validation/điều kiện của field đọc: sửa biến đó phải
+ * revalidate field này (validation chéo, vd end >= start).
+ */
+export function validationDependencies(
+  component: FormComponent,
+): string[] {
+  const found = new Set<string>();
+  for (const rule of component.validations ?? []) {
+    if (rule.type !== 'custom' || rule.condition === undefined) continue;
+    const vars = typeof rule.condition === 'string'
+      ? expressionVariables(rule.condition)
+      : conditionVariables(rule.condition);
+    vars.forEach((v) => found.add(v));
+  }
+  conditionVariables(component.requiredWhen).forEach((v) => found.add(v));
+  conditionVariables(component.visibleWhen).forEach((v) => found.add(v));
+  conditionVariables(component.enabledWhen).forEach((v) => found.add(v));
+  if (component.variable) found.delete(component.variable);
+  found.delete('value');
+  return [...found];
 }

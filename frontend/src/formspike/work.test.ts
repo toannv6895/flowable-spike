@@ -96,7 +96,7 @@ describe('normalize backend payloads', () => {
     ]);
     const initial = normalizeInitialVariables(loanForm, { document: 'file-123' });
     expect(initial.document).toEqual({
-      fileId: 'file-123', id: 'file-123', name: 'file-123',
+      fileId: 'file-123', id: 'file-123', name: 'File',
       value: 'file-123', url: '/api/forms/files/file-123',
     });
   });
@@ -130,15 +130,27 @@ describe('work form scope contract (process/case instance)', () => {
     }, 'process')).toEqual([{
       id: 'p1', scopeType: 'process', definitionKey: 'loanApprovalSample',
       name: 'Loan 1', startTime: '2026-12-15T10:00:00Z',
-      startedBy: null, businessKey: null, status: null, sla: null,
+      startedBy: null, businessKey: null, status: null, endTime: null,
+      sla: null,
     }]);
     expect(normalizeWorkInstances({
       items: [{ id: 'c1', caseDefinitionKey: 'loanCase', name: null, startTime: null }],
     }, 'case')).toEqual([{
       id: 'c1', scopeType: 'case', definitionKey: 'loanCase',
       name: 'loanCase', startTime: null,
-      startedBy: null, businessKey: null, status: null, sla: null,
+      startedBy: null, businessKey: null, status: null, endTime: null,
+      sla: null,
     }]);
+    // Backend WorkInstanceService trả endTime cho instance đã kết thúc và
+    // WorkPanel hiện "Hoàn thành <endTime>": normalize phải giữ nguyên,
+    // không được bỏ trường này (hợp đồng đợt 1, test đợt 2 thiếu).
+    expect(normalizeWorkInstances({
+      items: [{
+        id: 'p2', processDefinitionKey: 'loanApprovalSample',
+        name: 'Loan done', startTime: '2026-12-15T10:00:00Z',
+        endTime: '2026-12-16T10:00:00Z', status: 'completed',
+      }],
+    }, 'process')[0].endTime).toBe('2026-12-16T10:00:00Z');
     expect(normalizeWorkInstances(null, 'process')).toEqual([]);
     expect(normalizeWorkInstances({ items: 'nope' }, 'case')).toEqual([]);
   });

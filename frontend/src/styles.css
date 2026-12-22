@@ -43,8 +43,8 @@ pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px
 .layout { display: grid; grid-template-columns: 380px 1fr; gap: 18px; align-items: start; }
 @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
-.card h2 { margin: 0 0 14px; font-size: 17px; }
-.card h3 { margin: 18px 0 10px; font-size: 15px; }
+.card h2 { margin: 0 0 14px; font-size: 16px; }
+.card h3 { margin: 18px 0 10px; font-size: 14px; }
 
 .def-item {
   width: 100%; text-align: left; background: var(--surface-2); color: var(--text);
@@ -205,7 +205,7 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-mock { display: inline-flex; align-items: center; color: var(--muted); font-size: 13px; }
 .mock-input, .mock-textarea { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 5px 10px; min-width: 130px; justify-content: space-between; }
 .mock-textarea { min-height: 38px; align-items: flex-start; }
-.mock-heading { font-size: 17px; font-weight: 700; color: var(--text); display: block; width: 100%; }
+.mock-heading { font-size: 16px; font-weight: 700; color: var(--text); display: block; width: 100%; }
 .mock-divider { flex: 1 1 80px; border-top: 1px solid var(--border); }
 .mock-dashed { border: 1px dashed var(--border); border-radius: 7px; padding: 6px 12px; }
 .mock-button { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 5px 14px; font-weight: 600; }
@@ -215,7 +215,7 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .mock-button-link { background: none; border-color: transparent; color: var(--accent); }
 .mock-button-text { background: none; border-color: transparent; }
 .mock-button-small { padding: 1px 8px; font-size: 12px; }
-.mock-button-large { padding: 9px 20px; font-size: 15px; }
+.mock-button-large { padding: 9px 20px; font-size: 14px; }
 .mock-link { color: var(--accent); text-decoration: underline; }
 .mock-alert { background: rgba(255,184,79,.12); border: 1px solid var(--warning); border-radius: 7px; padding: 5px 10px; color: var(--text); }
 .mock-progress { width: 140px; height: 8px; background: var(--bg); border-radius: 99px; overflow: hidden; }
@@ -308,8 +308,8 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .tabs { margin-bottom: 12px; }
 .tab { padding: 7px 14px; display: inline-flex; gap: 7px; align-items: center; }
 .card { padding: 14px; }
-.card h2 { font-size: 15px; margin-bottom: 10px; }
-.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 15px; }
+.card h2 { font-size: 14px; margin-bottom: 10px; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
 .icon-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .icon-btn.active { background: var(--accent); border-color: transparent; color: #fff; }
 .icon-btn.danger { color: var(--danger); }
@@ -406,7 +406,7 @@ button.builder-palette-group-title .anticon { margin-left: auto; font-size: 11px
 .builder-palette-tile-label {
   font-size: 11px; line-height: 1.25; text-align: center; color: var(--text);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  overflow: hidden; overflow-wrap: anywhere;
+  overflow: hidden; overflow-wrap: break-word; word-break: normal;
 }
 
 /* Canvas tối giản như ảnh mẫu: chỉ label + control mock như form thật,
@@ -488,14 +488,14 @@ button.builder-palette-group-title .anticon { margin-left: auto; font-size: 11px
 .dict-suggestion:hover, .dict-suggestion[aria-selected="true"] { background: var(--surface); }
 .dict-suggestion code { color: var(--accent); }
 .dict-create { display: flex; flex-direction: column; gap: 6px; padding: 4px; }
-.builder-info-box { font-size: 12.5px; padding: 9px 11px; margin-bottom: 12px; }
+.builder-info-box { font-size: 12px; padding: 9px 11px; margin-bottom: 12px; }
 
 /* Create model: chọn type icon+label, form/page rõ ràng từ đầu. */
 .create-type-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .create-type-tile {
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   padding: 9px 4px; background: var(--surface-2); color: var(--text);
-  border: 1px solid var(--border); border-radius: 10px; font-size: 11.5px;
+  border: 1px solid var(--border); border-radius: 10px; font-size: 12px;
 }
 .create-type-tile:hover { border-color: var(--accent); }
 .create-type-tile.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
@@ -568,7 +568,7 @@ button.builder-palette-group-title .anticon { margin-left: auto; font-size: 11px
 }
 .bpmn-palette-search input {
   flex:1 1 auto; min-width:0; box-sizing:border-box;
-  padding:5px 8px; font-size:12.5px;
+  padding:5px 8px; font-size:12px;
 }
 .bpmn-palette-group { display:grid; gap:4px; min-width:0; }
 button.bpmn-palette-title {
@@ -587,7 +587,7 @@ button.bpmn-palette-title {
   display:flex; align-items:center; gap:8px; width:100%; min-width:0;
   box-sizing:border-box; text-align:left; background:var(--surface-2);
   color:var(--text); border:1px solid var(--border); border-radius:8px;
-  padding:6px 8px; font-size:12.5px; cursor:grab;
+  padding:6px 8px; font-size:12px; cursor:grab;
 }
 .bpmn-palette-item:hover { border-color:var(--accent); }
 .bpmn-palette-glyph { font-size:16px; width:20px; flex:0 0 20px; text-align:center; color:var(--accent); }
@@ -595,22 +595,22 @@ button.bpmn-palette-title {
   flex:1 1 auto; min-width:0; overflow:hidden;
   text-overflow:ellipsis; white-space:nowrap;
 }
-.bpmn-palette-hint { margin:0; font-size:11.5px; color:var(--muted); line-height:1.45; }
+.bpmn-palette-hint { margin:0; font-size:12px; color:var(--muted); line-height:1.45; }
 .bpmn-canvas-wrap { border:1px solid var(--border); border-radius:10px; background:#eef1f7; overflow:hidden; }
 .bpmn-canvas { height:560px; outline:none; }
 .bpmn-canvas .djs-container { background-image:radial-gradient(circle, #c9d2e3 1px, transparent 1px); background-size:20px 20px; }
 .bpmn-properties { border:1px solid var(--border); border-radius:10px; padding:12px; background:var(--surface-2); }
 .bpmn-properties .field { margin-bottom:10px; }
 .bpmn-properties-title { display:flex; justify-content:space-between; gap:8px; font-weight:700; margin-bottom:10px; }
-.bpmn-properties-title code { color:var(--muted); font-weight:400; font-size:11.5px; word-break:break-all; }
-.djs-context-pad .entry.bpmn-pad { width:26px; height:26px; border-radius:6px; background:#fff; border:1px solid #b9c4d8; color:#333; font-size:15px; line-height:24px; text-align:center; cursor:pointer; }
+.bpmn-properties-title code { color:var(--muted); font-weight:400; font-size:12px; word-break:break-all; }
+.djs-context-pad .entry.bpmn-pad { width:26px; height:26px; border-radius:6px; background:#fff; border:1px solid #b9c4d8; color:#333; font-size:14px; line-height:24px; text-align:center; cursor:pointer; }
 .djs-context-pad .entry.bpmn-pad-connect::before { content:'→'; }
 .djs-context-pad .entry.bpmn-pad-delete::before { content:'✕'; color:#c0392b; }
 .bpmn-canvas .djs-element.sim-active .djs-visual > * { stroke:var(--accent) !important; stroke-width:3.5px !important; }
 .bpmn-canvas .djs-element.sim-visited .djs-visual > * { stroke:#52c41a !important; }
 .bpmn-sim-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .bpmn-sim-choices { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px; }
-.bpmn-sim-log { margin:8px 0 0; padding-left:20px; max-height:180px; overflow:auto; font-size:12.5px; }
+.bpmn-sim-log { margin:8px 0 0; padding-left:20px; max-height:180px; overflow:auto; font-size:12px; }
 
 /* ===== Bố cục sáng phẳng kiểu Design tool (clean-room, 16/12/2026) =====
    Học bố cục/mật độ từ ảnh mẫu: header trắng một hàng, breadcrumb +
@@ -621,7 +621,7 @@ button.bpmn-palette-title {
   --bg: #f2f4f5;
   --surface: #ffffff;
   --surface-2: #f7f9fa;
-  --border: #dde3e6;
+  --border: #8496a1;
   --text: #24313a;
   --muted: #52616c;
   --accent: #0e7490;
@@ -643,7 +643,7 @@ pre { background: var(--surface-2); border-radius: 4px; }
   background: #fff; border-bottom: 1px solid var(--border);
   padding: 0 18px; margin-bottom: 0; min-height: 56px; gap: 26px;
 }
-.brand h1 { font-size: 17px; font-weight: 700; color: var(--text); }
+.brand h1 { font-size: 16px; font-weight: 700; color: var(--text); }
 .brand h1 .anticon { color: var(--accent); }
 .topbar-nav { display: flex; gap: 22px; }
 .tab {
@@ -708,10 +708,10 @@ pre { background: var(--surface-2); border-radius: 4px; }
 .design-empty-mark .anticon { font-size: 21px; }
 .design-empty-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .design-empty-title strong {
-  color: var(--text); font-size: 17px; line-height: 1.25;
+  color: var(--text); font-size: 16px; line-height: 1.25;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.design-empty-title > span { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.design-empty-title > span { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .design-empty-search {
   display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto;
   border: 1px solid var(--border); border-radius: 6px; background: #fff;
@@ -769,7 +769,7 @@ pre { background: var(--surface-2); border-radius: 4px; }
 .design-recent-main > span {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.design-recent-main strong { font-size: 13.5px; line-height: 1.3; }
+.design-recent-main strong { font-size: 13px; line-height: 1.3; }
 .design-recent-main > span { color: var(--muted); font-size: 12px; margin-top: 1px; }
 .design-empty-panel button:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
@@ -855,7 +855,7 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .model-hierarchy-item:hover { background: var(--surface-2); }
 .model-hierarchy-item.current { font-weight: 700; color: var(--accent); }
 .model-refs { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
-.model-refs table { margin-top: 8px; font-size: 12.5px; }
+.model-refs table { margin-top: 8px; font-size: 12px; }
 
 /* BPMN/DMN/Work cùng tông sáng phẳng */
 .bpmn-palette-item { background: #fff; border-color: transparent; border-radius: 3px; }
@@ -909,7 +909,7 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .bpmn-diff-item { border: 1px solid var(--border); background: #fff; border-radius: 999px; padding: 2px 8px; cursor: pointer; font: inherit; font-size: 12px; }
 .bpmn-diff-item.add { color: #237804; } .bpmn-diff-item.remove { color: #a8071a; } .bpmn-diff-item.change { color: #ad6800; }
 .bpmn-where-used { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
-.bpmn-where-used button { border: 1px solid var(--border); background: var(--surface-2); border-radius: 999px; padding: 2px 7px; cursor: pointer; font: inherit; font-size: 11.5px; }
+.bpmn-where-used button { border: 1px solid var(--border); background: var(--surface-2); border-radius: 999px; padding: 2px 7px; cursor: pointer; font: inherit; font-size: 12px; }
 .djs-context-pad .entry.bpmn-pad-append-task::before { content: '▭'; }
 .djs-context-pad .entry.bpmn-pad-append-gateway::before { content: '◇'; }
 .djs-context-pad .entry.bpmn-pad-append-end::before { content: '◉'; }
@@ -984,12 +984,12 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
   .bpmn-canvas .djs-element.diff-focus .djs-visual { animation:none; } }
 .bpmn-diff-badge { display:inline-flex; align-items:center; justify-content:center;
   width:20px; height:20px; border-radius:999px; color:#fff; font-size:14px;
-  font-weight:800; font-style:normal; line-height:1;
+  font-weight:700; font-style:normal; line-height:1;
   box-shadow:0 1px 4px rgba(0,0,0,.3); border:2px solid #fff; }
 .bpmn-diff-badge.add { background:#389e0d; }
 .bpmn-diff-badge.change { background:#d48806; }
 .bpmn-diff-badge.remove { background:#cf1322; }
-.bpmn-diff-legend { display:flex; gap:12px; font-size:11.5px; color:var(--muted,#667); }
+.bpmn-diff-legend { display:flex; gap:12px; font-size:12px; color:var(--muted,#667); }
 .bpmn-diff-legend span { display:inline-flex; align-items:center; gap:4px; }
 .bpmn-diff-legend .bpmn-diff-badge { width:16px; height:16px; font-size:11px; border-width:1px; }
 .bpmn-canvas .djs-element.diff-add .djs-visual text,
@@ -999,7 +999,7 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .bpmn-canvas .djs-element.sim-visited .djs-visual text { stroke:none !important; }
 
 /* Editor XML Canvas|XML toggle: số dòng + highlight nhẹ */
-.xml-code-editor { display:flex; height:560px; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:#fbfcfd; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.5px; line-height:1.55; }
+.xml-code-editor { display:flex; height:560px; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:#fbfcfd; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; line-height:1.55; }
 .xml-code-gutter { margin:0; padding:12px 8px; min-width:44px; text-align:right; color:var(--muted); background:var(--surface-2); border-right:1px solid var(--border); overflow:hidden; font:inherit; }
 .xml-code-main { position:relative; flex:1; min-width:0; }
 .xml-code-highlight, .xml-code-input { position:absolute; inset:0; margin:0; padding:12px 14px; font:inherit; white-space:pre; overflow:auto; }
@@ -1041,7 +1041,7 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .lifecycle-step { background:#fff; border:1px solid var(--border); border-radius:10px; padding:10px 11px; margin:0 0 8px; cursor:grab; box-sizing:border-box; overflow-wrap:anywhere; }
 .lifecycle-step:hover { border-color:#c3d0d8; box-shadow:0 2px 8px rgba(16,42,51,.06); }
 .lifecycle-step.selected { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
-.lifecycle-step-title { display:flex; gap:8px; align-items:flex-start; font-weight:600; font-size:13.5px; }
+.lifecycle-step-title { display:flex; gap:8px; align-items:flex-start; font-weight:600; font-size:13px; }
 .lifecycle-step-icon { color:var(--muted); margin-top:1px; }
 .lifecycle-step.selected .lifecycle-step-icon { color:var(--accent); }
 .lifecycle-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
@@ -1053,11 +1053,11 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .lifecycle-alt { margin-top:18px; border-top:1px solid var(--border); padding-top:12px; position:sticky; left:16px; width:min(760px, calc(100vw - 380px)); }
 .lifecycle-alt-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }
 .lifecycle-alt-box { border:1px solid #f0dfba; background:#fffaf0; border-radius:12px; padding:11px; }
-.lifecycle-alt-title { border:0; background:transparent; font:inherit; font-weight:650; cursor:pointer; padding:2px 4px 10px; text-align:left; }
+.lifecycle-alt-title { border:0; background:transparent; font:inherit; font-weight:600; cursor:pointer; padding:2px 4px 10px; text-align:left; }
 .lifecycle-orphans { margin-top:14px; position:sticky; left:16px; width:min(760px, calc(100vw - 380px)); }
 .lifecycle-orphan-row { display:flex; flex-wrap:wrap; gap:6px; }
-.lifecycle-note { margin:14px 0 0; background:#e6f4f1; border-radius:10px; padding:10px 12px; font-size:12.5px; color:#14532d; }
-.lifecycle-link { border:0; background:transparent; color:var(--accent); font:inherit; font-weight:650; cursor:pointer; padding:0; }
+.lifecycle-note { margin:14px 0 0; background:#e6f4f1; border-radius:10px; padding:10px 12px; font-size:12px; color:#14532d; }
+.lifecycle-link { border:0; background:transparent; color:var(--accent); font:inherit; font-weight:600; cursor:pointer; padding:0; }
 .lifecycle-panel { position:sticky; top:8px; }
 .lifecycle-empty { margin:0 6px; }
 .lifecycle-panel .field > label { display:block; }
@@ -1071,7 +1071,7 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 
 .lifecycle-alt-flow { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:4px 2px 10px; }
 .lifecycle-full-config { margin-top:14px; border-top:1px solid var(--border); padding-top:10px; }
-.lifecycle-full-config summary { cursor:pointer; font-weight:650; margin-bottom:8px; }
+.lifecycle-full-config summary { cursor:pointer; font-weight:600; margin-bottom:8px; }
 .lifecycle-sentry { display:grid; gap:5px; border:1px solid var(--border); border-radius:8px; padding:8px; margin-bottom:8px; }
 
 .lifecycle-form-config{display:grid;gap:7px;margin-top:8px}.lifecycle-form-config input,.lifecycle-form-config select{width:100%;box-sizing:border-box}.lifecycle-form-config .lifecycle-chip button{border:0;background:transparent;cursor:pointer;padding:0;color:inherit}
@@ -1082,7 +1082,7 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .sla-kpis { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .sla-kpi { display: flex; align-items: center; gap: 7px; border: 1px solid var(--border); border-radius: 4px; background: #fff; padding: 7px 12px; }
 .sla-kpi-icon { color: var(--muted); display: inline-flex; }
-.sla-kpi-value { font-size: 17px; font-weight: 700; line-height: 1; }
+.sla-kpi-value { font-size: 16px; font-weight: 700; line-height: 1; }
 .sla-kpi-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .sla-kpi.warn { border-color: #f0dfba; background: #fffaf0; }
 .sla-kpi.warn .sla-kpi-icon { color: #b45309; }
@@ -1130,13 +1130,13 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .org-chain { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .org-chain-item { display:inline-flex; align-items:center; gap:6px; }
 .org-chain-arrow { color:var(--muted); font-size:12px; }
-.org-approval-verdict { display:flex; align-items:center; gap:8px; font-size:15px; margin:0 0 10px; }
+.org-approval-verdict { display:flex; align-items:center; gap:8px; font-size:14px; margin:0 0 10px; }
 .org-approval-verdict.ok .anticon { color:var(--success); }
 .org-approval-verdict.no .anticon { color:var(--danger); }
 .org-kv { display:flex; gap:10px; margin:0 0 6px; font-size:13px; }
 
 .identity-admin-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-.identity-admin-head h2{margin:0;display:flex;align-items:center;gap:8px;font-size:17px}
+.identity-admin-head h2{margin:0;display:flex;align-items:center;gap:8px;font-size:16px}
 .identity-admin-actions{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
 .identity-admin-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;align-items:start}
 @media(max-width:1000px){.identity-admin-grid{grid-template-columns:minmax(0,1fr)}}
@@ -1344,13 +1344,23 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 /* Design Home tập trung (hướng A): icon button + gần đây, không panel trái */
 .design-home, .design-scope { max-width: 980px; margin: 8px auto 24px; padding: 0 4px; }
 .design-home-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+/* Scope with 1 workspace/app: tile keeps a sane width instead of a
+   stretched card with a mostly-empty row (ui-3). */
+.design-scope .design-home-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 340px)); }
+.design-home-head { display:flex; align-items:center; justify-content:space-between; margin: 4px 0 12px; }
+.design-home-head h2 { margin:0; font-size:16px; }
+.design-package-actions .btn { display:inline-flex; align-items:center; gap:6px; }
+.status-dot { display:inline-block; width:9px; height:9px; border-radius:50%; vertical-align:middle; }
+.status-dot.modified { background: var(--warning); }
+.status-dot.deployed { background: var(--success); }
+.quick-search-empty { padding: 12px; display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
 .design-home-tile {
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
   min-height: 96px; padding: 16px; text-align: left; cursor: pointer;
   border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text);
 }
 .design-home-tile .anticon { font-size: 24px; color: var(--accent); }
-.design-home-tile > span { font-size: 15px; font-weight: 700; }
+.design-home-tile > span { font-size: 14px; font-weight: 700; }
 .design-home-tile small { color: var(--muted); font-size: 12px; }
 .design-home-tile:hover { border-color: var(--accent); }
 .design-home-tile.active { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
@@ -1422,14 +1432,14 @@ html, body { overflow-x: clip; }
 .work-list-search .ant-input-affix-wrapper{flex:1 1 auto;min-width:0;height:36px}
 .work-list-search .icon-btn{flex:0 0 32px}
 .work-list-filters{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;margin-top:10px}
-.work-chip{border:1px solid var(--border,#d1d5db);background:#fff;border-radius:999px;padding:3px 8px;cursor:pointer;font:inherit;font-size:12.5px;line-height:20px;white-space:nowrap}
+.work-chip{border:1px solid var(--border,#d1d5db);background:#fff;border-radius:999px;padding:3px 8px;cursor:pointer;font:inherit;font-size:12px;line-height:20px;white-space:nowrap}
 .work-chip.active{border-color:#0e7490;color:#0e7490;font-weight:600}
 .work-chip-more{display:inline-flex;align-items:center;justify-content:center;gap:4px;margin-left:auto;width:28px;height:28px;padding:0;flex:0 0 auto}
 .work-chip-more.active{width:auto;padding:0 8px}
-.work-list-sort{display:block;width:62%;min-width:190px;height:36px;margin-top:10px;padding:0 10px;border:1px solid var(--border,#d1d5db);border-radius:8px;background:#fff;font:inherit;font-size:13.5px;color:inherit;cursor:pointer}
+.work-list-sort{display:block;width:62%;min-width:190px;height:36px;margin-top:10px;padding:0 10px;border:1px solid var(--border,#d1d5db);border-radius:8px;background:#fff;font:inherit;font-size:13px;color:inherit;cursor:pointer}
 .work-listcards{display:flex;flex-direction:column;gap:10px;margin-top:12px;max-height:calc(100vh - 250px);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
 .work-listcard{display:flex;flex-direction:column;gap:3px;width:100%;box-sizing:border-box;text-align:left;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:8px;padding:13px 14px;cursor:pointer;font:inherit;color:inherit}
-.work-listcard strong{font-size:15px;line-height:20px;overflow-wrap:anywhere}
+.work-listcard strong{font-size:14px;line-height:20px;overflow-wrap:anywhere}
 .work-listcard.active{border-color:#0e7490;background:#eff6ff;box-shadow:inset 0 0 0 1px #0e7490}
 .work-listcard span{color:var(--muted,#6b7280);font-size:13px;line-height:18px}
 .work-listcard .work-open{color:#0e7490}
@@ -1551,7 +1561,7 @@ html, body { overflow-x: clip; }
 .security-matrix{border-collapse:collapse;min-width:520px;width:100%}
 .security-matrix th,.security-matrix td{padding:4px 8px;text-align:center;border-bottom:1px solid var(--border,#e5e7eb);white-space:nowrap}
 .security-matrix th:first-child,.security-matrix td:first-child{text-align:left;text-transform:capitalize}
-.security-matrix th span{margin-left:6px;font-weight:500}
+.security-matrix th span{margin-left:6px;font-weight:600}
 .query-params{display:grid;gap:6px;margin:8px 0 12px}
 .query-param-row{gap:8px;flex-wrap:wrap}
 .query-param-row>.ant-input{flex:1 1 140px;min-width:0}
@@ -1569,7 +1579,7 @@ html, body { overflow-x: clip; }
 .work-report-card.active{border-color:#0e7490;background:#eff6ff;box-shadow:inset 0 0 0 1px #0e7490}
 .reports-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .reports-filter{flex:1 1 120px;min-width:0;max-width:190px}
-.reports-date{height:24px;border:1px solid var(--border,#d1d5db);border-radius:6px;padding:0 6px;font:inherit;font-size:12.5px;min-width:0}
+.reports-date{height:24px;border:1px solid var(--border,#d1d5db);border-radius:6px;padding:0 6px;font:inherit;font-size:12px;min-width:0}
 .reports-table-wrap{overflow-x:auto;max-width:100%}
 .reports-table{border-collapse:collapse;width:100%;min-width:340px}
 .reports-table th,.reports-table td{padding:7px 10px;border-bottom:1px solid var(--border,#e5e7eb);text-align:left;white-space:nowrap}
@@ -1584,21 +1594,21 @@ html, body { overflow-x: clip; }
 .reports-item:hover{background:var(--surface-2,#f9fafb)}
 .reports-item-main{display:flex;flex-direction:column;gap:1px;flex:1 1 auto;min-width:0}
 .reports-item-main strong,.reports-item-main span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.reports-item-meta{flex:0 0 auto;font-size:12.5px;white-space:nowrap}
+.reports-item-meta{flex:0 0 auto;font-size:12px;white-space:nowrap}
 .reports-pager{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:10px}
 .reports-heat-wrap{overflow-x:auto;max-width:100%;padding-bottom:4px}
 .reports-heat{border-collapse:separate;border-spacing:3px}
-.reports-heat th{font-size:11.5px;color:var(--muted,#6b7280);font-weight:600;padding:2px 4px;white-space:nowrap;text-align:center}
+.reports-heat th{font-size:12px;color:var(--muted,#6b7280);font-weight:600;padding:2px 4px;white-space:nowrap;text-align:center}
 .reports-heat-rowlabel{text-align:left!important;max-width:170px;overflow:hidden;text-overflow:ellipsis;position:sticky;left:0;background:#fff;z-index:1}
 .reports-heat-corner{position:sticky;left:0;background:#fff;z-index:1}
-.reports-heat-cell{display:flex;align-items:center;justify-content:center;min-width:38px;height:34px;padding:0 6px;border-radius:5px;font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;box-sizing:border-box}
+.reports-heat-cell{display:flex;align-items:center;justify-content:center;min-width:38px;height:34px;padding:0 6px;border-radius:5px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;box-sizing:border-box}
 .reports-heat-legend{display:flex;align-items:center;gap:4px;margin-top:8px;font-size:12px}
 .reports-heat-swatch{width:26px;height:12px;border-radius:3px;display:inline-block}
 .work-nav-kbd{margin-left:auto;font-size:11px;color:var(--muted,#6b7280);border:1px solid var(--border,#e5e7eb);border-radius:4px;padding:0 5px}
 .gsearch-controls{display:flex;flex-direction:column;gap:10px}
 .gsearch-results{max-height:52vh;overflow-y:auto;margin-top:8px}
 .gsearch-icon{flex:0 0 auto;color:var(--muted,#6b7280);display:inline-flex}
-.gsearch-foot{margin-top:10px;font-size:12.5px}
+.gsearch-foot{margin-top:10px;font-size:12px}
 @media (max-width:640px){
   .reports-filter{flex:1 1 42%;max-width:none}
   .reports-bar-col{display:none}
@@ -1623,14 +1633,14 @@ html, body { overflow-x: clip; }
 .hub-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;min-width:0}
 .hub-filter{flex:0 1 150px;min-width:110px}
 .hub-search{flex:1 1 180px;min-width:0;max-width:340px}
-.hub-date{flex:0 1 150px;width:150px}.hub-date,.hub-datetime{height:32px;border:1px solid var(--border,#d1d5db);border-radius:6px;padding:0 6px;font:inherit;font-size:12.5px;min-width:0}
+.hub-date{flex:0 1 150px;width:150px}.hub-date,.hub-datetime{height:32px;border:1px solid var(--border,#d1d5db);border-radius:6px;padding:0 6px;font:inherit;font-size:12px;min-width:0}
 .hub-list{display:flex;flex-direction:column;min-width:0}
 .hub-row{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;border-bottom:1px solid var(--border,#e5e7eb);padding:9px 6px;min-width:0}
 .hub-row:hover{background:var(--surface-2,#f9fafb)}
 .hub-row-main{display:flex;flex-direction:column;gap:1px;flex:1 1 auto;min-width:0;text-align:left;background:none;border:none;cursor:pointer;font:inherit;color:inherit;padding:0}
 .hub-row-static{cursor:default}
 .hub-row-main strong,.hub-row-main span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hub-row-meta{flex:0 0 auto;font-size:12.5px;white-space:nowrap}
+.hub-row-meta{flex:0 0 auto;font-size:12px;white-space:nowrap}
 .hub-row-actions{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;flex-wrap:wrap}
 .hub-pager{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:10px}
 .hub-empty{margin:14px 6px}
@@ -1646,7 +1656,7 @@ html, body { overflow-x: clip; }
 .hub-tech{margin-top:18px;color:var(--muted,#6b7280)}
 .hub-tech code{display:block;overflow-wrap:anywhere;margin-top:6px;font-size:12px}
 .hub-chips{display:inline-flex;flex-wrap:wrap;gap:6px;min-width:0}
-.hub-chip{border:1px solid var(--border,#d1d5db);background:#fff;border-radius:999px;padding:3px 9px;font:inherit;font-size:12.5px;line-height:20px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hub-chip{border:1px solid var(--border,#d1d5db);background:#fff;border-radius:999px;padding:3px 9px;font:inherit;font-size:12px;line-height:20px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.hub-chip{cursor:pointer}
 .hub-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-bottom:12px}
 .hub-card{display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:16px;min-width:0}
@@ -1690,7 +1700,7 @@ button.hub-chip{cursor:pointer}
 .sla-due-row .ant-input{flex:1 1 90px;min-width:0}
 .sla-week{display:grid;gap:6px}
 .sla-week-day{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.sla-week-label{flex:0 0 34px;font-weight:600;font-size:12.5px}
+.sla-week-label{flex:0 0 34px;font-weight:600;font-size:12px}
 .sla-week-interval{display:inline-flex;align-items:center;gap:4px}
 .sla-week-interval .ant-input{width:118px}
 .sla-preview{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--border,#e5e7eb);padding-top:12px}
@@ -1722,8 +1732,8 @@ button.hub-chip{cursor:pointer}
    giá trị ở App.tsx); không dùng antd blue #1677ff ở bề mặt editor. */
 .editor-shell-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:8px 2px;border-bottom:1px solid var(--border);margin-bottom:10px}
 .editor-shell-header .editor-shell-icon{color:var(--accent);display:inline-flex;flex:0 0 auto}
-.editor-shell-header strong{font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.editor-shell-header code{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40vw}
+.editor-shell-header strong{font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.editor-shell-header code{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40vw}
 .editor-shell-header .editor-shell-spacer{flex:1 1 auto}
 .editor-shell-details{margin-bottom:10px;padding:10px 12px}
 .editor-action-row{display:flex;align-items:center;justify-content:flex-end;gap:2px;flex-wrap:wrap;min-width:0}
@@ -1835,7 +1845,7 @@ button.hub-chip{cursor:pointer}
 .work-create-icon{color:var(--accent);font-size:18px;display:inline-flex;flex:0 0 auto}
 .work-create-text{display:flex;flex-direction:column;gap:1px;flex:1 1 auto;min-width:0}
 .work-create-text strong{overflow-wrap:anywhere}
-.work-create-text .muted{font-size:12.5px}
+.work-create-text .muted{font-size:12px}
 @media(max-width:700px){
   .work-create{flex:1 1 100%}
   .work-sidebar-actions{flex:1 1 100%;padding:0}
@@ -1951,7 +1961,7 @@ button.hub-chip{cursor:pointer}
 /* Topbar mobile: nav full-width scroll ngang, không cắt tab Inspect */
 @media (max-width: 760px) {
   .topbar { flex-wrap: wrap; gap: 8px 12px; padding: 6px 12px; }
-  .brand h1 { font-size: 15px; white-space: nowrap; }
+  .brand h1 { font-size: 14px; white-space: nowrap; }
   .topbar-actions { margin-left: auto; }
   .topbar-nav {
     order: 3; flex: 1 1 100%; gap: 6px; overflow-x: auto;
@@ -2059,7 +2069,7 @@ button.hub-chip{cursor:pointer}
 .audit-bars{display:flex;align-items:flex-end;gap:6px;height:64px}
 .audit-bar{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;height:100%;min-width:26px}
 .audit-bar-fill{display:block;width:16px;min-height:4px;border-radius:3px 3px 0 0;background:#0e7490}
-.audit-bar small{font-size:10.5px;color:var(--muted,#6b7280);white-space:nowrap}
+.audit-bar small{font-size:11px;color:var(--muted,#6b7280);white-space:nowrap}
 .audit-body{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start;min-width:0}
 .audit-list{min-width:0}
 .audit-list .hub-row.selected{background:var(--surface-2,#eef2ff)}
@@ -2176,7 +2186,7 @@ section.card:has(> .def-item) { max-height: calc(100vh - 160px); overflow-y: aut
 .work-list-footer .pager { padding: 0; }
 .work-listcard { padding: 8px 11px; gap: 2px; }
 .work-listcard strong { font-size: 14px; line-height: 18px; }
-.work-listcard span { font-size: 12.5px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.work-listcard span { font-size: 12px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .work-listcard .badge { white-space: nowrap; }
 
 /* Detail phải: lưới thông tin chính, không trống. */
@@ -2194,14 +2204,14 @@ section.card:has(> .def-item) { max-height: calc(100vh - 160px); overflow-y: aut
 .audit-trail-main strong { overflow-wrap: anywhere; }
 .audit-trail-payload { display: flex; flex-wrap: wrap; gap: 4px; }
 .audit-kv { background: var(--surface-2,#f1f5f9); border-radius: 6px; padding: 1px 7px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.audit-trail-open { flex: 0 0 auto; color: #0e7490; font-size: 12.5px; font-weight: 600; }
+.audit-trail-open { flex: 0 0 auto; color: #0e7490; font-size: 12px; font-weight: 600; }
 .history-decision-detail { display: grid; grid-template-columns: repeat(auto-fit,minmax(200px,1fr)); gap: 12px; margin-top: 10px; padding: 10px 12px; background: var(--surface-2,#f8fafc); border-radius: 8px; font-size: 13px; }
 .history-kv { margin: 3px 0; overflow-wrap: anywhere; }
 
 /* Housekeeping. */
 .housekeeping-config { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 10px 0; }
 .housekeeping-danger { margin-left: auto; padding-left: 16px; border-left: 1px solid var(--border,#e5e7eb); }
-.housekeeping-config label { display: inline-flex; gap: 8px; align-items: center; font-size: 13.5px; }
+.housekeeping-config label { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; }
 .housekeeping-eligible { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
 @media (max-width: 900px) {
@@ -2415,7 +2425,7 @@ section.card:has(> .def-item) { max-height: calc(100vh - 160px); overflow-y: aut
 .modeling-toolbar .bpmn-search { height: 32px; box-sizing: border-box; align-items: center; }
 .lifecycle-alt-empty { margin-top: 14px; }
 .lifecycle-chevrons, .lifecycle-cols { justify-content: start; }
-.field-error { color: var(--danger, #c0392b); font-size: 12.5px; margin: 6px 0 0; }
+.field-error { color: var(--danger, #c0392b); font-size: 12px; margin: 6px 0 0; }
 textarea[aria-invalid="true"] { border-color: var(--danger, #c0392b); }
 
 /* Wave-1 Work/Tasks dev (new vote): alignment, full-height columns,
@@ -2474,7 +2484,7 @@ textarea[aria-invalid="true"] { border-color: var(--danger, #c0392b); }
 .hub-var-row .hub-meta-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hub-var-form .ant-select-selector{height:32px!important}
 .audit-bars{height:76px}
-.audit-bar-count{font-size:10.5px;color:var(--muted,#6b7280);line-height:1}
+.audit-bar-count{font-size:11px;color:var(--muted,#6b7280);line-height:1}
 .ant-message .ant-message-notice{max-width:calc(100vw - 48px)!important;box-sizing:border-box;overflow-wrap:anywhere}
 @media (max-width:900px){.hub-shell{min-height:0}.hub-list{min-height:120px}}
 .hub-split>div{display:flex;flex-direction:column;min-height:0;min-width:0}
@@ -2522,7 +2532,7 @@ textarea[aria-invalid="true"] { border-color: var(--danger, #c0392b); }
   padding:6px 8px; cursor:pointer; font:inherit; min-width:0; }
 .lifecycle-panel-step:hover { border-color:var(--accent); }
 .start-variables-advanced { margin-top:10px; }
-.start-variables-advanced summary { cursor:pointer; color:var(--muted); font-size:12.5px; }
+.start-variables-advanced summary { cursor:pointer; color:var(--muted); font-size:12px; }
 /* App screen: the card must not be its own scroll container, or the
    sticky pager pins to the card bottom below the fold instead of the
    viewport; the table region alone scrolls, sized so the pager stays
@@ -2535,7 +2545,7 @@ textarea[aria-invalid="true"] { border-color: var(--danger, #c0392b); }
 .create-type-grid { grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); }
 .create-type-tile { flex-direction:row; justify-content:flex-start; gap:7px;
   padding:7px 9px; min-height:36px; text-align:left; }
-.create-type-icon { font-size:15px; flex:none; }
+.create-type-icon { font-size:14px; flex:none; }
 .bpmn-search input { width:150px; }
 @media (max-width:640px) {
   /* Diagram mobile: palette becomes a labelled horizontal strip above
@@ -2602,7 +2612,7 @@ textarea[aria-invalid="true"] { border-color: var(--danger, #c0392b); }
 .work-detail-tabs .ant-tabs-tabpane{height:100%}
 .work-no-form{height:100%;justify-content:center;box-sizing:border-box;padding:24px}
 .work-no-form-summary{max-width:760px;gap:18px 28px;margin-top:16px}
-.work-no-form-summary dd{font-size:15px;margin-top:4px}
+.work-no-form-summary dd{font-size:14px;margin-top:4px}
 .work-open-tasks{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
 .work-open-tasks .work-listcard{width:100%;margin:0;box-sizing:border-box}
 .work-detail-tabs .ant-tabs-tabpane-active{display:flex;flex-direction:column}
@@ -2623,7 +2633,7 @@ textarea[aria-invalid="true"] { border-color: var(--danger, #c0392b); }
 .audit-list-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 2px 2px;font-size:13px}
 .audit-detail{align-self:start;position:sticky;top:12px;max-height:calc(100dvh - 96px);overflow-y:auto}
 @media (max-width:900px){.audit-list-col{height:auto}.audit-list-col .audit-list{max-height:55vh}.audit-detail{position:static;max-height:none}}
-.housekeeping-field-error{color:#b91c1c;font-size:12.5px}
+.housekeeping-field-error{color:#b91c1c;font-size:12px}
 /* Hub/Audit wave1 fresh ui-4: panel Kiểm toán bounded theo viewport
    (shell chỉ min-height nên flex con từng nở theo 50 dòng, footer
    Tải thêm rơi xuống y~3200). List cuộn trong vùng riêng, footer
@@ -2791,7 +2801,7 @@ input[type="checkbox"]{width:16px;height:16px;flex:0 0 16px;margin:0;accent-colo
 /* CMMN dev fix1: start-case drawer summary, not a blank sheet. */
 .start-case-summary { display:grid; gap:2px; padding:10px 12px; margin-bottom:14px;
   border:1px solid var(--border); border-radius:8px; background:var(--surface-2); }
-.start-case-summary span { color:var(--muted); font-size:12.5px; }
+.start-case-summary span { color:var(--muted); font-size:12px; }
 
 /* CMMN dev fix1: toolbar fits without a horizontal scrollbar at
    desktop width; mobile palette wraps whole tiles instead of
@@ -2971,7 +2981,7 @@ button.hub-chip.selected{background:#0e7490;border-color:#0e7490;color:#fff;font
 .design-model-tabs > * { max-width: min(440px, 70vw); }
 .design-model-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .editor-shell-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.editor-shell-type { flex:none; font-size:12.5px; }
+.editor-shell-type { flex:none; font-size:12px; }
 .modeling-editor { position:relative; }
 .modeling-problems {
   position:absolute; top:52px; right:12px; z-index:30;
@@ -3025,7 +3035,7 @@ button.hub-chip.selected{background:#0e7490;border-color:#0e7490;color:#fff;font
 @media (max-width:640px) {
   .bpmn-palette-search input { width:92px; }
   .bpmn-palette-item { max-width:150px; }
-  .djs-context-pad .entry.bpmn-pad { padding:0 5px; font-size:10.5px; }
+  .djs-context-pad .entry.bpmn-pad { padding:0 5px; font-size:11px; }
 }
 
 /* CMMN dev round2 (r21 vote): tab name uses the free tab-bar space
@@ -3042,7 +3052,7 @@ button.hub-chip.selected{background:#0e7490;border-color:#0e7490;color:#fff;font
   display:inline-flex; align-items:center; gap:5px; height:30px;
   padding:0 9px; border:1px solid transparent; border-radius:6px;
   background:transparent; color:var(--muted); font:inherit;
-  font-size:12.5px; cursor:pointer; white-space:nowrap;
+  font-size:12px; cursor:pointer; white-space:nowrap;
 }
 .editor-shell-action:hover:not(:disabled) {
   color:var(--accent); border-color:var(--border);
@@ -3083,7 +3093,7 @@ button.hub-chip.selected{background:#0e7490;border-color:#0e7490;color:#fff;font
 @media (max-width:640px) {
   .editor-shell-type { display:none; }
   .editor-shell-actions { gap:2px; }
-  .editor-shell-action { padding:0 5px; font-size:11.5px; gap:3px; }
+  .editor-shell-action { padding:0 5px; font-size:12px; gap:3px; }
 }
 
 /* Work/Tasks wave1 dev round1 (ui-2/3/4): một primary teal trong
@@ -3118,7 +3128,7 @@ button.hub-chip.selected{background:#0e7490;border-color:#0e7490;color:#fff;font
   box-sizing:border-box;min-width:0}
 .bpmn-properties-title span{overflow-wrap:anywhere;min-width:0}
 .design-package-actions{flex-wrap:wrap;gap:6px}
-.design-package-label{font-size:12.5px;font-weight:600;color:var(--muted)}
+.design-package-label{font-size:12px;font-weight:600;color:var(--muted)}
 .design-package-actions .muted{margin-right:0}
 .lifecycle-col{background:var(--surface-2,#f7f9fa);min-height:180px}
 .work-stage{min-width:0;padding-inline:6px;box-sizing:border-box}
@@ -3186,7 +3196,7 @@ button.hub-chip.selected{background:#0e7490;border-color:#0e7490;color:#fff;font
 .bpmn-properties::-webkit-scrollbar-thumb{background:#9db4bf;
   border-radius:5px;border:2px solid #eef2f4}
 .bpmn-advanced{border-top:1px solid var(--border);padding-top:8px;margin-top:4px}
-.bpmn-advanced>summary{cursor:pointer;font-weight:600;font-size:12.5px;
+.bpmn-advanced>summary{cursor:pointer;font-weight:600;font-size:12px;
   color:var(--muted);margin-bottom:8px;min-height:24px}
 @media (max-width:1100px){
   .bpmn-layout{grid-template-columns:170px minmax(0,1fr)}
@@ -3199,6 +3209,200 @@ button.hub-chip.selected{background:#0e7490;border-color:#0e7490;color:#fff;font
   .modeling-toolbar .toolbar-secondary{display:none}
 }
 
+/* BPMN dev wave2 vote round1 (ui-2/3/4/5): labelled align menu,
+   mobile toolbar icon-only for secondary actions (deploy keeps its
+   label), palette as a horizontal scroll strip with visible scrollbar. */
+.bpmn-align-menu-wrap{position:relative;display:inline-flex}
+.bpmn-align-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:30;
+  display:grid;min-width:220px;padding:4px;background:#fff;
+  border:1px solid #aebdd1;border-radius:8px;
+  box-shadow:0 8px 24px rgba(36,49,58,.16)}
+.bpmn-align-menu button{display:flex;align-items:center;gap:8px;
+  padding:7px 9px;border:0;border-radius:6px;background:none;
+  color:var(--text);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.bpmn-align-menu button:hover{background:var(--surface-2,#f7f9fa)}
+.bpmn-where-used button{max-width:100%;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:640px){
+  .modeling-toolbar{gap:4px}
+  .modeling-toolbar .btn.builder-mini{padding:0 9px}
+  /* Validate/start/simulate keep aria-labels; text would wrap the
+     toolbar to 4-5 rows at 390px. Deploy (primary) keeps its label. */
+  .modeling-toolbar .btn.secondary.builder-mini{font-size:0}
+  .modeling-toolbar .btn.builder-mini .anticon{font-size:16px}
+  .modeling-toolbar .problem-badge{font-size:11px}
+  .bpmn-palette{flex-direction:row;align-items:center;gap:6px;
+    height:auto;max-height:64px;overflow-x:auto;overflow-y:hidden;
+    padding:6px}
+  .bpmn-palette-group{display:contents}
+  .bpmn-palette-title{display:none}
+  .bpmn-palette-item{width:auto;flex:none;max-width:170px}
+  .bpmn-palette-hint{display:none}
+  .bpmn-palette-search{position:sticky;left:0;z-index:2;
+    background:var(--surface,#fff);padding-right:4px}
+  .bpmn-canvas{height:min(440px,58vh)}
+  .bpmn-minimap{display:none}
+}
+
+/* DMN editor wave2 round1: full-width table aligned with toolbar,
+   visible scroll cue, evaluate form/result, DRD counts in-frame. */
+.dmn-editor{max-width:100%;box-sizing:border-box}
+.dmn-editor .modeling-toolbar{width:100%;box-sizing:border-box}
+.dmn-editor .dmn-table-wrap{width:100%;box-sizing:border-box;overflow-x:auto;scrollbar-gutter:stable;scrollbar-width:thin}
+.dmn-editor .dmn-table{width:100%;min-width:640px;border-collapse:collapse}
+.dmn-editor .dmn-output-values{display:block;padding:0 8px 6px}
+.dmn-editor .dmn-output-values label{font-size:11px;color:var(--muted);display:block;margin-bottom:2px}
+.dmn-eval-inputs{display:flex;gap:12px;flex-wrap:wrap}
+.dmn-eval-inputs .field{min-width:160px;flex:0 1 220px}
+.dmn-eval-result{margin-top:12px}
+.dmn-eval-warning{margin:0 0 8px;color:var(--warning,#b45309);font-size:13px}
+.dmn-result-table{border-collapse:collapse;min-width:280px}
+.dmn-result-table th,.dmn-result-table td{border:1px solid var(--border);padding:6px 12px;text-align:left}
+.dmn-result-table th{background:var(--surface-2);font-weight:600}
+.dmn-eval-steps{color:var(--muted);font-size:12px;margin-top:8px}
+.dmn-drd-counts{position:sticky;left:8px;top:8px;z-index:2;display:inline-block;margin:8px;padding:2px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--muted);font-size:12px}
+.dmn-drd-panel{border:1px solid var(--border);border-radius:8px;padding:12px;background:var(--surface);box-sizing:border-box}
+@media (max-width:640px){
+  .dmn-editor .modeling-toolbar{flex-wrap:wrap;overflow-x:visible}
+  .dmn-editor .modeling-toolbar .btn.secondary.builder-mini{font-size:13px}
+  .dmn-editor .dmn-table{min-width:560px}
+  .dmn-editor .dmn-input-col,.dmn-editor .dmn-output-col{min-width:118px}
+  .dmn-editor .dmn-table-wrap{box-shadow:inset -18px 0 14px -14px rgba(0,0,0,.35)}
+  .dmn-editor .dmn-table-wrap::-webkit-scrollbar{height:10px}
+  .dmn-editor .dmn-table-wrap::-webkit-scrollbar-thumb{background:#9db4bf;border-radius:5px}
+  .dmn-eval-inputs .field{flex:1 1 140px}
+}
+
+/* DMN wave2 fresh findings: editor uses viewport height instead of
+   leaving most of the screen empty; hit policy has a visible label;
+   mobile table keeps a clear horizontal-scroll cue and the toolbar
+   wraps as one group (no orphan import icon on its own row). */
+.dmn-editor{display:flex;flex-direction:column;min-height:calc(100vh - 190px)}
+.dmn-editor .dmn-table-wrap{flex:1 1 auto}
+.dmn-hit-policy-label{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+.dmn-add-col .btn.builder-mini{white-space:nowrap;padding:2px 8px}
+.dmn-editor>.btn{align-self:flex-start}
+@media (max-width:640px){
+  .dmn-editor{min-height:0}
+  .dmn-editor .modeling-toolbar{gap:4px}
+  .dmn-editor .modeling-toolbar .btn.builder-mini{padding:4px 6px;font-size:12px}
+  .dmn-editor .modeling-toolbar .ant-select{width:104px !important}
+  .dmn-editor .builder-mode-toggle button{padding:4px 6px}
+  .dmn-editor .modeling-toolbar-spacer{display:none}
+  .dmn-editor .dmn-table-wrap{box-shadow:inset -30px 0 20px -16px rgba(0,0,0,.38);scrollbar-width:auto}
+  .dmn-editor .dmn-table-wrap::-webkit-scrollbar{height:12px}
+  .dmn-editor .dmn-table-wrap::-webkit-scrollbar-thumb{background:#64748b;border-radius:6px}
+}
+
+/* Form/Page canvas = preview/runtime (wave2 form-page-qa-ui-2/4/8):
+   radio hiện nhãn lựa chọn, switch/checkbox rõ hình, progress có %,
+   badge đủ tương phản, KPI/chart không placeholder lặp nhãn. */
+.builder-search-row{display:flex;align-items:center;gap:6px}
+.builder-search-row .builder-palette-search{flex:1;min-width:0}
+.builder-preview-head{justify-content:space-between;align-items:center;margin-bottom:8px}
+.builder-properties-empty{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.builder-item .badge.info{background:#e0f2fe;border-color:#7dd3fc;color:#075985}
+.builder-item .badge.success{background:#dcfce7;border-color:#86efac;color:#166534}
+.builder-item .badge.warning{background:#fef9c3;border-color:#fde047;color:#854d0e}
+.builder-item .badge.danger{background:#fee2e2;border-color:#fca5a5;color:#991b1b}
+.mock-badge-row{display:inline-flex;align-items:center;gap:8px}
+.mock-badge-label{color:var(--text);font-weight:600}
+.mock-check{display:inline-flex;align-items:center;gap:8px;color:var(--text)}
+.mock-checkbox{display:inline-block;width:16px;height:16px;border:1.5px solid var(--muted);border-radius:4px;background:var(--surface)}
+.mock-switch{display:inline-flex;align-items:center;width:36px;height:20px;border-radius:999px;background:#cbd5e1;padding:2px;box-sizing:border-box}
+.mock-switch i{display:block;width:16px;height:16px;border-radius:50%;background:#fff}
+.mock-options{display:inline-flex;flex-wrap:wrap;gap:6px 18px;color:var(--text)}
+.mock-option{display:inline-flex;align-items:center;gap:6px}
+.mock-progress-row{display:flex;align-items:center;gap:10px;width:100%}
+.mock-progress-row .mock-progress{flex:1}
+.mock-progress-value{font-size:12px;color:var(--muted);min-width:36px;text-align:right}
+.mock-kpi{font-size:28px;font-weight:600;color:var(--muted);line-height:1.2}
+.mock-empty-data{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:64px;text-align:center;font-size:12px}
+
+/* BPMN dev wave2 vote2 round1 (ui-2/4): mobile keeps primary-action
+   labels readable and palette labels whole; context pad sits above
+   the node so it never covers the outgoing flow condition/label. */
+.bpmn-sim-warnings{margin:8px 0 0;padding-left:20px;color:#b45309;font-size:12px}
+.bpmn-canvas .djs-context-pad.open{display:flex;width:auto;gap:2px;
+  transform:translate(calc(-100% - 4px),-36px)}
+.bpmn-canvas .djs-context-pad .group{display:flex;gap:2px}
+@media (max-width:640px){
+  .bpmn-editor .modeling-toolbar .btn.secondary.builder-mini{
+    font-size:12px;padding:0 8px;white-space:nowrap}
+  .bpmn-editor .bpmn-palette-item{max-width:none}
+  .bpmn-editor .bpmn-palette-label{overflow:visible;text-overflow:clip;
+    white-space:nowrap}
+  .bpmn-editor .bpmn-palette-search input{width:124px;flex:none}
+  .bpmn-editor .bpmn-palette{scrollbar-width:auto;
+    scrollbar-color:#9db4bf #eef2f4}
+}
+
+/* BPMN dev wave2 first-vote round1 (ui-7): mobile 390 touch targets
+   for primary actions and palette, canvas taller so the diagram
+   stays readable with the minimum fit scale. */
+@media (max-width:640px){
+  .bpmn-editor .modeling-toolbar .btn.builder-mini{min-height:40px}
+  .bpmn-editor .modeling-toolbar button{min-height:40px;min-width:40px}
+  .bpmn-editor .bpmn-palette-item{min-height:40px}
+  .bpmn-editor .bpmn-canvas{height:min(520px,62vh)}
+}
+
+/* DMN dev wave2 fresh-vote round1 (ui-fresh-1/2/3/4): the card hugs
+   the table so Add rule sits right under the last row instead of
+   ~460px of empty card; evaluate errors sit at their field; result
+   labels keep the column label's case; on mobile the toolbar is one
+   scrollable row with Evaluate pinned at the right edge (never an
+   orphan on its own row) and output columns start within reach. */
+.dmn-editor{min-height:0}
+.dmn-editor .dmn-table-wrap{flex:none}
+.dmn-field-error{margin:4px 0 0;color:var(--danger,#b91c1c);font-size:12px}
+.dmn-result-table th{text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)}
+@media (max-width:640px){
+  .dmn-editor .modeling-toolbar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding-bottom:4px}
+  .dmn-editor .modeling-toolbar>*{flex:none}
+  .dmn-editor .modeling-toolbar .dmn-evaluate-btn{position:sticky;right:0;z-index:3;background:var(--surface);box-shadow:-6px 0 8px rgba(0,0,0,.08)}
+  .dmn-editor .dmn-table{min-width:540px}
+  .dmn-editor .dmn-input-col,.dmn-editor .dmn-output-col{min-width:100px}
+  .dmn-editor .dmn-add-col{width:34px;min-width:34px}
+  .dmn-editor .dmn-add-col .btn.builder-mini{font-size:0;padding:2px 6px}
+  .dmn-editor .dmn-add-col .btn.builder-mini .anticon{font-size:14px}
+  .dmn-editor .dmn-rule-index{width:28px;min-width:28px}
+}
+
+/* BPMN dev wave2 fresh-vote round1 (ui-fresh-1..6, runtime-3):
+   long model names ellipsis with tooltip instead of wrapping the
+   row; search dropdown visible + matches highlighted; canvas fits
+   the viewport so the minimap sits whole inside it; assignment
+   warning carries its sentence; audit rows never wrap raw codes. */
+.explorer-name{display:block;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.design-recent-main{min-width:0}
+.design-recent-main strong{display:block;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.bpmn-editor .modeling-toolbar{flex-wrap:wrap;overflow:visible}
+.bpmn-search-results button{overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;max-width:320px}
+.bpmn-search-empty{padding:6px 8px;color:var(--muted);font-size:12px}
+.bpmn-canvas .djs-element.search-hit .djs-visual > :not(text){
+  stroke:#d97706 !important;stroke-width:3px !important}
+.bpmn-editor .bpmn-canvas{height:min(560px,max(380px,calc(100dvh - 330px)))}
+.bpmn-editor .bpmn-palette,.bpmn-editor .bpmn-properties{
+  height:min(564px,max(384px,calc(100dvh - 326px)));
+  max-height:min(564px,max(384px,calc(100dvh - 326px)))}
+.bpmn-minimap{right:12px;bottom:12px;box-sizing:border-box}
+.assignment-warning{white-space:normal;text-align:left;line-height:1.35}
+.audit-table td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  max-width:260px}
+@media (max-width:640px){
+  .bpmn-editor .bpmn-canvas{height:min(520px,62vh)}
+  .bpmn-editor .bpmn-palette,.bpmn-editor .bpmn-properties{
+    height:auto;max-height:none}
+  .bpmn-editor .bpmn-palette{max-height:64px}
+}
+/* Labelled context pad wraps instead of running off the canvas edge. */
+.bpmn-canvas .djs-context-pad.open{flex-wrap:wrap;max-width:330px;
+  justify-content:flex-end;row-gap:2px}
+.bpmn-canvas .djs-context-pad .group{flex-wrap:wrap;justify-content:flex-end}
 /* CMMN dev r21: +Step menu height follows the real space on the side it
    opens to (set inline as --lifecycle-add-menu-max); notification toast
    must not cover the header on narrow screens. */
@@ -3273,12 +3477,15 @@ button.hub-chip.selected{background:#0e7490;border-color:#0e7490;color:#fff;font
 .inspect-incident-badge circle{fill:#b42318;stroke:#fff;stroke-width:2}
 .inspect-incident-badge text{fill:#fff;font-size:13px;font-weight:700}
 .inspect-node.kind-stage.current rect{stroke-width:2.5}
-/* Tên biến nguyên vẹn/ellipsis, giá trị dài không bẻ tên. */
+/* Tên biến nguyên vẹn: wrap khi cần, không ellipsis cắt tên khi
+   cột còn chỗ (GF-4: "applicant …" dù cột rộng — name + chip loại
+   bị nowrap trong một dòng). */
 .inspect-table{table-layout:fixed}
 .inspect-table th:first-child,.inspect-table td:first-child{width:36%}
 .inspect-table th:last-child,.inspect-table td:last-child{width:64px}
-.inspect-var-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;word-break:normal}
-.inspect-var-name code{white-space:nowrap}
+.inspect-var-name{white-space:normal;overflow-wrap:anywhere;word-break:normal}
+.inspect-var-name code{white-space:normal;overflow-wrap:anywhere}
+.inspect-var-name .inspect-chip{display:inline-block;margin-top:2px}
 /* Empty gọn, phá huỷ tách/màu riêng, confirm chính không đỏ. */
 .inspect-empty-main{min-height:180px}
 .inspect-danger-btn{margin-left:auto;color:#b42318;border:1px solid #f0b4b4;background:#fff5f5;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
@@ -3298,7 +3505,7 @@ button.hub-chip.selected{background:#0e7490;border-color:#0e7490;color:#fff;font
 button.entry.bpmn-pad{font:inherit;color:#1f2937;background:#fff}
 button.entry.bpmn-pad:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .bpmn-palette{scrollbar-width:auto;scrollbar-color:#7d99a8 #eef2f4}
-.lifecycle-panel-steps-wrap>summary{cursor:pointer;font-weight:600;font-size:12.5px;color:var(--muted);min-height:24px}
+.lifecycle-panel-steps-wrap>summary{cursor:pointer;font-weight:600;font-size:12px;color:var(--muted);min-height:24px}
 .start-case-steps{margin:12px 0}
 .start-case-steps ol{margin:6px 0 0;padding-left:20px;display:grid;gap:4px;font-size:13px}
 .editor-shell-header{padding:2px 0;margin-bottom:2px}
@@ -3392,7 +3599,7 @@ button.entry.bpmn-pad:focus-visible{outline:2px solid var(--accent);outline-offs
    untouched (already AA). */
 .hub-panel .ant-tag.ant-tag-green.ant-tag-filled:not(.ant-tag-disabled){color:#237804}
 .hub-panel .ant-tag.ant-tag-gold.ant-tag-filled:not(.ant-tag-disabled){color:#ad4e00}
-.hub-panel .ant-tag.ant-tag-blue.ant-tag-filled:not(.ant-tag-disabled){color:#0958d9}
+.hub-panel .ant-tag.ant-tag-blue.ant-tag-filled:not(.ant-tag-disabled){color:#0e7490;background:#e6f2f5;border-color:#b7d8e0}
 .hub-split{align-items:start}
 .hub-split>div{height:auto}
 .hub-split .hub-list{flex:0 1 auto;min-height:0}
@@ -3401,7 +3608,7 @@ button.entry.bpmn-pad:focus-visible{outline:2px solid var(--accent);outline-offs
 .audit-body{align-items:start}
 .audit-list-col{height:auto;max-height:100%}
 .audit-search .audit-list-col .audit-list{flex:0 1 auto;min-height:0}
-.hub-var-long-note{color:var(--muted,#52616c);font-size:12.5px;white-space:nowrap}
+.hub-var-long-note{color:var(--muted,#52616c);font-size:12px;white-space:nowrap}
 @media (max-width:900px){.hub-split .hub-list{min-height:0}}
 .hub-var-row{grid-template-columns:minmax(0,130px) minmax(0,1fr) auto auto auto}
 
@@ -3418,8 +3625,9 @@ button.entry.bpmn-pad:focus-visible{outline:2px solid var(--accent);outline-offs
   --ds-danger:#b42318; --ds-danger-hover:#912018;
   --ds-danger-bg:#fff5f5; --ds-danger-border:#f0b4b4;
   --ds-success:#157347;
-  --ds-control-h:32px; --ds-control-h-sm:28px; --ds-radius:6px;
-  --ds-font:13px; --ds-font-sm:12.5px;
+  --ds-control-h:32px; --ds-control-h-sm:28px; --ds-control-h-lg:36px; --ds-radius:6px;
+  --ds-font:13px; --ds-font-sm:12px; --ds-font-xs:11px; --ds-font-md:14px; --ds-font-lg:16px;
+  --ds-placeholder:#52616c; --ds-primary-tint-solid:#e6f2f5;
   --ds-scroll-thumb:rgba(82,97,108,.55); --ds-scroll-thumb-hover:rgba(82,97,108,.8);
   --danger:#c62f3b;
 }
@@ -3477,7 +3685,7 @@ body .ant-picker-focused{border-color:var(--ds-primary);
 .icon-btn{display:inline-flex;align-items:center;justify-content:center;
   width:var(--ds-control-h);height:var(--ds-control-h);flex:0 0 auto;
   border-radius:var(--ds-radius);border:1px solid transparent;background:transparent;
-  color:var(--muted);font-size:15px;cursor:pointer}
+  color:var(--muted);font-size:14px;cursor:pointer}
 .icon-btn:hover:not(:disabled){background:var(--surface-2);color:var(--text);border-color:transparent}
 .icon-btn.active{background:var(--ds-primary-tint);color:var(--ds-primary)}
 .icon-btn.danger{color:var(--ds-danger)}
@@ -3500,7 +3708,7 @@ body .ant-btn-link:hover:not(:disabled),body .ant-btn-text:hover:not(:disabled){
 .work-chip,.hub-chip,button.hub-chip{display:inline-flex;align-items:center;gap:5px;
   min-height:var(--ds-control-h-sm);padding:3px 10px;border-radius:999px;
   border:1px solid var(--border);background:#fff;color:var(--text);
-  font:inherit;font-size:var(--ds-font-sm);font-weight:500;line-height:20px;
+  font:inherit;font-size:var(--ds-font-sm);font-weight:600;line-height:20px;
   cursor:pointer;white-space:nowrap}
 .work-chip:hover:not(:disabled),.hub-chip:hover:not(:disabled){
   border-color:var(--ds-primary);color:var(--ds-primary)}
@@ -3508,7 +3716,7 @@ body .ant-btn-link:hover:not(:disabled),body .ant-btn-text:hover:not(:disabled){
   background:var(--ds-primary);border-color:var(--ds-primary);color:#fff;font-weight:600}
 .work-chip.active:hover,.hub-chip.active:hover,button.hub-chip.selected:hover{
   background:var(--ds-primary-hover);color:#fff}
-.lifecycle-chip{min-height:22px;padding:2px 8px;font-size:11.5px;font-weight:600}
+.lifecycle-chip{min-height:22px;padding:2px 8px;font-size:12px;font-weight:600}
 .scroll-cue-chip{color:var(--ds-primary)}
 .scroll-cue-chip:hover{border-color:var(--ds-primary)}
 /* Nav active một primary teal (bỏ blue/teal thứ hai còn sót). */
@@ -3534,9 +3742,9 @@ body .ant-btn-link:hover:not(:disabled),body .ant-btn-text:hover:not(:disabled){
 input:not(.ant-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]),
 select{min-height:var(--ds-control-h);border-radius:var(--ds-radius);
   border:1px solid var(--border);background:#fff;color:var(--text);
-  font:inherit;font-size:13.5px;padding:5px 10px}
+  font:inherit;font-size:13px;padding:5px 10px}
 textarea{border-radius:var(--ds-radius);border:1px solid var(--border);background:#fff;
-  color:var(--text);font:inherit;font-size:13.5px;padding:6px 10px;line-height:1.45}
+  color:var(--text);font:inherit;font-size:13px;padding:6px 10px;line-height:1.45}
 input[type="checkbox"],input[type="radio"]{width:16px;height:16px;min-height:0;
   padding:0;accent-color:var(--ds-primary);flex:0 0 auto}
 .locale-select{height:var(--ds-control-h);min-height:var(--ds-control-h);width:auto;
@@ -3583,9 +3791,9 @@ body .ant-segmented{background:var(--surface-2);border:1px solid var(--border);
 body .ant-segmented-item{border-radius:4px;color:var(--muted);font-weight:600}
 body .ant-segmented-item-selected{background:#fff;color:var(--ds-primary)}
 .badge,.task-badge,.inspect-chip{display:inline-flex;align-items:center;gap:4px;
-  min-height:22px;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;
+  min-height:22px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;
   line-height:18px;white-space:nowrap}
-body .ant-tag{border-radius:999px;font-size:11.5px;font-weight:600;line-height:20px;
+body .ant-tag{border-radius:999px;font-size:12px;font-weight:600;line-height:20px;
   padding:0 8px;margin-inline-end:0}
 .pager,.hub-pager,.inspect-pager{display:flex;align-items:center;gap:8px;
   font-size:var(--ds-font);color:var(--muted)}
@@ -3603,7 +3811,7 @@ body .ant-dropdown-menu-item,body .ant-select-item{min-height:var(--ds-control-h
 body .ant-tooltip-inner{background:var(--text);border-radius:var(--ds-radius);
   font-size:var(--ds-font-sm);min-height:28px;padding:5px 9px}
 body .ant-modal-content{border-radius:var(--ds-radius)}
-body .ant-modal-title{font-size:15px;font-weight:700;color:var(--text)}
+body .ant-modal-title{font-size:14px;font-weight:700;color:var(--text)}
 .inspect-confirm{border-radius:var(--ds-radius)}
 .inspect-confirm-actions button{min-height:var(--ds-control-h);padding:5px 12px;
   border-radius:var(--ds-radius);font:inherit;font-size:var(--ds-font);font-weight:600;cursor:pointer}
@@ -3631,3 +3839,222 @@ body .ant-modal-title{font-size:15px;font-weight:700;color:var(--text)}
   .modeling-toolbar .btn.builder-mini{height:40px;min-height:40px}
   .topbar-nav{padding-bottom:2px}
 }
+
+/* ===== DC-1/2/4/5/6/7/8/12 design-critic 2026-12-22 (minor/fast) =====
+   Sửa lớp token/component chung, không vá từng màn: placeholder AA,
+   vùng chạm >=24 (ưu tiên thang 28/32/36, mobile 40), badge teal duy
+   nhất, thang control/chữ, lưới căn Org, hàng lọc Hub, mobile Work.
+   DC-9/10/11 enhancement không sửa trong lát này. */
+
+/* DC-1: placeholder mọi input/select/picker là chữ phụ đạt AA
+   (#52616c = 6.39:1 trên trắng); antd nhận cùng token qua
+   DS_ANTD_THEME.colorTextPlaceholder, lớp này chốt computed style. */
+body input::placeholder,body textarea::placeholder,
+body .ant-input::placeholder,body .ant-picker-input>input::placeholder{
+  color:var(--ds-placeholder);opacity:1}
+body .ant-select .ant-select-placeholder{color:var(--ds-placeholder)}
+/* Input lồng antd 6 (.ant-select-input/.ant-picker-input>input/
+   .ant-input-number-input) không tự vẽ viền/nền thứ hai đè nhãn —
+   rule input chung phía trên có specificity cao hơn rule ds-5 cũ nên
+   select trống/viền đôi (DC-8). Selector body+2 class thắng lại. */
+body .ant-select .ant-select-input,
+body .ant-picker .ant-picker-input>input,
+body .ant-input-number .ant-input-number-input{
+  border:0!important;background:transparent!important;box-shadow:none!important;
+  min-height:0!important;padding:0!important;width:100%}
+body .ant-select .ant-select-content{color:var(--text);font-size:var(--ds-font)}
+/* Ô tìm kiếm: input trong wrapper cao theo wrapper (trước 22px). */
+body .ant-input-affix-wrapper{padding-top:0;padding-bottom:0}
+body .ant-input-affix-wrapper>.ant-input{
+  min-height:calc(var(--ds-control-h) - 2px);line-height:20px}
+body .ant-input-affix-wrapper-sm>.ant-input{
+  min-height:calc(var(--ds-control-h-sm) - 2px)}
+
+/* DC-4: không badge xanh dương — preset blue còn sót (nếu có) render
+   teal primary trên tint; code Hub trả thẳng token teal (logic.ts). */
+body .ant-tag.ant-tag-blue.ant-tag-filled:not(.ant-tag-disabled){
+  color:var(--ds-primary);background:var(--ds-primary-tint-solid);
+  border-color:#b7d8e0}
+
+/* DC-2/DC-5: vùng chạm + thang control 28/32/36.
+   Tab antd (Work detail) trước cao 20px; checkbox đứng một mình 16px;
+   toggle cây Org 20x24; link/breadcrumb dưới 24; segmented/toggle 26. */
+body .ant-tabs-tab{min-height:var(--ds-control-h);padding:0}
+body .ant-tabs-tab-btn{display:inline-flex;align-items:center;
+  min-height:var(--ds-control-h);padding:4px 2px}
+body .ant-checkbox-wrapper{min-width:var(--ds-control-h-sm);
+  min-height:var(--ds-control-h-sm);align-items:center;justify-content:center}
+body .ant-radio-wrapper{min-height:var(--ds-control-h-sm);align-items:center}
+.org-tree-toggle{width:var(--ds-control-h-sm);height:var(--ds-control-h);
+  flex:0 0 var(--ds-control-h-sm);font-size:var(--ds-font-xs)}
+.org-tree-row{min-height:var(--ds-control-h-lg)}
+.org-tree-label{min-height:var(--ds-control-h);padding:4px}
+.btn.link,.ui-btn.link,.inspect-link-btn{
+  min-height:var(--ds-control-h-sm);padding:4px 8px}
+.design-breadcrumb>button{min-height:var(--ds-control-h);padding:4px 8px}
+.builder-mode-toggle button,.inspect-view-tabs button{
+  min-height:var(--ds-control-h-sm)}
+.lifecycle-chip{min-height:var(--ds-control-h-sm);font-size:var(--ds-font-sm)}
+body .ant-segmented{min-height:var(--ds-control-h);align-items:center}
+body .ant-segmented-item-label{min-height:var(--ds-control-h-sm);
+  display:inline-flex;align-items:center}
+body .ant-btn-sm{min-height:var(--ds-control-h-sm)}
+body .ant-select-sm,body .ant-picker-small{min-height:var(--ds-control-h-sm)}
+/* Hàng control cùng vai trò cùng chiều cao: toolbar Org 36 (tab trước
+   38, search/add/icon 32), nav Work 36 (trước 37, create 32). */
+.org-toolbar{gap:8px}
+.org-tabs .tab{height:var(--ds-control-h-lg);min-height:var(--ds-control-h-lg);
+  padding:0 10px;font-size:var(--ds-font)}
+.org-search input{height:var(--ds-control-h-lg);
+  min-height:var(--ds-control-h-lg);width:180px}
+.org-toolbar .btn,.org-toolbar .icon-btn{
+  height:var(--ds-control-h-lg);min-height:var(--ds-control-h-lg)}
+.org-toolbar .icon-btn{width:var(--ds-control-h-lg)}
+.work-sidebar .work-create{height:var(--ds-control-h-lg);
+  min-height:var(--ds-control-h-lg)}
+.work-sidebar .work-nav{min-height:var(--ds-control-h-lg);
+  padding:6px 10px;font-size:var(--ds-font)}
+.work-list-search .ant-input-affix-wrapper{
+  height:var(--ds-control-h-lg);min-height:var(--ds-control-h-lg)}
+.work-list-search .ant-input-affix-wrapper>.ant-input{
+  min-height:calc(var(--ds-control-h-lg) - 2px)}
+.work-list-sort,.work-list-sortrow .work-list-sort,.work-refresh{
+  height:var(--ds-control-h-lg);min-height:var(--ds-control-h-lg)}
+/* Dashboards: select + nút icon cùng hàng 32, placeholder đọc được. */
+.card .ant-select{min-height:var(--ds-control-h)}
+
+/* DC-7: lưới căn Org — một cột trái cho toolbar/card/heading/chip/
+   bảng (padding card chung 16), cột toggle/icon cây cố định bề rộng
+   để nhãn thẳng hàng theo cấp; chi tiết không lệch inset riêng. */
+.org-panel .card{padding:16px}
+.org-panel .org-tree-card{padding:8px}
+.org-unit-detail h2,.org-unit-detail h3{margin-left:0}
+.org-unit-detail .props-grid,.org-unit-detail .org-chips,
+.org-unit-detail table{margin-left:0}
+.org-tree-label .anticon{flex:0 0 16px;text-align:center}
+.org-table-card{padding:8px 16px}
+
+/* DC-8: hàng lọc Hub gom nhóm theo vai trò, cùng cao 32, tìm kiếm
+   co giãn, refresh icon+nhãn gắn cuối hàng (không mồ côi icon-only),
+   select trạng thái hiện nhãn phạm vi (logic.ts). */
+.hub-filters{gap:8px;align-items:center}
+.hub-filters .ant-segmented,.hub-filters .ant-select,
+.hub-filters .ant-input,.hub-filters .ant-input-affix-wrapper,
+.hub-filters .ant-picker{height:var(--ds-control-h);
+  min-height:var(--ds-control-h);box-sizing:border-box}
+.hub-filters .hub-filter{flex:0 1 150px;min-width:132px}
+.hub-filters .hub-search{flex:1 1 180px;min-width:150px}
+.hub-filters .hub-date{flex:0 1 140px;min-width:124px}
+.hub-filters .hub-refresh{flex:0 0 auto;margin-left:auto;
+  min-height:var(--ds-control-h)}
+.hub-bulk-bar .ant-checkbox-wrapper{min-height:var(--ds-control-h)}
+
+/* DC-12: mobile Work — lưới 2 cột thẳng căn thay quấn vụng: Tạo mới
+   + Tìm kiếm mỗi mục một hàng toàn chiều ngang cao 40, nav 2 cột bằng
+   nhau icon+nhãn, ô tìm danh sách toàn ngang cao 40, chip/select/
+   refresh 40. Không tràn ngang ở 390px. */
+@media (max-width:640px){
+  .work-sidebar{display:grid;grid-template-columns:1fr 1fr;gap:6px;
+    align-items:stretch;overflow:visible}
+  .work-sidebar .work-create{grid-column:1/-1;width:100%;
+    height:40px;min-height:40px;margin-bottom:0}
+  .work-sidebar-searchrow{grid-column:1/-1;display:flex;gap:6px}
+  .work-sidebar-searchrow .work-nav{flex:1 1 auto;min-width:0}
+  .work-sidebar .work-nav{width:100%;min-height:40px;padding:8px 10px;
+    white-space:nowrap}
+  .work-sidebar .work-nav-group{display:none}
+  .work-sidebar .work-app-search,.work-sidebar .work-app-list{
+    grid-column:1/-1}
+  .work-sidebar-actions{grid-column:1/-1}
+  .work-list-search .ant-input-affix-wrapper{height:40px;min-height:40px}
+  .work-list-search .ant-input-affix-wrapper>.ant-input{min-height:38px}
+  .work-chip,.hub-chip{min-height:40px;padding:8px 12px}
+  .work-list-sort,.work-list-sortrow .work-list-sort,.work-refresh{
+    height:40px;min-height:40px}
+  .hub-filters .hub-filter,.hub-filters .hub-date{flex:1 1 140px}
+  .hub-filters .hub-search{flex:1 1 100%}
+  .hub-filters .hub-refresh{margin-left:0}
+  .org-toolbar .org-search{margin-left:0}
+  .org-search input{width:150px}
+}
+.work-sidebar-searchrow .btn{min-height:var(--ds-control-h-lg)}
+@media (max-width:640px){
+  .work-sidebar-searchrow .btn{min-height:40px}
+  .work-sidebar-searchrow .work-actions-row{display:flex;align-items:stretch}
+}
+
+/* ===== DC-2/DC-5 loop2 design-critic 2026-12-22 (minor/fast) =====
+   Retest vòng 1 REOPEN: lớp chung chưa phủ Danh tính (button mặc
+   định 25px), nav Hub 37px, tab editor 37px và control panel phải
+   editor (xoá assignment 18x23, switch 28x16, checkbox 16x16 chưa
+   có wrapper >=24). Sửa ở lớp token/component chung cuối file,
+   thang 28/32/36 như DC vòng 1; không vá từng màn. */
+
+/* DC-5: button mặc định Danh tính vào hệ .btn chung (32px, cạnh
+   input 32). TSX đã gắn .btn/.btn.secondary; rule này là lưới an
+   toàn cho button thô còn sót trong .identity-admin (kể cả class
+   .primary cũ) để không quay lại cao 25px kiểu UA mặc định.
+   Không dùng selector button toàn cục: stepper/menu/chip có thang
+   riêng (24/28) sẽ vỡ. antd button giữ token riêng. */
+.identity-admin button:not(.btn):not(.icon-btn):not([class*="ant-"]){
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:var(--ds-control-h);padding:5px 12px;box-sizing:border-box;
+  border-radius:var(--ds-radius);border:1px solid var(--border);
+  background:#fff;color:var(--text);font:inherit;
+  font-size:var(--ds-font);font-weight:600;line-height:20px;cursor:pointer}
+.identity-admin button:not(.btn):not(.icon-btn):not([class*="ant-"]):hover:not(:disabled){
+  border-color:var(--ds-primary);color:var(--ds-primary)}
+.identity-admin button.primary:not(.btn){
+  background:var(--ds-primary);border-color:var(--ds-primary);color:#fff}
+.identity-admin button.primary:not(.btn):hover:not(:disabled){
+  background:var(--ds-primary-hover);border-color:var(--ds-primary-hover);
+  color:#fff}
+.identity-admin button:not(.btn):not(.icon-btn):disabled{
+  opacity:.45;cursor:not-allowed}
+/* Checkbox Danh tính: label là wrapper chạm 28 như panel editor. */
+.identity-admin-check{min-height:var(--ds-control-h-sm)}
+
+/* DC-5: nav Hub cùng vai trò nav Work = 36 (trước padding 9px cho
+   37 cả desktop/mobile). min-height thay height để nhãn dài vẫn
+   quấn được ở mobile. */
+.hub-nav{min-height:var(--ds-control-h-lg);padding:6px 10px;
+  font-size:var(--ds-font)}
+
+/* DC-5: tab editor (design-model-tab) 37 -> 36; nút đóng tab cùng
+   chiều cao tab, vùng chạm >=32. Avatar shell 34 -> 32 cùng thang. */
+.design-model-tab{min-height:var(--ds-control-h-lg);box-sizing:border-box}
+.design-model-tab>button{min-height:var(--ds-control-h-lg);
+  padding:0 4px 0 12px;box-sizing:border-box;font-size:var(--ds-font)}
+.design-model-tab>button:last-child{min-width:var(--ds-control-h);
+  padding:0 10px 0 4px;justify-content:center}
+.identity-avatar{width:var(--ds-control-h);height:var(--ds-control-h)}
+
+/* DC-2: panel phải editor — nút xoá assignment (dùng chung
+   AssignmentTargetPicker/SecurityPolicy/CaseRoles) 18x23 -> 28x28,
+   pill thêm fallback cùng thang nhỏ 28. */
+.assignment-clear{display:inline-flex;align-items:center;
+  justify-content:center;width:var(--ds-control-h-sm);
+  height:var(--ds-control-h-sm);min-width:var(--ds-control-h-sm);
+  min-height:var(--ds-control-h-sm);padding:0;flex:0 0 auto;
+  border-radius:var(--ds-radius);box-sizing:border-box}
+.assignment-clear:hover{background:var(--ds-danger-bg);
+  color:var(--ds-danger)}
+.assignment-add-fallback{min-height:var(--ds-control-h-sm);
+  padding:3px 10px;box-sizing:border-box}
+
+/* DC-2: switch/checkbox panel phải editor — hình control giữ
+   28x16/16x16, label chứa nó là wrapper chạm >=28 (như checkbox
+   Hub wrapper 28): bấm mép label cũng kích hoạt control. Phủ
+   Lifecycle/BPMN/CMMN properties + builder properties; checkbox
+   antd đã có wrapper 28 ở lớp DC vòng 1. */
+.authority-check{min-height:var(--ds-control-h-sm);
+  padding:2px 4px 2px 0;box-sizing:border-box;
+  border-radius:var(--ds-radius)}
+.lifecycle-panel .field.lifecycle-check>label{
+  min-height:var(--ds-control-h-sm)}
+.bpmn-properties label:has(>input[type="checkbox"]),
+.bpmn-properties label:has(>input[type="radio"]),
+.builder-properties label:has(>input[type="checkbox"]),
+.builder-properties label:has(>input[type="radio"]){
+  display:flex;align-items:center;gap:8px;
+  min-height:var(--ds-control-h-sm);cursor:pointer}
