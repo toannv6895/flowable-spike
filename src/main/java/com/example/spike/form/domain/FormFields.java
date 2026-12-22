@@ -26,6 +26,7 @@ public final class FormFields {
     public static final String CHILD = "child";
     public static final String OPERATOR = "operator";
     public static final String VERSION = "version";
+    public static final String EXPECTED_VERSION = "expectedVersion";
     public static final String TENANT_ID = "tenantId";
     public static final String DEPLOYED_AT = "deployedAt";
     public static final String VALIDATION_STATUS = "validationStatus";

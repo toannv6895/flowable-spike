@@ -90,9 +90,20 @@ public final class ComponentTypes {
     public static final String TEXT_DISPLAY = "textDisplay";
     /** Display-only text list: {@code items[]} and/or a datasource. */
     public static final String TEXT_LIST = "textList";
-    /** People picker binding an array-of-string variable (user ids). */
+    /**
+     * Group picker binding an array-of-string variable holding <b>group
+     * ids</b> (not user ids): the renderer picks groups
+     * ({@code kind="group"}, multiple), matching the frontend schema
+     * ("mảng group id"). Downstream assignment must read the variable as
+     * group ids.
+     */
     public static final String GROUP_OF_PEOPLE = "groupOfPeople";
-    /** Display-only iframe: {@code src} http/https or relative, {@code height}. */
+    /**
+     * Display-only iframe: {@code src} must be an https URL or a relative
+     * path (contract shared with the frontend renderer; plain http is
+     * rejected because an https page would mixed-content-block it),
+     * {@code height}.
+     */
     public static final String IFRAME = "iframe";
     /**
      * Display-only master/detail: {@code columns[]} for the master rows and

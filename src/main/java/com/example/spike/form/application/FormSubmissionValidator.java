@@ -35,10 +35,23 @@ import org.springframework.stereotype.Component;
  * serviceButton/dataObjectTable/serviceModelTable/attachmentList/
  * imageGallery) submit nothing; masterDetail detail
  * children are display templates and never enter the payload either.
- * {@code groupOfPeople} binds an array of non-blank user-id strings;
+ * {@code groupOfPeople} binds an array of non-blank <b>group-id</b> strings
+ * (the renderer picks groups, not users);
  * {@code person}/{@code dataObjectSelect}/{@code serviceModelSelect} bind
- * a single string (user id / selected record value), honouring
+ * a single non-blank string (user id / selected record value),
+ * {@code userPicker} a non-blank string or an array of them, honouring
  * {@code required}/{@code ignored}/{@code disabled} like every binding.
+ * Choice components (select/radio/checkboxGroup/multiSelect) with static
+ * options only accept values from those options; dynamic-datasource and
+ * picker existence cannot be checked here (no identity/datasource lookup
+ * is wired into this validator), so those values are at least type-,
+ * blank- and duplicate-checked. A {@code hidden} component's value always
+ * comes from its {@code defaultValue} (the client value is discarded);
+ * any other component submitted without a value gets its
+ * {@code defaultValue} applied server-side ({{expr}} templates resolved),
+ * including fields inside subform rows. A formKey-referenced subform has
+ * no nested schema to validate against, so a submitted value for it is
+ * rejected instead of being stored as raw JSON.
  * Container children
  * (panel/tabs/wizard/accordion/modal) bind flat. {@code ignored} components
  * are neither required nor kept (not in the payload, not stored);
@@ -57,9 +70,14 @@ import org.springframework.stereotype.Component;
  * {@link ValidationActionTypes#MAX_PATTERN_INPUT_LENGTH} characters.
  * {@code computed} components are always recomputed server-side with
  * {@link SafeExpressionEvaluator} and override whatever the client sent
- * (the client value is never trusted); a computation failure is a
- * {@code computedFailed} problem (422), except under
+ * (the client value is never trusted). Division by zero / a non-numeric
+ * (e.g. empty) operand yields an empty result, matching the frontend,
+ * instead of a 422 on a field the user cannot edit; any other computation
+ * failure is a {@code computedFailed} problem (422), except under
  * {@code ignoreValidation}, where the variable is dropped instead.
+ * {@code richText} whose sanitized HTML carries no text counts as empty
+ * (required fails, otherwise stored as ""); {@code signature} must be a
+ * PNG data URI within a size cap.
  */
 @Component
 public class FormSubmissionValidator {
@@ -175,6 +193,10 @@ public class FormSubmissionValidator {
         }
         JsonNode outcomes = definition.get(FormFields.OUTCOMES);
         if (outcomes == null || !outcomes.isArray() || outcomes.isEmpty()) {
+            // Finding form-page-qa-adversarial-4: a form with no outcomes
+            // accepts no outcome at submit, instead of silently taking any.
+            problems.add(ValidationProblem.of(ProblemIds.UNKNOWN_OUTCOME,
+                    "Outcome " + outcome + " is not defined for this form"));
             return null;
         }
         for (JsonNode candidate : outcomes) {
@@ -227,8 +249,29 @@ public class FormSubmissionValidator {
                 continue;
             }
             JsonNode value = submitted.get(variable);
+            boolean hiddenType = ComponentTypes.HIDDEN.equals(type);
             boolean required = !ignoreValidation && !suppressRequired && enabled
-                    && isRequired(component, context, actor);
+                    && !hiddenType && isRequired(component, context, actor);
+            // Hidden values are definition-owned: the client value is
+            // discarded and defaultValue (if any) is the stored value.
+            // Any other field submitted without a value gets its
+            // defaultValue applied server-side, so an API submit matches
+            // what the UI (applyDefaultValues) would have sent. File
+            // fields are excluded: their value is rebuilt from stored
+            // file metadata by the attachment validator.
+            if (hiddenType) {
+                value = resolveDefaultValue(component, context, cleaned, actor);
+                if (value == null) {
+                    continue;
+                }
+            } else if ((value == null || value.isNull())
+                    && !ComponentTypes.FILE.equals(type)
+                    && text(component, FormFields.COMPUTED) == null) {
+                JsonNode defaulted = resolveDefaultValue(component, context, cleaned, actor);
+                if (defaulted != null) {
+                    value = defaulted;
+                }
+            }
             String path = pathPrefix + variable;
             if (ComponentTypes.SUBFORM.equals(type)) {
                 cleanSubform(component, value, context, cleaned, problems, ignoreValidation,
@@ -252,7 +295,7 @@ public class FormSubmissionValidator {
                 JsonNode coerced = ignoreValidation ? computedValue
                         : checkType(component, type, computedValue, path, problems);
                 if (coerced != null) {
-                    cleaned.set(variable, sanitizeIfRichText(type, coerced));
+                    storeValue(cleaned, variable, type, coerced, required, path, problems);
                     if (!ignoreValidation) {
                         applyValidationRules(component, coerced, context, path,
                                 problems, actor);
@@ -293,7 +336,7 @@ public class FormSubmissionValidator {
             JsonNode coerced = ignoreValidation ? value
                     : checkType(component, type, value, path, problems);
             if (coerced != null) {
-                cleaned.set(variable, sanitizeIfRichText(type, coerced));
+                storeValue(cleaned, variable, type, coerced, required, path, problems);
                 if (!ignoreValidation) {
                     applyValidationRules(component, coerced, context, path,
                             problems, actor);
@@ -303,19 +346,94 @@ public class FormSubmissionValidator {
     }
 
     /**
-     * richText HTML is sanitized on every submit, ignoreValidation included.
-     * Subform rows recurse through cleanComponents (cleanSubform -&gt; cleanRow),
-     * so a richText nested in a repeat/non-repeat subform - at any depth,
-     * inside containers too - is sanitized row by row exactly like a
-     * top-level one. (A formKey-referenced subform has no nested schema
-     * here, so its value is kept as-is; see cleanSubform.)
+     * Stores a cleaned value. richText HTML is sanitized on every submit,
+     * ignoreValidation included; subform rows recurse through
+     * cleanComponents (cleanSubform -&gt; cleanRow), so a richText nested in
+     * a subform - at any depth, inside containers too - is sanitized row
+     * by row exactly like a top-level one. Sanitized richText with no
+     * text ("&lt;p&gt;&lt;/p&gt;", a stripped script) counts as empty:
+     * required fails and the stored value is "".
      */
-    private JsonNode sanitizeIfRichText(String type, JsonNode value) {
+    private void storeValue(ObjectNode cleaned, String variable, String type, JsonNode value,
+                            boolean required, String path,
+                            List<ValidationProblem> problems) {
         if (ComponentTypes.RICH_TEXT.equals(type) && value.isString()) {
-            return objectMapper.getNodeFactory().textNode(
-                    richTextSanitizer.sanitize(value.asString()));
+            String sanitized = richTextSanitizer.sanitize(value.asString());
+            if (!richTextHasText(sanitized)) {
+                if (required) {
+                    problems.add(ValidationProblem.ofVariable(ProblemIds.REQUIRED, path,
+                            "Variable " + path + " is required"));
+                }
+                cleaned.set(variable, objectMapper.getNodeFactory().textNode(""));
+                return;
+            }
+            cleaned.set(variable, objectMapper.getNodeFactory().textNode(sanitized));
+            return;
         }
-        return value.deepCopy();
+        cleaned.set(variable, value.deepCopy());
+    }
+
+    /** True when sanitized HTML carries visible text, not just markup. */
+    private boolean richTextHasText(String html) {
+        String text = html.replaceAll("<[^>]*>", " ")
+                .replace("&nbsp;", " ")
+                .replace("&#160;", " ");
+        return !text.isBlank();
+    }
+
+    /**
+     * The component's {@code defaultValue} resolved server-side, or null
+     * when there is none (or its template cannot be evaluated, e.g.
+     * division by zero - an empty default, consistent with computed).
+     * A string that is exactly one {{expr}} template resolves to the
+     * expression value (any JSON type); templates embedded in a longer
+     * string are substituted as text; any other JSON literal is used
+     * as-is. The context is the submitted variables overlaid with the
+     * already-cleaned values, like computed.
+     */
+    private JsonNode resolveDefaultValue(JsonNode component, Map<String, Object> context,
+                                         ObjectNode cleaned, String actor) {
+        JsonNode defaultValue = component.get(FormFields.DEFAULT_VALUE);
+        if (defaultValue == null || defaultValue.isNull()) {
+            return null;
+        }
+        if (!defaultValue.isString() || !defaultValue.asString().contains("{{")) {
+            return defaultValue.deepCopy();
+        }
+        String template = defaultValue.asString();
+        Map<String, Object> effective = new LinkedHashMap<>(context);
+        cleaned.properties().forEach(entry ->
+                effective.put(entry.getKey(), ConditionEvaluator.toJava(entry.getValue())));
+        try {
+            String trimmed = template.trim();
+            if (trimmed.startsWith("{{") && trimmed.endsWith("}}")
+                    && trimmed.indexOf("}}") == trimmed.length() - 2) {
+                Object result = safeExpressions.evaluate(
+                        trimmed.substring(2, trimmed.length() - 2), effective, actor);
+                return result == null ? null : objectMapper.valueToTree(result);
+            }
+            StringBuilder resolved = new StringBuilder();
+            int from = 0;
+            while (true) {
+                int open = template.indexOf("{{", from);
+                if (open < 0) {
+                    resolved.append(template.substring(from));
+                    break;
+                }
+                int close = template.indexOf("}}", open + 2);
+                if (close < 0) {
+                    return null;
+                }
+                resolved.append(template, from, open);
+                Object result = safeExpressions.evaluate(
+                        template.substring(open + 2, close), effective, actor);
+                resolved.append(result == null ? "" : String.valueOf(result));
+                from = close + 2;
+            }
+            return objectMapper.getNodeFactory().textNode(resolved.toString());
+        } catch (SafeExpressionEvaluator.ExpressionException e) {
+            return null;
+        }
     }
 
     private void cleanContainer(JsonNode component, String type, ObjectNode submitted,
@@ -367,9 +485,18 @@ public class FormSubmissionValidator {
             }
             return;
         }
-        if (nested == null || !nested.isArray()) {
-            // Subform referencing another form by formKey: keep the value as-is.
-            cleaned.set(variable, value.deepCopy());
+        if (nested == null || !nested.isArray() || nested.isEmpty()) {
+            // Subform referencing another form by formKey (or with an empty
+            // nested schema): there is no schema here to validate/sanitize
+            // rows against, and this validator has no form registry to
+            // resolve the reference, so the value is rejected instead of
+            // being stored as raw, unvalidated JSON. Under
+            // ignoreValidation it is dropped, never kept.
+            if (!ignoreValidation) {
+                problems.add(ValidationProblem.ofVariable(ProblemIds.INVALID_TYPE, path,
+                        "Variable " + path + " belongs to a formKey-referenced subform "
+                                + "and cannot be submitted as raw JSON"));
+            }
             return;
         }
         if (repeat) {
@@ -456,6 +583,16 @@ public class FormSubmissionValidator {
         try {
             result = safeExpressions.evaluate(computed, effective, actor);
         } catch (SafeExpressionEvaluator.ExpressionException e) {
+            // Division by zero / empty-or-non-numeric operand: the
+            // frontend shows an empty result and lets the user submit;
+            // the server agrees instead of 422-ing a disabled field.
+            // (A garbage source value is still caught by that field's own
+            // type check; a required computed then fails as required.)
+            if (e.getMessage() != null
+                    && (e.getMessage().startsWith("Division by zero")
+                            || e.getMessage().contains("is not a number"))) {
+                return null;
+            }
             if (!ignoreValidation) {
                 problems.add(ValidationProblem.ofVariable(ProblemIds.COMPUTED_FAILED,
                         path, "Variable " + path + " could not be computed: "
@@ -710,18 +847,22 @@ public class FormSubmissionValidator {
             case ComponentTypes.CHECKBOX, ComponentTypes.SWITCH -> coerceBoolean(value);
             case ComponentTypes.DATE -> isValidDate(value) ? value : null;
             case ComponentTypes.TEXT, ComponentTypes.TEXTAREA, ComponentTypes.HIDDEN,
-                    ComponentTypes.RICH_TEXT, ComponentTypes.SIGNATURE, ComponentTypes.PASSWORD,
-                    ComponentTypes.PERSON, ComponentTypes.DATA_OBJECT_SELECT,
-                    ComponentTypes.SERVICE_MODEL_SELECT ->
+                    ComponentTypes.RICH_TEXT, ComponentTypes.PASSWORD ->
                     value.isString() ? value : null;
+            case ComponentTypes.SIGNATURE ->
+                    isValidSignature(value) ? value : null;
+            case ComponentTypes.PERSON, ComponentTypes.DATA_OBJECT_SELECT,
+                    ComponentTypes.SERVICE_MODEL_SELECT ->
+                    isNonBlankString(value) ? value : null;
             case ComponentTypes.SELECT, ComponentTypes.RADIO ->
                     value.isString() || value.isNumber() || value.isBoolean() ? value : null;
             case ComponentTypes.CHECKBOX_GROUP, ComponentTypes.MULTI_SELECT ->
-                    isScalarArray(value) ? value : null;
+                    isScalarArray(value) && !hasDuplicates(value) ? value : null;
             case ComponentTypes.GROUP_OF_PEOPLE ->
-                    isStringArray(value) ? value : null;
+                    isStringArray(value) && !hasDuplicates(value) ? value : null;
             case ComponentTypes.USER_PICKER ->
-                    value.isString() || value.isObject() ? value : null;
+                    isNonBlankString(value)
+                            || (isStringArray(value) && !hasDuplicates(value)) ? value : null;
             case ComponentTypes.FILE ->
                     value.isString() || value.isObject() || value.isArray() ? value : null;
             default -> value;
@@ -729,9 +870,138 @@ public class FormSubmissionValidator {
         if (result == null) {
             problems.add(ValidationProblem.ofVariable(ProblemIds.INVALID_TYPE, path,
                     "Variable " + path + " has an invalid value for type " + type));
+            return null;
+        }
+        if (!isWithinStaticOptions(component, type, result)) {
+            problems.add(ValidationProblem.ofVariable(ProblemIds.INVALID_TYPE, path,
+                    "Variable " + path + " is not one of the configured options"));
+            return null;
         }
         return result;
     }
+
+    private boolean isNonBlankString(JsonNode value) {
+        return value.isString() && !value.asString().isBlank();
+    }
+
+    /** No duplicate entries in a multi-value binding (scalar equality). */
+    private boolean hasDuplicates(JsonNode array) {
+        for (int i = 0; i < array.size(); i++) {
+            for (int j = i + 1; j < array.size(); j++) {
+                if (scalarEquals(array.get(i), array.get(j))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Strict scalar equality, except numbers compare numerically. */
+    private boolean scalarEquals(JsonNode first, JsonNode second) {
+        if (first == null || second == null) {
+            return first == second;
+        }
+        if (first.isNumber() && second.isNumber()) {
+            return first.decimalValue().compareTo(second.decimalValue()) == 0;
+        }
+        return first.getNodeType() == second.getNodeType()
+                && first.asString().equals(second.asString());
+    }
+
+    /**
+     * Static-option membership for choice components: when the component
+     * carries static options (top-level {@code options[]} or a
+     * {@code {type:"static", options[]}} datasource), every submitted
+     * value must be one of them. Dynamic datasources (masterData /
+     * serviceRegistry / dataObject) cannot be resolved in this validator,
+     * so their values pass here and rely on type/blank/duplicate checks.
+     */
+    private boolean isWithinStaticOptions(JsonNode component, String type, JsonNode value) {
+        boolean choice = ComponentTypes.SELECT.equals(type)
+                || ComponentTypes.RADIO.equals(type)
+                || ComponentTypes.CHECKBOX_GROUP.equals(type)
+                || ComponentTypes.MULTI_SELECT.equals(type);
+        if (!choice) {
+            return true;
+        }
+        List<JsonNode> optionValues = staticOptionValues(component);
+        if (optionValues == null) {
+            return true;
+        }
+        if (value.isArray()) {
+            for (JsonNode element : value) {
+                if (optionValues.stream().noneMatch(option -> scalarEquals(option, element))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return optionValues.stream().anyMatch(option -> scalarEquals(option, value));
+    }
+
+    /**
+     * The static option values of a component, or null when it has no
+     * static option source. Entries may be {@code {label, value}} objects
+     * or bare scalars (legacy top-level options).
+     */
+    private List<JsonNode> staticOptionValues(JsonNode component) {
+        JsonNode options = null;
+        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        if (datasource != null && datasource.isObject()) {
+            String datasourceType = text(datasource, FormFields.TYPE);
+            if (datasourceType == null) {
+                datasourceType = text(datasource, FormFields.KIND);
+            }
+            if ("static".equals(datasourceType)) {
+                options = datasource.get(FormFields.OPTIONS);
+            }
+        }
+        if (options == null) {
+            options = component.get(FormFields.OPTIONS);
+        }
+        if (options == null || !options.isArray()) {
+            return null;
+        }
+        List<JsonNode> values = new ArrayList<>();
+        for (JsonNode option : options) {
+            if (option == null || option.isNull()) {
+                continue;
+            }
+            JsonNode optionValue = option.isObject() ? option.get(FormFields.VALUE) : option;
+            if (optionValue != null && !optionValue.isNull()
+                    && (optionValue.isString() || optionValue.isNumber()
+                            || optionValue.isBoolean())) {
+                values.add(optionValue);
+            }
+        }
+        return values;
+    }
+
+    /** Signature binds a PNG data URI (canvas output), size-capped. */
+    private boolean isValidSignature(JsonNode value) {
+        if (!value.isString()) {
+            return false;
+        }
+        String dataUri = value.asString();
+        String prefix = "data:image/png;base64,";
+        if (!dataUri.startsWith(prefix)
+                || dataUri.length() > MAX_SIGNATURE_DATA_URI_LENGTH) {
+            return false;
+        }
+        try {
+            byte[] decoded = java.util.Base64.getDecoder()
+                    .decode(dataUri.substring(prefix.length()));
+            // PNG magic bytes.
+            return decoded.length > 8
+                    && (decoded[0] & 0xff) == 0x89 && decoded[1] == 'P'
+                    && decoded[2] == 'N' && decoded[3] == 'G';
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** ~512 KiB of PNG, base64-inflated. */
+    private static final int MAX_SIGNATURE_DATA_URI_LENGTH = 700_000;
 
     /** checkboxGroup/multiSelect bind an array of scalar option values. */
     private boolean isScalarArray(JsonNode value) {
@@ -746,7 +1016,7 @@ public class FormSubmissionValidator {
         return true;
     }
 
-    /** groupOfPeople binds an array of non-blank user-id strings. */
+    /** groupOfPeople binds an array of non-blank group-id strings. */
     private boolean isStringArray(JsonNode value) {
         if (!value.isArray()) {
             return false;

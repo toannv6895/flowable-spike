@@ -293,6 +293,49 @@ public class IdentityAdminService {
         return view(tenant);
     }
 
+    /**
+     * STEPUP residual R2: a controller-gate rejection of activate
+     * (MFA step-up) never reaches {@link #activate}, so without this
+     * the identity trail had no trace of the rejection while a
+     * blocked deploy audits FAILURE once (R3). Records exactly one
+     * ACTIVATE_REJECTED row; {@link #audit} maps REJECTED to the
+     * unified FAILURE outcome, never a duplicate SUCCESS.
+     */
+    public void auditActivateRejected(String tenant, String actor,
+            String reason) {
+        audit(tenant, "ACTIVATE_REJECTED", actor,
+                "rejected: " + reason);
+    }
+
+    /**
+     * STEPUP R1: same exactly-one FAILURE audit for a step-up
+     * rejection of identity-config rollback (action
+     * identity-rollback) and of a deprovision-policy change, so no
+     * gated endpoint rejects without a trail row.
+     */
+    public void auditRollbackRejected(String tenant, String actor,
+            String reason) {
+        audit(tenant, "ROLLBACK_REJECTED", actor,
+                "rejected: " + reason);
+    }
+
+    public void auditDeprovisionPolicyRejected(String tenant,
+            String actor, String reason) {
+        audit(tenant, "DEPROVISION_POLICY_REJECTED", actor,
+                "rejected: " + reason);
+    }
+
+    /**
+     * STEPUP self-toggle residual: same exactly-one FAILURE audit
+     * for a step-up rejection of a PUT that would weaken the
+     * enabled step-up policy itself.
+     */
+    public void auditStepUpPolicyRejected(String tenant,
+            String actor, String reason) {
+        audit(tenant, "STEP_UP_POLICY_REJECTED", actor,
+                "rejected: " + reason);
+    }
+
     @Transactional(readOnly = true)
     public List<Map<String, Object>> auditTrail(String tenant) {
         return audits.findTop50ByTenantIdOrderByCreatedAtDesc(

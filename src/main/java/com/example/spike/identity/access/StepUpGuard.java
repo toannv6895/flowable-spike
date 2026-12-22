@@ -1,5 +1,6 @@
 package com.example.spike.identity.access;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -12,31 +13,40 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Component;
 
 /**
- * MFA step-up gate for sensitive actions (deploy, identity config,
- * large authority). Reads acr/amr/auth_time from the BFF session or
- * the mapped Bearer identity; when the tenant policy requires step-up
- * and it is not satisfied, throws 403 IDENTITY_STEP_UP_REQUIRED with
- * the step-up URL the frontend redirects to (IdP re-auth with
- * acr_values + prompt=login + max_age=0).
+ * MFA step-up gate for sensitive actions (deploy, package rollback,
+ * identity config, identity rollback, deprovision policy) and for
+ * weakening the step-up policy itself. Reads acr/amr/auth_time from
+ * the BFF session or the mapped Bearer identity; when the tenant
+ * policy requires step-up and it is not satisfied, throws 403
+ * IDENTITY_STEP_UP_REQUIRED with the step-up URL the frontend
+ * redirects to (IdP re-auth with acr_values + prompt=login +
+ * max_age=0).
+ *
+ * <p>Break-glass (own-decision): a caller with no OIDC/SAML session
+ * or Bearer identity (dev-header / system operations) cannot step
+ * up and is not gated, exactly as for the other sensitive actions.
+ * That path is the recovery route when MFA is lost; a pwd-only
+ * authenticated admin session is NOT break-glass and cannot weaken
+ * an enabled policy.
  */
 @Component
 public class StepUpGuard {
+    /** Action label for weakening the step-up policy itself. */
+    public static final String POLICY_CHANGE_ACTION = "step-up-policy";
+
     private final AppAccessService access;
 
     public StepUpGuard(AppAccessService access) {
         this.access = access;
     }
 
-    public void require(String tenant, String action,
-            HttpServletRequest request) {
-        require(tenant, action, request, null);
-    }
+    private record AuthContext(boolean authenticated, String acr,
+            List<String> amr, Instant authTime) {}
 
-    public void require(String tenant, String action,
-            HttpServletRequest request, Double amount) {
+    private static AuthContext authContext(HttpServletRequest request) {
         String acr = null;
         List<String> amr = List.of();
-        java.time.Instant authTime = null;
+        Instant authTime = null;
         boolean authenticated = false;
         if (request != null) {
             Object session = request.getAttribute(
@@ -53,19 +63,54 @@ public class StepUpGuard {
                 acr = m.acr(); amr = m.amr(); authTime = m.authTime();
             }
         }
-        if (!authenticated) {
+        return new AuthContext(authenticated, acr, amr, authTime);
+    }
+
+    public void require(String tenant, String action,
+            HttpServletRequest request) {
+        require(tenant, action, request, null);
+    }
+
+    public void require(String tenant, String action,
+            HttpServletRequest request, Double amount) {
+        AuthContext auth = authContext(request);
+        if (!auth.authenticated()) {
             // Dev-header / system caller: policy cannot evaluate MFA;
             // only enforce for real OIDC/SAML sessions and Bearers.
             return;
         }
-        var decision = access.evaluateStepUp(tenant, action, acr, amr,
-                authTime, amount);
+        var decision = access.evaluateStepUp(tenant, action, auth.acr(),
+                auth.amr(), auth.authTime(), amount);
         if (decision.required() && !decision.satisfied()) {
-            throw new IdentityException(ErrorCodes.STEP_UP_REQUIRED, 403,
-                    "MFA step-up required for " + action + ": "
-                    + decision.reason() + " stepUpUrl=/api/identity/step-up"
-                    + "?action=" + action);
+            throw stepUpRequired(action, decision.reason());
         }
+    }
+
+    /**
+     * Gate for a PUT that weakens an enabled step-up policy:
+     * evaluated against the CURRENT policy requirements regardless
+     * of its action list, so the gated session cannot toggle the
+     * gate off itself.
+     */
+    public void requireStepUpPolicyChange(String tenant,
+            HttpServletRequest request) {
+        AuthContext auth = authContext(request);
+        if (!auth.authenticated()) {
+            return;
+        }
+        var decision = access.evaluateStepUpPolicyChange(tenant,
+                auth.acr(), auth.amr(), auth.authTime());
+        if (decision.required() && !decision.satisfied()) {
+            throw stepUpRequired(POLICY_CHANGE_ACTION,
+                    decision.reason());
+        }
+    }
+
+    private static IdentityException stepUpRequired(String action,
+            String reason) {
+        return new IdentityException(ErrorCodes.STEP_UP_REQUIRED, 403,
+                "MFA step-up required for " + action + ": " + reason,
+                "/api/identity/step-up?action=" + action);
     }
 
     public Map<String, Object> status(String tenant, String action,

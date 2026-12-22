@@ -145,6 +145,8 @@ public class GovernanceService {
     public Map<String, Object> policy(
             ModelingAccessControl.Identity identity,
             String workspaceKey, String appKey) {
+        requireAppPermission(identity, workspaceKey, appKey,
+                GovernanceConstants.VIEW);
         String workspace = packages.appWorkspace(
                 identity.effectiveTenant(), appKey, workspaceKey);
         return policyView(policyRow(identity.effectiveTenant(), workspace,
@@ -406,8 +408,22 @@ public class GovernanceService {
     public GovRevisionEntity captureIfChanged(
             ModelingAccessControl.Identity identity, String appKey,
             AppPackageService.ModelRef ref, String source) {
-        JsonNode snapshot = packages.snapshotModel(
-                identity.effectiveTenant(), ref.type(), ref.refKey());
+        JsonNode snapshot;
+        try {
+            snapshot = packages.snapshotModel(
+                    identity.effectiveTenant(), ref.type(), ref.refKey());
+        } catch (RuntimeException e) {
+            // Registry-only model (no owning definition yet): form/page
+            // services throw their own exception types, which escaped
+            // as 500. Surface a clean 404 like bpmn/cmmn/dmn.
+            if (isNotFound(e)) {
+                throw new DesignException(
+                        GovernanceConstants.ERR_NOT_FOUND, 404,
+                        "Model " + ref.type() + "/" + ref.key()
+                        + " has no definition yet");
+            }
+            throw e;
+        }
         String json = writeJson(snapshot);
         String hash = sha256(json);
         var latest = revisions
@@ -435,6 +451,20 @@ public class GovernanceService {
         row.setSource(source);
         row.setCreatedAt(Instant.now());
         return revisions.save(row);
+    }
+
+    /** Owning-module "not found" across exception types (status 404). */
+    static boolean isNotFound(RuntimeException e) {
+        if (e instanceof DesignException design) {
+            return design.getStatus() == 404;
+        }
+        try {
+            Object status = e.getClass().getMethod("getStatus").invoke(e);
+            return status instanceof Number number
+                    && number.intValue() == 404;
+        } catch (ReflectiveOperationException ignored) {
+            return false;
+        }
     }
 
     private Map<String, Object> revisionView(GovRevisionEntity r) {

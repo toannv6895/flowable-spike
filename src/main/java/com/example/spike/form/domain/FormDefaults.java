@@ -4,6 +4,12 @@ package com.example.spike.form.domain;
 public final class FormDefaults {
     public static final String DEFAULT_TENANT = "default";
     public static final String PERMISSION_ACCESS_FORMS = "access-forms";
+    /** Admin passes every gate, including the Work/access-forms one. */
+    public static final String PERMISSION_ADMIN = "admin";
+    /** Human 403 message; internal permission names stay off the UI. */
+    public static final String FORBIDDEN_MESSAGE =
+            "You do not have permission to do this. "
+                    + "Ask an administrator for access.";
     public static final String SEED_FORM_KEY = "loanApplication";
     /** Seed form attached at process scope to the sample process. */
     public static final String SEED_PROCESS_FORM_KEY = "loanProcessOverview";

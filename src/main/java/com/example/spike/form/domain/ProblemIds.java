@@ -20,6 +20,15 @@ public final class ProblemIds {
     public static final String DUPLICATE_OUTCOME_VALUE = "duplicateOutcomeValue";
     public static final String MULTIPLE_PRIMARY_OUTCOMES = "multiplePrimaryOutcomes";
     public static final String INVALID_CONDITION = "invalidCondition";
+    /** Condition references a variable no component in scope binds. */
+    public static final String DANGLING_CONDITION_REFERENCE =
+            "danglingConditionReference";
+    /** visibleWhen/enabledWhen/requiredWhen conditions reference each other in a cycle. */
+    public static final String CONDITION_CYCLE = "conditionCycle";
+    /** Definition key longer than the stored/registry column allows. */
+    public static final String KEY_TOO_LONG = "keyTooLong";
+    /** Definition name longer than the stored/registry column allows. */
+    public static final String NAME_TOO_LONG = "nameTooLong";
     /**
      * Raw string condition outside the supported {@code flw.*} grammar:
      * rejected at deploy/validate time instead of failing open (treated as

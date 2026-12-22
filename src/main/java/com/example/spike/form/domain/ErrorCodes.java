@@ -4,7 +4,11 @@ package com.example.spike.form.domain;
 public final class ErrorCodes {
     public static final String DEFINITION_NOT_FOUND = "FORM_DEFINITION_NOT_FOUND";
     public static final String DEFINITION_INVALID = "FORM_DEFINITION_INVALID";
+    /** Invalid/conflicting list paging or search parameter (HTTP 400). */
+    public static final String LIST_QUERY_INVALID = "FORM_LIST_QUERY_INVALID";
     public static final String FORBIDDEN = "FORM_FORBIDDEN";
+    /** Save with missing/stale expectedVersion on an existing form (HTTP 409). */
+    public static final String VERSION_CONFLICT = "FORM_VERSION_CONFLICT";
     public static final String SUBMISSION_INVALID = "FORM_SUBMISSION_INVALID";
     public static final String TASK_NOT_FOUND = "FORM_TASK_NOT_FOUND";
     public static final String TASK_HAS_NO_FORM = "FORM_TASK_HAS_NO_FORM";

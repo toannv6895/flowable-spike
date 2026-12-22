@@ -14,6 +14,7 @@ import tools.jackson.databind.node.ObjectNode;
 import com.example.spike.content.application.ContentDefinitionService;
 import com.example.spike.content.application.ContentService;
 import com.example.spike.content.application.LegacyContentMigrationService;
+import com.example.spike.content.application.ScopeResolver;
 import com.example.spike.content.domain.ContentCaller;
 import com.example.spike.content.domain.ContentConstants;
 import com.example.spike.content.domain.ContentException;
@@ -41,7 +42,11 @@ import org.springframework.web.multipart.MultipartFile;
  * {@code form_file} rows migrate lazily into content items with the same
  * id on list/download/delete. Delete is creator-or-system only (403 for
  * other tenant users with access-forms; this closes the old hole where
- * anyone in the tenant could delete any file).
+ * anyone in the tenant could delete any file). List/download are
+ * scoped the same way (adv-9): list returns only the actor's own
+ * files (system sees the tenant), download requires creator, system,
+ * or a user related to the file's work scope — another tenant user's
+ * file reads as 404, so ids cannot be enumerated into downloads.
  */
 @Service
 public class FormFileService {
@@ -83,16 +88,19 @@ public class FormFileService {
     private final LegacyContentMigrationService migrationService;
     private final ContentDefinitionService definitionService;
     private final AttachmentComponentResolver componentResolver;
+    private final ScopeResolver scopeResolver;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormFileService(ContentService contentService,
                            LegacyContentMigrationService migrationService,
                            ContentDefinitionService definitionService,
-                           AttachmentComponentResolver componentResolver) {
+                           AttachmentComponentResolver componentResolver,
+                           ScopeResolver scopeResolver) {
         this.contentService = contentService;
         this.migrationService = migrationService;
         this.definitionService = definitionService;
         this.componentResolver = componentResolver;
+        this.scopeResolver = scopeResolver;
     }
 
     @Transactional
@@ -283,13 +291,21 @@ public class FormFileService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
-    /** Metadata of the tenant's form files, newest first. Bytes stay stored. */
+    /**
+     * Metadata of the actor's own form files, newest first (adv-9:
+     * never the whole tenant); system identity lists the tenant.
+     * Bytes stay stored.
+     */
     @Transactional
-    public Map<String, Object> list(String tenantId) {
+    public Map<String, Object> list(String tenantId, String actor,
+                                    boolean system) {
         String tenant = effectiveTenant(tenantId);
         migrationService.migrateFormFiles(tenant);
         List<Map<String, Object>> items = contentService.listFormFiles(tenant)
-                .stream().map(this::toView).toList();
+                .stream()
+                .filter(item -> system
+                        || (actor != null && actor.equals(item.getCreatedBy())))
+                .map(this::toView).toList();
         return Map.of("items", items);
     }
 
@@ -347,18 +363,46 @@ public class FormFileService {
                 definitionKeys, nameLike, mimeType, maxRows);
     }
 
+    /**
+     * Download bytes (adv-9): creator, system, or a user related to
+     * the file's work scope (task assignee/candidate, case/process
+     * starter via {@link ScopeResolver}). Anyone else in the tenant
+     * gets the same 404 as an unknown file.
+     */
     @Transactional
-    public DownloadedFile download(String tenantId, String fileId) {
+    public DownloadedFile download(String tenantId, String fileId,
+                                   String actor, boolean system,
+                                   Set<String> groups) {
         String tenant = effectiveTenant(tenantId);
         migrationService.migrateFormFile(tenant, fileId);
         try {
             ContentItemEntity item = contentService.requiredFormFile(tenant, fileId);
+            if (!canDownload(tenant, item, actor, system, groups)) {
+                throw new FormException(ErrorCodes.FILE_NOT_FOUND, 404,
+                        ProblemIds.FILE_NOT_FOUND,
+                        "File " + fileId + " not found");
+            }
             byte[] bytes = contentService.formFileBytes(tenant, fileId);
             return new DownloadedFile(item.getName(), item.getMimeType(),
                     item.getSize(), new ByteArrayInputStream(bytes));
         } catch (ContentException e) {
             throw map(e);
         }
+    }
+
+    private boolean canDownload(String tenant, ContentItemEntity item,
+                                String actor, boolean system,
+                                Set<String> groups) {
+        if (system || (actor != null && actor.equals(item.getCreatedBy()))) {
+            return true;
+        }
+        if (actor == null || item.getScopeType() == null
+                || !ContentConstants.ENGINE_SCOPES.contains(item.getScopeType())) {
+            return false;
+        }
+        return scopeResolver.isRelated(tenant, item.getScopeType(),
+                item.getScopeId(), actor,
+                groups == null ? Set.of() : groups);
     }
 
     private Map<String, Object> toView(ContentItemEntity item) {

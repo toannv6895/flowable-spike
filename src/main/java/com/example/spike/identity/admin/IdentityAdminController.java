@@ -80,7 +80,21 @@ public class IdentityAdminController {
             jakarta.servlet.http.HttpServletRequest request) {
         service.requireAdmin(parse(groups));
         if (stepUp != null) {
-            stepUp.require(tenant, "identity-config", request);
+            try {
+                stepUp.require(tenant, "identity-config", request);
+            } catch (RuntimeException gate) {
+                // R2: step-up rejection audits FAILURE exactly once
+                // here (mirrors deploy R3); service rejections audit
+                // in IdentityAdminService instead. Admin gate above
+                // stays first and unaudited, as before.
+                try {
+                    service.auditActivateRejected(tenant, user,
+                            gate.getMessage());
+                } catch (RuntimeException auditFailure) {
+                    gate.addSuppressed(auditFailure);
+                }
+                throw gate;
+            }
         }
         return service.activate(tenant, user, settings);
     }
@@ -116,8 +130,27 @@ public class IdentityAdminController {
             @RequestHeader(value = ApiHeaders.USER, required = false)
             String user,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
-            String groups) {
+            String groups,
+            jakarta.servlet.http.HttpServletRequest request) {
         service.requireAdmin(parse(groups));
+        // STEPUP R1: rolling the IdP config back (incl. to env) is
+        // the same consequence class as activate, so it carries the
+        // same MFA gate (action identity-rollback, aliased from
+        // identity-config for older policies). Admin gate stays
+        // first; a step-up rejection audits FAILURE exactly once.
+        if (stepUp != null) {
+            try {
+                stepUp.require(tenant, "identity-rollback", request);
+            } catch (RuntimeException gate) {
+                try {
+                    service.auditRollbackRejected(tenant, user,
+                            gate.getMessage());
+                } catch (RuntimeException auditFailure) {
+                    gate.addSuppressed(auditFailure);
+                }
+                throw gate;
+            }
+        }
         return service.rollback(tenant, user);
     }
 

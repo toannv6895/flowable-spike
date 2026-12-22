@@ -25,6 +25,12 @@ public class AppAccessController {
     private final AppAccessService service;
     private final IdentityAdminService admin;
     private final SamlAdminService samlAdmin;
+    private StepUpGuard stepUp;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setStepUp(StepUpGuard stepUp) {
+        this.stepUp = stepUp;
+    }
 
     public AppAccessController(AppAccessService service,
             IdentityAdminService admin, SamlAdminService samlAdmin) {
@@ -137,9 +143,28 @@ public class AppAccessController {
     @PutMapping("/deprovision-policies")
     public Map<String, Object> upsertPolicy(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
-            @RequestBody PolicyRequest body) {
+            @RequestBody PolicyRequest body,
+            jakarta.servlet.http.HttpServletRequest request) {
         require(groups);
+        // STEPUP R1 same-class call-site: deprovision-policy was in
+        // SENSITIVE_ACTIONS with no enforcement; gate it like the
+        // other sensitive actions (admin first, exactly-one FAILURE
+        // audit on rejection, fail-closed).
+        if (stepUp != null) {
+            try {
+                stepUp.require(tenant, "deprovision-policy", request);
+            } catch (RuntimeException gate) {
+                try {
+                    admin.auditDeprovisionPolicyRejected(tenant, user,
+                            gate.getMessage());
+                } catch (RuntimeException auditFailure) {
+                    gate.addSuppressed(auditFailure);
+                }
+                throw gate;
+            }
+        }
         return service.upsertPolicy(tenant, body.appKey(), body.strategy(),
                 body.fallbackType(), body.fallbackRef(), body.notifyTargets(),
                 body.notifyEnabled());
@@ -184,13 +209,54 @@ public class AppAccessController {
     @PutMapping("/step-up-policy")
     public Map<String, Object> upsertStepUp(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
-            @RequestBody StepUpRequest body) {
+            @RequestBody StepUpRequest body,
+            jakarta.servlet.http.HttpServletRequest request) {
+        // Admin gate first: a non-admin learns nothing about the
+        // step-up state and writes no audit. Then validation (400)
+        // inside the service, then — only if the PUT weakens an
+        // enabled policy — fresh MFA against the current policy,
+        // so a pwd-only admin cannot toggle the gate off itself.
+        // A step-up rejection audits FAILURE exactly once and
+        // stores nothing; strengthening / no-op / enabling from
+        // disabled need no step-up (bootstrap). Dev-header/system
+        // callers keep the break-glass bypass in StepUpGuard.
         require(groups);
-        return service.upsertStepUpPolicy(tenant, body.enabled(),
-                body.requiredAcr(), body.requiredAmr(),
-                body.maxAuthAgeSeconds(), body.actions(),
-                body.authorityThreshold());
+        try {
+            return service.upsertStepUpPolicyGuarded(tenant,
+                    body.enabled(), body.requiredAcr(),
+                    body.requiredAmr(), body.maxAuthAgeSeconds(),
+                    body.actions(), body.authorityThreshold(),
+                    () -> {
+                        if (stepUp == null) {
+                            throw new com.example.spike.identity.domain
+                                    .IdentityException(
+                                    com.example.spike.identity.domain
+                                            .ErrorCodes.STEP_UP_REQUIRED,
+                                    403, "MFA step-up required for "
+                                            + StepUpGuard
+                                                    .POLICY_CHANGE_ACTION
+                                            + ": gate unavailable",
+                                    "/api/identity/step-up?action="
+                                            + StepUpGuard
+                                                    .POLICY_CHANGE_ACTION);
+                        }
+                        stepUp.requireStepUpPolicyChange(tenant, request);
+                    });
+        } catch (com.example.spike.identity.domain.IdentityException gate) {
+            if (!com.example.spike.identity.domain.ErrorCodes
+                    .STEP_UP_REQUIRED.equals(gate.getErrorCode())) {
+                throw gate;
+            }
+            try {
+                admin.auditStepUpPolicyRejected(tenant, user,
+                        gate.getMessage());
+            } catch (RuntimeException auditFailure) {
+                gate.addSuppressed(auditFailure);
+            }
+            throw gate;
+        }
     }
 
     @GetMapping("/sync-schedule")

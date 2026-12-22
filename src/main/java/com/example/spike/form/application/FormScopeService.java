@@ -1,8 +1,13 @@
 package com.example.spike.form.application;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
+import com.example.spike.form.domain.ComponentTypes;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.form.domain.FormException;
@@ -80,12 +85,24 @@ public class FormScopeService {
     }
 
     public Map<String, Object> processForm(String tenantId, String processInstanceId) {
+        return processForm(tenantId, processInstanceId, null);
+    }
+
+    /**
+     * Scope read honouring {@code scopeFormKey} (adv-13): when given,
+     * only variables that form declares are returned, so a scopeDetail
+     * overview no longer dumps every scope variable. Password-typed
+     * variables are masked on every read (runtime-11).
+     */
+    public Map<String, Object> processForm(String tenantId, String processInstanceId,
+                                           String scopeFormKey) {
         ResolvedScope resolved = resolveProcess(tenantId, processInstanceId, false);
         JsonNode definition = definition(tenantId, resolved);
         Map<String, Object> view = baseView(resolved, definition);
         view.put("processInstanceId", processInstanceId);
         view.put("processDefinitionKey", resolved.definitionKey());
-        view.put("variables", VariableViews.jsonSafeMap(runtimeService.getVariables(processInstanceId)));
+        view.put("variables", scopedVariables(tenantId, scopeFormKey, definition,
+                runtimeService.getVariables(processInstanceId)));
         view.put("outcomes", outcomes(definition));
         return view;
     }
@@ -103,14 +120,176 @@ public class FormScopeService {
     }
 
     public Map<String, Object> caseForm(String tenantId, String caseInstanceId) {
+        return caseForm(tenantId, caseInstanceId, null);
+    }
+
+    /** Case twin of {@link #processForm(String, String, String)}. */
+    public Map<String, Object> caseForm(String tenantId, String caseInstanceId,
+                                        String scopeFormKey) {
         ResolvedScope resolved = resolveCase(tenantId, caseInstanceId, false);
         JsonNode definition = definition(tenantId, resolved);
         Map<String, Object> view = baseView(resolved, definition);
         view.put("caseInstanceId", caseInstanceId);
         view.put("caseDefinitionKey", resolved.definitionKey());
-        view.put("variables", VariableViews.jsonSafeMap(cmmnRuntimeService.getVariables(caseInstanceId)));
+        view.put("variables", scopedVariables(tenantId, scopeFormKey, definition,
+                cmmnRuntimeService.getVariables(caseInstanceId)));
         view.put("outcomes", outcomes(definition));
         return view;
+    }
+
+    /**
+     * Rejects an unknown/mismatched scopeType instead of silently
+     * treating it as process (adv-13). Blank means "endpoint default".
+     */
+    public static void requireScopeType(String expected, String given) {
+        if (given != null && !given.isBlank() && !expected.equals(given)) {
+            throw new FormException(ErrorCodes.QUERY_INVALID, 400,
+                    "invalidScopeType",
+                    "scopeType must be " + expected + " for this endpoint");
+        }
+    }
+
+    private Map<String, Object> scopedVariables(String tenantId,
+                                                String scopeFormKey,
+                                                JsonNode attachedDefinition,
+                                                Map<String, Object> variables) {
+        Map<String, Object> view = VariableViews.jsonSafeMap(variables);
+        JsonNode filterDefinition = attachedDefinition;
+        if (scopeFormKey != null && !scopeFormKey.isBlank()) {
+            // Unknown overview form fails loudly (404) instead of
+            // silently dumping every variable.
+            filterDefinition = definitionService.getRequired(
+                    tenantId, scopeFormKey, null);
+            Set<String> declared = declaredVariables(filterDefinition);
+            view.keySet().retainAll(declared);
+        }
+        return maskPasswords(view, passwordVariables(filterDefinition));
+    }
+
+    /** Variables bound by any component of the definition, recursively. */
+    public static Set<String> declaredVariables(JsonNode definition) {
+        Set<String> variables = new LinkedHashSet<>();
+        collectVariables(definition == null ? null
+                : definition.get(FormFields.COMPONENTS), variables, false);
+        return variables;
+    }
+
+    /** Variables bound by password components, recursively (runtime-11). */
+    public static Set<String> passwordVariables(JsonNode definition) {
+        Set<String> variables = new LinkedHashSet<>();
+        collectVariables(definition == null ? null
+                : definition.get(FormFields.COMPONENTS), variables, true);
+        return variables;
+    }
+
+    private static void collectVariables(JsonNode components,
+                                         Set<String> variables,
+                                         boolean passwordOnly) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                continue;
+            }
+            JsonNode variable = component.get(FormFields.VARIABLE);
+            JsonNode type = component.get(FormFields.TYPE);
+            if (variable != null && variable.isString()
+                    && !variable.asString().isBlank()
+                    && (!passwordOnly || (type != null && type.isString()
+                            && ComponentTypes.PASSWORD.equals(type.asString())))) {
+                variables.add(variable.asString());
+            }
+            collectVariables(component.get(FormFields.COMPONENTS),
+                    variables, passwordOnly);
+            collectVariables(component.get(FormFields.DETAIL_COMPONENTS),
+                    variables, passwordOnly);
+            for (String field : List.of(FormFields.TABS,
+                    FormFields.STEPS, FormFields.SECTIONS)) {
+                JsonNode groups = component.get(field);
+                if (groups != null && groups.isArray()) {
+                    groups.forEach(group -> collectVariables(
+                            group == null ? null
+                                    : group.get(FormFields.COMPONENTS),
+                            variables, passwordOnly));
+                }
+            }
+        }
+    }
+
+    /** Mask shown instead of a stored password value on reads. */
+    public static final String PASSWORD_MASK = "********";
+
+    /**
+     * Deep copy with every value under a password variable name
+     * replaced by {@link #PASSWORD_MASK} (nested subform rows too);
+     * null/empty values stay as they are.
+     */
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> maskPasswords(Map<String, Object> variables,
+                                                    Set<String> passwordVariables) {
+        if (variables == null || passwordVariables == null
+                || passwordVariables.isEmpty()) {
+            return variables;
+        }
+        return (Map<String, Object>) maskValue(variables, passwordVariables);
+    }
+
+    /** JsonNode twin of {@link #maskPasswords(Map, Set)}; mutates a copy. */
+    public static JsonNode maskPasswords(JsonNode variables,
+                                         Set<String> passwordVariables) {
+        if (variables == null || passwordVariables == null
+                || passwordVariables.isEmpty()) {
+            return variables;
+        }
+        JsonNode copy = variables.deepCopy();
+        maskNode(copy, passwordVariables);
+        return copy;
+    }
+
+    private static void maskNode(JsonNode node, Set<String> passwordVariables) {
+        if (node == null) {
+            return;
+        }
+        if (node.isObject()) {
+            node.properties().forEach(entry -> {
+                if (passwordVariables.contains(entry.getKey())
+                        && entry.getValue() != null
+                        && !entry.getValue().isNull()
+                        && !(entry.getValue().isString()
+                                && entry.getValue().asString().isEmpty())) {
+                    ((tools.jackson.databind.node.ObjectNode) node)
+                            .put(entry.getKey(), PASSWORD_MASK);
+                } else {
+                    maskNode(entry.getValue(), passwordVariables);
+                }
+            });
+        } else if (node.isArray()) {
+            node.forEach(child -> maskNode(child, passwordVariables));
+        }
+    }
+
+    private static Object maskValue(Object value, Set<String> passwordVariables) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            map.forEach((key, entryValue) -> {
+                String name = String.valueOf(key);
+                if (passwordVariables.contains(name) && entryValue != null
+                        && !(entryValue instanceof String text
+                                && text.isEmpty())) {
+                    copy.put(name, PASSWORD_MASK);
+                } else {
+                    copy.put(name, maskValue(entryValue, passwordVariables));
+                }
+            });
+            return copy;
+        }
+        if (value instanceof List<?> list) {
+            List<Object> copy = new ArrayList<>();
+            list.forEach(entry -> copy.add(maskValue(entry, passwordVariables)));
+            return copy;
+        }
+        return value;
     }
 
     @Transactional

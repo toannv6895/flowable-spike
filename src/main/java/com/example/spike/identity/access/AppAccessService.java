@@ -45,8 +45,32 @@ public class AppAccessService {
             "access-channels", "access-identity-admin", "access-hub",
             "access-work", "access-inspect");
     public static final List<String> SENSITIVE_ACTIONS = List.of(
-            "deploy", "identity-config", "authority-large",
+            "deploy", "rollback", "identity-config",
+            "identity-rollback", "authority-large",
             "deprovision-policy", "token-propagation");
+    /**
+     * STEPUP R1 alias: a policy configured before rollback actions
+     * existed (actions=[deploy] / [identity-config]) must keep
+     * gating the rollback of the same consequence class, otherwise
+     * the fix would only protect newly configured tenants. The
+     * reverse does not hold: [rollback] alone does not gate deploy.
+     */
+    private static final Map<String, String> STEP_UP_ACTION_ALIASES =
+            Map.of("rollback", "deploy",
+                    "identity-rollback", "identity-config");
+    /** Default max auth age when a PUT omits it / a legacy row is null. */
+    public static final long DEFAULT_MAX_AUTH_AGE_SECONDS = 900L;
+    /**
+     * Hard cap on max auth age (24h, already 96x the default): a
+     * step-up freshness window longer than a day defeats the gate,
+     * and an uncapped value (Long.MAX) overflowed
+     * authTime.plusSeconds(maxAge) into a 500 on every evaluate.
+     * Writes above the cap are a 400; a legacy row already above
+     * it evaluates clamped to the cap (never weaker, never 500).
+     */
+    public static final long MAX_MAX_AUTH_AGE_SECONDS = 86_400L;
+    /** Serializes step-up policy writes within this instance. */
+    private final Object stepUpPolicyLock = new Object();
 
     private final CanonicalGroupRepository groups;
     private final GroupMemberRepository members;
@@ -531,28 +555,199 @@ public class AppAccessService {
         v.put("enabled", p != null && Boolean.TRUE.equals(p.getEnabled()));
         v.put("requiredAcr", p == null ? List.of() : csv(p.getRequiredAcr()));
         v.put("requiredAmr", p == null ? List.of("mfa") : csv(p.getRequiredAmr()));
-        v.put("maxAuthAgeSeconds", p == null ? 900L : p.getMaxAuthAgeSeconds());
+        // Null-safe: a legacy row with null max age reads back as the
+        // default (the old ternary unboxed null -> 500).
+        v.put("maxAuthAgeSeconds", p == null
+                || p.getMaxAuthAgeSeconds() == null
+                ? DEFAULT_MAX_AUTH_AGE_SECONDS : p.getMaxAuthAgeSeconds());
         v.put("actions", p == null ? SENSITIVE_ACTIONS : csv(p.getActions()));
         v.put("authorityThreshold", p == null ? null : p.getAuthorityThreshold());
         v.put("sensitiveActions", SENSITIVE_ACTIONS);
         return v;
     }
 
+    /** Normalized proposed policy; every invalid field is a 400. */
+    private record ProposedStepUpPolicy(boolean enabled,
+            List<String> requiredAcr, List<String> requiredAmr,
+            long maxAuthAgeSeconds, List<String> actions,
+            Double threshold) {}
+
+    private static ProposedStepUpPolicy normalizeStepUpPolicy(
+            Boolean enabled, List<String> requiredAcr,
+            List<String> requiredAmr, Long maxAuthAgeSeconds,
+            List<String> actions, Double threshold) {
+        // STEPUP R1: an unknown action must fail loudly (400) before
+        // anything is stored; silently keeping it would report a
+        // gate that no call-site enforces (reported != real).
+        List<String> knownActions = validateStepUpActions(actions);
+        long maxAge = maxAuthAgeSeconds == null
+                ? DEFAULT_MAX_AUTH_AGE_SECONDS : maxAuthAgeSeconds;
+        if (maxAge <= 0 || maxAge > MAX_MAX_AUTH_AGE_SECONDS) {
+            throw new IdentityException(ErrorCodes.VALIDATION, 400,
+                    "maxAuthAgeSeconds must be between 1 and "
+                    + MAX_MAX_AUTH_AGE_SECONDS + " (got "
+                    + maxAuthAgeSeconds + "); omit it for the default "
+                    + DEFAULT_MAX_AUTH_AGE_SECONDS);
+        }
+        if (threshold != null && (!Double.isFinite(threshold)
+                || threshold < 0)) {
+            throw new IdentityException(ErrorCodes.VALIDATION, 400,
+                    "authorityThreshold must be a finite number >= 0");
+        }
+        return new ProposedStepUpPolicy(enabled != null && enabled,
+                validateStepUpValues(requiredAcr, "requiredAcr"),
+                validateStepUpValues(requiredAmr, "requiredAmr"),
+                maxAge, knownActions, threshold);
+    }
+
+    /** Trimmed, de-duplicated acr/amr values; blank/null entry = 400. */
+    private static List<String> validateStepUpValues(
+            List<String> values, String field) {
+        if (values == null) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String raw : values) {
+            String value = raw == null ? "" : raw.trim();
+            if (value.isEmpty()) {
+                throw new IdentityException(ErrorCodes.VALIDATION, 400,
+                        field + " must not contain blank entries");
+            }
+            if (!out.contains(value)) out.add(value);
+        }
+        return out;
+    }
+
+    private Map<String, Object> applyStepUpPolicy(String tenant,
+            StepUpPolicy p, ProposedStepUpPolicy proposed) {
+        p.setTenantId(tenant); p.setEnabled(proposed.enabled());
+        p.setRequiredAcr(joinCsv(proposed.requiredAcr()));
+        p.setRequiredAmr(joinCsv(proposed.requiredAmr()));
+        p.setMaxAuthAgeSeconds(proposed.maxAuthAgeSeconds());
+        p.setActions(joinCsv(proposed.actions()));
+        p.setAuthorityThreshold(proposed.threshold());
+        p.touch(); stepUpPolicies.save(p);
+        return stepUpPolicy(tenant);
+    }
+
+    /**
+     * Direct/system upsert (seeding, break-glass operations). The
+     * admin HTTP path must use {@link #upsertStepUpPolicyGuarded}
+     * so an enabled policy cannot be weakened by the session it
+     * gates.
+     */
     @Transactional
     public Map<String, Object> upsertStepUpPolicy(String tenant, Boolean enabled,
             List<String> requiredAcr, List<String> requiredAmr,
             Long maxAuthAgeSeconds, List<String> actions, Double threshold) {
+        ProposedStepUpPolicy proposed = normalizeStepUpPolicy(enabled,
+                requiredAcr, requiredAmr, maxAuthAgeSeconds, actions,
+                threshold);
         String t = tenant(tenant);
         StepUpPolicy p = stepUpPolicies.findByTenantId(t)
                 .orElseGet(StepUpPolicy::new);
-        p.setTenantId(t); p.setEnabled(enabled != null && enabled);
-        p.setRequiredAcr(joinCsv(requiredAcr));
-        p.setRequiredAmr(joinCsv(requiredAmr));
-        p.setMaxAuthAgeSeconds(maxAuthAgeSeconds);
-        p.setActions(joinCsv(actions));
-        p.setAuthorityThreshold(threshold);
-        p.touch(); stepUpPolicies.save(p);
-        return stepUpPolicy(t);
+        return applyStepUpPolicy(t, p, proposed);
+    }
+
+    /**
+     * Admin HTTP upsert with the self-toggle gate: validation (400)
+     * first, then — atomically against the locked current row —
+     * if the proposal weakens an enabled policy, {@code weakeningGate}
+     * must pass (fresh MFA against the CURRENT policy) or nothing
+     * is stored. Strengthening, no-op and enabling from disabled
+     * do not run the gate.
+     */
+    @Transactional
+    public Map<String, Object> upsertStepUpPolicyGuarded(String tenant,
+            Boolean enabled, List<String> requiredAcr,
+            List<String> requiredAmr, Long maxAuthAgeSeconds,
+            List<String> actions, Double threshold,
+            Runnable weakeningGate) {
+        ProposedStepUpPolicy proposed = normalizeStepUpPolicy(enabled,
+                requiredAcr, requiredAmr, maxAuthAgeSeconds, actions,
+                threshold);
+        String t = tenant(tenant);
+        synchronized (stepUpPolicyLock) {
+            StepUpPolicy p = stepUpPolicies.findByTenantIdForUpdate(t)
+                    .orElseGet(StepUpPolicy::new);
+            if (isStepUpPolicyWeakening(p, proposed)) {
+                weakeningGate.run();
+            }
+            return applyStepUpPolicy(t, p, proposed);
+        }
+    }
+
+    /**
+     * Weakening = the proposal lets some caller through that the
+     * current enabled policy would gate: disabling, narrowing the
+     * effective action set (empty list = all actions; deploy /
+     * identity-config already imply their rollback alias), adding
+     * an acceptable acr/amr value or emptying the requirement,
+     * raising the max auth age, or raising/removing the authority
+     * threshold. Compared on normalized values, so omitting
+     * maxAuthAgeSeconds (default 900) weakens a stricter policy.
+     */
+    private static boolean isStepUpPolicyWeakening(StepUpPolicy current,
+            ProposedStepUpPolicy proposed) {
+        if (current.getTenantId() == null
+                || !Boolean.TRUE.equals(current.getEnabled())) {
+            return false;
+        }
+        if (!proposed.enabled()) return true;
+        if (!effectiveStepUpActions(proposed.actions()).containsAll(
+                effectiveStepUpActions(csv(current.getActions())))) {
+            return true;
+        }
+        if (loosensStepUpValues(csv(current.getRequiredAcr()),
+                proposed.requiredAcr())
+                || loosensStepUpValues(csv(current.getRequiredAmr()),
+                        proposed.requiredAmr())) {
+            return true;
+        }
+        long currentMaxAge = current.getMaxAuthAgeSeconds() == null
+                ? DEFAULT_MAX_AUTH_AGE_SECONDS
+                : current.getMaxAuthAgeSeconds();
+        if (proposed.maxAuthAgeSeconds() > currentMaxAge) return true;
+        return current.getAuthorityThreshold() != null
+                && (proposed.threshold() == null
+                        || proposed.threshold()
+                                > current.getAuthorityThreshold());
+    }
+
+    /** Empty list gates every action; aliases expand to their pair. */
+    private static Set<String> effectiveStepUpActions(
+            List<String> actions) {
+        if (actions.isEmpty()) return Set.copyOf(SENSITIVE_ACTIONS);
+        Set<String> out = new LinkedHashSet<>(actions);
+        STEP_UP_ACTION_ALIASES.forEach((action, alias) -> {
+            if (out.contains(alias)) out.add(action);
+        });
+        return out;
+    }
+
+    /**
+     * Empty requirement accepts anything, so emptying a non-empty
+     * requirement — or adding a value it did not accept — loosens.
+     */
+    private static boolean loosensStepUpValues(List<String> current,
+            List<String> proposed) {
+        if (current.isEmpty()) return false;
+        return proposed.isEmpty() || !current.containsAll(proposed);
+    }
+
+    /** Trimmed, de-duplicated actions; unknown/blank entry = 400. */
+    private static List<String> validateStepUpActions(
+            List<String> actions) {
+        if (actions == null) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String raw : actions) {
+            String action = raw == null ? "" : raw.trim();
+            if (!SENSITIVE_ACTIONS.contains(action)) {
+                throw new IdentityException(ErrorCodes.VALIDATION, 400,
+                        "unknown step-up action: " + raw
+                                + " (known: " + SENSITIVE_ACTIONS + ")");
+            }
+            if (!out.contains(action)) out.add(action);
+        }
+        return out;
     }
 
     public record StepUpDecision(boolean required, boolean satisfied,
@@ -567,26 +762,70 @@ public class AppAccessService {
             return new StepUpDecision(false, true, "policy disabled", List.of());
         }
         List<String> actions = csv(p.getActions());
+        String alias = STEP_UP_ACTION_ALIASES.get(action);
         boolean applies = actions.isEmpty() || actions.contains(action)
+                || (alias != null && actions.contains(alias))
                 || ("authority-large".equals(action)
                         && p.getAuthorityThreshold() != null && amount != null
                         && amount >= p.getAuthorityThreshold());
         if (!applies) return new StepUpDecision(false, true, "action not sensitive", List.of());
+        return evaluateStepUpRequirements(p, acr, amr, authTime);
+    }
+
+    /**
+     * Evaluation for weakening the policy itself: an enabled policy
+     * always requires its own acr/amr/auth-age, whatever actions it
+     * lists — otherwise a policy gating only [deploy] could be
+     * disabled by a pwd session that deploy would have blocked.
+     */
+    @Transactional(readOnly = true)
+    public StepUpDecision evaluateStepUpPolicyChange(String tenant,
+            String acr, List<String> amr, Instant authTime) {
+        var p = stepUpPolicies.findByTenantId(tenant(tenant)).orElse(null);
+        if (p == null || !Boolean.TRUE.equals(p.getEnabled())) {
+            return new StepUpDecision(false, true, "policy disabled", List.of());
+        }
+        return evaluateStepUpRequirements(p, acr, amr, authTime);
+    }
+
+    private static StepUpDecision evaluateStepUpRequirements(
+            StepUpPolicy p, String acr, List<String> amr,
+            Instant authTime) {
         List<String> reqAcr = csv(p.getRequiredAcr());
         List<String> reqAmr = csv(p.getRequiredAmr());
         boolean acrOk = reqAcr.isEmpty()
                 || (acr != null && reqAcr.contains(acr));
         boolean amrOk = reqAmr.isEmpty() || (amr != null
                 && amr.stream().anyMatch(reqAmr::contains));
-        boolean ageOk = p.getMaxAuthAgeSeconds() == null
-                || (authTime != null && authTime.plusSeconds(
-                        p.getMaxAuthAgeSeconds()).isAfter(Instant.now()));
+        long maxAge = p.getMaxAuthAgeSeconds() == null
+                ? DEFAULT_MAX_AUTH_AGE_SECONDS
+                : p.getMaxAuthAgeSeconds();
+        boolean ageOk = isAuthAgeWithin(authTime, maxAge);
         boolean ok = acrOk && amrOk && ageOk;
         String reason = ok ? "satisfied"
                 : !acrOk ? "acr " + acr + " not in " + reqAcr
                 : !amrOk ? "amr " + amr + " lacks " + reqAmr
                 : "auth_time too old";
         return new StepUpDecision(true, ok, reason, reqAcr);
+    }
+
+    /**
+     * Overflow-safe auth-age check, same strict boundary as the
+     * old authTime.plusSeconds(maxAge).isAfter(now): a legacy row
+     * above the cap (e.g. Long.MAX written before the cap) clamps
+     * to the cap instead of throwing ArithmeticException -> 500,
+     * a non-positive legacy value never satisfies (fail-closed),
+     * and extreme auth_time values (Instant.MIN/MAX) short-circuit
+     * without arithmetic. A future auth_time still satisfies, as
+     * before (IdP claim trusted, no skew check).
+     */
+    private static boolean isAuthAgeWithin(Instant authTime,
+            long maxAge) {
+        if (authTime == null || maxAge <= 0) return false;
+        Instant now = Instant.now();
+        if (authTime.isAfter(now)) return true;
+        long effective = Math.min(maxAge, MAX_MAX_AUTH_AGE_SECONDS);
+        return authTime.plusSeconds(effective).isAfter(now);
     }
 
     // ---- sync schedule ------------------------------------------------

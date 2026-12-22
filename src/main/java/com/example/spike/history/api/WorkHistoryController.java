@@ -148,9 +148,8 @@ public class WorkHistoryController {
                                                      String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         if (!accessControl.hasAccessForms(identity)) {
-            throw HistoryException.forbidden("Permission "
-                    + FormDefaults.PERMISSION_ACCESS_FORMS
-                    + " is required");
+            throw HistoryException.forbidden(
+                    FormDefaults.FORBIDDEN_MESSAGE);
         }
         return identity;
     }

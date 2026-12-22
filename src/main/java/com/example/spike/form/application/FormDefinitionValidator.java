@@ -46,8 +46,29 @@ public class FormDefinitionValidator {
         return problems;
     }
 
+    /** Definition key grammar (deep-link/model identifier). */
+    public static final String KEY_GRAMMAR = "[A-Za-z0-9][A-Za-z0-9_-]*";
+    /**
+     * Stored key/name columns (definition + Design registry) hold 255
+     * chars; validate must reject longer values instead of letting
+     * deploy fail with a 500 (finding form-page-qa-adversarial-1,
+     * style guide 7.1 validate = deployable). Same cap as modeling.
+     */
+    public static final int MAX_KEY_LENGTH = 255;
+    public static final int MAX_NAME_LENGTH = 255;
+    /** Variable reference: identifier, or $temp./$currentUser. member. */
+    private static final String VARIABLE_GRAMMAR =
+            "(\\$temp\\.|\\$currentUser\\.)?[A-Za-z_][A-Za-z0-9_]*";
     private static final int MAX_COMPONENT_DEPTH = 5;
     private static final int MAX_CONDITION_DEPTH = 20;
+    /** Total component cap (all nesting levels): render/computed cost guard. */
+    static final int MAX_COMPONENTS = 1000;
+    /** Caps for repeated config lists (columns/items/fileIds/srcs/options). */
+    static final int MAX_CONFIG_ITEMS = 500;
+    /** maxRows cap: a display list never renders more rows than this. */
+    static final int MAX_ROWS_LIMIT = 1000;
+    /** height cap in px for iframe/gallery/viewer/spacer components. */
+    static final int MAX_HEIGHT = 10000;
 
     public List<ValidationProblem> validate(JsonNode content) {
         List<ValidationProblem> problems = new ArrayList<>();
@@ -56,21 +77,47 @@ public class FormDefinitionValidator {
                     "Form definition content must be a JSON object"));
             return problems;
         }
-        if (isBlank(text(content, FormFields.KEY))) {
+        String key = text(content, FormFields.KEY);
+        if (isBlank(key)) {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_KEY,
                     "Form definition key is required and must be a non-blank string"));
+        } else if (key.length() > MAX_KEY_LENGTH) {
+            problems.add(ValidationProblem.of(ProblemIds.KEY_TOO_LONG,
+                    "Form definition key must be at most "
+                            + MAX_KEY_LENGTH + " characters"));
+        } else if (!key.matches(KEY_GRAMMAR)) {
+            // Finding form-page-qa-adversarial-5: the key is a deep-link /
+            // model identifier, so it follows the same grammar as a
+            // workspace urlSegment instead of accepting spaces/'!'.
+            problems.add(ValidationProblem.of(ProblemIds.MISSING_KEY,
+                    "Form definition key must match [A-Za-z0-9][A-Za-z0-9_-]*"));
         }
         if (!isLocalizedText(content.get(FormFields.NAME))) {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_NAME,
                     "Form definition name is required and must be a non-blank string "
                             + "or a LocalizedText object {vi, en}"));
+        } else if (localizedTextTooLong(content.get(FormFields.NAME),
+                MAX_NAME_LENGTH)) {
+            problems.add(ValidationProblem.of(ProblemIds.NAME_TOO_LONG,
+                    "Form definition name must be at most "
+                            + MAX_NAME_LENGTH + " characters per locale"));
         }
         JsonNode components = content.get(FormFields.COMPONENTS);
-        if (components == null || !components.isArray()) {
+        if (components == null || !components.isArray() || components.isEmpty()) {
+            // Finding form-page-qa-adversarial-4: an empty form is not
+            // deployable (validate must agree with what can be submitted).
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
-                    "components is required and must be an array"));
+                    "components is required and must be a non-empty array"));
         } else {
+            if (countComponents(components) > MAX_COMPONENTS) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
+                        "components must contain at most " + MAX_COMPONENTS
+                                + " components in total"));
+            }
             validateComponents(components, problems, new HashSet<>(), new HashSet<>(), 0);
+            validateComputedGraph(components, problems);
+            validateConditionGraph(content, components, problems);
+            validateSubformReferences(components, key, problems);
         }
         JsonNode outcomes = content.get(FormFields.OUTCOMES);
         if (outcomes != null && !outcomes.isNull()) {
@@ -106,6 +153,477 @@ public class FormDefinitionValidator {
         }
     }
 
+    /** Total components across containers, groups, subforms and detail lists. */
+    private int countComponents(JsonNode components) {
+        if (components == null || !components.isArray()) {
+            return 0;
+        }
+        int count = 0;
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                count++;
+                continue;
+            }
+            count++;
+            count += countComponents(component.get(FormFields.COMPONENTS));
+            count += countComponents(component.get(FormFields.DETAIL_COMPONENTS));
+            for (String field : List.of(FormFields.TABS, FormFields.STEPS,
+                    FormFields.SECTIONS)) {
+                JsonNode groups = component.get(field);
+                if (groups != null && groups.isArray()) {
+                    for (JsonNode group : groups) {
+                        if (group != null && group.isObject()) {
+                            count += countComponents(group.get(FormFields.COMPONENTS));
+                        }
+                    }
+                }
+            }
+            if (count > MAX_COMPONENTS) {
+                return count;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Computed dependency graph: a computed field may not reference itself
+     * or form a cycle with other computed fields in the same binding scope
+     * (flat form scope, or one subform's rows). Such definitions used to
+     * validate and then produce order-dependent values that differed
+     * between frontend and backend.
+     */
+    private void validateComputedGraph(JsonNode components,
+                                       List<ValidationProblem> problems) {
+        java.util.Map<String, String> computed = new java.util.LinkedHashMap<>();
+        collectComputed(components, computed, problems);
+        for (var entry : computed.entrySet()) {
+            Set<String> refs = expressionReferences(entry.getValue());
+            if (refs.contains(entry.getKey())) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_EXPRESSION,
+                        "Computed field " + entry.getKey()
+                                + " must not reference itself"));
+            }
+        }
+        // Cycle detection over computed->computed edges (self already reported).
+        Set<String> visiting = new HashSet<>();
+        Set<String> done = new HashSet<>();
+        for (String variable : computed.keySet()) {
+            if (hasComputedCycle(variable, computed, visiting, done)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_EXPRESSION,
+                        "Computed fields form a dependency cycle involving "
+                                + variable));
+                break;
+            }
+        }
+    }
+
+    private boolean hasComputedCycle(String variable,
+                                     java.util.Map<String, String> computed,
+                                     Set<String> visiting, Set<String> done) {
+        if (done.contains(variable)) {
+            return false;
+        }
+        if (!visiting.add(variable)) {
+            return true;
+        }
+        for (String ref : expressionReferences(computed.get(variable))) {
+            if (computed.containsKey(ref) && !ref.equals(variable)
+                    && hasComputedCycle(ref, computed, visiting, done)) {
+                return true;
+            }
+        }
+        visiting.remove(variable);
+        done.add(variable);
+        return false;
+    }
+
+    /**
+     * Collects variable -> computed expression for one binding scope.
+     * Container children bind flat in the same scope; a subform's nested
+     * components are a row scope of their own and are checked separately.
+     */
+    private void collectComputed(JsonNode components,
+                                 java.util.Map<String, String> computed,
+                                 List<ValidationProblem> problems) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                continue;
+            }
+            String type = text(component, FormFields.TYPE);
+            if (ComponentTypes.SUBFORM.equals(type)) {
+                validateComputedGraph(component.get(FormFields.COMPONENTS), problems);
+                continue;
+            }
+            if (ComponentTypes.isContainer(type)) {
+                collectComputed(component.get(FormFields.COMPONENTS), computed, problems);
+                for (String field : List.of(FormFields.TABS, FormFields.STEPS,
+                        FormFields.SECTIONS)) {
+                    JsonNode groups = component.get(field);
+                    if (groups != null && groups.isArray()) {
+                        for (JsonNode group : groups) {
+                            if (group != null && group.isObject()) {
+                                collectComputed(group.get(FormFields.COMPONENTS),
+                                        computed, problems);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            String variable = text(component, FormFields.VARIABLE);
+            String expression = text(component, FormFields.COMPUTED);
+            if (!isBlank(variable) && !isBlank(expression)) {
+                computed.putIfAbsent(variable, expression);
+            }
+        }
+    }
+
+    /**
+     * Bare variable references of a safe expression: identifiers that are
+     * not member accesses ({@code a.b} references {@code a}), not function
+     * names, not keywords and not inside string literals. {@code $temp.x}
+     * references {@code x} (the temp scope mirrors form variables).
+     */
+    private Set<String> expressionReferences(String expression) {
+        Set<String> refs = new HashSet<>();
+        if (expression == null) {
+            return refs;
+        }
+        String withoutStrings = expression
+                .replaceAll("'(?:\\\\.|[^'\\\\])*'", "''")
+                .replaceAll("\"(?:\\\\.|[^\"\\\\])*\"", "\"\"");
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(\\$temp\\.)?([A-Za-z_][A-Za-z0-9_]*)")
+                .matcher(withoutStrings);
+        Set<String> keywords = Set.of("true", "false", "null",
+                "len", "upper", "lower", "coalesce", "round", "abs", "min", "max");
+        while (matcher.find()) {
+            int start = matcher.start();
+            boolean memberAccess = matcher.group(1) == null && start > 0
+                    && withoutStrings.charAt(start - 1) == '.';
+            String name = matcher.group(2);
+            if (!memberAccess && !keywords.contains(name)) {
+                refs.add(name);
+            }
+        }
+        return refs;
+    }
+
+
+    /** True when any locale of a LocalizedText value exceeds {@code max}. */
+    public static boolean localizedTextTooLong(JsonNode value, int max) {
+        if (value == null || value.isNull()) {
+            return false;
+        }
+        if (value.isString()) {
+            return value.asString().length() > max;
+        }
+        if (value.isObject()) {
+            for (String locale : List.of("vi", "en")) {
+                JsonNode text = value.get(locale);
+                if (text != null && text.isString()
+                        && text.asString().length() > max) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Condition reference graph (finding form-page-qa-runtime-1, style
+     * guide 7.1 + 12.7): every variable a visibleWhen / requiredWhen /
+     * enabledWhen / condition tree (component, container group, outcome,
+     * top level, validations rule) references must be bound by a
+     * component in the same binding scope, and conditions of one kind
+     * must not reference each other in a cycle (including self). A
+     * dangling or cyclic condition used to validate, then silently hide
+     * the field and strip its submitted value. {@code $currentUser.*}
+     * and {@code $route.*} are runtime context, never dangling;
+     * {@code $temp.x} references the bound variable {@code x}. A subform
+     * row scope also sees the outer scopes (submit merges them).
+     */
+    public void validateConditionGraph(JsonNode content, JsonNode components,
+                                       List<ValidationProblem> problems) {
+        Set<String> scope = new HashSet<>();
+        collectScopeVariables(components, scope);
+        validateScopeConditions(components, scope, Set.of(), problems);
+        JsonNode outcomes = content == null ? null
+                : content.get(FormFields.OUTCOMES);
+        if (outcomes != null && outcomes.isArray()) {
+            for (JsonNode outcome : outcomes) {
+                if (outcome != null && outcome.isObject()) {
+                    for (String field : List.of(FormFields.CONDITION,
+                            FormFields.VISIBLE_WHEN, FormFields.ENABLED_WHEN)) {
+                        checkConditionRefs(outcome.get(field), field,
+                                "outcome", scope, problems);
+                    }
+                }
+            }
+        }
+        if (content != null) {
+            checkConditionRefs(content.get(FormFields.CONDITION),
+                    FormFields.CONDITION, "definition", scope, problems);
+        }
+    }
+
+    /** Variables bound in one scope: containers flatten, subform rows don't. */
+    private void collectScopeVariables(JsonNode components, Set<String> scope) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                continue;
+            }
+            String type = text(component, FormFields.TYPE);
+            if (ComponentTypes.isContainer(type)) {
+                collectScopeVariables(component.get(FormFields.COMPONENTS), scope);
+                for (String field : List.of(FormFields.TABS, FormFields.STEPS,
+                        FormFields.SECTIONS)) {
+                    JsonNode groups = component.get(field);
+                    if (groups != null && groups.isArray()) {
+                        for (JsonNode group : groups) {
+                            if (group != null && group.isObject()) {
+                                collectScopeVariables(
+                                        group.get(FormFields.COMPONENTS), scope);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            String variable = text(component, FormFields.VARIABLE);
+            if (!isBlank(variable)) {
+                scope.add(variable);
+            }
+        }
+    }
+
+    private void validateScopeConditions(JsonNode components, Set<String> scope,
+                                         Set<String> outerScope,
+                                         List<ValidationProblem> problems) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        Set<String> known = new HashSet<>(outerScope);
+        known.addAll(scope);
+        // Per-kind edges variable -> referenced variables, for cycles.
+        java.util.Map<String, java.util.Map<String, Set<String>>> edges =
+                new java.util.LinkedHashMap<>();
+        collectConditionEdges(components, known, edges, problems);
+        for (var kind : edges.entrySet()) {
+            Set<String> visiting = new HashSet<>();
+            Set<String> done = new HashSet<>();
+            for (String variable : kind.getValue().keySet()) {
+                if (hasConditionCycle(variable, kind.getValue(),
+                        visiting, done)) {
+                    problems.add(ValidationProblem.of(
+                            ProblemIds.CONDITION_CYCLE,
+                            kind.getKey() + " conditions form a reference "
+                                    + "cycle involving " + variable));
+                    break;
+                }
+            }
+        }
+        // Subform rows are a nested scope that also sees this one.
+        forEachSubform(components, subform -> {
+            Set<String> rowScope = new HashSet<>();
+            collectScopeVariables(subform.get(FormFields.COMPONENTS), rowScope);
+            validateScopeConditions(subform.get(FormFields.COMPONENTS),
+                    rowScope, known, problems);
+        });
+    }
+
+    private void forEachSubform(JsonNode components,
+                                java.util.function.Consumer<JsonNode> action) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                continue;
+            }
+            String type = text(component, FormFields.TYPE);
+            if (ComponentTypes.SUBFORM.equals(type)) {
+                action.accept(component);
+                continue;
+            }
+            if (ComponentTypes.isContainer(type)) {
+                forEachSubform(component.get(FormFields.COMPONENTS), action);
+                for (String field : List.of(FormFields.TABS, FormFields.STEPS,
+                        FormFields.SECTIONS)) {
+                    JsonNode groups = component.get(field);
+                    if (groups != null && groups.isArray()) {
+                        for (JsonNode group : groups) {
+                            if (group != null && group.isObject()) {
+                                forEachSubform(
+                                        group.get(FormFields.COMPONENTS), action);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void collectConditionEdges(
+            JsonNode components, Set<String> known,
+            java.util.Map<String, java.util.Map<String, Set<String>>> edges,
+            List<ValidationProblem> problems) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                continue;
+            }
+            String type = text(component, FormFields.TYPE);
+            String variable = text(component, FormFields.VARIABLE);
+            String owner = isBlank(variable)
+                    ? text(component, FormFields.ID) : variable;
+            for (String field : List.of(FormFields.VISIBLE_WHEN,
+                    FormFields.REQUIRED_WHEN, FormFields.ENABLED_WHEN,
+                    FormFields.CONDITION)) {
+                Set<String> refs = checkConditionRefs(component.get(field),
+                        field, owner, known, problems);
+                if (!isBlank(variable) && !ComponentTypes.isContainer(type)
+                        && !refs.isEmpty()) {
+                    edges.computeIfAbsent(field,
+                            k -> new java.util.LinkedHashMap<>())
+                            .computeIfAbsent(variable, k -> new HashSet<>())
+                            .addAll(refs);
+                }
+            }
+            JsonNode validations = component.get(FormFields.VALIDATIONS);
+            if (validations != null && validations.isArray()) {
+                for (JsonNode rule : validations) {
+                    if (rule != null && rule.isObject()) {
+                        checkConditionRefs(rule.get(FormFields.CONDITION),
+                                FormFields.CONDITION, owner, known, problems);
+                    }
+                }
+            }
+            if (ComponentTypes.isContainer(type)) {
+                collectConditionEdges(component.get(FormFields.COMPONENTS),
+                        known, edges, problems);
+                for (String field : List.of(FormFields.TABS, FormFields.STEPS,
+                        FormFields.SECTIONS)) {
+                    JsonNode groups = component.get(field);
+                    if (groups != null && groups.isArray()) {
+                        for (JsonNode group : groups) {
+                            if (group == null || !group.isObject()) {
+                                continue;
+                            }
+                            for (String conditionField : List.of(
+                                    FormFields.VISIBLE_WHEN,
+                                    FormFields.ENABLED_WHEN,
+                                    FormFields.CONDITION)) {
+                                checkConditionRefs(group.get(conditionField),
+                                        conditionField, owner, known, problems);
+                            }
+                            collectConditionEdges(
+                                    group.get(FormFields.COMPONENTS),
+                                    known, edges, problems);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Reports dangling refs; returns the bound-variable refs found. */
+    private Set<String> checkConditionRefs(JsonNode condition, String field,
+                                           String owner, Set<String> known,
+                                           List<ValidationProblem> problems) {
+        Set<String> refs = new HashSet<>();
+        if (condition == null || condition.isNull()) {
+            return refs;
+        }
+        for (String reference : conditionReferences(condition)) {
+            if (reference.startsWith("$currentUser.")
+                    || reference.startsWith("$route.")) {
+                continue;
+            }
+            String variable = reference.startsWith("$temp.")
+                    ? reference.substring("$temp.".length()) : reference;
+            refs.add(variable);
+            if (!known.contains(variable)) {
+                problems.add(ValidationProblem.of(
+                        ProblemIds.DANGLING_CONDITION_REFERENCE,
+                        field + " of " + owner + " references variable "
+                                + reference
+                                + " which no component in scope binds"));
+            }
+        }
+        return refs;
+    }
+
+    /** Variable references of a condition tree or flw.* string condition. */
+    private Set<String> conditionReferences(JsonNode condition) {
+        Set<String> refs = new HashSet<>();
+        collectConditionReferences(condition, refs);
+        return refs;
+    }
+
+    private void collectConditionReferences(JsonNode condition,
+                                            Set<String> refs) {
+        if (condition == null || condition.isNull()) {
+            return;
+        }
+        if (condition.isString()) {
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("flw\\.is(?:Not)?Empty\\(\\s*"
+                            + "((?:\\$temp\\.|\\$currentUser\\.)?"
+                            + "[A-Za-z_][A-Za-z0-9_]*)\\s*\\)")
+                    .matcher(condition.asString());
+            while (matcher.find()) {
+                refs.add(matcher.group(1));
+            }
+            return;
+        }
+        if (!condition.isObject()) {
+            return;
+        }
+        String variable = text(condition, FormFields.VARIABLE);
+        if (!isBlank(variable) && isValidVariable(variable)) {
+            refs.add(variable);
+        }
+        for (String field : List.of(FormFields.CONDITIONS, FormFields.CHILDREN)) {
+            JsonNode children = condition.get(field);
+            if (children != null && children.isArray()) {
+                children.forEach(child ->
+                        collectConditionReferences(child, refs));
+            }
+        }
+        collectConditionReferences(condition.get(FormFields.CONDITION), refs);
+        collectConditionReferences(condition.get(FormFields.CHILD), refs);
+    }
+
+    private boolean hasConditionCycle(
+            String variable,
+            java.util.Map<String, Set<String>> edges,
+            Set<String> visiting, Set<String> done) {
+        if (done.contains(variable)) {
+            return false;
+        }
+        if (!visiting.add(variable)) {
+            return true;
+        }
+        for (String ref : edges.getOrDefault(variable, Set.of())) {
+            if (edges.containsKey(ref)
+                    && hasConditionCycle(ref, edges, visiting, done)) {
+                return true;
+            }
+        }
+        visiting.remove(variable);
+        done.add(variable);
+        return false;
+    }
+
     private void validateComponent(JsonNode component, List<ValidationProblem> problems,
                                    Set<String> componentIds, Set<String> variables, int depth) {
         String id = text(component, FormFields.ID);
@@ -127,6 +645,10 @@ public class FormDefinitionValidator {
         boolean display = ComponentTypes.isDisplay(type);
         boolean container = ComponentTypes.isContainer(type);
         String variable = text(component, FormFields.VARIABLE);
+        if (!isBlank(variable) && !variable.matches(VARIABLE_GRAMMAR)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    "Component variable must be an identifier: " + variable));
+        }
         if (isBlank(variable)) {
             // Display components and containers carry no variable; container
             // children bind flat in the same payload.
@@ -153,6 +675,7 @@ public class FormDefinitionValidator {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                         "Component options must be an array"));
             }
+            validateChoiceOptions(component, type, problems);
             if (ComponentTypes.DATA_OBJECT_SELECT.equals(type)
                     || ComponentTypes.SERVICE_MODEL_SELECT.equals(type)) {
                 // Typed selects carry their own datasource contract (below);
@@ -191,6 +714,76 @@ public class FormDefinitionValidator {
         }
         if (ComponentTypes.SUBFORM.equals(type)) {
             validateSubform(component, problems, componentIds, variables, depth);
+        }
+    }
+
+    /**
+     * Choice components (select/radio/checkboxGroup/multiSelect) need a
+     * value source: a datasource or non-empty static options (top-level
+     * {@code options[]} or a static datasource). Static option values must
+     * be scalars without duplicates; an empty static option list is a
+     * definition that can never be answered.
+     */
+    private void validateChoiceOptions(JsonNode component, String type,
+                                       List<ValidationProblem> problems) {
+        boolean choice = ComponentTypes.SELECT.equals(type)
+                || ComponentTypes.RADIO.equals(type)
+                || ComponentTypes.CHECKBOX_GROUP.equals(type)
+                || ComponentTypes.MULTI_SELECT.equals(type);
+        if (!choice) {
+            return;
+        }
+        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        boolean hasDatasource = datasource != null && datasource.isObject();
+        JsonNode staticOptions = null;
+        if (hasDatasource && DatasourceTypes.STATIC.equals(datasourceType(datasource))) {
+            staticOptions = datasource.get(FormFields.OPTIONS);
+        }
+        JsonNode topLevel = component.get(FormFields.OPTIONS);
+        if (staticOptions == null && topLevel != null && topLevel.isArray()) {
+            staticOptions = topLevel;
+        }
+        if (!hasDatasource && staticOptions == null) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    type + " requires a datasource or static options"));
+            return;
+        }
+        if (staticOptions != null) {
+            validateStaticOptionValues(type, staticOptions, problems, false);
+        }
+    }
+
+    private void validateStaticOptionValues(String type, JsonNode options,
+                                            List<ValidationProblem> problems,
+                                            boolean requireObjects) {
+        if (!options.isArray() || options.isEmpty()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    type + " static options must be a non-empty array"));
+            return;
+        }
+        if (options.size() > MAX_CONFIG_ITEMS) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    type + " static options must contain at most "
+                            + MAX_CONFIG_ITEMS + " entries"));
+        }
+        Set<String> seen = new HashSet<>();
+        for (JsonNode option : options) {
+            JsonNode value = option != null && option.isObject()
+                    ? option.get(FormFields.VALUE)
+                    : requireObjects ? null : option;
+            if (value == null || value.isNull()
+                    || !(value.isString() || value.isNumber() || value.isBoolean())) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                        type + " static options must be objects with a scalar value"));
+                return;
+            }
+            String key = value.getNodeType() + ":" + value.asString();
+            if (!seen.add(key)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                        type + " static options contain a duplicate value: "
+                                + value.asString()));
+                return;
+            }
         }
     }
 
@@ -246,6 +839,11 @@ public class FormDefinitionValidator {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
                         "Component " + field + " must be a string or a LocalizedText object {vi, en}"));
             }
+        }
+        for (String field : List.of(FormFields.LABEL, FormFields.TEXT)) {
+            bindingProblems(component.get(field), field).forEach(message ->
+                    problems.add(ValidationProblem.of(
+                            ProblemIds.INVALID_COMPONENT, message)));
         }
         JsonNode labelPosition = component.get(FormFields.LABEL_POSITION);
         if (labelPosition != null && !labelPosition.isNull()
@@ -424,15 +1022,18 @@ public class FormDefinitionValidator {
         }
         JsonNode maxRows = component.get(FormFields.MAX_ROWS);
         if (maxRows != null && !maxRows.isNull()
-                && (!maxRows.isIntegralNumber() || maxRows.asLong() <= 0)) {
+                && (!maxRows.isIntegralNumber() || maxRows.asLong() <= 0
+                        || maxRows.asLong() > MAX_ROWS_LIMIT)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
-                    type + " maxRows must be a positive integer"));
+                    type + " maxRows must be an integer between 1 and "
+                            + MAX_ROWS_LIMIT));
         }
         JsonNode height = component.get(FormFields.HEIGHT);
         if (height != null && !height.isNull()
-                && (!height.isNumber() || height.asDouble() <= 0)) {
+                && (!height.isNumber() || height.asDouble() <= 0
+                        || height.asDouble() > MAX_HEIGHT)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
-                    type + " height must be a positive number"));
+                    type + " height must be a number between 1 and " + MAX_HEIGHT));
         }
         JsonNode definitionKey = component.get(FormFields.DEFINITION_KEY);
         if (!ComponentTypes.DATA_OBJECT_TABLE.equals(type)
@@ -459,16 +1060,20 @@ public class FormDefinitionValidator {
         }
         switch (type) {
             case ComponentTypes.IFRAME -> {
-                if (!isSafeIframeSrc(text(component, FormFields.SRC))) {
+                // Contract (shared with the frontend renderer): https URL
+                // or relative path only. Plain http would be
+                // mixed-content-blocked inside the https app, so it is
+                // rejected at validate time instead of rendering blank.
+                if (!isSafeIframeSrc(text(component, FormFields.SRC), false)) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_IFRAME,
-                            "Iframe src is required and must be an http/https URL "
+                            "Iframe src is required and must be an https URL "
                                     + "or a relative path"));
                 }
             }
             case ComponentTypes.PDF_VIEWER -> {
                 validateFileIds(component, type, problems);
                 JsonNode src = component.get(FormFields.SRC);
-                if (src != null && !src.isNull() && !isSafeIframeSrc(text(component, FormFields.SRC))) {
+                if (src != null && !src.isNull() && !isSafeIframeSrc(text(component, FormFields.SRC), true)) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_IFRAME,
                             "Pdf viewer src must be an http/https URL or a relative path"));
                 }
@@ -499,7 +1104,28 @@ public class FormDefinitionValidator {
             }
             case ComponentTypes.IMAGE_GALLERY -> validateImageGallery(component, problems);
             case ComponentTypes.MASTER_DETAIL -> {
+                // A master/detail without a row source can never show or
+                // select a row, and without columns/detail there is
+                // nothing to render: both are required, like the other
+                // table components require their source.
+                boolean hasSource = (datasource != null && !datasource.isNull())
+                        || (query != null && !query.isNull())
+                        || !isBlank(text(component, FormFields.DEFINITION_KEY));
+                if (!hasSource) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "Master detail requires a datasource, a query "
+                                    + "or a definitionKey"));
+                }
+                JsonNode columns = component.get(FormFields.COLUMNS);
                 JsonNode detail = component.get(FormFields.DETAIL_COMPONENTS);
+                boolean hasColumns = columns != null && columns.isArray()
+                        && !columns.isEmpty();
+                boolean hasDetail = detail != null && detail.isArray()
+                        && !detail.isEmpty();
+                if (!hasColumns && !hasDetail) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Master detail requires columns or detailComponents"));
+                }
                 if (detail != null && !detail.isNull()) {
                     if (!detail.isArray()) {
                         problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
@@ -528,6 +1154,11 @@ public class FormDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
                     "Component columns must be an array of {name, label, sortable, cellType}"));
             return;
+        }
+        if (columns.size() > MAX_CONFIG_ITEMS) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                    "Component columns must contain at most " + MAX_CONFIG_ITEMS
+                            + " entries"));
         }
         Set<String> names = new HashSet<>();
         for (int i = 0; i < columns.size(); i++) {
@@ -562,6 +1193,16 @@ public class FormDefinitionValidator {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
                             "columns[" + i + "] " + field + " must be a non-blank string"));
                 }
+            }
+            // A link column's href is built from linkTemplate + row data,
+            // so the template itself must pass the same scheme allowlist
+            // as a link component (placeholders stripped before checking):
+            // javascript:/data:/protocol-relative templates never deploy.
+            String linkTemplate = text(column, FormFields.LINK_TEMPLATE);
+            if (!isBlank(linkTemplate) && !isSafeLinkTemplate(linkTemplate)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COLUMNS,
+                        "columns[" + i + "] linkTemplate must be an "
+                                + "http/https/mailto/tel URL or a relative path"));
             }
         }
     }
@@ -657,6 +1298,12 @@ public class FormDefinitionValidator {
                     type + " fileIds must be an array of file id strings"));
             return;
         }
+        if (fileIds.size() > MAX_CONFIG_ITEMS) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    type + " fileIds must contain at most " + MAX_CONFIG_ITEMS
+                            + " entries"));
+            return;
+        }
         for (JsonNode fileId : fileIds) {
             if (fileId == null || !fileId.isString() || fileId.asString().isBlank()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
@@ -677,6 +1324,12 @@ public class FormDefinitionValidator {
                     "Text list items must be an array"));
             return;
         }
+        if (items.size() > MAX_CONFIG_ITEMS) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    "Text list items must contain at most " + MAX_CONFIG_ITEMS
+                            + " entries"));
+            return;
+        }
         for (JsonNode item : items) {
             boolean ok = item != null && (item.isString() || isLocalizedTextShape(item)
                     || (item.isObject()
@@ -691,12 +1344,13 @@ public class FormDefinitionValidator {
     }
 
     /**
-     * Iframe/pdf src safety: absolute http/https URLs and relative paths
-     * only. Rejects javascript:/data:/any other scheme, protocol-relative
+     * Iframe/pdf/image src safety: absolute https URLs (http too when
+     * {@code allowHttp}, for pdf/image) and relative paths only. Rejects
+     * javascript:/data:/any other scheme, protocol-relative
      * {@code //host} (an external URL in disguise), backslashes, whitespace
      * and control characters.
      */
-    private boolean isSafeIframeSrc(String src) {
+    private boolean isSafeIframeSrc(String src, boolean allowHttp) {
         if (isBlank(src)) {
             return false;
         }
@@ -711,8 +1365,12 @@ public class FormDefinitionValidator {
             }
         }
         String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
-        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+        if (lower.startsWith("https://")
+                || (allowHttp && lower.startsWith("http://"))) {
             return trimmed.length() > lower.indexOf("://") + 3;
+        }
+        if (lower.startsWith("http://")) {
+            return false;
         }
         if (trimmed.startsWith("//")) {
             return false;
@@ -776,18 +1434,27 @@ public class FormDefinitionValidator {
         if (!ComponentTypes.ACTION_KINDS.contains(kind)) {
             // Expanded FormAction kinds in the singular action field follow
             // the actions[] contract. Legacy script/service/event keep the
-            // historical checks below (a legacy free-form script such as
-            // "return 1;" still deploys; only actions[]/onChange[] scripts
-            // must be safe assignments).
+            // checks below; a legacy script must still be literal
+            // assignments, the only grammar the renderer executes.
             contractValidator.validateAction(action, false, "Action").forEach(problem ->
                     problems.add(ValidationProblem.of(
                             problem.problemId(), problem.description())));
             return;
         }
         if ("script".equals(kind)) {
-            if (isBlank(text(action, FormFields.SCRIPT))) {
+            // Same literal-assignment grammar the renderer parses
+            // (parseScriptAction) and expressionButton is held to: a
+            // free-form legacy script would deploy valid and then render
+            // as a disabled/unsupported button.
+            String script = text(action, FormFields.SCRIPT);
+            if (isBlank(script)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_ACTION,
                         "Script action requires a non-blank script"));
+            } else if (!isLiteralAssignmentScript(script)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_EXPRESSION,
+                        "Script action script must be literal assignments only "
+                                + "(variable = 'text' | number | true | false | null, "
+                                + "separated by ';')"));
             }
         } else if ("event".equals(kind)) {
             if (isBlank(text(action, FormFields.CHANNEL_KEY))) {
@@ -844,6 +1511,19 @@ public class FormDefinitionValidator {
                     "Link href is required and must be an http/https/mailto/tel URL "
                             + "or a relative path"));
         }
+    }
+
+    /**
+     * Column linkTemplate safety: {field} / {{field}} / ${field}
+     * placeholders are replaced by a dummy segment, then the result must
+     * pass the link href allowlist.
+     */
+    private boolean isSafeLinkTemplate(String template) {
+        String stripped = template
+                .replaceAll("\\$\\{[^}]*}}", "x")
+                .replaceAll("\\{\\{[^}]*}}", "x")
+                .replaceAll("\\{[^}]*}}", "x");
+        return isSafeHref(stripped);
     }
 
     private boolean isSafeHref(String href) {
@@ -1192,6 +1872,12 @@ public class FormDefinitionValidator {
                         "Image gallery " + field + " must be an array of image URLs"));
                 continue;
             }
+            if (urls.size() > MAX_CONFIG_ITEMS) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "Image gallery " + field + " must contain at most "
+                                + MAX_CONFIG_ITEMS + " entries"));
+                continue;
+            }
             for (JsonNode url : urls) {
                 boolean ok = url != null && url.isString() && isSafeImageSrc(url.asString());
                 if (!ok && FormFields.ITEMS.equals(field) && url != null
@@ -1215,7 +1901,7 @@ public class FormDefinitionValidator {
             return src.length() > "data:image/".length()
                     && src.chars().noneMatch(c -> c <= ' ' || c == 0x7f);
         }
-        return isSafeIframeSrc(src);
+        return isSafeIframeSrc(src, true);
     }
 
     /**
@@ -1410,17 +2096,11 @@ public class FormDefinitionValidator {
             }
             case DatasourceTypes.STATIC -> {
                 JsonNode options = datasource.get(FormFields.OPTIONS);
-                if (options == null || !options.isArray()) {
+                if (options == null || !options.isArray() || options.isEmpty()) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
-                            "static datasource requires an options array"));
+                            "static datasource requires a non-empty options array"));
                 } else {
-                    for (JsonNode option : options) {
-                        if (option == null || !option.isObject() || !option.has(FormFields.VALUE)) {
-                            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
-                                    "static datasource options must be objects with a value"));
-                            break;
-                        }
-                    }
+                    validateStaticOptionValues("static datasource", options, problems, true);
                 }
             }
             default -> {
@@ -1441,15 +2121,54 @@ public class FormDefinitionValidator {
                                  Set<String> componentIds, Set<String> variables, int depth) {
         JsonNode nested = component.get(FormFields.COMPONENTS);
         if (nested != null && !nested.isNull()) {
-            if (!nested.isArray()) {
+            if (!nested.isArray() || nested.isEmpty()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
-                        "Subform components must be an array"));
+                        "Subform components must be a non-empty array"));
             } else {
                 validateComponents(nested, problems, componentIds, variables, depth + 1);
             }
         } else if (isBlank(text(component, FormFields.FORM_KEY))) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                     "Subform component requires nested components or a formKey reference"));
+        }
+        // Existence/cycle of the formKey reference needs tenant registry
+        // access: FormDefinitionService.validate(tenant, content) checks
+        // it (matrix adv-11) with the same verdict at deploy; submission
+        // also rejects raw values for formKey subforms.
+    }
+
+    /** Rejects subforms whose formKey references the form itself. */
+    private void validateSubformReferences(JsonNode components, String formKey,
+                                           List<ValidationProblem> problems) {
+        if (components == null || !components.isArray() || isBlank(formKey)) {
+            return;
+        }
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                continue;
+            }
+            if (ComponentTypes.SUBFORM.equals(text(component, FormFields.TYPE))
+                    && formKey.equals(text(component, FormFields.FORM_KEY))) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "Subform formKey must not reference its own form: "
+                                + formKey));
+            }
+            validateSubformReferences(component.get(FormFields.COMPONENTS),
+                    formKey, problems);
+            validateSubformReferences(component.get(FormFields.DETAIL_COMPONENTS),
+                    formKey, problems);
+            for (String field : List.of(FormFields.TABS, FormFields.STEPS,
+                    FormFields.SECTIONS)) {
+                JsonNode groups = component.get(field);
+                if (groups != null && groups.isArray()) {
+                    for (JsonNode group : groups) {
+                        if (group != null && group.isObject()) {
+                            validateSubformReferences(
+                                    group.get(FormFields.COMPONENTS), formKey, problems);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1590,14 +2309,14 @@ public class FormDefinitionValidator {
                 }
             }
             case ConditionTypes.EMPTY, ConditionTypes.NOT_EMPTY -> {
-                if (isBlank(text(condition, FormFields.VARIABLE))) {
+                if (!isValidVariable(text(condition, FormFields.VARIABLE))) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
-                            "Condition " + op + " requires a variable"));
+                            "Condition " + op + " requires a valid variable"));
                 }
             }
             case ConditionTypes.OP_IN -> {
                 JsonNode values = condition.get(FormFields.VALUES);
-                if (isBlank(text(condition, FormFields.VARIABLE))
+                if (!isValidVariable(text(condition, FormFields.VARIABLE))
                         || values == null || !values.isArray()) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
                             "Condition in requires a variable and a values array"));
@@ -1605,7 +2324,7 @@ public class FormDefinitionValidator {
             }
             default -> {
                 if (ConditionTypes.OPERATORS.contains(op)) {
-                    if (isBlank(text(condition, FormFields.VARIABLE))
+                    if (!isValidVariable(text(condition, FormFields.VARIABLE))
                             || !condition.has(FormFields.VALUE)) {
                         problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
                                 "Comparison condition requires a variable and a value"));
@@ -1619,9 +2338,9 @@ public class FormDefinitionValidator {
     }
 
     private void validateComparison(JsonNode condition, List<ValidationProblem> problems) {
-        if (isBlank(text(condition, FormFields.VARIABLE))) {
+        if (!isValidVariable(text(condition, FormFields.VARIABLE))) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
-                    "Comparison condition requires a variable"));
+                    "Comparison condition requires a valid variable"));
         }
         String operator = text(condition, FormFields.OPERATOR);
         if (isBlank(operator) || !ConditionTypes.OPERATORS.contains(operator)) {
@@ -1636,6 +2355,62 @@ public class FormDefinitionValidator {
                 && !condition.get(FormFields.VALUE).isArray()) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_CONDITION,
                     "Comparison operator in requires an array value"));
+        }
+    }
+
+    private boolean isValidVariable(String variable) {
+        return variable != null && variable.matches(VARIABLE_GRAMMAR);
+    }
+
+    /**
+     * Label/text bindings (finding form-page-qa-adversarial-3): every
+     * {@code {{expression}}} must parse in the safe expression grammar, so
+     * {@code {{evil()}}} fails validate instead of deploying and silently
+     * rendering/submitting nothing. Template block markers
+     * ({@code {{#if}}}) and row templates ({@code {{$item.x}}}) are not
+     * label bindings and are left to their own renderers.
+     */
+    public List<String> bindingProblems(JsonNode value, String field) {
+        List<String> problems = new ArrayList<>();
+        collectBindingProblems(value, field, problems);
+        return problems;
+    }
+
+    private void collectBindingProblems(JsonNode value, String field,
+                                        List<String> problems) {
+        if (value == null || value.isNull()) {
+            return;
+        }
+        if (value.isObject()) {
+            for (String locale : List.of("vi", "en")) {
+                collectBindingProblems(value.get(locale), field, problems);
+            }
+            return;
+        }
+        if (!value.isString()) {
+            return;
+        }
+        String text = value.asString();
+        int from = 0;
+        while (true) {
+            int open = text.indexOf("{{", from);
+            if (open < 0) {
+                return;
+            }
+            int close = text.indexOf("}}", open + 2);
+            if (close < 0) {
+                problems.add("Component " + field
+                        + " has an unclosed {{ }} binding");
+                return;
+            }
+            String expression = text.substring(open + 2, close).trim();
+            if (!expression.startsWith("#") && !expression.startsWith("/")
+                    && !expression.startsWith("$item")
+                    && !safeExpressions.isValid(expression)) {
+                problems.add("Component " + field + " binding {{" + expression
+                        + "}} is not a valid expression");
+            }
+            from = close + 2;
         }
     }
 

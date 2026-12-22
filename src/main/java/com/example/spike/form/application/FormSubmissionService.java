@@ -125,26 +125,89 @@ public class FormSubmissionService {
 
     public List<Map<String, Object>> submissions(String tenantId, String formKey) {
         // 404 when the form does not exist in this tenant (isolation).
-        definitionService.getRequired(tenantId, formKey, null);
+        JsonNode definition = definitionService.getRequired(tenantId, formKey, null);
         String tenant = tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
         return submissionRepository.findByTenantIdAndFormKeyOrderByIdDesc(tenant, formKey).stream()
-                .map(this::toView)
+                .map(entity -> toView(entity, definition))
                 .toList();
     }
 
-    private Map<String, Object> toView(FormSubmissionEntity entity) {
+    private Map<String, Object> toView(FormSubmissionEntity entity, JsonNode definition) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("submissionId", entity.getId());
         view.put("formKey", entity.getFormKey());
         view.put("definitionVersion", entity.getDefinitionVersion());
         view.put("outcome", entity.getOutcome());
-        view.put("variables", fromJson(entity.getVariablesJson()));
+        JsonNode variables = fromJson(entity.getVariablesJson());
+        // Password values are never read back in plaintext: mask every
+        // password-typed variable (containers and subform rows included)
+        // in the submissions view, using the definition version the
+        // submission was made against. The stored audit record and the
+        // process variables are unchanged.
+        if (variables.isObject()) {
+            JsonNode pinned = definition;
+            try {
+                pinned = definitionService.getRequired(entity.getTenantId(),
+                        entity.getFormKey(), entity.getDefinitionVersion());
+            } catch (RuntimeException ignored) {
+                // Pinned version gone: fall back to the latest definition.
+            }
+            maskPasswords(pinned.get(FormFields.COMPONENTS),
+                    (ObjectNode) variables);
+        }
+        view.put("variables", variables);
         view.put("actor", entity.getActor());
         view.put("taskId", entity.getTaskId());
         view.put("scopeType", entity.getScopeType());
         view.put("scopeId", entity.getScopeId());
         view.put("createdAt", entity.getCreatedAt().toString());
         return view;
+    }
+
+    /** Mask shown instead of a stored password value. */
+    static final String PASSWORD_MASK = "••••••";
+
+    private void maskPasswords(JsonNode components, ObjectNode variables) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                continue;
+            }
+            String type = component.path(FormFields.TYPE).asString("");
+            String variable = component.path(FormFields.VARIABLE).asString("");
+            if (ComponentTypes.PASSWORD.equals(type) && !variable.isBlank()
+                    && variables.hasNonNull(variable)) {
+                variables.put(variable, PASSWORD_MASK);
+            } else if (ComponentTypes.isContainer(type)) {
+                maskPasswords(component.get(FormFields.COMPONENTS), variables);
+                for (String field : List.of(FormFields.TABS, FormFields.STEPS,
+                        FormFields.SECTIONS)) {
+                    JsonNode groups = component.get(field);
+                    if (groups != null && groups.isArray()) {
+                        for (JsonNode group : groups) {
+                            if (group != null && group.isObject()) {
+                                maskPasswords(group.get(FormFields.COMPONENTS),
+                                        variables);
+                            }
+                        }
+                    }
+                }
+            } else if (ComponentTypes.SUBFORM.equals(type) && !variable.isBlank()) {
+                JsonNode nested = component.get(FormFields.COMPONENTS);
+                JsonNode value = variables.get(variable);
+                if (value != null && value.isArray()) {
+                    for (JsonNode row : value) {
+                        if (row != null && row.isObject()) {
+                            maskPasswords(nested, (ObjectNode) row);
+                        }
+                    }
+                } else if (value != null && value.isObject()) {
+                    maskPasswords(nested, (ObjectNode) value);
+                }
+            }
+        }
     }
 
     private boolean hasComponentVariable(JsonNode definition, String variable) {
