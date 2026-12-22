@@ -60,6 +60,12 @@
 
 - Answer the user in Vietnamese with the status first and the detail after, and offer a short set of concrete next steps.
 
+## Test army rules
+
+- Route squad process, lanes, scope gate and adversarial charter to the multi agent QA verification skill, and invariants, visual probes, matrices and design system checks to the parity and editor verification skill, instead of restating those rules per module.
+- Apply the scope gate on every module: major only for defects inside Flowable Enterprise parity scope and current project scope or real risk to in scope users, researched before filing. Out of scope crafted input passes when validation rejects it clearly and consistently; do not chase variants.
+- The QA guidebook is the single detailed source: `~/workspace/goals/flowable-enterprise-full-parity-reimplementation/files/flowable-parity/ui-style-guide-doi-quan-qa.md`. Mechanism scripts and schemas are referenced by path from `~/workspace/goals/flowable-enterprise-full-parity-reimplementation/hidden_files/test-army/mechanisms`, never copied with live data.
+
 ## Available connectors
 
 - Use `muse.connector_search` to find other connectors and `muse.skill_search` to find related skills.

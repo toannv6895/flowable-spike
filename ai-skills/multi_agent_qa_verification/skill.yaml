@@ -1,0 +1,42 @@
+name: multi_agent_qa_verification
+title: Multi Agent QA Verification
+description: Run independent QA squads in two lanes, fast for clear findings and assurance for security, data loss, tenant, core state and invariants, with a reference scope gate, research first adversarial charter by actor and equivalence class, oracle and scoring before filing, budget and stop rules, vote only disputed findings, a general cross feature agent, a finding ledger, error dictionary lookup first, blind fresh scan and audit sampling, sequential waves and per element UI interrogation, for feature by feature verification waves against a reference product.
+category: Work and knowledge
+include_in_prompt: true
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - message:3207e4b9
+  - message:a29be98a
+  - message:5478b270
+  - message:05f1db1b
+  - message:8231b911
+  - message:aae46535
+  - message:8ee889bb
+  - message:3943832c
+  - message:f776384a
+  - message:2bf0f67f
+  - message:02436483
+  - message:50533d58
+  - message:2ac7a1ac
+  - message:c90abc58
+  - message:aa8bef1e
+  - message:35095f98
+  - message:96fd66f7
+  - message:68a82b84
+  - message:8f163224
+  - message:c00c049f
+  - message:e0525d43
+  - message:585c7f3d
+  - message:8e581671
+  - message:82a2b93c
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: In the window, QA waves run three independent QA agents and one dev per feature with cross refutation, only disputed findings voted and at least two of three votes to close a major fix, a general agent checks cross feature invariants through the owning squad vote, every QA agent researches reference documentation and best practice and masters the UI style guide with UI findings citing a principle or source, logic doubts are settled by re-exploring the reference before voting, each UI element is interrogated for purpose, removal, alternatives, position, panel balance, consistency, alignment, scrolling, errors and clicks, waves continue without reminders with a vote table and screenshots, findings arriving after a vote closes are explicit carry over, a stopped wave surfaces done, not done and resume state, every QA and general agent probes the five reported state invariants with a per invariant result and major default, waves run sequentially unless separate trees ports tenants and live memory headroom allow overlap, standards frozen per wave except security or data loss, a structured ledger is the single source for counts, major fixes leave regression tests and pass independent review, every fix records an error dictionary lookup first, heavy work holds one token on a shared stack, a process change passes a readiness gate of built and sample run mechanisms before it is claimed applied, status and stops are verified from live processes ports memory and report folders, minor findings carry over instead of blocking closure, checkpoints and idempotent seeded test data survive restarts without a fresh full rescan, the orchestration mechanism is verified to implement each rule before its speedup is quoted, and user spotted defects are classified per defect with guessability and one item states checked, with no drop in objective success rate.
+    window_days: 14
+  needs_review: false
+  rationale: Single pass verification lets one agent's blind spots reach the user, including shell defects QA never filed, while cross feature faults such as a created item with no audit record fall between feature checks. Independent QA with refutation and voting disputed findings filters taste and error without voting reproducible evidence again, a general agent covers invariants no squad owns, researched best practice and a mandatory style guide ground UI findings, and per element interrogation turns vague unease about an element into a testable finding. The heaviest findings were reported state diverging from real state, validation accepting undeployable models, error responses with side effects, silent truncation, authorisation gaps on one verb and silent overwrite, so those five probes are mandatory. Mid wave standard raises, fresh rescans after restarts and minor findings blocking closure kept a wave from ever finishing, and a protocol written in a guide but not implemented in the orchestration mechanism gave a speedup estimate the mechanism could not deliver. Overlapping waves on one tree and stack then produced port and memory contention and discarded noise, status claims repeated a final stage while report folders showed squads still ahead, and a reported stop left an agent running, so waves are sequential by default and status comes from live evidence. Counts read from prose reports were wrong, fixes left no permanent test, and agents re investigated known errors, so the ledger, regression test, lookup first dictionary, heavy job token and readiness gate turn rules into mechanisms. Parity and editor guidance lives in parity_editor_verification, so this skill holds the squad protocol and routes screen checks there.
+  review_after: 2027-01-04T18:15:00+00:00
+  reviewed_at: 2026-12-21T18:15:00+00:00
+  run_id: sirun_bdaf7d90e49840feb855719e1e99a2a2

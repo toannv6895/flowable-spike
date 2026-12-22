@@ -1,0 +1,71 @@
+name: parity_editor_verification
+title: Parity and Editor Verification
+description: Verify parity reimplementation and editor or builder UI with provenance labelled feature lists, breadth separated from per element depth, library spikes, focused screens, discoverable creation, entry and empty states, shell separation and alignment, large data discoverability, locale consistency, design system consistency, element and cross element matrices, the five reported state invariants, visual probes for one item states, guessable icons and visible frames, and canvas preview runtime rendering compared in a real browser, for reference product comparison, modeling editors and form or page builders.
+category: Work and knowledge
+include_in_prompt: true
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - message:f61dd406
+  - message:96e2aa4b
+  - message:d566d1e2
+  - message:335b69ae
+  - message:5344f911
+  - message:ab09d5f9
+  - message:fb50f5fa
+  - message:79733fc1
+  - message:69bf3273
+  - message:2efb0a3e
+  - message:ec75febe
+  - message:e3a3cbcf
+  - message:0802c95b
+  - message:88fc7ae4
+  - message:0f0a1600
+  - message:af85aa3c
+  - message:2c9263b3
+  - message:0de3a4f8
+  - message:e6760579
+  - message:5c563205
+  - message:fec621c6
+  - message:045e80e8
+  - message:1789d3df
+  - message:0b54a419
+  - message:5c4c8b96
+  - message:4aa5717e
+  - message:e166aa32
+  - message:063a12d3
+  - message:7eca2510
+  - message:421f3082
+  - message:64ae421c
+  - message:2ec549fb
+  - message:ae0feb8e
+  - message:77be058c
+  - message:6fc4e9eb
+  - message:f5859b99
+  - message:7bfe5762
+  - message:aae46535
+  - message:05bf453f
+  - message:b3363584
+  - message:9ab8999c
+  - message:edbe8e3a
+  - message:8ac7e4a0
+  - message:80fa7b8e
+  - message:eb180da8
+  - message:3943832c
+  - message:f776384a
+  - message:403d8006
+  - message:a513a380
+  - message:2bdf9ffe
+  - message:341910aa
+  - message:497afbef
+  - message:531e338c
+  measurement:
+    proxy_metric_id: objective_success_rate
+    success_criterion: In the window, parity work labels feature provenance and evidence separately, separates palette breadth from per element depth including styling events and validation, uses standard terms and clean room names, shows editor batches with real browser screenshots exercising every toolbar control, keeps each screen focused with no duplicated preview or indistinguishable tabs, places creation actions where they are found from empty and populated states, compares canvas preview and runtime rendering for colour grid span and overflow, runs overflow fixes across every element type and a narrow viewport, round trips alternate views on one data source, compares the finished screen and its entry state against the reference with first item selection and list alignment checked and no duplicated global control, labels own addition surfaces with no raw internal identifiers in the UI, keeps raw error codes and HTTP statuses out of the UI with missing optional items as a neutral empty state from a successful API response, uses a standing write permission for its named site without re-asking, revalidates remaining item lists with a do defer or drop recommendation before building, shows screenshot evidence as each list item finishes, never names the underlying technology in the UI, proves large data discoverability visually with search or filter, total and pager in view and a scroll cue beside a non empty detail panel, checks shell separation and four side alignment with measured deviations, removes orphan and duplicate entry points with scoped search and centred loading, audits locale with no grey zone terms, centres diagrams fit to view, checks one item and short list states beside many items, judges icons by guessability without hover, requires visible column frames, audits every interactive element against the shared design system with raw controls counted and fixed at the shared layer, covers builders with a per element matrix and a cross element interaction matrix checkpointed by group, and tests linked modules together when writing is permitted, with no drop in objective success rate.
+    window_days: 14
+  needs_review: false
+  rationale: Reference feature lists blend provenance until the user unpicks them, completeness claims hide shallow per element depth, and borrowed views arrive with competitor vocabulary, implementation copy and layout that breaks with many items. The user also finds borrowed sounding surface names, canvas items spilling past the edge, button colour and grid span differing between canvas preview and runtime, selection tooltips covering the field, labels leaving the right panel, duplicated preview surfaces, tabs with no visible difference, creation actions missing or buried at the bottom, long lists breaking their panel, unexplained entry points and errors, and an always on left panel crowding every screen, and asks for focused screens with prototypes first and linked modules tested together under an explicit write permission. Screens also arrive emptier and less aligned than the reference, with a duplicated language control, an empty detail pane on entry, an invented action button and internal identifier the user has to question, and a raw error code with HTTP status shown for a missing optional form. A standing write permission for a named reference site should not be re-asked each batch, and a listed remaining item needs its worth rechecked and explained before it is built. Technology names appear in the UI until the user removes them, a large data fix passes measurements while the screenshot shows no visible scrollbar, pager or search and an empty detail side, and shell defects in borders, padding, alignment, orphan actions, breadcrumb scope, locale mixing and search scope reach the user before QA files them. A scroll cue fix washed out the only item in a one item list, an overflow menu passed on its accessible label while its contents were not guessable, and columns measured full height while no frame was visible, so edge states, guessability and visible frames are checked by eye. A colour review found a second primary, secondary text below contrast and region borders too faint to separate columns. A builder with dozens of element types had no per element or cross element coverage rule until the user asked, and the supplementary matrix then found dozens of new findings including server side validation gaps, while plain unstyled buttons and competing scrollbar styles reached the user because no design system audit existed. Project specific verify skills cover module checks, so this skill holds the generic parity and editor method and routes to them.
+  review_after: 2027-01-04T18:15:00+00:00
+  reviewed_at: 2026-12-21T18:15:00+00:00
+  run_id: sirun_bdaf7d90e49840feb855719e1e99a2a2
