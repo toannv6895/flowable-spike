@@ -286,8 +286,16 @@ public class IdentityClaimMapper {
                 return mapped.trim();
             }
         }
-        String fallback = blankToNull(oidc.getDefaultTenant());
-        return fallback != null ? fallback : raw;
+        // A tenant claim present in the token wins over the
+        // configured default; the default is only a fallback for
+        // deployments whose IdP issues no tenant claim. Otherwise
+        // every user collapses into the default tenant and tenant
+        // isolation silently breaks (found live with Cognito
+        // custom:tenant_id=tenant-b resolving to default).
+        if (raw != null && !raw.isBlank()) {
+            return raw.trim();
+        }
+        return blankToNull(oidc.getDefaultTenant());
     }
 
     private void addAuthority(IdentityProperties.Oidc oidc, Set<String> groups,
