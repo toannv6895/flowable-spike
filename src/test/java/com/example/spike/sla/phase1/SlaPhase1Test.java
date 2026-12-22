@@ -303,12 +303,16 @@ class SlaPhase1Test {
     void overviewAuditFailureDegradesWithoutSinkingKpis() {
         SlaInstanceRepository instances =
                 mock(SlaInstanceRepository.class);
-        when(instances.findByTenantIdOrderByIdDesc(TENANT))
+        when(instances.findByTenantIdOrderByIdDesc(eq(TENANT), any()))
                 .thenReturn(instanceRepository
                         .findByTenantIdOrderByIdDesc(TENANT));
         SlaAuditRepository audits = mock(SlaAuditRepository.class);
         when(audits.findByTenantIdAndEventTypeInOrderByIdDesc(
-                eq(TENANT), any())).thenReturn(List.of());
+                eq(TENANT), any(), any())).thenReturn(List.of());
+        when(audits
+                .findByTenantIdAndSlaInstanceIdInAndEventTypeInOrderByIdAsc(
+                        eq(TENANT), any(), any()))
+                .thenReturn(List.of());
         AuditSearchService auditSearch = mock(AuditSearchService.class);
         when(auditSearch.search(eq(TENANT), any()))
                 .thenThrow(new IllegalStateException("audit down"));
@@ -329,11 +333,15 @@ class SlaPhase1Test {
     void overviewAuditHasMoreAndFreshnessPassThrough() {
         SlaInstanceRepository instances =
                 mock(SlaInstanceRepository.class);
-        when(instances.findByTenantIdOrderByIdDesc(TENANT))
+        when(instances.findByTenantIdOrderByIdDesc(eq(TENANT), any()))
                 .thenReturn(List.of());
         SlaAuditRepository audits = mock(SlaAuditRepository.class);
         when(audits.findByTenantIdAndEventTypeInOrderByIdDesc(
-                eq(TENANT), any())).thenReturn(List.of());
+                eq(TENANT), any(), any())).thenReturn(List.of());
+        when(audits
+                .findByTenantIdAndSlaInstanceIdInAndEventTypeInOrderByIdAsc(
+                        eq(TENANT), any(), any()))
+                .thenReturn(List.of());
         AuditSearchService auditSearch = mock(AuditSearchService.class);
         when(auditSearch.search(eq(TENANT), any())).thenReturn(
                 new AuditSearchService.SearchResult(List.of(),
