@@ -1,4 +1,4 @@
-import { t as tr } from '../../i18n';
+import { t as tr, useLocale } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
@@ -31,7 +31,7 @@ import {
 import {
   BPMN_ACTIVITY_TYPES, BPMN_CHOREOGRAPHY_TYPES, BPMN_CONVERSATION_TYPES,
   BPMN_NODE_TYPES, BPMN_PALETTE_GROUPS, BpmnGraph,
-  BpmnNode, BpmnNodeProps, BpmnNodeType, defaultBpmnGraph, isBoundary,
+  BpmnNode, BpmnNodeProps, BpmnNodeType, isBoundary, starterBpmnGraph,
   nodeSize, normalizeBpmnGraph,
 } from './model';
 import {
@@ -40,6 +40,10 @@ import {
 } from './xml';
 import { BpmnCanvasEditor, BpmnSelection, createBpmnEditor } from './diagram';
 import { BpmnSimulation, SimState } from './simulation';
+import { bpmnValidateUsesStored } from './validateTarget';
+import {
+  bpmnProblemElementId, bpmnProblemText, bpmnServerProblemsNotInLocal,
+} from './problemText';
 import {
   AssignmentTargetPicker, AuthorityFields,
 } from '../assignment/AssignmentTargetPicker';
@@ -50,6 +54,8 @@ import {
   GenerateDocumentFields,
 } from '../documents/GenerateDocumentFields';
 import { SlaDefinitionPicker } from '../sla/SlaDefinitionPicker';
+import { api as serviceApi, slaApi } from '../../api/client';
+import { workApi } from '../../formspike/api';
 
 const PALETTE_GLYPH: Record<BpmnNodeType, string> = {
   startEvent: '○',
@@ -320,15 +326,22 @@ function BpmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
  * palette nhóm Events/Tasks/Gateways (kéo-thả hoặc click), nối sequence
  * flow bằng context pad, properties panel phải, undo/redo, zoom fit,
  * validate/deploy/start qua /api/modeling, export/import BPMN XML.
- * Chưa có definition (404) thì bắt đầu từ quy trình vay mặc định.
+ * Chưa có definition (model mới) thì bắt đầu từ graph khởi đầu
+ * Bắt đầu → Kết thúc, không graph mẫu, không banner/popup lỗi.
  */
-export function BpmnEditor({ identity, model, onDirtyChange }: {
+export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
   identity: Identity;
   model: DesignModel;
   onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * Tab đang hiển thị. Editor của tab ẩn vẫn mounted (giữ bản sửa dở)
+   * nhưng không được save/validate/deploy/start: hành động phải thuộc
+   * model đang thấy, không phải model cũ trong tab ẩn (ui-1).
+   */
+  active?: boolean;
 }) {
   const key = model.refKey;
-  const [graph, setGraph] = useState<BpmnGraph>(() => defaultBpmnGraph());
+  const [graph, setGraph] = useState<BpmnGraph>(() => starterBpmnGraph());
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const [version, setVersion] = useState<number | null>(null);
   // Version definition hiện một lần ở shell header.
@@ -387,7 +400,57 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   const dirty = savedSnapshot !== snapshot || xmlDirty;
   const localProblemItems = useMemo(() => bpmnLocalProblemItems(graph), [graph]);
   const whereUsed = useMemo(() => bpmnWhereUsed(graph), [graph]);
-  const problemCount = localProblemItems.length + problems.length;
+  const [refNames, setRefNames] = useState<Record<string, string>>({});
+  const [formOptions, setFormOptions] = useState<
+    { key: string; name: string }[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const collect = (kind: string, rows: {
+      key: string;
+      name?: string | { vi?: string; en?: string } | null;
+    }[]) => {
+      if (cancelled) return;
+      setRefNames((prev) => {
+        const next = { ...prev };
+        for (const row of rows) {
+          const name = typeof row.name === 'string'
+            ? row.name : row.name?.vi || row.name?.en;
+          if (name) next[`${kind}:${row.key}`] = name;
+        }
+        return next;
+      });
+    };
+    // Each source is optional (permission/availability): a missing
+    // source falls back to a humanized label, never the raw key.
+    workApi.listFormDefinitions(identity)
+      .then((rows) => {
+        collect('form', rows);
+        if (!cancelled) {
+          setFormOptions(rows.map((row) => ({
+            key: row.key,
+            name: (typeof row.name === 'string'
+              ? row.name : row.name?.vi || row.name?.en) || row.key,
+          })));
+        }
+      }).catch(() => undefined);
+    serviceApi.listDefinitions(identity)
+      .then((rows) => collect('service', rows)).catch(() => undefined);
+    slaApi.listDefinitions(identity)
+      .then((rows) => collect('sla', rows)).catch(() => undefined);
+    modelingApi.listDefinitions(identity, 'dmn')
+      .then((rows) => collect('decision', rows)).catch(() => undefined);
+    modelingApi.listDefinitions(identity, 'bpmn')
+      .then((rows) => collect('process', rows)).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [identity]);
+  const refDisplayName = (kind: string, refKey: string): string =>
+    refNames[`${kind}:${refKey}`]
+    ?? refKey.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/[-_]+/g, ' ')
+      .replace(/^./, (c) => c.toUpperCase());
+  const serverProblems = bpmnServerProblemsNotInLocal(
+    localProblemItems.map((item) => item.message), problems, graph);
+  const problemCount = localProblemItems.length + serverProblems.length;
   // Banner thường trực -> toast; lock/conflict có nút hành động trong toast.
   useToastNotice(notice, error, 'success', warning);
   const lockToastShown = useRef<string | null>(null);
@@ -403,6 +466,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   }, [lockError]);
   const [search, setSearch] = useState('');
   const [showMinimap, setShowMinimap] = useState(true);
+  const [showAlignMenu, setShowAlignMenu] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
   const [choreoOnly, setChoreoOnly] = useState(false);
   const savedGraph = useMemo<BpmnGraph | null>(() => {
@@ -426,13 +490,43 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
+  // Element search feedback is immediate: matches highlight on the
+  // canvas while typing, not only after picking a result
+  // (ui-fresh-5, NN/g #1).
+  useEffect(() => {
+    editorRef.current?.setSearchMarkers(
+      searchResults.map((node) => node.id));
+  }, [searchResults, canvasEpoch]);
+
+  // Simulation log lines are baked in the locale they were created
+  // in; switching language restarts the simulation so the log never
+  // mixes locales (ui-fresh-2).
+  const locale = useLocale();
+  const simLocaleRef = useRef(locale);
+  useEffect(() => {
+    if (simLocaleRef.current === locale) return;
+    simLocaleRef.current = locale;
+    if (simRef.current) resetSim();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale]);
+
+  // Test-run / simulation panels open below the canvas; bring the
+  // panel into the viewport instead of leaving it under the fold
+  // with no sign anything opened (ui-fresh-5).
+  const runPanelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showStart || showSim) {
+      runPanelRef.current?.scrollIntoView({
+        behavior: 'smooth', block: 'nearest',
+      });
+    }
+  }, [showStart, showSim]);
+
   useEffect(() => { versionRef.current = version; }, [version]);
 
-  const missingDefinitionWarning = tr('bpmn.noBPMNDefinitionOnTheServer404', [key])
-    + tr('common.showingTheUnsavedDefaultGraphClickSave');
-
-  // Load definition theo refKey; 404 -> graph mặc định chưa lưu + warning rõ
-  // (không toast success/graph lặng lẽ), Save vẫn tạo mới được.
+  // Load definition theo refKey; chưa có definition = model mới:
+  // graph khởi đầu, không banner cảnh báo (trạng thái bình thường,
+  // ui-4), Save tạo definition mới.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -440,7 +534,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       .then(async (definition) => {
         const loaded = normalizeBpmnGraph(parseContent(definition.content))
           ?? (definition.xml ? await bpmnXmlToGraph(definition.xml) : null)
-          ?? defaultBpmnGraph();
+          ?? starterBpmnGraph();
         if (cancelled) return;
         initialGraphRef.current = loaded;
         setGraph(loaded);
@@ -454,12 +548,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       .catch((e: unknown) => {
         if (cancelled) return;
         if (isNotFound(e)) {
-          const fallback = defaultBpmnGraph();
+          const fallback = starterBpmnGraph();
           initialGraphRef.current = fallback;
           setGraph(fallback);
           setSavedSnapshot(null);
           setVersion(null);
-          setWarning(missingDefinitionWarning);
+          setWarning(null);
           setCanvasEpoch((epoch) => epoch + 1);
         } else {
           setError(describeError(e));
@@ -474,6 +568,9 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       .catch((e: unknown) => {
         if (cancelled) return;
         setLock(null);
+        // Model mới chưa lưu: chưa có definition để khóa, không popup
+        // lỗi lock che toolbar (ui-4).
+        if (isNotFound(e)) { setLockError(null); return; }
         setLockError(e instanceof FormApiError && e.status === 409
           ? tr('bpmn.modelIsLockedLocalEditingIsAllowed', [e.message])
           : tr('common.couldNotAcquireLock', [describeError(e)]));
@@ -492,11 +589,11 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       .catch((e: unknown) => {
         if (cancelled) return;
         setServerVersions([]);
-        // 404 ở versions cùng nghĩa chưa có definition: báo warning thay vì
-        // nuốt im lặng (cùng text với getDefinition nên toast không trùng).
-        setWarning(isNotFound(e)
-          ? missingDefinitionWarning
-          : tr('bpmn.couldNotLoadBPMNVersionList', [key, describeError(e)]));
+        // Chưa có version = model mới, không cảnh báo; lỗi khác mới báo.
+        if (!isNotFound(e)) {
+          setWarning(tr('bpmn.couldNotLoadBPMNVersionList',
+            [key, describeError(e)]));
+        }
       });
     return () => {
       cancelled = true;
@@ -550,10 +647,16 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     });
     setViewport(editor.getViewport());
     let wasHidden = canvasRef.current.clientWidth === 0;
+    let lastWidth = canvasRef.current.clientWidth;
     const observer = new ResizeObserver(() => {
-      const hidden = !canvasRef.current || canvasRef.current.clientWidth === 0;
-      if (wasHidden && !hidden) editor.zoomFit();
+      const width = canvasRef.current?.clientWidth ?? 0;
+      const hidden = width === 0;
+      if ((wasHidden && !hidden) || Math.abs(width - lastWidth) > 48) {
+        editor.zoomFit();
+        setViewport(editor.getViewport());
+      }
       wasHidden = hidden;
+      lastWidth = width;
     });
     observer.observe(canvasRef.current);
     return () => {
@@ -607,6 +710,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   };
 
   const save = async (): Promise<number> => {
+    if (!active) throw new Error(tr('bpmn.problemGeneric'));
     const current = await applyXml();
     const xml = await bpmnGraphToXml(current, key, model.name);
     try {
@@ -665,7 +769,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
     const definition = await modelingApi.getDefinition(identity, 'bpmn', key);
     const loaded = normalizeBpmnGraph(parseContent(definition.content))
       ?? (definition.xml ? await bpmnXmlToGraph(definition.xml) : null)
-      ?? defaultBpmnGraph();
+      ?? starterBpmnGraph();
     initialGraphRef.current = loaded;
     setGraph(loaded);
     setSavedSnapshot(JSON.stringify(loaded));
@@ -713,31 +817,40 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   };
 
   const deploy = async (): Promise<void> => {
+    if (!active) return;
     if (dirty || version == null || !definitionHasXml) await save();
     const result = await modelingApi.deployBpmn(identity, key);
     setDeployedVersion(result.version);
-    setNotice(tr('bpmn.deployedV', [result.key, result.version, result.deploymentId]));
+    setNotice(tr('bpmn.deployedV', [model.name, result.version]));
   };
 
-  const onValidate = () => run(async () => {
-    const current = await applyXml();
-    const xml = await bpmnGraphToXml(current, key, model.name);
-    const result = await modelingApi.validate(identity, 'bpmn', key, {
-      content: current, xml,
-    });
+  const onValidate = () => { if (active) void run(async () => {
+    // Verdict must match Deploy (§7.1): clean saved model validates
+    // the stored content/XML pair Deploy will use, not XML freshly
+    // regenerated from the graph (which hides stored divergence).
+    let result;
+    if (bpmnValidateUsesStored({ dirty, version, definitionHasXml })) {
+      result = await modelingApi.validate(identity, 'bpmn', key, {});
+    } else {
+      const current = await applyXml();
+      const xml = await bpmnGraphToXml(current, key, model.name);
+      result = await modelingApi.validate(identity, 'bpmn', key, {
+        content: current, xml,
+      });
+    }
     setProblems(result.problems ?? []);
     setShowProblems(true);
     if (result.valid) toastSuccess(tr('common.validateOK'));
     else toastWarning(tr('common.validateFoundProblems', [result.problems?.length ?? 0]));
-  });
+  }); };
 
-  const onStart = () => run(async () => {
+  const onStart = () => { if (active) void run(async () => {
     const variables = parseVariables(variablesText);
     if (dirty || deployedVersion == null) await deploy();
     const result = await modelingApi.startBpmn(identity, key, variables);
     setStartResult(JSON.stringify(result, null, 2));
-    setNotice(tr('common.startedfa5d', [result.processDefinitionKey, result.processInstanceId]));
-  });
+    setNotice(tr('common.startedfa5d', [model.name]));
+  }); };
 
   const onExport = () => run(async () => {
     if (editModeRef.current === 'xml') {
@@ -815,7 +928,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
   );
 
   return (
-    <section className="card modeling-editor">
+    <section className="card modeling-editor bpmn-editor">
       <div className="modeling-toolbar">
         <CanvasXmlToggle mode={editMode} onMode={switchMode} />
         <IconBtn label={tr('common.undo')} disabled={!canUndoRedo.undo || editMode === 'xml'}
@@ -830,28 +943,61 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           onClick={() => editorRef.current?.zoomBy(1 / 1.2)}><ZoomOutOutlined /></IconBtn>
         <IconBtn label={tr('bpmn.deleteSelectedElement')} danger disabled={!selection}
           onClick={() => editorRef.current?.removeSelected()}><DeleteOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('bpmn.lassoMultiSelect')} onClick={() => editorRef.current?.startLasso()}>
-          <SelectOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('bpmn.alignLeftSelect2')} onClick={() => editorRef.current?.alignSelected('left')}>
-          <AlignLeftOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('bpmn.alignMiddleVertically')} onClick={() => editorRef.current?.alignSelected('center')}>
-          <AlignCenterOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('common.alignRight')} onClick={() => editorRef.current?.alignSelected('right')}>
-          <AlignRightOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('common.alignCenterHorizontally')} onClick={() => editorRef.current?.alignSelected('middle')}>
-          <VerticalAlignMiddleOutlined /></IconBtn>
-        <IconBtn className="toolbar-secondary" label={tr('bpmn.distributeEvenlyHorizontallySelect3')} onClick={() => editorRef.current?.distributeSelected('x')}>
-          <ColumnWidthOutlined /></IconBtn>
+        <span className="bpmn-align-menu-wrap toolbar-secondary">
+          <button type="button" className="btn secondary builder-mini"
+            aria-haspopup="menu" aria-expanded={showAlignMenu}
+            onClick={() => setShowAlignMenu((v) => !v)}>
+            <AlignLeftOutlined aria-hidden /> {tr('bpmn.alignMenu')}
+          </button>
+          {showAlignMenu && (
+            <span className="bpmn-align-menu" role="menu">
+              {([
+                [tr('bpmn.lassoMultiSelect'), <SelectOutlined key="i" aria-hidden />,
+                  () => editorRef.current?.startLasso()],
+                [tr('bpmn.alignLeftSelect2'), <AlignLeftOutlined key="i" aria-hidden />,
+                  () => editorRef.current?.alignSelected('left')],
+                [tr('bpmn.alignMiddleVertically'), <AlignCenterOutlined key="i" aria-hidden />,
+                  () => editorRef.current?.alignSelected('center')],
+                [tr('common.alignRight'), <AlignRightOutlined key="i" aria-hidden />,
+                  () => editorRef.current?.alignSelected('right')],
+                [tr('common.alignCenterHorizontally'), <VerticalAlignMiddleOutlined key="i" aria-hidden />,
+                  () => editorRef.current?.alignSelected('middle')],
+                [tr('bpmn.distributeEvenlyHorizontallySelect3'), <ColumnWidthOutlined key="i" aria-hidden />,
+                  () => editorRef.current?.distributeSelected('x')],
+              ] as [string, React.ReactNode, () => void][]).map(
+                ([label, icon, action]) => (
+                  <button key={label} type="button" role="menuitem"
+                    onClick={() => { setShowAlignMenu(false); action(); }}>
+                    {icon} {label}
+                  </button>
+                ))}
+            </span>
+          )}
+        </span>
         <IconBtn className="toolbar-secondary" label={tr('common.autoLayout')} onClick={() => editorRef.current?.autoLayout()}>
           <LayoutOutlined /></IconBtn>
         <span className="bpmn-search">
           <SearchOutlined aria-hidden />
           <input value={search} aria-label={tr('common.searchElements')} placeholder={tr('bpmn.searchInDiagram')}
-            onChange={(e) => setSearch(e.target.value)} />
-          {searchResults.length > 0 && (
-            <span className="bpmn-search-results">
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && searchResults[0]) {
+                editorRef.current?.selectElement(searchResults[0].id);
+                setSearch('');
+              }
+              if (e.key === 'Escape') setSearch('');
+            }} />
+          {search.trim() && (
+            <span className="bpmn-search-results" role="listbox"
+              aria-label={tr('common.searchElements')}>
+              {searchResults.length === 0 && (
+                <span className="bpmn-search-empty">
+                  {tr('bpmn.searchNoResults')}
+                </span>
+              )}
               {searchResults.map((node) => (
-                <button key={node.id} type="button"
+                <button key={node.id} type="button" role="option"
+                  aria-selected="false" title={node.label}
                   onClick={() => {
                     editorRef.current?.selectElement(node.id);
                     setSearch('');
@@ -875,12 +1021,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         <ModelingLockButton lock={lock} me={identity.user || 'anonymous'}
           disabled={busy || loading} onToggle={() => void toggleLock()} />
-        <IconBtn label={tr('common.saveDefinition')} disabled={busy || loading}
+        <IconBtn label={tr('common.saveDefinition')} disabled={busy || loading || !active}
           onClick={() => void run(async () => {
-            setNotice(tr('common.savedV', [key, await save()]));
+            setNotice(tr('common.savedV', [model.name, await save()]));
           })}><SaveOutlined /></IconBtn>
         <button type="button" className="btn secondary builder-mini"
-          disabled={busy || loading} aria-label={tr('common.validate')}
+          disabled={busy || loading || !active} aria-label={tr('common.validate')}
           onClick={() => void onValidate()}>
           <CheckCircleOutlined aria-hidden /> {tr('common.validate')}
           {problemCount > 0 && (
@@ -889,7 +1035,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
             </span>
           )}</button>
         <button type="button" className="btn builder-mini"
-          disabled={busy || loading} aria-label={tr('common.deploy')}
+          disabled={busy || loading || !active} aria-label={tr('common.deploy')}
           onClick={() => void run(deploy)}>
           <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
         <button type="button" className="btn secondary builder-mini"
@@ -903,9 +1049,9 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
             if (!showSim && !simRef.current) resetSim();
           }}>
           <StepForwardOutlined aria-hidden /> {tr('bpmn.simulate')}</button>
-        <IconBtn label={tr('bpmn.exportBPMNXML')} disabled={busy}
+        <IconBtn className="toolbar-keep" label={tr('bpmn.exportBPMNXML')} disabled={busy}
           onClick={() => void onExport()}><DownloadOutlined /></IconBtn>
-        <IconBtn label={tr('bpmn.importBPMNXML')}
+        <IconBtn className="toolbar-keep" label={tr('bpmn.importBPMNXML')}
           onClick={() => fileRef.current?.click()}><UploadOutlined /></IconBtn>
         <input ref={fileRef} type="file" accept=".bpmn,.xml" hidden
           aria-label={tr('bpmn.importBPMNXML')}
@@ -916,7 +1062,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
           }} />
       </div>
 
-      {showProblems && (localProblemItems.length > 0 || problems.length > 0) && (
+      {showProblems && (localProblemItems.length > 0 || serverProblems.length > 0) && (
         <ul className="modeling-problems" aria-label={tr('common.problems')}>
           <li className="modeling-problems-head">
             <span>{tr('common.problems7f58')}{problemCount})</span>
@@ -933,13 +1079,25 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               </button>
             </li>
           ))}
-          {problems.map((problem, index) => (
-            <li key={`${problem.id}-${index}`}
-              className={problem.severity?.toLowerCase() === 'error' ? 'error' : 'warning'}>
-              <span className="badge">{problem.severity || 'problem'}</span>{' '}
-              {problem.id && <code>{problem.id}</code>} {problem.message}
-            </li>
-          ))}
+          {serverProblems.map((problem, index) => {
+            const elementId = bpmnProblemElementId(problem, graph);
+            const isError = problem.severity?.toLowerCase() === 'error';
+            return (
+              <li key={`${problem.id}-${index}`}
+                className={isError ? 'error' : 'warning'}>
+                <button type="button" className="bpmn-problem-link"
+                  disabled={!elementId}
+                  onClick={() => elementId
+                    && editorRef.current?.focusDiffElement(elementId)}>
+                  {isError ? '⛔' : '⚠'}{' '}
+                  <span className="badge">
+                    {isError ? tr('common.error') : tr('common.warning')}
+                  </span>{' '}
+                  {bpmnProblemText(problem, graph)}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
       {editMode === 'xml' && (
@@ -1101,10 +1259,10 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               <div className="bpmn-where-used">
                 {whereUsed.map((entry) => (
                   <button key={`${entry.kind}:${entry.key}`} type="button"
-                    title={`${tr(`bpmn.ref${entry.kind[0].toUpperCase()}${entry.kind.slice(1)}` as never)}: ${entry.key} (${entry.nodeIds.length})`}
+                    title={`${tr(`bpmn.ref${entry.kind[0].toUpperCase()}${entry.kind.slice(1)}` as never)}: ${refDisplayName(entry.kind, entry.key)} (${entry.nodeIds.length})`}
                     onClick={() => editorRef.current?.selectElement(entry.nodeIds[0])}>
                     {tr(`bpmn.ref${entry.kind[0].toUpperCase()}${entry.kind.slice(1)}` as never)}
-                    {': '}{entry.key} · {entry.nodeIds.length}
+                    {': '}{refDisplayName(entry.kind, entry.key)} · {entry.nodeIds.length}
                   </button>
                 ))}
               </div>
@@ -1138,9 +1296,28 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                       onChange={(patch) => patchNode(patch)}
                     />
                   </div>
-                  {propField(tr('bpmn.propForm'), tr('bpmn.formOpenedWhenWorkingTheTaskSr'),
-                    selectedNode.props.formKey,
-                    (formKey) => patchNode({ formKey }), 'vd: loanApplication')}
+                  <div className="field">
+                    <label>{tr('bpmn.propForm')} <Hint text={tr('bpmn.formOpenedWhenWorkingTheTaskSr')} /></label>
+                    <select value={selectedNode.props.formKey ?? ''}
+                      aria-label={tr('bpmn.propForm')}
+                      onChange={(e) => patchNode({
+                        formKey: e.target.value || undefined,
+                      })}>
+                      <option value="">{tr('bpmn.noForm')}</option>
+                      {selectedNode.props.formKey
+                        && !formOptions.some(
+                          (option) => option.key === selectedNode.props.formKey) && (
+                        <option value={selectedNode.props.formKey}>
+                          {refDisplayName('form', selectedNode.props.formKey)}
+                        </option>
+                      )}
+                      {formOptions.map((option) => (
+                        <option key={option.key} value={option.key}>
+                          {option.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="field">
                     <label>SLA <Hint text={tr('bpmn.sLAAppliedToTheTaskSlaReference')} /></label>
                     <SlaDefinitionPicker identity={identity}
@@ -1794,7 +1971,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       </div>
 
       {showSim && (
-        <div className="modeling-run-panel bpmn-simulation">
+        <div className="modeling-run-panel bpmn-simulation" ref={runPanelRef}>
           <div className="bpmn-sim-controls">
             <IconBtn label={tr('common.resetSimulation')} onClick={resetSim}>
               <UndoOutlined /></IconBtn>
@@ -1802,7 +1979,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               disabled={!simState || simState.done || !!simState.awaitingChoice}
               onClick={() => simRef.current && applySim(simRef.current.step())}>
               <StepForwardOutlined /></IconBtn>
-            <IconBtn label={simPlaying ? 'Pause simulation' : 'Play simulation'}
+            <IconBtn label={simPlaying ? tr('bpmn.pauseSimulation') : tr('bpmn.playSimulation')}
               active={simPlaying}
               disabled={!simState || simState.done}
               onClick={() => setSimPlaying((v) => !v)}>
@@ -1810,7 +1987,12 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
             </IconBtn>
             <span className="muted">
               {simState
-                ? `Step ${simState.stepCount} · token: ${simState.tokens.join(', ') || '—'}${simState.done ? ' · xong' : ''}`
+                ? tr('bpmn.simStepStatus', [
+                  simState.stepCount,
+                  simState.tokens.map((tokenId) =>
+                    graph.nodes.find((n) => n.id === tokenId)?.label
+                    || tokenId).join(', ') || '—',
+                ]) + (simState.done ? ` · ${tr('bpmn.simDone')}` : '')
                 : tr('bpmn.notRunYet')}
             </span>
           </div>
@@ -1824,7 +2006,8 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
                     onClick={() => simRef.current
                       && applySim(simRef.current.choose(edgeId))}>
                     {edge?.label || edge?.condition || edgeId}
-                    {edge ? ` → ${edge.target}` : ''}
+                    {edge ? ` → ${graph.nodes.find(
+                      (n) => n.id === edge.target)?.label || edge.target}` : ''}
                   </button>
                 );
               })}
@@ -1847,6 +2030,13 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
               ))}
             </div>
           )}
+          {simState && simState.warnings.length > 0 && (
+            <ul className="bpmn-sim-warnings" role="alert">
+              {simState.warnings.map((warning) => (
+                <li key={warning}>⚠ {warning}</li>
+              ))}
+            </ul>
+          )}
           <ol className="bpmn-sim-log" aria-label={tr('common.simulationLog')}>
             {(simState?.log || []).map((entry, index) => (
               <li key={`${entry.nodeId}-${index}`}>
@@ -1858,7 +2048,7 @@ export function BpmnEditor({ identity, model, onDirtyChange }: {
       )}
 
       {showStart && (
-        <div className="modeling-run-panel">
+        <div className="modeling-run-panel" ref={runPanelRef}>
           <div className="field">
             <label htmlFor="bpmn-variables">
               {tr('common.variables')} <Hint text={tr('bpmn.startAutoSaveDeploysFirstIfThe')} />

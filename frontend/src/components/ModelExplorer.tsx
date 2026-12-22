@@ -76,7 +76,13 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
     <div aria-label={tr('editorDepth.explorer')}>
       <div className="row explorer-toolbar">
         <Segmented aria-label={tr('editorDepth.explorer')} value={tab}
-          options={TABS.map((value) => ({
+          options={TABS.filter((value) => {
+            // Hide filters that cannot distinguish anything: empty, or
+            // covering every model just like "all" (ui-5).
+            if (value === 'all' || value === tab) return true;
+            const count = overviewFilter(models, value, user).length;
+            return count > 0 && count < models.length;
+          }).map((value) => ({
             value,
             label: `${tr(`editorDepth.${value}` as never)} (${
               overviewFilter(models, value, user).length})`,
@@ -111,7 +117,7 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
             key={`${model.type}/${model.key}`}>
             <button type="button" className="explorer-open"
               aria-label={`${tr('editorDepth.openEditor')} ${model.name}`}
-              title={typeLabel(model)}
+              title={model.name}
               onClick={() => onOpen(model)}>
               <span className="def-icon" aria-hidden>
                 {typeIcon(model)}
@@ -122,9 +128,15 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
             </button>
             <span>{typeLabel(model)}</span>
             <span>
-              <span className={`badge status-${model.status ?? 'modified'}`}>
-                {statusLabel(model)}
-              </span>
+              {model.status === 'invalid' ? (
+                <span className="badge status-invalid">
+                  {statusLabel(model)}
+                </span>
+              ) : (
+                <span className={`status-dot ${model.status ?? 'modified'}`}
+                  role="img" aria-label={statusLabel(model)}
+                  title={statusLabel(model)} />
+              )}
               {model.lockedBy && (
                 <span className="badge">
                   {tr('editorDepth.locked')} · {model.lockedBy}

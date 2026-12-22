@@ -10,6 +10,7 @@ import {
   SendOutlined, TeamOutlined, UserOutlined, UsergroupAddOutlined,
 } from '@ant-design/icons';
 import type { Identity } from '../api/types';
+import { MODEL_TYPES } from '../api/design';
 import type { DesignModel } from '../api/design';
 import {
   governanceApi, GovApproval, GovBranch, GovChange, GovCommit, GovDiff,
@@ -144,11 +145,12 @@ export function DiffView({ changes }: { changes: GovChange[] }) {
   );
 }
 
-export function GovernancePanel({ identity, workspaceKey, appKey, models,
-  initialModel, open, onClose }: {
+export function GovernancePanel({ identity, workspaceKey, appKey, appName,
+  models, initialModel, open, onClose }: {
   identity: Identity;
   workspaceKey: string;
   appKey: string;
+  appName?: string;
   models: DesignModel[];
   initialModel?: DesignModel | null;
   open: boolean;
@@ -287,7 +289,7 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
     <Modal open={open} onCancel={onClose} footer={null}
       width="min(920px, calc(100vw - 24px))" className="gov-modal"
       title={<span><SafetyCertificateOutlined aria-hidden />{' '}
-        {tr('gov.title')} · {appKey}</span>}>
+        {tr('gov.title')} · {appName ?? appKey}</span>}>
       <Tabs activeKey={tab} onChange={setTab} items={[
         {
           key: 'diff',
@@ -300,7 +302,7 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
                   placeholder={tr('gov.selectModel')}
                   options={models.map((m) => ({
                     value: `${m.type}/${m.key}`,
-                    label: `${m.name} · ${m.type}`,
+                    label: `${m.name} · ${MODEL_TYPES.find((t) => t.type === m.type)?.label ?? m.type}`,
                   }))}
                   onChange={setModelId} />
                 <span className="muted">{tr('gov.from')}</span>
@@ -475,7 +477,7 @@ export function GovernancePanel({ identity, workspaceKey, appKey, models,
                           className={`gov-overview-model ${m.modelChange}`}>
                           {m.modelChange === 'added' ? '+'
                             : m.modelChange === 'deleted' ? '−' : '~'}{' '}
-                          {m.name} · {m.type}
+                          {m.name} · {MODEL_TYPES.find((t) => t.type === m.type)?.label ?? m.type}
                         </span>
                       ))}
                   </div>

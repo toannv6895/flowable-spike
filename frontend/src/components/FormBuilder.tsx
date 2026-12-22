@@ -56,10 +56,12 @@ import {
   paletteGroupOf,
   paletteIcon,
   parseSimpleCondition,
+  patchSection,
   previewDataFromValues,
   reconcilePreviewData,
   removeComponent,
   removeOutcome,
+  canvasDisplayText,
   searchPalette,
   shortPaletteLabel,
   SIMPLE_CONDITION_OPS,
@@ -131,7 +133,7 @@ function sectionListOf(component: FormComponent) {
 function sectionNoun(type: ComponentType): string {
   if (type === 'wizard') return tr('formBuilder.step');
   if (type === 'accordion') return tr('formBuilder.item');
-  return 'Tab';
+  return tr('formBuilder.tabSection');
 }
 
 /** Điểm thả: danh sách gốc (parentId null) hoặc trong container/tab. */
@@ -708,6 +710,9 @@ export function FormBuilder({
       <div className="builder-topbar">
         <div className="builder-topbar-title">
           <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
+          <span className="muted" style={{ fontSize: 12 }}>
+            {dirty ? tr('formBuilder.unsaved') : tr('formBuilder.saved')}
+          </span>
         </div>
         <div className="builder-topbar-tools">
           <BuilderModeToggle mode={mode} onMode={switchMode} />
@@ -725,7 +730,7 @@ export function FormBuilder({
                 onClick={() => setPreviewDevice(id)}>{icon}</IconBtn>
             ))}
           <span className="builder-topbar-sep" aria-hidden />
-          <IconBtn label={previewMode ? tr('formBuilder.backToEditing') : 'Preview'}
+          <IconBtn label={previewMode ? tr('formBuilder.backToEditing') : tr('common.preview')}
             active={previewMode} onClick={() => setPreviewMode((v) => !v)}>
             {previewMode ? <EyeInvisibleOutlined /> : <EyeOutlined />}</IconBtn>
           <IconBtn label={tr('formBuilder.formSettings')} active={settingsOpen}
@@ -777,11 +782,13 @@ export function FormBuilder({
             </div>
             {leftTab === 'tree' ? (
               <div className="builder-tree">
-                <input aria-label={tr('formBuilder.searchInTree')} className="builder-palette-search"
-                  placeholder={tr('common.search7bed')}
-                  value={treeQuery}
-                  onChange={(event) => setTreeQuery(event.target.value)} />
-                <Hint text={tr('formBuilder.dragANodeOntoAnotherNodeTo')} />
+                <div className="builder-search-row">
+                  <input aria-label={tr('formBuilder.searchInTree')} className="builder-palette-search"
+                    placeholder={tr('formBuilder.searchTreePlaceholder')}
+                    value={treeQuery}
+                    onChange={(event) => setTreeQuery(event.target.value)} />
+                  <Hint text={tr('formBuilder.dragANodeOntoAnotherNodeTo')} />
+                </div>
                 <button type="button"
                   className={`builder-tree-label builder-tree-root${selectedId === null ? ' selected' : ''}`}
                   onClick={() => { setSelectedId(null); setSettingsOpen(true); }}>
@@ -795,11 +802,13 @@ export function FormBuilder({
                 )}
               </div>
             ) : (<>
-            <input aria-label={tr('formBuilder.searchComponents')} className="builder-palette-search"
-              placeholder={tr('common.search7bed')}
-              value={paletteQuery}
-              onChange={(event) => setPaletteQuery(event.target.value)} />
-            <Hint text={tr('formBuilder.dragOrClickToAddCtrlZ')} />
+            <div className="builder-search-row">
+              <input aria-label={tr('formBuilder.searchComponents')} className="builder-palette-search"
+                placeholder={tr('formBuilder.searchPalettePlaceholder')}
+                value={paletteQuery}
+                onChange={(event) => setPaletteQuery(event.target.value)} />
+              <Hint text={tr('formBuilder.dragOrClickToAddCtrlZ')} />
+            </div>
             {PALETTE_GROUPS.map((group) => {
               const items = searchPalette(paletteQuery, modelType)
                 .filter((item) => paletteGroupOf(item.type) === group.id);
@@ -895,6 +904,7 @@ export function FormBuilder({
               parentId={null}
               depth={0}
               locale={locale}
+              currentUser={identity.user}
               selectedId={selectedId}
               dropTarget={dropTarget}
               dragType={dragPayload?.type ?? null}
@@ -946,21 +956,30 @@ export function FormBuilder({
               onExpand={() => setRightCollapsed(false)} />
           ) : (
           <div className="builder-properties">
-            <h3 style={{ marginTop: 0 }}>{tr('common.field')}</h3>
-            <input aria-label={tr('formBuilder.searchProperties')} className="builder-palette-search"
-              placeholder={tr('formBuilder.searchProperties1f1e')}
-              value={propQuery}
-              onChange={(event) => setPropQuery(event.target.value)} />
-            {selected ? (
+            <h3 style={{ marginTop: 0 }}>{tr('formBuilder.properties')}</h3>
+            {selected ? (<>
+              <input aria-label={tr('formBuilder.searchProperties')} className="builder-palette-search"
+                placeholder={tr('formBuilder.searchProperties1f1e')}
+                value={propQuery}
+                onChange={(event) => setPropQuery(event.target.value)} />
               <PropertyPanel
                 identity={identity}
+                locale={locale}
                 component={selected}
                 components={schema.components}
                 variables={variables.filter((v) => v !== selected.variable)}
                 onPatch={patchSelected}
               />
-            ) : (
-              <p className="muted">{tr('formBuilder.selectAComponent')}</p>
+            </>) : (
+              <div className="builder-properties-empty">
+                <p className="muted">{tr('formBuilder.selectAComponent')}</p>
+                {schema.components.length > 0 && (
+                  <button type="button" className="btn secondary builder-mini"
+                    onClick={() => setSelectedId(schema.components[0].id)}>
+                    {tr('formBuilder.selectFirstComponent')}
+                  </button>
+                )}
+              </div>
             )}
           </div>
           )}
@@ -1142,9 +1161,14 @@ export function FormBuilder({
       )}
 
       {previewMode && (<>
-      <div className="row" style={{ justifyContent: 'flex-end' }}>
-        <IconBtn label={tr('formBuilder.clearTestInput')} onClick={resetPreviewData}>
-          <DeleteOutlined /></IconBtn>
+      <div className="row builder-preview-head">
+        <span className="muted" style={{ fontSize: 12 }}>
+          {tr('common.preview')}
+        </span>
+        <button type="button" className="btn secondary builder-mini"
+          onClick={resetPreviewData}>
+          <DeleteOutlined aria-hidden /> {tr('formBuilder.clearTestInput')}
+        </button>
       </div>
       <div className={`builder-preview-frame device-${previewDevice}`}>
       <AntdFormView
@@ -1472,8 +1496,9 @@ function StyleEditor({ component, onPatch }: {
   );
 }
 
-function PropertyPanel({ identity, component, components, variables, onPatch }: {
+function PropertyPanel({ identity, locale, component, components, variables, onPatch }: {
   identity: Identity;
+  locale: Locale;
   component: FormComponent;
   components: FormComponent[];
   variables: string[];
@@ -1492,12 +1517,18 @@ function PropertyPanel({ identity, component, components, variables, onPatch }: 
   return (
     <div>
       <p className="muted" style={{ marginTop: 0 }}>
-        <span className="badge">{component.type}</span> <code>{component.id}</code>
+        <span className="badge">
+          {canvasDisplayText(resolveLabel(component.label, locale), identity.user)
+            || shortPaletteLabel(
+              PALETTE.find((item) => item.type === component.type)
+                ?? { type: component.type, label: { vi: component.type, en: component.type } },
+              locale)}
+        </span>
         {display && <Hint text={tr('formBuilder.displayDoesNotBindAVariableInto')} />}
       </p>
       <div className="builder-prop-tabs" role="tablist" aria-label={tr('formBuilder.propertyGroup')}>
-        {([['basic', tr('formBuilder.basic')], ['datasource', 'Datasource'],
-          ['condition', tr('common.condition')], ['validation', 'Validation'],
+        {([['basic', tr('formBuilder.basic')], ['datasource', tr('formBuilder.datasource')],
+          ['condition', tr('common.condition')], ['validation', tr('formBuilder.validationTab')],
           ['event', tr('formBuilder.event')], ['style', tr('formBuilder.display')],
           ['advanced', tr('common.advanced')]] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab"
@@ -1591,7 +1622,7 @@ function PropertyPanel({ identity, component, components, variables, onPatch }: 
       )}
       {(component.type === 'tabs' || component.type === 'wizard'
         || component.type === 'accordion') && (
-        <SectionsEditor component={component} onPatch={onPatch} />
+        <SectionsEditor component={component} variables={variables} onPatch={onPatch} />
       )}
       {component.type === 'modal' && (
         <div className="grid-2">
@@ -2873,8 +2904,9 @@ function DatasourceFieldMapping({ datasource, setDatasource }: {
   );
 }
 
-function SectionsEditor({ component, onPatch }: {
+function SectionsEditor({ component, variables, onPatch }: {
   component: FormComponent;
+  variables: string[];
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
   const noun = sectionNoun(component.type);
@@ -2888,7 +2920,8 @@ function SectionsEditor({ component, onPatch }: {
     <div className="field">
       <label>{noun} <Hint text={tr('formBuilder.dragComponentsIntoEachOnTheCanvas', [noun.toLowerCase()])} /></label>
       {sections.map((section, index) => (
-        <div key={index} className="builder-option">
+        <div key={index}>
+        <div className="builder-option">
           <input aria-label={`Label ${noun} VI`} placeholder={tr('common.labelVI')}
             value={localizedValue(section.label, 'vi')}
             onChange={(event) => setSections(sections.map((t, i) => i === index
@@ -2906,6 +2939,38 @@ function SectionsEditor({ component, onPatch }: {
           <IconBtn label={tr('common.delete0034', [noun.toLowerCase()])} danger
             onClick={() => setSections(sections.filter((_, i) => i !== index))}>
             <DeleteOutlined /></IconBtn>
+        </div>
+        {/* ui-3: điều kiện từng mục — runtime đã tôn trọng
+            visibleWhen/enabledWhen/disabled, editor sửa được tại đây. */}
+        <div style={{ marginLeft: 12 }}>
+          <ConditionEditor
+            title={`${noun} ${index + 1} — ${tr('formBuilder.showWhen')}`}
+            hint="visibleWhen" condition={section.visibleWhen}
+            variables={variables}
+            onChange={(condition) => {
+              const patch = patchSection(component, index,
+                { visibleWhen: condition });
+              if (patch) onPatch(patch);
+            }} />
+          <ConditionEditor
+            title={`${noun} ${index + 1} — ${tr('formBuilder.enableWhen')}`}
+            hint="enabledWhen" condition={section.enabledWhen}
+            variables={variables}
+            onChange={(condition) => {
+              const patch = patchSection(component, index,
+                { enabledWhen: condition });
+              if (patch) onPatch(patch);
+            }} />
+          <label className="builder-check">
+            <input type="checkbox" checked={Boolean(section.disabled)}
+              onChange={(event) => {
+                const patch = patchSection(component, index,
+                  { disabled: event.target.checked || undefined });
+                if (patch) onPatch(patch);
+              }} />
+            {`${noun} ${index + 1} — ${tr('formBuilder.disabled')}`}
+          </label>
+        </div>
         </div>
       ))}
       <IconBtn label={tr('common.add7904', [noun.toLowerCase()])}
@@ -3515,6 +3580,7 @@ interface BuilderListProps {
   listKey?: 'components' | 'detailComponents';
   depth: number;
   locale: Locale;
+  currentUser?: string;
   selectedId: string | null;
   dropTarget: DropTarget | null;
   dragType: ComponentType | null;
@@ -3742,11 +3808,11 @@ function BuilderItem(props: BuilderListProps & {
     >
       {resizingSpan !== null ? (
         <span className="builder-span-badge">
-          {offset > 0 ? `offset ${offset} · ` : ''}{resizingSpan}/12
+          {offset > 0 ? `${tr('formBuilder.offset')} ${offset} · ` : ''}{resizingSpan}/12
         </span>
       ) : isSelected && props.showGrid ? (
         <span className="builder-span-badge">
-          {offset > 0 ? `offset ${offset} · ` : ''}span {span}/12
+          {offset > 0 ? `${tr('formBuilder.offset')} ${offset} · ` : ''}{span}/12
         </span>
       ) : null}
       {editingLabel !== null ? (
@@ -3770,11 +3836,12 @@ function BuilderItem(props: BuilderListProps & {
             event.stopPropagation();
             setEditingLabel(resolveLabel(component.label, locale));
           }}>
-          {resolveLabel(component.label, locale) || '—'}
+          {canvasDisplayText(resolveLabel(component.label, locale),
+            props.currentUser) || '—'}
           {component.required ? ' *' : ''}
         </span>
       )}
-      <CanvasMock component={component} locale={locale} />
+      <CanvasMock component={component} locale={locale} currentUser={props.currentUser} />
       {isSelected && (
         <span className="builder-floating-toolbar" role="toolbar"
           aria-label={tr('formBuilder.componentActions')}>
@@ -3821,9 +3888,9 @@ function BuilderItem(props: BuilderListProps & {
           {sectionListOf(component).map((section, sectionIdx) => (
             <div key={sectionIdx} style={{ marginBottom: 8 }}>
               <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
-                {sectionNoun(component.type)}:{' '}
-                {resolveLabel(section.label, locale)
-                  || `(${sectionNoun(component.type).toLowerCase()} ${sectionIdx + 1})`}
+                {canvasDisplayText(resolveLabel(section.label, locale),
+                  props.currentUser)
+                  || `${sectionNoun(component.type)} ${sectionIdx + 1}`}
               </div>
               <BuilderList
                 {...props}
@@ -3859,10 +3926,18 @@ function BuilderItem(props: BuilderListProps & {
   );
 }
 
-/** Mock WYSIWYG gọn trên canvas: gợi hình control thật, không thay preview antd. */
-function CanvasMock({ component, locale }: { component: FormComponent; locale: Locale }) {
-  const label = resolveLabel(component.label, locale);
-  const placeholder = resolveLabel(component.placeholder, locale) || label;
+/** Mock WYSIWYG gọn trên canvas: gợi hình control thật, không thay preview antd.
+ *  Canvas = preview = runtime về nhãn/trạng thái (sổ tay §4): radio hiện
+ *  nhãn lựa chọn, switch là công tắc, progress có %, badge đủ tương phản,
+ *  KPI/chart không lặp nhãn làm placeholder, binding không lộ biến thô. */
+function CanvasMock({ component, locale, currentUser }: {
+  component: FormComponent; locale: Locale; currentUser?: string;
+}) {
+  const label = canvasDisplayText(resolveLabel(component.label, locale), currentUser);
+  const placeholder = canvasDisplayText(
+    resolveLabel(component.placeholder, locale), currentUser) || label;
+  const options = component.datasource && 'options' in component.datasource
+    ? component.datasource.options : [];
   switch (component.type) {
     case 'heading':
       return (
@@ -3872,14 +3947,40 @@ function CanvasMock({ component, locale }: { component: FormComponent; locale: L
     case 'label': case 'textDisplay':
       return (
         <span className={componentClassName(component, 'builder-mock')}
-          style={componentCssStyle(component.style)}>{label}</span>
+          style={componentCssStyle(component.style)}>
+          {canvasDisplayText(resolveLabel(component.text, locale), currentUser) || label}
+        </span>
       );
     case 'divider': return <span className="builder-mock mock-divider" aria-hidden />;
     case 'blankSpace': return <span className="builder-mock muted">{tr('common.empty')}</span>;
-    case 'checkbox': case 'switch':
-      return <span className="builder-mock">{component.type === 'checkbox' ? '☑' : '⏻'} {label}</span>;
+    case 'checkbox':
+      return (
+        <span className="builder-mock mock-check">
+          <span className="mock-checkbox" aria-hidden /> {label}
+        </span>
+      );
+    case 'switch':
+      return (
+        <span className="builder-mock mock-check">
+          <span className="mock-switch" aria-hidden><i /></span> {label}
+        </span>
+      );
     case 'radio': case 'checkboxGroup':
-      return <span className="builder-mock">{component.type === 'radio' ? '◉ ○ ○' : '☑ ☐ ☐'}</span>;
+      return (
+        <span className="builder-mock mock-options">
+          {(options.length > 0 ? options.slice(0, 4) : [null, null]).map(
+            (option, index) => (
+              <span key={index} className="mock-option">
+                <span aria-hidden>{component.type === 'radio'
+                  ? (index === 0 ? '◉' : '○')
+                  : (index === 0 ? '☑' : '☐')}</span>{' '}
+                {option
+                  ? canvasDisplayText(resolveLabel(option.label, locale), currentUser)
+                  : '…'}
+              </span>
+            ))}
+        </span>
+      );
     case 'select': case 'multiSelect': case 'userPicker': case 'person':
     case 'groupOfPeople': case 'dataObjectSelect': case 'serviceModelSelect':
       return <span className="builder-mock mock-input">{placeholder} ▾</span>;
@@ -3890,7 +3991,7 @@ function CanvasMock({ component, locale }: { component: FormComponent; locale: L
       return <span className="builder-mock mock-input">{component.type === 'slider' ? '●──────' : placeholder}</span>;
     case 'password': return <span className="builder-mock mock-input">••••••••</span>;
     case 'file': case 'signature':
-      return <span className="builder-mock mock-dashed">{component.type === 'file' ? '⇪ File' : tr('formBuilder.sign')}</span>;
+      return <span className="builder-mock mock-dashed">{component.type === 'file' ? `⇪ ${tr('formBuilder.file')}` : tr('formBuilder.sign')}</span>;
     case 'button': case 'actionButton': case 'createInstanceButton':
     case 'userEventListenerButton': case 'expressionButton': case 'serviceButton':
     case 'modal':
@@ -3898,33 +3999,68 @@ function CanvasMock({ component, locale }: { component: FormComponent; locale: L
         <span className={mockButtonClass(component)}
           style={componentCssStyle(component.style)}>
           {component.type === 'modal'
-            ? resolveLabel(component.triggerLabel ?? component.label, locale)
+            ? canvasDisplayText(
+              resolveLabel(component.triggerLabel ?? component.label, locale),
+              currentUser)
             : label}
         </span>
       );
     case 'link': return <span className="builder-mock mock-link">{label} ↗</span>;
     case 'badge':
       return (
-        <span className={componentClassName(component, 'badge info')}
-          style={componentCssStyle(component.style)}>
-          {resolveLabel(component.text, locale) || label}
+        <span className="builder-mock mock-badge-row">
+          {label && <span className="mock-badge-label">{label}</span>}
+          <span className={componentClassName(
+            component, `badge ${component.level ?? 'info'}`)}
+            style={componentCssStyle(component.style)}>
+            {canvasDisplayText(resolveLabel(component.text, locale), currentUser) || label}
+          </span>
         </span>
       );
     case 'alert':
       return (
         <span className={componentClassName(component, 'builder-mock mock-alert')}
           style={componentCssStyle(component.style)}>
-          ! {resolveLabel(component.text, locale) || label}
+          ! {canvasDisplayText(resolveLabel(component.text, locale), currentUser) || label}
         </span>
       );
-    case 'progress': return <span className="builder-mock mock-progress"><i style={{ width: `${component.value ?? 40}%` }} /></span>;
+    case 'progress': {
+      const value = Math.max(0, Math.min(100, component.value ?? 40));
+      return (
+        <span className="builder-mock mock-progress-row">
+          <span className="mock-progress"><i style={{ width: `${value}%` }} /></span>
+          <span className="mock-progress-value">{value}%</span>
+        </span>
+      );
+    }
     case 'image': case 'imageGallery': case 'documentGallery':
       return <span className="builder-mock mock-dashed">▣ {label}</span>;
-    case 'chart': return <span className="builder-mock">▂▄▆ {label}</span>;
+    case 'kpi':
+      // Canvas = runtime khi chưa có dữ liệu: empty state trung tính,
+      // không số giả (finding form-page-qa-ui-2, sổ tay §2/§5.9).
+      return (
+        <span className="builder-mock mock-empty-data">
+          <span className="mock-kpi">—</span>
+          <span className="muted">{tr('common.noData')}</span>
+        </span>
+      );
+    case 'chart':
+      // Không vẽ cột giả không trục: cùng empty state với runtime.
+      return (
+        <span className="builder-mock mock-empty-data">
+          <span aria-hidden>▥</span>
+          <span className="muted">{tr('form.noChartData')}</span>
+        </span>
+      );
     case 'taskList': case 'processList': case 'caseList': case 'queryTable':
     case 'dataObjectTable': case 'serviceModelTable': case 'list':
-    case 'textList': case 'attachmentList':
+    case 'textList': case 'attachmentList': case 'datatable':
       return <span className="builder-mock mock-table" aria-hidden><i /><i /><i /></span>;
+    case 'subform': case 'panel': case 'tabs': case 'wizard':
+    case 'accordion': case 'masterDetail':
+      // Container: nội dung con lồng bên dưới là hình thật; mock lặp nhãn
+      // chỉ làm canvas khác preview/runtime.
+      return null;
     default:
       return isDisplayComponent(component.type)
         ? <span className="builder-mock">{label}</span>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BpmnGraph } from './model';
-import { BpmnSimulation, evalCondition } from './simulation';
+import { BpmnSimulation, evalCondition, isInvalidCondition } from './simulation';
 
 const graph: BpmnGraph = {
   nodes: [
@@ -40,7 +40,7 @@ describe('BpmnSimulation', () => {
     expect(sim.state.visitedNodes).toContain('task');
     expect(sim.state.visitedNodes).toContain('end');
     expect(sim.state.visitedNodes).not.toContain('reject');
-    expect(sim.state.log.some((l) => l.note.includes('Join 2/2'))).toBe(true);
+    expect(sim.state.log.some((l) => l.note.includes('Gộp 2/2'))).toBe(true);
   });
 
   it('gateway không rõ condition thì chờ chọn path', () => {
@@ -182,5 +182,32 @@ describe('BpmnSimulation boundary/timer trigger', () => {
     for (let i = 0; i < 6 && !sim.state.done; i += 1) sim.step();
     expect(sim.state.done).toBe(true);
     expect(sim.state.visitedNodes).toContain('auditLoan');
+  });
+  it('condition hỏng: cảnh báo rõ thay vì treo awaitingChoice lặng (runtime-4)', () => {
+    expect(isInvalidCondition('${amount >>== }')).toBe(true);
+    expect(isInvalidCondition('amount.')).toBe(true);
+    expect(isInvalidCondition('a..b')).toBe(true);
+    expect(isInvalidCondition("${outcome == 'approve'}")).toBe(false);
+    expect(isInvalidCondition('a.b.c')).toBe(false);
+    const badGraph: BpmnGraph = {
+      nodes: [
+        { id: 'start', type: 'startEvent', label: 'Start', x: 0, y: 0, props: {} },
+        { id: 'gw', type: 'exclusiveGateway', label: 'OK?', x: 100, y: 0, props: {} },
+        { id: 'endA', type: 'endEvent', label: 'A', x: 200, y: 0, props: {} },
+        { id: 'endB', type: 'endEvent', label: 'B', x: 200, y: 100, props: {} },
+      ],
+      edges: [
+        { id: 'f1', source: 'start', target: 'gw' },
+        { id: 'fA', source: 'gw', target: 'endA', condition: '${amount >>== }' },
+        { id: 'fB', source: 'gw', target: 'endB', condition: '${amount <<== }' },
+      ],
+    };
+    const sim = new BpmnSimulation(badGraph, { amount: 5 });
+    sim.step(); // start -> gw
+    sim.step(); // gw: condition hỏng
+    expect(sim.state.awaitingChoice).not.toBeNull();
+    expect(sim.state.warnings.length).toBeGreaterThan(0);
+    expect(sim.state.log.some((entry) =>
+      entry.note.includes('>>=='))).toBe(true);
   });
 });

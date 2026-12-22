@@ -329,11 +329,9 @@ export function AssignmentTargetPicker({
                 : /target requires key/.test(warning)
                   ? tr('assignment.targetRequiresKey') : warning;
               return (
-              <Tooltip key={warning} title={text}>
-                <span className="badge warning" role="img" aria-label={text}>
-                  <WarningOutlined aria-hidden />
-                </span>
-              </Tooltip>);
+              <span key={warning} className="badge warning assignment-warning">
+                <WarningOutlined aria-hidden /> {text}
+              </span>);
             })}
           </span>
         </div>

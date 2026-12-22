@@ -59,6 +59,60 @@ function text(
   return el;
 }
 
+/**
+ * Wrap nhãn node theo bề rộng tối đa (ước lượng ký tự ~0.55×font):
+ * nhãn dài xuống dòng trong node, quá maxLines thì ellipsis dòng
+ * cuối — không tràn một dòng che gateway/canvas (runtime-1, sổ tay
+ * §5.5). Nhãn đầy đủ nằm ở <title> (tooltip) của wrappedText.
+ */
+export function wrapLabelLines(
+  value: string, maxWidth: number, size = 12, maxLines = 3,
+): string[] {
+  const maxChars = Math.max(4, Math.floor(maxWidth / (size * 0.55)));
+  const words = String(value || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const chunks = word.length > maxChars
+      ? word.match(new RegExp(`.{1,${maxChars}}`, 'g')) ?? [word]
+      : [word];
+    for (const chunk of chunks) {
+      if (!line) line = chunk;
+      else if (line.length + 1 + chunk.length <= maxChars) {
+        line += ` ${chunk}`;
+      } else {
+        lines.push(line);
+        line = chunk;
+      }
+    }
+  }
+  if (line) lines.push(line);
+  if (lines.length <= maxLines) return lines;
+  const kept = lines.slice(0, maxLines);
+  kept[maxLines - 1] = `${kept[maxLines - 1].slice(0, maxChars - 1)}…`;
+  return kept;
+}
+
+function wrappedText(
+  parent: SVGElement, value: string, cx: number, cy: number,
+  maxWidth: number, size = 12, maxLines = 3, centerY = true,
+): void {
+  const lines = wrapLabelLines(value, maxWidth, size, maxLines);
+  const lineHeight = size + 2;
+  const startY = centerY
+    ? cy - ((lines.length - 1) * lineHeight) / 2
+    : cy;
+  lines.forEach((line, i) => {
+    const el = text(parent, line, cx, startY + i * lineHeight, size);
+    if (lines.join(' ') !== String(value || '').trim()) {
+      const title = svgCreate('title');
+      title.textContent = value;
+      svgAppend(el, title);
+    }
+  });
+}
+
 function shapeEl(
   parent: SVGElement, tag: string, attrs: Record<string, string | number>,
 ): SVGElement {
@@ -239,7 +293,7 @@ class Renderer extends BaseRenderer {
             fill: STROKE,
           });
         }
-        text(g, label, w / 2, h + 14, 11);
+        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
         break;
       }
       case 'dataObject': {
@@ -247,7 +301,7 @@ class Renderer extends BaseRenderer {
           d: `M 2 2 L ${w-14} 2 L ${w-2} 14 L ${w-2} ${h-2} L 2 ${h-2} Z`,
         });
         shapeEl(g, 'path', { d: `M ${w-14} 2 L ${w-14} 14 L ${w-2} 14`, fill: 'none' });
-        text(g, label, w / 2, h + 14, 11);
+        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
         if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 20, 10);
         if (props.isCollection) collectionMarker(g, w, h);
         break;
@@ -271,7 +325,7 @@ class Renderer extends BaseRenderer {
         shapeEl(g, 'path', {
           d: `M 2 22 A ${w / 2 - 2} 9 0 0 0 ${w - 2} 22`, fill: 'none',
         });
-        text(g, label, w / 2, h + 14, 11);
+        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
         if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 24, 10);
         if (props.isCollection) collectionMarker(g, w, h);
         break;
@@ -295,7 +349,7 @@ class Renderer extends BaseRenderer {
         shapeEl(g, 'path', {
           d: arrow, fill: el.type === 'dataOutput' ? STROKE : FILL,
         });
-        text(g, label, w / 2, h + 14, 11);
+        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
         if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 20, 10);
         if (props.isCollection) collectionMarker(g, w, h);
         break;
@@ -305,7 +359,7 @@ class Renderer extends BaseRenderer {
           x: 0, y: 0, width: w, height: h, rx: 14, fill: 'none',
           'stroke-dasharray': '8 5 2 5',
         });
-        text(g, label, w / 2, h + 14, 11);
+        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
         break;
       }
       case 'choreographyTask':
@@ -411,7 +465,7 @@ class Renderer extends BaseRenderer {
           shapeEl(g, 'path', { d: `M ${w/2-6} ${h/2-6} L ${w/2+6} ${h/2+6} M ${w/2+6} ${h/2-6} L ${w/2-6} ${h/2+6}`, fill: 'none' });
         }
         shapeEl(g, 'path', { d: marker, fill: 'none', 'stroke-width': 2.5 });
-        text(g, label, w / 2, h + 14, 11);
+        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
         break;
       }
       case 'subProcess':
@@ -482,7 +536,7 @@ class Renderer extends BaseRenderer {
                         : el.type === 'manualTask' ? '✋' : '⚙';
           text(g, glyph, 16, 22, 15);
         }
-        text(g, label, w / 2, h / 2 + 4, 12);
+        wrappedText(g, label, w / 2, h / 2 + 4, Math.max(40, w - 16), 12, 3);
         // No reference key under the label: canvas stays minimal,
         // form/service/SLA detail lives in the properties panel.
         if (props.loopType === 'standard') {
@@ -522,8 +576,12 @@ class Renderer extends BaseRenderer {
         });
         svgAppend(g, head);
       }
-      const label = el.name || el.condition;
-      if (label) {
+      const conditionText = el.condition
+        ? String(el.condition).trim()
+          .replace(/^\$\{([\s\S]*)\}$/, '$1').trim()
+        : '';
+      const label = el.name || '';
+      if (label || conditionText) {
         // Midpoint of the whole polyline, not the last segment, so
         // the label does not sit on the target gateway/node.
         let total = 0;
@@ -545,7 +603,25 @@ class Renderer extends BaseRenderer {
           }
           remaining -= lengths[i];
         }
-        text(g, label, mid.x, mid.y - 6, 11);
+        if (label) wrappedText(g, label, mid.x, mid.y - 6, 140, 11, 2);
+        if (conditionText) {
+          const shown = conditionText.length > 34
+            ? `${conditionText.slice(0, 33)}…` : conditionText;
+          const w = shown.length * 6.4 + 12;
+          const pill = shapeEl(g, 'rect', {
+            x: mid.x - w / 2, y: mid.y + (label ? 2 : -27),
+            width: w, height: 17, rx: 8,
+          });
+          svgAttr(pill, { fill: '#fff', stroke: '#9db4bf' });
+          const title = svgCreate('title');
+          title.textContent = el.condition;
+          svgAppend(pill, title);
+          const conditionLabel = text(
+            g, shown, mid.x, mid.y + (label ? 14 : -15), 11);
+          conditionLabel.setAttribute('style',
+            'fill:#24313a;font-size:11px;font-family:sans-serif;'
+            + 'text-anchor:middle');
+        }
       }
     }
     return g;
@@ -720,6 +796,8 @@ export interface BpmnCanvasEditor {
   zoomBy: (factor: number) => void;
   getGraph: () => BpmnGraph;
   setSimulationMarkers: (active: string[], visited: string[], edges: string[]) => void;
+  /** Highlight element-search matches on the canvas. */
+  setSearchMarkers: (ids: string[]) => void;
   setDiffMarkers: (add: string[], change: string[],
     ghosts?: BpmnDiffGhost[]) => void;
   focusDiffElement: (id: string) => void;
@@ -768,6 +846,7 @@ export function createBpmnEditor(
       const entries: any = {
         connect: {
           group: 'connect', className: 'bpmn-pad bpmn-pad-connect',
+          html: `<div class="entry bpmn-pad bpmn-pad-connect" draggable="true"><span>${tr('bpmn.contextConnect')}</span></div>`,
           title: tr('bpmn.connectFlowDrag'),
           action: {
             dragstart: (event: Event) => connect.start(event, element),
@@ -776,21 +855,25 @@ export function createBpmnEditor(
         },
         appendTask: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-task',
+          html: `<div class="entry bpmn-pad bpmn-pad-append-task" draggable="true"><span>${tr('bpmn.contextTask')}</span></div>`,
           title: tr('bpmn.addSequentialUserTask'),
           action: { click: () => append(element, 'userTask') },
         },
         appendGateway: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-gateway',
+          html: `<div class="entry bpmn-pad bpmn-pad-append-gateway" draggable="true"><span>${tr('bpmn.contextGateway')}</span></div>`,
           title: tr('bpmn.addSequentialGateway'),
           action: { click: () => append(element, 'exclusiveGateway') },
         },
         appendEnd: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-end',
+          html: `<div class="entry bpmn-pad bpmn-pad-append-end" draggable="true"><span>${tr('bpmn.contextEnd')}</span></div>`,
           title: tr('bpmn.addSequentialEnd'),
           action: { click: () => append(element, 'endEvent') },
         },
         duplicate: {
-          group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate', title: tr('common.duplicate'),
+          group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate',
+          html: `<div class="entry bpmn-pad bpmn-pad-duplicate" draggable="true"><span>${tr('common.duplicate')}</span></div>`, title: tr('common.duplicate'),
           action: {
             click: () => {
               const copy = elementFactory.createShape({
@@ -807,7 +890,8 @@ export function createBpmnEditor(
           },
         },
         delete: {
-          group: 'edit', className: 'bpmn-pad bpmn-pad-delete', title: tr('common.deletec58b'),
+          group: 'edit', className: 'bpmn-pad bpmn-pad-delete',
+          html: `<div class="entry bpmn-pad bpmn-pad-delete" draggable="true"><span>${tr('common.deletec58b')}</span></div>`, title: tr('common.deletec58b'),
           action: { click: () => modeling.removeElements([element]) },
         },
       };
@@ -1077,7 +1161,49 @@ export function createBpmnEditor(
     redo: () => commandStack.redo(),
     canUndo: () => commandStack.canUndo(),
     canRedo: () => commandStack.canRedo(),
-    zoomFit: () => canvas.zoom('fit-viewport'),
+    zoomFit: () => {
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      if (!width || !height) return;
+      let minX = Infinity; let minY = Infinity;
+      let maxX = -Infinity; let maxY = -Infinity;
+      elementRegistry.forEach((el: any) => {
+        if (!el.type || el.waypoints || el.diffGhost
+          || typeof el.x !== 'number') return;
+        // Nhãn dưới node (event/gateway) căn giữa, có thể rộng hơn
+        // shape: tính cả nửa bề rộng nhãn đã wrap (tối đa 120) để
+        // node cuối không bị mép canvas cắt nhãn (ui-5).
+        const labelHalf = Math.min(60,
+          String(el.name || '').length * 3.1);
+        const cx = el.x + (el.width || 0) / 2;
+        minX = Math.min(minX, el.x, cx - labelHalf);
+        minY = Math.min(minY, el.y);
+        maxX = Math.max(maxX, el.x + (el.width || 0), cx + labelHalf);
+        maxY = Math.max(maxY, el.y + (el.height || 0) + 32);
+      });
+      if (!Number.isFinite(minX)) {
+        canvas.zoom('fit-viewport');
+        return;
+      }
+      const pad = 24;
+      // Fit the whole graph at every width, mobile included: a
+      // minimum readable scale anchored at the start hid the rest
+      // of the process off-canvas with no cue it existed
+      // (ui-fresh-3). The user can zoom in from the full picture.
+      const scale = Math.min(
+        (width - pad * 2) / Math.max(1, maxX - minX),
+        (height - pad * 2) / Math.max(1, maxY - minY),
+        1.15,
+      );
+      const viewWidth = width / scale;
+      const viewHeight = height / scale;
+      canvas.viewbox({
+        x: (minX + maxX) / 2 - viewWidth / 2,
+        y: (minY + maxY) / 2 - viewHeight / 2,
+        width: viewWidth,
+        height: viewHeight,
+      });
+    },
     zoomBy: (factor) => canvas.zoom(Math.min(3, Math.max(0.2, canvas.zoom() * factor))),
     getGraph() {
       const nodes: BpmnNode[] = [];
@@ -1158,6 +1284,14 @@ export function createBpmnEditor(
         } else if (visited.includes(el.id)) {
           canvas.addMarker(el, 'sim-visited');
         }
+      });
+    },
+    setSearchMarkers(ids) {
+      const wanted = new Set(ids);
+      elementRegistry.forEach((el: any) => {
+        if (!el.type || el.waypoints) return;
+        canvas.removeMarker(el, 'search-hit');
+        if (wanted.has(el.id)) canvas.addMarker(el, 'search-hit');
       });
     },
     setDiffMarkers(add, change, ghosts = []) {

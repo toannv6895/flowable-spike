@@ -151,6 +151,11 @@ const TYPE_LABEL = {
   get: (type: ModelType) => MODEL_TYPES.find((t) => t.type === type)?.label,
 };
 
+/** Seed workspace keeps its stored name; only the default label localizes. */
+function workspaceLabel(name: string): string {
+  return name === 'Default Workspace' ? tr('design.defaultWorkspace') : name;
+}
+
 type Screen = 'home' | 'scope' | 'app' | 'editor';
 
 interface RecentEntry {
@@ -176,7 +181,7 @@ const QUICK_CREATE: { type: ModelType; label: string }[] = [
 ];
 
 function describe(e: unknown): string {
-  return e instanceof ApiError ? `${e.errorCode}: ${e.message}` : describeError(e);
+  return e instanceof ApiError ? e.message : describeError(e);
 }
 
 export function DesignShell({ identity, utility, onUtilityChange,
@@ -190,6 +195,31 @@ export function DesignShell({ identity, utility, onUtilityChange,
   const [workspaces, setWorkspaces] = useState<DesignWorkspace[]>([]);
   const [apps, setApps] = useState<DesignApp[]>([]);
   const [models, setModels] = useState<DesignModel[]>([]);
+  // EXP-W5-4: app tiles count models of EVERY app in the workspace,
+  // but `models` is scoped to the selected app, so other apps read
+  // "0 models". Counts come from a workspace-wide model list
+  // (latest per type/key, every status), keyed by workspace.
+  const [appModelCounts, setAppModelCounts] = useState<{
+    workspaceKey: string; counts: Record<string, number>;
+  } | null>(null);
+  const refreshAppModelCounts = useCallback(async (wsKey: string) => {
+    if (!wsKey) { setAppModelCounts(null); return; }
+    try {
+      const all = await designApi.listModels(identity, {
+        workspaceKey: wsKey,
+      });
+      const counts: Record<string, number> = {};
+      for (const m of all) {
+        if (m.workspaceKey === wsKey) {
+          counts[m.appKey] = (counts[m.appKey] ?? 0) + 1;
+        }
+      }
+      setAppModelCounts({ workspaceKey: wsKey, counts });
+    } catch {
+      // Keep the previous counts; the scoped list error surfaces
+      // through loadError/refresh paths.
+    }
+  }, [identity]);
   const [workspaceKey, setWorkspaceKey] = useState('');
   const [appKey, setAppKey] = useState('');
   // App package của app đang chọn (deploy/rollback toàn app).
@@ -218,7 +248,11 @@ export function DesignShell({ identity, utility, onUtilityChange,
       toastSuccess(action === 'deploy'
         ? tr('design.appPackageDeployedV', [result.packageVersion])
           + (count != null ? ` (${count} model)` : '')
-        : tr('design.appPackageRolledBackToV', [result.packageVersion]));
+        // R1: "rolled back to vX" names the source version restored,
+        // not the new package version just stored.
+        : tr('design.appPackageRolledBackToV', [
+            (result as { sourceVersion?: number }).sourceVersion
+              ?? result.packageVersion]));
       setPackageInfo((current) => ({
         currentVersion: result.packageVersion,
         versions: current?.versions ?? [],
@@ -230,8 +264,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
     } catch (e) {
       // 403 = thiếu quyền deploy/rollback: toast riêng, không nuốt lỗi.
       if (e instanceof FormApiError && e.status === 403) {
-        toastError(tr('design.noPermission', [action === 'deploy' ? 'deploy' : 'rollback'])
-          + ` app package (403): ${e.message}`);
+        toastError(tr('design.noPermission', [action === 'deploy'
+          ? tr('design.packageDeployShort')
+          : tr('design.packageRollbackShort')]) + `: ${e.message}`);
       } else {
         toastError(describe(e));
       }
@@ -359,12 +394,12 @@ export function DesignShell({ identity, utility, onUtilityChange,
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setQuickOpen(true);
+        if (!creating) setQuickOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [creating]);
 
   // Hash đổi trong tab đang mở (dán deep-link, sửa tay, back/forward):
   // mở đúng model hash chỉ tới, không đứng yên màn cũ (§5.7). Model
@@ -434,6 +469,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
         appKey: aKey || undefined,
       });
       setModels(list);
+      void refreshAppModelCounts(wsKey);
       setSelected((current) => current
         ? list.find((m) => m.key === current.key && m.type === current.type) ?? current
         : null);
@@ -580,6 +616,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
         appKey: aKey || undefined,
       });
       setModels(list);
+      void refreshAppModelCounts(wsKey);
     } catch (e) {
       setLoadError(describe(e));
     }
@@ -631,10 +668,6 @@ export function DesignShell({ identity, utility, onUtilityChange,
               logs: tr('common.logs'), import: tr('design.importOpenAPI') }[utility]}
           </button>
           <span className="design-quick-btn">
-            <IconBtn label={tr('common.refresh')} disabled={loading}
-              onClick={() => void refresh()}>
-              <ReloadOutlined spin={loading} />
-            </IconBtn>
             <IconBtn label={tr('design.quickSearchCtrlK')} onClick={() => setQuickOpen(true)}>
               <SearchOutlined />
             </IconBtn>
@@ -678,22 +711,23 @@ export function DesignShell({ identity, utility, onUtilityChange,
           identity={identity}
           workspaceKey={workspaceKey}
           appKey={appKey}
+          appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
           models={models}
           initialModel={governanceModel}
           open={governanceOpen}
           onClose={() => setGovernanceOpen(false)}
         />
-        {screen !== 'home' && screen !== 'editor' && showBreadcrumb([
+        {screen !== 'home' && showBreadcrumb([
           { key: 'home', label: tr('common.home') },
           { key: 'workspace', label: workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey },
-          ...(screen === 'app'
+          ...((screen === 'app' || screen === 'editor')
             ? [{ key: 'app', label: apps.find((a) => a.key === appKey)?.name ?? appKey }] : []),
         ]) && (
         <div className="design-breadcrumb" aria-label={tr('design.breadcrumb')}>
           {breadcrumbSegments([
             { key: 'home', label: tr('common.home') },
-            { key: 'workspace', label: workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey },
-            ...(screen === 'app'
+            { key: 'workspace', label: workspaceLabel(workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey) },
+            ...((screen === 'app' || screen === 'editor')
               ? [{ key: 'app', label: apps.find((a) => a.key === appKey)?.name ?? appKey }] : []),
           ]).map((segment, index) => (
             <Fragment key={segment.key}>
@@ -710,10 +744,6 @@ export function DesignShell({ identity, utility, onUtilityChange,
             </Fragment>
           ))}
           <span className="design-quick-btn">
-            <IconBtn label={tr('common.refresh')} disabled={loading}
-              onClick={() => void refresh()}>
-              <ReloadOutlined spin={loading} />
-            </IconBtn>
             <IconBtn label={tr('design.quickSearchCtrlK')} onClick={() => setQuickOpen(true)}>
               <SearchOutlined />
             </IconBtn>
@@ -723,6 +753,17 @@ export function DesignShell({ identity, utility, onUtilityChange,
 
         {screen === 'home' && (
           <section className="design-home" aria-label={tr('design.designHome')}>
+            <div className="design-home-head">
+              <h2>{tr('design.designHome')}</h2>
+              <button type="button" className="btn"
+                onClick={() => {
+                  setScreen('scope');
+                  setCreatingScope('workspace');
+                  setScopeKey(''); setScopeName('');
+                }}>
+                <PlusOutlined aria-hidden /> {tr('design.workspace')}
+              </button>
+            </div>
             <div className="design-home-grid">
               <button type="button" className="design-home-tile"
                 onClick={() => setScreen('scope')}>
@@ -796,7 +837,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
           <section className="design-scope" aria-label={tr('design.workspacesAndApplications')}>
             <div className="design-scope-head">
               <h2>{tr('design.workspace')}</h2>
-              <button type="button" className="btn"
+              <button type="button" className="btn secondary"
                 onClick={() => { setCreatingScope('workspace'); setScopeKey(''); setScopeName(''); }}>
                 <PlusOutlined aria-hidden /> {tr('design.workspace')}
               </button>
@@ -828,7 +869,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
                   onClick={() => void selectApp(a.key)}>
                   <LayoutOutlined aria-hidden />
                   <span>{a.name}</span>
-                  <small>{models.filter((m) => m.appKey === a.key).length} {tr('design.model').toLowerCase()}</small>
+                  <small>{appModelCounts?.workspaceKey === workspaceKey
+                    ? (appModelCounts.counts[a.key] ?? 0)
+                    : models.filter((m) => m.appKey === a.key).length} {tr('design.model').toLowerCase()}</small>
                 </button>
               ))}
               {visibleApps.length === 0 && (
@@ -869,10 +912,17 @@ export function DesignShell({ identity, utility, onUtilityChange,
               )}
             </div>
             {creating && (
-              <div style={{ marginTop: 8 }}>
+              <div style={{ marginTop: 8 }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setCreating(false);
+                  }
+                }}>
                 <div className="field">
-                  <label htmlFor="new-model-name">{tr('common.name60f6')}</label>
+                  <label htmlFor="new-model-name">{tr('common.name60f6')} *</label>
                   <input id="new-model-name" aria-label={tr('common.name60f6')}
+                    aria-required="true" required
                     value={newName} autoFocus
                     placeholder={tr('common.name60f6')}
                     onChange={(e) => {
@@ -884,6 +934,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 </div>
                 <div className="field">
                   <label htmlFor="new-model-key">{tr('common.key')}</label>
+                  <label htmlFor="new-model-key">{tr('common.key')} *</label>
                   <input id="new-model-key" aria-label={tr('common.key')} value={newKey}
                     aria-required="true"
                     aria-invalid={keyTouched && !/^[A-Za-z][\w.-]*$/.test(newKey.trim())
@@ -932,7 +983,8 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 </div>
                 <div className="row">
                   <button type="button" className="btn"
-                    disabled={!newKey.trim() || !workspaceKey || !appKey}
+                    disabled={!newName.trim() || !newKey.trim()
+                      || !workspaceKey || !appKey}
                     onClick={() => void createModel()}>
                     {tr('common.create')}
                   </button>
@@ -948,27 +1000,35 @@ export function DesignShell({ identity, utility, onUtilityChange,
               <span className="design-package-label">
                 {tr('design.appPackageVersion')}
               </span>
-              <IconBtn label={tr('design.deployAppPackage')}
+              <button type="button" className="btn secondary builder-mini"
+                title={tr('design.deployAppPackage')}
                 disabled={!appKey || packageBusy}
                 onClick={() => void runPackageAction('deploy')}>
-                <RocketOutlined /></IconBtn>
-              <IconBtn label={tr('design.rollbackAppPackage')}
+                <RocketOutlined aria-hidden />
+                {tr('design.packageDeployShort')}</button>
+              <button type="button" className="btn secondary builder-mini"
+                title={tr('design.rollbackAppPackage')}
                 disabled={!appKey || packageBusy
                   || (packageInfo !== null
                     && packageInfo.currentVersion == null)}
                 onClick={() => void runPackageAction('rollback')}>
-                <RollbackOutlined /></IconBtn>
-              <IconBtn label={tr('gov.title')}
+                <RollbackOutlined aria-hidden />
+                {tr('design.packageRollbackShort')}</button>
+              <button type="button" className="btn secondary builder-mini"
+                title={tr('gov.title')}
                 disabled={!appKey}
                 onClick={() => {
                   setGovernanceModel(null);
                   setGovernanceOpen(true);
                 }}>
-                <SafetyCertificateOutlined /></IconBtn>
-              <IconBtn label={tr('common.workspaceApp')}
+                <SafetyCertificateOutlined aria-hidden />
+                {tr('design.packageGovernanceShort')}</button>
+              <button type="button" className="btn secondary builder-mini"
+                title={tr('common.workspaceApp')}
                 disabled={!appKey}
                 onClick={() => setWorkspaceAppOpen(true)}>
-                <LayoutOutlined /></IconBtn>
+                <LayoutOutlined aria-hidden />
+                {tr('design.packageWorkspaceAppShort')}</button>
               <span className="muted" role="status">
                 {packageInfo == null
                   ? tr('common.loading01fc')
@@ -1097,6 +1157,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                   appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
                   onOpen={openModel} />
                 <ModelEditor identity={identity} model={model} models={models}
+                  active={Boolean(selected && tabId(selected) === tabId(model))}
                   onOpenModel={openModel}
                   onDirtyChange={(dirty) => setDirtyTabs((current) => (
                     current[tabId(model)] === dirty ? current
@@ -1389,11 +1450,13 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
   );
 }
 
-function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel }: {
+function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel, active }: {
   identity: Identity; model: DesignModel;
   onDirtyChange?: (dirty: boolean) => void;
   models?: DesignModel[];
   onOpenModel?: (model: DesignModel) => void;
+  /** Tab đang hiển thị; editor tab ẩn không được deploy/save (ui-1). */
+  active?: boolean;
 }) {
   switch (model.type) {
     case 'form':
@@ -1511,7 +1574,9 @@ function ModelEditor({ identity, model, onDirtyChange, models, onOpenModel }: {
     case 'bpmn':
       return (
         <Suspense fallback={<EditorLoading centered />}>
-          <BpmnEditor identity={identity} model={model} onDirtyChange={onDirtyChange} />
+          <BpmnEditor key={`${model.type}/${model.key}/${model.refKey}`}
+            identity={identity} model={model} active={active}
+            onDirtyChange={onDirtyChange} />
         </Suspense>
       );
     case 'dmn':
@@ -1730,10 +1795,12 @@ async function createUnderlyingDefinition(
         const content = cmmnModel.emptyCmmnGraph();
         await modelingApi.saveDefinition(identity, {
           type, key, name, content,
-          xml: await cmmnXml.cmmnGraphToXml(content, key, name),
+          xml: await cmmnXml.cmmnGraphToXml(content, key, name, identity.tenant),
         });
       } else {
-        const content = bpmnModel.defaultBpmnGraph();
+        // Model mới: graph khởi đầu Bắt đầu → Kết thúc, không
+        // graph mẫu khoản vay (ui-4).
+        const content = bpmnModel.starterBpmnGraph();
         await modelingApi.saveDefinition(identity, {
           type, key, name, content,
           xml: await bpmnXml.bpmnGraphToXml(content, key, name),
@@ -1869,8 +1936,8 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
       ? paletteFor(activeType)
       .filter((item) => match(`${resolveLabel(item.label, 'vi')} ${item.type}`))
       .map((item) => ({
-        kind: 'Component', label: resolveLabel(item.label, 'vi'),
-        hint: item.type,
+        kind: tr('common.component'),
+        label: resolveLabel(item.label, 'vi'), hint: '',
         run: () => {
           window.dispatchEvent(new CustomEvent('orchestrate:add-component',
             { detail: item.type }));
@@ -1878,9 +1945,9 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
         },
       })) : []),
     ...(activeType === 'form' ? PROPERTY_ITEMS.filter(match).map((label) => ({
-      kind: 'Property', label,
+      kind: tr('design.quickProperty'), label,
       hint: label === 'Outcomes' || label === 'Form Settings'
-        ? 'Settings' : 'Property',
+        ? tr('design.quickSettings') : tr('design.quickProperty'),
       run: () => {
         if (label === 'Outcomes' || label === 'Form Settings') {
           window.dispatchEvent(new CustomEvent('orchestrate:open-form-settings'));
@@ -1914,7 +1981,22 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
             if (event.key === 'Enter' && items[index]) items[index].run();
           }} />
         <div className="quick-search-list">
-          {items.length === 0 && <p className="muted">{tr('design.notFound')}</p>}
+          {items.length === 0 && (
+            <div className="quick-search-empty" role="status">
+              <p className="muted">
+                {query.trim()
+                  ? tr('work.noResultsFor', [query.trim()])
+                  : tr('design.notFound')}
+              </p>
+              <p className="muted">{tr('design.quickSearchEmptyHint')}</p>
+              {query.trim() && (
+                <button type="button" className="btn secondary builder-mini"
+                  onClick={() => { setQuery(''); setIndex(0); }}>
+                  {tr('work.clearSearch')}
+                </button>
+              )}
+            </div>
+          )}
           {items.map((item, i) => (
             <button key={`${item.kind}/${item.label}/${item.hint}/${i}`} type="button"
               className={`quick-search-item${i === index ? ' active' : ''}`}

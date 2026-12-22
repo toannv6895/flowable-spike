@@ -9,6 +9,7 @@ import {
 import { Identity } from '../api/types';
 import { csrfHeaders } from '../api/identitySession';
 import { IconBtn, toastError, toastSuccess, toastWarning } from './ui';
+import { friendlyErrorText } from './errorText';
 import { AuditPanel } from './AuditPanel';
 import { AccessPanel } from './AccessPanel';
 
@@ -242,7 +243,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
     return (
       <section className="card empty-state">
         <SafetyCertificateOutlined aria-hidden />
-        <span>{error}</span>
+        <span>{friendlyErrorText(error)}</span>
         <span className="muted">{tr('identity.adminAccessIdentityAdmin')}</span>
       </section>
     );
@@ -282,7 +283,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               method: 'PUT', body: JSON.stringify(form),
             }));
           })}><SaveOutlined /></IconBtn>
-          <button type="button" disabled={busy || !oidc}
+          <button type="button" className="btn secondary" disabled={busy || !oidc}
             onClick={() => void run('Test xong', async () => {
               const result = await call<{ ok: boolean; checks: Check[] }>(
                 identity, '/test',
@@ -292,7 +293,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
             })}>
             <ApiOutlined aria-hidden /> {tr('common.test')}
           </button>
-          <button type="button" className="primary" disabled={busy}
+          <button type="button" className="btn" disabled={busy}
             onClick={() => void run(tr('identity.activated'), async () => {
               const next = await call<View & { test?: { checks: Check[] } }>(
                 identity, '/activate',
@@ -385,7 +386,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
             <textarea aria-label={tr('identity.sampleClaims')} rows={3} value={dryClaims}
               onChange={(e) => setDryClaims(e.target.value)}
               style={{ width: '100%' }} />
-            <button type="button" disabled={busy}
+            <button type="button" className="btn secondary" disabled={busy}
               onClick={() => void run('Dry-run xong', async () => {
                 setDryResult(await call<Record<string, unknown>>(
                   identity, '/dry-run', {
@@ -415,7 +416,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
             <div className="identity-sync-head">
               <h3><SyncOutlined aria-hidden /> {tr('identity.sync')}</h3>
               <span className="identity-sync-actions">
-                <button type="button"
+                <button type="button" className="btn secondary"
                   disabled={!sync?.enabled || syncRunning}
                   onClick={() => void runSync('incremental')}>
                   <SyncOutlined aria-hidden spin={syncRunning} /> {tr('identity.sync')}

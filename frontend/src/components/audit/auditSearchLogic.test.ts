@@ -188,8 +188,8 @@ describe('wave1 r2: detail tiếng người, chip toggle, resource content', () 
       'retentionDays=365 scopeType=process processInstances=0 '
       + 'caseInstances=0');
     expect(hk).toContain('Giữ dữ liệu: 365 ngày');
-    expect(hk).toContain('Phạm vi: Process');
-    expect(hk).toContain('Process: 0');
+    expect(hk).toContain('Phạm vi: Quy trình');
+    expect(hk).toContain('Quy trình: 0');
     expect(hk).toContain('Case: 0');
     expect(toggleChipValue('FAILURE', 'FAILURE')).toBeUndefined();
     expect(toggleChipValue(undefined, 'FAILURE')).toBe('FAILURE');
@@ -234,5 +234,20 @@ describe('wave1b hub-audit dev round 2 (adv-7/runtime-3)', () => {
     expect(auditRebuildAvailable(
       { enabled: true, reachable: false, rebuildAvailable: false }))
       .toBe(false);
+  });
+});
+
+describe('runtime-3: SLA/task audit actions render as locale labels', () => {
+  it('sla.completed / sla.created / task keep their subject', () => {
+    expect(auditActionLabel('sla.completed')).toContain('SLA');
+    expect(auditActionLabel('sla.completed')).not.toContain('completed');
+    expect(auditActionLabel('sla.created')).toContain('SLA');
+    expect(auditActionLabel('sla.claimed')).toContain('SLA');
+    expect(resourceLabel({ resourceType: 'slaInstance', resourceId: '8' }))
+      .not.toContain('8');
+    expect(auditDetailText(
+      'source=sla-audit#2; correlation=process:'
+      + '550e8400-e29b-41d4-a716-446655440000'))
+      .not.toContain('550e8400');
   });
 });

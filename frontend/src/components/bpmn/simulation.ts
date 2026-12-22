@@ -7,7 +7,8 @@
 // catch đầu tiên được trigger thắng, catch còn lại bị hủy.
 import { t as tr } from '../../i18n';
 import {
-  BpmnEdge, BpmnGraph, BpmnNode, isBoundary, isContainer, isEndEvent,
+  BPMN_NODE_TYPES, BpmnEdge, BpmnGraph, BpmnNode, isBoundary,
+  isContainer, isEndEvent,
   isStartEvent, isSubProcess,
 } from './model';
 
@@ -35,6 +36,8 @@ export interface SimState {
   triggers: SimTrigger[];
   done: boolean;
   stepCount: number;
+  /** Cảnh báo mô phỏng (vd condition hỏng) — hiện rõ, không treo lặng. */
+  warnings: string[];
 }
 
 export function evalCondition(
@@ -70,6 +73,28 @@ export function evalCondition(
   }
 }
 
+/**
+ * Condition syntax the token simulation can judge broken: doubled or
+ * dangling operators (amount >>== ), a bare variable with a trailing
+ * or doubled dot (amount. / a..b), or an empty wrapper. A broken
+ * condition evaluates to "unknown" and parks the token at path
+ * choice; the simulation must warn instead of looking like a normal
+ * choice (runtime-4, sổ tay §7.1).
+ */
+export function isInvalidCondition(condition: string | undefined): boolean {
+  if (!condition || !condition.trim()) return false;
+  const trimmed = condition.trim();
+  if (/^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/.test(trimmed)) return false;
+  const body = trimmed.replace(/^\$\{|\}$/g, '').trim();
+  if (!body) return true;
+  if (/^[A-Za-z_][\w.]*$/.test(body)) {
+    return !/^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/.test(body);
+  }
+  return />>|<<|===|!==|&&&|\|\|\||[+\-*/%<>=!&|]{3,}/.test(body)
+    || /[+\-*/%<>=!&|]$/.test(body)
+    || /^[+*/%<>=&|]/.test(body);
+}
+
 const CATCH_TYPES = new Set([
   'intermediateTimer', 'intermediateMessage', 'signalCatch',
   'conditionalCatch', 'multipleCatch', 'parallelMultipleCatch',
@@ -103,6 +128,7 @@ export class BpmnSimulation {
     this.state = {
       tokens: [], visitedNodes: [], visitedEdges: [], log: [],
       awaitingChoice: null, triggers: [], done: false, stepCount: 0,
+      warnings: [],
     };
     this.reset();
   }
@@ -123,17 +149,19 @@ export class BpmnSimulation {
       log: starts.map((n) => ({
         nodeId: n.id, label: n.label,
         note: n.type === 'messageStart'
-          ? `Message start (${n.props.messageName || n.label})`
+          ? tr('bpmn.simMessageStart', [n.props.messageName || n.label])
           : n.type === 'signalStart'
-            ? `Signal start (${n.props.signalName || n.label})`
+            ? tr('bpmn.simSignalStart', [n.props.signalName || n.label])
             : n.type === 'conditionalStart'
-              ? `Conditional start (${n.props.conditionExpression || ''})`
-              : 'Start',
+              ? tr('bpmn.simConditionalStart',
+                [n.props.conditionExpression || ''])
+              : tr('common.start'),
       })),
       awaitingChoice: null,
       triggers: [],
       done: starts.length === 0,
       stepCount: 0,
+      warnings: [],
     };
     this.refreshTriggers();
     return this.state;
@@ -181,7 +209,7 @@ export class BpmnSimulation {
       const interrupting = node.props.cancelActivity !== false;
       this.log(node, interrupting
         ? tr('bpmn.boundaryTriggerInterruptingCancels', [this.byId.get(hostId)?.label ?? hostId])
-        : 'Boundary trigger (non-interrupting)');
+        : tr('bpmn.simBoundaryNonInterrupting'));
       if (interrupting) {
         this.state.tokens = this.state.tokens.filter(
           (id) => id !== hostId && !this.isDescendantOf(id, hostId));
@@ -190,8 +218,8 @@ export class BpmnSimulation {
     } else {
       this.log(node, node.type === 'intermediateTimer'
         || node.type === 'timerStart'
-        ? `Timer trigger (${node.props.timerDuration ?? ''})`
-        : 'Catch trigger');
+        ? tr('bpmn.simTimerTrigger', [node.props.timerDuration ?? ''])
+        : tr('bpmn.simCatchTrigger'));
       const gateway = this.graph.edges.find((e) => e.target === nodeId
         && this.byId.get(e.source)?.type === 'eventGateway');
       const siblings = gateway
@@ -282,12 +310,15 @@ export class BpmnSimulation {
       const arrivals = (this.joinArrivals.get(target.id) || 0) + 1;
       this.joinArrivals.set(target.id, arrivals);
       const needed = this.incomingCount.get(target.id) || 1;
-      this.log(target, `Join ${arrivals}/${needed}`);
+      this.log(target, tr('bpmn.simJoin', [arrivals, needed]));
       if (arrivals < needed) return;
       this.joinArrivals.set(target.id, 0);
     } else {
+      // Note là nhãn loại phần tử theo locale, không type thô
+      // (userTask/exclusiveGateway…) trộn vào log (ui-8).
       this.log(target, via?.kind === 'message'
-        ? `Message (${via.messageName || via.label || ''})` : target.type);
+        ? tr('bpmn.simMessage', [via.messageName || via.label || ''])
+        : BPMN_NODE_TYPES[target.type]?.label ?? target.label);
     }
     if (!this.state.tokens.includes(target.id)) this.state.tokens.push(target.id);
   }
@@ -340,7 +371,7 @@ export class BpmnSimulation {
         && n.props.linkName
         && n.props.linkName === node.props.linkName);
       if (target) {
-        this.log(target, `Link (${node.props.linkName})`);
+        this.log(target, tr('bpmn.simLink', [node.props.linkName]));
         this.state.tokens.push(target.id);
       } else {
         this.log(node, tr('bpmn.linkThrowHasNoLinkCatchWithdc94'));
@@ -355,6 +386,15 @@ export class BpmnSimulation {
     const edges = (this.outgoing.get(node.id) || [])
       .filter((e) => !isBoundary(this.byId.get(e.target)?.type || 'endEvent'));
     const sequence = edges.filter((e) => e.kind !== 'message');
+    for (const edge of sequence) {
+      if (isInvalidCondition(edge.condition)) {
+        const warning = tr('bpmn.simInvalidCondition', [edge.condition || '']);
+        if (!this.state.warnings.includes(warning)) {
+          this.state.warnings.push(warning);
+          this.log(node, warning);
+        }
+      }
+    }
     const message = edges.filter((e) => e.kind === 'message');
     // Message flow gửi song song, không chặn token chính.
     for (const edge of message) this.moveAlong(edge);

@@ -346,12 +346,13 @@ export const BPMN_CONVERSATION_TYPES: BpmnNodeType[] = [
 export const BPMN_MODELING_ONLY_TYPES: BpmnNodeType[] = [];
 
 /**
- * Engine không execute (complex gateway; business rule task cần
- * Drools/KIE không có trong stack — DMN dùng dmnTask): validator
- * warning, deploy bị chặn rõ ở backend.
+ * Engine không execute trực tiếp (complex gateway compile ở
+ * deploy): local problem cảnh báo. businessRuleTask đã bỏ khỏi
+ * danh sách (MRR-307/IDREF41): backend compiler rewrite editor
+ * shape sang serviceTask type=dmn chạy thật.
  */
 export const BPMN_ENGINE_UNSUPPORTED_TYPES: BpmnNodeType[] = [
-  'complexGateway', 'businessRuleTask',
+  'complexGateway',
 ];
 
 /** Data artifact nối bằng data association thay vì sequence flow. */
@@ -415,7 +416,22 @@ export function nextBpmnId(type: string): string {
   return `${type}_${Date.now().toString(36)}${uid}`;
 }
 
-/** Quy trình vay mặc định khi model chưa có definition (404). */
+/**
+ * Graph khởi đầu cho model mới (chưa có definition): chỉ Bắt đầu →
+ * Kết thúc, không graph mẫu nghiệp vụ — người dùng tự thêm bước từ
+ * palette, không phải xoá node mẫu của quy trình khác (ui-4).
+ */
+export function starterBpmnGraph(): BpmnGraph {
+  return {
+    nodes: [
+      { id: 'start', type: 'startEvent', label: tr('common.start'), x: 160, y: 180, props: {} },
+      { id: 'end', type: 'endEvent', label: tr('bpmn.end'), x: 420, y: 180, props: {} },
+    ],
+    edges: [{ id: 'flow_start_end', source: 'start', target: 'end' }],
+  };
+}
+
+/** Quy trình vay mẫu (seed/demo), không dùng cho model mới. */
 export function defaultBpmnGraph(): BpmnGraph {
   return {
     nodes: [
@@ -703,7 +719,10 @@ export const SR_MODDLE = {
       { name: 'documentName', isAttr: true, type: 'String' },
     ],
   }, {
-    name: tr('common.service'), superClass: ['Element'],
+    // Tên type moddle là định danh kỹ thuật cố định, không qua i18n:
+    // locale VI từng cho "Dịch vụ" khiến xml.ts tạo sr:Service bị
+    // moddle ném unknown type, chặn validate/deploy/save (ui-2).
+    name: 'Service', superClass: ['Element'],
     properties: [
       { name: 'key', isAttr: true, type: 'String' },
       { name: 'operation', isAttr: true, type: 'String' },
@@ -722,7 +741,7 @@ export const SR_MODDLE = {
 // (khác sr:reference chỉ mang key cho editor); thiếu chúng task không
 // gắn form và SLA không khởi tạo.
 export const FORM_MODDLE = {
-  name: tr('common.form'), prefix: 'form', uri: 'http://example.com/form',
+  name: 'Form', prefix: 'form', uri: 'http://example.com/form',
   xml: { tagAlias: 'lowerCase' }, associations: [],
   types: [{
     name: 'Reference', superClass: ['Element'],
@@ -803,7 +822,7 @@ export const FLOWABLE_BPMN_MODDLE = {
       ],
     },
     {
-      name: tr('common.field'), superClass: ['Element'],
+      name: 'Field', superClass: ['Element'],
       properties: [
         { name: 'name', isAttr: true, type: 'String' },
         { name: 'string', type: 'String' },

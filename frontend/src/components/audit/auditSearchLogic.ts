@@ -54,6 +54,7 @@ const KNOWN_TOKENS = new Set([
   'approve', 'reject', 'complete', 'completed', 'start', 'started',
   'deprovision', 'check', 'pull', 'push', 'commit', 'branch',
   'restore', 'backfill', 'git', 'oidc', 'saml', 'abac',
+  'sla', 'claimed', 'breached', 'resumed', 'escalated',
 ]);
 
 function tokensOf(value: string): string[] {
@@ -97,7 +98,7 @@ const VERB_TOKENS = new Set([
   'sync', 'assign', 'resolve', 'evaluate', 'capture', 'submit',
   'approve', 'reject', 'complete', 'completed', 'start', 'started',
   'deprovision', 'check', 'pull', 'push', 'commit', 'restore',
-  'backfill',
+  'backfill', 'claimed', 'breached', 'resumed', 'escalated',
 ]);
 
 /**
