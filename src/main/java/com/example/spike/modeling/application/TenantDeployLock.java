@@ -1,9 +1,17 @@
 package com.example.spike.modeling.application;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
+import javax.sql.DataSource;
+
 import com.example.spike.modeling.domain.ModelingDefaults;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,15 +35,22 @@ import org.springframework.stereotype.Component;
  * reentrant so a BPMN start auto-deploy (MRR-329) and the
  * DMN deploy/evaluate nested inside a start nest inside it.
  *
- * <p>Limitation, recorded not hidden (IDREF61): this is a
- * JVM-local lock. The registry is static so every instance
- * in this JVM shares one lock per tenant, but multiple
- * backend instances (autoscaling) are NOT protected against
- * each other — that needs a database advisory lock around
- * the same sections, which is a BLOCKED residual until the
- * deployment runs more than the current single instance
- * (desired_count=1). Do not claim cross-node protection
- * from this class.
+ * <p>Cross-node (unblocked 2026-12-22): when the datasource
+ * is PostgreSQL, the outermost acquire in a thread also
+ * takes a session-level {@code pg_advisory_lock} on a
+ * dedicated pooled connection, held until the matching
+ * outermost close, so multiple backend instances serialise
+ * against each other per tenant. The JVM lock is still taken
+ * first (cheap, preserves in-JVM semantics and reentrancy);
+ * on H2 or any non-PostgreSQL datasource the behaviour is
+ * exactly the previous JVM-local lock. If the advisory lock
+ * cannot be taken the acquire fails closed with
+ * {@link IllegalStateException} rather than silently running
+ * unprotected across nodes. The dedicated connection is
+ * returned to the pool on close; if the JVM dies the session
+ * ends and PostgreSQL releases the lock automatically.
+ * Verified against real PostgreSQL 15 with two independent
+ * lock instances/connections (TenantDeployLockPgTest).
  */
 @Component
 public class TenantDeployLock {
@@ -43,17 +58,56 @@ public class TenantDeployLock {
     private static final ConcurrentHashMap<String, ReentrantLock>
             LOCKS = new ConcurrentHashMap<>();
 
+    /** Shared datasource, set by Spring on the component
+     *  instance; direct {@code new TenantDeployLock()} users
+     *  share it through this static, like {@link #LOCKS}. */
+    private static volatile DataSource dataSource;
+    private static volatile Boolean postgres;
+
+    /** Per-thread nesting depth + held DB connection per
+     *  tenant, so only the outermost acquire touches the DB. */
+    private static final ThreadLocal<Map<String, Held>>
+            HELD = ThreadLocal.withInitial(HashMap::new);
+
+    private static final class Held {
+        int depth;
+        Connection connection;
+    }
+
+    @Autowired
+    public void setDataSource(DataSource ds) {
+        dataSource = ds;
+        postgres = null;
+    }
+
+    /** Test/ops hook: forget the datasource (JVM lock only). */
+    static void clearDataSourceForTest() {
+        dataSource = null;
+        postgres = null;
+    }
+
     /** Held lock; closing releases it (no checked failure). */
     public static final class LockHandle implements AutoCloseable {
+        private final String key;
         private final ReentrantLock lock;
+        private boolean closed;
 
-        private LockHandle(ReentrantLock lock) {
+        private LockHandle(String key, ReentrantLock lock) {
+            this.key = key;
             this.lock = lock;
         }
 
         @Override
         public void close() {
-            lock.unlock();
+            if (closed) {
+                return;
+            }
+            closed = true;
+            try {
+                releaseDb(key);
+            } finally {
+                lock.unlock();
+            }
         }
     }
 
@@ -64,6 +118,85 @@ public class TenantDeployLock {
         ReentrantLock lock = LOCKS.computeIfAbsent(key,
                 ignored -> new ReentrantLock());
         lock.lock();
-        return new LockHandle(lock);
+        try {
+            acquireDb(key);
+        } catch (RuntimeException e) {
+            lock.unlock();
+            throw e;
+        }
+        return new LockHandle(key, lock);
+    }
+
+    private static boolean isPostgres() {
+        Boolean cached = postgres;
+        if (cached != null) {
+            return cached;
+        }
+        DataSource ds = dataSource;
+        if (ds == null) {
+            return false;
+        }
+        try (Connection c = ds.getConnection()) {
+            boolean pg = c.getMetaData().getDatabaseProductName()
+                    .toLowerCase().contains("postgres");
+            postgres = pg;
+            return pg;
+        } catch (SQLException e) {
+            throw new IllegalStateException(
+                    "deploy lock: cannot inspect datasource", e);
+        }
+    }
+
+    private static void acquireDb(String key) {
+        Map<String, Held> held = HELD.get();
+        Held h = held.get(key);
+        if (h != null) {
+            h.depth++;
+            return;
+        }
+        h = new Held();
+        h.depth = 1;
+        if (isPostgres()) {
+            try {
+                Connection c = dataSource.getConnection();
+                c.setAutoCommit(true);
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT pg_advisory_lock("
+                        + "hashtext('tenant-deploy'), hashtext(?))")) {
+                    ps.setString(1, key);
+                    ps.execute();
+                }
+                h.connection = c;
+            } catch (SQLException e) {
+                throw new IllegalStateException(
+                        "deploy lock: pg_advisory_lock failed for tenant "
+                        + key, e);
+            }
+        }
+        held.put(key, h);
+    }
+
+    private static void releaseDb(String key) {
+        Map<String, Held> held = HELD.get();
+        Held h = held.get(key);
+        if (h == null) {
+            return;
+        }
+        if (--h.depth > 0) {
+            return;
+        }
+        held.remove(key);
+        if (h.connection != null) {
+            try (Connection c = h.connection;
+                 PreparedStatement ps = c.prepareStatement(
+                        "SELECT pg_advisory_unlock("
+                        + "hashtext('tenant-deploy'), hashtext(?))")) {
+                ps.setString(1, key);
+                ps.execute();
+            } catch (SQLException e) {
+                // Closing the session releases the lock anyway;
+                // never mask the caller's outcome.
+            }
+        }
     }
 }

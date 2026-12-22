@@ -107,6 +107,12 @@ public class EmailQueueEntity {
         this.error = null;
     }
 
+    /** Back to resting QUEUED (retry while SMTP is still unconfigured). */
+    public void markQueued() {
+        this.status = EmailStatuses.QUEUED;
+        this.error = null;
+    }
+
     public void markFailed(String error) {
         this.status = EmailStatuses.FAILED;
         this.error = error == null ? null

@@ -7,6 +7,7 @@ import java.util.Map;
 
 import com.example.spike.notification.domain.EmailMessage;
 import com.example.spike.notification.domain.EmailSendResult;
+import com.example.spike.notification.domain.EmailStatuses;
 import com.example.spike.notification.domain.ErrorCodes;
 import com.example.spike.notification.domain.NotificationDefaults;
 import com.example.spike.notification.domain.NotificationException;
@@ -144,6 +145,37 @@ public class NotificationService {
                 notificationVersion, taskId);
         return new QueuedEmail(repository.save(queued.entity()),
                 queued.result());
+    }
+
+    /**
+     * Manual retry of one resting (QUEUED) or FAILED row, tenant-scoped:
+     * re-sends the stored recipients/subject/body through the same sender
+     * and records the honest outcome on the same row. A SENT row is not
+     * retryable (no silent duplicate mail); an id from another tenant is
+     * indistinguishable from a missing one.
+     */
+    @Transactional
+    public EmailQueueEntity retry(String tenantId, Long id) {
+        EmailQueueEntity entity = repository.findByIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new NotificationException(
+                        ErrorCodes.EMAIL_NOT_FOUND, 404,
+                        "Email not found"));
+        if (EmailStatuses.SENT.equals(entity.getStatus())) {
+            throw new NotificationException(ErrorCodes.EMAIL_NOT_RETRYABLE,
+                    409, "Email was already sent");
+        }
+        EmailSendResult result = emailSender.send(new EmailMessage(
+                splitAddresses(entity.getToAddresses()),
+                splitAddresses(entity.getCcAddresses() == null
+                        ? "" : entity.getCcAddresses()),
+                entity.getSubject(), entity.getBody(),
+                entity.getBodyType()));
+        switch (result.status()) {
+            case SENT -> entity.markSent(Instant.now());
+            case FAILED -> entity.markFailed(result.detail());
+            case QUEUED_NOT_CONFIGURED -> entity.markQueued();
+        }
+        return repository.save(entity);
     }
 
     /** Tenant-scoped queue listing, newest first, optionally filtered. */

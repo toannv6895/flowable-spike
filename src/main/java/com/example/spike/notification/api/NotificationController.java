@@ -67,6 +67,18 @@ public class NotificationController {
                 NotificationService.SOURCE_API_TEST, null, null));
     }
 
+    /** Manual retry of a QUEUED/FAILED queue row (tenant-scoped). */
+    @PostMapping(ApiPaths.EMAIL_RETRY)
+    public NotificationService.EmailView retryEmail(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @PathVariable Long id) {
+        var identity = accessControl.identity(user, tenant, groups);
+        return NotificationService.view(notificationService.retry(
+                identity.effectiveTenant(), id));
+    }
+
     /** Creates a single-use approval link; token/url returned once. */
     @PostMapping(ApiPaths.APPROVAL_LINKS)
     public ApprovalLinkService.CreatedLink createApprovalLink(

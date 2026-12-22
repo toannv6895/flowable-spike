@@ -10,6 +10,10 @@ public final class ErrorCodes {
             "NOTIFICATION_APPROVAL_LINK_GONE";
     public static final String OUTCOME_NOT_ALLOWED =
             "NOTIFICATION_OUTCOME_NOT_ALLOWED";
+    public static final String EMAIL_NOT_FOUND =
+            "NOTIFICATION_EMAIL_NOT_FOUND";
+    public static final String EMAIL_NOT_RETRYABLE =
+            "NOTIFICATION_EMAIL_NOT_RETRYABLE";
 
     private ErrorCodes() {
     }
