@@ -42,10 +42,19 @@ import org.springframework.stereotype.Component;
  * {@code userPicker} a non-blank string or an array of them, honouring
  * {@code required}/{@code ignored}/{@code disabled} like every binding.
  * Choice components (select/radio/checkboxGroup/multiSelect) with static
- * options only accept values from those options; dynamic-datasource and
- * picker existence cannot be checked here (no identity/datasource lookup
- * is wired into this validator), so those values are at least type-,
- * blank- and duplicate-checked. A {@code hidden} component's value always
+ * options only accept values from those options. Picker/record existence
+ * (W2-FORMPAGE-RUNTIME1-EXIST) is checked server-side through
+ * {@link PickerExistenceLookup} in the caller's tenant: person/userPicker/
+ * groupOfPeople values must be existing users/groups (assignmentTarget
+ * keys must exist in the assignment options), dataObjectSelect/
+ * serviceModelSelect and dynamic-datasource choice values must belong to
+ * the datasource items. A value from another tenant is reported exactly
+ * like a missing one ({@code pickerValueNotFound}); a value whose source
+ * cannot be verified (external datasource unreachable, no lookup wired)
+ * fails closed ({@code pickerValueUnverifiable}) instead of being
+ * accepted on trust. Disabled fields keep their prefilled value without
+ * an existence check (the user cannot edit it), as does an
+ * {@code ignoreValidation} outcome. A {@code hidden} component's value always
  * comes from its {@code defaultValue} (the client value is discarded);
  * any other component submitted without a value gets its
  * {@code defaultValue} applied server-side ({{expr}} templates resolved),
@@ -105,23 +114,48 @@ public class FormSubmissionValidator {
     private final ConditionEvaluator conditionEvaluator;
     private final RichTextSanitizer richTextSanitizer;
     private final AttachmentSubmissionValidator attachmentValidator;
+    private final PickerExistenceLookup existenceLookup;
     private final SafeExpressionEvaluator safeExpressions = new SafeExpressionEvaluator();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @org.springframework.beans.factory.annotation.Autowired
     public FormSubmissionValidator(ConditionEvaluator conditionEvaluator,
                                    RichTextSanitizer richTextSanitizer,
-                                   AttachmentSubmissionValidator attachmentValidator) {
+                                   AttachmentSubmissionValidator attachmentValidator,
+                                   org.springframework.beans.factory.ObjectProvider<
+                                           PickerExistenceLookup> existenceLookup) {
+        this(conditionEvaluator, richTextSanitizer, attachmentValidator,
+                existenceLookup == null ? null : existenceLookup.getIfAvailable());
+    }
+
+    public FormSubmissionValidator(ConditionEvaluator conditionEvaluator,
+                                   RichTextSanitizer richTextSanitizer,
+                                   AttachmentSubmissionValidator attachmentValidator,
+                                   PickerExistenceLookup existenceLookup) {
         this.conditionEvaluator = conditionEvaluator;
         this.richTextSanitizer = richTextSanitizer;
         this.attachmentValidator = attachmentValidator;
+        this.existenceLookup = existenceLookup;
     }
 
-    /** Without the content store: attachment count rules still apply. */
+    /**
+     * Without the content store: attachment count rules still apply.
+     * Without an existence lookup picker/record values fail closed
+     * ({@code pickerValueUnverifiable}) rather than passing on trust.
+     */
     public FormSubmissionValidator(ConditionEvaluator conditionEvaluator,
                                    RichTextSanitizer richTextSanitizer) {
         this(conditionEvaluator, richTextSanitizer,
-                new AttachmentSubmissionValidator(null));
+                new AttachmentSubmissionValidator(null),
+                (PickerExistenceLookup) null);
+    }
+
+    /** With an existence lookup but without the content store. */
+    public FormSubmissionValidator(ConditionEvaluator conditionEvaluator,
+                                   RichTextSanitizer richTextSanitizer,
+                                   PickerExistenceLookup existenceLookup) {
+        this(conditionEvaluator, richTextSanitizer,
+                new AttachmentSubmissionValidator(null), existenceLookup);
     }
 
     public Result validate(JsonNode definition, String outcome, JsonNode variablesNode) {
@@ -297,6 +331,8 @@ public class FormSubmissionValidator {
                 if (coerced != null) {
                     storeValue(cleaned, variable, type, coerced, required, path, problems);
                     if (!ignoreValidation) {
+                        checkExistence(component, type, coerced, path, problems,
+                                context, state, enabled && !suppressRequired);
                         applyValidationRules(component, coerced, context, path,
                                 problems, actor);
                     }
@@ -338,6 +374,8 @@ public class FormSubmissionValidator {
             if (coerced != null) {
                 storeValue(cleaned, variable, type, coerced, required, path, problems);
                 if (!ignoreValidation) {
+                    checkExistence(component, type, coerced, path, problems,
+                            context, state, enabled && !suppressRequired);
                     applyValidationRules(component, coerced, context, path,
                             problems, actor);
                 }
@@ -908,13 +946,230 @@ public class FormSubmissionValidator {
                 && first.asString().equals(second.asString());
     }
 
+    /** AssignmentTarget types whose picker options are directory keys. */
+    private static final java.util.Set<String> ASSIGNMENT_KEY_TYPES =
+            java.util.Set.of("user", "group", "role", "orgUnit", "position",
+                    "caseRole");
+
+    /**
+     * Existence check for picker/record values (runtime-1 remainder):
+     * person/userPicker/groupOfPeople must name existing users/groups (or
+     * existing assignment-target keys) in the caller's tenant;
+     * dataObjectSelect/serviceModelSelect and dynamic-datasource choice
+     * values must belong to the datasource items. Static-option choice
+     * values were already membership-checked in {@link #checkType}.
+     * Skipped for disabled fields (prefilled value the user cannot edit);
+     * the caller already skips {@code ignoreValidation}. Without a wired
+     * lookup the value is unverifiable and fails closed. Problems never
+     * echo the submitted value or another tenant.
+     */
+    private void checkExistence(JsonNode component, String type, JsonNode value,
+                                String path, List<ValidationProblem> problems,
+                                Map<String, Object> context, State state,
+                                boolean enforce) {
+        if (!enforce || value == null || isEmptyValue(value)) {
+            return;
+        }
+        PickerExistenceLookup.Verdict verdict = switch (type) {
+            case ComponentTypes.PERSON, ComponentTypes.USER_PICKER,
+                    ComponentTypes.GROUP_OF_PEOPLE ->
+                    pickerVerdict(component, type, value, state);
+            case ComponentTypes.DATA_OBJECT_SELECT,
+                    ComponentTypes.SERVICE_MODEL_SELECT ->
+                    recordVerdict(component, List.of(value), context, state);
+            case ComponentTypes.SELECT, ComponentTypes.RADIO,
+                    ComponentTypes.CHECKBOX_GROUP, ComponentTypes.MULTI_SELECT ->
+                    staticOptionValues(component) != null
+                            ? PickerExistenceLookup.Verdict.EXISTS
+                            : recordVerdict(component, scalarValues(value),
+                                    context, state);
+            default -> PickerExistenceLookup.Verdict.EXISTS;
+        };
+        if (verdict == PickerExistenceLookup.Verdict.NOT_FOUND) {
+            problems.add(ValidationProblem.ofVariable(
+                    ProblemIds.PICKER_VALUE_NOT_FOUND, path,
+                    "Variable " + path
+                            + " refers to a value that does not exist"));
+        } else if (verdict == PickerExistenceLookup.Verdict.UNVERIFIABLE) {
+            problems.add(ValidationProblem.ofVariable(
+                    ProblemIds.PICKER_VALUE_UNVERIFIABLE, path,
+                    "Variable " + path + " could not be verified"));
+        }
+    }
+
+    private List<JsonNode> scalarValues(JsonNode value) {
+        if (!value.isArray()) {
+            return List.of(value);
+        }
+        List<JsonNode> values = new ArrayList<>();
+        value.forEach(values::add);
+        return values;
+    }
+
+    private PickerExistenceLookup.Verdict recordVerdict(JsonNode component,
+            List<JsonNode> values, Map<String, Object> context, State state) {
+        if (existenceLookup == null) {
+            return PickerExistenceLookup.Verdict.UNVERIFIABLE;
+        }
+        return existenceLookup.recordValuesExist(caller(state), component,
+                values, context);
+    }
+
+    private PickerExistenceLookup.Caller caller(State state) {
+        var context = state.attachmentContext;
+        return new PickerExistenceLookup.Caller(
+                context == null ? null : context.tenantId(),
+                context == null ? null : context.actor(),
+                context == null ? java.util.Set.of() : context.groups(),
+                context != null && context.system());
+    }
+
+    /**
+     * Verdict for person/userPicker/groupOfPeople values, honouring the
+     * renderer's value shapes: person binds a user id; groupOfPeople an
+     * array of group ids; userPicker follows {@code pickerKind}
+     * (user = user id, group = {@code group:<id>}, userGroup = either).
+     * An assignmentTarget with a keyed type scopes the picker to
+     * assignment options instead (value {@code group:<key>}, except
+     * type=user and the multi-value groupOfPeople, which bind the bare
+     * key); a configured {@code target.key} is the only offered value.
+     */
+    private PickerExistenceLookup.Verdict pickerVerdict(JsonNode component,
+            String type, JsonNode value, State state) {
+        List<String> values = new ArrayList<>();
+        if (value.isArray()) {
+            for (JsonNode element : value) {
+                values.add(element.asString());
+            }
+        } else {
+            values.add(value.asString());
+        }
+        JsonNode target = assignmentTarget(component);
+        String targetType = target == null ? null : text(target, FormFields.TYPE);
+        boolean multiple = ComponentTypes.GROUP_OF_PEOPLE.equals(type);
+        PickerExistenceLookup.Verdict verdict =
+                PickerExistenceLookup.Verdict.EXISTS;
+        for (String submitted : values) {
+            PickerExistenceLookup.Verdict one = targetType != null
+                    && ASSIGNMENT_KEY_TYPES.contains(targetType)
+                    ? assignmentVerdict(target, targetType, submitted,
+                            multiple, state)
+                    : identityVerdict(component, type, submitted, state);
+            if (one == PickerExistenceLookup.Verdict.NOT_FOUND) {
+                return one;
+            }
+            if (one == PickerExistenceLookup.Verdict.UNVERIFIABLE) {
+                verdict = one;
+            }
+        }
+        return verdict;
+    }
+
+    private PickerExistenceLookup.Verdict identityVerdict(JsonNode component,
+            String type, String submitted, State state) {
+        if (existenceLookup == null) {
+            return PickerExistenceLookup.Verdict.UNVERIFIABLE;
+        }
+        var caller = caller(state);
+        if (ComponentTypes.PERSON.equals(type)) {
+            return submitted.startsWith("group:")
+                    ? PickerExistenceLookup.Verdict.NOT_FOUND
+                    : existenceLookup.userExists(caller, submitted);
+        }
+        if (ComponentTypes.GROUP_OF_PEOPLE.equals(type)) {
+            return existenceLookup.groupExists(caller, submitted);
+        }
+        String kind = text(component, FormFields.PICKER_KIND);
+        if (kind == null || kind.isBlank()) {
+            kind = "userGroup";
+        }
+        return switch (kind) {
+            case "user" -> submitted.startsWith("group:")
+                    ? PickerExistenceLookup.Verdict.NOT_FOUND
+                    : existenceLookup.userExists(caller, submitted);
+            case "group" -> submitted.startsWith("group:")
+                    ? existenceLookup.groupExists(caller,
+                            submitted.substring("group:".length()))
+                    : PickerExistenceLookup.Verdict.NOT_FOUND;
+            case "userGroup" -> submitted.startsWith("group:")
+                    ? existenceLookup.groupExists(caller,
+                            submitted.substring("group:".length()))
+                    : existenceLookup.userExists(caller, submitted);
+            default -> PickerExistenceLookup.Verdict.UNVERIFIABLE;
+        };
+    }
+
+    private PickerExistenceLookup.Verdict assignmentVerdict(JsonNode target,
+            String targetType, String submitted, boolean multiple,
+            State state) {
+        String key = submitted;
+        if (!"user".equals(targetType) && !multiple) {
+            if (!submitted.startsWith("group:")) {
+                return PickerExistenceLookup.Verdict.NOT_FOUND;
+            }
+            key = submitted.substring("group:".length());
+        } else if (submitted.startsWith("group:")) {
+            return PickerExistenceLookup.Verdict.NOT_FOUND;
+        }
+        String configuredKey = text(target, "key");
+        if (configuredKey != null && !configuredKey.isBlank()) {
+            if (!configuredKey.equals(key)) {
+                return PickerExistenceLookup.Verdict.NOT_FOUND;
+            }
+            if ("caseRole".equals(targetType)) {
+                // Case roles have no directory source; the definition's
+                // configured key is the only offered value.
+                return PickerExistenceLookup.Verdict.EXISTS;
+            }
+        } else if ("caseRole".equals(targetType)) {
+            return PickerExistenceLookup.Verdict.UNVERIFIABLE;
+        }
+        if (existenceLookup == null) {
+            return PickerExistenceLookup.Verdict.UNVERIFIABLE;
+        }
+        var caller = caller(state);
+        // User/group keys may live in either the identity directory or
+        // the canonical/org assignment options; either source vouches.
+        if ("user".equals(targetType)) {
+            var verdict = existenceLookup.userExists(caller, key);
+            return verdict == PickerExistenceLookup.Verdict.EXISTS ? verdict
+                    : existenceLookup.assignmentKeyExists(caller, targetType, key);
+        }
+        if ("group".equals(targetType)) {
+            var verdict = existenceLookup.groupExists(caller, key);
+            return verdict == PickerExistenceLookup.Verdict.EXISTS ? verdict
+                    : existenceLookup.assignmentKeyExists(caller, targetType, key);
+        }
+        return existenceLookup.assignmentKeyExists(caller, targetType, key);
+    }
+
+    /** assignmentTarget as an object (JSON string or inline object). */
+    private JsonNode assignmentTarget(JsonNode component) {
+        JsonNode raw = component.get(FormFields.ASSIGNMENT_TARGET);
+        if (raw == null || raw.isNull()) {
+            return null;
+        }
+        if (raw.isObject()) {
+            return raw;
+        }
+        if (raw.isString() && !raw.asString().isBlank()) {
+            try {
+                JsonNode parsed = objectMapper.readTree(raw.asString());
+                return parsed != null && parsed.isObject() ? parsed : null;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
     /**
      * Static-option membership for choice components: when the component
      * carries static options (top-level {@code options[]} or a
      * {@code {type:"static", options[]}} datasource), every submitted
-     * value must be one of them. Dynamic datasources (masterData /
-     * serviceRegistry / dataObject) cannot be resolved in this validator,
-     * so their values pass here and rely on type/blank/duplicate checks.
+     * value must be one of them. Dynamic-datasource values are
+     * existence-checked against the datasource items in
+     * {@link #checkExistence}.
      */
     private boolean isWithinStaticOptions(JsonNode component, String type, JsonNode value) {
         boolean choice = ComponentTypes.SELECT.equals(type)

@@ -43,9 +43,24 @@ import org.springframework.stereotype.Component;
 @Component
 public class AttachmentSubmissionValidator {
 
-    /** Who submits, and against which work scope (form scope types). */
+    /**
+     * Who submits, and against which work scope (form scope types).
+     * {@code groups} are the caller's groups when the submit path threaded
+     * them; picker/datasource existence checks also resolve the actor's
+     * directory groups, so an empty set is not a privilege.
+     */
     public record Context(String tenantId, String actor, boolean system,
-                          String scopeType, String scopeId) {
+                          String scopeType, String scopeId,
+                          java.util.Set<String> groups) {
+        public Context {
+            groups = groups == null ? java.util.Set.of()
+                    : java.util.Set.copyOf(groups);
+        }
+
+        public Context(String tenantId, String actor, boolean system,
+                       String scopeType, String scopeId) {
+            this(tenantId, actor, system, scopeType, scopeId, java.util.Set.of());
+        }
     }
 
     /** Normalized value (null when empty) plus referenced fileIds. */

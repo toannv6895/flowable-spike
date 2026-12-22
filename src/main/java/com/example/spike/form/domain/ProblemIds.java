@@ -77,6 +77,18 @@ public final class ProblemIds {
     public static final String UNKNOWN_OUTCOME = "unknownOutcome";
     public static final String OUTCOME_NOT_AVAILABLE = "outcomeNotAvailable";
     public static final String INVALID_VARIABLES = "invalidVariables";
+    /**
+     * Submitted picker/record value does not exist in the caller's tenant
+     * (user/group/record/option). A value belonging to another tenant is
+     * reported exactly like a missing one — no cross-tenant leak.
+     */
+    public static final String PICKER_VALUE_NOT_FOUND = "pickerValueNotFound";
+    /**
+     * Existence of a submitted picker/record value could not be verified
+     * (external datasource unreachable/unconfigured, no lookup wired):
+     * fail-closed, the value is not accepted on trust.
+     */
+    public static final String PICKER_VALUE_UNVERIFIABLE = "pickerValueUnverifiable";
     // Submission validations[] rule failures (variable set)
     public static final String PATTERN_MISMATCH = "patternMismatch";
     public static final String BELOW_MIN = "belowMin";

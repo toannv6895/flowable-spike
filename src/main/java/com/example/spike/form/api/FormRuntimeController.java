@@ -101,7 +101,8 @@ public class FormRuntimeController {
                                       @RequestBody(required = false) JsonNode body) {
         var identity = requireAccess(user, tenant, groups);
         var submission = submissionService.submit(identity.effectiveTenant(), key,
-                outcome(body), variables(body), identity.userId());
+                outcome(body), variables(body), identity.userId(),
+                identity.groups());
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("submissionId", submission.submissionId());
         view.put("outcome", submission.outcome());

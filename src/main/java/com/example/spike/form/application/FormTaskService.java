@@ -14,6 +14,7 @@ import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.form.domain.FormException;
 import com.example.spike.form.domain.FormFields;
 import com.example.spike.form.domain.ProblemIds;
+import com.example.spike.form.domain.ScopeTypes;
 import com.example.spike.form.engine.FormReference;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
@@ -194,7 +195,8 @@ public class FormTaskService {
                         });
         authorityEnforcement.enforceComplete(tenantId, resolved.task(),
                 resolved.cmmn(), actor, submitted);
-        var submission = submissionService.submitAgainst(tenantId, definition, outcome, variables, actor, taskId);
+        var submission = submissionService.submitAgainst(tenantId, definition, outcome,
+                variables, actor, taskId, ScopeTypes.TASK, taskId, groups);
         Map<String, Object> completionVariables = new LinkedHashMap<>(
                 objectMapper.convertValue(submission.variables(), new TypeReference<Map<String, Object>>() {
                 }));

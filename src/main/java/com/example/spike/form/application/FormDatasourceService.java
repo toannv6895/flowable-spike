@@ -115,6 +115,45 @@ public class FormDatasourceService {
         }
     }
 
+    /**
+     * Option values of a data-object datasource without the renderer's
+     * first-page cap, for server-side existence checks on submit
+     * (W2-FORMPAGE-RUNTIME1-EXIST): a record the picker offered on a later
+     * page must not be rejected, and a ghost must not pass just because
+     * the tenant has more than one page of records. Same tenant,
+     * allowedGroups and parameter filtering as {@link #dataObjectItems}.
+     */
+    public List<JsonNode> dataObjectOptionValues(String userId, String tenantId,
+                                                 Set<String> groups,
+                                                 String definitionKey,
+                                                 String labelField, String valueField,
+                                                 JsonNode parameters) {
+        if (isBlank(definitionKey)) {
+            throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
+                    "definitionKey is required");
+        }
+        Map<String, Object> filters = parameterFilters(parameters);
+        userContext.set(new CurrentUserContext.Principal(userId, tenantId,
+                groups == null ? Set.of() : groups));
+        try {
+            List<JsonNode> values = new java.util.ArrayList<>();
+            for (DataObjectInstance instance
+                    : dataObjectInstanceService.listAll(definitionKey)) {
+                if (matchesFilters(filters,
+                        key -> ConditionEvaluator.toJava(path(instance.data(), key)))) {
+                    values.add(dataObjectItem(instance, labelField, valueField)
+                            .get("value"));
+                }
+            }
+            return values;
+        } catch (DataObjectException e) {
+            throw new FormException(e.getStatus() == 404 ? ErrorCodes.DATASOURCE_NOT_FOUND
+                    : ErrorCodes.DATASOURCE_INVALID, e.getStatus(), e.getMessage());
+        } finally {
+            userContext.clear();
+        }
+    }
+
     private ObjectNode dataObjectItem(DataObjectInstance instance,
                                       String labelField, String valueField) {
         JsonNode data = instance.data();

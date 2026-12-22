@@ -135,6 +135,11 @@ public final class FormFields {
     public static final String SORTS = "sorts";
     public static final String DIRECTION = "direction";
     public static final String DIR = "dir";
+    // Picker fields (person/userPicker/groupOfPeople)
+    /** userPicker source: user | group | userGroup (default userGroup). */
+    public static final String PICKER_KIND = "pickerKind";
+    /** AssignmentTarget JSON string scoping a picker's options. */
+    public static final String ASSIGNMENT_TARGET = "assignmentTarget";
 
     private FormFields() {
     }

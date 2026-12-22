@@ -67,8 +67,17 @@ public class FormSubmissionService {
 
     @Transactional
     public Submission submit(String tenantId, String formKey, String outcome, JsonNode variables, String actor) {
+        return submit(tenantId, formKey, outcome, variables, actor, null);
+    }
+
+    /** As above, with the caller's groups for datasource existence checks. */
+    @Transactional
+    public Submission submit(String tenantId, String formKey, String outcome,
+                             JsonNode variables, String actor,
+                             java.util.Set<String> groups) {
         JsonNode definition = definitionService.getRequired(tenantId, formKey, null);
-        return submitAgainst(tenantId, definition, outcome, variables, actor, null);
+        return submitAgainst(tenantId, definition, outcome, variables, actor, null,
+                null, null, groups);
     }
 
     /**
@@ -91,6 +100,16 @@ public class FormSubmissionService {
     public Submission submitAgainst(String tenantId, JsonNode definition, String outcome,
                                     JsonNode variables, String actor, String taskId,
                                     String scopeType, String scopeId) {
+        return submitAgainst(tenantId, definition, outcome, variables, actor,
+                taskId, scopeType, scopeId, null);
+    }
+
+    /** As above, with the caller's groups for datasource existence checks. */
+    @Transactional
+    public Submission submitAgainst(String tenantId, JsonNode definition, String outcome,
+                                    JsonNode variables, String actor, String taskId,
+                                    String scopeType, String scopeId,
+                                    java.util.Set<String> groups) {
         String formKey = definition.path(FormFields.KEY).asString();
         int version = definition.path(FormFields.VERSION).asInt(0);
         String tenant = tenantId == null || tenantId.isBlank()
@@ -99,7 +118,7 @@ public class FormSubmissionService {
                 || FormDefaults.SYSTEM_ACTOR.equals(actor);
         var result = submissionValidator.validate(definition, outcome, variables,
                 new AttachmentSubmissionValidator.Context(tenant, actor, system,
-                        scopeType, scopeId));
+                        scopeType, scopeId, groups));
         if (!result.problems().isEmpty()) {
             throw new FormException(ErrorCodes.SUBMISSION_INVALID, 422,
                     "Form submission is invalid", result.problems());
