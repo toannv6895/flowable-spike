@@ -310,14 +310,18 @@ export function instanceTitle(item: {
 
 export function instanceSubtitle(item: {
   type: string; definitionKey?: string | null;
+  definitionName?: string | null;
   businessKey?: string | null; assignee?: string | null;
   definitionVersion?: number | null;
 }): string {
   const parts = [typeLabel(item.type)];
-  if (item.definitionKey) {
+  // Tên người dùng trước; key kỹ thuật chỉ khi không có tên.
+  const definition = item.definitionName?.trim()
+    || item.definitionKey?.trim();
+  if (definition) {
     parts.push(item.definitionVersion != null
-      ? `${item.definitionKey} v${item.definitionVersion}`
-      : item.definitionKey);
+      ? `${definition} v${item.definitionVersion}`
+      : definition);
   }
   if (item.businessKey) parts.push(item.businessKey);
   if (item.assignee) parts.push(item.assignee);

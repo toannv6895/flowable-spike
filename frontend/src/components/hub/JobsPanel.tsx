@@ -2,13 +2,12 @@ import { t as tr } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Checkbox, Drawer, Input, Segmented, Select, Tag } from 'antd';
 import {
-  CalendarOutlined, ReloadOutlined, SearchOutlined,
+  CalendarOutlined, SearchOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import {
-  IconBtn, toastError, toastSuccess, toastWarning,
-} from '../ui';
+  IconBtn, toastError, toastSuccess, toastWarning, RefreshBtn } from '../ui';
 import { HubJob, hubApi } from './api';
 import {
   JOB_KINDS, JOB_KIND_LABELS, JobKind, bulkToastKind, formatDateTime,
@@ -198,9 +197,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
           }}>
           {tr('hub.exception')}
         </Checkbox>
-        <button type="button" className="btn secondary hub-refresh" onClick={() => setNonce((n) => n + 1)}>
-          <ReloadOutlined aria-hidden /> {tr('hub.reload')}
-        </button>
+        <RefreshBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)} />
       </div>
       <HubError error={error} />
       {items.length > 0 && (

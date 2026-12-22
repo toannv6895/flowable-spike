@@ -1,4 +1,3 @@
-// @ts-expect-error @types/node chưa cài; vitest chạy bằng Node thật.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
@@ -119,10 +118,33 @@ describe('§13 ds-3..ds-7 token phụ', () => {
 
 describe('§13 ds-4/ds-8 button thô + mã lỗi Org', () => {
   it('App/IdentityBar/AccessPanel vào hệ btn chung', () => {
-    expect(read('./App.tsx')).toContain('className="btn" onClick=');
+    // Round4: nút đăng nhập lại App vào antd Button primary chung,
+    // không còn button thô class btn + style inline cỡ chữ lẻ.
+    expect(read('./App.tsx')).toContain(
+      '<Button type="primary" block size="large"');
+    expect(read('./App.tsx')).not.toContain('className="btn"');
     const identity = read('./components/IdentityBar.tsx');
-    expect(identity).toContain('className="btn" aria-label=');
+    // Trigger avatar là nút icon 36x36 riêng, không phải btn chữ;
+    // các nút hành động trong popover mới vào hệ btn chung.
+    expect(identity).toContain('className="identity-avatar"');
+    expect(identity).toContain('style={{ width: 36, height: 36, flexShrink: 0 }}');
+    expect(identity).toContain('className="btn"\n            aria-label=');
     expect(identity).toContain('className="btn secondary"');
+    // Việc tiếp theo: primary gọn nhãn ngắn + mũi tên, không rocket.
+    // Refresh icon-only + tooltip/aria-label, không chữ (Olivia 20:53).
+    const work = read('./components/WorkPanel.tsx');
+    expect(work).toContain('className="btn work-get-next"');
+    expect(work).toContain("tr('work.getNextShort')");
+    expect(work).toContain('<RefreshBtn className="work-refresh"');
+    expect(work).not.toContain("tr('common.refresh')}");
+    expect(read('./components/ui.tsx')).toContain('export function RefreshBtn');
+    expect(styles).toContain('.refresh-btn{width:36px;height:36px;flex:0 0 36px}');
+    for (const hub of ['AdminPanels', 'AppLogsPanel', 'ContentPanel',
+      'DeploymentsPanel', 'HousekeepingPanel', 'InstancesPanel', 'JobsPanel']) {
+      const src = read(`./components/hub/${hub}.tsx`);
+      expect(src).toContain('<RefreshBtn');
+      expect(src).not.toContain('hub-refresh');
+    }
     const access = read('./components/AccessPanel.tsx');
     expect(access.match(/className="btn secondary"/g)).toHaveLength(7);
     expect(access).not.toContain('<button type="button" onClick=');
@@ -191,11 +213,11 @@ describe('DC design-critic 2026-12-22 (DC-1/2/4/5/6/7/8/12)', () => {
     expect(layer).toContain('--ds-font-sm:12px');
   });
 
-  it('DC-7/DC-8 lưới Org + hàng lọc Hub refresh có nhãn', () => {
+  it('DC-7/DC-8 lưới Org + hàng lọc Hub refresh icon-only', () => {
     expect(dc).toContain('.org-panel .card{padding:16px}');
-    expect(dc).toContain('.hub-filters .hub-refresh{flex:0 0 auto;margin-left:auto');
+    expect(styles).toContain('.hub-filters .refresh-btn{flex:0 0 auto;margin-left:auto');
     expect(read('./components/hub/InstancesPanel.tsx'))
-      .toContain('className="btn secondary hub-refresh"');
+      .toContain("<RefreshBtn label={tr('hub.reload')}");
     expect(read('./components/hub/logic.ts'))
       .toContain("tr('common.status')}: ${tr('common.all')}");
   });
@@ -254,5 +276,218 @@ describe('DC-2/DC-5 loop2 design-critic 2026-12-22 (reopen vòng 1)', () => {
     // Checkbox antd (SecurityPolicy) giữ wrapper 28 từ vòng 1.
     expect(styles).toContain(
       'body .ant-checkbox-wrapper{min-width:var(--ds-control-h-sm)');
+  });
+});
+
+describe('score-9 baseline quang học tag/chip', () => {
+  const score9 = styles.slice(styles.indexOf('Score-9 design critic'));
+  it('badge/tag căn giữa quang học, icon không tạo baseline riêng', () => {
+    expect(score9).toContain('.badge,.task-badge,.inspect-chip,body .ant-tag{vertical-align:middle}');
+    expect(score9).toContain('.work-listcard>span{display:flex;align-items:center;gap:6px;');
+    expect(score9).toContain('.badge .anticon svg');
+  });
+});
+
+describe('UI-army dev fix 2026-12-22 lớp chung (QA-verify accept)', () => {
+  const uiLayer = styles.slice(styles.indexOf('UI-army dev fix 2026-12-22'));
+  it('một hệ pill 20px phủ ant-tag/sla-chip/hub-badge/sync-count', () => {
+    expect(uiLayer).toContain('.identity-sync-count,.org-chip');
+    expect(uiLayer).toContain('body .ant-tag{display:inline-flex');
+    expect(uiLayer).toContain('height:20px;min-height:20px');
+  });
+  it('cue cuộn có điều kiện, bỏ mask/shadow vô điều kiện', () => {
+    expect(uiLayer).toContain('.tab-scroll-cue.has-right::after{opacity:1}');
+    expect(uiLayer).toContain('.work-list-filters{mask-image:none');
+    expect(uiLayer).toContain('.sla-editor-tabs .ant-tabs-nav-wrap{box-shadow:none}');
+    expect(read('./components/ui.tsx')).toContain('export function TabScrollCue');
+    expect(read('./components/ui.tsx')).toContain('scrollIntoView');
+  });
+  it('màu trạng thái AA + count chip không opacity', () => {
+    expect(contrast('#92400e', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast('#157347', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast('#52616c', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(uiLayer).toContain('.work-chip.active .work-chip-count{opacity:1');
+    const caseView = read('./components/CaseViewPanel.tsx');
+    expect(caseView).not.toContain("available: '#d48806'");
+    expect(caseView).not.toContain("completed: '#389e0d'");
+  });
+  it('disclosure chevron, modal select không tràn, mobile 40', () => {
+    expect(uiLayer).toContain('details.ds-disclosure[open]>summary::after');
+    expect(uiLayer).toContain('body .ant-modal .ant-select');
+    expect(uiLayer).toContain('min-width:0!important;max-width:100%');
+    expect(uiLayer).toContain('.btn,.ui-btn,body .ant-btn{min-height:40px}');
+    expect(uiLayer).toContain('.hub-sidebar{flex-direction:row;flex-wrap:nowrap');
+  });
+  it('bảng mobile/sticky + empty-state + khung ít mục', () => {
+    expect(uiLayer).toContain('.dmn-editor .dmn-table thead th{position:sticky');
+    expect(uiLayer).toContain('.ds-table th{white-space:normal');
+    expect(uiLayer).toContain('.hub-shell{min-height:0;align-items:start}');
+    expect(read('./components/reports/GlobalSearch.tsx'))
+      .not.toContain("'Loading…'");
+    expect(read('./components/DashboardsPanel.tsx'))
+      .not.toContain('message.error(String(e))');
+  });
+});
+
+describe('UI-army round3: TabScrollCue nối host thật + Governance một primary/tab', () => {
+  const ui = read('./components/ui.tsx');
+  const work = read('./components/WorkPanel.tsx');
+  const caseView = read('./components/CaseViewPanel.tsx');
+  const gov = read('./components/GovernancePanel.tsx');
+  const inspect = read('./components/inspect/InspectShell.tsx');
+  const count = (src: string, needle: string) =>
+    src.split(needle).length - 1;
+
+  it('cue có điều kiện theo scroll thật, active ẩn ngang mới scrollIntoView', () => {
+    // Bóng mép chỉ phía còn nội dung ẩn, không mask/shadow vô điều kiện.
+    expect(ui).toContain('const left = el.scrollLeft > 8;');
+    expect(ui).toContain(
+      'el.scrollWidth - el.scrollLeft - el.clientWidth > 8');
+    expect(ui).toContain("edges.left ? ' has-left' : ''");
+    expect(ui).toContain("edges.right ? ' has-right' : ''");
+    expect(ui).not.toContain('maskImage');
+    // Active đổi + ẩn ngang mới kéo; render lại không giật hàng tab.
+    expect(ui).toContain('active !== activeRef.current');
+    expect(ui).toContain('a.left < s.left - 1 || a.right > s.right + 1');
+    expect(ui).toContain(
+      "active.scrollIntoView({ block: 'nearest', inline: 'nearest' })");
+    // Host antd: cue bám vùng cuộn con .ant-tabs-nav-wrap qua
+    // renderTabBar, lớp trong không cuộn thêm phủ tabpane.
+    expect(ui).toContain('export const cueTabBar');
+    expect(ui).toContain('targetSelector=".ant-tabs-nav-wrap"');
+    expect(ui).toContain("overflowX: 'visible'");
+  });
+
+  it('host Work chip/tab Quy trình, tab Hồ sơ, modal Governance, tab Inspect đều nối cue', () => {
+    // Chip lọc Work + Việc: hai hàng, không còn div trần.
+    expect(count(work, '<TabScrollCue className="work-list-filters">'))
+      .toBe(2);
+    expect(work).not.toContain('<div className="work-list-filters">');
+    // Tab antd qua renderTabBar chung.
+    expect(count(work, 'renderTabBar={cueTabBar}')).toBe(1);
+    expect(count(caseView, 'renderTabBar={cueTabBar}')).toBe(1);
+    expect(count(gov, 'renderTabBar={cueTabBar}')).toBe(1);
+    // Inspect: hai hàng tab giữ role tablist, bỏ bóng inset vô điều kiện.
+    expect(count(inspect,
+      '<TabScrollCue className="inspect-view-tabs" role="tablist"'))
+      .toBe(2);
+    expect(inspect).not.toContain('TAB_CUE_STYLE');
+    expect(inspect).not.toContain('inset -16px');
+    for (const src of [work, caseView, gov, inspect]) {
+      expect(src).not.toContain('maskImage');
+      expect(src).not.toContain('mask-image');
+    }
+  });
+
+  it('UI-GOV-20: mỗi tab Governance đúng một primary, còn lại hạ cấp', () => {
+    const segment = (from: string, to?: string) => {
+      const start = gov.indexOf(`key: '${from}'`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      const end = to ? gov.indexOf(`key: '${to}'`, start) : gov.length;
+      return gov.slice(start, end);
+    };
+    const primaries = (src: string) =>
+      (src.match(/type="primary"|\? 'primary' : 'default'/g) ?? []).length;
+    // So sánh: hành động duy nhất Chụp phiên bản là primary.
+    const diff = segment('diff', 'approvals');
+    expect(primaries(diff)).toBe(1);
+    expect(diff).toContain("tr('gov.capture')");
+    // Duyệt: một primary động theo hành động kế tiếp (Duyệt khi
+    // quyết được, còn lại Gửi duyệt) — hai biểu thức bù nhau.
+    const approvals = segment('approvals', 'git');
+    expect(primaries(approvals)).toBe(2);
+    expect(gov).toContain('const approvalsPrimary = selectedApproval');
+    expect(gov).toContain(
+      'canDecide(selectedApproval, identity.user, myPermissions)');
+    expect(approvals).toContain("approvalsPrimary === 'submit'");
+    expect(approvals).toContain("approvalsPrimary === 'approve'");
+    expect(approvals).toContain('<Button danger');
+    // Bộ lọc phạm vi là trạng thái chọn (Segmented), không phải primary.
+    expect(approvals).toContain('<Segmented');
+    expect(gov).not.toContain("scope === key ? 'primary'");
+    // Kho phiên bản: Commit primary; nhánh hiện tại là trạng thái
+    // (icon check + aria-pressed), không primary, không disabled xám.
+    const git = segment('git', 'roles');
+    expect(primaries(git)).toBe(1);
+    expect(git).toContain("tr('gov.commit')");
+    expect(gov).not.toContain("branch.current ? 'primary'");
+    expect(git).toContain(
+      'icon={branch.current ? <CheckOutlined /> : undefined}');
+    expect(git).not.toContain('disabled={busy || branch.current');
+    // Vai trò: Thêm vai trò primary, Gán vai trò default.
+    const roles = segment('roles');
+    expect(primaries(roles)).toBe(1);
+    expect(roles).toContain("tr('gov.addRole')");
+    // Tổng toàn panel: 3 primary tĩnh + cặp động bù nhau ở tab Duyệt.
+    expect(primaries(gov)).toBe(5);
+  });
+});
+
+describe('UI-army round4 phần C: FP-03/CMMN DOM/sidebar cue/tint gov', () => {
+  const form = read('./components/FormBuilder.tsx');
+  const lifecycle = read('./components/cmmn/LifecycleView.tsx');
+  const work = read('./components/WorkPanel.tsx');
+  const gov = read('./components/GovernancePanel.tsx');
+  const ui = read('./components/ui.tsx');
+  const round4 = styles.slice(styles.indexOf('UI-army round4 phần C'));
+
+  it('FP-03: lưới Form/Page mặc định tắt, tự hiện khi kéo/thả/resize', () => {
+    expect(form).toContain('const [showGrid, setShowGrid] = useState(false);');
+    expect(form).not.toContain('useState(true);\n  const [leftCollapsed');
+    expect(form).toContain('showGrid={showGrid || dragPayload !== null');
+    expect(form).toContain('|| dropTarget !== null || gridHighlight !== null}');
+    // Nút bật tay vẫn còn, aria-pressed theo trạng thái tay.
+    expect(form).toContain('aria-pressed={showGrid}');
+    expect(round4).toContain('.builder-grid-label{font-size:11px}');
+  });
+
+  it('UI-CMMN-01: một stage một khối DOM chevron+cột, +Stage cuối', () => {
+    expect(lifecycle).toContain('className="lifecycle-stages" role="list"');
+    expect(lifecycle).toContain('className="lifecycle-stage"');
+    expect(lifecycle).toContain('{stageColumn(stage)}');
+    expect(lifecycle).toContain(
+      'className="lifecycle-stage lifecycle-stage-add"');
+    // Hai hàng DOM riêng cũ không quay lại.
+    expect(lifecycle).not.toContain('lifecycle-chevrons');
+    expect(lifecycle).not.toContain('lifecycle-cols');
+    // Chevron đầu phẳng trái theo stage đang thấy, không :first-child
+    // (mọi chevron đều là con đầu của khối stage của nó).
+    expect(lifecycle).toContain("stage === visiblePrimary[0] ? ' first'");
+    expect(round4).toContain('.lifecycle-stages .lifecycle-chevron.first{');
+    // Mobile xếp dọc một cột, chevron kề cột, board không ép rộng.
+    expect(round4).toContain(
+      '.lifecycle-stages{grid-template-columns:minmax(0,1fr)!important;');
+    expect(round4).toContain('.lifecycle-board-inner{width:100%;min-width:0!important}');
+  });
+
+  it('sidebar Work mobile cue điều kiện, desktop giữ cột dọc', () => {
+    expect(work).toContain(
+      '<TabScrollCue className="work-sidebar" label={tr(\'common.work\')}>');
+    expect(work).not.toContain('<aside className="work-sidebar"');
+    // Cue chỉ kéo active khi hàng thật cuộn ngang (desktop cột dọc
+    // không giật trang), bóng mép theo scroll thật như round3.
+    expect(ui).toContain('el.scrollWidth - el.clientWidth > 8');
+    expect(round4).toContain(
+      '.work-shell>.tab-scroll-cue>.work-sidebar{position:static;');
+    expect(round4).toContain('overflow-x:hidden;overflow-y:auto}');
+    expect(round4).toContain('@media (min-width:901px){');
+    expect(round4).toContain('@media (max-width:900px){');
+  });
+
+  it('UI-GOV-20: nhánh hiện tại tint teal, không primary/disabled', () => {
+    expect(gov).toContain("? 'gov-branch-current' : undefined}");
+    expect(gov).toContain('aria-pressed={branch.current}');
+    expect(round4).toContain('.gov-branch-current.ant-btn{');
+    expect(round4).toContain(
+      'background:var(--ds-primary-tint-solid,#e6f2f5);');
+    expect(round4).toContain('border-color:var(--ds-primary,#0e7490)');
+  });
+
+  it('DC-6: không còn font-size 15/.5 trong styles.css', () => {
+    expect(styles).not.toMatch(/font-size:\s*(10\.5|11\.5|12\.5|13\.5|15)px/);
+    expect(styles).toContain(
+      '.work-case-summary-item strong{font-size:14px');
+    expect(styles).toContain(
+      '.toolbar-overflow-menu button .anticon{flex:0 0 auto;font-size:16px}');
   });
 });

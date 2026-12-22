@@ -130,8 +130,14 @@ export function layoutDiagram(
     .filter((e): e is PlacedElement => Boolean(e));
   const order: Record<string, number> = { stage: 0, step: 1, sentry: 2 };
   list.sort((a, b) => (order[kindOf(a)] ?? 1) - (order[kindOf(b)] ?? 1));
-  const width = Math.max(...list.map((e) => e.px + e.pw), 320) + MARGIN;
-  const height = Math.max(...list.map((e) => e.py + e.ph), 120) + MARGIN;
+  // Fit thật: viewBox ôm đúng nội dung + margin đều hai phía.
+  // Min-width/height cũ (320/120) đệm trống một phía làm sơ đồ ít
+  // node lệch trái/trên thay vì căn giữa khung (S9-I1, đo lệch tâm
+  // -91px desktop / -44px mobile trước sửa).
+  const width = list.length
+    ? Math.max(...list.map((e) => e.px + e.pw)) + MARGIN : 320;
+  const height = list.length
+    ? Math.max(...list.map((e) => e.py + e.ph)) + MARGIN : 120;
   const links = validLinks.map((c) => ({
     ...c,
     ...connectorPath(placed.get(c.sourceId)!, placed.get(c.targetId)!),

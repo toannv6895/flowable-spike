@@ -43,6 +43,17 @@ export function HubShell({ identity }: { identity: Identity }) {
       ?? sections[0] ?? 'instances');
   const [overview, setOverview] = useState<HubOverview | null>(null);
   const allowed = canAccessHub(identity.groups);
+  // Mobile: nav một hàng cuộn ngang có cue (bóng mép phải + thanh
+  // cuộn mỏng) thay vì quấn 3 hàng đẩy nội dung xuống (S9-H3).
+  // Component tự quyết theo bề rộng vì lớp CSS chung do agent khác giữ.
+  const [narrow, setNarrow] = useState(
+    () => window.matchMedia('(max-width: 900px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 900px)');
+    const onChange = () => setNarrow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // Deep-link: reload/back/share keep the section (wave1b adv-4).
   // Bare #/hub, a section the role cannot read, and a broken
@@ -111,12 +122,20 @@ export function HubShell({ identity }: { identity: Identity }) {
 
   return (
     <div className="hub-shell">
-      <nav className="hub-sidebar" aria-label={tr('common.hub')}>
+      <nav className="hub-sidebar" aria-label={tr('common.hub')}
+        style={narrow ? {
+          flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'thin',
+          paddingBottom: 4,
+          boxShadow: 'inset -16px 0 12px -12px rgba(36,49,58,.35)',
+        } : { alignSelf: 'start' }}>
         {sections.map((value) => {
           const count = badge(value);
           return (
             <button key={value} type="button"
               className={`hub-nav${section === value ? ' active' : ''}`}
+              style={narrow
+                ? { flex: '0 0 auto', whiteSpace: 'nowrap', width: 'auto' }
+                : undefined}
               aria-current={section === value ? 'page' : undefined}
               onClick={() => openSection(value)}>
               {SECTION_ICONS[value]}
@@ -131,7 +150,9 @@ export function HubShell({ identity }: { identity: Identity }) {
           );
         })}
       </nav>
-      <main className="hub-main">
+      {/* Ít mục: khung chính ôm nội dung, không kéo viền tới đáy
+          màn hình để lại khoảng trống chết trong khung (S9-H1). */}
+      <main className="hub-main" style={{ alignSelf: 'start', width: '100%' }}>
         {section === 'instances' && <InstancesPanel identity={identity} />}
         {section === 'jobs' && <JobsPanel identity={identity} />}
         {section === 'deployments' && (

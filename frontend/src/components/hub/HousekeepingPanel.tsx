@@ -1,7 +1,7 @@
 import { formatDateTime, t as tr } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ClearOutlined, PlayCircleOutlined, ReloadOutlined,
+  ClearOutlined, PlayCircleOutlined,
   SaveOutlined, StopOutlined, ThunderboltOutlined,
 } from '@ant-design/icons';
 import {
@@ -12,8 +12,7 @@ import type { Identity } from '../../api/types';
 import { describeError, requestJson } from '../../formspike/api';
 import {
   EditorLoading, InlineError, Pager, ScrollCue,
-  toastError, toastSuccess,
-} from '../ui';
+  toastError, toastSuccess, RefreshBtn } from '../ui';
 import { hasHubPermission } from './logic';
 import { dayLabel } from '../audit/auditSearchLogic';
 import { HubEmpty } from './shared';
@@ -295,10 +294,7 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
       <div className="hub-filters">
         <strong><ClearOutlined aria-hidden /> {tr('housekeeping.title')}</strong>
         <span className="audit-head-actions">
-          <button type="button" className="btn secondary hub-refresh"
-            disabled={loading} onClick={() => void load()}>
-            <ReloadOutlined spin={loading} aria-hidden /> {tr('hub.reload')}
-          </button>
+          <RefreshBtn label={tr('hub.reload')} disabled={loading} loading={loading} onClick={() => void load()} />
         </span>
       </div>
       {error && (

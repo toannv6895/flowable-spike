@@ -9,7 +9,10 @@ import {
   newSubformRow,
 } from './actions';
 import { duplicateComponent, collectVariables } from './builder';
-import { validateComponents, validationDependencies } from './validation';
+import {
+  errorsTouchFields, modalReopenKey, validateComponents,
+  validationDependencies,
+} from './validation';
 import { normalizeUnifiedPageDefinition } from './normalize';
 import { FormComponent, FormSchema } from './schema';
 
@@ -276,5 +279,23 @@ describe('matrix adv-2/3/7/12/15 + ui-11/12 helpers', () => {
     expect(safeImageSrc('data:image/png;base64,xx')).toBeTruthy();
     expect(safeImageSrc('javascript:alert(1)')).toBeNull();
     expect(safeImageSrc('//evil.example/a.png')).toBeNull();
+  });
+});
+
+describe('matrix ui-4 carry-over: modal reopen on repeated submit error', () => {
+  it('same error on a new submit attempt changes the reopen key', () => {
+    const errors = [{ name: 'modalNote' }];
+    // Lần nộp 1 mở modal; người dùng đóng; nộp lại cùng lỗi (attempt 2)
+    // phải cho chữ ký khác để effect mở lại — lỗi cũ chỉ theo tên trường
+    // giữ nguyên chữ ký nên modal không mở lại (live FAIL 2026-12-22).
+    expect(modalReopenKey(errors, 1)).not.toBe(modalReopenKey(errors, 2));
+    expect(modalReopenKey(errors, 2)).toBe(modalReopenKey(errors, 2));
+  });
+
+  it('errors touch modal fields incl. nested subform paths only', () => {
+    expect(errorsTouchFields([{ name: 'modalNote' }], ['modalNote'])).toBe(true);
+    expect(errorsTouchFields([{ name: 'rows.0.note' }], ['rows'])).toBe(true);
+    expect(errorsTouchFields([{ name: 'other' }], ['modalNote'])).toBe(false);
+    expect(errorsTouchFields([], ['modalNote'])).toBe(false);
   });
 });

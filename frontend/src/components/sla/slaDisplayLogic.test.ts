@@ -30,14 +30,16 @@ describe('scopeLabel / definitionLabel', () => {
     expect(scopeLabel('task', 'task-42')).toBe('Việc · task-42');
     expect(scopeLabel('task', null)).toBe('Việc');
   });
-  it('ưu tiên tên definition, không có thì key', () => {
+  it('ưu tiên tên definition, không có thì key đọc được', () => {
     const defs = [
       { key: 'loanSLA', name: 'Loan Application SLA' },
       { key: 'bareSLA', name: null },
     ];
     expect(definitionLabel(defs, 'loanSLA')).toBe('Loan Application SLA');
-    expect(definitionLabel(defs, 'bareSLA')).toBe('bareSLA');
-    expect(definitionLabel(defs, 'unknownSLA')).toBe('unknownSLA');
+    expect(definitionLabel(defs, 'bareSLA')).toBe('Bare SLA');
+    expect(definitionLabel(defs, 'unknownSLA')).toBe('Unknown SLA');
+    expect(definitionLabel(defs, 'cardOpeningSLA'))
+      .toBe('Card Opening SLA');
   });
 });
 

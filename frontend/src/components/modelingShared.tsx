@@ -1,9 +1,12 @@
 import { t as tr } from '../i18n';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ReactNode, useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
 import { Tooltip } from 'antd';
 import {
-  AppstoreOutlined, CodeOutlined, DownOutlined, LockOutlined,
-  RightOutlined, SearchOutlined, UnlockOutlined,
+  AppstoreOutlined, CheckOutlined, CodeOutlined, DownOutlined,
+  EllipsisOutlined, LockOutlined, RightOutlined, SearchOutlined,
+  UnlockOutlined,
 } from '@ant-design/icons';
 
 import {
@@ -209,7 +212,8 @@ export function parseVariables(text: string): Record<string, unknown> {
 export interface PaletteItem {
   type: string;
   label: string;
-  glyph: string;
+  /** Icon node (antd) — không dùng glyph Unicode/emoji rời rạc. */
+  glyph: ReactNode;
   /** Extra search terms (other locale / standard synonym), not shown. */
   aliases?: string[];
 }
@@ -290,6 +294,7 @@ export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd,
         return (
           <div key={group.name} className="bpmn-palette-group">
             <button type="button" className="bpmn-palette-title"
+              style={{ minHeight: 28 }}
               aria-expanded={expanded} onClick={() => toggle(groupIndex)}>
               {expanded
                 ? <DownOutlined aria-hidden /> : <RightOutlined aria-hidden />}
@@ -332,6 +337,87 @@ export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd,
       )}
       {hint && <div className="bpmn-palette-hint"><Hint text={hint} /></div>}
     </div>
+  );
+}
+
+/** Vạch ngăn cụm toolbar editor (không phải control). */
+export function ToolbarSeparator() {
+  return <span className="toolbar-separator" aria-hidden />;
+}
+
+export interface ToolbarMenuItem {
+  key: string;
+  label: string;
+  icon?: ReactNode;
+  active?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}
+
+/**
+ * Menu tràn toolbar editor dùng chung (UI-army round3): gom hành động
+ * phụ vào một nút ⋯ có nhãn chữ trong menu, giữ toolbar ≤14 control
+ * thấy được. Đóng khi chọn, bấm ngoài hoặc Escape; mục đang bật có
+ * dấu ✓ + aria-checked. `trigger` cho phép dùng lại làm menu Căn chỉnh
+ * (icon + chữ) thay vì ⋯.
+ */
+export function ToolbarOverflowMenu({ label, items, trigger, align = 'right' }: {
+  label: string;
+  items: ToolbarMenuItem[];
+  trigger?: ReactNode;
+  align?: 'left' | 'right';
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e: MouseEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open ]);
+  return (
+    <span ref={wrapRef} className="toolbar-overflow-wrap">
+      {trigger ? (
+        <button type="button" className="btn secondary builder-mini"
+          aria-haspopup="menu" aria-expanded={open} aria-label={label}
+          onClick={() => setOpen((v) => !v)}>
+          {trigger}
+        </button>
+      ) : (
+        <IconBtn label={label} active={open}
+          onClick={() => setOpen((v) => !v)}>
+          <EllipsisOutlined />
+        </IconBtn>
+      )}
+      {open && (
+        <span className={`toolbar-overflow-menu align-${align}`}
+          role="menu" aria-label={label}>
+          {items.map((item) => (
+            <button key={item.key} type="button" role="menuitemcheckbox"
+              aria-checked={Boolean(item.active)}
+              disabled={item.disabled}
+              className={item.danger ? 'danger' : undefined}
+              onClick={() => { setOpen(false); item.onClick(); }}>
+              <span className="toolbar-overflow-check" aria-hidden>
+                {item.active ? <CheckOutlined /> : null}
+              </span>
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
   );
 }
 

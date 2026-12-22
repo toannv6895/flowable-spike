@@ -35,6 +35,22 @@ export function IconBtn({ label, active, danger, disabled, onClick, children, cl
   );
 }
 
+/** Refresh icon-only: icon phổ quát, tooltip + aria-label, không chữ. */
+export function RefreshBtn({ label, loading, disabled, onClick, className }: {
+  label?: string;
+  loading?: boolean;
+  disabled?: boolean;
+  onClick?: () => void;
+  className?: string;
+}) {
+  return (
+    <IconBtn label={label ?? tr('common.refresh')} disabled={disabled}
+      onClick={onClick} className={`refresh-btn${className ? ` ${className}` : ''}`}>
+      <ReloadOutlined spin={loading} aria-hidden />
+    </IconBtn>
+  );
+}
+
 /**
  * Nút tràn tab (ant-tabs-nav-more) của antd chỉ chứa icon: locale
  * dropdownAriaLabel gắn cho menu, không gắn cho nút, nên nút không
@@ -128,6 +144,122 @@ export function ScrollCue({ className = '', total, children, label,
           {total != null && <span>· {total}</span>}
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Hàng tab/chip cuộn ngang có cue CÓ ĐIỀU KIỆN (UI-army 2026-12-22,
+ * nối host round3): bóng mép chỉ hiện phía còn nội dung ẩn theo
+ * scroll thật, tab active bị ẩn ngang thì scrollIntoView. Thay
+ * mask/shadow vô điều kiện (Work chip, tab Hồ sơ, Inspect,
+ * gov-modal). CSS: .tab-scroll-cue trong styles.css.
+ *
+ * Hai kiểu host: mặc định chính hàng này cuộn (chip Work, tab
+ * Inspect — className là class hàng cũ, role="tablist" nếu là tab);
+ * `targetSelector` cho host tự có vùng cuộn con (antd Tabs:
+ * .ant-tabs-nav-wrap qua renderTabBar/cueTabBar) — cue bám scroll
+ * của vùng con đó, lớp trong không cuộn thêm.
+ */
+export function TabScrollCue({ className = '', label, role,
+  targetSelector, children }: {
+  className?: string; label?: string; role?: string;
+  targetSelector?: string; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const activeRef = useRef<Element | null>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const scroller = useCallback((): HTMLElement | null => {
+    const root = ref.current;
+    if (!root) return null;
+    return targetSelector
+      ? root.querySelector<HTMLElement>(targetSelector) ?? root
+      : root;
+  }, [targetSelector]);
+  const check = useCallback(() => {
+    const el = scroller();
+    if (!el) return;
+    const left = el.scrollLeft > 8;
+    const right = el.scrollWidth - el.scrollLeft - el.clientWidth > 8;
+    setEdges((prev) => (prev.left === left && prev.right === right
+      ? prev : { left, right }));
+  }, [scroller]);
+  useEffect(() => {
+    check();
+    const raf = requestAnimationFrame(() => {
+      check();
+      const root = ref.current;
+      const el = scroller();
+      const active = root?.querySelector('[aria-selected="true"]')
+        ?? root?.querySelector('.ant-tabs-tab-active')
+        ?? root?.querySelector('.active');
+      // Chỉ kéo khi active THẬT SỰ đổi và đang ẩn ngang: host render
+      // lại (gõ tìm kiếm, đếm comment) không giật hàng tab về active,
+      // active đã thấy ngang thì không scrollIntoView (tránh nhảy
+      // trang dọc khi panel nằm dưới fold, vd tab Inspect mobile).
+      // Chỉ khi hàng thật sự cuộn ngang (sidebar Work desktop là cột
+      // dọc: active đổi không được kéo trang).
+      if (active && el && active !== activeRef.current
+        && el.scrollWidth - el.clientWidth > 8) {
+        activeRef.current = active;
+        const a = active.getBoundingClientRect();
+        const s = el.getBoundingClientRect();
+        if (a.left < s.left - 1 || a.right > s.right + 1) {
+          active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }
+    });
+    const el = scroller();
+    el?.addEventListener('scroll', check, { passive: true });
+    let observer: ResizeObserver | undefined;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(check);
+      observer.observe(el);
+      if (el.firstElementChild) observer.observe(el.firstElementChild);
+      if (ref.current && ref.current !== el) observer.observe(ref.current);
+    }
+    return () => {
+      cancelAnimationFrame(raf);
+      el?.removeEventListener('scroll', check);
+      observer?.disconnect();
+    };
+  }, [check, children, scroller]);
+  return (
+    <div className={`tab-scroll-cue${edges.left ? ' has-left' : ''}`
+      + `${edges.right ? ' has-right' : ''}`}>
+      <div ref={ref} className={`tab-scroll-cue-inner ${className}`}
+        role={role ?? (label ? 'region' : undefined)} aria-label={label}
+        tabIndex={label && !role && !targetSelector ? 0 : undefined}
+        style={targetSelector ? { overflowX: 'visible' } : undefined}
+        onScroll={targetSelector ? undefined : check}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * renderTabBar dùng chung cho antd Tabs (tab Hồ sơ/Quy trình Work,
+ * modal Governance): bọc thanh tab trong TabScrollCue bám vùng cuộn
+ * .ant-tabs-nav-wrap của antd — cue chỉ quanh hàng tab, không phủ
+ * nội dung tabpane.
+ */
+export const cueTabBar: NonNullable<
+  import('antd').TabsProps['renderTabBar']> = (props, DefaultTabBar) => (
+  <TabScrollCue targetSelector=".ant-tabs-nav-wrap">
+    <DefaultTabBar {...props} />
+  </TabScrollCue>
+);
+
+/** Empty-state một pattern: icon + một dòng + tối đa một CTA chính. */
+export function EmptyState({ icon, text, action }: {
+  icon?: ReactNode; text: string; action?: ReactNode;
+}) {
+  return (
+    <div className="empty-state" role="status">
+      {icon}
+      <p className="muted">{text}</p>
+      {action}
     </div>
   );
 }

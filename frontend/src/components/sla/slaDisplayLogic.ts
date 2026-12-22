@@ -47,12 +47,18 @@ export function scopeLabel(scopeType: string, scopeId?: string | null): string {
   return `${label} · ${scopeId}`;
 }
 
-/** Tên definition nếu có, không thì key. */
+/** Tên definition nếu có; không thì key trình bày đọc được
+ *  (cardOpeningSLA -> Card Opening SLA), không mã camelCase thô. */
 export function definitionLabel(
   definitions: Pick<SlaDefinition, 'key' | 'name'>[], key: string,
 ): string {
   const found = definitions.find((d) => d.key === key);
-  return found?.name?.trim() ? found.name : key;
+  if (found?.name?.trim()) return found.name;
+  const words = key.replace(/[-_]+/g, ' ')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
 }
 
 // --- Holidays: semantics khớp backend HolidayCalendar.Holiday ---

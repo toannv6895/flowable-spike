@@ -51,6 +51,26 @@ interface FieldDef {
   required?: boolean;
 }
 
+// Empty-state chung Tổ chức: icon + một dòng + hành động chính,
+// không dấu gạch trần trình bày như lỗi (S9-O1).
+function OrgEmpty({ icon, text, actionLabel, onAction }: {
+  icon: React.ReactNode; text: string;
+  actionLabel?: string; onAction?: () => void;
+}) {
+  return (
+    <div className="empty-state" role="status"
+      style={{ padding: '12px', width: '100%', boxSizing: 'border-box', gap: 6 }}>
+      {icon}
+      <span className="muted">{text}</span>
+      {actionLabel && onAction && (
+        <button type="button" className="btn small" onClick={onAction}>
+          <PlusOutlined aria-hidden /> {actionLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function describe(error: unknown): string {
   return error instanceof OrgApiError
     ? `${error.errorCode}: ${error.message}` : String(error);
@@ -67,6 +87,14 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [form, setForm] = useState<FormState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [narrow, setNarrow] = useState(
+    () => window.matchMedia('(max-width: 640px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = () => setNarrow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   const [rule, setRule] = useState<string>('assigneeManager');
   const [resolveUserId, setResolveUserId] = useState('');
@@ -411,10 +439,15 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 aria-selected={selectedUnitId === node.id}
                 onClick={() => setSelectedUnitId(node.id)}>
                 <ApartmentOutlined aria-hidden />
-                <span>{node.name}</span>
-                {node.code && <code>{node.code}</code>}
-                {memberCount > 0 && (
-                  <span className="org-count"><UserOutlined aria-hidden />{memberCount}</span>
+                <span style={{ flex: '0 1 auto', minWidth: 0 }}>{node.name}</span>
+                {node.code && (
+                  <code style={{
+                    display: 'inline-flex', alignItems: 'center', flex: '0 0 auto',
+                    height: 20, lineHeight: 1, alignSelf: 'center',
+                  }}>{node.code}</code>
+                )}
+                {memberCount > 0 && selectedUnitId !== node.id && (
+                  <span className="org-count" style={{ alignSelf: 'center' }}><UserOutlined aria-hidden />{memberCount}</span>
                 )}
               </button>
               {selectedUnitId === node.id && (
@@ -444,7 +477,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
     return (
       <>
         {targets.length === 0
-          ? <p className="muted">—</p>
+          ? <p className="muted">{tr('common.noData')}</p>
           : (
             <div className="org-chain">
               {targets.map((stepRow, index) => (
@@ -499,23 +532,32 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   return (
     <div className="org-panel">
       <div className="org-toolbar">
-        <div className="tabs org-tabs" role="tablist" aria-label={tr('common.organization')}>
+        <div className="tabs org-tabs" role="tablist" aria-label={tr('common.organization')}
+          style={{
+            flexWrap: 'nowrap', overflowX: 'auto', maxWidth: '100%',
+            flex: '1 1 auto', minWidth: 0,
+            scrollbarWidth: 'thin', paddingBottom: 2,
+          }}>
           {VIEW_TABS.map(({ view: tabView, label, icon }) => (
             <button key={tabView} type="button" role="tab"
               aria-selected={view === tabView}
               className={`tab${view === tabView ? ' active' : ''}`}
+              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
               onClick={() => { setView(tabView); setOrgPage(0); }}>
               {icon} {label}
               {tabView !== 'resolve' && tabView !== 'access' && (
-                <span className="org-count">{data[tabView].length}</span>
+                <span className="org-count" style={data[tabView].length === 0
+                  ? { opacity: 0.55, borderColor: 'transparent' }
+                  : undefined}>{data[tabView].length}</span>
               )}
             </button>
           ))}
         </div>
         {view !== 'resolve' && view !== 'access' && (
-          <span className="org-search">
+          <span className="org-search" style={{ flex: '1 1 140px', minWidth: 0, marginLeft: 0 }}>
             <SearchOutlined aria-hidden />
             <input aria-label={tr('common.search')} placeholder={tr('common.search7bed')} value={query}
+              style={{ width: '100%', minWidth: 0 }}
               onChange={(e) => { setQuery(e.target.value); setOrgPage(0); }} />
           </span>
         )}
@@ -539,21 +581,54 @@ export function OrgPanel({ identity }: { identity: Identity }) {
             <div className="org-units">
               <section className="card org-tree-card" aria-label={tr('org.orgUnitTree')}>
                 {tree.length === 0
-                  ? <p className="muted">—</p> : renderTree(tree, 0)}
+                  ? (
+                    <OrgEmpty icon={<ApartmentOutlined aria-hidden />}
+                      text={tr('common.noData')}
+                      actionLabel={tr('org.unitOne')}
+                      onAction={() => newUnit('')} />
+                  ) : renderTree(tree, 0)}
               </section>
               <section className="card org-unit-detail">
                 {selectedUnit ? (
                   <>
-                    <h2>{selectedUnit.name}
-                      {selectedUnit.code && <> <code>{selectedUnit.code}</code></>}
+                    <h2 style={{
+                      display: 'flex', alignItems: 'center', gap: 6,
+                    }}><span style={{ flex: '0 1 auto', minWidth: 0 }}>
+                      {selectedUnit.name}</span>
+                      {selectedUnit.code && (
+                        <code style={{
+                          display: 'inline-flex', alignItems: 'center',
+                          height: 20, lineHeight: 1, marginLeft: 6,
+                          verticalAlign: 'middle', flex: '0 0 auto',
+                        }}>{selectedUnit.code}</code>
+                      )}
+                      <span style={{ marginLeft: 'auto', flex: '0 0 auto' }}>
+                        <IconBtn label={tr('common.edit6d35', [selectedUnit.name])}
+                          onClick={() => editUnit(selectedUnit.id)}>
+                          <EditOutlined /></IconBtn>
+                      </span>
                     </h2>
                     <div className="props-grid">
                       <div><label>{tr('org.manager')}</label>
-                        <div>{userLabel(selectedUnit.managerUserId)}</div></div>
+                        <div>{selectedUnit.managerUserId
+                          ? userLabel(selectedUnit.managerUserId)
+                          : (
+                            <span className="muted">
+                              {tr('common.noData')}
+                            </span>
+                          )}</div></div>
                       <div><label>{tr('org.parent')}</label>
-                        <div>{unitName(selectedUnit.parentId)}</div></div>
+                        <div>{selectedUnit.parentId
+                          ? unitName(selectedUnit.parentId)
+                          : <span className="muted">{tr('common.noData')}</span>}</div></div>
                     </div>
-                    <h3><IdcardOutlined aria-hidden /> {tr('org.positions')}</h3>
+                    <div style={narrow ? undefined : {
+                      display: 'grid', gap: '0 24px', alignItems: 'start',
+                      gridTemplateColumns: 'minmax(0,1fr) minmax(0,1.4fr)',
+                    }}>
+                    <div>
+                    <h3 style={{ marginTop: narrow ? undefined : 14 }}>
+                      <IdcardOutlined aria-hidden /> {tr('org.positions')}</h3>
                     <div className="org-chips">
                       {data.positions.filter((p) => p.unitId === selectedUnit.id)
                         .map((p) => (
@@ -562,9 +637,21 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                           </span>
                         ))}
                       {data.positions.every((p) => p.unitId !== selectedUnit.id)
-                        && <span className="muted">—</span>}
+                        && (
+                          <OrgEmpty icon={<IdcardOutlined aria-hidden />}
+                            text={tr('common.noData')}
+                            actionLabel={tr('org.positionOne')}
+                            onAction={() => openForm('positions', null, {
+                              code: '', name: '', unitId: selectedUnit.id,
+                              level: '', authorityLimit: '',
+                            })} />
+                        )}
                     </div>
-                    <h3><TeamOutlined aria-hidden /> {tr('common.users')}</h3>
+                    </div>
+                    <div>
+                    <h3 style={{ marginTop: narrow ? undefined : 14 }}>
+                      <TeamOutlined aria-hidden /> {tr('common.users')}</h3>
+                    {data.users.some((u) => u.unitId === selectedUnit.id) && (
                     <table aria-label={tr('org.usersInUnit')}>
                       <tbody>
                         {data.users.filter((u) => u.unitId === selectedUnit.id)
@@ -572,15 +659,34 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                             <tr key={u.id}>
                               <td><strong>{u.name}</strong> <code>{u.id}</code></td>
                               <td>{positionName(u.positionCode)}</td>
-                              <td className="muted">{userLabel(u.managerUserId)}</td>
+                              <td className="muted">{u.managerUserId
+                                ? userLabel(u.managerUserId)
+                                : tr('common.noData')}</td>
                             </tr>
                           ))}
                       </tbody>
                     </table>
+                    )}
                     {data.users.every((u) => u.unitId !== selectedUnit.id)
-                      && <p className="muted">—</p>}
+                      && (
+                        <OrgEmpty icon={<TeamOutlined aria-hidden />}
+                          text={tr('common.noData')}
+                          actionLabel={tr('org.userOne')}
+                          onAction={() => openForm('users', null, {
+                            id: '', name: '', email: '',
+                            unitId: selectedUnit.id, positionCode: '',
+                            managerUserId: '',
+                          })} />
+                      )}
+                    </div>
+                    </div>
                   </>
-                ) : <p className="muted">—</p>}
+                ) : (
+                  <OrgEmpty icon={<ApartmentOutlined aria-hidden />}
+                    text={tr('common.noData')}
+                    actionLabel={tr('org.unitOne')}
+                    onAction={() => newUnit('')} />
+                )}
               </section>
             </div>
           )}

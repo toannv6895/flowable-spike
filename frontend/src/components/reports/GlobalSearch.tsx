@@ -104,11 +104,11 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
           </button>
         ))}
         {!loading && !error && items.length === 0 && (
-          <p className="muted">—</p>
+          <div className="empty-state" role="status"><p className="muted">{tr('common.noData')}</p></div>
         )}
       </div>
       <div className="gsearch-foot muted">
-        {loading ? 'Loading…' : `${total} · ${type === 'all' ? `${typeLabel('case')} · ${typeLabel('process')} · ${typeLabel('task')}` : typeLabel(type as SearchItem['type'])}`}
+        {loading ? `${tr('common.loading')}…` : `${total} · ${type === 'all' ? `${typeLabel('case')} · ${typeLabel('process')} · ${typeLabel('task')}` : typeLabel(type as SearchItem['type'])}`}
       </div>
     </Modal>
   );

@@ -24,6 +24,7 @@ import {
   visibleVariables,
 } from './logic';
 import { friendlyError } from '../errorText';
+import { TabScrollCue } from '../ui';
 
 // Inspect: list + chạy thử/bộ kiểm thử bên trái; chi tiết phiên là
 // lưới diagram (căn giữa, fit-to-view, zoom/pan/fullscreen/minimap)
@@ -31,6 +32,10 @@ import { friendlyError } from '../errorText';
 // thi / Việc & sự kiện / Dòng thời gian / Chi tiết) — sửa nhận xét
 // diagram lệch trái, phải trống. Mobile xếp dọc. Ít chữ, nhãn qua
 // i18n, không raw id/UUID/biến hệ thống ở bề mặt chính.
+
+// Tab một hàng cuộn ngang: cue CÓ ĐIỀU KIỆN qua TabScrollCue chung
+// (UI-INSPECT-03) — bóng chỉ phía còn tab ẩn, active ẩn thì tự cuộn
+// vào; bỏ bóng inset mép phải vô điều kiện của vòng trước.
 
 const STATUS_KEYS: Record<string, string> = {
   running: 'inspect.statusRunning',
@@ -241,6 +246,14 @@ export function InspectShell({ identity }: { identity: Identity }) {
   const [newVarValue, setNewVarValue] = useState('');
   const [varFilter, setVarFilter] = useState('');
   const [listTruncated, setListTruncated] = useState(false);
+  const [narrow, setNarrow] = useState(
+    () => window.matchMedia('(max-width: 640px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = () => setNarrow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   // Mô hình cần biến bắt buộc: hỏi ngay tại hàng trước khi chạy,
   // thay vì bấm Chạy rồi nhận lỗi generic (NN/g #5).
   const [runPrompt, setRunPrompt] = useState<{
@@ -699,7 +712,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
   };
 
   return (
-    <div className="inspect-shell">
+    <div className="inspect-shell" style={{ alignItems: 'start' }}>
       <aside className="inspect-side">
         <div className="inspect-side-head">
           <strong>{tr('inspect.instances')}</strong>
@@ -716,6 +729,16 @@ export function InspectShell({ identity }: { identity: Identity }) {
           onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
         )}
         <div className="inspect-list inspect-list-main">
+          {instances.length === 0 && (
+            <div className="empty-state" role="status"
+              style={{ padding: '20px 12px' }}>
+              <BugOutlined aria-hidden />
+              <span className="muted">
+                {query ? tr('inspect.noResults')
+                  : tr('inspect.emptyTitle')}
+              </span>
+            </div>
+          )}
           {instances.map((instance) => (
             <button key={`${instance.type}-${instance.id}`} type="button"
               className={`inspect-row${detail?.id === instance.id ? ' active' : ''}`}
@@ -850,7 +873,8 @@ export function InspectShell({ identity }: { identity: Identity }) {
         )}
 
         {!detail && !result && (
-          <section className="inspect-card inspect-empty-main">
+          <section className="inspect-card inspect-empty-main empty-state"
+            style={{ alignItems: 'center', textAlign: 'center' }}>
             <BugOutlined aria-hidden />
             <strong>
               {query ? tr('inspect.noResults')
@@ -883,8 +907,8 @@ export function InspectShell({ identity }: { identity: Identity }) {
         )}
 
         {result && (
-          <div className="inspect-view-tabs" role="tablist"
-            aria-label={tr('inspect.detailTab')}>
+          <TabScrollCue className="inspect-view-tabs" role="tablist"
+            label={tr('inspect.detailTab')}>
             {detail && (
             <button type="button" role="tab"
               aria-selected={view === 'detail'}
@@ -899,7 +923,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
               onClick={() => setView('result')}>
               {tr('inspect.resultTab')}
             </button>
-          </div>
+          </TabScrollCue>
         )}
 
         {view === 'result' && result && (
@@ -950,19 +974,32 @@ export function InspectShell({ identity }: { identity: Identity }) {
 
         {view === 'detail' && detail && diagram && viewBox && (
           <>
-            <section className="inspect-card">
-              <h3>
+            <section className="inspect-card" style={{
+              display: 'flex', alignItems: 'flex-start', gap: 12,
+              flexWrap: 'wrap', padding: '10px 12px',
+            }}>
+              <h3 style={{
+                margin: 0, flex: '1 1 180px', minWidth: 0,
+                ...(narrow ? { columnGap: 6, rowGap: 2 } : {}),
+              }}>
                 {detail.name ?? detail.definitionKey}
-                <span className={`inspect-chip ${detail.status ?? ''}`}>
+                <span className={`inspect-chip ${detail.status ?? ''}`}
+                  style={{ flex: '0 0 auto' }}>
                   {statusLabel(detail.status)}
                 </span>
                 {currentNames.length > 0 && (
-                  <span className="muted">
+                  <span className="muted" style={{
+                    display: 'block', marginTop: 2,
+                    flex: narrow ? '1 1 100%' : undefined,
+                    fontSize: 12, fontWeight: 400,
+                  }}>
                     {tr('inspect.current')}: {currentNames.join(', ')}
                   </span>
                 )}
               </h3>
-              <div className="inspect-actions">
+              <div className="inspect-actions" style={{
+                marginLeft: 'auto', flex: '0 0 auto',
+              }}>
                 {finished && (
                   <span className="inspect-chip">
                     {tr('inspect.readOnly')}
@@ -1033,8 +1070,8 @@ export function InspectShell({ identity }: { identity: Identity }) {
               </div>
             </section>
 
-            <div className="inspect-detail-grid">
-              <section className="inspect-card inspect-diagram-card"
+            <div className="inspect-detail-grid" style={{ alignItems: 'start' }}>
+              <section className="inspect-card inspect-diagram-card" style={{ height: 'auto' }}
                 ref={diagramCardRef}
                 aria-label={tr('inspect.diagram')}>
                 <h3>{tr('inspect.diagram')}
@@ -1108,6 +1145,12 @@ export function InspectShell({ identity }: { identity: Identity }) {
                 </h3>
                 <div className="inspect-diagram-viewport">
                   <svg className="inspect-diagram"
+                    style={{
+                      display: 'block', margin: '0 auto',
+                      // Sơ đồ ít node: không phóng khổng lồ theo khung,
+                      // căn giữa ở bề rộng đọc được (S9-I1).
+                      maxWidth: Math.max(320, diagram.width * 1.5),
+                    }}
                     viewBox={viewBox.text}
                     preserveAspectRatio="xMidYMid meet"
                     role="img" aria-label={tr('inspect.diagram')}
@@ -1278,10 +1321,10 @@ export function InspectShell({ identity }: { identity: Identity }) {
                 </div>
               </section>
 
-              <section className="inspect-card inspect-context"
+              <section className="inspect-card inspect-context" style={{ height: 'auto' }}
                 aria-label={tr('inspect.context')}>
-                <div className="inspect-view-tabs" role="tablist"
-                  aria-label={tr('inspect.context')}>
+                <TabScrollCue className="inspect-view-tabs" role="tablist"
+                  label={tr('inspect.context')}>
                   {([
                     ['variables', tr('inspect.variables')],
                     ['tree', tr('inspect.tree')],
@@ -1292,13 +1335,19 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     <button key={key} type="button" role="tab"
                       aria-selected={contextTab === key}
                       className={contextTab === key ? 'active' : ''}
+                      style={narrow ? {
+                        flex: '1 1 0', minWidth: 0, padding: '2px 4px',
+                        fontSize: 12.5, whiteSpace: 'normal',
+                        textAlign: 'center', justifyContent: 'center',
+                        lineHeight: 1.25,
+                      } : undefined}
                       onClick={() => setContextTab(key)}>
                       {label}
                       {key === 'waiting' && waiting.length > 0
                         ? ` (${waiting.length})` : ''}
                     </button>
                   ))}
-                </div>
+                </TabScrollCue>
 
                 {contextTab === 'variables' && (
                   <div className="inspect-context-body">
@@ -1321,12 +1370,16 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     {variables.length === 0
                       ? <p className="muted">{tr('inspect.noVariables')}</p>
                       : (
-                        <table className="inspect-table">
+                        <table className="inspect-table" style={{
+                          width: '100%', tableLayout: 'fixed',
+                        }}>
                           <thead>
                             <tr>
-                              <th>{tr('inspect.name')}</th>
+                              <th style={{ width: narrow ? '34%' : undefined }}>
+                                {tr('inspect.name')}</th>
                               <th>{tr('inspect.value')}</th>
-                              <th aria-label={tr('inspect.actions')} />
+                              <th aria-label={tr('inspect.actions')}
+                                style={{ width: 84, paddingRight: 2 }} />
                             </tr>
                           </thead>
                           <tbody>
@@ -1394,10 +1447,16 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                     </>
                                   )}
                                 </td>
-                                <td className="inspect-var-actions">
+                                <td className="inspect-var-actions" style={{
+                                  width: 84, paddingRight: 2,
+                                  textAlign: 'right',
+                                }}>
                                   {!finished && !suspended
                                     && !variable.truncated && (
                                   <button type="button" className="icon-btn"
+                                    style={narrow ? {
+                                      width: 36, height: 36, padding: 0,
+                                    } : undefined}
                                     title={tr('inspect.editVariable')}
                                     aria-label={tr('inspect.editVariable')}
                                     onClick={() => {
@@ -1412,6 +1471,9 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                   )}
                                   {!finished && !suspended && (
                                   <button type="button" className="icon-btn"
+                                    style={narrow ? {
+                                      width: 36, height: 36, padding: 0,
+                                    } : undefined}
                                     title={tr('inspect.deleteVariable')}
                                     aria-label={`${tr('inspect.deleteVariable')}: ${variable.name}`}
                                     onClick={() => setConfirmAction({

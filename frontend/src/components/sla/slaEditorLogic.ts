@@ -70,7 +70,7 @@ export const SLA_ACTION_LABELS: Record<string, string> = {
   get startCase() { return tr('sla.actionStartCase'); },
   get expression() { return tr('sla.actionExpression'); },
   get variable() { return tr('sla.actionVariable'); },
-  get email() { return tr('sla.actionEmail'); },
+  get email() { return tr('cmmn.sendEmail'); },
   get sendconversationmessage() { return tr('sla.actionSendconversationmessage'); },
 };
 

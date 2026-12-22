@@ -2,7 +2,7 @@ import { t as tr } from '../../i18n';
 import { ReactNode, useState } from 'react';
 import { Input, Modal, Tag } from 'antd';
 import {
-  DeleteOutlined, LeftOutlined, PauseCircleOutlined,
+  DeleteOutlined, InboxOutlined, LeftOutlined, PauseCircleOutlined,
   PlayCircleOutlined, ReloadOutlined, RightOutlined, StopOutlined,
 } from '@ant-design/icons';
 import { IconBtn } from '../ui';
@@ -52,7 +52,8 @@ export function HubEmpty({ text, actionLabel, onAction }: {
   onAction?: () => void;
 }) {
   return (
-    <div className="hub-empty-state" role="status">
+    <div className="hub-empty-state empty-state" role="status">
+      <InboxOutlined aria-hidden />
       <p className="muted">{text}</p>
       {actionLabel && onAction && (
         <button type="button" className="btn secondary small" onClick={onAction}>

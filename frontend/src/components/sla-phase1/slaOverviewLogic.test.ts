@@ -46,3 +46,65 @@ describe('slaOverviewLogic', () => {
     expect(inboxHref(item({ taskId: null }))).toBe('#/tasks/open');
   });
 });
+
+import {
+  breakdownLabel, isScanTruncated, isStaleOverview, percentileLabel,
+  scopeLabel,
+} from './slaOverviewLogic';
+
+describe('slaOverviewLogic phase1 additions', () => {
+  it('labels stage/step scopes with real terminology', () => {
+    expect(scopeLabel('STAGE')).toBe('Giai đoạn');
+    expect(scopeLabel('STEP')).toBe('Bước');
+    expect(scopeLabel('CASE')).toBe('Hồ sơ');
+  });
+
+  it('explains urgency breakdown in plain language', () => {
+    expect(breakdownLabel([
+      { code: 'COMPLETION_OVERDUE', points: 40 },
+      { code: 'ESCALATIONS_FIRED', points: 10 },
+    ])).toBe('Quá hạn hoàn thành +40 · Đã leo thang +10');
+  });
+
+  it('flags capped overview/dashboard scans as truncated (AG-3)', () => {
+    const dash = {
+      atRiskWithinHours: 4,
+      kpis: {
+        total: 0, active: 0, suspended: 0, completed: 0, breached: 0,
+        atRisk: 0, breachRatePercent: 0,
+      },
+      atRisk: [], recentBreaches: [],
+    };
+    expect(isScanTruncated({ scanTruncated: true, dashboard: dash }))
+      .toBe(true);
+    expect(isScanTruncated({
+      dashboard: { ...dash, scanTruncated: true },
+    })).toBe(true);
+    expect(isScanTruncated({ dashboard: dash })).toBe(false);
+  });
+
+  it('flags projection/old overview as stale, live fresh as not', () => {
+    const now = new Date('2026-12-22T12:00:00Z');
+    expect(isStaleOverview({
+      generatedAt: '2026-12-22T11:59:00Z', auditFreshness: 'projection',
+    }, now)).toBe(true);
+    expect(isStaleOverview({
+      generatedAt: '2026-12-22T11:50:00Z', auditFreshness: 'live',
+    }, now)).toBe(true);
+    expect(isStaleOverview({
+      generatedAt: '2026-12-22T11:59:00Z', auditFreshness: 'live',
+    }, now)).toBe(false);
+  });
+
+  it('percentiles need a real sample', () => {
+    expect(percentileLabel('completion', {
+      sampleCount: 0, p50Minutes: null, p95Minutes: null,
+    })).toBeNull();
+    expect(percentileLabel('reaction', {
+      sampleCount: 12, p50Minutes: 30, p95Minutes: 240,
+    })).toBe('Phản ứng P50 30 phút · P95 4 giờ · 12 mẫu');
+    expect(percentileLabel('completion', {
+      sampleCount: 1, p50Minutes: 6, p95Minutes: 6,
+    })).toBe('Hoàn thành P50 6 phút · P95 6 phút · 1 mẫu');
+  });
+});

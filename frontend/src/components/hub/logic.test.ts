@@ -67,11 +67,16 @@ describe('hub logic', () => {
   it('tiêu đề không rơi xuống UUID thô', () => {
     expect(instanceTitle({ type: 'case', definitionKey: 'loanCase' }))
       .toBe('loanCase');
-    expect(instanceTitle({ type: 'process' })).toBe('Process');
+    expect(instanceTitle({ type: 'process' })).toBe('Quy trình');
     expect(instanceSubtitle({
       type: 'case', definitionKey: 'loanCase', definitionVersion: 3,
       businessKey: 'BK-1',
-    })).toBe('Case · loanCase v3 · BK-1');
+    })).toBe('Hồ sơ · loanCase v3 · BK-1');
+    // Tên định nghĩa người dùng thắng key kỹ thuật (score9 round3).
+    expect(instanceSubtitle({
+      type: 'case', definitionKey: 'loanApplication',
+      definitionName: 'Hồ sơ vay', businessKey: 'LN-1',
+    })).toBe('Hồ sơ · Hồ sơ vay · LN-1');
     expect(jobTitle({ handlerType: 'timer-start-event' }))
       .toBe('timer-start-event');
     expect(jobTitle({})).toBe('Job');

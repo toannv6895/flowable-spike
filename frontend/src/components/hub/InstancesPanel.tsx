@@ -6,12 +6,13 @@ import {
 } from 'antd';
 import dayjs from 'dayjs';
 import {
-  DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined,
+  DeleteOutlined, EditOutlined, PlusOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
+import { CommentsPanel } from '../comments/CommentsPanel';
 import { describeError } from '../../formspike/api';
-import { IconBtn, toastError, toastSuccess, toastWarning } from '../ui';
+import { IconBtn, toastError, toastSuccess, toastWarning, RefreshBtn } from '../ui';
 import {
   HubInstance, HubInstanceDetail, hubApi,
 } from './api';
@@ -53,6 +54,14 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
   const [varType, setVarType] = useState<VariableType>('text');
   const readOnly = isHubReadOnly(identity.groups);
   const [nonce, setNonce] = useState(0);
+  const [narrow, setNarrow] = useState(
+    () => window.matchMedia('(max-width: 640px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = () => setNarrow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   // Busy guard (ui-5, §7.2): one submit = one effect + one
   // audit row; a second click while sending is ignored and the
@@ -279,24 +288,24 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
           aria-label={tr('common.definition')} value={definitionKey}
           onChange={(event) => { setDefinitionKey(event.target.value); setPage(0); }} />
         <Input className="hub-search" placeholder={tr('hub.searchInstances')} aria-label={tr('hub.searchInstances')}
+          style={{ flex: '2 1 220px', maxWidth: 420 }}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
-        <DatePicker className="hub-date" format="DD/MM/YYYY"
+        <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flex: '1 1 240px', minWidth: 0 }}>
+        <DatePicker className="hub-date" format="DD/MM/YYYY" style={{ flex: '1 1 0', minWidth: 0 }}
           placeholder={tr('common.from')} aria-label={tr('common.from')}
           value={from ? dayjs(from) : null}
           onChange={(date) => {
             setFrom(date ? date.format('YYYY-MM-DD') : ''); setPage(0);
           }} />
-        <DatePicker className="hub-date" format="DD/MM/YYYY"
+        <DatePicker className="hub-date" format="DD/MM/YYYY" style={{ flex: '1 1 0', minWidth: 0 }}
           placeholder={tr('common.to')} aria-label={tr('common.to')}
           value={to ? dayjs(to) : null}
           onChange={(date) => {
             setTo(date ? date.format('YYYY-MM-DD') : ''); setPage(0);
           }} />
-        <button type="button" className="btn secondary hub-refresh"
-          onClick={() => setNonce((n) => n + 1)}>
-          <ReloadOutlined aria-hidden /> {tr('hub.reload')}
-        </button>
+        <RefreshBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)} />
+        </span>
       </div>
       <HubError error={error} />
       {!readOnly && items.length > 0 && (
@@ -337,7 +346,10 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
         {items.map((item) => (
           <div key={`${item.type}-${item.id}`}
             className={`hub-row${selectedKey === `${item.type}-${item.id}`
-              ? ' selected' : ''}`}>
+              ? ' selected' : ''}`}
+            style={narrow
+              ? { flexWrap: 'nowrap', gap: 8, padding: '7px 6px' }
+              : { flexWrap: 'wrap', rowGap: 2 }}>
             {!readOnly && (
               <Checkbox
                 aria-label={`${tr('hub.selectAll')} ${instanceTitle(item)}`}
@@ -350,16 +362,22 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
                 })} />
             )}
             <button type="button" className="hub-row-main"
+              style={{ flex: narrow ? '1 1 auto' : '1 1 170px', minWidth: 0 }}
               onClick={() => { void openDetail(item); }}>
               <strong>{instanceTitle(item)}</strong>
-              <span className="muted">{instanceSubtitle(item)}</span>
+              <span className="muted">{narrow
+                ? `${formatDateTime(item.startTime).slice(0, 11)} · ${instanceSubtitle(item)}`
+                : instanceSubtitle(item)}</span>
             </button>
-            <span className="hub-row-meta muted">
+            <span className="hub-row-meta muted" aria-hidden={narrow} style={{
+              flex: '0 0 auto', marginLeft: 'auto', whiteSpace: 'nowrap',
+              display: narrow ? 'none' : undefined,
+            }}>
               {formatDateTime(item.startTime)}
             </span>
             <StatusTag status={item.status} />
             <span className="hub-row-actions">
-              {(readOnly ? [] : instanceActions(item.type, item.status)
+              {(readOnly || narrow ? [] : instanceActions(item.type, item.status)
                 .filter((action) => action !== 'terminate'
                   && action !== 'delete')).map((action) => (
                 <IconBtn key={action} label={ACTION_LABELS[action]}
@@ -436,7 +454,9 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
             {Object.keys(detail.variables ?? {}).length === 0
               ? <p className="muted">{tr('hub.noVariables')}</p>
               : Object.entries(detail.variables ?? {}).map(([key, value]) => (
-                <div key={key} className="hub-var-row">
+                <div key={key} className="hub-var-row" style={narrow ? {
+                  gridTemplateColumns: 'minmax(0,96px) minmax(0,1fr) auto auto',
+                } : undefined}>
                   <span className="muted hub-var-name" title={key}>{key}</span>
                   <span className="hub-meta-value" title={variableText(value)}>
                     {variableText(value)}
@@ -538,6 +558,13 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
                     </span>
                   </div>
                 ))}
+              </>
+            )}
+            {detail.type === 'process' && (
+              <>
+                <CommentsPanel key={detail.id} identity={identity}
+                  scopeType="PROCESS" scopeId={detail.id}
+                  readOnly={readOnly} />
               </>
             )}
             <details className="hub-tech">
