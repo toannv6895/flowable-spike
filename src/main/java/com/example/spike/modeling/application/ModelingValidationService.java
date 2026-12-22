@@ -70,6 +70,14 @@ public class ModelingValidationService {
                 definitionService.getRequired(tenantId, type, key);
             }
         }
+        // DMN content alone validates against the XML the server
+        // compiles from it on save, so validate ⇔ deployable also
+        // holds before the first save (dmn-qa-runtime-1).
+        if (ModelingTypes.DMN.equals(type)
+                && (xml == null || xml.isBlank()) && content != null) {
+            xml = DmnContentXmlCompiler.compile(key, key, content)
+                    .orElse(xml);
+        }
         if (!definitionService.exists(tenantId, type, key)
                 && definitionService.existsInAnotherTenant(tenantId, type, key)) {
             // Fail-closed like get/deploy/start/lock (§7.4): validating

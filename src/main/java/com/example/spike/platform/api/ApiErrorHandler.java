@@ -4,10 +4,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.flowable.common.engine.api.FlowableException;
+import org.flowable.engine.delegate.BpmnError;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -28,6 +30,31 @@ public class ApiErrorHandler {
     static final String ERR_NOT_FOUND = "NOT_FOUND";
     static final String ERR_INVALID = "INVALID_REQUEST";
     static final String ERR_INTERNAL = "INTERNAL_ERROR";
+    static final String ERR_CONFLICT = "CONFLICT";
+
+    // Business-error codes our own delegates throw as BpmnError so a
+    // modelled boundary event can catch them. When no boundary event
+    // catches one, the engine rethrows it at the root scope (message
+    // replaced by "No catching boundary event found ..."), and the
+    // caller still deserves a clean, actionable answer instead of a
+    // generic 500: missing/wrong input is caller data (400), a failed
+    // or misconfigured service call is unprocessable (422). The
+    // transaction rolled back, so the task stays open either way.
+    private static final java.util.Set<String> INPUT_ERROR_CODES =
+            java.util.Set.of("INPUT_REQUIRED", "INPUT_TYPE_INVALID",
+                    "INPUT_EXPRESSION_INVALID");
+    private static final java.util.Set<String> SERVICE_ERROR_CODES =
+            java.util.Set.of("SERVICE_CALL_FAILED",
+                    "SERVICE_BAD_RESPONSE", "SERVICE_NOT_FOUND",
+                    "OPERATION_NOT_FOUND", "SERVICE_NOT_CONFIGURED",
+                    "SERVICE_TYPE_UNSUPPORTED", "SERVICE_FORBIDDEN",
+                    "SERVICE_HOST_NOT_ALLOWED", "MAPPING_INVALID",
+                    "OUTPUT_MISSING", "OUTPUT_SCHEMA_INVALID",
+                    "AUTH_TYPE_UNSUPPORTED", "OAUTH2_TOKEN_FAILED",
+                    "SECRET_NOT_FOUND", "SQL_NOT_ALLOWED",
+                    "BEAN_TYPE_INVALID");
+    private static final String SERVICE_HTTP_PREFIX = "SERVICE_HTTP_";
+    private static final String HTTP_PREFIX = "HTTP_";
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<Map<String, Object>> notFound(
@@ -51,6 +78,17 @@ public class ApiErrorHandler {
                         + " sent and try again");
     }
 
+    /** A non-numeric paging/filter parameter is a clear 400 naming
+     * the parameter, never a framework default body (GF-3/GF-5). */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> typeMismatch(
+            MethodArgumentTypeMismatchException e) {
+        return of(HttpStatus.BAD_REQUEST, ERR_INVALID,
+                "Parameter '" + e.getName()
+                        + "' must be a valid value; check it and"
+                        + " try again");
+    }
+
     /**
      * Engine failures no module handler claimed. A submitted value
      * that matches no outgoing gateway flow (or a missing value a
@@ -62,6 +100,9 @@ public class ApiErrorHandler {
             FlowableException e) {
         for (Throwable cause = e; cause != null;
                 cause = cause.getCause()) {
+            if (cause instanceof BpmnError bpmnError) {
+                return businessError(bpmnError);
+            }
             String name = cause.getClass().getSimpleName();
             if (name.contains("AlreadyClaimed")
                     || name.contains("OptimisticLocking")
@@ -92,6 +133,36 @@ public class ApiErrorHandler {
                         e.getClass().getName(), e.getMessage());
         return of(HttpStatus.INTERNAL_SERVER_ERROR, ERR_INTERNAL,
                 "Something went wrong; please try again");
+    }
+
+    /**
+     * An uncaught business error: expected exceptional condition, not
+     * an internal failure. Answer by category in plain words; the
+     * machine code stays in the errorCode field for API callers and
+     * never inside the human message.
+     */
+    private static ResponseEntity<Map<String, Object>> businessError(
+            BpmnError error) {
+        String code = error.getErrorCode() == null
+                ? ERR_INVALID : error.getErrorCode();
+        if (INPUT_ERROR_CODES.contains(code)) {
+            return of(HttpStatus.BAD_REQUEST, code,
+                    "Cannot continue yet: a required value is missing"
+                            + " or has the wrong form. Provide it and"
+                            + " try again");
+        }
+        if (SERVICE_ERROR_CODES.contains(code)
+                || code.startsWith(SERVICE_HTTP_PREFIX)
+                || code.startsWith(HTTP_PREFIX)) {
+            return of(HttpStatus.UNPROCESSABLE_ENTITY, code,
+                    "A service call in this process could not be"
+                            + " completed; check the service"
+                            + " configuration and try again");
+        }
+        return of(HttpStatus.UNPROCESSABLE_ENTITY, code,
+                "The process stopped on a business condition that"
+                        + " has no handling step in the model; check"
+                        + " the model and try again");
     }
 
     private static ResponseEntity<Map<String, Object>> of(

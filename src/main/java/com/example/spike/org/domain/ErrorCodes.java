@@ -7,6 +7,7 @@ public final class ErrorCodes {
     public static final String CYCLE = "ORG_CYCLE";
     public static final String IN_USE = "ORG_IN_USE";
     public static final String INVALID_RULE = "ORG_INVALID_RULE";
+    public static final String FORBIDDEN = "ORG_FORBIDDEN";
 
     private ErrorCodes() {
     }

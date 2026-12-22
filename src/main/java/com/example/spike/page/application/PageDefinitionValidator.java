@@ -49,14 +49,30 @@ public class PageDefinitionValidator {
                     "Page definition content must be a JSON object"));
             return problems;
         }
-        if (isBlank(text(content, PageFields.KEY))) {
+        String key = text(content, PageFields.KEY);
+        if (isBlank(key)) {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_KEY,
                     "Page definition key is required and must be a non-blank string"));
+        } else if (key.length() > FormDefinitionValidator.MAX_KEY_LENGTH) {
+            problems.add(ValidationProblem.of(ProblemIds.KEY_TOO_LONG,
+                    "Page definition key must be at most "
+                            + FormDefinitionValidator.MAX_KEY_LENGTH
+                            + " characters"));
+        } else if (!key.matches(FormDefinitionValidator.KEY_GRAMMAR)) {
+            problems.add(ValidationProblem.of(ProblemIds.MISSING_KEY,
+                    "Page definition key must match [A-Za-z0-9][A-Za-z0-9_-]*"));
         }
         if (!isLocalizedText(content.get(PageFields.NAME))) {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_NAME,
                     "Page definition name is required and must be a non-blank string "
                             + "or a LocalizedText object {vi, en}"));
+        } else if (FormDefinitionValidator.localizedTextTooLong(
+                content.get(PageFields.NAME),
+                FormDefinitionValidator.MAX_NAME_LENGTH)) {
+            problems.add(ValidationProblem.of(ProblemIds.NAME_TOO_LONG,
+                    "Page definition name must be at most "
+                            + FormDefinitionValidator.MAX_NAME_LENGTH
+                            + " characters per locale"));
         }
         JsonNode components = content.get(PageFields.COMPONENTS);
         if (components == null || !components.isArray() || components.isEmpty()) {
@@ -64,6 +80,13 @@ public class PageDefinitionValidator {
                     "components is required and must be a non-empty array"));
         } else {
             validateComponents(components, problems, new HashSet<>(), 0);
+            // Same condition reference graph as forms: a dangling/cyclic
+            // visibleWhen on a page silently hides the block at runtime.
+            List<com.example.spike.form.domain.ValidationProblem> graph =
+                    new ArrayList<>();
+            formValidator.validateConditionGraph(content, components, graph);
+            graph.forEach(problem -> problems.add(ValidationProblem.of(
+                    problem.problemId(), problem.description())));
         }
         // PageSchema-level options/columns (the flat frontend shape) are
         // validated wherever they appear, top level or on a datatable.
@@ -116,6 +139,12 @@ public class PageDefinitionValidator {
                 continue;
             }
             validateLayout(component, problems);
+            for (String field : List.of(PageFields.LABEL, "text")) {
+                formValidator.bindingProblems(component.get(field), field)
+                        .forEach(message -> problems.add(
+                                ValidationProblem.of(
+                                        ProblemIds.INVALID_COMPONENT, message)));
+            }
             ComponentStyling.problems(component, type).forEach(message ->
                     problems.add(ValidationProblem.of(
                             ProblemIds.INVALID_COMPONENT, message)));
@@ -280,7 +309,11 @@ public class PageDefinitionValidator {
         }
     }
 
-    /** {@code exportCsv} boolean, {@code pollingSeconds} a number >= 0 (0 = off). */
+    /**
+     * {@code exportCsv} boolean; {@code pollingSeconds} 0 (off) or at
+     * least 5s — the same floor the form component contract enforces
+     * (matrix adv-12), so a page-level datatable cannot hammer either.
+     */
     private void validatePageOptions(JsonNode node, List<ValidationProblem> problems) {
         JsonNode exportCsv = node.get(PageFields.EXPORT_CSV);
         if (exportCsv != null && !exportCsv.isNull() && !exportCsv.isBoolean()) {
@@ -289,9 +322,12 @@ public class PageDefinitionValidator {
         }
         JsonNode pollingSeconds = node.get(PageFields.POLLING_SECONDS);
         if (pollingSeconds != null && !pollingSeconds.isNull()
-                && (!pollingSeconds.isNumber() || pollingSeconds.asDouble() < 0)) {
+                && (!pollingSeconds.isNumber()
+                        || pollingSeconds.asDouble() < 0
+                        || (pollingSeconds.asDouble() > 0
+                                && pollingSeconds.asDouble() < 5))) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_PAGE_OPTION,
-                    "pollingSeconds must be a number >= 0"));
+                    "pollingSeconds must be 0 (off) or at least 5"));
         }
     }
 

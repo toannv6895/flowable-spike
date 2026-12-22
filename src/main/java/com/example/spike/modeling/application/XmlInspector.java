@@ -92,10 +92,14 @@ public class XmlInspector {
             NodeList nodes = parse(xml)
                     .getElementsByTagNameNS("*", "applicabilityRule");
             for (int i = 0; i < nodes.getLength(); i++) {
+                if (!isCmmnModelElement(nodes.item(i))) {
+                    continue;
+                }
                 var parent = nodes.item(i).getParentNode();
                 String parentName = parent == null ? null
                         : parent.getLocalName();
-                if (!"planningTable".equals(parentName)) {
+                if (!"planningTable".equals(parentName)
+                        || !isCmmnModelElement(parent)) {
                     var idAttr = nodes.item(i).getAttributes() == null
                             ? null : nodes.item(i).getAttributes()
                                     .getNamedItem("id");
@@ -139,11 +143,19 @@ public class XmlInspector {
                     "applicabilityRule");
             for (int i = 0; i < rules.getLength(); i++) {
                 var rule = rules.item(i);
+                // INT-REV-RUNTIME-4: only a CMMN model rule
+                // governs — a vendor applicabilityRule is
+                // metadata and must not override the real rule
+                // with the same id (reported != real).
+                if (!isCmmnModelElement(rule)) {
+                    continue;
+                }
                 String id = attribute(rule, "id");
                 String condition = null;
                 NodeList children = rule.getChildNodes();
                 for (int j = 0; j < children.getLength(); j++) {
                     if ("condition".equals(children.item(j).getLocalName())
+                            && isCmmnModelElement(children.item(j))
                             && children.item(j).getTextContent() != null
                             && !children.item(j).getTextContent()
                                     .isBlank()) {
@@ -151,13 +163,21 @@ public class XmlInspector {
                     }
                 }
                 if (id != null && condition != null) {
-                    ruleById.put(id, condition);
+                    ruleById.putIfAbsent(id, condition);
                 }
             }
             NodeList items = document.getElementsByTagNameNS("*",
                     "discretionaryItem");
             for (int i = 0; i < items.getLength(); i++) {
                 var item = items.item(i);
+                // INT-REV-RUNTIME-4: a vendor discretionaryItem
+                // created a phantom available item, and a
+                // vendor-first item with a ${false} rule hid the
+                // real item via putIfAbsent. Same model-element
+                // filter as cmmnExternalReferences.
+                if (!isCmmnModelElement(item)) {
+                    continue;
+                }
                 String definitionRef = attribute(item, "definitionRef");
                 if (definitionRef == null) {
                     continue;
@@ -170,14 +190,16 @@ public class XmlInspector {
                 while (ancestor != null) {
                     if (condition == null
                             && "planningTable".equals(
-                                    ancestor.getLocalName())) {
+                                    ancestor.getLocalName())
+                            && isCmmnModelElement(ancestor)) {
                         condition = firstRuleCondition(attribute(ancestor,
                                 "applicabilityRuleRefs"), ruleById);
                     }
                     if (parentId == null
                             && ("stage".equals(ancestor.getLocalName())
                                     || "casePlanModel".equals(
-                                            ancestor.getLocalName()))) {
+                                            ancestor.getLocalName()))
+                            && isCmmnModelElement(ancestor)) {
                         parentId = attribute(ancestor, "id");
                     }
                     ancestor = ancestor.getParentNode();
@@ -240,7 +262,30 @@ public class XmlInspector {
                 var element = all.item(i);
                 String[] fields = fieldsByElement.get(
                         element.getLocalName());
-                if (fields != null) {
+                // Only a real CMMN model task governs: a vendor /
+                // lookalike / extension-nested task element is
+                // metadata (IDREF47/51), its ghost reference must
+                // not block deploy.
+                if (fields != null && isCmmnModelElement(element)
+                        && "decisionTask".equals(
+                                element.getLocalName())) {
+                    // INT-REV-RUNTIME-1 reopen: one governing
+                    // extractor — decisionRef resolves through
+                    // the <decision externalRef> declaration and
+                    // a decisionRefExpression child governs, so
+                    // runtime ensure/pre-check judge the key the
+                    // engine runs, not the first attribute.
+                    String governing = ModelTypeTaskCompiler
+                            .decisionReference(
+                                    (org.w3c.dom.Element) element)
+                            .governingTableKey();
+                    if (governing != null) {
+                        result.add(new CmmnExternalReference(
+                                attribute(element, "id"), "decision",
+                                governing));
+                    }
+                } else if (fields != null
+                        && isCmmnModelElement(element)) {
                     for (int j = 1; j < fields.length; j++) {
                         String reference = attribute(element, fields[j]);
                         if (reference != null) {
@@ -252,7 +297,8 @@ public class XmlInspector {
                     }
                 }
                 if ("reference".equals(element.getLocalName())
-                        && isServiceRegistryReference(element)) {
+                        && isServiceRegistryReference(element)
+                        && srReferenceOwnerIsModel(element)) {
                     String serviceKey = attribute(element,
                             "decisionServiceKey");
                     if (serviceKey != null && !serviceKey.isBlank()) {
@@ -266,6 +312,29 @@ public class XmlInspector {
             return List.of();
         }
         return result;
+    }
+
+    /**
+     * An sr:reference counts only under a model task's own
+     * extensionElements — that is where the editor/compiler put
+     * it, so it must not be blanket-filtered as extension
+     * metadata. One nested in vendor/foreign metadata is
+     * metadata itself (IDREF47/51), not a governing reference.
+     */
+    private boolean srReferenceOwnerIsModel(org.w3c.dom.Node element) {
+        var extensions = element.getParentNode();
+        if (extensions == null
+                || !"extensionElements".equals(extensions.getLocalName())) {
+            return false;
+        }
+        String ns = extensions.getNamespaceURI();
+        if (ns != null && !ns.isBlank()
+                && !ModelTypeTaskCompiler.CMMN_MODEL_NS.equals(ns)
+                && !"http://flowable.org/cmmn".equals(ns)) {
+            return false;
+        }
+        var owner = extensions.getParentNode();
+        return owner != null && isCmmnModelElement(owner);
     }
 
     /** sr:reference, mirroring ModelTypeTaskCompiler's recognition. */
@@ -349,7 +418,14 @@ public class XmlInspector {
                     .getElementsByTagNameNS("*", childLocalName);
             for (int i = 0; i < nodes.getLength(); i++) {
                 var node = nodes.item(i);
-                String text = node.getTextContent();
+                // MRR-355 / IDREF79: expression text is the
+                // direct text only; documentation/
+                // extensionElements metadata children of a
+                // mixed-content expression are not part of
+                // it (compiler strips them at deploy).
+                String text = node instanceof org.w3c.dom.Element el
+                        ? XmlDom.directText(el)
+                        : node.getTextContent();
                 if (text == null || text.isBlank()) {
                     continue;
                 }
@@ -386,6 +462,70 @@ public class XmlInspector {
             "signalEventListener", "variableEventListener",
             "genericEventListener");
 
+    /**
+     * True for an element the CMMN document itself runs: exact
+     * CMMN model namespace (or none), outside extensionElements
+     * and any foreign/other-model subtree (MRR-324/327,
+     * IDREF51/55). The graph/XML scanner previously matched
+     * local names only, so a vendor/lookalike decisionTask with
+     * an id inside extensionElements was counted as a plan
+     * item missing from the editor and blocked deploy, while
+     * the BPMN scanner already judged it metadata.
+     */
+    private static boolean isCmmnModelElement(
+            org.w3c.dom.Node element) {
+        return isModelElement(element,
+                ModelTypeTaskCompiler.CMMN_MODEL_NS);
+    }
+
+    /** As above for the BPMN model namespace. */
+    private static boolean isBpmnModelElement(
+            org.w3c.dom.Node element) {
+        return isModelElement(element,
+                ModelTypeTaskCompiler.BPMN_MODEL_NS);
+    }
+
+    private static boolean isModelElement(
+            org.w3c.dom.Node element, String modelNs) {
+        String ns = element.getNamespaceURI();
+        if (ns != null && !ns.isBlank() && !modelNs.equals(ns)) {
+            return false;
+        }
+        var parent = element.getParentNode();
+        while (parent instanceof org.w3c.dom.Element ancestor) {
+            String ancestorNs = ancestor.getNamespaceURI();
+            if ("extensionElements".equals(
+                    ancestor.getLocalName())) {
+                return false;
+            }
+            if (ancestorNs != null && !ancestorNs.isBlank()
+                    && !ModelTypeTaskCompiler.BPMN_MODEL_NS
+                            .equals(ancestorNs)
+                    && !ModelTypeTaskCompiler.CMMN_MODEL_NS
+                            .equals(ancestorNs)
+                    && !"http://flowable.org/bpmn"
+                            .equals(ancestorNs)
+                    && !"http://flowable.org/cmmn"
+                            .equals(ancestorNs)) {
+                return false;
+            }
+            // Nested inside the other model's element: that
+            // container is itself blocked as wrong-model
+            // (MRR-327); its children are not this document's
+            // steps either.
+            if (ancestorNs != null && !ancestorNs.isBlank()
+                    && !modelNs.equals(ancestorNs)
+                    && (ModelTypeTaskCompiler.BPMN_MODEL_NS
+                                    .equals(ancestorNs)
+                            || ModelTypeTaskCompiler.CMMN_MODEL_NS
+                                    .equals(ancestorNs))) {
+                return false;
+            }
+            parent = ancestor.getParentNode();
+        }
+        return true;
+    }
+
     /** One CMMN plan-item definition: name + normalised editor node type. */
     public record CmmnDefinition(String name, String type) {
     }
@@ -407,6 +547,7 @@ public class XmlInspector {
             for (int i = 0; i < all.getLength(); i++) {
                 var element = all.item(i);
                 if (!CMMN_DEFINITION_ELEMENTS.contains(element.getLocalName())
+                        || !isCmmnModelElement(element)
                         || element.getAttributes() == null) {
                     continue;
                 }
@@ -455,6 +596,7 @@ public class XmlInspector {
                 var element = all.item(i);
                 if (("planItem".equals(element.getLocalName())
                         || "discretionaryItem".equals(element.getLocalName()))
+                        && isCmmnModelElement(element)
                         && attribute(element, "id") != null
                         && attribute(element, "definitionRef") != null) {
                     definitionByItem.put(attribute(element, "id"),
@@ -467,8 +609,9 @@ public class XmlInspector {
             for (int i = 0; i < all.getLength(); i++) {
                 var element = all.item(i);
                 String local = element.getLocalName();
-                if (!"entryCriterion".equals(local)
-                        && !"exitCriterion".equals(local)) {
+                if ((!"entryCriterion".equals(local)
+                        && !"exitCriterion".equals(local))
+                        || !isCmmnModelElement(element)) {
                     continue;
                 }
                 String sentryRef = attribute(element, "sentryRef");
@@ -487,6 +630,9 @@ public class XmlInspector {
             NodeList sentries = document.getElementsByTagNameNS("*", "sentry");
             for (int i = 0; i < sentries.getLength(); i++) {
                 var sentry = sentries.item(i);
+                if (!isCmmnModelElement(sentry)) {
+                    continue;
+                }
                 String id = attribute(sentry, "id");
                 List<String> sources = new ArrayList<>();
                 List<String> rawSourceRefs = new ArrayList<>();
@@ -498,8 +644,9 @@ public class XmlInspector {
                 for (int j = 0; j < descendants.getLength(); j++) {
                     var child = descendants.item(j);
                     String local = child.getLocalName();
-                    if ("planItemOnPart".equals(local)
-                            || "caseFileItemOnPart".equals(local)) {
+                    if (("planItemOnPart".equals(local)
+                            || "caseFileItemOnPart".equals(local))
+                            && isCmmnModelElement(child)) {
                         String ref = attribute(child, "sourceRef");
                         if (ref != null) {
                             rawSourceRefs.add(ref);
@@ -565,16 +712,26 @@ public class XmlInspector {
         return ids;
     }
 
-    /** Ids of elements with one of the given local names. */
-    public Set<String> elementIdsByLocalName(String xml,
-            String... localNames) {
+    /**
+     * Ids of model elements with one of the given local names
+     * in a document of {@code documentKind} ("BPMN"/"CMMN"):
+     * vendor/lookalike/extension metadata sharing a local name
+     * is not a flow element or sentry of this document
+     * (MRR-324 / IDREF51).
+     */
+    public Set<String> elementIdsByLocalNameInModel(String xml,
+            String documentKind, String... localNames) {
         Set<String> wanted = Set.of(localNames);
         Set<String> ids = new java.util.LinkedHashSet<>();
         try {
             NodeList all = parse(xml).getElementsByTagNameNS("*", "*");
             for (int i = 0; i < all.getLength(); i++) {
                 var element = all.item(i);
-                if (!wanted.contains(element.getLocalName())) {
+                boolean model = "CMMN".equals(documentKind)
+                        ? isCmmnModelElement(element)
+                        : isBpmnModelElement(element);
+                if (!wanted.contains(element.getLocalName())
+                        || !model) {
                     continue;
                 }
                 String id = attribute(element, "id");
@@ -592,8 +749,19 @@ public class XmlInspector {
     public List<String> duplicateElementIds(String xml) {
         Map<String, Integer> counts = new LinkedHashMap<>();
         try {
-            NodeList all = parse(xml).getElementsByTagNameNS("*", "*");
+            var document = parse(xml);
+            NodeList all = document.getElementsByTagNameNS("*", "*");
             for (int i = 0; i < all.getLength(); i++) {
+                // MRR-358 / IDREF82: the definitions root id
+                // is metadata the compiler strips when it
+                // duplicates another id (MRR-356 allow), so
+                // it never counts as a duplicate; duplicates
+                // among other elements still block.
+                if (all.item(i) == document.getDocumentElement()
+                        && "definitions".equals(
+                                all.item(i).getLocalName())) {
+                    continue;
+                }
                 String id = attribute(all.item(i), "id");
                 if (id != null && !id.isBlank()) {
                     counts.merge(id, 1, Integer::sum);
@@ -619,8 +787,9 @@ public class XmlInspector {
             NodeList all = parse(xml).getElementsByTagNameNS("*", "*");
             for (int i = 0; i < all.getLength(); i++) {
                 var element = all.item(i);
-                if ("planItem".equals(element.getLocalName())
-                        || "discretionaryItem".equals(element.getLocalName())) {
+                if (("planItem".equals(element.getLocalName())
+                        || "discretionaryItem".equals(element.getLocalName()))
+                        && isCmmnModelElement(element)) {
                     result.add(new CmmnPlanItemRef(
                             attribute(element, "id"),
                             attribute(element, "definitionRef"),
@@ -644,8 +813,9 @@ public class XmlInspector {
             NodeList all = parse(xml).getElementsByTagNameNS("*", "*");
             for (int i = 0; i < all.getLength(); i++) {
                 var element = all.item(i);
-                if ("entryCriterion".equals(element.getLocalName())
-                        || "exitCriterion".equals(element.getLocalName())) {
+                if (("entryCriterion".equals(element.getLocalName())
+                        || "exitCriterion".equals(element.getLocalName()))
+                        && isCmmnModelElement(element)) {
                     result.add(new CmmnCriterionRef(
                             attribute(element, "id"),
                             attribute(element, "sentryRef")));
@@ -693,7 +863,23 @@ public class XmlInspector {
         }
     }
 
-    /** Attribute value by local name (any prefix), or null when absent. */
+    /**
+     * Attribute value by local name in a governing namespace
+     * only — plain, exact OMG model, or flowable (MRR-331 /
+     * IDREF59): the scanner previously read every namespace
+     * first-wins, so {@code aaa:definitionRef="t1"} (vendor
+     * namespace, sorts before the plain form in DOM order)
+     * hid {@code definitionRef="ghost"} from validate while
+     * the compiler stripped the vendor form from the deploy
+     * copy and the engine ran the ghost — and the reverse
+     * blocked a valid model. Namespace is attribute identity
+     * (MRR-319/325), for governing IDREFs (id, definitionRef,
+     * sentryRef, sourceRef) and for the editor forms read
+     * here alike (flowable:type, plain signalRef /
+     * sentrySourceId on sr:reference). A vendor-only form is
+     * metadata: the attribute is missing, exactly as the
+     * compiler and engine judge it.
+     */
     private String attribute(org.w3c.dom.Node element, String localName) {
         var attrs = element.getAttributes();
         if (attrs == null) {
@@ -703,11 +889,37 @@ public class XmlInspector {
             var attr = attrs.item(i);
             String name = attr.getLocalName() != null
                     ? attr.getLocalName() : attr.getNodeName();
-            if (localName.equals(name) && !attr.getNodeValue().isBlank()) {
+            // MRR-337 / IDREF64: plain-only IDREFs govern only
+            // in plain form (one set with the compiler strip);
+            // a flowable/model form is metadata, never
+            // first-wins over the plain governing value.
+            boolean governing =
+                    ModelTypeTaskCompiler.PLAIN_ONLY_IDREF_ATTRIBUTES
+                            .contains(localName)
+                            ? attr.getNamespaceURI() == null
+                                    || attr.getNamespaceURI().isBlank()
+                            : isGoverningAttribute(attr);
+            if (localName.equals(name) && governing
+                    && !attr.getNodeValue().isBlank()) {
                 return attr.getNodeValue();
             }
         }
         return null;
+    }
+
+    /**
+     * Plain/flowable attribute form the engines read
+     * (MRR-340 / IDREF66): a MODEL-namespace form is
+     * XSD-invalid metadata (attributeFormDefault
+     * unqualified), never governing — same rule as the
+     * compiler strip, one governing-form definition.
+     */
+    private static boolean isGoverningAttribute(
+            org.w3c.dom.Node attr) {
+        String ns = attr.getNamespaceURI();
+        return ns == null || ns.isBlank()
+                || "http://flowable.org/bpmn".equals(ns)
+                || "http://flowable.org/cmmn".equals(ns);
     }
 
     private boolean hasDescendantAttribute(org.w3c.dom.Node element,

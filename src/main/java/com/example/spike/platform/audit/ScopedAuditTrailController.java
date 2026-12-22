@@ -215,7 +215,8 @@ public class ScopedAuditTrailController {
                         .PERMISSION_ACCESS_FORMS);
         if (!workAccess && !access.isAdmin(identity)) {
             throw new ScopedAuditAccess.ScopeForbiddenException(
-                    "Permission access-forms is required");
+                    com.example.spike.form.domain.FormDefaults
+                            .FORBIDDEN_MESSAGE);
         }
         return identity;
     }

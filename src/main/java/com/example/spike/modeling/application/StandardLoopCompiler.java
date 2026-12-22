@@ -81,22 +81,25 @@ public class StandardLoopCompiler {
         if (activityId == null || activityId.isBlank()) {
             throw notCompilable(activityId, "activity has no id");
         }
-        if ((condition == null || condition.isBlank())
-                && (maximum == null || maximum.isBlank())) {
-            throw notCompilable(activityId,
-                    "neither loopCondition nor loopMaximum is set");
-        }
+        // MRR-358 / IDREF82: a loopMaximum outside the int
+        // lexical space (1.5/abc/overflow) strips to absent
+        // (plain integer MRR-355); this compiler runs before
+        // the plain-attr strip, so it must read it as absent
+        // itself instead of blocking a table-allow shape.
+        // An integer maximum that is not positive still
+        // blocks, matching the validator.
         Integer max = null;
-        if (maximum != null && !maximum.isBlank()) {
-            try {
-                max = Integer.parseInt(maximum.trim());
-                if (max <= 0) {
-                    throw new NumberFormatException(maximum);
-                }
-            } catch (NumberFormatException e) {
+        if (maximum != null && isIntLexical(maximum)) {
+            max = Integer.parseInt(maximum.trim());
+            if (max <= 0) {
                 throw notCompilable(activityId,
                         "loopMaximum '" + maximum + "' is not a positive integer");
             }
+        }
+        if ((condition == null || condition.isBlank())
+                && max == null) {
+            throw notCompilable(activityId,
+                    "neither loopCondition nor loopMaximum is set");
         }
         List<Element> outgoing = flows(document, activityId, null);
         if (outgoing.size() != 1) {
@@ -200,6 +203,20 @@ public class StandardLoopCompiler {
         activity.getParentNode().appendChild(flow);
     }
 
+    private static boolean isIntLexical(String value) {
+        if (value == null
+                || !value.trim().matches("[+-]?[0-9]+")) {
+            return false;
+        }
+        try {
+            long parsed = Long.parseLong(value.trim());
+            return parsed >= Integer.MIN_VALUE
+                    && parsed <= Integer.MAX_VALUE;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
     private ModelingException notCompilable(String activityId, String reason) {
         return new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
                 "BPMN deploy blocked: standard loop on activity '"
@@ -243,8 +260,29 @@ public class StandardLoopCompiler {
     }
 
     private String childText(Element parent, String localName) {
-        Element child = childElement(parent, localName);
-        return child == null ? null : child.getTextContent();
+        // MRR-356 / IDREF80: loopCondition is mixed-content;
+        // documentation/extensionElements metadata text is
+        // not part of the condition (this compiler runs
+        // before ModelTypeTaskCompiler strips doc/ext).
+        // MRR-360 / IDREF84: duplicate loopCondition whose
+        // first child is documentation-only — the validator
+        // sees the expression child (anyMatch), so read the
+        // first non-blank direct text, not the first child.
+        String first = null;
+        var children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Element child
+                    && localName.equals(child.getLocalName())) {
+                String text = XmlDom.directText(child);
+                if (first == null) {
+                    first = text;
+                }
+                if (!text.isBlank()) {
+                    return text;
+                }
+            }
+        }
+        return first;
     }
 
     private Document parse(String xml) throws Exception {

@@ -70,6 +70,7 @@ public final class AuditDefaults {
             FAILURE, DENIED, ALLOW, DENY);
     public static final int MAX_LIMIT = 500;
     public static final int MAX_EXPORT = 10000;
+    public static final int DEFAULT_LIMIT = 100;
 
     private AuditDefaults() {
     }
@@ -108,6 +109,26 @@ public final class AuditDefaults {
      * clamped into a page the caller did not ask for. Over-large
      * limits still cap at {@link #MAX_LIMIT}.
      */
+    /**
+     * Effective audit page size (GF-5): {@code size} is an alias of
+     * {@code limit} (the name every other list uses), never silently
+     * ignored. Both present with different values is a caller error
+     * (400); neither present keeps the historical default.
+     */
+    public static int resolveLimit(Integer limit, Integer size) {
+        if (limit != null && size != null && !limit.equals(size)) {
+            throw new IllegalArgumentException(
+                    "size and limit disagree; send only one of them");
+        }
+        int effective = limit != null ? limit
+                : size != null ? size : DEFAULT_LIMIT;
+        if (effective <= 0) {
+            throw new IllegalArgumentException(
+                    "limit/size must be a positive number");
+        }
+        return effective;
+    }
+
     public static void requirePage(int limit, int offset) {
         if (limit <= 0) {
             throw new IllegalArgumentException(

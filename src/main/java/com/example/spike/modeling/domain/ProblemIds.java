@@ -17,6 +17,24 @@ public final class ProblemIds {
     public static final String DMN_OUTPUT_NAME_INVALID = "DMN_OUTPUT_NAME_INVALID";
     public static final String DMN_RULE_INPUT_ENTRIES_MISMATCH = "DMN_RULE_INPUT_ENTRIES_MISMATCH";
     public static final String DMN_RULE_OUTPUT_ENTRIES_MISMATCH = "DMN_RULE_OUTPUT_ENTRIES_MISMATCH";
+    /** Editor content and XML disagree: deploy runs the XML, so a rule
+     *  only in the content silently never runs (and vice versa). */
+    public static final String DMN_CONTENT_XML_MISMATCH =
+            "DMN_CONTENT_XML_MISMATCH";
+    public static final String DMN_DECISION_MISSING =
+            "DMN_DECISION_MISSING";
+    public static final String DMN_DECISION_TABLE_MISSING =
+            "DMN_DECISION_TABLE_MISSING";
+    public static final String DMN_ENTRY_INVALID = "DMN_ENTRY_INVALID";
+    public static final String DMN_AGGREGATION_INVALID =
+            "DMN_AGGREGATION_INVALID";
+    public static final String DMN_TYPE_REF_INVALID =
+            "DMN_TYPE_REF_INVALID";
+    public static final String DMN_DUPLICATE_ID = "DMN_DUPLICATE_ID";
+    public static final String DMN_OUTPUT_VALUES_MISSING =
+            "DMN_OUTPUT_VALUES_MISSING";
+    public static final String DMN_REFERENCE_UNKNOWN =
+            "DMN_REFERENCE_UNKNOWN";
 
     public static final String BPMN_NODES_EMPTY = "BPMN_NODES_EMPTY";
     public static final String BPMN_NODE_ID_MISSING = "BPMN_NODE_ID_MISSING";
@@ -27,6 +45,14 @@ public final class ProblemIds {
     public static final String BPMN_EDGE_TARGET_UNKNOWN = "BPMN_EDGE_TARGET_UNKNOWN";
     public static final String BPMN_BOUNDARY_ATTACHED_TO_MISSING = "BPMN_BOUNDARY_ATTACHED_TO_MISSING";
     public static final String BPMN_BOUNDARY_ATTACHED_TO_UNKNOWN = "BPMN_BOUNDARY_ATTACHED_TO_UNKNOWN";
+    /** XML IDREF naming no element in the same document (lane
+     *  flowNodeRef, message/signal event definition, data object
+     *  reference, association): deploy fails on the dangling
+     *  reference, so validate must reject it first (§7.1,
+     *  GEN-W1B-1). The id ends in REFERENCE_NOT_FOUND so the editor
+     *  renders the existing plain-language reference text. */
+    public static final String BPMN_REFERENCE_NOT_FOUND =
+            "BPMN_REFERENCE_NOT_FOUND";
     public static final String BPMN_PARENT_UNKNOWN = "BPMN_PARENT_UNKNOWN";
     public static final String BPMN_SUBPROCESS_START_MISSING = "BPMN_SUBPROCESS_START_MISSING";
     public static final String BPMN_SUBPROCESS_END_MISSING = "BPMN_SUBPROCESS_END_MISSING";
@@ -34,6 +60,31 @@ public final class ProblemIds {
     public static final String BPMN_AUDIT_TYPE_MISSING = "BPMN_AUDIT_TYPE_MISSING";
     public static final String BPMN_CALL_ELEMENT_MISSING = "BPMN_CALL_ELEMENT_MISSING";
     public static final String BPMN_SLA_REFERENCE_NOT_FOUND = "BPMN_SLA_REFERENCE_NOT_FOUND";
+    /** Main process isExecutable=false: the engine registers no
+     *  startable definition, so validate must reject it (§7.1). */
+    public static final String BPMN_PROCESS_NOT_EXECUTABLE =
+            "BPMN_PROCESS_NOT_EXECUTABLE";
+    /** Editor graph and XML disagree on flow nodes / sequence flows:
+     *  deploy runs the XML, so a node only in the graph silently never
+     *  runs and a node only in the XML is invisible in the editor. */
+    public static final String BPMN_CONTENT_XML_MISMATCH =
+            "BPMN_CONTENT_XML_MISMATCH";
+    /** decisionKey naming no DMN definition in the tenant: Enterprise
+     *  validation requires referenced models to exist. */
+    public static final String BPMN_DECISION_REFERENCE_NOT_FOUND =
+            "BPMN_DECISION_REFERENCE_NOT_FOUND";
+    /** decisionServiceKey naming no decision service in the tenant:
+     *  same referenced-model rule as decisionKey, otherwise validate
+     *  passes and deploy/runtime fails on a ghost service. */
+    public static final String BPMN_DECISION_SERVICE_REFERENCE_NOT_FOUND =
+            "BPMN_DECISION_SERVICE_REFERENCE_NOT_FOUND";
+    /** calledElement naming no BPMN definition in the tenant. */
+    public static final String BPMN_CALL_REFERENCE_NOT_FOUND =
+            "BPMN_CALL_REFERENCE_NOT_FOUND";
+    /** dueDate that is neither an ISO-8601 date/datetime/duration nor
+     *  a valid expression. */
+    public static final String BPMN_DUE_DATE_INVALID =
+            "BPMN_DUE_DATE_INVALID";
     /** Sequence-flow / conditional-event condition that does not parse:
      *  the engine only parses it at runtime, so validate must reject it
      *  (validate \u21d4 deployable/startable). */
@@ -63,11 +114,21 @@ public final class ProblemIds {
     /** Two edges share one id: XML ids must be unique at deploy. */
     public static final String BPMN_EDGE_ID_DUPLICATE = "BPMN_EDGE_ID_DUPLICATE";
     public static final String BPMN_SCRIPT_EMPTY = "BPMN_SCRIPT_EMPTY";
+    public static final String BPMN_SCRIPT_UNSAFE = "BPMN_SCRIPT_UNSAFE";
     public static final String BPMN_MESSAGE_NAME_MISSING = "BPMN_MESSAGE_NAME_MISSING";
     public static final String BPMN_MESSAGE_FLOW_SAME_POOL = "BPMN_MESSAGE_FLOW_SAME_POOL";
     public static final String BPMN_PRIORITY_INVALID = "BPMN_PRIORITY_INVALID";
     public static final String BPMN_MULTI_INSTANCE_COLLECTION_MISSING = "BPMN_MULTI_INSTANCE_COLLECTION_MISSING";
     public static final String BPMN_DATA_OBJECT_NAME_MISSING = "BPMN_DATA_OBJECT_NAME_MISSING";
+    /** XML structure the engine XSD rejects at deploy: a sequence
+     *  flow or association declared outside a flow-elements
+     *  container, container children out of content-model order
+     *  (artifact before flow element, laneSet/extensionElements
+     *  after flow elements), or an isForCompensation attribute on
+     *  a non-activity / with a non-boolean value (§7.1,
+     *  W2-BPMN-REV-IDREF6). */
+    public static final String BPMN_XML_STRUCTURE_INVALID =
+            "BPMN_XML_STRUCTURE_INVALID";
     /** Modeling-only element (multiple event, choreography, conversation):
      *  vẽ/import/export được nhưng engine không execute, deploy bị chặn. */
     public static final String BPMN_MODELING_ONLY_NOT_DEPLOYABLE =
@@ -118,6 +179,63 @@ public final class ProblemIds {
             "BPMN_CHOREOGRAPHY_PARTICIPANT_MISSING";
     public static final String BPMN_CHOREOGRAPHY_MESSAGE_MISSING =
             "BPMN_CHOREOGRAPHY_MESSAGE_MISSING";
+    /** Send task the engine cannot execute: no implementation, an
+     *  implementation/type the send-task behavior rejects, or a
+     *  mail send task without a recipient/content field
+     *  (W2-BPMN-REV-IDREF9, probe 2026-12-22). */
+    public static final String BPMN_SEND_TASK_IMPLEMENTATION_INVALID =
+            "BPMN_SEND_TASK_IMPLEMENTATION_INVALID";
+    /** sr:reference naming two task kinds at once (audit +
+     *  notification/decision, notification + decision, decision
+     *  service + decision table) or a blank notification/decision
+     *  key: the deploy compiler rejects the audit/decision-table
+     *  conflicts with 422 and silently picks one kind for the
+     *  rest, so validate names the conflict first
+     *  (W2-BPMN-REV-IDREF10, probe 2026-12-22). */
+    public static final String BPMN_TASK_REFERENCE_CONFLICT =
+            "BPMN_TASK_REFERENCE_CONFLICT";
+    /** notificationKey naming no notification model in the tenant:
+     *  same referenced-model rule as the decision service,
+     *  otherwise validate passes and process start fails on a
+     *  ghost notification (W2-BPMN-REV-IDREF10). The id ends in
+     *  REFERENCE_NOT_FOUND so the editor renders the existing
+     *  plain-language reference text. */
+    public static final String BPMN_NOTIFICATION_REFERENCE_NOT_FOUND =
+            "BPMN_NOTIFICATION_REFERENCE_NOT_FOUND";
+    /** sr:reference with a blank notification/decision key: the
+     *  fix is to set the key or remove the reference, not to drop
+     *  a second task kind, so it carries its own id instead of
+     *  the conflict text (W2-BPMN-REV-IDREF17). */
+    public static final String BPMN_TASK_REFERENCE_KEY_BLANK =
+            "BPMN_TASK_REFERENCE_KEY_BLANK";
+    /** sr:reference notification/decision key carrying a malformed
+     *  ${...}/#{...} expression: validate exempted expression keys
+     *  from existence checks without parsing them, so an unclosed
+     *  or empty expression deployed and only failed at start with
+     *  a generic message (W2-BPMN-REV-IDREF18). */
+    public static final String BPMN_TASK_REFERENCE_EXPRESSION_INVALID =
+            "BPMN_TASK_REFERENCE_EXPRESSION_INVALID";
+    /** sr:reference notification/decision/audit on an element the
+     *  deploy compiler does not rewrite (userTask, scriptTask,
+     *  callActivity, ...): deploy succeeded and the reference
+     *  silently never ran (W2-BPMN-REV-IDREF22). The editor only
+     *  attaches these kinds to service/send/decision/audit tasks. */
+    public static final String BPMN_TASK_REFERENCE_UNSUPPORTED_ELEMENT =
+            "BPMN_TASK_REFERENCE_UNSUPPORTED_ELEMENT";
+    /** decisionKey (table) + decisionServiceKey (service) on one
+     *  task: both are decisions, so the fix is choosing table or
+     *  service — not the two-kinds audit/notification/decision
+     *  conflict text (W2-BPMN-REV-IDREF23). */
+    public static final String BPMN_DECISION_REFERENCE_CONFLICT =
+            "BPMN_DECISION_REFERENCE_CONFLICT";
+    /** Interface without an operation, or an operation without an
+     *  inMessageRef: the engine XSD rejects it at deploy even
+     *  when nothing references the interface, so validate names
+     *  the missing piece first. A dangling inMessageRef /
+     *  supports target deploys and stays unblocked
+     *  (W2-BPMN-REV-IDREF13, probe 2026-12-22). */
+    public static final String BPMN_INTERFACE_INCOMPLETE =
+            "BPMN_INTERFACE_INCOMPLETE";
     /** Conversation shape outside the compilable overlay subset (pure
      *  conversation diagram, dangling messageFlowRef/participantRef/
      *  link, called collaboration missing); see ConversationCompiler. */
@@ -192,6 +310,37 @@ public final class ProblemIds {
             "CMMN_SERVICE_TASK_CONFIG_MISSING";
     public static final String CMMN_AUDIT_TYPE_MISSING =
             "CMMN_AUDIT_TYPE_MISSING";
+    /** CMMN sr:reference naming two task kinds at once: the
+     *  shared deploy compiler rejects it with 422, so validate
+     *  names the conflict first (W2-BPMN-REV-IDREF15). */
+    public static final String CMMN_TASK_REFERENCE_CONFLICT =
+            "CMMN_TASK_REFERENCE_CONFLICT";
+    /** CMMN sr:reference with a blank notification/decision key
+     *  (W2-BPMN-REV-IDREF15/17, same fix direction as BPMN). */
+    public static final String CMMN_TASK_REFERENCE_KEY_BLANK =
+            "CMMN_TASK_REFERENCE_KEY_BLANK";
+    /** CMMN sr:reference key with a malformed ${...}/#{...}
+     *  expression (W2-BPMN-REV-IDREF18, same fix as BPMN). */
+    public static final String CMMN_TASK_REFERENCE_EXPRESSION_INVALID =
+            "CMMN_TASK_REFERENCE_EXPRESSION_INVALID";
+    /** CMMN sr:reference notification/decision/audit on an element
+     *  the deploy compiler does not rewrite (humanTask,
+     *  processTask, caseTask, ...): silent no-op at runtime
+     *  (W2-BPMN-REV-IDREF22). */
+    public static final String CMMN_TASK_REFERENCE_UNSUPPORTED_ELEMENT =
+            "CMMN_TASK_REFERENCE_UNSUPPORTED_ELEMENT";
+    /** CMMN decisionKey + decisionServiceKey on one task: choose
+     *  table or service (W2-BPMN-REV-IDREF23). */
+    public static final String CMMN_DECISION_REFERENCE_CONFLICT =
+            "CMMN_DECISION_REFERENCE_CONFLICT";
+    /** CMMN notificationKey naming no live notification model in
+     *  the tenant (W2-BPMN-REV-IDREF15). */
+    public static final String CMMN_NOTIFICATION_REFERENCE_NOT_FOUND =
+            "CMMN_NOTIFICATION_REFERENCE_NOT_FOUND";
+    /** CMMN decisionServiceKey naming no live decision service in
+     *  the tenant (W2-BPMN-REV-IDREF15). */
+    public static final String CMMN_DECISION_SERVICE_REFERENCE_NOT_FOUND =
+            "CMMN_DECISION_SERVICE_REFERENCE_NOT_FOUND";
     public static final String CMMN_SCRIPT_TASK_SCRIPT_MISSING =
             "CMMN_SCRIPT_TASK_SCRIPT_MISSING";
     public static final String CMMN_HTTP_TASK_URL_MISSING = "CMMN_HTTP_TASK_URL_MISSING";

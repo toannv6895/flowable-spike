@@ -13,6 +13,9 @@ import com.example.spike.page.domain.ProblemIds;
 import com.example.spike.page.domain.ValidationProblem;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionEntity;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
+import com.example.spike.design.application.DesignRegistryService;
+import com.example.spike.platform.audit.AuditDefaults;
+import com.example.spike.platform.audit.UnifiedAuditService;
 import com.example.spike.platform.seed.SeedDefinitionSync;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -33,13 +36,25 @@ public class PageDefinitionService {
 
     private final PageDefinitionRepository repository;
     private final PageDefinitionValidator validator;
+    private final UnifiedAuditService unifiedAudit;
+    private final DesignRegistryService designRegistry;
     private final PageDefinitionConverter converter = new PageDefinitionConverter();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public PageDefinitionService(PageDefinitionRepository repository,
                                  PageDefinitionValidator validator) {
+        this(repository, validator, null, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PageDefinitionService(PageDefinitionRepository repository,
+                                 PageDefinitionValidator validator,
+                                 UnifiedAuditService unifiedAudit,
+                                 DesignRegistryService designRegistry) {
         this.repository = repository;
         this.validator = validator;
+        this.unifiedAudit = unifiedAudit;
+        this.designRegistry = designRegistry;
         seedSample();
     }
 
@@ -49,6 +64,23 @@ public class PageDefinitionService {
 
     @Transactional
     public JsonNode deploy(String tenantId, JsonNode content) {
+        return deploy(tenantId, content, null, true);
+    }
+
+    @Transactional
+    public JsonNode deploy(String tenantId, JsonNode content, String actor) {
+        return deploy(tenantId, content, actor, true);
+    }
+
+    /**
+     * Same no-silent-overwrite contract as forms (finding
+     * form-page-qa-adversarial-1): API saves need {@code expectedVersion}
+     * (or the echoed body {@code version}) matching the current version;
+     * creating requires 0/absent. Internal package publish opts out.
+     */
+    @Transactional
+    JsonNode deploy(String tenantId, JsonNode content, String actor,
+                    boolean requireExpectedVersion) {
         List<ValidationProblem> problems = validator.validate(content);
         if (!problems.isEmpty()) {
             throw new PageException(ErrorCodes.DEFINITION_INVALID, 400,
@@ -56,12 +88,68 @@ public class PageDefinitionService {
         }
         String tenant = effectiveTenant(tenantId);
         String key = content.get(PageFields.KEY).asString();
+        Integer expected = expectedVersion(content);
         content = converter.toUnified(content);
-        int nextVersion = repository
+        int currentVersion = repository
                 .findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, key)
-                .map(e -> e.getVersion() + 1)
-                .orElse(1);
-        return store(tenant, key, nextVersion, content, false);
+                .map(e -> e.getVersion())
+                .orElse(0);
+        if (requireExpectedVersion
+                && (expected == null ? currentVersion != 0
+                        : expected != currentVersion)) {
+            throw new PageException(ErrorCodes.VERSION_CONFLICT, 409,
+                    "Page " + key + " is at version " + currentVersion
+                            + "; reload it and save again with"
+                            + " expectedVersion=" + currentVersion);
+        }
+        ObjectNode clean = ((ObjectNode) content).deepCopy();
+        clean.remove(PageFields.EXPECTED_VERSION);
+        JsonNode stored = store(tenant, key, currentVersion + 1, clean, false);
+        audit(tenant, actor, "page.deploy", key,
+                "version=" + (currentVersion + 1));
+        // Definition deployed qua API không được mồ côi khỏi Design:
+        // đăng ký vào app mặc định để deep-link #/design/page/<key>
+        // mở đúng editor (finding form-page-qa-ui-5).
+        if (designRegistry != null) {
+            designRegistry.ensureModel(tenant, "page", key,
+                    displayName(content), actor);
+        }
+        return stored;
+    }
+
+    private Integer expectedVersion(JsonNode content) {
+        JsonNode expected = content.get(PageFields.EXPECTED_VERSION);
+        if (expected == null || expected.isNull()) {
+            expected = content.get(PageFields.VERSION);
+        }
+        return expected != null && expected.isIntegralNumber()
+                ? expected.asInt() : null;
+    }
+
+    private String displayName(JsonNode content) {
+        JsonNode name = content.get(PageFields.NAME);
+        if (name != null && name.isString() && !name.asString().isBlank()) {
+            return name.asString();
+        }
+        if (name != null && name.isObject()) {
+            for (String locale : java.util.List.of("vi", "en")) {
+                JsonNode text = name.get(locale);
+                if (text != null && text.isString()
+                        && !text.asString().isBlank()) {
+                    return text.asString();
+                }
+            }
+        }
+        return content.get(PageFields.KEY).asString();
+    }
+
+    private void audit(String tenant, String actor, String action,
+                       String key, String detail) {
+        if (unifiedAudit != null) {
+            unifiedAudit.record(UnifiedAuditService.AuditEvent.user(
+                    tenant, AuditDefaults.CONFIG, action, actor,
+                    "page", key, AuditDefaults.SUCCESS, detail));
+        }
     }
 
     /**
@@ -70,12 +158,30 @@ public class PageDefinitionService {
      */
     @Transactional
     public JsonNode deployForKey(String tenantId, String key, JsonNode content) {
+        return deployForKey(tenantId, key, content, null, true);
+    }
+
+    @Transactional
+    public JsonNode deployForKey(String tenantId, String key, JsonNode content,
+                                 String actor) {
+        return deployForKey(tenantId, key, content, actor, true);
+    }
+
+    /** App-package publish: explicit overwrite, no expectedVersion needed. */
+    @Transactional
+    public JsonNode deployForKeyInternal(String tenantId, String key,
+                                         JsonNode content, String actor) {
+        return deployForKey(tenantId, key, content, actor, false);
+    }
+
+    private JsonNode deployForKey(String tenantId, String key, JsonNode content,
+                                  String actor, boolean requireExpectedVersion) {
         if (content != null && content.isObject()) {
             JsonNode bodyKey = content.get(PageFields.KEY);
             if (bodyKey == null || bodyKey.isNull()) {
                 ObjectNode copy = ((ObjectNode) content).deepCopy();
                 copy.put(PageFields.KEY, key);
-                return deploy(tenantId, copy);
+                return deploy(tenantId, copy, actor, requireExpectedVersion);
             }
             if (bodyKey.isString() && !key.equals(bodyKey.asString())) {
                 throw new PageException(ErrorCodes.DEFINITION_INVALID, 400,
@@ -84,7 +190,7 @@ public class PageDefinitionService {
                                 "Body key " + bodyKey.asString() + " does not match path key " + key)));
             }
         }
-        return deploy(tenantId, content);
+        return deploy(tenantId, content, actor, requireExpectedVersion);
     }
 
     public JsonNode getRequired(String tenantId, String key, Integer version) {
@@ -104,6 +210,35 @@ public class PageDefinitionService {
         return List.copyOf(latest.values());
     }
 
+    /**
+     * Light list projection for GET /api/pages (GF-3): latest version
+     * per key as {key, name, version, tenantId, deployedAt} only, so a
+     * large tenant never ships every page's full components to a
+     * picker. The full definition stays on GET /api/pages/{key}.
+     */
+    public List<JsonNode> listSummaries(String tenantId) {
+        Map<String, JsonNode> latest = new LinkedHashMap<>();
+        repository.findByTenantIdOrderByPageKeyAscVersionDesc(effectiveTenant(tenantId))
+                .forEach(e -> latest.putIfAbsent(e.getPageKey(),
+                        toSummary(e)));
+        return List.copyOf(latest.values());
+    }
+
+    private JsonNode toSummary(PageDefinitionEntity entity) {
+        ObjectNode summary = objectMapper.createObjectNode();
+        summary.put(PageFields.KEY, entity.getPageKey());
+        JsonNode name = fromJson(entity.getDefinitionJson())
+                .get(PageFields.NAME);
+        if (name != null && !name.isNull()) {
+            summary.set(PageFields.NAME, name);
+        }
+        summary.put(PageFields.VERSION, entity.getVersion());
+        summary.put(PageFields.TENANT_ID, entity.getTenantId());
+        summary.put(PageFields.DEPLOYED_AT,
+                entity.getDeployedAt().toString());
+        return summary;
+    }
+
     public List<JsonNode> versions(String tenantId, String key) {
         String tenant = effectiveTenant(tenantId);
         List<JsonNode> versions = repository
@@ -118,11 +253,23 @@ public class PageDefinitionService {
 
     @Transactional
     public void delete(String tenantId, String key) {
+        delete(tenantId, key, null);
+    }
+
+    @Transactional
+    public void delete(String tenantId, String key, String actor) {
         String tenant = effectiveTenant(tenantId);
-        if (repository.findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, key).isEmpty()) {
+        var existing = repository
+                .findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, key);
+        if (existing.isEmpty()) {
             throw notFound(tenant, key);
         }
         repository.deleteByTenantIdAndPageKey(tenant, key);
+        if (designRegistry != null) {
+            designRegistry.removeModel(tenant, "page", key);
+        }
+        audit(tenant, actor, "page.delete", key,
+                "version=" + existing.get().getVersion());
     }
 
     private JsonNode store(String tenant, String key, int version, JsonNode content,
@@ -227,13 +374,16 @@ public class PageDefinitionService {
                  "favorite":true,"outcomes":[],
                  "components":[
                    {"id":"title","type":"heading","span":12,
-                    "label":{"vi":"Vận hành khoản vay — {{$currentUser.id}}",
-                             "en":"Loan operations — {{$currentUser.id}}"}},
+                    "label":{"vi":"Vận hành khoản vay",
+                             "en":"Loan operations"}},
                    {"id":"filterType","type":"radio","span":6,"variable":"slaType",
                     "label":{"vi":"Loại SLA","en":"SLA type"},
                     "datasource":{"type":"static","options":[
                       {"label":{"vi":"Tất cả","en":"All"},"value":""},
-                      {"label":"completion","value":"completion"}]}},
+                      {"label":{"vi":"Hoàn thành","en":"Completion"},
+                       "value":"completion"},
+                      {"label":{"vi":"Phản hồi","en":"Response"},
+                       "value":"response"}]}},
                    {"id":"filterKeyword","type":"text","span":6,"variable":"keyword",
                     "label":{"vi":"Tìm kiếm","en":"Search"}},
                    {"id":"kpiTasks","type":"kpi","span":4,
@@ -289,12 +439,13 @@ public class PageDefinitionService {
                            {"field":"slaType","operator":"eq",
                             "value":"completion","background":"#f6ffed"}],
                          "columns":[
-                           {"name":"key","label":"Key","sortable":true,
-                            "filterable":true,"width":220},
                            {"name":"name","label":{"vi":"Tên","en":"Name"},
                             "filterable":true},
                            {"name":"slaType","label":{"vi":"Loại SLA","en":"SLA type"},
                             "cellType":"badge","filterable":true,
+                            "valueLabels":{
+                              "completion":{"vi":"Hoàn thành","en":"Completion"},
+                              "response":{"vi":"Phản hồi","en":"Response"}},
                             "badgeColors":{"completion":"green","response":"gold"}},
                            {"name":"version","label":{"vi":"Phiên bản","en":"Version"},
                             "cellType":"number","align":"right","width":110},
@@ -325,7 +476,7 @@ public class PageDefinitionService {
     private String validationEventDemoJson() {
         return """
                 {"key":"validationEventDemoPage","modelType":"page","schemaVersion":2,
-                 "name":{"vi":"Demo validation & sự kiện","en":"Validation & event demo"},
+                 "name":{"vi":"Kiểm tra & sự kiện","en":"Validation & event demo"},
                  "favorite":false,"outcomes":[],
                  "components":[
                    {"id":"title","type":"heading","span":12,

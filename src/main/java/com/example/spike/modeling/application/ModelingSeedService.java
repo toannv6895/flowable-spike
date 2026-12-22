@@ -14,13 +14,21 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
 /**
- * Seeds the default tenant with the sample DMN/BPMN/CMMN definitions the editors
- * open on, including the Design-seeded customer/risk models whose XML is read
- * from classpath resources (so opening those Design models no longer 404s in
- * the modeling editors). Idempotent per definition (an existing latest
- * version is left untouched, so user edits survive restarts) and never fails
- * startup. Engine deployment stays on demand via the deploy/start/evaluate
+ * Seeds the default tenant at startup with the sample DMN/BPMN/CMMN
+ * definitions the editors open on, including the Design-seeded
+ * customer/risk models whose XML is read from classpath resources (so
+ * opening those Design models no longer 404s in the modeling editors).
+ * Idempotent per definition (an existing latest version is left
+ * untouched, so user edits survive restarts) and never fails startup.
+ * Engine deployment stays on demand via the deploy/start/evaluate
  * endpoints.
+ *
+ * <p>Other tenants are not seeded here: the loanDecision DMN /
+ * loanCase CMMN pair materialises lazily per tenant on first access
+ * via {@link ModelingDefinitionService#ensureSeedDefinitions(String)}
+ * (EXP-W5-5), matching the per-tenant {@code ensureSeed} of the
+ * modules whose defaults reference those keys. The BPMN sample and
+ * the customer/risk models stay default-tenant only, as before.
  */
 @Service
 public class ModelingSeedService implements ApplicationRunner {

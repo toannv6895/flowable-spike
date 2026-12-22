@@ -99,11 +99,12 @@ public class PageDataService {
     private Map<String, Object> componentData(String userId, String tenantId, Set<String> groups,
                                               JsonNode definition, JsonNode component,
                                               PageDataQuery query) {
-        ArrayNode rows = resolveRows(userId, tenantId, groups,
-                datasourceOf(component));
+        JsonNode datasource = datasourceOf(component);
+        ArrayNode rows = resolveRows(userId, tenantId, groups, datasource, query);
         List<JsonNode> rowList = new ArrayList<>();
         rows.forEach(rowList::add);
-        rowList = applyParameters(rowList, query);
+        rowList = applyParameters(rowList, query,
+                forwardedServiceParameterKeys(datasource, query));
         rowList = applyColumnFilters(rowList, query);
         if ("true".equals(query.params().get("aggregate"))) {
             return aggregateView(component, rowQuery.filterAndSort(rowList,
@@ -168,11 +169,12 @@ public class PageDataService {
                             String pageKey, String componentId, PageDataQuery query) {
         JsonNode definition = definitionService.getRequired(tenantId, pageKey, null);
         JsonNode component = resolveComponent(definition, pageKey, componentId);
-        ArrayNode rows = resolveRows(userId, tenantId, groups,
-                datasourceOf(component));
+        JsonNode datasource = datasourceOf(component);
+        ArrayNode rows = resolveRows(userId, tenantId, groups, datasource, query);
         List<JsonNode> rowList = new ArrayList<>();
         rows.forEach(rowList::add);
-        rowList = applyParameters(rowList, query);
+        rowList = applyParameters(rowList, query,
+                forwardedServiceParameterKeys(datasource, query));
         rowList = applyColumnFilters(rowList, query);
         List<JsonNode> sorted = rowQuery.filterAndSort(rowList,
                 filterField(definition, component), query);
@@ -326,11 +328,20 @@ public class PageDataService {
      * length- and charset-checked; blank values are ignored (an unset
      * filter means "all").
      */
-    private List<JsonNode> applyParameters(List<JsonNode> rows, PageDataQuery query) {
+    private List<JsonNode> applyParameters(List<JsonNode> rows, PageDataQuery query,
+                                           Set<String> forwardedServiceKeys) {
         Map<String, String> filters = new LinkedHashMap<>();
         query.params().forEach((name, value) -> {
             if (name.startsWith("p_") && value != null && !value.isBlank()) {
                 String field = name.substring(2);
+                // FP-PAGE-SVC-BOUND-PARAM: p_<key> trùng parameter đã
+                // forward vào service operation (bound đã resolve hoặc
+                // literal cùng giá trị) là bản sao của input, không lọc
+                // lại trên row — operation đã lọc, row có thể không còn
+                // field đó. p_ lạ/lệch giá trị vẫn lọc fail-closed.
+                if (forwardedServiceKeys.contains(field)) {
+                    return;
+                }
                 if (field.matches("[A-Za-z_][A-Za-z0-9_.]*")
                         && field.length() <= 64 && value.length() <= 256) {
                     filters.put(field, value.trim());
@@ -551,21 +562,24 @@ public class PageDataService {
         return datasource != null && datasource.isObject();
     }
 
-    private ArrayNode resolveRows(String userId, String tenantId, Set<String> groups,
-                                  JsonNode datasource) {
+    private String datasourceType(JsonNode datasource) {
         String type = text(datasource, PageFields.TYPE);
         if (type == null || type.isBlank()) {
             type = text(datasource, PageFields.KIND);
         }
-        if (type == null) {
-            type = "";
-        }
+        return type == null ? "" : type;
+    }
+
+    private ArrayNode resolveRows(String userId, String tenantId, Set<String> groups,
+                                  JsonNode datasource, PageDataQuery query) {
+        String type = datasourceType(datasource);
         return switch (type) {
             case DatasourceTypes.SLA_DEFINITIONS -> slaDefinitionRows(tenantId);
             case DatasourceTypes.MASTER_DATA -> masterDataRows(tenantId,
-                    text(datasource, PageFields.COLLECTION_KEY));
+                    text(datasource, PageFields.COLLECTION_KEY),
+                    literalParameters(datasource));
             case DatasourceTypes.SERVICE_REGISTRY -> serviceRegistryRows(userId, tenantId, groups,
-                    datasource);
+                    datasource, query);
             case DatasourceTypes.STATIC -> staticRows(datasource.get(PageFields.OPTIONS));
             case DatasourceTypes.DATA_OBJECT -> dataObjectRows(userId, tenantId, groups, datasource);
             case DatasourceTypes.QUERY -> queryRows(userId, tenantId, groups, datasource);
@@ -603,16 +617,46 @@ public class PageDataService {
         return rows;
     }
 
-    private ArrayNode masterDataRows(String tenantId, String collectionKey) {
+    private ArrayNode masterDataRows(String tenantId, String collectionKey,
+                                     JsonNode parameters) {
         ArrayNode rows = objectMapper.createArrayNode();
         try {
+            // Runtime-9: parameters literal lọc như form datasource;
+            // parameters bind {{...}} tới qua p_<field> đã resolve.
+            java.util.Set<String> allowed = null;
+            if (parameters != null) {
+                allowed = new java.util.HashSet<>();
+                JsonNode items = objectMapper.valueToTree(formDatasourceService
+                        .masterDataItems(tenantId, collectionKey, null, null, parameters)
+                        .get(PageFields.ITEMS));
+                if (items != null && items.isArray()) {
+                    for (JsonNode item : items) {
+                        allowed.add(item.path("id").asString(""));
+                    }
+                }
+            }
             for (MasterDataCollection.Item item : masterDataService.items(tenantId, collectionKey)) {
+                if (allowed != null && !allowed.contains(item.id())) {
+                    continue;
+                }
                 ObjectNode row = objectMapper.createObjectNode();
                 row.put("id", item.id());
                 row.put("label", item.label());
                 row.put("value", item.value() != null ? item.value() : item.id());
                 row.put("sortOrder", item.sortOrder());
                 row.put("favorite", item.favorite());
+                // FP-PAGE-MD-BOUND-PARAM: flatten attributes lên top-level
+                // như form masterDataItems để bound parameter field thường
+                // (p_province) khớp attributes.province, nhất quán
+                // dataObject/service raw fields; attributes.xxx vẫn giữ.
+                // Field chuẩn (id/label/value/...) thắng khi trùng tên.
+                if (item.attributes() != null) {
+                    item.attributes().forEach((key, attribute) -> {
+                        if (!row.has(key)) {
+                            row.set(key, objectMapper.valueToTree(attribute));
+                        }
+                    });
+                }
                 row.set("attributes", objectMapper.valueToTree(
                         item.attributes() == null ? Map.of() : item.attributes()));
                 rows.add(row);
@@ -624,15 +668,95 @@ public class PageDataService {
     }
 
     private ArrayNode serviceRegistryRows(String userId, String tenantId, Set<String> groups,
-                                          JsonNode datasource) {
+                                          JsonNode datasource, PageDataQuery query) {
         try {
             return formDatasourceService.serviceRegistryRows(userId, tenantId, groups,
                     text(datasource, PageFields.SERVICE_KEY),
                     text(datasource, PageFields.OPERATION_KEY),
-                    datasource.get(PageFields.PARAMETERS));
+                    resolvedServiceParameters(datasource, query));
         } catch (FormException e) {
             throw datasourceError(e.getStatus(), e.getMessage());
         }
+    }
+
+    /**
+     * FP-PAGE-SVC-BOUND-PARAM: parameters của service datatable là input
+     * của operation, nhất quán form service (FE resolve rồi gửi giá trị
+     * thật). Giá trị template {@code {{...}}} được thay bằng bản đã
+     * resolve {@code p_<key>} trước khi gọi operation; chưa resolve
+     * (không/rỗng {@code p_}) thì bỏ parameter — template thô không bao
+     * giờ tới operation, operation tự quyết mặc định/lỗi required như
+     * MD/DO page chưa lọc. Literal (kể cả số/boolean/object và
+     * {@code _propagationMode}...) giữ nguyên. Parameters không phải
+     * object giữ nguyên để đường form trả lỗi 400 sạch như trước.
+     * Giá trị {@code p_} là dữ liệu, không bao giờ được evaluate.
+     */
+    private JsonNode resolvedServiceParameters(JsonNode datasource, PageDataQuery query) {
+        JsonNode parameters = datasource == null ? null
+                : datasource.get(PageFields.PARAMETERS);
+        if (parameters == null || !parameters.isObject()) {
+            return parameters;
+        }
+        ObjectNode resolved = objectMapper.createObjectNode();
+        parameters.properties().forEach(entry -> {
+            JsonNode value = entry.getValue();
+            if (isBoundTemplate(value)) {
+                String bound = boundParameterValue(entry.getKey(), query);
+                if (bound != null) {
+                    resolved.put(entry.getKey(), bound);
+                }
+            } else {
+                resolved.set(entry.getKey(), value.deepCopy());
+            }
+        });
+        return resolved;
+    }
+
+    /**
+     * Các key parameter service đã forward vào operation với giá trị
+     * trùng {@code p_<key>}: post-filter {@code applyParameters} bỏ qua
+     * các key này (lọc trùng gây rỗng khi row không còn field đó).
+     * {@code p_} không khai báo trong parameters, hoặc lệch giá trị
+     * literal đã forward, không nằm trong tập này nên vẫn fail-closed.
+     */
+    private Set<String> forwardedServiceParameterKeys(JsonNode datasource,
+                                                      PageDataQuery query) {
+        if (!DatasourceTypes.SERVICE_REGISTRY.equals(datasourceType(datasource))) {
+            return Set.of();
+        }
+        JsonNode parameters = datasource.get(PageFields.PARAMETERS);
+        if (parameters == null || !parameters.isObject()) {
+            return Set.of();
+        }
+        Set<String> keys = new java.util.HashSet<>();
+        parameters.properties().forEach(entry -> {
+            String sent = query.params().get("p_" + entry.getKey());
+            if (sent == null || sent.isBlank()) {
+                return;
+            }
+            JsonNode value = entry.getValue();
+            String forwarded = isBoundTemplate(value)
+                    ? boundParameterValue(entry.getKey(), query)
+                    : value != null && value.isString() ? value.asString()
+                    : value != null && (value.isNumber() || value.isBoolean())
+                            ? value.toString() : null;
+            if (forwarded != null
+                    && forwarded.trim().equalsIgnoreCase(sent.trim())) {
+                keys.add(entry.getKey());
+            }
+        });
+        return keys;
+    }
+
+    private boolean isBoundTemplate(JsonNode value) {
+        return value != null && value.isString()
+                && value.asString().contains("{{");
+    }
+
+    /** Bản đã resolve của bound parameter, null khi chưa resolve/rỗng. */
+    private String boundParameterValue(String key, PageDataQuery query) {
+        String sent = query.params().get("p_" + key);
+        return sent == null || sent.isBlank() ? null : sent.trim();
     }
 
     private ArrayNode dataObjectRows(String userId, String tenantId, Set<String> groups,
@@ -642,7 +766,8 @@ public class PageDataService {
                     userId, tenantId, groups,
                     text(datasource, PageFields.DEFINITION_KEY),
                     text(datasource, PageFields.LABEL_FIELD),
-                    text(datasource, PageFields.VALUE_FIELD));
+                    text(datasource, PageFields.VALUE_FIELD),
+                    literalParameters(datasource));
             JsonNode items = objectMapper.valueToTree(result.get(PageFields.ITEMS));
             ArrayNode rows = objectMapper.createArrayNode();
             if (items != null && items.isArray()) {
@@ -652,6 +777,28 @@ public class PageDataService {
         } catch (FormException e) {
             throw datasourceError(e.getStatus(), e.getMessage());
         }
+    }
+
+    /**
+     * Parameters literal của datasource page; giá trị template {{...}}
+     * bị loại vì bản đã resolve tới qua p_&lt;field&gt; (applyParameters),
+     * lọc theo template thô sẽ trả rỗng oan.
+     */
+    private JsonNode literalParameters(JsonNode datasource) {
+        JsonNode parameters = datasource == null ? null
+                : datasource.get(PageFields.PARAMETERS);
+        if (parameters == null || !parameters.isObject()) {
+            return null;
+        }
+        tools.jackson.databind.node.ObjectNode literal =
+                objectMapper.createObjectNode();
+        parameters.properties().forEach(entry -> {
+            JsonNode value = entry.getValue();
+            if (!(value.isString() && value.asString().contains("{{"))) {
+                literal.set(entry.getKey(), value.deepCopy());
+            }
+        });
+        return literal.isEmpty() ? null : literal;
     }
 
     private ArrayNode queryRows(String userId, String tenantId, Set<String> groups,

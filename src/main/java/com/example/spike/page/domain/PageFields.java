@@ -28,6 +28,7 @@ public final class PageFields {
     public static final String ITEMS = "items";
     public static final String TOTAL = "total";
     public static final String VERSION = "version";
+    public static final String EXPECTED_VERSION = "expectedVersion";
     public static final String TENANT_ID = "tenantId";
     public static final String DEPLOYED_AT = "deployedAt";
     public static final String VALIDATION_STATUS = "validationStatus";

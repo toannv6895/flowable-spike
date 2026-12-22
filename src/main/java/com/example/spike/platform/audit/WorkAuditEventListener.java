@@ -203,6 +203,9 @@ public class WorkAuditEventListener implements FlowableEventListener {
             payload.put("assignee", task.getAssignee());
         }
         String creator = Authentication.getAuthenticatedUserId();
+        if ("anonymousUser".equals(creator)) {
+            creator = null;
+        }
         audit.recordScoped(UnifiedAuditService.scopedBuilder()
                 .tenantId(task.getTenantId())
                 .scopeType(scopeType).scopeId(scopeId)

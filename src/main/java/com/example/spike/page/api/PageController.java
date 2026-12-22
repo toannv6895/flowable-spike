@@ -13,6 +13,7 @@ import com.example.spike.page.domain.PageDefaults;
 import com.example.spike.page.domain.PageException;
 import com.example.spike.page.domain.PageFields;
 import com.example.spike.page.domain.ValidationProblem;
+import com.example.spike.platform.api.DefinitionListPaging;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
@@ -60,13 +61,45 @@ public class PageController {
         this.workspaceApps = workspaceApps;
     }
 
+    /**
+     * Light summaries with paging/search (GF-3):
+     * {@code GET /api/pages?page=&size=&search=} (start/q aliases)
+     * -&gt; {items:[{key,name,version,tenantId,deployedAt}], total,
+     * page, size, start}; total also rides in X-Total-Count like the
+     * modeling definition list. Invalid/conflicting paging is 400.
+     */
     @GetMapping
-    public List<JsonNode> listPages(
+    public ResponseEntity<Map<String, Object>> listPages(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) Integer start,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String q,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return definitionService.list(identity.effectiveTenant());
+        DefinitionListPaging.Query query;
+        try {
+            query = DefinitionListPaging.resolve(page, size, start,
+                    search, q);
+        } catch (IllegalArgumentException e) {
+            throw new PageException(ErrorCodes.LIST_QUERY_INVALID, 400,
+                    e.getMessage());
+        }
+        Map<String, Object> body = DefinitionListPaging.page(
+                definitionService.listSummaries(
+                        identity.effectiveTenant()),
+                query);
+        return ResponseEntity.ok()
+                .header(DefinitionListPaging.HEADER_TOTAL,
+                        String.valueOf(body.get(
+                                DefinitionListPaging.FIELD_TOTAL)))
+                .header(DefinitionListPaging.HEADER_PAGE,
+                        String.valueOf(query.page()))
+                .header(DefinitionListPaging.HEADER_SIZE,
+                        String.valueOf(query.size()))
+                .body(body);
     }
 
     @PostMapping
@@ -76,7 +109,8 @@ public class PageController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode content) {
         var identity = requireAccess(user, tenant, groups);
-        return definitionService.deploy(identity.effectiveTenant(), content);
+        return definitionService.deploy(identity.effectiveTenant(), content,
+                identity.userId());
     }
 
     @GetMapping(ApiPaths.PAGE)
@@ -96,7 +130,8 @@ public class PageController {
                                @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                @RequestBody(required = false) JsonNode content) {
         var identity = requireAccess(user, tenant, groups);
-        return definitionService.deployForKey(identity.effectiveTenant(), key, content);
+        return definitionService.deployForKey(identity.effectiveTenant(), key, content,
+                identity.userId());
     }
 
     @DeleteMapping(ApiPaths.PAGE)
@@ -106,7 +141,7 @@ public class PageController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        definitionService.delete(identity.effectiveTenant(), key);
+        definitionService.delete(identity.effectiveTenant(), key, identity.userId());
         return ResponseEntity.noContent().build();
     }
 

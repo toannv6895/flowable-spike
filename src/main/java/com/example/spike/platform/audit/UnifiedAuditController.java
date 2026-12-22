@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Unified audit query/export for Hub/Identity panels.
  * GET /api/audit?category=&actor=&action=&resourceType=&resourceId=
  *   &outcome=&from=&to=&limit=&offset= -> {items:[...]}
+ * ({@code size} is an alias of {@code limit}, GF-5)
  * GET /api/audit/export?format=csv|json (same filters, cap 10000)
  * Tenant isolation: only the caller's tenant. Permission: admin,
  * access-identity-admin or access-hub; an empty identity is 403 like
@@ -56,7 +57,8 @@ public class UnifiedAuditController {
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
-            @RequestParam(required = false, defaultValue = "100") int limit,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer size,
             @RequestParam(required = false, defaultValue = "0") int offset,
             @RequestHeader(value = ApiHeaders.USER, required = false)
             String user,
@@ -65,9 +67,10 @@ public class UnifiedAuditController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         var identity = require(user, tenant, groups);
-        requirePage(limit, offset);
+        int effectiveLimit = resolveLimit(limit, size);
+        requirePage(effectiveLimit, offset);
         requireRange(parse(from), parse(to));
-        int capped = Math.min(limit, AuditDefaults.MAX_LIMIT);
+        int capped = Math.min(effectiveLimit, AuditDefaults.MAX_LIMIT);
         List<UnifiedAuditService.AuditView> items = audit.query(
                 identity.effectiveTenant(),
                 new UnifiedAuditService.Query(categoryFilter(category), actor,
@@ -152,6 +155,14 @@ public class UnifiedAuditController {
     private static void requirePage(int limit, int offset) {
         try {
             AuditDefaults.requirePage(limit, offset);
+        } catch (IllegalArgumentException e) {
+            throw new AuditBadRequestException(e.getMessage());
+        }
+    }
+
+    private static int resolveLimit(Integer limit, Integer size) {
+        try {
+            return AuditDefaults.resolveLimit(limit, size);
         } catch (IllegalArgumentException e) {
             throw new AuditBadRequestException(e.getMessage());
         }

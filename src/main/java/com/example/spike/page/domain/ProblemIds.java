@@ -8,6 +8,15 @@ public final class ProblemIds {
     public static final String KEY_MISMATCH = "keyMismatch";
     public static final String INVALID_COMPONENTS = "invalidComponents";
     public static final String INVALID_COMPONENT = "invalidComponent";
+    /** Condition references a variable no component in scope binds. */
+    public static final String DANGLING_CONDITION_REFERENCE =
+            "danglingConditionReference";
+    /** visibleWhen/enabledWhen/requiredWhen conditions reference each other in a cycle. */
+    public static final String CONDITION_CYCLE = "conditionCycle";
+    /** Definition key longer than the stored/registry column allows. */
+    public static final String KEY_TOO_LONG = "keyTooLong";
+    /** Definition name longer than the stored/registry column allows. */
+    public static final String NAME_TOO_LONG = "nameTooLong";
     public static final String MISSING_COMPONENT_ID = "missingComponentId";
     public static final String DUPLICATE_COMPONENT_ID = "duplicateComponentId";
     public static final String MISSING_COMPONENT_TYPE = "missingComponentType";

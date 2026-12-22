@@ -25,9 +25,12 @@ import org.springframework.stereotype.Component;
 public class NotificationTask implements JavaDelegate, PlanItemJavaDelegate {
 
     private final NotificationRuntimeService runtime;
+    private final SrReferenceKeyResolver keyResolver;
 
-    public NotificationTask(NotificationRuntimeService runtime) {
+    public NotificationTask(NotificationRuntimeService runtime,
+                            SrReferenceKeyResolver keyResolver) {
         this.runtime = runtime;
+        this.keyResolver = keyResolver;
     }
 
     @Override
@@ -37,7 +40,8 @@ public class NotificationTask implements JavaDelegate, PlanItemJavaDelegate {
         Map<String, Object> variables =
                 new LinkedHashMap<>(execution.getVariables());
         var outcomes = run(reference, tenant(execution.getTenantId()),
-                variables, null, execution.getProcessInstanceId(), null);
+                variables, execution, null,
+                execution.getProcessInstanceId(), null);
         execution.setVariable("notificationStatus", status(outcomes));
         execution.setVariable("notificationQueueIds", queueIds(outcomes));
     }
@@ -50,6 +54,7 @@ public class NotificationTask implements JavaDelegate, PlanItemJavaDelegate {
                 new LinkedHashMap<>(planItemInstance.getVariables());
         var outcomes = run(reference,
                 tenant(planItemInstance.getTenantId()), variables,
+                planItemInstance,
                 planItemInstance.getCaseInstanceId(), null,
                 planItemInstance.getId());
         planItemInstance.setVariable("notificationStatus",
@@ -60,10 +65,15 @@ public class NotificationTask implements JavaDelegate, PlanItemJavaDelegate {
 
     private List<NotificationRuntimeService.Outcome> run(
             SrReference reference, String tenant,
-            Map<String, Object> variables, String caseInstanceId,
+            Map<String, Object> variables,
+            org.flowable.common.engine.api.variable.VariableContainer scope,
+            String caseInstanceId,
             String processInstanceId, String taskId) {
-        String notificationKey = reference == null ? null
-                : reference.get(SrReferenceKeys.NOTIFICATION_KEY);
+        String notificationKey = keyResolver.resolve(
+                reference == null ? null
+                        : reference.get(
+                                SrReferenceKeys.NOTIFICATION_KEY),
+                scope, "Notification key");
         if (notificationKey == null) {
             throw new IllegalStateException(
                     "Notification task has no notificationKey");

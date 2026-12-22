@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
  *      &amp;resourceType=&amp;resourceId=&amp;outcome=&amp;scopeType=
  *      &amp;scopeId=&amp;auditType=&amp;subType=&amp;q=&amp;from=
  *      &amp;to=&amp;limit=&amp;offset=  -&gt; {items, source, degraded, hasMore}
+ *      ({@code size} is an alias of {@code limit}, GF-5)
  * GET  /api/audit/aggregations  (same filters) -&gt; {source, degraded,
  *      byDay, byAction, byOutcome}
  * GET  /api/audit/stats         (same filters) -&gt; exact PostgreSQL KPI
@@ -91,7 +92,8 @@ public class AuditQuickwitController {
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
-            @RequestParam(required = false, defaultValue = "100") int limit,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer size,
             @RequestParam(required = false, defaultValue = "0") int offset,
             @RequestHeader(value = ApiHeaders.USER, required = false)
             String user,
@@ -100,11 +102,12 @@ public class AuditQuickwitController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         var identity = requireAuditReader(user, tenant, groups);
-        requirePage(limit, offset);
+        int effectiveLimit = resolveLimit(limit, size);
+        requirePage(effectiveLimit, offset);
         var result = searchService.search(identity.effectiveTenant(),
                 filters(category, action, actor, resourceType, resourceId,
                         outcome, scopeType, scopeId, auditType, subType,
-                        q, from, to, limit, offset));
+                        q, from, to, effectiveLimit, offset));
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("items", result.items());
         body.put("source", result.source());
@@ -227,7 +230,8 @@ public class AuditQuickwitController {
             @RequestParam(required = false) String correlationId,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
-            @RequestParam(required = false, defaultValue = "100") int limit,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer size,
             @RequestParam(required = false, defaultValue = "0") int offset,
             @RequestHeader(value = ApiHeaders.USER, required = false)
             String user,
@@ -237,6 +241,7 @@ public class AuditQuickwitController {
             String groups) {
         var identity = requireHub(user, tenant, groups,
                 HubAccessControl.PERM_LOG_READ);
+        int effectiveLimit = resolveLimit(limit, size);
         if (level != null && !level.isBlank()
                 && !java.util.Set.of("TRACE", "DEBUG", "INFO",
                         "WARN", "ERROR")
@@ -244,13 +249,13 @@ public class AuditQuickwitController {
             throw new AuditBadRequestException(
                     "Unknown log level: " + level.trim());
         }
-        requirePage(limit, offset);
+        requirePage(effectiveLimit, offset);
         requireRange(parse(from), parse(to));
         var result = appLogSearchService.search(
                 new AppLogSearchService.Filters(level, logger, q,
                         identity.effectiveTenant(),
                         correlationId, parse(from), parse(to),
-                        limit, offset));
+                        effectiveLimit, offset));
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("items", result.items());
         body.put("source", result.source());
@@ -321,6 +326,14 @@ public class AuditQuickwitController {
     private static void requirePage(int limit, int offset) {
         try {
             AuditDefaults.requirePage(limit, offset);
+        } catch (IllegalArgumentException e) {
+            throw new AuditBadRequestException(e.getMessage());
+        }
+    }
+
+    private static int resolveLimit(Integer limit, Integer size) {
+        try {
+            return AuditDefaults.resolveLimit(limit, size);
         } catch (IllegalArgumentException e) {
             throw new AuditBadRequestException(e.getMessage());
         }

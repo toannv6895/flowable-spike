@@ -62,14 +62,18 @@ public class OrgController {
     @GetMapping(ApiPaths.UNITS)
     public List<UnitView> listUnits(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireRead(groups);
         return directory.listUnits(tenant(tenant, tenantId));
     }
 
     @GetMapping(ApiPaths.UNIT)
     public UnitView getUnit(@PathVariable String id,
                             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-                            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+                            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireRead(groups);
         return directory.getUnit(tenant(tenant, tenantId), id);
     }
 
@@ -77,7 +81,9 @@ public class OrgController {
     public ResponseEntity<UnitView> createUnit(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody UnitRequest request) {
+        requireWrite(groups);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(directory.createUnit(tenant(tenant, tenantId), request));
     }
@@ -86,7 +92,9 @@ public class OrgController {
     public UnitView updateUnit(@PathVariable String id,
                                @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                @RequestBody UnitRequest request) {
+        requireWrite(groups);
         return directory.updateUnit(tenant(tenant, tenantId), id, request);
     }
 
@@ -94,7 +102,9 @@ public class OrgController {
     public UnitView patchUnit(@PathVariable String id,
                               @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                               @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                               @RequestBody UnitRequest request) {
+        requireWrite(groups);
         return directory.updateUnit(tenant(tenant, tenantId), id, request);
     }
 
@@ -102,7 +112,9 @@ public class OrgController {
     public ResponseEntity<Void> deleteUnit(
             @PathVariable String id,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireWrite(groups);
         directory.deleteUnit(tenant(tenant, tenantId), id);
         return ResponseEntity.noContent().build();
     }
@@ -112,7 +124,9 @@ public class OrgController {
     @GetMapping(ApiPaths.POSITIONS)
     public List<PositionView> listPositions(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireRead(groups);
         return directory.listPositions(tenant(tenant, tenantId));
     }
 
@@ -120,7 +134,9 @@ public class OrgController {
     public PositionView getPosition(
             @PathVariable String id,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireRead(groups);
         return directory.getPosition(tenant(tenant, tenantId), id);
     }
 
@@ -128,7 +144,9 @@ public class OrgController {
     public ResponseEntity<PositionView> createPosition(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody PositionRequest request) {
+        requireWrite(groups);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(directory.createPosition(tenant(tenant, tenantId), request));
     }
@@ -138,7 +156,9 @@ public class OrgController {
             @PathVariable String id,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody PositionRequest request) {
+        requireWrite(groups);
         return directory.updatePosition(tenant(tenant, tenantId), id, request);
     }
 
@@ -147,7 +167,9 @@ public class OrgController {
             @PathVariable String id,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody PositionRequest request) {
+        requireWrite(groups);
         return directory.updatePosition(tenant(tenant, tenantId), id, request);
     }
 
@@ -155,7 +177,9 @@ public class OrgController {
     public ResponseEntity<Void> deletePosition(
             @PathVariable String id,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireWrite(groups);
         directory.deletePosition(tenant(tenant, tenantId), id);
         return ResponseEntity.noContent().build();
     }
@@ -165,14 +189,18 @@ public class OrgController {
     @GetMapping(ApiPaths.USERS)
     public List<UserView> listUsers(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireRead(groups);
         return directory.listUsers(tenant(tenant, tenantId));
     }
 
     @GetMapping(ApiPaths.USER)
     public UserView getUser(@PathVariable String id,
                             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-                            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+                            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireRead(groups);
         return directory.getUser(tenant(tenant, tenantId), id);
     }
 
@@ -180,7 +208,9 @@ public class OrgController {
     public ResponseEntity<UserView> createUser(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody UserRequest request) {
+        requireWrite(groups);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(directory.createUser(tenant(tenant, tenantId), request));
     }
@@ -189,7 +219,9 @@ public class OrgController {
     public UserView updateUser(@PathVariable String id,
                                @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                @RequestBody UserRequest request) {
+        requireWrite(groups);
         return directory.updateUser(tenant(tenant, tenantId), id, request);
     }
 
@@ -197,7 +229,9 @@ public class OrgController {
     public UserView patchUser(@PathVariable String id,
                               @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                               @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                               @RequestBody UserRequest request) {
+        requireWrite(groups);
         return directory.updateUser(tenant(tenant, tenantId), id, request);
     }
 
@@ -205,7 +239,9 @@ public class OrgController {
     public ResponseEntity<Void> deleteUser(
             @PathVariable String id,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireWrite(groups);
         directory.deleteUser(tenant(tenant, tenantId), id);
         return ResponseEntity.noContent().build();
     }
@@ -215,7 +251,9 @@ public class OrgController {
     @GetMapping(ApiPaths.DELEGATES)
     public List<DelegateView> listDelegates(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireRead(groups);
         return directory.listDelegates(tenant(tenant, tenantId));
     }
 
@@ -223,7 +261,9 @@ public class OrgController {
     public DelegateView getDelegate(
             @PathVariable String id,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireRead(groups);
         return directory.getDelegate(tenant(tenant, tenantId), id);
     }
 
@@ -231,7 +271,9 @@ public class OrgController {
     public ResponseEntity<DelegateView> createDelegate(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody DelegateRequest request) {
+        requireWrite(groups);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(directory.createDelegate(tenant(tenant, tenantId), request));
     }
@@ -241,7 +283,9 @@ public class OrgController {
             @PathVariable String id,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody DelegateRequest request) {
+        requireWrite(groups);
         return directory.updateDelegate(tenant(tenant, tenantId), id, request);
     }
 
@@ -250,7 +294,9 @@ public class OrgController {
             @PathVariable String id,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody DelegateRequest request) {
+        requireWrite(groups);
         return directory.updateDelegate(tenant(tenant, tenantId), id, request);
     }
 
@@ -258,7 +304,9 @@ public class OrgController {
     public ResponseEntity<Void> deleteDelegate(
             @PathVariable String id,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireWrite(groups);
         directory.deleteDelegate(tenant(tenant, tenantId), id);
         return ResponseEntity.noContent().build();
     }
@@ -268,7 +316,9 @@ public class OrgController {
     @GetMapping(ApiPaths.TREE)
     public List<TreeNode> tree(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId) {
+            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireRead(groups);
         return directory.tree(tenant(tenant, tenantId));
     }
 
@@ -276,10 +326,12 @@ public class OrgController {
     public ResolveView resolve(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestParam String rule,
             @RequestParam(required = false) String userId,
             @RequestParam(required = false) String positionCode,
             @RequestParam(required = false) String amount) {
+        requireRead(groups);
         BigDecimal parsedAmount = parseAmount(amount);
         return routing.resolve(tenant(tenant, tenantId), rule, userId, positionCode, parsedAmount)
                 .toView(userId, positionCode, parsedAmount);
@@ -289,12 +341,56 @@ public class OrgController {
     public ApprovalCheckView approvalCheck(
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS, required = false) String tenantId,
+                            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody ApprovalCheckRequest request) {
+        requireRead(groups);
         if (request == null) {
             throw OrgException.invalid("Request body is required");
         }
         return routing.checkApproval(tenant(tenant, tenantId), request.approverId(),
                 request.initiatorId(), request.amount());
+    }
+
+
+    // W4-IDO-1 (wave4 assurance): org writes are identity-admin only and
+    // reads fail closed for an explicit no-group caller, like the other
+    // modules. Empty groups keep the documented dev/system-caller pattern
+    // (IdentityAdminService.requireAdmin); in oidc mode the runtime guard
+    // requires authentication and a no-group token carries the sentinel.
+    private static final String NO_GROUPS_SENTINEL = "__oidc_no_groups__";
+
+    private java.util.Set<String> parseGroups(String groups) {
+        if (groups == null || groups.isBlank()) {
+            return java.util.Set.of();
+        }
+        java.util.Set<String> parsed = new java.util.LinkedHashSet<>();
+        for (String g : groups.split(",")) {
+            if (!g.isBlank()) parsed.add(g.trim());
+        }
+        return parsed;
+    }
+
+    private void requireWrite(String groups) {
+        java.util.Set<String> parsed = parseGroups(groups);
+        if (parsed.isEmpty() || parsed.contains("admin")
+                || parsed.contains("access-identity-admin")) {
+            return;
+        }
+        throw new OrgException(
+                com.example.spike.org.domain.ErrorCodes.FORBIDDEN, 403,
+                "admin or access-identity-admin group required");
+    }
+
+    private void requireRead(String groups) {
+        java.util.Set<String> parsed = parseGroups(groups);
+        if (parsed.isEmpty()
+                || !(parsed.size() == 1
+                        && parsed.contains(NO_GROUPS_SENTINEL))) {
+            return;
+        }
+        throw new OrgException(
+                com.example.spike.org.domain.ErrorCodes.FORBIDDEN, 403,
+                "You do not have permission for this action");
     }
 
     private BigDecimal parseAmount(String amount) {

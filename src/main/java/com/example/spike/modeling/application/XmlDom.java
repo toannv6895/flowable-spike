@@ -94,7 +94,28 @@ final class XmlDom {
 
     static String childText(Element parent, String localName) {
         Element child = child(parent, localName);
-        return child == null ? null : child.getTextContent();
+        return child == null ? null : directText(child);
+    }
+
+    /**
+     * Direct text/CDATA content only (MRR-355 / IDREF79):
+     * a mixed-content expression may carry documentation/
+     * extensionElements metadata children, and their text
+     * is not part of the expression the validator judges
+     * or the compiler keeps in the deploy copy.
+     */
+    static String directText(Element element) {
+        StringBuilder text = new StringBuilder();
+        NodeList nodes = element.getChildNodes();
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Node node = nodes.item(i);
+            if (node.getNodeType() == Node.TEXT_NODE
+                    || node.getNodeType()
+                            == Node.CDATA_SECTION_NODE) {
+                text.append(node.getNodeValue());
+            }
+        }
+        return text.toString();
     }
 
     /** Creates an element in the template's namespace/prefix. */
