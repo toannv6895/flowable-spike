@@ -302,7 +302,7 @@ class WorkspaceAppHttpTest {
         String tenant = fixture();
         mockMvc.perform(as(post("/api/design/models"), "admin", tenant, ADMIN)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"key\":\"pageOne\",\"name\":\"Page One\",\"type\":\"page\","
+                        .content("{\"key\":\"pageOne\",\"name\":\"Page One\",\"type\":\"page\",\"expectedVersion\":1,"
                                 + "\"workspaceKey\":\"ws\",\"appKey\":\"appOne\","
                                 + "\"refKey\":\"pageOne\"}"))
                 .andExpect(status().isOk());

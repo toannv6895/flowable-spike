@@ -489,14 +489,20 @@ class ContentItemApiTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(contentNames(json(personalView))).contains("note.txt");
 
-        // Form list + same-tenant stranger download (view) still work,
-        // but stranger delete is now 403 (old hole closed).
-        mvc.perform(as(get("/api/forms/files"), "mallory"))
+        // Form list is own-files only (adv-9 privacy); same-tenant
+        // stranger download by id (view) still works, but stranger
+        // delete is 403 (old hole closed).
+        mvc.perform(as(get("/api/forms/files"), "olivia"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[?(@.fileId=='" + fileId + "')]")
                         .exists());
+        mvc.perform(as(get("/api/forms/files"), "mallory"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.fileId=='" + fileId + "')]")
+                        .doesNotExist());
+        // adv-9: unrelated stranger download reads as 404.
         mvc.perform(as(get("/api/forms/files/" + fileId), "mallory"))
-                .andExpect(status().isOk());
+                .andExpect(status().isNotFound());
         mvc.perform(as(delete("/api/forms/files/" + fileId), "mallory"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.problemId").value("fileDeleteForbidden"));

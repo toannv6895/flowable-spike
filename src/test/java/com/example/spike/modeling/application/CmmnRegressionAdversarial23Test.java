@@ -89,8 +89,15 @@ class CmmnRegressionAdversarial23Test {
                 mock(HistoryLevelConfigService.class);
         when(history.applyToXml(anyString(), anyString(), anyString(),
                 anyString())).thenAnswer(i -> i.getArgument(3));
+        ReferencedDecisionDmnEnsurer ensurer =
+                mock(ReferencedDecisionDmnEnsurer.class);
+        when(ensurer.acquireTenantLock(anyString()))
+                .thenReturn(() -> { });
+        when(ensurer.ensureForXmlTracked(anyString(), anyString()))
+                .thenReturn(List.of());
         return new BpmnRuntimeService(definitions, link, multiple, complex,
                 choreography, conversation, loop, adhoc, http, modelType,
+                ensurer,
                 mock(SecurityPolicyService.class),
                 mock(ModelingValidationService.class),
                 mock(AuthorityEnforcementService.class), repository,
