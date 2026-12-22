@@ -7,6 +7,7 @@ import java.util.Map;
 import com.example.spike.form.application.ComponentPermissionService;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.application.FormDatasourceService;
+import com.example.spike.form.application.FormDefinitionService;
 import com.example.spike.form.application.FormScopeService;
 import com.example.spike.form.application.FormSubmissionService;
 import com.example.spike.form.application.FormTaskService;
@@ -63,17 +64,33 @@ public class FormRuntimeController {
     private final FormDatasourceService datasourceService;
     private final FormAccessControl accessControl;
     private final ComponentPermissionService componentPermissions;
+    private final FormDefinitionService definitionService;
 
     public FormRuntimeController(FormSubmissionService submissionService, FormTaskService taskService,
                                  FormScopeService scopeService,
                                  FormDatasourceService datasourceService, FormAccessControl accessControl,
-                                 ComponentPermissionService componentPermissions) {
+                                 ComponentPermissionService componentPermissions,
+                                 FormDefinitionService definitionService) {
         this.submissionService = submissionService;
         this.taskService = taskService;
         this.scopeService = scopeService;
         this.datasourceService = datasourceService;
         this.accessControl = accessControl;
         this.componentPermissions = componentPermissions;
+        this.definitionService = definitionService;
+    }
+
+    /** Password variables of a form, masked on every read (runtime-11). */
+    private java.util.Set<String> passwordVariables(String tenantId, String formKey) {
+        if (formKey == null || formKey.isBlank()) {
+            return java.util.Set.of();
+        }
+        try {
+            return FormScopeService.passwordVariables(
+                    definitionService.getRequired(tenantId, formKey, null));
+        } catch (RuntimeException e) {
+            return java.util.Set.of();
+        }
     }
 
     @PostMapping(ApiPaths.FORM_SUBMIT)
@@ -88,7 +105,9 @@ public class FormRuntimeController {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("submissionId", submission.submissionId());
         view.put("outcome", submission.outcome());
-        view.put("variables", submission.variables());
+        view.put("variables", FormScopeService.maskPasswords(
+                submission.variables(),
+                passwordVariables(identity.effectiveTenant(), key)));
         view.put("definitionVersion", submission.definitionVersion());
         return view;
     }
@@ -100,7 +119,18 @@ public class FormRuntimeController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return submissionService.submissions(identity.effectiveTenant(), key);
+        var passwords = passwordVariables(identity.effectiveTenant(), key);
+        return submissionService.submissions(identity.effectiveTenant(), key)
+                .stream().map(row -> {
+                    if (passwords.isEmpty()
+                            || !(row.get("variables") instanceof JsonNode variables)) {
+                        return row;
+                    }
+                    Map<String, Object> masked = new LinkedHashMap<>(row);
+                    masked.put("variables", FormScopeService
+                            .maskPasswords(variables, passwords));
+                    return masked;
+                }).toList();
     }
 
     @GetMapping(ApiPaths.TASK_FORM)
@@ -133,11 +163,15 @@ public class FormRuntimeController {
     @GetMapping(ApiPaths.PROCESS_INSTANCE_FORM)
     public Map<String, Object> processInstanceForm(
             @PathVariable String processInstanceId,
+            @RequestParam(required = false) String scopeType,
+            @RequestParam(required = false) String scopeFormKey,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return scopeService.processForm(identity.effectiveTenant(), processInstanceId);
+        FormScopeService.requireScopeType("process", scopeType);
+        return scopeService.processForm(identity.effectiveTenant(),
+                processInstanceId, scopeFormKey);
     }
 
     @PostMapping(ApiPaths.PROCESS_INSTANCE_SUBMIT)
@@ -150,17 +184,21 @@ public class FormRuntimeController {
         var identity = requireAccess(user, tenant, groups);
         var submission = scopeService.submitProcessForm(identity.effectiveTenant(), processInstanceId,
                 outcome(body), variables(body), identity.userId());
-        return scopeSubmitView(submission);
+        return scopeSubmitView(identity.effectiveTenant(), submission);
     }
 
     @GetMapping(ApiPaths.CASE_INSTANCE_FORM)
     public Map<String, Object> caseInstanceForm(
             @PathVariable String caseInstanceId,
+            @RequestParam(required = false) String scopeType,
+            @RequestParam(required = false) String scopeFormKey,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return scopeService.caseForm(identity.effectiveTenant(), caseInstanceId);
+        FormScopeService.requireScopeType("case", scopeType);
+        return scopeService.caseForm(identity.effectiveTenant(),
+                caseInstanceId, scopeFormKey);
     }
 
     @PostMapping(ApiPaths.CASE_INSTANCE_SUBMIT)
@@ -173,17 +211,20 @@ public class FormRuntimeController {
         var identity = requireAccess(user, tenant, groups);
         var submission = scopeService.submitCaseForm(identity.effectiveTenant(), caseInstanceId,
                 outcome(body), variables(body), identity.userId());
-        return scopeSubmitView(submission);
+        return scopeSubmitView(identity.effectiveTenant(), submission);
     }
 
-    private Map<String, Object> scopeSubmitView(FormSubmissionService.Submission submission) {
+    private Map<String, Object> scopeSubmitView(String tenantId,
+                                                FormSubmissionService.Submission submission) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("submissionId", submission.submissionId());
         view.put("outcome", submission.outcome());
         view.put("outcomeVariable", FormScopeService.outcomeVariable(submission.formKey()));
         view.put("scopeType", submission.scopeType());
         view.put("scopeId", submission.scopeId());
-        view.put("variables", submission.variables());
+        view.put("variables", FormScopeService.maskPasswords(
+                submission.variables(),
+                passwordVariables(tenantId, submission.formKey())));
         view.put("definitionVersion", submission.definitionVersion());
         return view;
     }
@@ -221,15 +262,25 @@ public class FormRuntimeController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
         var identity = requireAccess(user, tenant, groups);
-        // A service button may name itself via componentRef; its
-        // permissionGroups are then enforced before the operation runs.
-        componentPermissions.require(identity.effectiveTenant(), identity.groups(),
-                identity.isSystem(),
-                body == null ? null : body.get(FormFields.COMPONENT_REF));
+        // Fail-closed (adv-1): a service-button call (it sends form
+        // variables) must name via componentRef a component declaring
+        // this service operation, permissionGroups enforced. A plain
+        // datasource fetch sends no ref; it is still denied when a
+        // component protects this operation with groups the caller
+        // lacks, so omitting the ref is not a bypass.
+        boolean actionCall = body != null && body.has(FormFields.VARIABLES);
+        componentPermissions.requireAction(identity.effectiveTenant(),
+                identity.groups(), identity.isSystem(),
+                body == null ? null : body.get(FormFields.COMPONENT_REF),
+                ComponentPermissionService.ActionRequest.service(
+                        text(body, FormFields.SERVICE_KEY),
+                        text(body, FormFields.OPERATION_KEY)),
+                actionCall);
         return datasourceService.serviceRegistryItems(identity.userId(), identity.effectiveTenant(),
                 identity.groups(),
                 text(body, FormFields.SERVICE_KEY), text(body, FormFields.OPERATION_KEY),
                 body == null ? null : body.get(FormFields.PARAMETERS),
+                body == null ? null : body.get(FormFields.VARIABLES),
                 text(body, FormFields.LABEL_FIELD), text(body, FormFields.VALUE_FIELD));
     }
 

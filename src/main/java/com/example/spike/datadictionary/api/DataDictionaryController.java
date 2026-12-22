@@ -5,6 +5,10 @@ import java.util.Map;
 
 import com.example.spike.datadictionary.application.DataDictionaryService;
 import com.example.spike.datadictionary.domain.DataDictionaryDefinition;
+import com.example.spike.datadictionary.domain.DataDictionaryException;
+import com.example.spike.datadictionary.domain.DictionaryDefaults;
+import com.example.spike.datadictionary.domain.ErrorCodes;
+import com.example.spike.serviceregistry.application.ManagementAccessControl;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
@@ -24,40 +28,69 @@ import org.springframework.web.bind.annotation.RestController;
 public class DataDictionaryController {
 
     private final DataDictionaryService service;
+    private final ManagementAccessControl accessControl;
 
-    public DataDictionaryController(DataDictionaryService service) {
+    public DataDictionaryController(DataDictionaryService service,
+                                    ManagementAccessControl accessControl) {
         this.service = service;
+        this.accessControl = accessControl;
+    }
+
+    private ManagementAccessControl.Identity requireDesign(String user, String tenant, String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireDesign(identity, () -> new DataDictionaryException(
+                ErrorCodes.FORBIDDEN, 403, "Permission access-design is required"));
+        return identity;
     }
 
     @GetMapping(ApiPaths.DEFINITIONS)
-    public List<DataDictionaryDefinition> list(@RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return service.list(tenant);
+    public List<DataDictionaryDefinition> list(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                               @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                               @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        return service.list(accessControl.tenantForRead(identity, tenant, DictionaryDefaults.DEFAULT_TENANT));
     }
 
     @GetMapping(ApiPaths.DEFINITION)
     public DataDictionaryDefinition get(@PathVariable String key,
+                                        @RequestHeader(value = ApiHeaders.USER, required = false) String user,
                                         @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                        @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                         @RequestParam(required = false) Integer version) {
-        return service.getRequired(tenant, key, version);
+        var identity = requireDesign(user, tenant, groups);
+        return service.getRequired(
+                accessControl.tenantForRead(identity, tenant, DictionaryDefaults.DEFAULT_TENANT), key, version);
     }
 
     @PostMapping(ApiPaths.DEFINITIONS)
-    public DataDictionaryDefinition deploy(@RequestBody DataDictionaryDefinition definition) {
-        return service.deploy(definition);
+    public DataDictionaryDefinition deploy(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                           @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                           @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+                                           @RequestBody DataDictionaryDefinition definition) {
+        var identity = requireDesign(user, tenant, groups);
+        return service.deploy(definition.withTenant(accessControl.tenantForWrite(
+                identity, definition.tenantId(), DictionaryDefaults.DEFAULT_TENANT)));
     }
 
     @DeleteMapping(ApiPaths.DEFINITION)
     public ResponseEntity<Void> delete(@PathVariable String key,
-                                       @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        service.delete(tenant, key);
+                                       @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                       @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                       @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        service.delete(accessControl.tenantForRead(identity, tenant, DictionaryDefaults.DEFAULT_TENANT), key);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping(ApiPaths.VALIDATE)
     public Map<String, Object> validate(@PathVariable String key, @PathVariable String typeName,
+                                        @RequestHeader(value = ApiHeaders.USER, required = false) String user,
                                         @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                        @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                         @RequestBody JsonNode value) {
-        List<String> errors = service.validateValue(tenant, key, typeName, value);
+        var identity = requireDesign(user, tenant, groups);
+        List<String> errors = service.validateValue(
+                accessControl.tenantForRead(identity, tenant, DictionaryDefaults.DEFAULT_TENANT), key, typeName, value);
         return Map.of("valid", errors.isEmpty(), "errors", errors);
     }
 }

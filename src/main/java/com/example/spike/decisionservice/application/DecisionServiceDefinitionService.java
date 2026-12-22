@@ -104,13 +104,58 @@ public class DecisionServiceDefinitionService {
         return toModel(tenant, latestRequired(tenant, key));
     }
 
+    /**
+     * Snapshot content plus its version token, read from the same
+     * row: {@code expectedVersion} lets a later package deploy
+     * detect an editor save/delete that raced the snapshot (R4).
+     */
     @Transactional
     public ObjectNode modelSnapshot(String tenant, String key) {
-        return (ObjectNode) getModel(tenant, key).content().deepCopy();
+        DecisionServiceModel model = getModel(tenant, key);
+        ObjectNode snapshot =
+                (ObjectNode) model.content().deepCopy();
+        snapshot.put("expectedVersion", model.version());
+        return snapshot;
     }
 
     public int modelVersion(String tenant, String key) {
         return latestRequired(tenant, key).getVersion();
+    }
+
+    /**
+     * Package snapshot redeploy (wave-5 EXP-W5-1): trusted internal
+     * path like form/page deployForKeyInternal; without it, every
+     * package containing a decisionService failed at redeploy and
+     * earlier models were deployed repeatedly.
+     *
+     * <p>R4 (section 7.5): the per-app lock does not stop an editor
+     * save/delete between package phase-1 snapshot and phase-2
+     * deploy. A snapshot carrying {@code expectedVersion} (the
+     * version it was captured at) is therefore honoured as an
+     * optimistic lock: an edited (newer version) or deleted
+     * (version 0) service conflicts 409 instead of being silently
+     * overwritten/resurrected. Only a snapshot without the token --
+     * an explicit rollback/compensate/governance restore, whose
+     * caller strips it -- redeploys over the current version.
+     */
+    @Transactional
+    public DecisionServiceModel deploySnapshot(String tenant, String key,
+                                               JsonNode body) {
+        ObjectNode content = body != null && body.isObject()
+                ? (ObjectNode) body.deepCopy()
+                : objectMapper.createObjectNode();
+        if (!content.hasNonNull("expectedVersion")) {
+            content.put("expectedVersion", currentVersion(tenant, key));
+        }
+        return deployModel(tenant, key, content);
+    }
+
+    private int currentVersion(String tenant, String key) {
+        List<DecisionServiceDefinitionEntity> existing = repository
+                .findByTenantIdAndDecisionServiceKeyOrderByVersionDesc(
+                        tenant, key);
+        return existing.isEmpty() || existing.get(0).isDeleted()
+                ? 0 : existing.get(0).getVersion();
     }
 
     @Transactional
@@ -127,6 +172,27 @@ public class DecisionServiceDefinitionService {
                     "Decision service body must be a JSON object");
         }
         ObjectNode content = (ObjectNode) body.deepCopy();
+        // Optimistic locking like modeling save: overwriting an
+        // existing service requires the version the caller read;
+        // a missing/stale expectedVersion is a 409, never a silent
+        // overwrite. Creating requires expectedVersion 0/absent.
+        JsonNode expectedNode = content.remove("expectedVersion");
+        Integer expectedVersion = expectedNode != null
+                && expectedNode.isNumber()
+                ? expectedNode.intValue() : null;
+        List<DecisionServiceDefinitionEntity> existing = repository
+                .findByTenantIdAndDecisionServiceKeyOrderByVersionDesc(
+                        tenant, key);
+        int currentVersion = existing.isEmpty()
+                || existing.get(0).isDeleted()
+                ? 0 : existing.get(0).getVersion();
+        if (expectedVersion == null ? currentVersion != 0
+                : expectedVersion != currentVersion) {
+            throw DecisionServiceException.conflict(
+                    "Decision service '" + key + "' is at version "
+                            + currentVersion + "; reload it and save "
+                            + "with expectedVersion=" + currentVersion);
+        }
         content.put("key", key);
         String name = text(content, "name");
         if (name == null) {
@@ -166,9 +232,7 @@ public class DecisionServiceDefinitionService {
                 .map(Entry::decisionKey).distinct().toList()) {
             dmnRuntime.deploy(tenant, dmnKey);
         }
-        List<DecisionServiceDefinitionEntity> versions = repository
-                .findByTenantIdAndDecisionServiceKeyOrderByVersionDesc(
-                        tenant, key);
+        List<DecisionServiceDefinitionEntity> versions = existing;
         int nextVersion = versions.isEmpty()
                 ? 1 : versions.get(0).getVersion() + 1;
         DecisionServiceDefinitionEntity definition =
@@ -255,6 +319,9 @@ public class DecisionServiceDefinitionService {
                                 + "must reference a DMN decision table");
             }
         }
+        // Duplicate entries and dependency cycles are rejected at
+        // deploy time, not discovered as a 422 at evaluate.
+        DecisionServiceExecutionService.order(entries);
         return entries;
     }
 
@@ -353,11 +420,28 @@ public class DecisionServiceDefinitionService {
         List<DecisionServiceDefinitionEntity> versions = repository
                 .findByTenantIdAndDecisionServiceKeyOrderByVersionDesc(
                         tenant, DecisionServiceConstants.SEED_KEY);
+        boolean dmnSeeded = modelingDefinitions.exists(tenant,
+                ModelingTypes.DMN, "loanDecision");
         if (!versions.isEmpty()) {
             DecisionServiceDefinitionEntity latest = versions.get(0);
             if (latest.getVersion() == 1 && !latest.isDeleted()) {
+                if (!dmnSeeded && isUntouchedSeed(latest)) {
+                    // Broken seed from before this guard: the service
+                    // listed in a fresh tenant but its DMN never
+                    // existed there. Retire it instead of showing a
+                    // service that cannot run.
+                    latest.setDeleted(true);
+                    latest.setUpdatedAt(Instant.now());
+                    repository.save(latest);
+                    return;
+                }
                 upgradeEmptySeedMappings(latest);
             }
+            return;
+        }
+        if (!dmnSeeded) {
+            // No loanDecision DMN in this tenant: do not seed a
+            // service that would fail every evaluate.
             return;
         }
         repository.save(new DecisionServiceDefinitionEntity(
@@ -395,6 +479,22 @@ public class DecisionServiceDefinitionService {
         ObjectNode mapping = mappings.addObject();
         mapping.put("source", source);
         mapping.put("target", target);
+    }
+
+    /** True for the untouched v1 seed (single loanDecision entry). */
+    private boolean isUntouchedSeed(
+            DecisionServiceDefinitionEntity seed) {
+        try {
+            JsonNode content = objectMapper.readTree(seed.getContentJson());
+            List<Entry> entries = entries(content);
+            return entries.size() == 1
+                    && DecisionServiceConstants.SEED_DECISION_KEY
+                            .equals(entries.get(0).decisionKey())
+                    && DecisionServiceConstants.SEED_NAME.equals(
+                            text(content, "name"));
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /** Untouched v1 seed (empty entry mappings) gains the mappings. */

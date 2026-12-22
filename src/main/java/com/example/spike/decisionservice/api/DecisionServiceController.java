@@ -7,6 +7,7 @@ import java.util.Map;
 
 import com.example.spike.decisionservice.application.DecisionServiceDefinitionService;
 import com.example.spike.decisionservice.application.DecisionServiceDefinitionService.DecisionServiceModel;
+import com.example.spike.decisionservice.application.DecisionAuditScopeVerifier;
 import com.example.spike.decisionservice.application.DecisionServiceExecutionService;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.history.application.DecisionAuditRecorder;
@@ -40,6 +41,7 @@ public class DecisionServiceController {
 
     private final DecisionServiceDefinitionService definitions;
     private final DecisionServiceExecutionService execution;
+    private final DecisionAuditScopeVerifier scopeVerifier;
     private final ModelingAccessControl designAccess;
     private final FormAccessControl workAccess;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -47,10 +49,12 @@ public class DecisionServiceController {
     public DecisionServiceController(
             DecisionServiceDefinitionService definitions,
             DecisionServiceExecutionService execution,
+            DecisionAuditScopeVerifier scopeVerifier,
             ModelingAccessControl designAccess,
             FormAccessControl workAccess) {
         this.definitions = definitions;
         this.execution = execution;
+        this.scopeVerifier = scopeVerifier;
         this.designAccess = designAccess;
         this.workAccess = workAccess;
     }
@@ -133,6 +137,10 @@ public class DecisionServiceController {
         // case/process/task that triggered the evaluate.
         String processInstanceId = text(body, "processInstanceId");
         String caseInstanceId = text(body, "caseInstanceId");
+        // Caller-supplied audit scope must exist in this tenant;
+        // forged scope is rejected before anything is recorded.
+        scopeVerifier.verify(identity.effectiveTenant(),
+                processInstanceId, caseInstanceId, text(body, "taskId"));
         var auditScope = new DecisionAuditRecorder.Scope(
                 processInstanceId != null ? "bpmn"
                         : caseInstanceId != null ? "cmmn" : null,
@@ -156,6 +164,7 @@ public class DecisionServiceController {
             item.put("inputs", step.inputs());
             item.put("results", step.results());
             item.put("outputs", step.outputs());
+            item.put("warnings", step.warnings());
             steps.add(item);
         }
         view.put("steps", steps);

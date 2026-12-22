@@ -5,6 +5,7 @@ import java.util.Map;
 
 import com.example.spike.history.application.DecisionAuditRecorder;
 import com.example.spike.notification.application.SrReference;
+import com.example.spike.notification.application.SrReferenceKeyResolver;
 import com.example.spike.notification.domain.SrReferenceKeys;
 import org.flowable.cmmn.api.delegate.DelegatePlanItemInstance;
 import org.flowable.cmmn.api.delegate.PlanItemJavaDelegate;
@@ -26,10 +27,13 @@ public class DecisionServiceTask implements JavaDelegate,
         PlanItemJavaDelegate {
 
     private final DecisionServiceExecutionService execution;
+    private final SrReferenceKeyResolver keyResolver;
 
     public DecisionServiceTask(
-            DecisionServiceExecutionService execution) {
+            DecisionServiceExecutionService execution,
+            SrReferenceKeyResolver keyResolver) {
         this.execution = execution;
+        this.keyResolver = keyResolver;
     }
 
     @Override
@@ -39,7 +43,7 @@ public class DecisionServiceTask implements JavaDelegate,
         Map<String, Object> variables =
                 new LinkedHashMap<>(execution.getVariables());
         Map<String, Object> outputs = run(reference,
-                tenant(execution.getTenantId()), variables,
+                tenant(execution.getTenantId()), variables, execution,
                 new DecisionAuditRecorder.Scope("bpmn",
                         execution.getProcessInstanceId(),
                         execution.getProcessInstanceId(), null, null,
@@ -56,6 +60,7 @@ public class DecisionServiceTask implements JavaDelegate,
                 new LinkedHashMap<>(planItemInstance.getVariables());
         Map<String, Object> outputs = run(reference,
                 tenant(planItemInstance.getTenantId()), variables,
+                planItemInstance,
                 new DecisionAuditRecorder.Scope("cmmn",
                         planItemInstance.getCaseInstanceId(), null,
                         planItemInstance.getCaseInstanceId(), null,
@@ -66,14 +71,18 @@ public class DecisionServiceTask implements JavaDelegate,
 
     private Map<String, Object> run(SrReference reference, String tenant,
                                     Map<String, Object> variables,
+                                    org.flowable.common.engine.api.variable.VariableContainer variableScope,
                                     DecisionAuditRecorder.Scope scope) {
-        String key = reference == null ? null
-                : reference.get(SrReferenceKeys.DECISION_SERVICE_KEY);
+        String key = keyResolver.resolve(
+                reference == null ? null
+                        : reference.get(
+                                SrReferenceKeys.DECISION_SERVICE_KEY),
+                variableScope, "Decision service key");
         if (key == null) {
             throw new IllegalStateException(
                     "Decision service task has no decisionServiceKey");
         }
-        return execution.evaluate(tenant, key, variables, scope)
+        return execution.evaluateDeployed(tenant, key, variables, scope)
                 .outputs();
     }
 

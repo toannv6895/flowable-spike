@@ -42,11 +42,15 @@ public class ComponentContractValidator {
         this.conditionChecker = conditionChecker;
     }
 
+    /** Minimum polling interval in seconds (0 = polling off). */
+    static final int MIN_POLLING_SECONDS = 5;
+
     /** Validates every contract field present on one component. */
     public List<ContractProblem> validateComponent(JsonNode component) {
         List<ContractProblem> problems = new ArrayList<>();
         validateValidationRules(component, problems);
         validateComputedAndDefault(component, problems);
+        validatePollingAndScope(component, problems);
         validateConfirm(component, problems);
         validatePermissionGroups(component, problems);
         validateResponseMapping(component.get(FormFields.RESPONSE_MAPPING),
@@ -581,6 +585,197 @@ public class ComponentContractValidator {
                 problems.add(problem(ProblemIds.INVALID_EXPRESSION,
                         "Component defaultValue " + error));
             }
+        }
+        if (defaultValue != null && !defaultValue.isNull()
+                && !(defaultValue.isString()
+                        && defaultValue.asString().contains("{{"))) {
+            validateDefaultType(component, defaultValue, problems);
+        }
+    }
+
+    /**
+     * A literal defaultValue must fit the component type (and the static
+     * options, when present): it is applied server-side on submit, so a
+     * wrong-typed default would otherwise surface as a submit failure on
+     * a field the user never touched. Template defaults are exempt (their
+     * value is only known at runtime).
+     */
+    private void validateDefaultType(JsonNode component, JsonNode defaultValue,
+                                     List<ContractProblem> problems) {
+        String type = text(component, FormFields.TYPE);
+        if (type == null || ComponentTypes.isDisplay(type)
+                || ComponentTypes.isContainer(type)) {
+            return;
+        }
+        boolean ok = switch (type) {
+            case ComponentTypes.NUMBER, ComponentTypes.SLIDER ->
+                    defaultValue.isNumber()
+                            || (defaultValue.isString()
+                                    && isNumeric(defaultValue.asString()));
+            case ComponentTypes.CHECKBOX, ComponentTypes.SWITCH ->
+                    defaultValue.isBoolean();
+            case ComponentTypes.DATE ->
+                    defaultValue.isString() && isValidDate(defaultValue.asString());
+            case ComponentTypes.TEXT, ComponentTypes.TEXTAREA, ComponentTypes.HIDDEN,
+                    ComponentTypes.RICH_TEXT, ComponentTypes.SIGNATURE,
+                    ComponentTypes.PASSWORD, ComponentTypes.PERSON,
+                    ComponentTypes.DATA_OBJECT_SELECT,
+                    ComponentTypes.SERVICE_MODEL_SELECT ->
+                    defaultValue.isString();
+            case ComponentTypes.SELECT, ComponentTypes.RADIO ->
+                    defaultValue.isString() || defaultValue.isNumber()
+                            || defaultValue.isBoolean();
+            case ComponentTypes.CHECKBOX_GROUP, ComponentTypes.MULTI_SELECT,
+                    ComponentTypes.GROUP_OF_PEOPLE ->
+                    defaultValue.isArray() && allScalars(defaultValue);
+            case ComponentTypes.USER_PICKER ->
+                    defaultValue.isString()
+                            || (defaultValue.isArray() && allScalars(defaultValue));
+            case ComponentTypes.SUBFORM -> defaultValue.isArray()
+                    || defaultValue.isObject();
+            default -> true;
+        };
+        if (!ok) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT,
+                    "Component defaultValue does not match type " + type));
+            return;
+        }
+        // Static-option membership, mirroring submit-time enforcement.
+        boolean choice = ComponentTypes.SELECT.equals(type)
+                || ComponentTypes.RADIO.equals(type)
+                || ComponentTypes.CHECKBOX_GROUP.equals(type)
+                || ComponentTypes.MULTI_SELECT.equals(type);
+        if (!choice) {
+            return;
+        }
+        List<JsonNode> optionValues = staticOptionValues(component);
+        if (optionValues == null) {
+            return;
+        }
+        List<JsonNode> defaults = new ArrayList<>();
+        if (defaultValue.isArray()) {
+            defaultValue.forEach(defaults::add);
+        } else {
+            defaults.add(defaultValue);
+        }
+        for (JsonNode entry : defaults) {
+            boolean member = optionValues.stream().anyMatch(option ->
+                    option.getNodeType() == entry.getNodeType()
+                            && option.asString().equals(entry.asString()));
+            if (!member) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT,
+                        "Component defaultValue is not one of the configured options"));
+                return;
+            }
+        }
+    }
+
+    private boolean isNumeric(String value) {
+        try {
+            new java.math.BigDecimal(value.trim());
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private boolean isValidDate(String value) {
+        String text = value.trim();
+        try {
+            java.time.LocalDate.parse(text);
+            return true;
+        } catch (RuntimeException ignored) {
+            // try date-time forms below
+        }
+        try {
+            java.time.OffsetDateTime.parse(text);
+            return true;
+        } catch (RuntimeException ignored) {
+            // try next
+        }
+        try {
+            java.time.LocalDateTime.parse(text);
+            return true;
+        } catch (RuntimeException ignored) {
+            // try next
+        }
+        try {
+            java.time.Instant.parse(text);
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean allScalars(JsonNode array) {
+        for (JsonNode element : array) {
+            if (element == null || !(element.isString() || element.isNumber()
+                    || element.isBoolean())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Static option values, or null when the component has none. */
+    private List<JsonNode> staticOptionValues(JsonNode component) {
+        JsonNode options = null;
+        JsonNode datasource = component.get(FormFields.DATASOURCE);
+        if (datasource != null && datasource.isObject()) {
+            String datasourceType = text(datasource, FormFields.TYPE);
+            if (datasourceType == null) {
+                datasourceType = text(datasource, FormFields.KIND);
+            }
+            if ("static".equals(datasourceType)) {
+                options = datasource.get(FormFields.OPTIONS);
+            }
+        }
+        if (options == null) {
+            options = component.get(FormFields.OPTIONS);
+        }
+        if (options == null || !options.isArray()) {
+            return null;
+        }
+        List<JsonNode> values = new ArrayList<>();
+        for (JsonNode option : options) {
+            if (option == null || option.isNull()) {
+                continue;
+            }
+            JsonNode value = option.isObject() ? option.get(FormFields.VALUE) : option;
+            if (value != null && !value.isNull()) {
+                values.add(value);
+            }
+        }
+        return values;
+    }
+
+    /**
+     * Component-level {@code pollingSeconds} floor (0 = off, otherwise at
+     * least {@link #MIN_POLLING_SECONDS}s, so a shared page cannot hammer
+     * the data endpoint from every viewer) and component {@code scopeType}
+     * (scopeDetail): only none|case|process, never silently coerced.
+     * The page validator separately owns the pollingSeconds &gt;= 0 shape
+     * check, so only the floor is enforced here to avoid duplicate
+     * problems.
+     */
+    private void validatePollingAndScope(JsonNode component,
+                                         List<ContractProblem> problems) {
+        JsonNode polling = component.get("pollingSeconds");
+        if (polling != null && polling.isNumber()) {
+            double seconds = polling.asDouble();
+            if (seconds > 0 && seconds < MIN_POLLING_SECONDS) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT,
+                        "Component pollingSeconds must be 0 (off) or at least "
+                                + MIN_POLLING_SECONDS));
+            }
+        }
+        JsonNode scopeType = component.get("scopeType");
+        if (scopeType != null && !scopeType.isNull()
+                && (!scopeType.isString()
+                        || !java.util.Set.of("none", "case", "process")
+                                .contains(scopeType.asString()))) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT,
+                    "Component scopeType must be one of none, case, process"));
         }
     }
 

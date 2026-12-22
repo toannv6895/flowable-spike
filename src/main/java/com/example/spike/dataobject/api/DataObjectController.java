@@ -12,7 +12,10 @@ import com.example.spike.dataobject.domain.DataObjectDefinition;
 import com.example.spike.dataobject.domain.DataObjectInstance;
 import com.example.spike.dataobject.infrastructure.persistence.AuditLogEntity;
 import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.dataobject.domain.ErrorCodes;
+import com.example.spike.dataobject.domain.DataObjectException;
 import com.example.spike.serviceregistry.application.CurrentUserContext;
+import com.example.spike.serviceregistry.application.ManagementAccessControl;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -34,13 +37,23 @@ public class DataObjectController {
     private final DataObjectDefinitionService definitionService;
     private final DataObjectInstanceService instanceService;
     private final CurrentUserContext userContext;
+    private final ManagementAccessControl accessControl;
 
     public DataObjectController(DataObjectDefinitionService definitionService,
                                 DataObjectInstanceService instanceService,
-                                CurrentUserContext userContext) {
+                                CurrentUserContext userContext,
+                                ManagementAccessControl accessControl) {
         this.definitionService = definitionService;
         this.instanceService = instanceService;
         this.userContext = userContext;
+        this.accessControl = accessControl;
+    }
+
+    private ManagementAccessControl.Identity requireDesign(String user, String tenant, String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireDesign(identity, () -> new DataObjectException(
+                ErrorCodes.FORBIDDEN, 403, "Permission access-design is required"));
+        return identity;
     }
 
     private void authenticate(String user, String tenant, String groups) {
@@ -52,25 +65,41 @@ public class DataObjectController {
 
     @GetMapping(ApiPaths.DEFINITIONS)
     public List<DataObjectDefinition> listDefinitions(
-            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return definitionService.list(tenant);
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        return definitionService.list(accessControl.tenantForRead(identity, tenant, DataObjectDefaults.DEFAULT_TENANT));
     }
 
     @GetMapping(ApiPaths.DEFINITION)
     public DataObjectDefinition getDefinition(@PathVariable String key,
-                                              @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return definitionService.getRequired(tenant, key);
+                                              @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                              @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                              @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        return definitionService.getRequired(
+                accessControl.tenantForRead(identity, tenant, DataObjectDefaults.DEFAULT_TENANT), key);
     }
 
     @PostMapping(ApiPaths.DEFINITIONS)
-    public DataObjectDefinition deploy(@RequestBody DataObjectDefinition definition) {
-        return definitionService.deploy(definition);
+    public DataObjectDefinition deploy(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                       @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                       @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+                                       @RequestBody DataObjectDefinition definition) {
+        var identity = requireDesign(user, tenant, groups);
+        return definitionService.deploy(definition.withTenant(accessControl.tenantForWrite(
+                identity, definition.tenantId(), DataObjectDefaults.DEFAULT_TENANT)));
     }
 
     @DeleteMapping(ApiPaths.DEFINITION)
     public ResponseEntity<Void> deleteDefinition(@PathVariable String key,
-                                                 @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        definitionService.delete(tenant, key);
+                                                 @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                                 @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                                 @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        definitionService.delete(
+                accessControl.tenantForRead(identity, tenant, DataObjectDefaults.DEFAULT_TENANT), key);
         return ResponseEntity.noContent().build();
     }
 
@@ -184,8 +213,11 @@ public class DataObjectController {
     }
 
     @GetMapping(ApiPaths.AUDIT)
-    public List<AuditLogEntity> audit(@RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        authenticate(null, tenant, null);
+    public List<AuditLogEntity> audit(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                      @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                      @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        authenticate(user, accessControl.tenantForRead(identity, tenant, DataObjectDefaults.DEFAULT_TENANT), groups);
         try {
             return instanceService.auditLog();
         } finally {

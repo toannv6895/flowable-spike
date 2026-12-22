@@ -34,7 +34,8 @@ public class DecisionServiceExecutionService {
     public record Step(String decisionKey, String decisionId,
                        boolean output, Map<String, Object> inputs,
                        List<Map<String, Object>> results,
-                       Map<String, Object> outputs) {
+                       Map<String, Object> outputs,
+                       List<String> warnings) {
     }
 
     public record Result(String key, int version,
@@ -83,6 +84,21 @@ public class DecisionServiceExecutionService {
      * publish no new version.
      */
     public void ensurePackagedDeployed(String tenant, String key) {
+        ensurePackagedDeployedTracked(tenant, key);
+    }
+
+    /**
+     * As {@link #ensurePackagedDeployed}, returning the DMN
+     * deployment ids this call created
+     * (INT-REV-RUNTIME-2): the packaged-DMN promotion runs
+     * inside a CMMN deploy/start, so a later failure there
+     * must roll back exactly these promotions (§7.2) instead
+     * of leaving a draft promoted behind an error response.
+     * A failure mid-ensure rolls back its own creations
+     * before rethrowing.
+     */
+    public List<String> ensurePackagedDeployedTracked(
+            String tenant, String key) {
         var model = definitions.getModel(tenant, key);
         List<Entry> entries = DecisionServiceDefinitionService.entries(
                 model.content());
@@ -121,10 +137,18 @@ public class DecisionServiceExecutionService {
                                 + "'");
             }
         }
-        for (String dmnKey : entries.stream()
-                .map(Entry::decisionKey).distinct().toList()) {
-            dmnRuntime.ensureDeployed(tenant, dmnKey);
+        List<String> created = new ArrayList<>();
+        try {
+            for (String dmnKey : entries.stream()
+                    .map(Entry::decisionKey).distinct().toList()) {
+                created.addAll(
+                        dmnRuntime.ensureDeployed(tenant, dmnKey));
+            }
+        } catch (RuntimeException e) {
+            dmnRuntime.deleteDeployments(created);
+            throw e;
         }
+        return List.copyOf(created);
     }
 
     /**
@@ -135,6 +159,24 @@ public class DecisionServiceExecutionService {
     public Result evaluate(String tenant, String key,
                            Map<String, Object> variables,
                            DecisionAuditRecorder.Scope auditScope) {
+        return evaluate(tenant, key, variables, auditScope, true);
+    }
+
+    /**
+     * Runtime evaluate from a process/case delegate: deployed
+     * DMN governs, a newer draft is never promoted or blocking
+     * (IDREF25). Direct evaluate above refreshes the draft.
+     */
+    public Result evaluateDeployed(String tenant, String key,
+                           Map<String, Object> variables,
+                           DecisionAuditRecorder.Scope auditScope) {
+        return evaluate(tenant, key, variables, auditScope, false);
+    }
+
+    private Result evaluate(String tenant, String key,
+                           Map<String, Object> variables,
+                           DecisionAuditRecorder.Scope auditScope,
+                           boolean refreshDraft) {
         var model = definitions.getModel(tenant, key);
         List<Entry> entries = DecisionServiceDefinitionService.entries(
                 model.content());
@@ -171,15 +213,30 @@ public class DecisionServiceExecutionService {
             long startedAt = System.nanoTime();
             DmnRuntimeService.EvaluateResult evaluated;
             try {
-                evaluated = dmnRuntime.evaluateDecision(tenant,
-                        entry.decisionKey(), entry.decisionId(), inputs);
+                evaluated = refreshDraft
+                        ? dmnRuntime.evaluateDecision(tenant,
+                                entry.decisionKey(),
+                                entry.decisionId(), inputs)
+                        : dmnRuntime.evaluateDeployedDecision(
+                                tenant, entry.decisionKey(),
+                                entry.decisionId(), inputs);
             } catch (RuntimeException e) {
-                decisionAudit.record(tenant,
-                        HistoryConstants.SOURCE_DECISION_SERVICE, key,
-                        entry.decisionKey(), entry.decisionId(),
-                        auditScope, inputs, null, null, true,
-                        e.getMessage(),
-                        (System.nanoTime() - startedAt) / 1_000_000);
+                // 404 = the entry decision does not exist in this
+                // tenant: a blocked probe leaves no history row
+                // (dmn-qa-adversarial-5).
+                boolean notFound = e instanceof
+                        com.example.spike.modeling.domain
+                                .ModelingException me
+                        && me.getStatus() == 404;
+                if (!notFound) {
+                    decisionAudit.record(tenant,
+                            HistoryConstants.SOURCE_DECISION_SERVICE,
+                            key, entry.decisionKey(),
+                            entry.decisionId(), auditScope, inputs,
+                            null, null, true, e.getMessage(),
+                            (System.nanoTime() - startedAt)
+                                    / 1_000_000);
+                }
                 throw e;
             }
             Map<String, Object> outputs = new LinkedHashMap<>();
@@ -220,8 +277,14 @@ public class DecisionServiceExecutionService {
                     entry.decisionKey(), entry.decisionId(), auditScope,
                     inputs, outputs, results, false, null,
                     (System.nanoTime() - startedAt) / 1_000_000);
+            for (String warning : evaluated.warnings()) {
+                if (!warnings.contains(warning)) {
+                    warnings.add(warning);
+                }
+            }
             steps.add(new Step(entry.decisionKey(), entry.decisionId(),
-                    entry.output(), inputs, results, outputs));
+                    entry.output(), inputs, results, outputs,
+                    evaluated.warnings()));
         }
         // Global output mappings pick/rename final outputs.
         List<Mapping> globalOutputs = DecisionServiceDefinitionService
@@ -248,7 +311,19 @@ public class DecisionServiceExecutionService {
      * Topological order: encapsulated before output as the base, with
      * mapping dependencies respected; cycle -> 422.
      */
-    private List<Entry> order(List<Entry> entries) {
+    /** Shared with deploy-time validation (cycle/duplicate gate). */
+    static List<Entry> order(List<Entry> entries) {
+        Set<String> seen = new LinkedHashSet<>();
+        for (Entry entry : entries) {
+            if (!seen.add(entry.id())) {
+                throw DecisionServiceException.unprocessable(
+                        DecisionServiceConstants.ERR_DUPLICATE_ENTRY,
+                        "Decision '" + entry.decisionKey()
+                                + "' appears more than once in the "
+                                + "decision service; keep one entry per "
+                                + "decision");
+            }
+        }
         Map<String, Set<String>> dependencies = new LinkedHashMap<>();
         // Output variable -> producing entry id (declared mappings;
         // unmapped outputs are unknown until runtime, so the
@@ -306,7 +381,8 @@ public class DecisionServiceExecutionService {
                     .map(Entry::id).toList();
             throw DecisionServiceException.unprocessable(
                     DecisionServiceConstants.ERR_CYCLE,
-                    "Decision service dependency cycle among " + cyclic);
+                    "Decision service dependency cycle among " + cyclic
+                            + "; break the input/output mapping loop");
         }
         return ordered;
     }

@@ -12,4 +12,7 @@ public interface DesignModelRepository extends JpaRepository<DesignModelEntity, 
             String tenantId, String modelType, String modelKey);
 
     List<DesignModelEntity> findByTenantIdAndModelKeyOrderByVersionDesc(String tenantId, String modelKey);
+
+    void deleteByTenantIdAndModelTypeAndModelKey(String tenantId, String modelType,
+                                                 String modelKey);
 }

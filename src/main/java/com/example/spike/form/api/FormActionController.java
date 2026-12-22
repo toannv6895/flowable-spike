@@ -48,15 +48,24 @@ public class FormActionController {
     }
 
     /**
-     * Optional componentRef {definitionKey, modelType, componentId} in the
-     * body: when present, the referenced component's permissionGroups are
-     * enforced server-side (403 when the caller is in none of them).
+     * Fail-closed (adv-1): a non-system caller must send componentRef
+     * {definitionKey, modelType, componentId} naming a component that
+     * declares exactly this action; its permissionGroups are enforced
+     * server-side. Omitting the ref or pointing it at another
+     * component is 403, never a bypass.
      */
-    private void requireComponentPermission(FormAccessControl.Identity identity,
-                                            JsonNode body) {
-        componentPermissions.require(identity.effectiveTenant(), identity.groups(),
-                identity.isSystem(),
-                body == null ? null : body.get(FormFields.COMPONENT_REF));
+    private void requireComponentPermission(
+            FormAccessControl.Identity identity, JsonNode body,
+            ComponentPermissionService.ActionRequest request) {
+        componentPermissions.requireAction(identity.effectiveTenant(),
+                identity.groups(), identity.isSystem(),
+                body == null ? null : body.get(FormFields.COMPONENT_REF),
+                request, true);
+    }
+
+    private String text(JsonNode body, String field) {
+        JsonNode value = body == null ? null : body.get(field);
+        return value != null && value.isString() ? value.asString() : null;
     }
 
     @PostMapping(ApiPaths.ACTION_CREATE_INSTANCE)
@@ -67,7 +76,13 @@ public class FormActionController {
             @RequestBody(required = false) JsonNode body) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessForms(identity);
-        requireComponentPermission(identity, body);
+        String key = text(body, FormFields.KEY);
+        if (key == null || key.isBlank()) {
+            key = text(body, FormFields.DEFINITION_KEY);
+        }
+        requireComponentPermission(identity, body,
+                ComponentPermissionService.ActionRequest.createInstance(
+                        key, text(body, FormFields.KIND)));
         var created = actionService.createInstance(identity.effectiveTenant(),
                 identity.userId(), body);
         Map<String, Object> view = new LinkedHashMap<>();
@@ -89,7 +104,9 @@ public class FormActionController {
             @RequestBody(required = false) JsonNode body) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessForms(identity);
-        requireComponentPermission(identity, body);
+        requireComponentPermission(identity, body,
+                ComponentPermissionService.ActionRequest.userEvent(
+                        text(body, FormFields.PLAN_ITEM_DEFINITION_ID)));
         var triggered = actionService.triggerUserEvent(identity.effectiveTenant(),
                 identity.userId(), body);
         Map<String, Object> view = new LinkedHashMap<>();

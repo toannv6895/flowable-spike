@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.text.Normalizer;
 
 import com.example.spike.design.domain.DesignDefaults;
 import com.example.spike.design.domain.DesignException;
@@ -38,6 +39,12 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class DesignRegistryService {
+
+    /** Column limits mirrored as clean 400s (never a DB 500). */
+    static final int MAX_NAME_LENGTH = 255;
+    static final int MAX_KEY_LENGTH = 255;
+    static final int MAX_DESCRIPTION_LENGTH = 2000;
+    static final int MAX_CONTENT_LENGTH = 200000;
 
     private final DesignWorkspaceRepository workspaces;
     private final DesignAppRepository apps;
@@ -74,6 +81,10 @@ public class DesignRegistryService {
         String tenant = tenant(tenantId);
         String key = requireKey(body);
         String name = text(body, DesignFields.NAME, key);
+        requireLength(DesignFields.NAME, name, MAX_NAME_LENGTH);
+        requireLength(DesignFields.DESCRIPTION,
+                text(body, DesignFields.DESCRIPTION, null),
+                MAX_DESCRIPTION_LENGTH);
         int version = workspaces.findFirstByTenantIdAndWorkspaceKeyOrderByVersionDesc(tenant, key)
                 .map(e -> e.getVersion() + 1).orElse(1);
         return workspaceView(workspaces.save(new DesignWorkspaceEntity(tenant, key, name,
@@ -106,8 +117,25 @@ public class DesignRegistryService {
         // The workspace must exist in the caller's tenant (404 otherwise, so
         // apps cannot be attached across tenants).
         getWorkspace(tenant, workspaceKey);
-        int version = apps.findFirstByTenantIdAndAppKeyOrderByVersionDesc(tenant, key)
-                .map(e -> e.getVersion() + 1).orElse(1);
+        requireLength(DesignFields.NAME,
+                text(body, DesignFields.NAME, key), MAX_NAME_LENGTH);
+        requireLength(DesignFields.DESCRIPTION,
+                text(body, DesignFields.DESCRIPTION, null),
+                MAX_DESCRIPTION_LENGTH);
+        var previousApp = apps
+                .findFirstByTenantIdAndAppKeyOrderByVersionDesc(tenant, key);
+        // Moving an app that still owns models would orphan them in the
+        // old workspace (list/deploy disagree); refuse instead.
+        if (previousApp.isPresent()
+                && !previousApp.get().getWorkspaceKey().equals(workspaceKey)
+                && models.findByTenantIdOrderByModelTypeAscModelKeyAscVersionDesc(
+                        tenant).stream().anyMatch(m -> key.equals(m.getAppKey()))) {
+            throw new DesignException(ErrorCodes.CONFLICT, 409,
+                    "App '" + key + "' still has models in workspace '"
+                    + previousApp.get().getWorkspaceKey()
+                    + "'; move or delete them before moving the app");
+        }
+        int version = previousApp.map(e -> e.getVersion() + 1).orElse(1);
         return appView(apps.save(new DesignAppEntity(tenant, workspaceKey, key,
                 text(body, DesignFields.NAME, key), text(body, DesignFields.DESCRIPTION, null),
                 version, Instant.now())));
@@ -124,7 +152,7 @@ public class DesignRegistryService {
             latest.putIfAbsent(row.getModelType() + "/" + row.getModelKey(), row);
         }
         List<Map<String, Object>> result = new ArrayList<>();
-        String needle = query == null ? "" : query.trim().toLowerCase();
+        String needle = query == null ? "" : fold(query.trim());
         for (DesignModelEntity row : latest.values()) {
             if (workspaceKey != null && !workspaceKey.isBlank()
                     && !workspaceKey.equals(row.getWorkspaceKey())) {
@@ -136,8 +164,8 @@ public class DesignRegistryService {
             if (type != null && !type.isBlank() && !type.equals(row.getModelType())) {
                 continue;
             }
-            if (!needle.isEmpty() && !row.getModelKey().toLowerCase().contains(needle)
-                    && !row.getName().toLowerCase().contains(needle)) {
+            if (!needle.isEmpty() && !fold(row.getModelKey()).contains(needle)
+                    && !fold(row.getName()).contains(needle)) {
                 continue;
             }
             result.add(modelView(row, false,
@@ -181,7 +209,45 @@ public class DesignRegistryService {
         var previous = models
                 .findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
                         tenant, type, key);
-        int version = previous.map(e -> e.getVersion() + 1).orElse(1);
+        requireLength(DesignFields.NAME,
+                text(body, DesignFields.NAME, key), MAX_NAME_LENGTH);
+        requireLength(DesignFields.DESCRIPTION,
+                text(body, DesignFields.DESCRIPTION, null),
+                MAX_DESCRIPTION_LENGTH);
+        requireLength(DesignFields.REF_KEY,
+                text(body, DesignFields.REF_KEY, key), MAX_KEY_LENGTH);
+        requireLength(DesignFields.CONTENT,
+                text(body, DesignFields.CONTENT, null),
+                MAX_CONTENT_LENGTH);
+        int currentVersion = previous.map(e -> e.getVersion()).orElse(0);
+        // Overwrite protection is not opt-in (style guide 7.5): updating
+        // an existing model requires the version the caller loaded.
+        JsonNode expectedNode = body == null ? null
+                : body.get(DesignFields.EXPECTED_VERSION);
+        if (expectedNode == null || expectedNode.isNull()) {
+            if (currentVersion > 0) {
+                throw new DesignException(ErrorCodes.CONFLICT, 409,
+                        "Model '" + key + "' already exists at version "
+                        + currentVersion + "; expectedVersion is required "
+                        + "when saving over it");
+            }
+        } else if (!expectedNode.isNumber()
+                || expectedNode.asInt() != currentVersion) {
+            throw new DesignException(ErrorCodes.CONFLICT, 409,
+                    "Model '" + key + "' was changed by someone else "
+                    + "(expectedVersion " + expectedNode.asText()
+                    + ", current version " + currentVersion
+                    + "); reload before saving");
+        }
+        // A lock held by someone else blocks save, not just unlock.
+        if (previous.isPresent()) {
+            String holder = previous.get().getLockedBy();
+            if (holder != null && user != null && !holder.equals(user)) {
+                throw new DesignException(ErrorCodes.CONFLICT, 409,
+                        "Model '" + key + "' is locked by " + holder);
+            }
+        }
+        int version = currentVersion + 1;
         String refKey = text(body, DesignFields.REF_KEY, key);
         DesignModelEntity saved = new DesignModelEntity(tenant,
                 workspaceKey, appKey, type, key,
@@ -247,6 +313,19 @@ public class DesignRegistryService {
         models.save(saved);
     }
 
+    /**
+     * Removes every registry version of a model whose owning definition
+     * was deleted, so Design Home/Recent and Ctrl+K stop listing a ghost
+     * (finding form-page-qa-runtime-2, style guide 7.2: the delete
+     * response must match the effect everywhere).
+     */
+    @Transactional
+    public void removeModel(String tenantId, String type, String key) {
+        if (type == null || key == null || key.isBlank()) return;
+        models.deleteByTenantIdAndModelTypeAndModelKey(
+                tenant(tenantId), type, key);
+    }
+
     /** Explorer star toggle on the latest version row. */
     @Transactional
     public Map<String, Object> setStarred(String tenantId, String type,
@@ -286,10 +365,47 @@ public class DesignRegistryService {
 
     private DesignModelEntity latestModel(String tenantId, String type,
                                           String key) {
-        return models
-                .findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
-                        tenant(tenantId), type, key)
-                .orElseThrow(() -> notFound("Model", key));
+        if (type != null && !type.isBlank()) {
+            return models
+                    .findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
+                            tenant(tenantId), type, key)
+                    .orElseThrow(() -> notFound("Model", key));
+        }
+        // No type: resolve like getModel instead of a misleading 404;
+        // several types sharing the key is a clean 400.
+        List<DesignModelEntity> rows = models
+                .findByTenantIdAndModelKeyOrderByVersionDesc(
+                        tenant(tenantId), key);
+        if (rows.isEmpty()) {
+            throw notFound("Model", key);
+        }
+        long types = rows.stream().map(DesignModelEntity::getModelType)
+                .distinct().count();
+        if (types > 1) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Field 'type' is required: several model types share "
+                    + "key '" + key + "'");
+        }
+        return rows.get(0);
+    }
+
+    /** Accent-insensitive fold for Vietnamese search (ho so = Hồ sơ). */
+    static String fold(String value) {
+        if (value == null) {
+            return "";
+        }
+        return Normalizer.normalize(value, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .replace('đ', 'd').replace('Đ', 'D')
+                .toLowerCase();
+    }
+
+    private void requireLength(String field, String value, int max) {
+        if (value != null && value.length() > max) {
+            throw new DesignException(ErrorCodes.INVALID, 400,
+                    "Field '" + field + "' must be at most " + max
+                    + " characters (got " + value.length() + ")");
+        }
     }
 
     /** type/key -> registryVersion in the app's latest package. */
@@ -437,6 +553,7 @@ public class DesignRegistryService {
 
     private String requireKey(JsonNode body) {
         String key = text(body, DesignFields.KEY, null);
+        requireLength(DesignFields.KEY, key, MAX_KEY_LENGTH);
         if (key == null || !key.matches(DesignDefaults.KEY_PATTERN)) {
             throw new DesignException(ErrorCodes.INVALID, 400,
                     "Field 'key' is required and must match " + DesignDefaults.KEY_PATTERN);

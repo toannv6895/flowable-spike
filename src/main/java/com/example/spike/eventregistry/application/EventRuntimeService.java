@@ -76,6 +76,24 @@ public class EventRuntimeService {
     private final BrokerConnectionTester brokerConnectionTester;
     private final ExternalChannelService externalChannelService;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    // Striped locks making dedup check + deliver + audit atomic per dedup
+    // key within this instance (W3-CHAN-2). Multi-instance deployments
+    // still need a DB unique constraint on (tenant, channel, dedup_key).
+    private final java.util.concurrent.ConcurrentHashMap<String, Object> dedupLocks =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private PublishResult withDedupLock(String tenant, String channelKey, String direction,
+                                        String dedupKey,
+                                        java.util.function.Supplier<PublishResult> action) {
+        if (dedupKey == null || dedupKey.isBlank()) {
+            return action.get();
+        }
+        Object lock = dedupLocks.computeIfAbsent(
+                tenant + "|" + channelKey + "|" + direction + "|" + dedupKey, k -> new Object());
+        synchronized (lock) {
+            return action.get();
+        }
+    }
 
     public EventRuntimeService(EventDefinitionService eventService,
                                ChannelDefinitionService channelService,
@@ -147,6 +165,12 @@ public class EventRuntimeService {
 
     /** Send through an outbound channel: internal delivery or real REST webhook. */
     public PublishResult sendOutbound(String tenant, String channelKey, String eventKeyOverride,
+                                      Map<String, Object> payload, String dedupKey, String source) {
+        return withDedupLock(tenant, channelKey, ChannelTypes.OUTBOUND, dedupKey,
+                () -> sendOutboundLocked(tenant, channelKey, eventKeyOverride, payload, dedupKey, source));
+    }
+
+    private PublishResult sendOutboundLocked(String tenant, String channelKey, String eventKeyOverride,
                                       Map<String, Object> payload, String dedupKey, String source) {
         ChannelDefinition channel = channelService.getRequired(tenant, channelKey, null);
         if (channel.isInbound()) {
@@ -410,6 +434,13 @@ public class EventRuntimeService {
     }
 
     private PublishResult deliverInbound(String tenant, ChannelDefinition channel,
+                                         String eventKeyOverride, Map<String, Object> payload,
+                                         String dedupKey, String source) {
+        return withDedupLock(tenant, channel.key(), ChannelTypes.INBOUND, dedupKey,
+                () -> deliverInboundLocked(tenant, channel, eventKeyOverride, payload, dedupKey, source));
+    }
+
+    private PublishResult deliverInboundLocked(String tenant, ChannelDefinition channel,
                                          String eventKeyOverride, Map<String, Object> payload,
                                          String dedupKey, String source) {
         String eventKey = firstNonBlank(eventKeyOverride, channel.eventKey());

@@ -36,6 +36,12 @@ public record DataObjectDefinition(String key, String name, String tenantId, int
         return allowedGroups == null ? List.of() : allowedGroups;
     }
 
+    public DataObjectDefinition withTenant(String newTenantId) {
+        return new DataObjectDefinition(key, name, newTenantId, version, dictionaryKey, typeName,
+                storageType, serviceKey, operations, lookupKeyField, externalIdField,
+                allowedGroups, fieldMappings);
+    }
+
     public DataObjectDefinition withVersion(int newVersion) {
         return new DataObjectDefinition(key, name, effectiveTenant(), newVersion, dictionaryKey, typeName,
                 effectiveStorageType(), serviceKey, operations, lookupKeyField, externalIdField,

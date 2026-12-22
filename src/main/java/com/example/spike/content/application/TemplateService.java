@@ -20,6 +20,7 @@ import com.example.spike.content.domain.ContentConstants;
 import com.example.spike.content.domain.ContentException;
 import com.example.spike.content.domain.TemplateConstants;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
+import com.example.spike.content.infrastructure.persistence.AtomicSeedInserter;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
 import com.example.spike.content.infrastructure.persistence.TemplateDefinitionEntity;
 import com.example.spike.content.infrastructure.persistence.TemplateDefinitionRepository;
@@ -54,17 +55,20 @@ public class TemplateService {
     private final FormFileStorage storage;
     private final DocumentRenderService renderer;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final AtomicSeedInserter seedInserter;
 
     public TemplateService(TemplateDefinitionRepository repository,
                            ContentItemRepository items,
                            DesignModelRepository designModels,
                            FormFileStorage storage,
-                           DocumentRenderService renderer) {
+                           DocumentRenderService renderer,
+                           AtomicSeedInserter seedInserter) {
         this.repository = repository;
         this.items = items;
         this.designModels = designModels;
         this.storage = storage;
         this.renderer = renderer;
+        this.seedInserter = seedInserter;
     }
 
     /** One variation of a template (observed field names kept). */
@@ -146,6 +150,7 @@ public class TemplateService {
         return snapshot;
     }
 
+    @Transactional
     public int modelVersion(String tenant, String key) {
         return latestRequired(tenant, key).getVersion();
     }
@@ -459,6 +464,11 @@ public class TemplateService {
      * here, no demo file copied. Seeded once per tenant; deleting it
      * sticks (soft delete row remains).
      */
+    // W4-DOC-1 (wave4): same defect class as the document seed - a JVM
+    // lock held while the caller's transaction holds a pooled
+    // connection starves the pool under concurrent first use. Seed
+    // atomically in the caller's transaction instead; a race loser
+    // removes its orphaned variation bytes.
     private void ensureSeed(String tenant) {
         if (repository.existsByTenantIdAndTemplateKey(
                 tenant, TemplateConstants.SEED_KEY)) {
@@ -490,12 +500,20 @@ public class TemplateService {
                     ContentConstants.PROBLEM_CONTENT_NOT_AVAILABLE,
                     "Seed template cannot be stored: " + e.getMessage());
         }
-        repository.save(new TemplateDefinitionEntity(
-                UUID.randomUUID().toString(), tenant,
-                TemplateConstants.SEED_KEY, TemplateConstants.SEED_NAME, 1,
+        boolean inserted = seedInserter.insertTemplateDefinitionIfAbsent(
+                tenant, TemplateConstants.SEED_KEY,
+                TemplateConstants.SEED_NAME,
                 TemplateConstants.TYPE_DOCUMENT,
                 TemplateConstants.RESOURCE_WORD,
-                writeVariations(List.of(variation)), Instant.now()));
+                writeVariations(List.of(variation)), Instant.now());
+        if (!inserted) {
+            try {
+                storage.delete(storageName(variation));
+            } catch (IOException ignored) {
+                // Orphaned seed bytes are harmless; the winner's row and
+                // bytes are the visible seed.
+            }
+        }
     }
 
     private String text(JsonNode node, String field) {

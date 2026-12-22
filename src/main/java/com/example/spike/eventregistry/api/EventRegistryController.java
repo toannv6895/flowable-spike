@@ -79,19 +79,28 @@ public class EventRegistryController {
     }
 
     /**
-     * Optional componentRef on publish/send: a form/page button naming
-     * itself gets its permissionGroups enforced server-side (403 when the
-     * caller is in none of them, 400 on a malformed ref).
+     * Component permission on publish/send (matrix adv-1): a form/page
+     * button naming itself via componentRef must declare exactly this
+     * channel/event publish and the caller must be in its
+     * permissionGroups. A ref-less management call is denied when some
+     * component protects this publish with groups the caller lacks, so
+     * omitting the ref is not a bypass; unprotected publishes and the
+     * system identity pass as before.
      */
     private void requireComponentPermission(EventAccessControl.Identity identity,
                                             PublishRequest request) {
-        if (request == null || request.componentRef() == null) {
+        if (request == null) {
             return;
         }
-        var ref = request.componentRef();
-        var denial = componentPermissions.check(identity.effectiveTenant(),
-                identity.groups(), identity.isSystem(),
-                ref.definitionKey(), ref.modelType(), ref.componentId());
+        var refNode = request.componentRef() == null ? null
+                : new tools.jackson.databind.ObjectMapper()
+                        .valueToTree(request.componentRef());
+        var denial = componentPermissions.checkAction(
+                identity.effectiveTenant(), identity.groups(),
+                identity.isSystem(), refNode,
+                ComponentPermissionService.ActionRequest.eventPublish(
+                        request.channelKey(), request.eventKey()),
+                false);
         if (denial != null) {
             throw new EventRegistryException(
                     denial.status() == 403 ? ErrorCodes.FORBIDDEN

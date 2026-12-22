@@ -25,6 +25,9 @@ public final class DecisionServiceConstants {
     public static final String SEED_NAME = "Loan Decision Service";
     /** DMN model key the seed decision service packages. */
     public static final String SEED_DECISION_KEY = "loanDecision";
+    /** DMN model the seed service evaluates; the seed only
+     *  materialises in tenants that carry this DMN. */
+    public static final String SEED_DMN_KEY = "loanDecision";
 
     public static final String ERR_NOT_FOUND =
             "DECISION_SERVICE_NOT_FOUND";
@@ -37,6 +40,8 @@ public final class DecisionServiceConstants {
     public static final String ERR_DECISION_WITHOUT_TABLE =
             "decisionWithoutDecisionTable";
     public static final String ERR_CYCLE = "DECISION_SERVICE_CYCLE";
+    public static final String ERR_DUPLICATE_ENTRY =
+            "DECISION_SERVICE_DUPLICATE_ENTRY";
     public static final String ERR_DMN_NOT_FOUND =
             "DECISION_SERVICE_DMN_NOT_FOUND";
 

@@ -98,7 +98,17 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        return registry.listApps(read(user, tenant, groups).effectiveTenant(), workspaceKey);
+        var identity = read(user, tenant, groups);
+        List<Map<String, Object>> result = registry.listApps(
+                identity.effectiveTenant(), workspaceKey);
+        if (governance != null) {
+            // Restricted apps do not leak through the app list either
+            // (fail-closed on every verb, adv-2 class).
+            result.removeIf(app -> !canViewApp(identity,
+                    String.valueOf(app.get("workspaceKey")),
+                    String.valueOf(app.get("key"))));
+        }
+        return result;
     }
 
     @PostMapping(ApiPaths.APPS)
@@ -107,7 +117,25 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
-        return registry.saveApp(write(user, tenant, groups).effectiveTenant(), body);
+        var identity = write(user, tenant, groups);
+        if (governance != null && text(body, "key") != null) {
+            // Renaming/moving an existing restricted app needs edit on
+            // that app; creating a brand-new app stays a write-group act.
+            try {
+                Map<String, Object> existing = registry.getApp(
+                        identity.effectiveTenant(), text(body, "key"));
+                governance.requireAppPermission(identity,
+                        String.valueOf(existing.get("workspaceKey")),
+                        text(body, "key"),
+                        com.example.spike.governance.domain
+                                .GovernanceConstants.EDIT);
+            } catch (com.example.spike.design.domain.DesignException e) {
+                if (e.getStatus() != 404) {
+                    throw e;
+                }
+            }
+        }
+        return registry.saveApp(identity.effectiveTenant(), body);
     }
 
     @GetMapping(ApiPaths.APP)
@@ -116,7 +144,16 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        return registry.getApp(read(user, tenant, groups).effectiveTenant(), key);
+        var identity = read(user, tenant, groups);
+        Map<String, Object> app = registry.getApp(
+                identity.effectiveTenant(), key);
+        if (governance != null) {
+            governance.requireAppPermission(identity,
+                    String.valueOf(app.get("workspaceKey")), key,
+                    com.example.spike.governance.domain
+                            .GovernanceConstants.VIEW);
+        }
+        return app;
     }
 
     @GetMapping(ApiPaths.MODELS)
@@ -143,8 +180,16 @@ public class DesignController {
                 }
             }
         }
-        return registry.listModels(identity.effectiveTenant(),
-                workspaceKey, appKey, type, q);
+        List<Map<String, Object>> result = registry.listModels(
+                identity.effectiveTenant(), workspaceKey, appKey, type, q);
+        if (governance != null && (appKey == null || appKey.isBlank())) {
+            // Fail-closed on every verb: a restricted app's models do
+            // not leak through the unscoped list either.
+            result.removeIf(model -> !canViewApp(identity,
+                    String.valueOf(model.get("workspaceKey")),
+                    String.valueOf(model.get("appKey"))));
+        }
+        return result;
     }
 
     @PostMapping(ApiPaths.MODELS)
@@ -154,10 +199,15 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
         var identity = write(user, tenant, groups);
-        if (governance != null && body != null
-                && body.hasNonNull("appKey")) {
+        if (governance != null) {
+            // Effective app, defaults included: omitting appKey must not
+            // bypass the edit gate for the default app.
+            String appKey = text(body, "appKey");
             governance.requireAppPermission(identity,
-                    text(body, "workspaceKey"), text(body, "appKey"),
+                    text(body, "workspaceKey"),
+                    appKey == null
+                            ? com.example.spike.design.domain.DesignDefaults
+                                    .SEED_APP_KEY : appKey,
                     com.example.spike.governance.domain
                             .GovernanceConstants.EDIT);
         }
@@ -172,7 +222,13 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        return registry.getModel(read(user, tenant, groups).effectiveTenant(), key, type);
+        var identity = read(user, tenant, groups);
+        Map<String, Object> model = registry.getModel(
+                identity.effectiveTenant(), key, type);
+        requireModelPermission(identity, model,
+                com.example.spike.governance.domain
+                        .GovernanceConstants.VIEW);
+        return model;
     }
 
     @PostMapping(ApiPaths.MODEL_STAR)
@@ -183,8 +239,13 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = write(user, tenant, groups);
+        Map<String, Object> model = registry.getModel(
+                identity.effectiveTenant(), key, text(body, "type"));
+        requireModelPermission(identity, model,
+                com.example.spike.governance.domain
+                        .GovernanceConstants.EDIT);
         return registry.setStarred(identity.effectiveTenant(),
-                text(body, "type"), key,
+                String.valueOf(model.get("type")), key,
                 body != null && body.path("starred").asBoolean(false));
     }
 
@@ -196,8 +257,14 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = write(user, tenant, groups);
+        Map<String, Object> model = registry.getModel(
+                identity.effectiveTenant(), key, text(body, "type"));
+        requireModelPermission(identity, model,
+                com.example.spike.governance.domain
+                        .GovernanceConstants.EDIT);
         return registry.setLocked(identity.effectiveTenant(),
-                text(body, "type"), key, identity.effectiveUser(),
+                String.valueOf(model.get("type")), key,
+                identity.effectiveUser(),
                 identity.isAdmin() || identity.isDevMode(),
                 body != null && body.path("locked").asBoolean(false));
     }
@@ -213,24 +280,37 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body,
             jakarta.servlet.http.HttpServletRequest request) {
-        ModelingAccessControl.Identity identity = write(user, tenant, groups);
-        if (stepUp != null) {
-            stepUp.require(identity.effectiveTenant(), "deploy", request);
-        }
-        if (governance != null) {
-            governance.requireAppPermission(identity,
-                    text(body, "workspaceKey"), appKey,
-                    com.example.spike.governance.domain
-                            .GovernanceConstants.DEPLOY);
-            if (governance.approvalRequired(identity.effectiveTenant(),
-                    text(body, "workspaceKey"), appKey)) {
-                throw new com.example.spike.design.domain.DesignException(
-                        com.example.spike.governance.domain
-                                .GovernanceConstants.ERR_APPROVAL_REQUIRED,
-                        409, "Deployment approval is required for app '"
-                        + appKey + "'; submit an approval request and "
-                        + "deploy runs after another user approves");
+        ModelingAccessControl.Identity identity;
+        try {
+            identity = write(user, tenant, groups);
+            if (stepUp != null) {
+                stepUp.require(identity.effectiveTenant(), "deploy",
+                        request);
             }
+            if (governance != null) {
+                governance.requireAppPermission(identity,
+                        text(body, "workspaceKey"), appKey,
+                        com.example.spike.governance.domain
+                                .GovernanceConstants.DEPLOY);
+                if (governance.approvalRequired(
+                        identity.effectiveTenant(),
+                        text(body, "workspaceKey"), appKey)) {
+                    throw new com.example.spike.design.domain
+                            .DesignException(
+                            com.example.spike.governance.domain
+                                    .GovernanceConstants
+                                    .ERR_APPROVAL_REQUIRED,
+                            409, "Deployment approval is required for "
+                            + "app '" + appKey + "'; submit an approval "
+                            + "request and deploy runs after another "
+                            + "user approves");
+                }
+            }
+        } catch (RuntimeException gate) {
+            // R3: controller-gate rejection audits FAILURE once here;
+            // service rejections audit in AppPackageService instead.
+            auditGateRejection(user, tenant, appKey, "DEPLOY", gate);
+            throw gate;
         }
         return packages.deploy(identity.effectiveTenant(), appKey,
                 text(body, "workspaceKey"), identity.effectiveUser());
@@ -244,7 +324,11 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        return packages.status(read(user, tenant, groups).effectiveTenant(),
+        var identity = read(user, tenant, groups);
+        requirePackagePermission(identity, workspaceKey, appKey,
+                com.example.spike.governance.domain
+                        .GovernanceConstants.VIEW);
+        return packages.status(identity.effectiveTenant(),
                 appKey, workspaceKey);
     }
 
@@ -256,7 +340,11 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        return packages.versions(read(user, tenant, groups).effectiveTenant(),
+        var identity = read(user, tenant, groups);
+        requirePackagePermission(identity, workspaceKey, appKey,
+                com.example.spike.governance.domain
+                        .GovernanceConstants.VIEW);
+        return packages.versions(identity.effectiveTenant(),
                 appKey, workspaceKey);
     }
 
@@ -267,8 +355,28 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
-            @RequestBody(required = false) JsonNode body) {
-        ModelingAccessControl.Identity identity = write(user, tenant, groups);
+            @RequestBody(required = false) JsonNode body,
+            jakarta.servlet.http.HttpServletRequest request) {
+        ModelingAccessControl.Identity identity;
+        try {
+            identity = write(user, tenant, groups);
+            requirePackagePermission(identity, text(body, "workspaceKey"),
+                    appKey, com.example.spike.governance.domain
+                            .GovernanceConstants.DEPLOY);
+            // STEPUP R1: rollback deploys an old snapshot, the same
+            // consequence class as deploy, so it carries the same
+            // MFA gate (action rollback, aliased from deploy for
+            // policies configured before the action existed).
+            // Inside this try so a rejection audits FAILURE exactly
+            // once via auditGateRejection, like deploy (R3).
+            if (stepUp != null) {
+                stepUp.require(identity.effectiveTenant(), "rollback",
+                        request);
+            }
+        } catch (RuntimeException gate) {
+            auditGateRejection(user, tenant, appKey, "ROLLBACK", gate);
+            throw gate;
+        }
         Integer targetVersion = body != null && body.hasNonNull("version")
                 ? body.get("version").asInt() : null;
         return packages.rollback(identity.effectiveTenant(), appKey,
@@ -412,6 +520,59 @@ public class DesignController {
         return count == 1
                 ? sequences.next(effectiveTenant, key)
                 : sequences.nextBatch(effectiveTenant, key, count);
+    }
+
+    private void requireModelPermission(
+            ModelingAccessControl.Identity identity,
+            Map<String, Object> model, String permission) {
+        if (governance == null) {
+            return;
+        }
+        governance.requireAppPermission(identity,
+                String.valueOf(model.get("workspaceKey")),
+                String.valueOf(model.get("appKey")), permission);
+    }
+
+    /** R3: one FAILURE audit for a deploy/rollback gate rejection. */
+    private void auditGateRejection(String user, String tenant,
+            String appKey, String action, RuntimeException gate) {
+        try {
+            var identity = accessControl.identity(user, tenant, null);
+            packages.auditRejectedAttempt(identity.effectiveTenant(),
+                    appKey, action, identity.effectiveUser(),
+                    gate.getMessage());
+        } catch (RuntimeException auditFailure) {
+            gate.addSuppressed(auditFailure);
+        }
+    }
+
+    private void requirePackagePermission(
+            ModelingAccessControl.Identity identity, String workspaceKey,
+            String appKey, String permission) {
+        if (governance == null) {
+            return;
+        }
+        try {
+            governance.requireAppPermission(identity, workspaceKey,
+                    appKey, permission);
+        } catch (com.example.spike.design.domain.DesignException e) {
+            // Unknown app keeps its 404 from the package service.
+            if (e.getStatus() != 404) {
+                throw e;
+            }
+        }
+    }
+
+    private boolean canViewApp(ModelingAccessControl.Identity identity,
+                               String workspaceKey, String appKey) {
+        try {
+            governance.requireAppPermission(identity, workspaceKey, appKey,
+                    com.example.spike.governance.domain
+                            .GovernanceConstants.VIEW);
+            return true;
+        } catch (com.example.spike.design.domain.DesignException e) {
+            return e.getStatus() == 404;
+        }
     }
 
     private ModelingAccessControl.Identity read(String user, String tenant,

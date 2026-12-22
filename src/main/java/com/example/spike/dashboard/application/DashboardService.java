@@ -42,8 +42,16 @@ public class DashboardService {
     public JsonNode create(String tenant, String user, JsonNode body) {
         String name = text(body, "name");
         if (name == null || name.isBlank()) throw bad("name is required");
-        String key = slug(text(body, "key"), name);
+        String explicitKey = text(body, "key");
+        String key = slug(explicitKey, name);
         if (repository.existsByTenantIdAndOwnerIdAndDashboardKey(tenant, user, key)) {
+            // W4-EXPLORE-DRS-DUPKEY: an explicit key is identity the
+            // caller chose; never silently rename it (409). Auto-slug
+            // from name (incl. duplicate copies) keeps the suffix.
+            if (explicitKey != null && !explicitKey.isBlank()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "A dashboard with this key already exists");
+            }
             key = key + "-" + Long.toString(System.currentTimeMillis(), 36);
         }
         var entity = new DashboardEntity(tenant, user, key, name.trim(),

@@ -1,6 +1,8 @@
 package com.example.spike.form.application;
 
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -62,18 +64,47 @@ public class FormDatasourceService {
     public Map<String, Object> dataObjectItems(String userId, String tenantId, Set<String> groups,
                                                String definitionKey,
                                                String labelField, String valueField) {
+        return dataObjectItems(userId, tenantId, groups, definitionKey,
+                labelField, valueField, null);
+    }
+
+    /**
+     * Runtime-9: {@code parameters} lọc nhất quán như serviceRegistry —
+     * mỗi parameter là equality trên field (đường chấm được) của data
+     * instance; giá trị rỗng chỉ khớp field rỗng/thiếu (cha chưa chọn
+     * không trả toàn bộ). Không parameters = toàn bộ như trước.
+     */
+    public Map<String, Object> dataObjectItems(String userId, String tenantId, Set<String> groups,
+                                               String definitionKey,
+                                               String labelField, String valueField,
+                                               JsonNode parameters) {
         if (isBlank(definitionKey)) {
             throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
                     "definitionKey is required");
         }
+        Map<String, Object> filters = parameterFilters(parameters);
         userContext.set(new CurrentUserContext.Principal(userId, tenantId,
                 groups == null ? Set.of() : groups));
         try {
-            DataObjectInstance.Page page = dataObjectInstanceService.search(
-                    definitionKey, null, Map.of(), 0, DataObjectDefaults.MAX_PAGE_SIZE);
+            List<DataObjectInstance> instances;
+            if (filters.keySet().stream().anyMatch(key -> key.contains("."))) {
+                instances = dataObjectInstanceService.listAll(definitionKey);
+            } else {
+                Map<String, String> searchFilters = new LinkedHashMap<>();
+                filters.forEach((key, value) -> searchFilters.put(key,
+                        value == null ? "" : String.valueOf(value)));
+                instances = dataObjectInstanceService.search(definitionKey, null,
+                        searchFilters, 0, DataObjectDefaults.MAX_PAGE_SIZE).items();
+            }
             ArrayNode items = objectMapper.createArrayNode();
-            for (DataObjectInstance instance : page.items()) {
-                items.add(dataObjectItem(instance, labelField, valueField));
+            for (DataObjectInstance instance : instances) {
+                if (items.size() >= DataObjectDefaults.MAX_PAGE_SIZE) {
+                    break;
+                }
+                if (matchesFilters(filters,
+                        key -> ConditionEvaluator.toJava(path(instance.data(), key)))) {
+                    items.add(dataObjectItem(instance, labelField, valueField));
+                }
             }
             return Map.of("items", items);
         } catch (DataObjectException e) {
@@ -94,19 +125,50 @@ public class FormDatasourceService {
         Object fallback = instance.externalId() != null ? instance.externalId() : instance.id();
         Object valueObject = value != null ? ConditionEvaluator.toJava(value) : fallback;
         Object labelObject = label != null ? ConditionEvaluator.toJava(label) : valueObject;
-        return itemNode(labelObject, valueObject);
+        // Raw data fields ở lại trên item (như serviceRegistry adv-8):
+        // cột tuỳ biến + lọc parameters phía page resolve được.
+        ObjectNode item = data != null && data.isObject()
+                ? (ObjectNode) data.deepCopy() : objectMapper.createObjectNode();
+        item.put("label", labelObject == null ? "" : String.valueOf(labelObject));
+        item.set("value", objectMapper.valueToTree(valueObject));
+        return item;
     }
 
     public Map<String, Object> masterDataItems(String tenantId, String collectionKey,
                                                String labelField, String valueField) {
+        return masterDataItems(tenantId, collectionKey, labelField, valueField, null);
+    }
+
+    /**
+     * Runtime-9: {@code parameters} lọc equality trên field/attributes
+     * của item (vd province trong attributes), nhất quán dataObject/
+     * serviceRegistry. Giá trị rỗng không trả toàn bộ.
+     */
+    public Map<String, Object> masterDataItems(String tenantId, String collectionKey,
+                                               String labelField, String valueField,
+                                               JsonNode parameters) {
+        Map<String, Object> filters = parameterFilters(parameters);
         try {
             ArrayNode items = objectMapper.createArrayNode();
             for (MasterDataCollection.Item item : masterDataService.items(tenantId, collectionKey)) {
+                if (!matchesFilters(filters, key -> masterDataField(item, key))) {
+                    continue;
+                }
                 Object label = isBlank(labelField) ? item.label() : masterDataField(item, labelField);
                 Object value = isBlank(valueField)
                         ? (item.value() != null ? item.value() : item.id())
                         : masterDataField(item, valueField);
-                items.add(itemNode(label, value));
+                ObjectNode node = itemNode(label, value);
+                node.put("id", item.id());
+                if (item.attributes() != null) {
+                    item.attributes().forEach((key, attribute) -> {
+                        if (!node.has(key)) {
+                            node.set(key, objectMapper.valueToTree(attribute));
+                        }
+                    });
+                    node.set("attributes", objectMapper.valueToTree(item.attributes()));
+                }
+                items.add(node);
             }
             return Map.of("items", items);
         } catch (MasterDataException e) {
@@ -118,25 +180,76 @@ public class FormDatasourceService {
     public Map<String, Object> serviceRegistryItems(String userId, String tenantId, Set<String> groups,
                                                     String serviceKey, String operationKey,
                                                     JsonNode parameters, String labelField, String valueField) {
+        return serviceRegistryItems(userId, tenantId, groups, serviceKey,
+                operationKey, parameters, null, labelField, valueField);
+    }
+
+    /**
+     * Service operation result without losing data (adv-8): {@code items}
+     * keeps the normalized label/value options but each item also carries
+     * the raw row fields (custom table columns resolve), {@code rows} is
+     * the raw row array, {@code data} the untouched result, and a raw
+     * object result's own fields are spread at the top level so a
+     * service button's responseMapping ({@code total}, {@code status}, …)
+     * reads real values instead of silently mapping nothing. Form
+     * {@code variables} sent by a service button become operation inputs;
+     * explicit {@code parameters} win on a name clash.
+     */
+    public Map<String, Object> serviceRegistryItems(String userId, String tenantId, Set<String> groups,
+                                                    String serviceKey, String operationKey,
+                                                    JsonNode parameters, JsonNode variables,
+                                                    String labelField, String valueField) {
         JsonNode result = executeServiceRegistry(userId, tenantId, groups, serviceKey, operationKey,
-                parameters);
-        return Map.of("items", normalize(result, labelField, valueField));
+                parameters, variables);
+        Map<String, Object> view = new LinkedHashMap<>();
+        if (result != null && result.isObject()) {
+            result.properties().forEach(entry -> {
+                if (!"items".equals(entry.getKey())
+                        && !"rows".equals(entry.getKey())
+                        && !"data".equals(entry.getKey())) {
+                    view.put(entry.getKey(), entry.getValue().deepCopy());
+                }
+            });
+        }
+        ArrayNode rows = rawRows(result);
+        view.put("items", normalize(result, labelField, valueField));
+        view.put("rows", rows);
+        view.put("data", result == null ? objectMapper.nullNode()
+                : result.deepCopy());
+        view.putIfAbsent("total", rows.size());
+        return view;
     }
 
     private JsonNode executeServiceRegistry(String userId, String tenantId, Set<String> groups,
                                             String serviceKey, String operationKey, JsonNode parameters) {
+        return executeServiceRegistry(userId, tenantId, groups, serviceKey,
+                operationKey, parameters, null);
+    }
+
+    private JsonNode executeServiceRegistry(String userId, String tenantId, Set<String> groups,
+                                            String serviceKey, String operationKey,
+                                            JsonNode parameters, JsonNode variables) {
         if (isBlank(serviceKey) || isBlank(operationKey)) {
             throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
                     "serviceKey and operationKey are required");
         }
         Map<String, Object> inputs = new LinkedHashMap<>();
+        if (variables != null && !variables.isNull()) {
+            if (!variables.isObject()) {
+                throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
+                        "variables must be a JSON object");
+            }
+            inputs.putAll(objectMapper.convertValue(variables,
+                    new TypeReference<Map<String, Object>>() {
+                    }));
+        }
         if (parameters != null && !parameters.isNull()) {
             if (!parameters.isObject()) {
                 throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
                         "parameters must be a JSON object");
             }
-            inputs = objectMapper.convertValue(parameters, new TypeReference<Map<String, Object>>() {
-            });
+            inputs.putAll(objectMapper.convertValue(parameters, new TypeReference<Map<String, Object>>() {
+            }));
         }
         // Token propagation override from datasource config:
         // parameters {_propagationMode,_audience,_scope} configure
@@ -176,6 +289,10 @@ public class FormDatasourceService {
                                          String serviceKey, String operationKey, JsonNode parameters) {
         JsonNode result = executeServiceRegistry(userId, tenantId, groups, serviceKey, operationKey,
                 parameters);
+        return rawRows(result);
+    }
+
+    private ArrayNode rawRows(JsonNode result) {
         ArrayNode rows = objectMapper.createArrayNode();
         JsonNode raw = rowsOf(result);
         if (raw == null || raw.isNull()) {
@@ -235,7 +352,14 @@ public class FormDatasourceService {
         if (label == null) {
             label = value;
         }
-        return itemNode(ConditionEvaluator.toJava(label), ConditionEvaluator.toJava(value));
+        // Raw row fields stay on the item (adv-8): custom columns and
+        // responseMapping paths beyond label/value must resolve.
+        ObjectNode item = (ObjectNode) row.deepCopy();
+        Object labelObject = ConditionEvaluator.toJava(label);
+        item.put("label", labelObject == null ? "" : String.valueOf(labelObject));
+        item.set("value", objectMapper.valueToTree(
+                ConditionEvaluator.toJava(value)));
+        return item;
     }
 
     private JsonNode firstPresent(JsonNode row, String... fields) {
@@ -280,6 +404,50 @@ public class FormDatasourceService {
         node.put("label", label == null ? "" : String.valueOf(label));
         node.set("value", objectMapper.valueToTree(value));
         return node;
+    }
+
+    /** Parameters phải là object; scalar giữ nguyên kiểu để so sánh. */
+    private Map<String, Object> parameterFilters(JsonNode parameters) {
+        if (parameters == null || parameters.isNull()) {
+            return Map.of();
+        }
+        if (!parameters.isObject()) {
+            throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
+                    "parameters must be a JSON object");
+        }
+        Map<String, Object> filters = new LinkedHashMap<>();
+        parameters.properties().forEach(entry -> {
+            if (!entry.getKey().matches("[A-Za-z_][A-Za-z0-9_.]*")) {
+                throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
+                        "invalid parameter name");
+            }
+            filters.put(entry.getKey(), ConditionEvaluator.toJava(entry.getValue()));
+        });
+        return filters;
+    }
+
+    private boolean matchesFilters(Map<String, Object> filters,
+                                   java.util.function.Function<String, Object> field) {
+        for (Map.Entry<String, Object> filter : filters.entrySet()) {
+            if (!scalarEquals(field.apply(filter.getKey()), filter.getValue())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Equality scalar: số so theo giá trị, còn lại theo chuỗi; rỗng khớp thiếu/rỗng. */
+    private boolean scalarEquals(Object actual, Object expected) {
+        String actualText = actual == null ? "" : String.valueOf(actual).trim();
+        String expectedText = expected == null ? "" : String.valueOf(expected).trim();
+        if (actualText.isEmpty() || expectedText.isEmpty()) {
+            return actualText.isEmpty() && expectedText.isEmpty();
+        }
+        try {
+            return new BigDecimal(actualText).compareTo(new BigDecimal(expectedText)) == 0;
+        } catch (NumberFormatException e) {
+            return actualText.equals(expectedText);
+        }
     }
 
     private boolean isBlank(String value) {

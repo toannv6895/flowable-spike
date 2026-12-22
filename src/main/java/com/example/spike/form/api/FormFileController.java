@@ -45,10 +45,12 @@ import org.springframework.web.multipart.MultipartFile;
  *       {items:[content item views]} for the Document Gallery field,
  *       view-permission filtered, newest first.</li>
  *   <li>GET /api/forms/files -&gt; {items:[{fileId, name, size, contentType,
- *       actor, tenantId, createdAt}]}, the caller's tenant only, newest
- *       first.</li>
- *   <li>GET /api/forms/files/{fileId} -&gt; file bytes as attachment;
- *       another tenant's file -&gt; 404 problemId {@code fileNotFound}.</li>
+ *       actor, tenantId, createdAt}]}, the caller's own files only
+ *       (system: whole tenant), newest first.</li>
+ *   <li>GET /api/forms/files/{fileId} -&gt; file bytes as attachment for
+ *       the creator, system, or a user related to the file's work
+ *       scope; anyone else (incl. another tenant) -&gt; 404 problemId
+ *       {@code fileNotFound}.</li>
  *   <li>DELETE /api/forms/files/{fileId} -&gt; 204, deletes bytes +
  *       metadata; another tenant's or unknown file -&gt; 404
  *       {@code fileNotFound}; same-tenant non-creator -&gt; 403
@@ -144,7 +146,8 @@ public class FormFileController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        return fileService.list(identity.effectiveTenant());
+        return fileService.list(identity.effectiveTenant(),
+                identity.userId(), identity.isSystem());
     }
 
     @DeleteMapping(ApiPaths.FILE)
@@ -168,7 +171,8 @@ public class FormFileController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, groups);
-        var file = fileService.download(identity.effectiveTenant(), fileId);
+        var file = fileService.download(identity.effectiveTenant(), fileId,
+                identity.userId(), identity.isSystem(), identity.groups());
         MediaType contentType = MediaType.APPLICATION_OCTET_STREAM;
         try {
             if (file.contentType() != null) {

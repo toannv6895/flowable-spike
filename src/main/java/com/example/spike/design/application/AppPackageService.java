@@ -156,6 +156,10 @@ public class AppPackageService {
     private final BusinessApiDefinitionService businessApis;
     private final TestModelDefinitionService testModels;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    // R5: audit is a required dependency (constructor injection like
+    // every other collaborator). Optional setter injection failed
+    // open: a missing bean silently skipped deploy/rollback audit.
+    private final com.example.spike.platform.audit.UnifiedAuditService audit;
 
     public AppPackageService(DesignAppRepository apps,
                              DesignModelRepository models,
@@ -185,7 +189,9 @@ public class AppPackageService {
                              DecisionServiceDefinitionService decisionServices,
                              UserModelDefinitionService userModels,
                              BusinessApiDefinitionService businessApis,
-                             TestModelDefinitionService testModels) {
+                             TestModelDefinitionService testModels,
+                             com.example.spike.platform.audit
+                                     .UnifiedAuditService audit) {
         this.apps = apps;
         this.models = models;
         this.packages = packages;
@@ -215,11 +221,53 @@ public class AppPackageService {
         this.userModels = userModels;
         this.businessApis = businessApis;
         this.testModels = testModels;
+        this.audit = audit;
+    }
+
+    /**
+     * R3: audit a deploy/rollback attempt rejected before a package
+     * version could be stored (guard 409/422/404 in this service, or
+     * a controller-side gate such as reader 403 / approval / step-up
+     * whose owner calls this seam). Stored FAILED/ROLLED_BACK
+     * packages are audited once in storePackage instead.
+     */
+    public void auditRejectedAttempt(String tenantId, String appKey,
+                                     String action, String actor,
+                                     String reason) {
+        audit.record(tenant(tenantId),
+                com.example.spike.platform.audit.AuditDefaults.CONFIG,
+                "app-package." + action.toLowerCase(), actor,
+                "appPackage", appKey,
+                com.example.spike.platform.audit.AuditDefaults.FAILURE,
+                "rejected: " + reason);
+    }
+
+    private RuntimeException rejected(String tenant, String appKey,
+                                      String action, String actor,
+                                      RuntimeException failure) {
+        try {
+            auditRejectedAttempt(tenant, appKey, action, actor,
+                    failure.getMessage());
+        } catch (RuntimeException auditFailure) {
+            failure.addSuppressed(auditFailure);
+        }
+        return failure;
     }
 
     /** Deploys the app's current models as a new package version. */
     public Map<String, Object> deploy(String tenantId, String appKey,
                                       String workspaceKey, String actor) {
+        try {
+            return deployInternal(tenantId, appKey, workspaceKey, actor);
+        } catch (RuntimeException e) {
+            throw rejected(tenant(tenantId), appKey, "DEPLOY", actor, e);
+        }
+    }
+
+    private Map<String, Object> deployInternal(String tenantId,
+                                               String appKey,
+                                               String workspaceKey,
+                                               String actor) {
         String tenant = tenant(tenantId);
         DesignAppEntity app = requireApp(tenant, appKey, workspaceKey);
         synchronized (lockFor(tenant, app)) {
@@ -297,7 +345,7 @@ public class AppPackageService {
                                        String refKey, JsonNode snapshot,
                                        String actor) {
         return deploySnapshotContent(tenant(tenantId), type, refKey,
-                snapshot.deepCopy(), actor).deployedVersion();
+                snapshot.deepCopy(), actor, false).deployedVersion();
     }
 
     /** Snapshots in the latest DEPLOYED package, keyed type/refKey. */
@@ -317,8 +365,22 @@ public class AppPackageService {
     public Map<String, Object> rollback(String tenantId, String appKey,
                                         String workspaceKey, Integer targetVersion,
                                         String actor) {
+        try {
+            return rollbackInternal(tenantId, appKey, workspaceKey,
+                    targetVersion, actor);
+        } catch (RuntimeException e) {
+            throw rejected(tenant(tenantId), appKey, "ROLLBACK", actor, e);
+        }
+    }
+
+    private Map<String, Object> rollbackInternal(String tenantId,
+                                                 String appKey,
+                                                 String workspaceKey,
+                                                 Integer targetVersion,
+                                                 String actor) {
         String tenant = tenant(tenantId);
         DesignAppEntity app = requireApp(tenant, appKey, workspaceKey);
+        synchronized (lockFor(tenant, app)) {
         List<DesignPackageEntity> history = packages
                 .findByTenantIdAndWorkspaceKeyAndAppKeyOrderByVersionDesc(
                         tenant, app.getWorkspaceKey(), appKey);
@@ -327,15 +389,69 @@ public class AppPackageService {
                     "App '" + appKey + "' has no deployed package to roll back");
         }
         int latest = history.get(0).getVersion();
-        int target = targetVersion == null ? latest - 1 : targetVersion;
-        DesignPackageEntity source = history.stream()
-                .filter(e -> e.getVersion() == target).findFirst()
-                .orElseThrow(() -> new DesignException(
+        // Only a DEPLOYED package was ever the runtime truth: rolling
+        // back to a FAILED/ROLLED_BACK version would deploy content
+        // that never passed a deploy (wave-5 AP-3).
+        // R1/R2 consistent oracle: the current DEPLOYED version is a
+        // valid target only when a later FAILED/ROLLED_BACK attempt
+        // sits on top of it (restoring the last truth after a failed
+        // deploy is a real effect). When it is also the latest
+        // package, rollback to it is a no-op: explicit and default
+        // both reject 409 instead of storing a duplicate version.
+        // Otherwise the default target is the DEPLOYED version
+        // before the current DEPLOYED one.
+        List<DesignPackageEntity> deployed = history.stream()
+                .filter(e -> STATUS_DEPLOYED.equals(e.getStatus()))
+                .toList();
+        boolean latestIsDeployed = STATUS_DEPLOYED.equals(
+                history.get(0).getStatus());
+        DesignPackageEntity source;
+        if (targetVersion == null) {
+            if (deployed.isEmpty()
+                    || (latestIsDeployed && deployed.size() < 2)) {
+                throw new DesignException(
                         ErrorCodes.PACKAGE_NO_PREVIOUS, 409,
-                        "App '" + appKey + "' has no package version " + target
-                                + " to roll back to (latest is " + latest + ")"));
+                        "App '" + appKey + "' has no previous deployed "
+                                + "package version to roll back to (latest "
+                                + "is " + latest + ")");
+            }
+            // R2B: latest FAILED/ROLLED_BACK on top -> restore the
+            // newest DEPLOYED truth, however many DEPLOYED precede
+            // it; previous DEPLOYED only when latest is DEPLOYED.
+            source = !latestIsDeployed ? deployed.get(0)
+                    : deployed.get(1);
+        } else {
+            source = history.stream()
+                    .filter(e -> e.getVersion() == targetVersion)
+                    .findFirst()
+                    .orElseThrow(() -> new DesignException(
+                            ErrorCodes.PACKAGE_NO_PREVIOUS, 409,
+                            "App '" + appKey + "' has no package version "
+                                    + targetVersion + " to roll back to "
+                                    + "(latest is " + latest + ")"));
+            if (!STATUS_DEPLOYED.equals(source.getStatus())) {
+                throw new DesignException(
+                        ErrorCodes.PACKAGE_NO_PREVIOUS, 409,
+                        "App '" + appKey + "' package version "
+                                + targetVersion + " is " + source.getStatus()
+                                + ", not DEPLOYED; only a deployed package "
+                                + "version can be rolled back to");
+            }
+            if (targetVersion == latest) {
+                // R1: already the runtime truth; storing a duplicate
+                // version + SUCCESS audit would report an effect
+                // that never happened.
+                throw new DesignException(
+                        ErrorCodes.PACKAGE_NO_PREVIOUS, 409,
+                        "App '" + appKey + "' package version "
+                                + targetVersion + " is already the "
+                                + "current deployed version; nothing to "
+                                + "roll back");
+            }
+        }
+        int target = source.getVersion();
         JsonNode manifest = readManifest(source);
-        synchronized (lockFor(tenant, app)) {
+        {
             List<Prepared> prepared = new ArrayList<>();
             for (JsonNode sourceEntry : manifest.path("models")) {
                 String type = sourceEntry.path("type").asText();
@@ -363,6 +479,7 @@ public class AppPackageService {
             JsonNode workspaceApp = manifest.get("workspaceApp");
             return execute(tenant, app, "ROLLBACK", target, prepared, actor,
                     workspaceApp == null || workspaceApp.isNull() ? null : workspaceApp.deepCopy());
+        }
         }
     }
 
@@ -406,7 +523,8 @@ public class AppPackageService {
             attempted.add(p);
             try {
                 markDeployed(p.entry(), deploySnapshotContent(tenant,
-                        p.type(), p.refKey(), p.snapshot(), actor));
+                        p.type(), p.refKey(), p.snapshot(), actor,
+                        "DEPLOY".equals(action)));
             } catch (RuntimeException e) {
                 markFailed(p.entry(), e);
                 failed = p;
@@ -420,10 +538,20 @@ public class AppPackageService {
             try {
                 workspaceAppConfigs.restoreSnapshot(tenant, app.getAppKey(), workspaceApp);
             } catch (RuntimeException e) {
-                return storePackage(tenant, app, action, sourceVersion, entries,
-                        STATUS_FAILED,
-                        "Models deployed but Workspace App config restore failed: "
-                                + e.getMessage(),
+                boolean allRestored = compensate(tenant, attempted,
+                        baseline, actor);
+                return storePackage(tenant, app, action, sourceVersion,
+                        entries,
+                        allRestored ? STATUS_ROLLED_BACK : STATUS_FAILED,
+                        "Workspace App config restore failed: "
+                                + e.getMessage()
+                                + (allRestored
+                                        ? "; attempted models were restored "
+                                                + "from baseline package v"
+                                                + baseline.version()
+                                        : "; not every attempted model "
+                                                + "could be restored"
+                                                + baselineNote(baseline)),
                         baseline.version(), actor, workspaceApp);
             }
             return storePackage(tenant, app, action, sourceVersion, entries,
@@ -468,7 +596,8 @@ public class AppPackageService {
             }
             try {
                 DeployOutcome outcome = deploySnapshotContent(tenant,
-                        p.type(), p.refKey(), previous.deepCopy(), actor);
+                        p.type(), p.refKey(), previous.deepCopy(), actor,
+                        false);
                 p.entry().put("compensation", COMPENSATION_ROLLED_BACK);
                 if (outcome.deployedVersion() != null) {
                     p.entry().put("compensatedVersion",
@@ -613,9 +742,15 @@ public class AppPackageService {
             case ModelTypes.NOTIFICATION -> new Snapshot(
                     notifications.modelSnapshot(tenant, refKey),
                     notifications.modelVersion(tenant, refKey));
-            case ModelTypes.DECISION_SERVICE -> new Snapshot(
-                    decisionServices.modelSnapshot(tenant, refKey),
-                    decisionServices.modelVersion(tenant, refKey));
+            case ModelTypes.DECISION_SERVICE -> {
+                // modelSnapshot embeds expectedVersion from the same
+                // row it copied (R4): definitionVersion is that
+                // token, not a second read an edit could race.
+                JsonNode node = decisionServices.modelSnapshot(tenant,
+                        refKey);
+                yield new Snapshot(node,
+                        node.path("expectedVersion").asInt());
+            }
             case ModelTypes.USER -> new Snapshot(
                     userModels.modelSnapshot(tenant, refKey),
                     userModels.modelVersion(tenant, refKey));
@@ -672,10 +807,19 @@ public class AppPackageService {
         };
     }
 
-    /** Deploys one snapshot through its owning module service. */
+    /**
+     * Deploys one snapshot through its owning module service.
+     * {@code respectSnapshotVersion} is true only for the DEPLOY
+     * phase-2 redeploy of a phase-1 snapshot: a decisionService
+     * edited/deleted between snapshot and deploy then conflicts
+     * instead of being silently overwritten/resurrected (R4,
+     * section 7.5). Rollback/compensate/governance restore is an
+     * explicit operator action and strips the token.
+     */
     private DeployOutcome deploySnapshotContent(String tenant, String type,
                                                 String refKey, JsonNode snapshot,
-                                                String actor) {
+                                                String actor,
+                                                boolean respectSnapshotVersion) {
         return switch (type) {
             case ModelTypes.BPMN, ModelTypes.CMMN, ModelTypes.DMN -> {
                 // Save the snapshot as a new modeling version first when it
@@ -716,11 +860,11 @@ public class AppPackageService {
                 };
             }
             case ModelTypes.FORM -> new DeployOutcome(versionOf(
-                    formDefinitions.deployForKey(tenant, refKey,
-                            snapshot.deepCopy())), null);
+                    formDefinitions.deployForKeyInternal(tenant, refKey,
+                            snapshot.deepCopy(), actor)), null);
             case ModelTypes.PAGE -> new DeployOutcome(versionOf(
-                    pageDefinitions.deployForKey(tenant, refKey,
-                            snapshot.deepCopy())), null);
+                    pageDefinitions.deployForKeyInternal(tenant, refKey,
+                            snapshot.deepCopy(), actor)), null);
             case ModelTypes.DOCUMENT -> new DeployOutcome(
                     contentDefinitions.deployModel(tenant, refKey,
                             snapshot.deepCopy()).version(), null);
@@ -745,9 +889,16 @@ public class AppPackageService {
             case ModelTypes.NOTIFICATION -> new DeployOutcome(
                     notifications.deployModel(tenant, refKey,
                             snapshot.deepCopy()).version(), null);
-            case ModelTypes.DECISION_SERVICE -> new DeployOutcome(
-                    decisionServices.deployModel(tenant, refKey,
-                            snapshot.deepCopy()).version(), null);
+            case ModelTypes.DECISION_SERVICE -> {
+                JsonNode copy = snapshot.deepCopy();
+                if (!respectSnapshotVersion && copy.isObject()) {
+                    ((ObjectNode) copy)
+                            .remove("expectedVersion");
+                }
+                yield new DeployOutcome(
+                        decisionServices.deploySnapshot(tenant, refKey,
+                                copy).version(), null);
+            }
             case ModelTypes.USER -> new DeployOutcome(
                     userModels.deployModel(tenant, refKey,
                             snapshot.deepCopy()).version(), null);
@@ -839,6 +990,23 @@ public class AppPackageService {
         DesignPackageEntity saved = packages.save(new DesignPackageEntity(
                 tenant, app.getWorkspaceKey(), app.getAppKey(), version, status,
                 writeJson(manifest), Instant.now()));
+        // §7.2: deploy/rollback is audited with actor + outcome; a
+        // FAILED/ROLLED_BACK package audits as FAILURE, never success
+        // (wave-5 EXP-W5-3).
+        {
+            audit.record(tenant,
+                    com.example.spike.platform.audit.AuditDefaults.CONFIG,
+                    "app-package." + action.toLowerCase(),
+                    actor, "appPackage", app.getAppKey(),
+                    STATUS_DEPLOYED.equals(status)
+                            ? com.example.spike.platform.audit.AuditDefaults.SUCCESS
+                            : com.example.spike.platform.audit.AuditDefaults.FAILURE,
+                    "workspace=" + app.getWorkspaceKey()
+                            + " version=" + version + " status=" + status
+                            + (sourceVersion != null
+                                    ? " sourceVersion=" + sourceVersion : "")
+                            + " models=" + entries.size());
+        }
         return view(saved);
     }
 
@@ -850,6 +1018,11 @@ public class AppPackageService {
         view.put("workspaceKey", entity.getWorkspaceKey());
         view.put("tenantId", entity.getTenantId());
         view.put("version", entity.getVersion());
+        // Frontend contract (api/design.ts getAppPackage, DesignShell
+        // deploy/rollback toast) reads packageVersion; without the
+        // alias the UI reported "not deployed" for a DEPLOYED package
+        // (wave-5 EXP-W5-4).
+        view.put("packageVersion", entity.getVersion());
         view.put("status", entity.getStatus());
         view.put("action", manifest.path("action").asText("DEPLOY"));
         if (manifest.hasNonNull("sourceVersion")) {
@@ -974,14 +1147,18 @@ public class AppPackageService {
 
     private List<DesignModelEntity> latestAppModels(String tenant,
                                                     DesignAppEntity app) {
+        // Latest row per model globally first, then filter by app
+        // (wave-5 EXP-W5-2): filtering by app before latest kept a
+        // stale row of a model moved to another app in this app's
+        // package forever, with no way to remove it.
         Map<String, DesignModelEntity> latest = new LinkedHashMap<>();
         for (DesignModelEntity row : models
                 .findByTenantIdOrderByModelTypeAscModelKeyAscVersionDesc(tenant)) {
-            if (app.getAppKey().equals(row.getAppKey())
-                    && app.getWorkspaceKey().equals(row.getWorkspaceKey())) {
-                latest.putIfAbsent(row.getModelType() + "/" + row.getModelKey(), row);
-            }
+            latest.putIfAbsent(row.getModelType() + "/" + row.getModelKey(), row);
         }
+        latest.values().removeIf(row ->
+                !app.getAppKey().equals(row.getAppKey())
+                        || !app.getWorkspaceKey().equals(row.getWorkspaceKey()));
         List<DesignModelEntity> result = new ArrayList<>(latest.values());
         result.sort(Comparator
                 .comparingInt((DesignModelEntity m) -> {

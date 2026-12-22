@@ -13,6 +13,10 @@ public record DataDictionaryDefinition(String key, String name, String tenantId,
         return tenantId == null || tenantId.isBlank() ? DictionaryDefaults.DEFAULT_TENANT : tenantId;
     }
 
+    public DataDictionaryDefinition withTenant(String newTenantId) {
+        return new DataDictionaryDefinition(key, name, newTenantId, version, types);
+    }
+
     public DataDictionaryDefinition withVersion(int newVersion) {
         return new DataDictionaryDefinition(key, name, effectiveTenant(), newVersion, types);
     }
