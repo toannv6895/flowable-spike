@@ -124,6 +124,36 @@ class ModelTypesBatchTest {
                 .content(mapper.writeValueAsString(body)));
     }
 
+    /** Deploy is deliberate and separate from start: deploy first. */
+    private void deployCmmn(String key) throws Exception {
+        postJson("/api/modeling/definitions/cmmn/" + key + "/deploy",
+                "olivia", DESIGNER, "{}");
+    }
+
+    /**
+     * Assigns a model to an app. Saving via the modeling/form API
+     * already registers it (registry v1, default app), so the move
+     * must carry the version read back (§7.3/§7.5), never a blind
+     * overwrite; a not-yet-registered model reads back as 0.
+     */
+    private void assignModel(String type, String key,
+                             String workspaceKey, String appKey)
+            throws Exception {
+        MvcResult existing = mvc.perform(as(
+                get("/api/design/models/" + key).param("type", type),
+                DESIGNER)).andReturn();
+        int expectedVersion = existing.getResponse().getStatus() == 200
+                ? json(existing).path("version").asInt() : 0;
+        performOk(as(post("/api/design/models"), DESIGNER)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"key":"%s","name":"%s","type":"%s",
+                         "workspaceKey":"%s","appKey":"%s",
+                         "refKey":"%s","expectedVersion":%d}
+                        """.formatted(key, key, type, workspaceKey,
+                        appKey, key, expectedVersion)));
+    }
+
     private JsonNode startCase(String key, String variablesJson)
             throws Exception {
         return postJson("/api/modeling/definitions/cmmn/" + key + "/start",
@@ -248,14 +278,18 @@ class ModelTypesBatchTest {
                 {"casesequence":{"id":"importId_loanSeq","key":"loanSeq"},
                  "casesequencevariablename":"approvalId"}
                 """);
+        deployCmmn("seqCase");
         JsonNode started = startCase("seqCase", "{}");
         assertThat(started.path("sequenceValue").asText())
                 .isEqualTo("Case-0001");
         assertThat(started.path("businessKey").asText())
                 .isEqualTo("Case-0001");
         String caseId = started.path("caseInstanceId").asText();
+        // Case variables are Work data: design-read alone is 403,
+        // modeling-write (DESIGNER) may read the case view.
         JsonNode view = performOk(
-                as(get("/api/modeling/cases/" + caseId + "/view"), READER));
+                as(get("/api/modeling/cases/" + caseId + "/view"),
+                        DESIGNER));
         assertThat(view.path("variables").path("approvalId").asText())
                 .isEqualTo("Case-0001");
         assertThat(view.path("businessKey").asText())
@@ -271,6 +305,7 @@ class ModelTypesBatchTest {
         // Undefined sequence fails closed.
         saveCmmn("undefSeqCase",
                 "{\"sequenceKey\":\"missingSeq\"}");
+        deployCmmn("undefSeqCase");
         mvc.perform(as(post(
                         "/api/modeling/definitions/cmmn/undefSeqCase/start"),
                         DESIGNER)
@@ -551,6 +586,7 @@ class ModelTypesBatchTest {
     @Test
     void actionBotsMenuAndUnsupported() throws Exception {
         saveCmmn("actionCase", "{}");
+        deployCmmn("actionCase");
         putJson("/api/platform-api/action-models/createCaseAction",
                 DESIGNER, """
                         {"name":"Create Case",
@@ -678,6 +714,7 @@ class ModelTypesBatchTest {
     @Test
     void queryExecutionSubsetAndValidation() throws Exception {
         saveCmmn("queryCase", "{}");
+        deployCmmn("queryCase");
         JsonNode alice = startCase("queryCase", """
                 {"customerName":"Alice Nguyen","urgencyFlag":true,
                  "businessStatus":"APPROVED"}
@@ -882,14 +919,7 @@ class ModelTypesBatchTest {
                 new String[]{"query", "pkgQuery"},
                 new String[]{"sequence", "pkgSeq"},
                 new String[]{"security", "pkgPolicy"})) {
-            performOk(as(post("/api/design/models"), DESIGNER)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("""
-                            {"key":"%s","name":"%s","type":"%s",
-                             "workspaceKey":"pws","appKey":"papp",
-                             "refKey":"%s"}
-                            """.formatted(model[1], model[1], model[0],
-                            model[1])));
+            assignModel(model[0], model[1], "pws", "papp");
         }
         JsonNode deployed = postJson(
                 "/api/design/apps/papp/package/deploy", "olivia",
@@ -913,6 +943,14 @@ class ModelTypesBatchTest {
                 .isEqualTo("P-001");
         putJson("/api/platform-api/sequence-models/pkgSeq", DESIGNER,
                 "{\"format\":{\"digits\":3,\"prefix\":\"Q-\"}}");
+        // Deploy the change as package v2 first: rolling back to the
+        // current deployed version is a no-op 409 (§7.2), so the
+        // restore below must target v1 from a later deployed truth.
+        JsonNode redeployed = postJson(
+                "/api/design/apps/papp/package/deploy", "olivia",
+                DESIGNER, "{\"workspaceKey\":\"pws\"}");
+        assertThat(redeployed.path("status").asText())
+                .isEqualTo("DEPLOYED");
         JsonNode rolledBack = postJson(
                 "/api/design/apps/papp/package/rollback", "olivia",
                 DESIGNER, "{\"workspaceKey\":\"pws\",\"version\":1}");

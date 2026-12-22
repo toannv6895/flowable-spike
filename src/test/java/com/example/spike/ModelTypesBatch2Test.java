@@ -113,6 +113,30 @@ class ModelTypesBatch2Test {
                 .content(mapper.writeValueAsString(body)));
     }
 
+    /**
+     * Assigns a model to an app with the registry version read back
+     * (§7.3/§7.5): modeling-API saves already register bpmn/cmmn/dmn
+     * at v1 in the default app, so a blind re-save conflicts (409);
+     * a not-yet-registered model reads back as version 0.
+     */
+    private void assignModel(String type, String key,
+                             String workspaceKey, String appKey)
+            throws Exception {
+        MvcResult existing = mvc.perform(as(
+                get("/api/design/models/" + key).param("type", type),
+                DESIGNER)).andReturn();
+        int expectedVersion = existing.getResponse().getStatus() == 200
+                ? json(existing).path("version").asInt() : 0;
+        performOk(as(post("/api/design/models"), DESIGNER)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"key":"%s","name":"%s","type":"%s",
+                         "workspaceKey":"%s","appKey":"%s",
+                         "refKey":"%s","expectedVersion":%d}
+                        """.formatted(key, key, type, workspaceKey,
+                        appKey, key, expectedVersion)));
+    }
+
     private void saveDmn(String key) throws Exception {
         saveDefinition("dmn", key, "{}", """
                 <?xml version="1.0" encoding="UTF-8"?>
@@ -505,6 +529,9 @@ class ModelTypesBatch2Test {
                   </cmmn:case>
                 </cmmn:definitions>
                 """);
+        // Deploy is deliberate and separate from CMMN start.
+        postJson("/api/modeling/definitions/cmmn/noteCase/deploy",
+                "olivia", DESIGNER, "{}");
         postJson("/api/modeling/definitions/cmmn/noteCase/start",
                 "olivia", DESIGNER, """
                 {"variables":{"customerName":"Dung",
@@ -756,14 +783,7 @@ class ModelTypesBatch2Test {
                 new String[]{"dmn", "pkgDecision"},
                 new String[]{"dashboardComponent", "pkgComp"},
                 new String[]{"notification", "pkgNote"})) {
-            performOk(as(post("/api/design/models"), DESIGNER)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("""
-                            {"key":"%s","name":"%s","type":"%s",
-                             "workspaceKey":"pws2","appKey":"papp2",
-                             "refKey":"%s"}
-                            """.formatted(model[1], model[1], model[0],
-                            model[1])));
+            assignModel(model[0], model[1], "pws2", "papp2");
         }
         JsonNode deployed = postJson(
                 "/api/design/apps/papp2/package/deploy", "olivia",

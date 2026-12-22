@@ -90,13 +90,13 @@ class ModelTypesBatch3Test {
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
-    private void saveDefinition(String type, String key, String xml)
-            throws Exception {
+    private void saveDefinition(String type, String key, String content,
+                                String xml) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("type", type);
         body.put("key", key);
         body.put("name", key);
-        body.put("content", mapper.readTree("{}"));
+        body.put("content", mapper.readTree(content));
         body.put("xml", xml);
         performOk(as(post("/api/modeling/definitions"), DESIGNER)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -104,12 +104,23 @@ class ModelTypesBatch3Test {
     }
 
     private void seedLoanModels() throws Exception {
+        // Editor content must match the XML (§7.1/§7.3): empty
+        // content with plan items in the XML blocks deploy.
         saveDefinition("cmmn", "loanCase",
+                ModelingSeedDefinitions.CMMN_CONTENT,
                 ModelingSeedDefinitions.CMMN_XML);
         saveDefinition("bpmn", "loanApproval",
+                ModelingSeedDefinitions.BPMN_CONTENT,
                 ModelingSeedDefinitions.BPMN_XML);
         saveDefinition("dmn", "loanDecision",
+                ModelingSeedDefinitions.DMN_CONTENT,
                 ModelingSeedDefinitions.DMN_XML);
+        // Deploy is deliberate and separate from CMMN start:
+        // businessApi startInstance/executeAction and the CMMN test
+        // runner start loanCase, so deploy it first (its form/SLA
+        // seed references resolve per-tenant at deploy).
+        postJson("/api/modeling/definitions/cmmn/loanCase/deploy",
+                DESIGNER, "{}");
     }
 
     @Test

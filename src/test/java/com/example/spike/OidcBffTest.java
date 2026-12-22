@@ -370,6 +370,13 @@ class OidcBffTest {
                 .containsExactly("admin");
         assertThat(cognito.claimNames().scopes())
                 .containsExactly("openid", "profile", "email");
+        // A custom:tenant_id claim in the token wins over the
+        // configured default tenant (tenant isolation).
+        var otherTenant = cognito.map(Map.of(
+                "sub", "cog-2", "cognito:username", "erin",
+                "cognito:groups", List.of("users"),
+                "custom:tenant_id", "tenant-b"));
+        assertThat(otherTenant.tenant()).isEqualTo("tenant-b");
     }
 
     @Test
