@@ -244,7 +244,7 @@ class FormWorkPageTest {
     void pageSeedCrudValidateAndTenantIsolation() throws Exception {
         mockMvc.perform(as(get("/api/pages"), "olivia", "default"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.key=='slaDefinitionsPage')].version").value(1));
+                .andExpect(jsonPath("$.items[?(@.key=='slaDefinitionsPage')].version").value(1));
 
         mockMvc.perform(as(get("/api/pages/slaDefinitionsPage/data"), "olivia", "default"))
                 .andExpect(status().isOk())
@@ -280,7 +280,7 @@ class FormWorkPageTest {
         mockMvc.perform(as(put("/api/pages/httpPage"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name":"HTTP Page v2","components":[
+                                {"name":"HTTP Page v2","expectedVersion":1,"components":[
                                   {"id":"t","type":"datatable",
                                    "datasource":{"type":"static","options":[
                                      {"label":"One","value":1},{"label":"Two","value":2}]}}]}

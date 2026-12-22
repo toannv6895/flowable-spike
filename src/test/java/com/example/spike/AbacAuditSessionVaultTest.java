@@ -158,22 +158,30 @@ class AbacAuditSessionVaultTest {
         taskService.setVariable(task.getId(), "securityPolicyKey", key);
         taskService.setVariable(task.getId(), "initiator", "requester");
         try {
-            // Denied user: task hidden from inbox, claim/comment 403.
-            String deniedList = mockMvc.perform(get("/api/work/tasks")
+            // Unknown caller id: not in the tenant directory, so the
+            // Work gate refuses every verb (403) before ABAC runs.
+            mockMvc.perform(get("/api/work/tasks")
                             .header("X-User", "outsider")
+                            .header("X-Tenant", "default")
+                            .header("X-Groups", "access-forms"))
+                    .andExpect(status().isForbidden());
+            // Denied user (directory member, not a candidate): task
+            // hidden from inbox, claim/comment 403 by the ABAC rule.
+            String deniedList = mockMvc.perform(get("/api/work/tasks")
+                            .header("X-User", "manager1")
                             .header("X-Tenant", "default")
                             .header("X-Groups", "access-forms"))
                     .andExpect(status().isOk()).andReturn().getResponse()
                     .getContentAsString();
             assertThat(deniedList).doesNotContain(task.getId());
             mockMvc.perform(post("/api/work/tasks/" + task.getId() + "/claim")
-                            .header("X-User", "outsider")
+                            .header("X-User", "manager1")
                             .header("X-Tenant", "default")
                             .header("X-Groups", "access-forms"))
                     .andExpect(status().isForbidden());
             mockMvc.perform(post("/api/work/tasks/" + task.getId()
                                     + "/comments")
-                            .header("X-User", "outsider")
+                            .header("X-User", "manager1")
                             .header("X-Tenant", "default")
                             .header("X-Groups", "access-forms")
                             .contentType(MediaType.APPLICATION_JSON)

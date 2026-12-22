@@ -248,7 +248,10 @@ public class WorkspaceAppConfigService {
     /** Idempotent seed mounting; never overwrites an existing config. */
     private void seedSample() {
         String tenant = WorkspaceAppDefaults.DEFAULT_TENANT;
-        if (configs.findByTenantIdAndAppKey(tenant, WorkspaceAppDefaults.SEED_APP_KEY).isPresent()) {
+        var existing = configs.findByTenantIdAndAppKey(
+                tenant, WorkspaceAppDefaults.SEED_APP_KEY);
+        if (existing.isPresent()) {
+            relabelSeedDemoPage(existing.get());
             return;
         }
         List<WorkspaceAppPageMount> pages = List.of(
@@ -259,12 +262,43 @@ public class WorkspaceAppConfigService {
                 new WorkspaceAppPageMount("loanCasePage", "loan-case",
                         "Case khoản vay", "Loan case", 30, List.of()),
                 new WorkspaceAppPageMount("validationEventDemoPage", "validation-event",
-                        "Demo validation", "Validation demo", 40, List.of()));
+                        "Kiểm tra & sự kiện", "Validation demo", 40, List.of()));
         configs.save(new WorkspaceAppConfigEntity(tenant, WorkspaceAppDefaults.SEED_WORKSPACE_KEY,
                 WorkspaceAppDefaults.SEED_APP_KEY, true, WorkspaceAppDefaults.SEED_URL_SEGMENT,
                 WorkspaceAppDefaults.SEED_ICON, WorkspaceAppDefaults.DEFAULT_THEME,
                 WorkspaceAppDefaults.SEED_ORDER, codec.encodeStrings(List.of()),
                 codec.encodeStrings(List.of()), codec.encodePages(pages), 1, Instant.now()));
+    }
+
+    /**
+     * One-time seed relabel (finding form-page-qa-ui-5): databases seeded
+     * before the VI menu label was fixed still carry the exact old seed
+     * label; only that exact seed value is replaced, user edits stay.
+     */
+    private void relabelSeedDemoPage(WorkspaceAppConfigEntity config) {
+        List<WorkspaceAppPageMount> pages = codec.decodePages(config.getPagesJson());
+        boolean changed = false;
+        List<WorkspaceAppPageMount> relabelled = new ArrayList<>();
+        for (WorkspaceAppPageMount mount : pages) {
+            if ("validationEventDemoPage".equals(mount.pageKey())
+                    && "Demo validation".equals(mount.labelVi())) {
+                relabelled.add(new WorkspaceAppPageMount(mount.pageKey(),
+                        mount.urlSegment(), "Kiểm tra & sự kiện",
+                        mount.labelEn(), mount.order(),
+                        mount.accessPermissions()));
+                changed = true;
+            } else {
+                relabelled.add(mount);
+            }
+        }
+        if (changed) {
+            config.update(config.getWorkspaceKey(), config.isEnabled(),
+                    config.getUrlSegment(), config.getIcon(), config.getTheme(),
+                    config.getSortOrder(), config.getUsersAccessJson(),
+                    config.getGroupsAccessJson(),
+                    codec.encodePages(relabelled), Instant.now());
+            configs.save(config);
+        }
     }
 
     // --- helpers ---

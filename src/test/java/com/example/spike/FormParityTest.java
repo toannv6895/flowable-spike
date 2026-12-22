@@ -86,7 +86,7 @@ class FormParityTest {
               {"id":"al","type":"alert","level":"warning",
                "text":{"vi":"Cẩn thận","en":"Careful"}},
               {"id":"act1","type":"actionButton","label":{"vi":"Chạy script","en":"Run script"},
-               "action":{"kind":"script","script":"return 1;"}},
+               "action":{"kind":"script","script":"status='done'"}},
               {"id":"act2","type":"actionButton","triggerLabel":{"vi":"Gọi dịch vụ","en":"Call service"},
                "action":{"kind":"service","serviceKey":"customerService","operationKey":"lookupCustomer"}},
               {"id":"ch1","type":"chart","chartType":"bar",

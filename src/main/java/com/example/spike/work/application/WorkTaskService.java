@@ -1249,7 +1249,16 @@ public class WorkTaskService {
     public Map<String, Object> documents(String tenantId, String userId,
                                          Set<String> userGroups,
                                          String taskId) {
-        ResolvedTask resolved = resolve(tenantId, taskId);
+        ResolvedTask resolved;
+        try {
+            resolved = resolve(tenantId, taskId);
+        } catch (WorkException notOpen) {
+            // GEN-6 (wave4): reading documents is a read, not a change;
+            // a completed task keeps its documents readable for involved
+            // people (historicDetail gate), writes stay 409 via resolve.
+            return historicDocuments(tenantId, userId, userGroups, taskId,
+                    notOpen);
+        }
         enforce(tenantId, userId, userGroups, resolved.task(),
                 "task.document.view");
         requireInvolved(tenantId, userId, userGroups, resolved, true);
@@ -1300,10 +1309,81 @@ public class WorkTaskService {
                     new ContentService.LegacyFileCommand(folder.getId(),
                             name.trim(), bytes, url, contentType,
                             ContentConstants.ORIGIN_TASK, description));
+            searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
+                    taskId, null);
             return documentView(caller, item);
         } catch (ContentException e) {
             throw mapContent(e);
         }
+    }
+
+
+    /** GEN-6: historic task documents for involved readers only. */
+    private Map<String, Object> historicDocuments(String tenantId,
+            String userId, Set<String> userGroups, String taskId,
+            WorkException notOpen) {
+        HistoricTaskInstance historic = requireHistoricInvolved(tenantId,
+                userId, userGroups, taskId, notOpen);
+        ContentCaller caller = contentCaller(tenantId, userId, userGroups);
+        List<Map<String, Object>> items = contentService
+                .listTaskDocuments(caller.effectiveTenant(), historic.getId())
+                .stream().map(item -> documentView(caller, item)).toList();
+        return Map.of("items", items);
+    }
+
+    private HistoricTaskInstance requireHistoricInvolved(String tenantId,
+            String userId, Set<String> userGroups, String taskId,
+            WorkException notOpen) {
+        HistoricTaskInstance historic = historicTask(tenantId, taskId);
+        if (historic == null || historic.getEndTime() == null) {
+            throw notOpen;
+        }
+        String tenant = effectiveTenant(tenantId);
+        var resource = abacResources.forHistoricTask(tenant, historic);
+        if (!resource.policyKeys().isEmpty()) {
+            securityPolicies.enforcePermission(tenant, userId,
+                    effectiveGroups(tenant, userId, userGroups),
+                    resource.policyKeys(), "task.document.view", resource);
+        }
+        List<String> participants = new ArrayList<>();
+        List<String> candidateUsers = new ArrayList<>();
+        List<String> candidateGroups = new ArrayList<>();
+        try {
+            for (var link : historyService
+                    .getHistoricIdentityLinksForTask(historic.getId())) {
+                if (IdentityLinkType.PARTICIPANT.equals(link.getType())
+                        && link.getUserId() != null) {
+                    participants.add(link.getUserId());
+                }
+                if (IdentityLinkType.CANDIDATE.equals(link.getType())) {
+                    if (link.getUserId() != null) {
+                        candidateUsers.add(link.getUserId());
+                    }
+                    if (link.getGroupId() != null) {
+                        candidateGroups.add(link.getGroupId());
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Historic links best-effort; assignee/owner/completedBy
+            // below still gate, outsiders stay denied.
+        }
+        boolean involved = isAdmin(tenant, userId, userGroups)
+                || (userId != null && !userId.isBlank()
+                        && (userId.equals(historic.getAssignee())
+                                || userId.equals(historic.getOwner())
+                                || userId.equals(
+                                        effectiveCompletedBy(historic))
+                                || participants.contains(userId)
+                                || candidateUsers.contains(userId)
+                                || candidateGroups.stream().anyMatch(
+                                        effectiveGroups(tenant, userId,
+                                                userGroups)::contains)));
+        if (!involved) {
+            throw new WorkException(ErrorCodes.FORBIDDEN, 403,
+                    "You are not involved in this task");
+        }
+        return historic;
     }
 
     private Map<String, Object> documentView(ContentCaller caller,
@@ -2426,7 +2506,24 @@ public class WorkTaskService {
     public byte[] documentContent(String tenantId, String userId,
                                   Set<String> userGroups, String taskId,
                                   String documentId) {
-        ResolvedTask resolved = resolve(tenantId, taskId);
+        ResolvedTask resolved;
+        try {
+            resolved = resolve(tenantId, taskId);
+        } catch (WorkException notOpen) {
+            HistoricTaskInstance historic =
+                    requireHistoricInvolved(tenantId, userId, userGroups,
+                            taskId, notOpen);
+            ContentCaller caller =
+                    contentCaller(tenantId, userId, userGroups);
+            try {
+                return contentService.taskDocumentBytes(
+                        caller.effectiveTenant(), historic.getId(),
+                        documentId);
+            } catch (ContentException e) {
+                throw new WorkException(ErrorCodes.TASK_NOT_FOUND, 404,
+                        ProblemIds.TASK_NOT_FOUND, "Document not found");
+            }
+        }
         enforce(tenantId, userId, userGroups, resolved.task(),
                 "task.document.view");
         requireInvolved(tenantId, userId, userGroups, resolved, true);

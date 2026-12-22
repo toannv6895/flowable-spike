@@ -162,6 +162,37 @@ class EventRegistryRuntimeTest {
                 .variableValueEquals("loanId", loanId).count()).isEqualTo(1);
     }
 
+    /** Regression W3-CHAN-2: concurrent same dedupKey delivers once. */
+    @Test
+    void concurrentDuplicateDedupKeyDeliversOnce() throws Exception {
+        String loanId = "L-" + UUID.randomUUID();
+        String dedupKey = "dedup-conc-" + UUID.randomUUID();
+        Map<String, Object> payload = Map.of("loanId", loanId, "approvedBy", "olivia",
+                "amount", 1.0);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<EventRuntimeService.PublishResult>>();
+            for (int i = 0; i < 4; i++) {
+                futures.add(pool.submit(() -> runtimeService.publishInbound(
+                        TENANT, "loanInternalInbound", null, payload, dedupKey, "test")));
+            }
+            var results = new java.util.ArrayList<EventRuntimeService.PublishResult>();
+            for (var future : futures) {
+                results.add(future.get(60, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            assertThat(results.stream().filter(r -> "RECEIVED".equals(r.status())).count())
+                    .isEqualTo(1);
+            assertThat(results.stream().filter(r -> "DUPLICATE".equals(r.status())).count())
+                    .isEqualTo(3);
+        } finally {
+            pool.shutdownNow();
+        }
+        runAsyncJobs();
+        assertThat(processRuntime.createProcessInstanceQuery()
+                .processDefinitionKey("loanEventProcess")
+                .variableValueEquals("loanId", loanId).count()).isEqualTo(1);
+    }
+
     @Test
     void payloadValidationRejectsMissingCorrelationAndWrongType() {
         assertThatThrownBy(() -> runtimeService.publishInbound(TENANT, "loanInternalInbound",

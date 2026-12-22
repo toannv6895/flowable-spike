@@ -214,9 +214,9 @@ class DesignMustBatchTest {
         String processKey = "atomicProcess" + suffix;
         createWorkspaceApp(workspace, app);
         saveModeling(processKey, simpleProcessXml(processKey, "Review V1"));
-        designPost("/models", modelBody(workspace, app, "bpmn", processKey));
-        designPost("/models", modelBody(workspace, app, "form",
-                "missingForm" + suffix));
+        registerModel(workspace, app, "bpmn", processKey);
+        registerModel(workspace, app, "form",
+                "missingForm" + suffix);
 
         JsonNode result = packagePost(app, "/package/deploy", workspace);
         assertThat(result.path("status").asText()).isEqualTo("FAILED");
@@ -250,15 +250,17 @@ class DesignMustBatchTest {
                                 + "\"outcomes\":[{\"value\":\"submit\","
                                 + "\"primary\":true}]}"))
                 .andExpect(status().isOk());
-        designPost("/models", modelBody(workspace, app, "form", formKey));
-        designPost("/models", modelBody(workspace, app, "bpmn", processKey));
+        registerModel(workspace, app, "form", formKey);
+        registerModel(workspace, app, "bpmn", processKey);
 
         JsonNode v1 = packagePost(app, "/package/deploy", workspace);
         assertThat(v1.path("status").asText()).isEqualTo("DEPLOYED");
 
         // Break the process definition: snapshot still works, deploy
-        // fails after the form already redeployed.
-        saveModeling(processKey, "<bpmn:definitions><broken");
+        // fails after the form already redeployed. Saving over the
+        // existing definition requires its current version
+        // (overwrite protection is not opt-in).
+        saveModeling(processKey, "<bpmn:definitions><broken", 1);
         JsonNode v2 = packagePost(app, "/package/deploy", workspace);
         assertThat(v2.path("version").asInt()).isEqualTo(2);
         assertThat(v2.path("status").asText()).isEqualTo("ROLLED_BACK");
@@ -291,7 +293,7 @@ class DesignMustBatchTest {
         String processKey = "firstProcess" + suffix;
         createWorkspaceApp(workspace, app);
         saveModeling(processKey, "<bpmn:definitions><broken");
-        designPost("/models", modelBody(workspace, app, "bpmn", processKey));
+        registerModel(workspace, app, "bpmn", processKey);
 
         JsonNode result = packagePost(app, "/package/deploy", workspace);
         assertThat(result.path("status").asText()).isEqualTo("FAILED");
@@ -312,6 +314,11 @@ class DesignMustBatchTest {
     }
 
     private void saveModeling(String key, String xml) throws Exception {
+        saveModeling(key, xml, null);
+    }
+
+    private void saveModeling(String key, String xml,
+                              Integer expectedVersion) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("type", "bpmn");
         body.put("key", key);
@@ -325,6 +332,9 @@ class DesignMustBatchTest {
                         + "\"target\":\"review\"},{\"id\":\"f2\","
                         + "\"source\":\"review\",\"target\":\"end\"}]}"));
         body.put("xml", xml);
+        if (expectedVersion != null) {
+            body.put("expectedVersion", expectedVersion);
+        }
         mockMvc.perform(post(MODELING).header(USER, "olivia")
                         .header(TENANT, "default").header(GROUPS, WRITE)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -346,6 +356,36 @@ class DesignMustBatchTest {
                   </bpmn:process>
                 </bpmn:definitions>
                 """.formatted(key, taskName);
+    }
+
+    /**
+     * Registers a model into the app the way a client must now:
+     * saving a definition through the modeling/form API already
+     * auto-registers it in the default app (ensureModel), so
+     * assigning it here is a save over an existing registry model
+     * and requires the loaded version (expectedVersion); a model
+     * that does not exist yet is created without one.
+     */
+    private void registerModel(String workspace, String app, String type,
+                               String key) throws Exception {
+        MvcResult current = mockMvc.perform(
+                        get(DESIGN + "/models/" + key)
+                                .param("type", type)
+                                .header(USER, "olivia")
+                                .header(TENANT, "default")
+                                .header(GROUPS, WRITE))
+                .andReturn();
+        String body = modelBody(workspace, app, type, key);
+        if (current.getResponse().getStatus() == 200) {
+            int version = read(current).path("version").asInt();
+            body = body.substring(0, body.length() - 1)
+                    + ",\"expectedVersion\":" + version + "}";
+        } else {
+            assertThat(current.getResponse().getStatus())
+                    .as(current.getResponse().getContentAsString())
+                    .isEqualTo(404);
+        }
+        designPost("/models", body);
     }
 
     private String modelBody(String workspace, String app, String type,

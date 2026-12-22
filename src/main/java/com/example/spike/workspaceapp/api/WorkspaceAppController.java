@@ -3,6 +3,8 @@ package com.example.spike.workspaceapp.api;
 import java.util.Map;
 
 import com.example.spike.workspaceapp.application.WorkspaceAppConfigService;
+import com.example.spike.workspaceapp.domain.ErrorCodes;
+import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.application.WorkspaceAppRuntimeService;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
 import com.example.spike.modeling.application.ModelingAccessControl;
@@ -35,6 +37,34 @@ public class WorkspaceAppController {
     private final WorkspaceAppConfigService configService;
     private final WorkspaceAppRuntimeService runtimeService;
     private final ModelingAccessControl accessControl;
+    private com.example.spike.governance.application.GovernanceService
+            governance;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setGovernance(
+            com.example.spike.governance.application.GovernanceService
+                    governance) {
+        this.governance = governance;
+    }
+
+    /** App-permission gate for Design config (fail-closed, adv-2 class):
+     * viewer reads, edit writes, unassigned neither. Unknown app keeps
+     * the config service's 404. */
+    private void requireConfigPermission(
+            ModelingAccessControl.Identity identity, String appKey,
+            String permission) {
+        if (governance == null) {
+            return;
+        }
+        try {
+            governance.requireAppPermission(identity, null, appKey,
+                    permission);
+        } catch (com.example.spike.design.domain.DesignException e) {
+            if (e.getStatus() != 404) {
+                throw e;
+            }
+        }
+    }
 
     public WorkspaceAppController(WorkspaceAppConfigService configService,
                              WorkspaceAppRuntimeService runtimeService,
@@ -52,7 +82,11 @@ public class WorkspaceAppController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        return configService.getConfig(read(user, tenant, groups).effectiveTenant(), appKey);
+        var identity = read(user, tenant, groups);
+        requireConfigPermission(identity, appKey,
+                com.example.spike.governance.domain.GovernanceConstants
+                        .VIEW);
+        return configService.getConfig(identity.effectiveTenant(), appKey);
     }
 
     @PutMapping(ApiPaths.CONFIG)
@@ -62,7 +96,11 @@ public class WorkspaceAppController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
-        return configService.saveConfig(write(user, tenant, groups).effectiveTenant(),
+        var identity = write(user, tenant, groups);
+        requireConfigPermission(identity, appKey,
+                com.example.spike.governance.domain.GovernanceConstants
+                        .EDIT);
+        return configService.saveConfig(identity.effectiveTenant(),
                 appKey, body);
     }
 
@@ -73,7 +111,7 @@ public class WorkspaceAppController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        var identity = accessControl.identity(user, tenant, groups);
+        var identity = runtimeIdentity(user, tenant, groups);
         return runtimeService.listForUser(identity.effectiveTenant(),
                 identity.effectiveUser(), identity.groups());
     }
@@ -85,7 +123,7 @@ public class WorkspaceAppController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        var identity = accessControl.identity(user, tenant, groups);
+        var identity = runtimeIdentity(user, tenant, groups);
         return runtimeService.resolvePage(identity.effectiveTenant(),
                 identity.effectiveUser(), identity.groups(), appUrl, pageUrl);
     }
@@ -98,7 +136,7 @@ public class WorkspaceAppController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
-        var identity = accessControl.identity(user, tenant, groups);
+        var identity = runtimeIdentity(user, tenant, groups);
         Boolean favorite = body != null && body.hasNonNull(WorkspaceAppFields.FAVORITE)
                 ? body.get(WorkspaceAppFields.FAVORITE).asBoolean() : null;
         return runtimeService.setFavorite(identity.effectiveTenant(),
@@ -111,7 +149,7 @@ public class WorkspaceAppController {
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body) {
-        var identity = accessControl.identity(user, tenant, groups);
+        var identity = runtimeIdentity(user, tenant, groups);
         String appUrl = body == null ? null
                 : body.path(WorkspaceAppFields.APP_URL).asText(null);
         String pageUrl = body == null ? null
@@ -125,9 +163,24 @@ public class WorkspaceAppController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        var identity = accessControl.identity(user, tenant, groups);
+        var identity = runtimeIdentity(user, tenant, groups);
         return runtimeService.clearHomepage(identity.effectiveTenant(),
                 identity.effectiveUser());
+    }
+
+    /**
+     * Work runtime is per-user (favorites/homepage/access lists), so it is
+     * fail-closed: no X-User header means unauthenticated (403), never the
+     * shared 'system' user (finding form-page-qa-adversarial-2).
+     */
+    private ModelingAccessControl.Identity runtimeIdentity(
+            String user, String tenant, String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        if (identity.userId() == null || identity.userId().isBlank()) {
+            throw new WorkspaceAppException(ErrorCodes.FORBIDDEN, 403,
+                    "An authenticated user is required");
+        }
+        return identity;
     }
 
     private ModelingAccessControl.Identity read(String user, String tenant, String groups) {

@@ -95,8 +95,16 @@ public class WorkspaceAppRuntimeService {
         String tenant = WorkspaceAppConfigService.tenant(tenantId);
         String user = user(userId);
         Resolved resolved = requireVisiblePage(tenant, user, groups, appUrl, pageUrl);
-        JsonNode definition = pageDefinitions.getRequired(
-                tenant, resolved.mount().pageKey(), null);
+        JsonNode definition;
+        try {
+            definition = pageDefinitions.getRequired(
+                    tenant, resolved.mount().pageKey(), null);
+        } catch (RuntimeException e) {
+            // Mounted page without a definition yet: clean 404, never
+            // the page module's exception escaping as 500.
+            throw new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
+                    "Page '" + pageUrl + "' has no definition yet");
+        }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put(WorkspaceAppFields.APP, appView(tenant, resolved.config()));
         result.put(WorkspaceAppFields.PAGE,

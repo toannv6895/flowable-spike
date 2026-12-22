@@ -56,7 +56,7 @@ class FormHttpTest {
                         .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name":"HTTP Form v2",
+                                {"name":"HTTP Form v2","expectedVersion":1,
                                  "components":[{"id":"title","type":"text","variable":"title"},
                                                {"id":"amount","type":"number","variable":"amount"}],
                                  "outcomes":[{"value":"submit","primary":true},{"value":"cancel"}]}
@@ -87,7 +87,7 @@ class FormHttpTest {
         mockMvc.perform(get("/api/forms")
                         .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.key=='httpForm')].version").value(2));
+                .andExpect(jsonPath("$.items[?(@.key=='httpForm')].version").value(2));
 
         mockMvc.perform(delete("/api/forms/httpForm")
                         .header(USER, "olivia").header(TENANT, "default").header(GROUPS, ACCESS_FORMS))
@@ -404,15 +404,23 @@ class FormHttpTest {
 
     @Test
     void submitTenantIsolation404AndPermission403() throws Exception {
-        // Seed form exists only in the default tenant.
+        // The loanApplication seed materialises per tenant
+        // (EXP-W5-5 residual fix): another tenant submits against
+        // its own pristine seed v1, never the default tenant's.
+        // Custom-form cross-tenant 404 is covered in
+        // ExpW55FormSlaSeedTenantTest.
+        String otherTenant = "other-" + System.nanoTime();
         mockMvc.perform(post("/api/forms/loanApplication/submit")
-                        .header(USER, "mallory").header(TENANT, "other").header(GROUPS, ACCESS_FORMS)
+                        .header(USER, "mallory").header(TENANT, otherTenant).header(GROUPS, ACCESS_FORMS)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"reject\",\"variables\":{}}"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("reject"))
+                .andExpect(jsonPath("$.definitionVersion").value(1));
         mockMvc.perform(get("/api/forms/loanApplication/submissions")
-                        .header(USER, "mallory").header(TENANT, "other").header(GROUPS, ACCESS_FORMS))
-                .andExpect(status().isNotFound());
+                        .header(USER, "mallory").header(TENANT, otherTenant).header(GROUPS, ACCESS_FORMS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
         mockMvc.perform(post("/api/forms/loanApplication/submit")
                         .header(USER, "mallory").header(TENANT, "default").header(GROUPS, "users")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -487,9 +495,15 @@ class FormHttpTest {
     }
 
     @Test
-    void seedLoanApplicationExistsForDefaultTenantAndSystemIdentityIsAllowed() throws Exception {
-        // No identity headers at all = system, like the SLA module.
+    void seedLoanApplicationExistsForDefaultTenantAndNoIdentityIsForbidden()
+            throws Exception {
+        // Fail-closed (wave2 form-page-qa-adversarial-2): no identity
+        // headers grants nothing, like modeling/audit.
         mockMvc.perform(get("/api/forms/loanApplication"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/forms/loanApplication")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS, ACCESS_FORMS))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.key").value("loanApplication"))
                 .andExpect(jsonPath("$.version").value(1))

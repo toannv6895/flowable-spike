@@ -32,13 +32,13 @@ class DesignHttpTest {
 
     @Test
     void seedWorkspaceAppAndModelsVisible() throws Exception {
-        mockMvc.perform(get("/api/design/workspaces").header(TENANT, "default"))
+        mockMvc.perform(get("/api/design/workspaces").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.key=='default')].name").isNotEmpty());
-        mockMvc.perform(get("/api/design/apps?workspaceKey=default").header(TENANT, "default"))
+        mockMvc.perform(get("/api/design/apps?workspaceKey=default").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.key=='loanApp')].workspaceKey").value("default"));
-        mockMvc.perform(get("/api/design/models?appKey=loanApp").header(TENANT, "default"))
+        mockMvc.perform(get("/api/design/models?appKey=loanApp").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.key=='loanApplication')].type").value("form"))
                 .andExpect(jsonPath("$[?(@.key=='customerService')].type").value("service"))
@@ -51,17 +51,17 @@ class DesignHttpTest {
                 .andExpect(jsonPath("$[?(@.key=='loanInternalOutbound')].type").value("channel"))
                 .andExpect(jsonPath("$[?(@.key=='orderWebhookInbound')].refKey")
                         .value("orderWebhookInbound"));
-        mockMvc.perform(get("/api/design/models/customerOnboarding?type=bpmn").header(TENANT, "default"))
+        mockMvc.perform(get("/api/design/models/customerOnboarding?type=bpmn").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isNotEmpty());
     }
 
     @Test
     void modelFiltersByTypeAndQuery() throws Exception {
-        mockMvc.perform(get("/api/design/models?type=form").header(TENANT, "default"))
+        mockMvc.perform(get("/api/design/models?type=form").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.type!='form')]").isEmpty());
-        mockMvc.perform(get("/api/design/models?q=customer").header(TENANT, "default"))
+        mockMvc.perform(get("/api/design/models?q=customer").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.key=='customerService')]").isNotEmpty())
                 .andExpect(jsonPath("$[?(@.key=='loanApplication')]").isEmpty());
@@ -69,7 +69,7 @@ class DesignHttpTest {
 
     @Test
     void createModelVersionsAndRejectsUnknownType() throws Exception {
-        mockMvc.perform(post("/api/design/models").header(TENANT, "default")
+        mockMvc.perform(post("/api/design/models").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"key":"designTestForm","name":"Design Test Form","type":"form",
@@ -78,19 +78,19 @@ class DesignHttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(1))
                 .andExpect(jsonPath("$.refKey").value("designTestForm"));
-        mockMvc.perform(post("/api/design/models").header(TENANT, "default")
+        mockMvc.perform(post("/api/design/models").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"key":"designTestForm","name":"Design Test Form v2","type":"form",
+                                {"key":"designTestForm","name":"Design Test Form v2","type":"form","expectedVersion":1,
                                  "workspaceKey":"default","appKey":"loanApp"}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(2));
-        mockMvc.perform(get("/api/design/models/designTestForm?type=form").header(TENANT, "default"))
+        mockMvc.perform(get("/api/design/models/designTestForm?type=form").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Design Test Form v2"))
                 .andExpect(jsonPath("$.version").value(2));
-        mockMvc.perform(post("/api/design/models").header(TENANT, "default")
+        mockMvc.perform(post("/api/design/models").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"key":"badType","name":"Bad","type":"nope",
@@ -102,16 +102,16 @@ class DesignHttpTest {
 
     @Test
     void eventAndChannelModelsFilterAndCreate() throws Exception {
-        mockMvc.perform(get("/api/design/models?type=event").header(TENANT, "default"))
+        mockMvc.perform(get("/api/design/models?type=event").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.type!='event')]").isEmpty())
                 .andExpect(jsonPath("$[?(@.key=='loanApproved')]").isNotEmpty());
         mockMvc.perform(get("/api/design/models?type=channel&q=loanInternal")
-                        .header(TENANT, "default"))
+                        .header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.key=='loanInternalInbound')]").isNotEmpty())
                 .andExpect(jsonPath("$[?(@.key=='orderWebhookInbound')]").isEmpty());
-        mockMvc.perform(post("/api/design/models").header(TENANT, "default")
+        mockMvc.perform(post("/api/design/models").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"key":"designTestEvent","name":"Design Test Event","type":"event",
@@ -120,7 +120,7 @@ class DesignHttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type").value("event"))
                 .andExpect(jsonPath("$.refKey").value("designTestEvent"));
-        mockMvc.perform(post("/api/design/models").header(TENANT, "default")
+        mockMvc.perform(post("/api/design/models").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"key":"designTestChannel","name":"Design Test Channel",
@@ -132,19 +132,19 @@ class DesignHttpTest {
 
     @Test
     void tenantIsolationHidesSeedAndCreatedModels() throws Exception {
-        mockMvc.perform(get("/api/design/workspaces").header(TENANT, "other-tenant"))
+        mockMvc.perform(get("/api/design/workspaces").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "other-tenant"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
-        mockMvc.perform(get("/api/design/models").header(TENANT, "other-tenant"))
+        mockMvc.perform(get("/api/design/models").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "other-tenant"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
         mockMvc.perform(get("/api/design/models/loanApplication?type=form")
-                        .header(TENANT, "other-tenant"))
+                        .header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "other-tenant"))
                 .andExpect(status().isNotFound());
-        mockMvc.perform(get("/api/design/apps/loanApp").header(TENANT, "other-tenant"))
+        mockMvc.perform(get("/api/design/apps/loanApp").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "other-tenant"))
                 .andExpect(status().isNotFound());
         // Cannot attach a model to another tenant's workspace/app.
-        mockMvc.perform(post("/api/design/models").header(TENANT, "other-tenant")
+        mockMvc.perform(post("/api/design/models").header("X-User", "alice").header("X-Groups", "access-modeling-write").header(TENANT, "other-tenant")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"key":"sneaky","name":"Sneaky","type":"form",
