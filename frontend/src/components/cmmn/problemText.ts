@@ -1,6 +1,7 @@
 import { t as tr } from '../../i18n';
 import type { ModelingProblem } from '../../api/modeling';
 import type { CmmnGraph } from './model';
+import { safeProblemName } from '../errorText';
 
 /**
  * Plain-language text for a server validation problem: element name,
@@ -14,11 +15,11 @@ export function problemText(
   const quoted = [...(problem.message || '').matchAll(/'([^']+)'/g)]
     .map((match) => match[1]);
   const node = graph?.nodes.find((n) => quoted.includes(n.id));
-  // A quoted parser URI / long technical fragment is not an element
-  // name; never surface it as one.
-  const quotedName = quoted[0] && !quoted[0].includes('://')
-    && quoted[0].length <= 80 ? quoted[0] : '';
-  const name = node?.label || quotedName;
+  const name = node?.label || safeProblemName(quoted[0] || '');
+  // User-authored names/expressions may be quoted back; technical
+  // tokens (UUID/code/HTTP) never are (REG-RAWCODE).
+  const shown = (value?: string) => (value
+    && (safeProblemName(value) || value.includes('${')) ? value : name);
   const id = problem.id || '';
   if (id.includes('XML_SCHEMA')) {
     const line = problem.message?.match(/line[: ]+(\d+)/i)?.[1];
@@ -55,7 +56,7 @@ export function problemText(
   }
   if (id.includes('SECURITY_POLICY_NOT_FOUND')) {
     return tr('cmmn.problemSecurityPolicyNotFound',
-      [quoted[quoted.length - 1] || name]);
+      [shown(quoted[quoted.length - 1])]);
   }
   if (id.includes('APPLICABILITY_NOT_DISCRETIONARY')) {
     return tr('cmmn.problemApplicabilityNotDiscretionary', [name]);
@@ -88,45 +89,64 @@ export function problemText(
     return tr('cmmn.problemCaseRoles');
   }
   if (id.includes('SENTRY_CONDITION_INVALID')) {
-    return tr('cmmn.problemSentryCondition', [quoted[0] || name]);
+    return tr('cmmn.problemSentryCondition', [shown(quoted[0])]);
   }
   if (id.includes('SENTRY_BEAN_UNKNOWN')) {
-    return tr('cmmn.problemSentryBean', [quoted[0] || name]);
+    return tr('cmmn.problemSentryBean', [shown(quoted[0])]);
   }
   if (id.includes('SENTRY_VARIABLE_UNDECLARED')) {
-    return tr('cmmn.problemSentryVariable', [quoted[0] || name]);
+    return tr('cmmn.problemSentryVariable', [shown(quoted[0])]);
   }
   if (id.includes('SLA_REFERENCE_NOT_FOUND')) {
     return tr('cmmn.problemSlaNotFound',
-      [quoted[quoted.length - 1] || name]);
+      [shown(quoted[quoted.length - 1])]);
   }
   if (id.includes('FORM_REFERENCE_NOT_FOUND')) {
     return tr('cmmn.problemFormNotFound',
-      [quoted[quoted.length - 1] || name]);
+      [shown(quoted[quoted.length - 1])]);
+  }
+  if (id.includes('TASK_REFERENCE_KEY_BLANK')) {
+    return tr('cmmn.problemTaskReferenceKeyBlank', [name]);
+  }
+  if (id.includes('TASK_REFERENCE_EXPRESSION_INVALID')) {
+    return tr('cmmn.problemTaskReferenceExpressionInvalid', [name]);
+  }
+  if (id.includes('TASK_REFERENCE_UNSUPPORTED_ELEMENT')) {
+    return tr('cmmn.problemTaskReferenceUnsupported', [name]);
+  }
+  if (id.includes('DECISION_REFERENCE_CONFLICT')) {
+    return tr('cmmn.problemDecisionReferenceConflict', [name]);
+  }
+  if (id.includes('TASK_REFERENCE_CONFLICT')) {
+    return tr('cmmn.problemTaskReferenceConflict', [name]);
+  }
+  if (id.includes('AUDIT_TYPE_MISSING')) {
+    return tr('cmmn.problemAuditType', [name]);
   }
   if (id.includes('DECISION_SERVICE_DECISION_NOT_FOUND')) {
     return tr('cmmn.problemDecisionServiceDecisionNotFound',
-      [quoted[1] || name, quoted[2] || '']);
+      [shown(quoted[1]), shown(quoted[2])]);
   }
   if (id.includes('DECISION_SERVICE_EMPTY')) {
     return tr('cmmn.problemDecisionServiceEmpty',
-      [quoted[1] || quoted[quoted.length - 1] || name]);
+      [shown(quoted[1] || quoted[quoted.length - 1])]);
   }
   if (id.includes('DECISION_SERVICE_NOT_FOUND')) {
     return tr('cmmn.problemDecisionServiceNotFound',
-      [quoted[quoted.length - 1] || name]);
+      [shown(quoted[quoted.length - 1])]);
   }
   if (id.includes('CASE_SELF_REFERENCE')) {
     return tr('cmmn.problemCaseSelfReference',
-      [quoted[1] || name]);
+      [shown(quoted[1])]);
   }
   if (id.includes('REFERENCE_NOT_DEPLOYED')) {
     return tr('cmmn.problemReferenceNotDeployed',
-      [quoted[quoted.length - 1] || name]);
+      [shown(quoted[quoted.length - 1])]);
   }
   if (id.includes('REFERENCE_NOT_FOUND') || id.includes('NOT_FOUND')) {
+    // Humanized, never the raw reference key (IDREF23).
     return tr('cmmn.problemReferenceNotFound',
-      [quoted[quoted.length - 1] || name]);
+      [safeProblemName(quoted[quoted.length - 1] || '') || name]);
   }
   if (name) return tr('cmmn.problemNamed', [name]);
   return tr('cmmn.problemGeneric');
@@ -165,3 +185,4 @@ export function problemNodeId(
   return graph.nodes.find((node) => message.includes(`'${node.id}'`)
     || message.includes(`"${node.id}"`))?.id;
 }
+

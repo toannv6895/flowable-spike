@@ -279,3 +279,135 @@ describe('evaluate decision service', () => {
     expect(result.outputs).toEqual({ fee: 15 });
   });
 });
+
+import { evaluateDecisionTable } from './dmnLogic';
+
+describe('hit policy wave2 round1 (dmn-qa-adversarial-3/4, ui-2)', () => {
+  function table(hitPolicy: string, outputValues?: string[]) {
+    const model = defaultDmnModel('t', 'T');
+    const decision = model.decisions[0];
+    decision.hitPolicy = hitPolicy as never;
+    decision.inputs = [{
+      id: 'i1', label: 'Salary', expression: 'salary', typeRef: 'number',
+    }];
+    decision.outputs = [{
+      id: 'o1', label: 'Level', name: 'level', typeRef: 'string',
+      ...(outputValues ? { outputValues } : {}),
+    }];
+    decision.rules = [
+      { id: 'r1', inputEntries: ['>= 1000'], outputEntries: ['"LOW"'] },
+      { id: 'r2', inputEntries: ['>= 1000'], outputEntries: ['"HIGH"'] },
+      { id: 'r3', inputEntries: ['-'], outputEntries: ['"MANUAL"'] },
+    ];
+    return decision;
+  }
+
+  it('UNIQUE chồng rule và ANY khác output là lỗi, không lấy rule đầu', () => {
+    const unique = evaluateDecisionTable(table('UNIQUE'), { salary: 5000 });
+    expect(unique.outputs).toEqual({});
+    expect(unique.warnings).toContain('hitPolicyViolation:UNIQUE');
+    const any = evaluateDecisionTable(table('ANY'), { salary: 5000 });
+    expect(any.outputs).toEqual({});
+    expect(any.warnings).toContain('hitPolicyViolation:ANY');
+  });
+
+  it('PRIORITY/OUTPUT ORDER theo outputValues, thiếu thì cảnh báo', () => {
+    const priority = evaluateDecisionTable(
+      table('PRIORITY', ['"HIGH"', '"LOW"', '"MANUAL"']), { salary: 5000 },
+    );
+    expect(priority.outputs).toEqual({ level: 'HIGH' });
+    const order = evaluateDecisionTable(
+      table('OUTPUT ORDER', ['"HIGH"', '"LOW"', '"MANUAL"']),
+      { salary: 5000 },
+    );
+    expect(order.outputs).toEqual([
+      { level: 'HIGH' }, { level: 'LOW' }, { level: 'MANUAL' },
+    ]);
+    const missing = evaluateDecisionTable(table('PRIORITY'), { salary: 5000 });
+    expect(missing.outputs).toEqual({});
+    expect(missing.warnings).toContain('outputValuesMissing:PRIORITY');
+  });
+
+  it('thiếu biến đầu vào: không khớp catch-all, có missingInput', () => {
+    const result = evaluateDecisionTable(table('FIRST'), {});
+    expect(result.outputs).toEqual({});
+    expect(result.warnings).toContain('missingInput:salary');
+    expect(result.warnings).toContain('noResult:t');
+    const invalid = evaluateDecisionTable(table('FIRST'), { salary: 'abc' });
+    expect(invalid.warnings).toContain('invalidInput:salary');
+  });
+
+  it('chuỗi rỗng/padding ở cột bắt buộc: invalidInput, không APPROVE', () => {
+    const model = defaultDmnModel('t', 'T');
+    const decision = model.decisions[0];
+    decision.hitPolicy = 'FIRST' as never;
+    decision.inputs = [
+      { id: 'i1', label: 'Salary', expression: 'salary', typeRef: 'number' },
+      { id: 'i2', label: 'Risk', expression: 'riskTier', typeRef: 'string' },
+    ];
+    decision.outputs = [{
+      id: 'o1', label: 'Decision', name: 'decision', typeRef: 'string',
+    }];
+    decision.rules = [
+      {
+        id: 'r1', inputEntries: ['>= 1000', '!= "HIGH"'],
+        outputEntries: ['"APPROVE"'],
+      },
+      { id: 'r2', inputEntries: ['-', '-'], outputEntries: ['"MANUAL"'] },
+    ];
+    expect(evaluateDecisionTable(decision, { salary: 5000, riskTier: 'LOW' })
+      .outputs).toEqual({ decision: 'APPROVE' });
+    for (const riskTier of ['', '   ', ' HIGH ', '\u00a0HIGH\u00a0',
+      '\u2003HIGH\u2003', '\u00a0\u00a0', '\u200b', '\u200bHIGH',
+      '\ufeffHIGH', 'HIGH\u202f', '\u3000LOW']) {
+      const result = evaluateDecisionTable(
+        decision, { salary: 5000, riskTier });
+      expect(result.outputs).toEqual({});
+      expect(result.warnings).toContain('invalidInput:riskTier');
+    }
+    expect(evaluateDecisionTable(
+      decision, { salary: 5000, riskTier: 'LOW RISK' }).outputs)
+      .toEqual({ decision: 'APPROVE' });
+    for (const salary of [' 5000 ', '\u00a05000']) {
+      const padded = evaluateDecisionTable(
+        decision, { salary, riskTier: 'LOW' });
+      expect(padded.outputs).toEqual({});
+      expect(padded.warnings).toContain('invalidInput:salary');
+    }
+  });
+
+  it('outputValues roundtrip qua XML', () => {
+    const decision = table('PRIORITY', ['"HIGH"', '"LOW"', '"MANUAL"']);
+    const xml = dmnContentToXml(decision, 't', 'T');
+    expect(xml).toContain('<outputValues>');
+    const parsed = dmnXmlToContent(xml);
+    expect(parsed?.outputs[0].outputValues)
+      .toEqual(['"HIGH"', '"LOW"', '"MANUAL"']);
+  });
+});
+
+describe('fresh-vote round1: chuỗi số được ép kiểu (adversarial-1)', () => {
+  it('"150" khớp >= 100, "75" không khớp vì so số không so chữ', () => {
+    const model = defaultDmnModel('t', 'T');
+    const decision = model.decisions[0];
+    decision.hitPolicy = 'FIRST' as never;
+    decision.inputs = [{
+      id: 'i1', label: 'Amount', expression: 'amount', typeRef: 'number',
+    }];
+    decision.outputs = [{
+      id: 'o1', label: 'Level', name: 'level', typeRef: 'string',
+    }];
+    decision.rules = [
+      { id: 'r1', inputEntries: ['>= 100'], outputEntries: ['"BIG"'] },
+      { id: 'r2', inputEntries: ['>= 50'], outputEntries: ['"MED"'] },
+      { id: 'r3', inputEntries: ['< 50'], outputEntries: ['"SMALL"'] },
+    ];
+    expect(evaluateDecisionTable(decision, { amount: '150' }).outputs)
+      .toEqual({ level: 'BIG' });
+    expect(evaluateDecisionTable(decision, { amount: '75' }).outputs)
+      .toEqual({ level: 'MED' });
+    const invalid = evaluateDecisionTable(decision, { amount: 'abc' });
+    expect(invalid.outputs).toEqual({});
+    expect(invalid.warnings).toContain('invalidInput:amount');
+  });
+});

@@ -737,7 +737,8 @@ export const SR_CMMN_MODDLE = {
     ],
   }, {
     // Extension delegate serviceRegistryTask đọc thật khi chạy.
-    name: tr('common.service'), superClass: ['Element'],
+    // Tên type moddle là literal XML, không i18n (sr:Service).
+    name: 'Service', superClass: ['Element'],
     properties: [
       { name: 'key', isAttr: true, type: 'String' },
       { name: 'operation', isAttr: true, type: 'String' },
@@ -754,7 +755,7 @@ export const SR_CMMN_MODDLE = {
 
 // form:reference / sla:reference là extension form + SLA runtime đọc.
 export const FORM_CMMN_MODDLE = {
-  name: tr('common.form'), prefix: 'form', uri: 'http://example.com/form',
+  name: 'Form', prefix: 'form', uri: 'http://example.com/form',
   xml: { tagAlias: 'lowerCase' }, associations: [],
   types: [{
     name: 'Reference', superClass: ['Element'],
@@ -808,7 +809,7 @@ export const FLOWABLE_CMMN_MODDLE = {
     },
     {
       // cmmn:Task + flowable:type phân biệt service/script/http task.
-      name: tr('common.task'), extends: ['cmmn:Task'],
+      name: 'Task', extends: ['cmmn:Task'],
       properties: [
         { name: 'type', isAttr: true, type: 'String' },
         { name: 'class', isAttr: true, type: 'String' },
@@ -835,7 +836,7 @@ export const FLOWABLE_CMMN_MODDLE = {
       properties: [{ name: 'body', isBody: true, type: 'String' }],
     },
     {
-      name: tr('common.script'), superClass: ['Element'],
+      name: 'Script', superClass: ['Element'],
       properties: [{ name: 'body', isBody: true, type: 'String' }],
     },
     {
@@ -857,7 +858,7 @@ export const FLOWABLE_CMMN_MODDLE = {
     {
       // flowable:field của http task (requestMethod/requestUrl/...),
       // dạng attr stringValue/expression mà converter engine đọc.
-      name: tr('common.field'), superClass: ['Element'],
+      name: 'Field', superClass: ['Element'],
       properties: [
         { name: 'name', isAttr: true, type: 'String' },
         { name: 'stringValue', isAttr: true, type: 'String' },

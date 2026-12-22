@@ -123,6 +123,58 @@ describe('cmmn problem text', () => {
     }
   });
 
+  it('sr conflict, blank key and audit type are plain language', () => {
+    const conflict = problemText({
+      id: 'CMMN_TASK_REFERENCE_CONFLICT', severity: 'error',
+      message: "Task 't1' is both a notification task and a "
+        + 'decision task; choose one',
+    });
+    expect(conflict).toContain('một loại');
+    expect(conflict).not.toContain('CMMN_');
+    const blank = problemText({
+      id: 'CMMN_TASK_REFERENCE_KEY_BLANK', severity: 'error',
+      message: "Task 't1' has a blank notification key",
+    });
+    expect(blank).toContain('chưa chọn');
+    expect(blank).not.toContain('hai loại');
+    const audit = problemText({
+      id: 'CMMN_AUDIT_TYPE_MISSING', severity: 'error',
+      message: "Audit task 't1' has no audit type",
+    });
+    expect(audit).toContain('loại kiểm toán');
+    expect(audit).not.toContain('CMMN_');
+    // IDREF18/22/23 + raw key humanized without a graph label.
+    const expr = problemText({
+      id: 'CMMN_TASK_REFERENCE_EXPRESSION_INVALID',
+      severity: 'error',
+      message: "Task 't1' notification key '${notifKey' is not "
+        + 'a valid expression',
+    });
+    expect(expr).toContain('biểu thức');
+    expect(expr).not.toContain('CMMN_');
+    const unsupported = problemText({
+      id: 'CMMN_TASK_REFERENCE_UNSUPPORTED_ELEMENT',
+      severity: 'error',
+      message: "Task 't1' (humanTask) carries a reference",
+    });
+    expect(unsupported).toContain('chuyển tham chiếu');
+    const decisionConflict = problemText({
+      id: 'CMMN_DECISION_REFERENCE_CONFLICT', severity: 'error',
+      message: "Task 't1' references both a decision table and "
+        + 'a decision service; choose one',
+    });
+    expect(decisionConflict).toContain('bảng quyết định');
+    expect(decisionConflict).not.toContain('kiểm toán');
+    const ghost = problemText({
+      id: 'CMMN_NOTIFICATION_REFERENCE_NOT_FOUND',
+      severity: 'error',
+      message: "Task 't1' notification 'missingNotification' "
+        + 'does not exist in this tenant',
+    });
+    expect(ghost).not.toContain('missingNotification');
+    expect(ghost).toContain('Missing Notification');
+  });
+
   it('xml parser error becomes plain language with position', () => {
     const text = friendlyErrorText(
       'unparsable content <broken detected line: 0 column: 18 nested error: unclosed tag');

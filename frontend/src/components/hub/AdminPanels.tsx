@@ -4,7 +4,7 @@ import { Button, Input, Tag } from 'antd';
 import { ReloadOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
-import { IconBtn, Pager, toastError, toastSuccess } from '../ui';
+import { Pager, toastError, toastSuccess } from '../ui';
 import { PAGE_SIZE, clampPage, pageSlice } from '../pagination';
 import { HubIdentity, HubIndexStatus, hubApi } from './api';
 import { AuditSearchPanel } from '../audit/AuditSearchPanel';
@@ -56,9 +56,9 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
           loading={rebuilding} onClick={rebuild}>
           {tr('hub.rebuild')}
         </Button>
-        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
-          <ReloadOutlined aria-hidden />
-        </IconBtn>
+        <button type="button" className="btn secondary hub-refresh" onClick={() => setNonce((n) => n + 1)}>
+          <ReloadOutlined aria-hidden /> {tr('hub.reload')}
+        </button>
       </div>
       <HubError error={error} />
       {status && <h4>{tr('hub.indexCurrent')}</h4>}
@@ -157,9 +157,9 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
         <Input className="hub-search" placeholder={tr('hub.searchIdentity')} aria-label={tr('hub.searchIdentity')}
           prefix={<SearchOutlined aria-hidden />} value={query}
           onChange={(event) => { setQuery(event.target.value); setUserPage(0); setGroupPage(0); }} />
-        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
-          <ReloadOutlined aria-hidden />
-        </IconBtn>
+        <button type="button" className="btn secondary hub-refresh" onClick={() => setNonce((n) => n + 1)}>
+          <ReloadOutlined aria-hidden /> {tr('hub.reload')}
+        </button>
       </div>
       <HubError error={error} />
       {data && (

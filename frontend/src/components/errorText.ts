@@ -115,6 +115,9 @@ export function friendlyErrorText(text: string): string {
   if (/you do not have permission for this action/i.test(bare)) {
     return statusFallback(403);
   }
+  if (/admin or access-identity-admin group required/i.test(bare)) {
+    return statusFallback(403);
+  }
   // Hub server phrases (older rows / no errorCode): same plain
   // locale text as the errorCode mapping above.
   if (/process instance is suspended/i.test(bare)) {
@@ -163,6 +166,19 @@ export function friendlyErrorText(text: string): string {
     return line != null && column != null
       ? tr('cmmn.xmlSchemaInvalidAt', [line, column])
       : tr('cmmn.xmlSchemaInvalid');
+  }
+  // Moddle/diagram internals ("unknown type <sr:Service>") are never
+  // user language: plain sentence saying the model could not be
+  // read, check the marked elements and retry (ui-2, NN/g #9).
+  if (/no auditType|no audit type/i.test(text)) {
+    return tr('common.auditTypeMissing');
+  }
+  if (/sr:service|SERVICE_NOT_CONFIGURED|no service or operation/i
+    .test(text)) {
+    return tr('common.serviceNotConfigured');
+  }
+  if (/unknown type\s*</i.test(text)) {
+    return tr('common.invalidData');
   }
   // Deploy blocked/failed carries the model key and raw validation
   // wording (expression text, positions): one plain locale sentence,
@@ -215,6 +231,54 @@ export function friendlyErrorText(text: string): string {
   // câu chung thay vì hiện mảnh vỡ.
   if (!cleaned || /^[:;,.—-]+$/.test(cleaned)) return statusFallback();
   return cleaned;
+}
+
+/**
+ * Display name for a problem's element/reference, or '' when the raw
+ * token is technical detail (UUID, SCREAMING_SNAKE code, HTTP/status,
+ * URL, expression, overlong id) that must never reach the screen
+ * (sổ tay §2, REG-RAWCODE). Normal keys are humanized to words.
+ */
+export function safeProblemName(raw: string): string {
+  const value = (raw || '').trim();
+  if (!value || value.length > 60) return '';
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    .test(value)) return '';
+  if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(value)) return '';
+  if (/^(?:https?:\/\/|www\.)/i.test(value)) return '';
+  if (/^HTTP\s*\d{1,3}$/i.test(value) || /^\d{3}$/.test(value)) return '';
+  if (/[${}<>]/.test(value)) return '';
+  return value.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[-_]+/g, ' ')
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
+export interface ModelingProblemLike {
+  id?: string;
+  severity?: string;
+  message?: string;
+}
+
+/**
+ * Plain-language text for a modeling validation problem when the
+ * caller has no graph to name the element (shared ProblemsList):
+ * mapped by problem class to a localized sentence with the fix —
+ * never the raw problem code, backend message, UUID or HTTP status
+ * (sổ tay §2/§13, ERR-012). Editors with a graph use their own
+ * problemText for the element-named variant.
+ */
+export function modelingProblemText(problem: ModelingProblemLike): string {
+  const id = problem.id || '';
+  if (id.includes('DECISION_SERVICE') && id.includes('NOT_FOUND')) {
+    return tr('common.problemDecisionServiceNotFound');
+  }
+  if (id.includes('NOTIFICATION') && id.includes('NOT_FOUND')) {
+    return tr('common.problemNotificationNotFound');
+  }
+  if (id.includes('REFERENCE_NOT_FOUND') || id.includes('NOT_FOUND')) {
+    return tr('common.problemReferenceNotFound');
+  }
+  return tr('common.problemGeneric');
 }
 
 interface ErrorLike {

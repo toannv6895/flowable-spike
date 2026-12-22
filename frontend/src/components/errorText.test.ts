@@ -37,6 +37,13 @@ describe('friendlyErrorText', () => {
     expect(toast).not.toMatch(/boundary|errorCode|customerOnboarding/);
   });
 
+  it('không lộ unknown type moddle thô (ui-2)', () => {
+    expect(friendlyErrorText('unknown type <sr:Service>'))
+      .not.toContain('sr:Service');
+    expect(friendlyError(new Error('unknown type <flowable:Field>')))
+      .not.toContain('unknown type');
+  });
+
   it('không lộ UUID thô', () => {
     expect(friendlyErrorText(
       'Scope 3f6b2c1e-1234-4abc-9def-0123456789ab không tồn tại.'))

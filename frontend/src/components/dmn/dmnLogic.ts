@@ -27,6 +27,8 @@ export interface DmnOutput {
   /** Tên biến kết quả, vd `approved`. */
   name: string;
   typeRef: string;
+  /** Giá trị theo thứ tự ưu tiên giảm dần (PRIORITY/OUTPUT ORDER). */
+  outputValues?: string[];
 }
 
 export interface DmnRule {
@@ -71,12 +73,12 @@ export function defaultDmnContent(): DmnContent {
       },
       {
         id: 'rule_2',
-        inputEntries: ['>= 3000', ''],
+        inputEntries: ['>= 3000', '-'],
         outputEntries: ['true', '"manualReview"'],
       },
       {
         id: 'rule_3',
-        inputEntries: ['', ''],
+        inputEntries: ['-', '-'],
         outputEntries: ['false', '"rejected"'],
       },
     ],
@@ -97,12 +99,19 @@ export function normalizeDmnContent(raw: unknown): DmnContent | null {
     expression: String(input.expression ?? ''),
     typeRef: String(input.typeRef ?? 'string'),
   }));
-  const outputs = (record.outputs as Record<string, unknown>[]).map((output, i) => ({
-    id: String(output.id ?? `output_${i + 1}`),
-    label: String(output.label ?? ''),
-    name: String(output.name ?? ''),
-    typeRef: String(output.typeRef ?? 'string'),
-  }));
+  const outputs = (record.outputs as Record<string, unknown>[]).map((output, i) => {
+    const values = Array.isArray(output.outputValues)
+      ? (output.outputValues as unknown[]).map(String)
+        .map((v) => v.trim()).filter(Boolean)
+      : [];
+    return {
+      id: String(output.id ?? `output_${i + 1}`),
+      label: String(output.label ?? ''),
+      name: String(output.name ?? ''),
+      typeRef: String(output.typeRef ?? 'string'),
+      ...(values.length > 0 ? { outputValues: values } : {}),
+    };
+  });
   const rules = (record.rules as Record<string, unknown>[]).map((rule, i) => ({
     id: String(rule.id ?? `rule_${i + 1}`),
     inputEntries: padEntries(rule.inputEntries, inputs.length),
@@ -164,11 +173,7 @@ export function dmnContentToXml(
     );
   }
   for (const output of content.outputs) {
-    lines.push(
-      `      <output id="${escapeXml(output.id)}" label="${escapeXml(output.label)}"`
-        + ` name="${escapeXml(output.name)}"`
-        + ` typeRef="${escapeXml(output.typeRef || 'string')}"/>`,
-    );
+    lines.push(...outputXmlLines(output, '      '));
   }
   for (const rule of content.rules) {
     lines.push(`      <rule id="${escapeXml(rule.id)}">`);
@@ -190,6 +195,22 @@ export function dmnContentToXml(
   }
   lines.push('    </decisionTable>', '  </decision>', '</definitions>', '');
   return lines.join('\n');
+}
+
+/** Dòng <output> kèm <outputValues> khi có thứ tự ưu tiên. */
+function outputXmlLines(output: DmnOutput, indent: string): string[] {
+  const head = `${indent}<output id="${escapeXml(output.id)}"`
+    + ` label="${escapeXml(output.label)}" name="${escapeXml(output.name)}"`
+    + ` typeRef="${escapeXml(output.typeRef || 'string')}"`;
+  const values = (output.outputValues ?? []).filter((v) => v.trim());
+  if (values.length === 0) return [`${head}/>`];
+  return [
+    `${head}>`,
+    `${indent}  <outputValues>`,
+    `${indent}    <text>${escapeXmlText(values.join(', '))}</text>`,
+    `${indent}  </outputValues>`,
+    `${indent}</output>`,
+  ];
 }
 
 function unescapeXml(value: string): string {
@@ -238,12 +259,17 @@ function parseDecisionTableBlock(xml: string): DmnContent | null {
     });
   }
   const outputs: DmnOutput[] = [];
-  for (const match of xml.matchAll(/<output\b([^>]*?)(?:\/>|>[\s\S]*?<\/output>)/g)) {
+  for (const match of xml.matchAll(/<output\b([^>]*?)(?:\/>|>([\s\S]*?)<\/output>)/g)) {
+    const valuesBlock = /<outputValues\b[^>]*>([\s\S]*?)<\/outputValues>/
+      .exec(match[2] ?? '')?.[1] ?? '';
+    const values = splitTopLevel(textOf(valuesBlock))
+      .map((v) => v.trim()).filter(Boolean);
     outputs.push({
       id: attr(match[1], 'id') || nextDmnId('output'),
       label: attr(match[1], 'label'),
       name: attr(match[1], 'name'),
       typeRef: attr(match[1], 'typeRef') || 'string',
+      ...(values.length > 0 ? { outputValues: values } : {}),
     });
   }
   const rules: DmnRule[] = [];
@@ -281,11 +307,22 @@ export function dmnLocalProblems(content: DmnContent): string[] {
       problems.push(tr('dmn.inputIsMissingAnExpression', [i + 1, input.label || input.id]));
     }
   });
+  content.rules.forEach((rule, i) => {
+    if (rule.inputEntries.some((entry) => !entry.trim())) {
+      problems.push(tr('dmn.emptyInputEntry', [i + 1]));
+    }
+  });
   content.outputs.forEach((output, i) => {
     if (!output.name.trim()) {
       problems.push(tr('dmn.outputIsMissingAVariableName', [i + 1, output.label || output.id]));
     }
   });
+  if ((content.hitPolicy === 'PRIORITY'
+      || content.hitPolicy === 'OUTPUT ORDER')
+    && content.outputs.length > 0
+    && !(content.outputs[0].outputValues?.length)) {
+    problems.push(tr('dmn.outputValuesMissing', [content.hitPolicy]));
+  }
   return problems;
 }
 
@@ -547,7 +584,7 @@ export function addDecision(
     inputs: [{ id: nextDmnId('input'), label: tr('common.input'), expression: '', typeRef: 'string' }],
     outputs: [{ id: nextDmnId('output'), label: tr('common.output'), name: '', typeRef: 'string' }],
     rules: [{
-      id: nextDmnId('rule'), inputEntries: [''], outputEntries: [''],
+      id: nextDmnId('rule'), inputEntries: ['-'], outputEntries: [''],
     }],
   };
   const next = ensureDrd({
@@ -674,11 +711,7 @@ function decisionTableXml(decision: DmnDecision, indent: string): string[] {
     );
   }
   for (const output of decision.outputs) {
-    lines.push(
-      `${indent}  <output id="${escapeXml(output.id)}"`
-        + ` label="${escapeXml(output.label)}" name="${escapeXml(output.name)}"`
-        + ` typeRef="${escapeXml(output.typeRef || 'string')}"/>`,
-    );
+    lines.push(...outputXmlLines(output, `${indent}  `));
   }
   for (const rule of decision.rules) {
     lines.push(`${indent}  <rule id="${escapeXml(rule.id)}">`);
@@ -1146,20 +1179,85 @@ export interface DecisionEvaluation {
   matchedRuleIds: string[];
   /** Output của decision (object, hoặc list với COLLECT/RULE ORDER...). */
   outputs: Record<string, unknown> | Record<string, unknown>[];
+  /** missingInput:/invalidInput:/noResult:/hitPolicyViolation: markers. */
+  warnings: string[];
 }
 
+/**
+ * One explicit blank/padding definition shared with the backend
+ * (DmnRuntimeService.isBlankOrPadded): empty, or a leading/trailing
+ * character that looks blank when pasting real data -- control/space
+ * chars, every Unicode White_Space character (NBSP, em-space, narrow
+ * NBSP, ideographic space, NEL, line/paragraph separators) and the
+ * invisible format chars ZWSP/word-joiner/BOM. JS trim covers only
+ * part of this set (it misses ZWSP/BOM), which let padded "HIGH"
+ * slip past a != rule into APPROVE (wave-2 retest-2 reopen).
+ * Internal characters are untouched ("LOW RISK" stays valid);
+ * ZWNJ/ZWJ are meaningful joiners, deliberately not padding.
+ */
+const INVISIBLE_EDGE_PADDING =
+  /^[\u0000-\u0020\u0085\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\u2060\ufeff]|[\u0000-\u0020\u0085\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\u2060\ufeff]$/;
+
+function isBlankOrPaddedValue(value: string): boolean {
+  return value === '' || INVISIBLE_EDGE_PADDING.test(value);
+}
+
+function normalizeEntry(entry: string): string {
+  return entry.trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * Evaluate một bảng theo đúng hit policy DMN (docs Flowable): UNIQUE
+ * chồng rule và ANY khác output là lỗi (kết quả rỗng + warning),
+ * PRIORITY/OUTPUT ORDER xếp theo outputValues, thiếu biến đầu vào
+ * thì không rule nào khớp (như engine) kèm warning missingInput.
+ */
 export function evaluateDecisionTable(
   decision: DmnDecision, variables: Record<string, unknown>,
 ): DecisionEvaluation {
+  const warnings: string[] = [];
   const inputsUsed: Record<string, unknown> = {};
   const actuals = decision.inputs.map((input) => {
-    const value = lookupVariable(variables, input.expression);
+    const raw = lookupVariable(variables, input.expression);
+    // String form of the declared type ("150", "true") is coerced
+    // before matching, like the engine path; comparing text against
+    // a numeric rule silently matched nothing (adversarial-1).
+    const value = input.typeRef === 'number' && typeof raw === 'string'
+      && /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw)
+      : input.typeRef === 'boolean' && (raw === 'true' || raw === 'false')
+        ? raw === 'true' : raw;
     inputsUsed[input.expression || input.id] = value ?? null;
+    const variable = input.expression.trim()
+      .replace(/^\$\{([\s\S]*)\}$/, '$1').trim();
+    // Blank/padded strings fail closed like the engine path: ""
+    // is not a value and " HIGH " must not slip past != "HIGH".
+    const blankOrPadded = typeof value === 'string'
+      && isBlankOrPaddedValue(value);
+    if (value === undefined) {
+      warnings.push(`missingInput:${variable || input.id}`);
+    } else if (value === null) {
+      warnings.push(`missingInput:${variable || input.id}`);
+    } else if (blankOrPadded
+      || (input.typeRef === 'number'
+        && typeof value !== 'number'
+        && !(typeof value === 'string'
+          && /^-?\d+(\.\d+)?$/.test(value)))
+      || (input.typeRef === 'string' && typeof value !== 'string')
+      || (input.typeRef === 'boolean' && typeof value !== 'boolean'
+        && value !== 'true' && value !== 'false')) {
+      warnings.push(`invalidInput:${variable || input.id}`);
+    }
     return value;
   });
-  const matched = decision.rules.filter((rule) => rule.inputEntries.every(
-    (entry, i) => matchUnaryTest(entry, actuals[i], variables),
-  ));
+  // Fail closed like the engine path: missing/null/wrong-typed
+  // required input never falls through a catch-all.
+  const hasBadInput = warnings.some((w) => w.startsWith('missingInput:')
+    || w.startsWith('invalidInput:'));
+  const matched = hasBadInput ? [] : decision.rules.filter(
+    (rule) => rule.inputEntries.every(
+      (entry, i) => matchUnaryTest(entry, actuals[i], variables),
+    ),
+  );
   const toOutput = (rule: DmnRule): Record<string, unknown> => {
     const output: Record<string, unknown> = {};
     decision.outputs.forEach((column, i) => {
@@ -1169,35 +1267,78 @@ export function evaluateDecisionTable(
     });
     return output;
   };
+  const outputValues = decision.outputs[0]?.outputValues ?? [];
+  const rank = (rule: DmnRule): number => {
+    const entry = normalizeEntry(rule.outputEntries[0] ?? '');
+    const index = outputValues
+      .findIndex((value) => normalizeEntry(value) === entry);
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
   let outputs: DecisionEvaluation['outputs'];
-  if (decision.hitPolicy === 'COLLECT' && decision.aggregation
+  let effective = matched;
+  if (matched.length === 0) {
+    warnings.push(`noResult:${decision.id}`);
+    outputs = ['COLLECT', 'RULE ORDER', 'OUTPUT ORDER']
+      .includes(decision.hitPolicy) ? [] : {};
+    effective = [];
+  } else if (decision.hitPolicy === 'UNIQUE' && matched.length > 1) {
+    warnings.push('hitPolicyViolation:UNIQUE');
+    outputs = {};
+  } else if (decision.hitPolicy === 'ANY' && matched.length > 1
+    && matched.some((rule) => JSON.stringify(toOutput(rule))
+      !== JSON.stringify(toOutput(matched[0])))) {
+    warnings.push('hitPolicyViolation:ANY');
+    outputs = {};
+  } else if (decision.hitPolicy === 'PRIORITY') {
+    if (outputValues.length === 0) {
+      warnings.push('outputValuesMissing:PRIORITY');
+      outputs = {};
+      effective = [];
+    } else {
+      const chosen = [...matched].sort((a, b) => rank(a) - rank(b))[0];
+      outputs = toOutput(chosen);
+      effective = [chosen];
+    }
+  } else if (decision.hitPolicy === 'OUTPUT ORDER') {
+    if (outputValues.length === 0) {
+      warnings.push('outputValuesMissing:OUTPUT ORDER');
+      outputs = [];
+      effective = [];
+    } else {
+      effective = [...matched].sort((a, b) => rank(a) - rank(b));
+      outputs = effective.map(toOutput);
+    }
+  } else if (decision.hitPolicy === 'COLLECT' && decision.aggregation
     && decision.outputs.length > 0) {
     const name = decision.outputs[0].name;
     const values = matched.map((rule) => toOutput(rule)[name]);
     const numbers = values.filter((v): v is number => typeof v === 'number');
+    if (decision.aggregation !== 'COUNT'
+      && numbers.length !== values.length) {
+      warnings.push(`aggregationTypeMismatch:${decision.aggregation}`);
+    }
     const aggregated = decision.aggregation === 'COUNT' ? matched.length
       : numbers.length === 0 ? null
         : decision.aggregation === 'SUM' ? numbers.reduce((a, b) => a + b, 0)
           : decision.aggregation === 'MIN' ? Math.min(...numbers)
             : Math.max(...numbers);
     outputs = { [name]: aggregated };
-  } else if (['COLLECT', 'RULE ORDER', 'OUTPUT ORDER'].includes(decision.hitPolicy)) {
+  } else if (['COLLECT', 'RULE ORDER'].includes(decision.hitPolicy)) {
     outputs = matched.map(toOutput);
   } else {
-    outputs = matched.length > 0 ? toOutput(matched[0]) : {};
+    outputs = toOutput(matched[0]);
+    if (decision.hitPolicy === 'FIRST') effective = matched.slice(0, 1);
   }
-  // FIRST/PRIORITY chỉ rule đầu có hiệu lực; policy còn lại giữ mọi rule khớp.
-  const effective = ['FIRST', 'PRIORITY'].includes(decision.hitPolicy)
-    ? matched.slice(0, 1) : matched;
   return {
     decisionId: decision.id, name: decision.name, inputsUsed,
-    matchedRuleIds: effective.map((r) => r.id), outputs,
+    matchedRuleIds: effective.map((r) => r.id), outputs, warnings,
   };
 }
 
 export interface DecisionServiceEvaluation {
   order: string[];
   steps: DecisionEvaluation[];
+  warnings: string[];
   /** Output gộp của các output decision (list thì giữ list theo tên biến). */
   outputs: Record<string, unknown>;
   variables: Record<string, unknown>;
@@ -1253,7 +1394,8 @@ export function evaluateDecisionService(
       Object.assign(outputs, step.outputs);
     }
   }
-  return { order, steps, outputs, variables: pool };
+  const warnings = [...new Set(steps.flatMap((step) => step.warnings))];
+  return { order, steps, outputs, variables: pool, warnings };
 }
 
 /** Problem cục bộ cho cả model (mọi bảng + DRD + service). */

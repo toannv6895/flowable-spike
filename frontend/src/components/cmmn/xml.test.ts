@@ -197,6 +197,31 @@ describe('cmmnGraphToXml', () => {
   });
 });
 
+describe('cmmnGraphToXml fallback tenant (IDREF32)', () => {
+  it('processTask fallback=true chỉ tenant default, false ngoài default', async () => {
+    const graph = fullGraph();
+    const defaultXml = await cmmnGraphToXml(graph, 'loanCase', 'Loan',
+      'default');
+    expect(defaultXml).toContain('fallbackToDefaultTenant="true"');
+    const tenantXml = await cmmnGraphToXml(graph, 'loanCase', 'Loan',
+      'tenant-b');
+    expect(tenantXml).toContain('fallbackToDefaultTenant="false"');
+    expect(tenantXml).not.toContain('fallbackToDefaultTenant="true"');
+    // IDREF40: không truyền tenant = fail-closed false, không
+    // legacy true (caller quên truyền ở non-default không sinh
+    // XML xuyên tenant).
+    const legacyXml = await cmmnGraphToXml(graph, 'loanCase', 'Loan');
+    expect(legacyXml).toContain('fallbackToDefaultTenant="false"');
+    expect(legacyXml).not.toContain('fallbackToDefaultTenant="true"');
+    // IDREF46: tenant rỗng (ô tenant xoá được/localStorage cũ)
+    // nhất quán default như header API, không sinh false.
+    const emptyXml = await cmmnGraphToXml(graph, 'loanCase', 'Loan', '');
+    expect(emptyXml).toContain('fallbackToDefaultTenant="true"');
+    const blankXml = await cmmnGraphToXml(graph, 'loanCase', 'Loan', '  ');
+    expect(blankXml).toContain('fallbackToDefaultTenant="true"');
+  });
+});
+
 describe('cmmnXmlToGraph', () => {
   it('roundtrip default graph giữ node/edge/props/parent', async () => {
     const graph = defaultCmmnGraph();
@@ -1079,6 +1104,23 @@ describe('runtime extension elements', () => {
     });
     expect(parsed.nodes.find((n) => n.id === 'callService')?.props)
       .toMatchObject({ serviceKey: 'calcService', operationKey: 'vat' });
+  });
+
+  it('decisionKey expression không khai báo decision NCName-invalid', async () => {
+    // INT-REV-RUNTIME-1 reopen QA2: <decision id="${decVar}">
+    // deploy 422 NCName; compiler dịch sang decisionRefExpression.
+    const graph: CmmnGraph = {
+      nodes: [
+        {
+          id: 'decide', type: 'decisionTask', label: 'Decide', x: 320, y: 120,
+          props: { decisionKey: '${decVar}' },
+        },
+      ],
+      edges: [],
+    };
+    const xml = await cmmnGraphToXml(graph, 'exprCase', 'Expr Case');
+    expect(xml).not.toContain('<cmmn:decision ');
+    expect(xml).toContain('decisionRef="${decVar}"');
   });
 
   it('auditTask: cmmn task + sr audit props roundtrip, thiếu type bị flag', async () => {

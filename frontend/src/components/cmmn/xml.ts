@@ -5,6 +5,7 @@
 // sentry nằm ở fragment cha trực tiếp. Discretionary -> planningTable
 // của stage bao gần nhất. Sentry là edge entry|exit của graph.
 import { t as tr } from '../../i18n';
+import { DEFAULT_TENANT_ID, normalizeTenantId } from '../../api/types';
 import CmmnModdle, { ModdleElement } from './vendor/cmmnModdle';
 import {
   CMMN_CASE_PROP_FIELDS, CMMN_NODE_TYPES, CMMN_STANDARD_EVENTS, CmmnEdge,
@@ -177,8 +178,19 @@ export function formatMappings(
 
 /** Sinh CMMN 1.1 XML deploy được; case id = key của model. */
 export async function cmmnGraphToXml(
-  graph: CmmnGraph, key: string, name: string,
+  graph: CmmnGraph, key: string, name: string, tenantId?: string,
 ): Promise<string> {
+  // IDREF32/40: fallback sang tenant default chỉ đúng ở tenant
+  // default tường minh (child deploy tenant trống, case chạy
+  // tenant "default" — IDREF24). Ngoài default — và khi caller
+  // quên truyền tenantId — XML lưu phải khai false
+  // (fail-closed): child resolve trong chính tenant của case,
+  // không để XML export gây hiểu nhầm xuyên tenant. Backend
+  // validator + compiler vẫn là hàng rào authoritative.
+  // IDREF46: tenant rỗng tường minh = default (nhất quán
+  // header); undefined (caller quên truyền) vẫn fail-closed.
+  const fallbackToDefaultTenant = tenantId !== undefined
+    && normalizeTenantId(tenantId) === DEFAULT_TENANT_ID;
   const m = cmmnModdle();
   const create = (type: string, attrs?: Record<string, unknown>): El =>
     m.create(type, attrs) as El;
@@ -224,7 +236,7 @@ export async function cmmnGraphToXml(
     }
     if (node.type === 'processTask') {
       attrs.processRef = p.processKey || undefined;
-      attrs.fallbackToDefaultTenant = true;
+      attrs.fallbackToDefaultTenant = fallbackToDefaultTenant;
     }
     if (node.type === 'caseTask') attrs.caseRef = p.caseKey || undefined;
     if (node.type === 'decisionTask') {
@@ -654,7 +666,12 @@ export async function cmmnGraphToXml(
   const externalRefs = (type: CmmnNodeType, prop: 'processKey' | 'decisionKey') =>
     [...new Set(graph.nodes
       .filter((n) => n.type === type && n.props[prop])
-      .map((n) => n.props[prop] as string))];
+      .map((n) => n.props[prop] as string)
+      // Expression key (${decVar}) không khai báo được:
+      // id="${decVar}" invalid NCName, deploy 422. Compiler
+      // dịch sang decisionRefExpression/processRefExpression.
+      .filter((ref) => !ref.trim().startsWith('${')
+        && !ref.trim().startsWith('#{')))];
   const processDecls = externalRefs('processTask', 'processKey')
     .map((ref) => create('cmmn:Process', {
       id: ref, name: ref, externalRef: ref,

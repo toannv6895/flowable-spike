@@ -524,6 +524,12 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           || Math.abs(height - lastHeight) > 80)))) {
         scheduleFit();
       }
+      // Entering a narrow (mobile) canvas: refit so the whole diagram
+      // is visible instead of a cropped corner of the desktop zoom.
+      if (!nowHidden && width < 640 && Math.abs(width - lastWidth) > 40) {
+        window.clearTimeout(fitTimer);
+        fitTimer = window.setTimeout(() => editor.zoomFit(), 120);
+      }
       hidden = nowHidden;
       if (width > 0) { lastWidth = width; lastHeight = height; }
     });
@@ -547,7 +553,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
   const switchMode = (next: 'lifecycle' | ModelingEditMode) => {
     if (next === mode) return;
     if (next === 'xml') void run(async () => {
-      const xml = await cmmnGraphToXml(graphRef.current, key, model.name);
+      const xml = await cmmnGraphToXml(graphRef.current, key, model.name, identityRef.current.tenant);
       setXmlText(xml); setXmlBaseline(xml); setMode('xml');
     });
     else if (mode === 'xml') void run(async () => {
@@ -573,7 +579,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
   };
   const save = async (): Promise<number> => {
     const current = await applyXml();
-    const xml = await cmmnGraphToXml(current, key, model.name);
+    const xml = await cmmnGraphToXml(current, key, model.name, identityRef.current.tenant);
     const saved = await modelingApi.saveDefinition(identityRef.current, {
       type: 'cmmn', key, name: model.name, content: current, xml,
       expectedVersion: versionRef.current ?? 0,
@@ -607,7 +613,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
     // explicit confirm naming the count — never a silent deploy
     // over a model the checker just flagged.
     const current = await applyXml();
-    const xml = await cmmnGraphToXml(current, key, model.name);
+    const xml = await cmmnGraphToXml(current, key, model.name, identityRef.current.tenant);
     const validation = await modelingApi.validate(
       identity, 'cmmn', key, { content: current, xml });
     validatedSnapshot.current = canonical(current);
@@ -868,7 +874,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           disabled={busy || loading} aria-label={tr('common.validate')}
           onClick={() => void run(async () => {
             const current = await applyXml();
-            const xml = await cmmnGraphToXml(current, key, model.name);
+            const xml = await cmmnGraphToXml(current, key, model.name, identityRef.current.tenant);
             const result = await modelingApi.validate(identity, 'cmmn', key,
               { content: current, xml });
             validatedSnapshot.current = canonical(current);
@@ -901,7 +907,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
         <IconBtn className="toolbar-keep" label={tr('cmmn.exportCMMNXML')} disabled={busy}
           onClick={() => void run(async () => downloadText(`${key}.cmmn`,
             modeRef.current === 'xml' ? xmlRef.current
-              : await cmmnGraphToXml(graph, key, model.name)))}>
+              : await cmmnGraphToXml(graph, key, model.name, identity.tenant)))}>
           <DownloadOutlined /></IconBtn>
         <IconBtn className="toolbar-keep" label={tr('cmmn.importCMMNXML')} onClick={() => fileRef.current?.click()}>
           <UploadOutlined /></IconBtn>

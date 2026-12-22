@@ -17,10 +17,12 @@ const KIND_ICON: Record<DrdNodeKind, React.ReactNode> = {
   inputData: <ImportOutlined aria-hidden />,
   knowledgeSource: <BookOutlined aria-hidden />,
 };
-const KIND_LABEL: Record<DrdNodeKind, string> = {
-  decision: 'Decision',
-  inputData: 'Input data',
-  knowledgeSource: 'Knowledge source',
+// Decision is a standard DMN term (kept); the other kinds follow
+// the UI locale like the counts line below the canvas.
+const KIND_LABEL: Record<DrdNodeKind, () => string> = {
+  decision: () => 'Decision',
+  inputData: () => tr('dmn.inputData'),
+  knowledgeSource: () => tr('dmn.knowledgeSource'),
 };
 const EDGE_STYLE: Record<RequirementKind, React.CSSProperties> = {
   information: { stroke: 'var(--accent)', strokeWidth: 2 },
@@ -39,23 +41,35 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
   onOpenDecision: (decisionId: string) => void;
   onAddDecision: () => void;
 }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    () => model.drd.nodes[0]?.id ?? null,
+  );
   const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
   const [connectKind, setConnectKind] = useState<RequirementKind | null>(null);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const dragRef = useRef<{
-    nodeId: string; dx: number; dy: number; moved: boolean;
+    nodeId: string; startX: number; startY: number;
+    nodeX: number; nodeY: number; moved: boolean;
   } | null>(null);
 
   const nodeById = new Map(model.drd.nodes.map((n) => [n.id, n]));
   const selected = selectedId ? nodeById.get(selectedId) : undefined;
   const selectedReq = model.drd.requirements.find((r) => r.id === selectedReqId);
-  const width = Math.max(
-    760, ...model.drd.nodes.map((n) => n.x + DRD_NODE_SIZE[n.kind].width + 60),
+  // Fit-to-content: the node bounding box is centred in the canvas
+  // instead of hugging the top-left of a fixed 760x460 stage.
+  const pad = 32;
+  const minX = Math.min(...model.drd.nodes.map((n) => n.x));
+  const minY = Math.min(...model.drd.nodes.map((n) => n.y));
+  const maxX = Math.max(
+    ...model.drd.nodes.map((n) => n.x + DRD_NODE_SIZE[n.kind].width),
   );
-  const height = Math.max(
-    460, ...model.drd.nodes.map((n) => n.y + DRD_NODE_SIZE[n.kind].height + 60),
+  const maxY = Math.max(
+    ...model.drd.nodes.map((n) => n.y + DRD_NODE_SIZE[n.kind].height),
   );
+  const width = Math.max(320, maxX - minX + pad * 2);
+  const height = Math.max(240, maxY - minY + pad * 2);
+  const offsetX = pad - minX;
+  const offsetY = pad - minY;
 
   const patchNode = (nodeId: string, patch: Partial<DrdNode>) => {
     const nodes = model.drd.nodes.map(
@@ -95,13 +109,18 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
   return (
     <div>
       <div className="row" style={{ gap: 4, alignItems: 'center', marginBottom: 8 }}>
-        <IconBtn label={tr('dmn.addDecision')} onClick={onAddDecision}>
-          <PlusOutlined /><TableOutlined /></IconBtn>
-        <IconBtn label={tr('dmn.addInputData')} onClick={() => addNode('inputData')}>
-          <PlusOutlined /><ImportOutlined /></IconBtn>
-        <IconBtn label={tr('dmn.addKnowledgeSource')}
+        <button type="button" className="btn secondary builder-mini"
+          onClick={onAddDecision}>
+          <PlusOutlined aria-hidden /> Decision
+        </button>
+        <button type="button" className="btn secondary builder-mini"
+          onClick={() => addNode('inputData')}>
+          <PlusOutlined aria-hidden /> {tr('dmn.inputData')}
+        </button>
+        <button type="button" className="btn secondary builder-mini"
           onClick={() => addNode('knowledgeSource')}>
-          <PlusOutlined /><BookOutlined /></IconBtn>
+          <PlusOutlined aria-hidden /> {tr('dmn.knowledgeSource')}
+        </button>
         <span style={{ width: 8 }} />
         <IconBtn label={tr('dmn.connectRequirementClickSourceTarget')}
           active={connectKind !== null}
@@ -124,14 +143,27 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
         <div
           role="application" aria-label={tr('dmn.dRDCanvas')}
+          className="dmn-drd-canvas"
           style={{
             position: 'relative', flex: 1, overflow: 'auto', maxHeight: 560,
+            minHeight: 300,
             border: '1px solid var(--border)', borderRadius: 8,
             background: 'var(--surface-2)',
           }}
           onClick={() => { setSelectedId(null); setSelectedReqId(null); }}
         >
-          <div style={{ position: 'relative', width, height }}>
+          <span className="dmn-drd-counts">
+            {tr('dmn.counts', [
+              model.decisions.length,
+              model.drd.nodes.filter((n) => n.kind === 'inputData').length,
+              model.drd.nodes
+                .filter((n) => n.kind === 'knowledgeSource').length,
+              model.drd.requirements.length,
+            ])}
+          </span>
+          <div style={{
+            position: 'relative', width, height, margin: '0 auto',
+          }}>
             <svg width={width} height={height}
               style={{ position: 'absolute', inset: 0 }}>
               <defs>
@@ -153,8 +185,8 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
                 return (
                   <g key={req.id}>
                     <line
-                      x1={source.x + s.width / 2} y1={source.y + s.height / 2}
-                      x2={target.x + t.width / 2} y2={target.y + t.height / 2}
+                      x1={source.x + offsetX + s.width / 2} y1={source.y + offsetY + s.height / 2}
+                      x2={target.x + offsetX + t.width / 2} y2={target.y + offsetY + t.height / 2}
                       stroke="transparent" strokeWidth={14}
                       style={{ cursor: 'pointer' }}
                       onClick={(e) => {
@@ -166,8 +198,8 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
                       <title>{`${req.kind}: ${source.name} → ${target.name}`}</title>
                     </line>
                     <line
-                      x1={source.x + s.width / 2} y1={source.y + s.height / 2}
-                      x2={target.x + t.width / 2} y2={target.y + t.height / 2}
+                      x1={source.x + offsetX + s.width / 2} y1={source.y + offsetY + s.height / 2}
+                      x2={target.x + offsetX + t.width / 2} y2={target.y + offsetY + t.height / 2}
                       style={{
                         ...EDGE_STYLE[req.kind],
                         strokeWidth: active ? 3.5 : EDGE_STYLE[req.kind].strokeWidth,
@@ -186,11 +218,11 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
                 <div
                   key={node.id}
                   role="button" tabIndex={0}
-                  aria-label={`${KIND_LABEL[node.kind]} ${node.name}`}
+                  aria-label={`${KIND_LABEL[node.kind]()} ${node.name}`}
                   title={node.kind === 'decision'
                     ? tr('dmn.doubleClickToOpenTheTable', [node.name]) : node.name}
                   style={{
-                    position: 'absolute', left: node.x, top: node.y,
+                    position: 'absolute', left: node.x + offsetX, top: node.y + offsetY,
                     width: size.width, height: size.height,
                     display: 'flex', flexDirection: 'column',
                     alignItems: 'center', justifyContent: 'center', gap: 2,
@@ -222,15 +254,16 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
                     if (connectKind) return;
                     dragRef.current = {
                       nodeId: node.id, moved: false,
-                      dx: e.clientX - node.x, dy: e.clientY - node.y,
+                      startX: e.clientX, startY: e.clientY,
+                      nodeX: node.x, nodeY: node.y,
                     };
                     (e.target as HTMLElement).setPointerCapture(e.pointerId);
                   }}
                   onPointerMove={(e) => {
                     const drag = dragRef.current;
                     if (!drag || drag.nodeId !== node.id) return;
-                    const x = Math.max(0, e.clientX - drag.dx);
-                    const y = Math.max(0, e.clientY - drag.dy);
+                    const x = drag.nodeX + e.clientX - drag.startX;
+                    const y = drag.nodeY + e.clientY - drag.startY;
                     if (Math.abs(x - node.x) + Math.abs(y - node.y) > 2) {
                       drag.moved = true;
                       patchNode(node.id, { x, y });
@@ -251,11 +284,11 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
             })}
           </div>
         </div>
-        <div style={{ width: 230, flexShrink: 0 }}>
+        <div className="dmn-drd-panel" style={{ width: 230, flexShrink: 0 }}>
           {selected && (
             <div>
               <div className="field">
-                <label>{KIND_LABEL[selected.kind]} · <code>{selected.id}</code></label>
+                <label>{KIND_LABEL[selected.kind]()}</label>
                 <Input value={selected.name} size="small" aria-label={tr('dmn.nodeName')}
                   onChange={(e) => patchNode(selected.id, { name: e.target.value })} />
               </div>
@@ -275,7 +308,7 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
                       selected.decisionId ?? selected.id,
                     )}><TableOutlined /></IconBtn>
                 )}
-                <IconBtn label={tr('common.delete0514', [KIND_LABEL[selected.kind]])} danger
+                <IconBtn label={tr('common.delete0514', [KIND_LABEL[selected.kind]()])} danger
                   disabled={selected.kind === 'decision'
                     && model.decisions.length <= 1}
                   onClick={() => {
@@ -355,12 +388,8 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
             </div>
           )}
           {!selected && !selectedReq && (
-            <p style={{ fontSize: 12, color: 'var(--muted)' }}>
-              {model.decisions.length} {tr('dmn.decision')}{' '}
-              {model.drd.nodes.filter((n) => n.kind === 'inputData').length}{' '}
-              {tr('dmn.input')}{' '}
-              {model.drd.nodes.filter((n) => n.kind === 'knowledgeSource').length}{' '}
-              {tr('dmn.knowledge')} {model.drd.requirements.length} requirement
+            <p style={{ fontSize: 12, color: 'var(--muted)', margin: 0 }}>
+              {tr('dmn.selectNodeToEdit')}
             </p>
           )}
         </div>

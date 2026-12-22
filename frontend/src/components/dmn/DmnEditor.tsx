@@ -1,6 +1,6 @@
 import { t as tr } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Input, Popover, Select, Tooltip } from 'antd';
+import { Input, Popconfirm, Popover, Select, Tooltip } from 'antd';
 import {
   ApartmentOutlined, CheckCircleOutlined, CodeOutlined, CopyOutlined,
   DeleteOutlined, DownloadOutlined, PlayCircleOutlined, PlusOutlined,
@@ -12,12 +12,12 @@ import { DesignModel } from '../../api/design';
 import {
   isNotFound, modelingApi, ModelingProblem, parseContent,
 } from '../../api/modeling';
-import { Hint, IconBtn, StatusDot, useToastNotice } from '../ui';
+import { Hint, IconBtn, StatusDot, toastWarning, useToastNotice } from '../ui';
 import { usePublishEditorVersion } from '../editorVersion';
 import { registerSaveHandler } from '../saveAll';
 import {
-  ModelingLockButton, ProblemsList, XmlCodeEditor, describeError,
-  downloadText, parseVariables, readFileText, useModelingLock,
+  ModelingLockButton, XmlCodeEditor, describeError,
+  downloadText, readFileText, useModelingLock,
 } from '../modelingShared';
 import { FormApiError } from '../../formspike/api';
 import {
@@ -71,11 +71,16 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   viewRef.current = view;
   const xmlTextRef = useRef('');
   xmlTextRef.current = xmlText;
-  const [variablesText, setVariablesText] = useState(
-    '{\n  "salary": 6000,\n  "riskTier": "low"\n}',
-  );
-  const [serviceResult, setServiceResult] = useState<DecisionServiceEvaluation | null>(null);
-  const [engineResult, setEngineResult] = useState<string | null>(null);
+  // No pre-filled sample values: an unexplained default that already
+  // approves teaches nothing and can hide a case mismatch (LOW/low).
+  const [inputValues, setInputValues] = useState<Record<string, string>>({});
+  const [evalFieldErrors, setEvalFieldErrors] = useState<
+    Record<string, string>>({});
+  const [evalResult, setEvalResult] = useState<{
+    outputs: Record<string, unknown>;
+    warnings: string[];
+    steps: { name: string; matched: string }[];
+  } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const identityRef = useRef(identity);
   identityRef.current = identity;
@@ -89,6 +94,20 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   const localProblems = useMemo(
     () => dmnModelLocalProblems(dmnModel), [dmnModel],
   );
+  // Server problems arrive as English messages with error codes and
+  // internal ids; the UI shows one short localized line per distinct
+  // problem, pointing at the rule number when it can.
+  const displayProblems = useMemo(() => {
+    const lines = problems.map((problem) => {
+      const ruleId = /rule '([^']+)'/.exec(problem.message ?? '')?.[1];
+      for (const decision of dmnModel.decisions) {
+        const index = decision.rules.findIndex((r) => r.id === ruleId);
+        if (index >= 0) return tr('dmn.problemRuleEntry', [index + 1]);
+      }
+      return tr('dmn.problemGeneric');
+    });
+    return [...new Set([...localProblems, ...lines])];
+  }, [problems, localProblems, dmnModel]);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -138,6 +157,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   const updateModel = (next: DmnModelContent) => {
     setDmnModel(next);
     setNotice(null);
+    setEvalResult(null);
   };
   /** Sửa bảng của decision đang chọn. */
   const update = (next: DmnContent) => updateModel({
@@ -173,10 +193,11 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
       setXmlBaseline(xml);
       setView('xml');
     } else if (view === 'xml') {
+      const changed = xmlText !== xmlBaseline;
       void run(async () => {
         applyXml();
         setView(next);
-        setNotice(tr('dmn.xMLAppliedToTheModel'));
+        if (changed) setNotice(tr('dmn.xMLAppliedToTheModel'));
       });
     } else {
       setView(next);
@@ -199,7 +220,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     } catch (e) {
       if (e instanceof FormApiError && e.status === 409) {
         modelingLock.refresh();
-        throw new Error(tr('dmn.saveConflict', [e.errorCode, e.message]));
+        throw new Error(tr('dmn.saveConflictSimple'));
       }
       throw e;
     }
@@ -228,7 +249,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
 
   const onSave = () => run(async () => {
     const savedVersion = await save();
-    setNotice(tr('common.savedV', [key, savedVersion]));
+    setNotice(tr('dmn.savedVersion', [savedVersion]));
   });
 
   const onValidate = () => run(async () => {
@@ -237,39 +258,152 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     const result = await modelingApi.validate(identity, 'dmn', key, {
       content: dmnModelToStoredContent(current, key), xml,
     });
-    setProblems(result.problems ?? []);
+    const unique = [...new Map((result.problems ?? []).map(
+      (problem) => [`${problem.id}|${problem.message}`, problem],
+    )).values()];
+    setProblems(unique);
     setShowProblems(true);
-    setNotice(result.valid
-      ? 'Validate OK.'
-      : tr('common.validateFoundProblems', [result.problems?.length ?? 0]));
+    if (result.valid) {
+      setNotice(tr('dmn.validateOk'));
+    } else {
+      setNotice(null);
+      toastWarning(tr('common.validateFoundProblems', [unique.length]));
+    }
   });
 
   const deploy = async (): Promise<void> => {
-    if (dirty || version == null) await save();
-    const result = await modelingApi.deployDmn(identity, key);
-    setDeployedVersion(result.version);
-    const count = modelRef.current.decisions.length;
-    setNotice(tr('dmn.deployedV', [result.key, result.version, result.deploymentId])
-      + (count > 1
-        ? tr('dmn.xMLContainsDecisionsTheEngineEvaluatesBy', [count])
-          + tr('dmn.mainDecisionTheDecisionServiceRunsIn')
-        : '.'));
+    // Save is its own action: deploy never silently persists edits.
+    if (dirty || version == null) {
+      toastWarning(tr('dmn.saveBeforeDeploy'));
+      return;
+    }
+    try {
+      const result = await modelingApi.deployDmn(identity, key);
+      setDeployedVersion(result.version);
+      setNotice(tr('dmn.deployedVersion', [result.version]));
+    } catch {
+      throw new Error(tr('dmn.deployFailed'));
+    }
   };
 
-  /** Evaluate decision service ở frontend: dependency → mapping → gộp. */
-  const onEvaluateService = () => run(async () => {
-    const current = applyXml();
-    const variables = parseVariables(variablesText);
-    setServiceResult(evaluateDecisionService(current, variables));
-    setEngineResult(null);
-  });
+  /** Biến đầu vào cần nhập: expression không phải output decision khác. */
+  const evalInputs = useMemo(() => {
+    const produced = new Set(
+      dmnModel.decisions.flatMap((d) => d.outputs.map((o) => o.name)),
+    );
+    const seen = new Map<string, { variable: string; label: string;
+      typeRef: string; example: string }>();
+    for (const decision of dmnModel.decisions) {
+      for (const input of decision.inputs) {
+        const variable = input.expression.trim()
+          .replace(/^\$\{([\s\S]*)\}$/, '$1').trim();
+        if (/^[A-Za-z_$][\w$]*$/.test(variable)
+          && !produced.has(variable) && !seen.has(variable)) {
+          const columnIndex = decision.inputs.indexOf(input);
+          const literal = decision.rules
+            .map((rule) => rule.inputEntries[columnIndex]?.trim() ?? '')
+            .map((entry) => /^"?([A-Za-z][\w-]*)"?$/.exec(entry)?.[1]
+              ?? /^(?:>=?|<=?|=)\s*(\d+(?:\.\d+)?)$/.exec(entry)?.[1])
+            .find(Boolean);
+          seen.set(variable, {
+            variable, label: input.label || variable,
+            typeRef: input.typeRef, example: literal ?? '',
+          });
+        }
+      }
+    }
+    return [...seen.values()];
+  }, [dmnModel]);
 
-  /** Evaluate decision chính trên engine qua backend (partial 1 decision). */
-  const onEvaluateEngine = () => run(async () => {
-    const variables = parseVariables(variablesText);
-    if (dirty || deployedVersion == null) await deploy();
-    const result = await modelingApi.evaluateDmn(identity, key, variables);
-    setEngineResult(JSON.stringify(result, null, 2));
+  const buildVariables = (): Record<string, unknown> => {
+    const variables: Record<string, unknown> = {};
+    for (const field of evalInputs) {
+      const raw = (inputValues[field.variable] ?? '').trim();
+      if (!raw) continue;
+      variables[field.variable] = field.typeRef === 'number'
+        && /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw)
+        : field.typeRef === 'boolean' && (raw === 'true' || raw === 'false')
+          ? raw === 'true' : raw;
+    }
+    return variables;
+  };
+
+  const warningText = (warning: string): string => {
+    const [kind, detail] = warning.split(/:(.+)/).filter(Boolean);
+    const label = evalInputs.find((f) => f.variable === detail)?.label
+      ?? detail ?? '';
+    switch (kind) {
+      case 'missingInput': return tr('dmn.missingInputWarning', [label]);
+      case 'invalidInput': return tr('dmn.invalidInputWarning', [label]);
+      case 'hitPolicyViolation':
+        return tr('dmn.hitPolicyViolationWarning', [detail]);
+      case 'outputValuesMissing':
+        return tr('dmn.outputValuesMissingWarning', [detail]);
+      case 'aggregationTypeMismatch':
+        return tr('dmn.aggregationMismatchWarning', [detail]);
+      default: return tr('dmn.noResultWarning');
+    }
+  };
+
+  /**
+   * Một nút Đánh giá: nhiều decision thì chạy theo thứ tự phụ thuộc
+   * trên nội dung đang sửa; một decision thì lưu + triển khai +
+   * đánh giá thật trên máy chủ. Kết quả cũ xoá ngay khi sửa/nhập lại.
+   */
+  const onEvaluate = () => run(async () => {
+    // Wrong-typed values are reported at the field itself, not as a
+    // generic toast, and the previous result stays until a valid
+    // evaluate replaces it (dmn-qa-ui-fresh-2, NN/g form errors).
+    const fieldErrors: Record<string, string> = {};
+    for (const field of evalInputs) {
+      const raw = (inputValues[field.variable] ?? '').trim();
+      if (!raw) continue;
+      if (field.typeRef === 'number'
+        && !/^-?\d+(\.\d+)?$/.test(raw)) {
+        fieldErrors[field.variable] = tr('dmn.numberValueRequired');
+      } else if (field.typeRef === 'boolean'
+        && raw !== 'true' && raw !== 'false') {
+        fieldErrors[field.variable] = tr('dmn.booleanValueRequired');
+      }
+    }
+    setEvalFieldErrors(fieldErrors);
+    if (Object.keys(fieldErrors).length > 0) return;
+    const current = applyXml();
+    const variables = buildVariables();
+    const multi = current.decisions.length > 1;
+    if (multi || dirty) {
+      // Unsaved edits evaluate locally on what is on screen; nothing
+      // is saved or deployed behind the user's back.
+      const result: DecisionServiceEvaluation =
+        evaluateDecisionService(current, variables);
+      setEvalResult({
+        outputs: result.outputs,
+        warnings: result.warnings,
+        steps: result.steps.map((step) => ({
+          name: step.name,
+          matched: step.matchedRuleIds.map((ruleId) => {
+            const decision = current.decisions
+              .find((d) => d.id === step.decisionId);
+            const index = decision?.rules
+              .findIndex((r) => r.id === ruleId) ?? -1;
+            return index >= 0 ? String(index + 1) : ruleId;
+          }).join(', '),
+        })),
+      });
+      return;
+    }
+    try {
+      const result = await modelingApi.evaluateDmn(identity, key, variables);
+      const row = (result.result && typeof result.result === 'object'
+        ? result.result : {}) as Record<string, unknown>;
+      setEvalResult({
+        outputs: row,
+        warnings: result.warnings ?? [],
+        steps: [],
+      });
+    } catch {
+      throw new Error(tr('dmn.evaluateFailed'));
+    }
   });
 
   const onImport = async (file: File) => {
@@ -281,8 +415,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     }
     updateModel(imported);
     setSelectedId(primaryDecision(imported, key).id);
-    setNotice(tr('dmn.importedDecisions', [file.name, imported.decisions.length])
-      + ' — Save/Deploy.');
+    setNotice(tr('dmn.imported', [imported.decisions.length]));
   };
 
   const onAddDecision = (openTable: boolean) => {
@@ -315,7 +448,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
       id: nextDmnId('input'), label: tr('common.input'), expression: '', typeRef: 'string',
     }],
     rules: content.rules.map((r) => ({
-      ...r, inputEntries: [...r.inputEntries, ''],
+      ...r, inputEntries: [...r.inputEntries, '-'],
     })),
   });
   const addOutput = () => update({
@@ -353,7 +486,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
     const rule = copyFrom == null
       ? {
         id: nextDmnId('rule'),
-        inputEntries: content.inputs.map(() => ''),
+        inputEntries: content.inputs.map(() => '-'),
         outputEntries: content.outputs.map(() => ''),
       }
       : {
@@ -425,23 +558,30 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
   );
 
   return (
-    <section className="card modeling-editor">
+    <section className="card modeling-editor dmn-editor">
       <div className="modeling-toolbar">
         {viewToggle}
-        <Select<string> disabled={view === 'xml'} value={content.id} size="small"
-          aria-label={tr('common.decision')} title={tr('common.decision')} style={{ width: 170 }}
-          options={dmnModel.decisions.map((d) => ({
-            value: d.id, label: `${d.name} (${d.id})`,
-          }))}
-          onChange={(id) => { setSelectedId(id); setView('table'); }} />
-        <IconBtn label={tr('dmn.addDecision')} disabled={view === 'xml'}
-          onClick={() => onAddDecision(true)}><PlusOutlined /></IconBtn>
+        {dmnModel.decisions.length > 1 && (
+          <Select<string> disabled={view === 'xml'} value={content.id}
+            size="small" aria-label={tr('common.decision')}
+            title={content.name}
+            style={{ minWidth: 170, maxWidth: 260 }}
+            options={dmnModel.decisions.map((d) => ({
+              value: d.id, label: d.name,
+            }))}
+            onChange={(id) => { setSelectedId(id); setView('table'); }} />
+        )}
+        <button type="button" className="btn secondary builder-mini"
+          disabled={view === 'xml'} aria-label={tr('dmn.addDecision')}
+          onClick={() => onAddDecision(true)}>
+          <PlusOutlined aria-hidden /> Decision</button>
         <IconBtn label={tr('dmn.deleteSelectedDecision')} danger
           disabled={view === 'xml' || dmnModel.decisions.length <= 1}
           onClick={onRemoveDecision}><DeleteOutlined /></IconBtn>
         {view === 'table' && (
           <>
-            <Input value={content.name} size="small" style={{ width: 150 }}
+            {content.id !== key && (
+            <Input value={content.name} size="small" style={{ width: 170 }}
               aria-label={tr('dmn.decisionName')} title={`Decision id: ${content.id}`}
               onChange={(e) => updateModel({
                 ...dmnModel,
@@ -455,13 +595,28 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                       ? { ...n, name: e.target.value } : n)),
                 },
               })} />
-            <Select<HitPolicy> value={content.hitPolicy} size="small"
+            )}
+            <label className="dmn-hit-policy-label"
+              htmlFor="dmn-hit-policy">{tr('dmn.hitPolicy')}</label>
+            <Select<HitPolicy> id="dmn-hit-policy"
+              value={content.hitPolicy} size="small"
               aria-label={tr('dmn.hitPolicy')} title={tr('dmn.hitPolicy')} style={{ width: 150 }}
               options={HIT_POLICIES.map((p) => ({ value: p, label: p }))}
               onChange={(hitPolicy) => update({
                 ...content, hitPolicy,
                 aggregation: hitPolicy === 'COLLECT'
                   ? content.aggregation ?? 'SUM' : content.aggregation,
+                outputs: (hitPolicy === 'PRIORITY'
+                  || hitPolicy === 'OUTPUT ORDER')
+                  && content.outputs.length > 0
+                  && !content.outputs[0].outputValues?.length
+                  ? content.outputs.map((output, i) => (i === 0 ? {
+                    ...output,
+                    outputValues: [...new Set(content.rules
+                      .map((r) => r.outputEntries[0]?.trim())
+                      .filter(Boolean))],
+                  } : output))
+                  : content.outputs,
               })} />
             {content.hitPolicy === 'COLLECT' && (
               <Select<Aggregation> value={content.aggregation ?? 'SUM'} size="small"
@@ -479,21 +634,6 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
           onToggle={() => void modelingLock.toggle()} />
         <IconBtn label={tr('common.saveDefinition')} disabled={busy || loading}
           onClick={() => void onSave()}><SaveOutlined /></IconBtn>
-        <button type="button" className="btn secondary builder-mini"
-          disabled={busy || loading} aria-label={tr('common.validate')}
-          onClick={() => void onValidate()}>
-          <CheckCircleOutlined aria-hidden /> {tr('common.validate')}
-          {(problems.length + localProblems.length) > 0 && (
-            <span className="problem-badge">
-              {problems.length + localProblems.length}
-            </span>
-          )}</button>
-        <button type="button" className="btn builder-mini"
-          disabled={busy || loading} aria-label={tr('common.deploy')}
-          onClick={() => void run(deploy)}>
-          <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
-        <IconBtn label={tr('dmn.evaluateDecisionService')} active={showEvaluate}
-          onClick={() => setShowEvaluate((v) => !v)}><PlayCircleOutlined /></IconBtn>
         <IconBtn label={tr('dmn.exportDMNXMLAllDecisionsDRDDI')}
           onClick={() => downloadText(
             `${key}.dmn`,
@@ -508,9 +648,29 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
             if (file) void onImport(file);
             e.target.value = '';
           }} />
+        <button type="button" className="btn secondary builder-mini"
+          disabled={busy || loading} aria-label={tr('common.validate')}
+          onClick={() => void onValidate()}>
+          <CheckCircleOutlined aria-hidden /> {tr('common.validate')}
+          {displayProblems.length > 0 && (
+            <span className="problem-badge">{displayProblems.length}</span>
+          )}</button>
+        <button type="button" className="btn builder-mini"
+          disabled={busy || loading} aria-label={tr('common.deploy')}
+          onClick={() => void run(deploy)}>
+          <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
+        <IconBtn label={tr('dmn.evaluateDecisionService')} active={showEvaluate}
+          className="dmn-evaluate-btn"
+          onClick={() => setShowEvaluate((v) => !v)}><PlayCircleOutlined /></IconBtn>
       </div>
 
-      {showProblems && <ProblemsList problems={problems} local={localProblems} />}
+      {showProblems && displayProblems.length > 0 && (
+        <ul className="modeling-problems" aria-label={tr('common.problems')}>
+          {displayProblems.map((line) => (
+            <li key={line} className="error">{line}</li>
+          ))}
+        </ul>
+      )}
 
       {view === 'xml' && (
         <XmlCodeEditor value={xmlText} onChange={setXmlText}
@@ -534,7 +694,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                 <th key={input.id} className="dmn-input-col">
                   <span className="dmn-col-head">
                     <Input value={input.label} size="small" variant="borderless"
-                      aria-label={`Label input ${input.id}`}
+                      aria-label={tr('dmn.inputColumnLabel', [input.label || input.id])}
                       onChange={(e) => patchInput(input.id, { label: e.target.value })} />
                     <Popover trigger="click" title={tr('common.input')}
                       content={columnSettings(
@@ -563,13 +723,15 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                 </th>
               ))}
               <th className="dmn-add-col">
-                <IconBtn label={tr('dmn.addInput')} onClick={addInput}><PlusOutlined /></IconBtn>
+                <button type="button" className="btn secondary builder-mini"
+                  aria-label={tr('dmn.addInput')} onClick={addInput}>
+                  <PlusOutlined aria-hidden /> Input</button>
               </th>
-              {content.outputs.map((output) => (
+              {content.outputs.map((output, outputIndex) => (
                 <th key={output.id} className="dmn-output-col">
                   <span className="dmn-col-head">
                     <Input value={output.label} size="small" variant="borderless"
-                      aria-label={`Label output ${output.id}`}
+                      aria-label={tr('dmn.outputColumnLabel', [output.label || output.id])}
                       onChange={(e) => patchOutput(output.id, { label: e.target.value })} />
                     <Popover trigger="click" title={tr('common.output')}
                       content={columnSettings(
@@ -595,10 +757,27 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                     </Popover>
                   </span>
                   <code className="dmn-col-expr">{output.name || '—'}</code>
+                  {outputIndex === 0
+                    && (content.hitPolicy === 'PRIORITY'
+                      || content.hitPolicy === 'OUTPUT ORDER') && (
+                    <span className="dmn-output-values">
+                      <label>{tr('dmn.outputValues')}{' '}
+                        <Hint text={tr('dmn.outputValuesHint')} /></label>
+                      <Input size="small"
+                        aria-label={tr('dmn.outputValues')}
+                        value={(output.outputValues ?? []).join(', ')}
+                        onChange={(e) => patchOutput(output.id, {
+                          outputValues: e.target.value.split(',')
+                            .map((v) => v.trim()).filter(Boolean),
+                        })} />
+                    </span>
+                  )}
                 </th>
               ))}
               <th className="dmn-add-col">
-                <IconBtn label={tr('dmn.addOutput')} onClick={addOutput}><PlusOutlined /></IconBtn>
+                <button type="button" className="btn secondary builder-mini"
+                  aria-label={tr('dmn.addOutput')} onClick={addOutput}>
+                  <PlusOutlined aria-hidden /> Output</button>
               </th>
               <th aria-label={tr('dmn.ruleActions')} />
             </tr>
@@ -611,7 +790,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                   <td key={`${rule.id}-in-${cellIndex}`}>
                     <Input value={entry} size="small" variant="borderless"
                       placeholder="—"
-                      aria-label={`Rule ${ruleIndex + 1} input ${cellIndex + 1}`}
+                      aria-label={tr('dmn.ruleInputEntry', [ruleIndex + 1, cellIndex + 1])}
                       onChange={(e) => patchCell(
                         ruleIndex, 'inputEntries', cellIndex, e.target.value,
                       )} />
@@ -622,7 +801,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                   <td key={`${rule.id}-out-${cellIndex}`} className="dmn-output-cell">
                     <Input value={entry} size="small" variant="borderless"
                       placeholder="—"
-                      aria-label={`Rule ${ruleIndex + 1} output ${cellIndex + 1}`}
+                      aria-label={tr('dmn.ruleOutputEntry', [ruleIndex + 1, cellIndex + 1])}
                       onChange={(e) => patchCell(
                         ruleIndex, 'outputEntries', cellIndex, e.target.value,
                       )} />
@@ -633,11 +812,17 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                   <span className="row" style={{ flexWrap: 'nowrap', gap: 4 }}>
                     <IconBtn label={tr('dmn.duplicateRule', [ruleIndex + 1])}
                       onClick={() => addRule(ruleIndex)}><CopyOutlined /></IconBtn>
-                    <IconBtn label={tr('dmn.deleteRule', [ruleIndex + 1])} danger
-                      onClick={() => update({
+                    <Popconfirm
+                      title={tr('dmn.deleteRuleConfirm', [ruleIndex + 1])}
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => update({
                         ...content,
                         rules: content.rules.filter((r) => r.id !== rule.id),
-                      })}><DeleteOutlined /></IconBtn>
+                      })}>
+                      <span><IconBtn
+                        label={tr('dmn.deleteRule', [ruleIndex + 1])} danger>
+                        <DeleteOutlined /></IconBtn></span>
+                    </Popconfirm>
                   </span>
                 </td>
               </tr>
@@ -646,12 +831,18 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         </table>
       </div>
       {view === 'table' && (
-        <IconBtn label={tr('common.addRule')} onClick={() => addRule()}>
-          <PlusOutlined /></IconBtn>
+        <button type="button" className="btn secondary builder-mini"
+          onClick={() => addRule()}>
+          <PlusOutlined aria-hidden /> {tr('common.addRule')}
+        </button>
       )}
 
       {showEvaluate && (
         <div className="modeling-run-panel">
+          {/* Decision-service wiring only matters with several
+              decisions; one decision evaluates directly
+              (dmn-qa-ui-fresh-4, progressive disclosure). */}
+          {dmnModel.decisions.length > 1 && (<>
           <div className="field">
             <label>
               {tr('dmn.outputDecision')}{' '}
@@ -662,7 +853,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
               aria-label={tr('dmn.outputDecision')}
               value={dmnModel.decisionService.outputDecisionIds}
               options={dmnModel.decisions.map((d) => ({
-                value: d.id, label: `${d.name} (${d.id})`,
+                value: d.id, label: d.name,
               }))}
               onChange={(outputDecisionIds) => updateModel({
                 ...dmnModel,
@@ -741,42 +932,93 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
               },
             })}><PlusOutlined /></IconBtn>
           </div>
-          <div className="field">
-            <label htmlFor="dmn-variables">
-              {tr('common.variables')}{' '}
-              <Hint text={tr('dmn.theServiceEvaluatesInTheFrontendIn')} />
-            </label>
-            <textarea id="dmn-variables" rows={5} value={variablesText}
-              onChange={(e) => setVariablesText(e.target.value)} />
+          </>)}
+          <div className="dmn-eval-inputs">
+            {evalInputs.map((field) => (
+              <div className="field" key={field.variable}>
+                <label htmlFor={`dmn-input-${field.variable}`}>
+                  {field.label}
+                </label>
+                <Input id={`dmn-input-${field.variable}`} size="small"
+                  placeholder={field.example
+                    ? tr('dmn.exampleValue', [field.example]) : undefined}
+                  inputMode={field.typeRef === 'number'
+                    ? 'decimal' : undefined}
+                  status={evalFieldErrors[field.variable]
+                    ? 'error' : undefined}
+                  aria-invalid={evalFieldErrors[field.variable]
+                    ? true : undefined}
+                  aria-describedby={evalFieldErrors[field.variable]
+                    ? `dmn-input-${field.variable}-error` : undefined}
+                  value={inputValues[field.variable] ?? ''}
+                  onChange={(e) => {
+                    setInputValues({
+                      ...inputValues, [field.variable]: e.target.value,
+                    });
+                    setEvalFieldErrors((errors) => {
+                      const next = { ...errors };
+                      delete next[field.variable];
+                      return next;
+                    });
+                  }} />
+                {evalFieldErrors[field.variable] && (
+                  <p className="dmn-field-error" role="alert"
+                    id={`dmn-input-${field.variable}-error`}>
+                    {evalFieldErrors[field.variable]}
+                  </p>
+                )}
+              </div>
+            ))}
           </div>
-          <div className="row" style={{ gap: 8 }}>
+          <div className="row" style={{ gap: 8, marginTop: 8 }}>
             <button type="button" className="btn" disabled={busy}
-              onClick={() => void onEvaluateService()}>
+              onClick={() => void onEvaluate()}>
               <PlayCircleOutlined aria-hidden /> {tr('dmn.evaluateService')}
             </button>
-            <button type="button" className="btn secondary" disabled={busy}
-              title={tr('dmn.backendEvaluateByKeyOnlyTheMain')}
-              onClick={() => void onEvaluateEngine()}>
-              {tr('dmn.engineMain')}
-            </button>
           </div>
-          {serviceResult && (
-            <div>
-              {serviceResult.steps.map((step, i) => (
-                <div key={step.decisionId} style={{ marginTop: 8 }}>
-                  <strong>{i + 1}. {step.name}</strong>{' '}
-                  <code>{step.decisionId}</code>{' '}
-                  <span style={{ color: 'var(--muted)', fontSize: 12 }}>
-                    {tr('dmn.matchingRules')} {step.matchedRuleIds.join(', ') || '—'}
-                  </span>
-                  <pre>{JSON.stringify(step.outputs, null, 2)}</pre>
-                </div>
+          {evalResult && (
+            <div className="dmn-eval-result" aria-live="polite">
+              {evalResult.warnings.map((warning) => (
+                <p key={warning} className="dmn-eval-warning">
+                  {warningText(warning)}
+                </p>
               ))}
-              <strong>{tr('dmn.mergedOutput')}</strong>
-              <pre>{JSON.stringify(serviceResult.outputs, null, 2)}</pre>
+              {Object.keys(evalResult.outputs).length > 0 && (
+                <table className="dmn-result-table">
+                  <tbody>
+                    {Object.entries(evalResult.outputs).map(
+                      ([name, value]) => {
+                        const column = dmnModel.decisions
+                          .flatMap((d) => d.outputs)
+                          .find((o) => o.name === name);
+                        return (
+                          <tr key={name}>
+                            <th>{column?.label || name}</th>
+                            <td>{Array.isArray(value)
+                              ? value.map((item) => (item
+                                  && typeof item === 'object'
+                                ? Object.values(item).join(' · ')
+                                : String(item))).join(', ')
+                              : typeof value === 'boolean'
+                                ? (value ? '✓' : '—')
+                                : String(value ?? '—')}</td>
+                          </tr>
+                        );
+                      },
+                    )}
+                  </tbody>
+                </table>
+              )}
+              {evalResult.steps.length > 1 && (
+                <p className="dmn-eval-steps">
+                  {evalResult.steps.map((step) => `${step.name}`
+                    + (step.matched
+                      ? ` (${tr('dmn.matchingRules')} ${step.matched})`
+                      : '')).join(' → ')}
+                </p>
+              )}
             </div>
           )}
-          {engineResult && <pre>{engineResult}</pre>}
         </div>
       )}
     </section>

@@ -11,7 +11,7 @@ import {
 import type { Identity } from '../../api/types';
 import { describeError, requestJson } from '../../formspike/api';
 import {
-  EditorLoading, IconBtn, InlineError, Pager, ScrollCue,
+  EditorLoading, InlineError, Pager, ScrollCue,
   toastError, toastSuccess,
 } from '../ui';
 import { hasHubPermission } from './logic';
@@ -272,7 +272,7 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
     const key = (s ?? '').toLowerCase();
     return key === 'completed' || key === 'success' ? 'green'
       : key === 'failed' || key === 'error' ? 'red'
-        : key === 'running' ? 'blue' : 'default';
+        : key === 'running' ? '#0e7490' : 'default';
   };
   const statusText = (s?: string) => {
     const key = (s ?? '').toLowerCase();
@@ -295,10 +295,10 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
       <div className="hub-filters">
         <strong><ClearOutlined aria-hidden /> {tr('housekeeping.title')}</strong>
         <span className="audit-head-actions">
-          <IconBtn label={tr('common.refresh')} disabled={loading}
-            onClick={() => void load()}>
-            <ReloadOutlined spin={loading} />
-          </IconBtn>
+          <button type="button" className="btn secondary hub-refresh"
+            disabled={loading} onClick={() => void load()}>
+            <ReloadOutlined spin={loading} aria-hidden /> {tr('hub.reload')}
+          </button>
         </span>
       </div>
       {error && (

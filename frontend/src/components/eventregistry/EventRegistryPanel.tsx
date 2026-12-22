@@ -1018,6 +1018,7 @@ function RuntimePanel(props: SharedProps & {
   const [payloadText, setPayloadText] = useState<string>('');
   const [dedupKey, setDedupKey] = useState<string>('');
   const [result, setResult] = useState<PublishResult | null>(null);
+  const [busy, setBusy] = useState<boolean>(false);
   const [deployed, setDeployed] = useState<string>('');
 
   const channelOptions = useMemo(
@@ -1033,6 +1034,9 @@ function RuntimePanel(props: SharedProps & {
   }, [eventKey, events]);
 
   const run = async () => {
+    // Double-click must not publish twice when no dedup key is set
+    // (W2-GEN-4 / W3-CHAN-1, ERR-009 busy-guard).
+    if (busy) return;
     let payload: Record<string, unknown>;
     try {
       payload = JSON.parse(payloadText || '{}') as Record<string, unknown>;
@@ -1040,6 +1044,7 @@ function RuntimePanel(props: SharedProps & {
       props.setError(tr('eventRegistry.payloadIsNotValidJSON'));
       return;
     }
+    setBusy(true);
     try {
       const publishResult = mode === 'publish'
         ? await eventApi.publish(identity, channelKey, eventKey, payload,
@@ -1051,6 +1056,8 @@ function RuntimePanel(props: SharedProps & {
       await props.refresh();
     } catch (e) {
       props.setError(describeError(e));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -1093,7 +1100,7 @@ function RuntimePanel(props: SharedProps & {
           <Input.TextArea rows={6} value={payloadText} aria-label={tr('eventRegistry.publishPayload')}
             onChange={(e) => setPayloadText(e.target.value)} />
           <Space style={{ marginTop: 12 }}>
-            <Button type="primary" icon={<SendOutlined />}
+            <Button type="primary" icon={<SendOutlined />} loading={busy} disabled={busy}
               onClick={() => void run()}>
               {mode === 'publish' ? 'Publish' : 'Send'}
             </Button>

@@ -20,7 +20,7 @@ function levelColor(level?: string | null): string {
     case 'ERROR': return 'red';
     case 'WARN': return 'gold';
     case 'DEBUG': return 'default';
-    default: return 'blue';
+    default: return '#0e7490'; // DC-4 teal, không blue
   }
 }
 
@@ -90,9 +90,9 @@ export function AppLogsPanel({ identity }: { identity: Identity }) {
           onChange={(e) => setQ(e.target.value)}
           onPressEnter={() => { setPage(0); void load(); }} />
         </>)}
-        <IconBtn label={tr('common.refresh')} onClick={() => void load()}>
-          <ReloadOutlined aria-hidden />
-        </IconBtn>
+        <button type="button" className="btn secondary hub-refresh" onClick={() => void load()}>
+          <ReloadOutlined aria-hidden /> {tr('hub.reload')}
+        </button>
       </div>
       {error && <InlineError error={error} onRetry={() => void load()} />}
       {!loading && items.length === 0 && !error && (
