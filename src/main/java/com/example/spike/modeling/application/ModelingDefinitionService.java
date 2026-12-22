@@ -5,16 +5,21 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.domain.ModelingSeedDefinitions;
 import com.example.spike.modeling.domain.ModelingTypes;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionEntity;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
 import tools.jackson.databind.JsonNode;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -24,6 +29,17 @@ import org.springframework.transaction.annotation.Transactional;
  * definition is indistinguishable from a missing one (404). A save is
  * blocked with 409 when another user holds the edit lock, or when the
  * caller's {@code expectedVersion} no longer matches the latest version.
+ *
+ * <p>The {@code loanDecision} DMN / {@code loanCase} CMMN sample seeds
+ * materialise lazily per tenant on first access (list, or a read of the
+ * seed key itself), like every other module's {@code ensureSeed(tenant)}:
+ * the editor defaults and the per-tenant action/businessApi/test seeds
+ * reference those keys, so seeding them only in the default tenant left
+ * a fresh tenant with dangling references — the default decisionService
+ * save failed 422 and its orphan registry entry blocked app-package
+ * deploy (EXP-W5-5). Seeding is insert-only: an existing version (seed
+ * or user edit) is never overwritten, and a custom key in another
+ * tenant still reads as 404.
  */
 @Service
 public class ModelingDefinitionService {
@@ -40,9 +56,21 @@ public class ModelingDefinitionService {
     static final int MAX_CONTENT_LENGTH = 2_000_000;
     static final int MAX_XML_LENGTH = 2_000_000;
 
+    /** Serialises first-access seeding per tenant in this JVM (the
+     *  same JVM-local limitation TenantDeployLock documents); without
+     *  it two concurrent first accesses race the unique
+     *  (tenant,type,key,version) constraint and one fails 409. */
+    private static final ConcurrentHashMap<String, Object> SEED_LOCKS =
+            new ConcurrentHashMap<>();
+
     private final ModelingDefinitionRepository repository;
     private final ModelingLockService lockService;
     private final ModelingJsonCodec codec;
+
+    /** Self proxy so seeding runs in its own write transaction even
+     *  when the caller is a read-only read; null in hand-built tests. */
+    @Autowired(required = false)
+    private ObjectProvider<ModelingDefinitionService> selfProvider;
 
     public ModelingDefinitionService(ModelingDefinitionRepository repository,
                                      ModelingLockService lockService,
@@ -118,6 +146,22 @@ public class ModelingDefinitionService {
                             + "with its XML; content alone cannot be "
                             + "deployed or started");
         }
+        // DMN content without XML: the server compiles the table to
+        // XML (like the editor does), so a 200 save is always
+        // deployable/evaluable and a blank-XML overwrite can never
+        // silently wipe a working artifact (dmn-qa-runtime-1).
+        // Content with no table at all is rejected instead of stored
+        // as a dead definition.
+        if (ModelingTypes.DMN.equals(type)
+                && (xml == null || xml.isBlank())) {
+            xml = DmnContentXmlCompiler.compile(key, name, content)
+                    .orElseThrow(() -> new ModelingException(
+                            ErrorCodes.XML_MISSING, 422,
+                            "DMN content has no decision table to "
+                                    + "compile; supply a table "
+                                    + "(inputs, outputs, rules) or "
+                                    + "DMN XML"));
+        }
         requireLength("key", key, MAX_KEY_LENGTH);
         requireLength("name", name, MAX_NAME_LENGTH);
         requireLength("xml", xml, MAX_XML_LENGTH);
@@ -156,9 +200,85 @@ public class ModelingDefinitionService {
         }
     }
 
+    /** True for the two per-tenant sample seeds (EXP-W5-5). */
+    static boolean isSeedDefinition(String type, String key) {
+        return (ModelingTypes.DMN.equals(type)
+                && ModelingSeedDefinitions.DMN_KEY.equals(key))
+                || (ModelingTypes.CMMN.equals(type)
+                && ModelingSeedDefinitions.CMMN_KEY.equals(key));
+    }
+
+    private void ensureSeedIfRequested(String tenantId, String type,
+                                       String key) {
+        if (isSeedDefinition(type, key)) {
+            ensureSeedDefinitions(tenantId);
+        }
+    }
+
+    /**
+     * Materialises the loanDecision/loanCase seeds in {@code tenantId}
+     * when absent. Fast path is two existence reads; the insert runs
+     * under a per-tenant lock in a REQUIRES_NEW transaction so a
+     * read-only caller still gets a committed seed it can then read,
+     * and concurrent first accesses cannot race the version constraint.
+     */
+    public void ensureSeedDefinitions(String tenantId) {
+        if (tenantId == null || tenantId.isBlank() || repository == null) {
+            return;
+        }
+        if (seedPresent(tenantId, ModelingTypes.DMN,
+                ModelingSeedDefinitions.DMN_KEY)
+                && seedPresent(tenantId, ModelingTypes.CMMN,
+                        ModelingSeedDefinitions.CMMN_KEY)) {
+            return;
+        }
+        synchronized (SEED_LOCKS.computeIfAbsent(tenantId,
+                ignored -> new Object())) {
+            ModelingDefinitionService self = selfProvider == null
+                    ? null : selfProvider.getIfAvailable();
+            if (self != null && self != this) {
+                self.seedDefinitionsTx(tenantId);
+            } else {
+                seedDefinitionsTx(tenantId);
+            }
+        }
+    }
+
+    /** Insert-only seed write; existing versions are left untouched. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void seedDefinitionsTx(String tenantId) {
+        seedOne(tenantId, ModelingTypes.DMN,
+                ModelingSeedDefinitions.DMN_KEY,
+                ModelingSeedDefinitions.DMN_NAME,
+                ModelingSeedDefinitions.DMN_CONTENT,
+                ModelingSeedDefinitions.DMN_XML);
+        seedOne(tenantId, ModelingTypes.CMMN,
+                ModelingSeedDefinitions.CMMN_KEY,
+                ModelingSeedDefinitions.CMMN_NAME,
+                ModelingSeedDefinitions.CMMN_CONTENT,
+                ModelingSeedDefinitions.CMMN_XML);
+    }
+
+    private boolean seedPresent(String tenantId, String type, String key) {
+        return repository
+                .findFirstByTenantIdAndModelTypeAndDefinitionKeyOrderByVersionDesc(
+                        tenantId, type, key)
+                .isPresent();
+    }
+
+    private void seedOne(String tenantId, String type, String key,
+                         String name, String contentJson, String xml) {
+        if (seedPresent(tenantId, type, key)) {
+            return;
+        }
+        saveInternal(tenantId, null, type, key, name,
+                codec.parse(contentJson), xml, null, false);
+    }
+
     /** Latest version per key in the tenant, optionally filtered by type. */
     @Transactional(readOnly = true)
     public List<ModelingDefinition> list(String tenantId, String type) {
+        ensureSeedDefinitions(tenantId);
         List<ModelingDefinitionEntity> rows = type == null || type.isBlank()
                 ? repository.findByTenantIdOrderByModelTypeAscDefinitionKeyAscVersionDesc(tenantId)
                 : repository.findByTenantIdAndModelTypeOrderByDefinitionKeyAscVersionDesc(
@@ -173,6 +293,7 @@ public class ModelingDefinitionService {
     @Transactional(readOnly = true)
     public ModelingDefinition getRequired(String tenantId, String type, String key) {
         requireSupportedType(type);
+        ensureSeedIfRequested(tenantId, type, key);
         return repository
                 .findFirstByTenantIdAndModelTypeAndDefinitionKeyOrderByVersionDesc(tenantId, type, key)
                 .map(this::view)
@@ -184,6 +305,7 @@ public class ModelingDefinitionService {
     public java.util.Optional<ModelingDefinition> findLatest(
             String tenantId, String type, String key) {
         requireSupportedType(type);
+        ensureSeedIfRequested(tenantId, type, key);
         return repository
                 .findFirstByTenantIdAndModelTypeAndDefinitionKeyOrderByVersionDesc(
                         tenantId, type, key)
@@ -194,6 +316,7 @@ public class ModelingDefinitionService {
     @Transactional(readOnly = true)
     public List<ModelingDefinition> listVersions(String tenantId, String type, String key) {
         requireSupportedType(type);
+        ensureSeedIfRequested(tenantId, type, key);
         List<ModelingDefinitionEntity> rows = repository
                 .findByTenantIdAndModelTypeAndDefinitionKeyOrderByVersionDesc(tenantId, type, key);
         if (rows.isEmpty()) {
@@ -206,6 +329,7 @@ public class ModelingDefinitionService {
     @Transactional(readOnly = true)
     public ModelingDefinition getVersion(String tenantId, String type, String key, int version) {
         requireSupportedType(type);
+        ensureSeedIfRequested(tenantId, type, key);
         return repository
                 .findByTenantIdAndModelTypeAndDefinitionKeyAndVersion(tenantId, type, key, version)
                 .map(this::view)
@@ -216,6 +340,7 @@ public class ModelingDefinitionService {
 
     @Transactional(readOnly = true)
     public boolean exists(String tenantId, String type, String key) {
+        ensureSeedIfRequested(tenantId, type, key);
         return repository
                 .findFirstByTenantIdAndModelTypeAndDefinitionKeyOrderByVersionDesc(tenantId, type, key)
                 .isPresent();

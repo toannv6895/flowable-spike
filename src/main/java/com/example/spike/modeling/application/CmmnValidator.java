@@ -20,6 +20,9 @@ import org.springframework.stereotype.Component;
  * {@code {nodes:[{id,type,label,parentId,props}], edges:[{id,source,target}],
  * sentries:[{id,kind:entry|exit,targetId,sourceId,standardEvent,condition}]}}
  * plus XML well-formedness / case-id agreement when XML is supplied.
+ * A decisionTask with a missing/ghost decision reference is an
+ * error in graph and XML alike (MRR-323, residual IDREF42 /
+ * MRR-253 — deploy succeeded and case start failed).
  *
  * <p>Node types are {@code stage}, {@code humanTask}, {@code processTask},
  * {@code caseTask}, {@code decisionTask}, {@code userEventListener},
@@ -32,16 +35,18 @@ import org.springframework.stereotype.Component;
  * may also arrive as {@code entrySentries}/{@code exitSentries} arrays or
  * carry an {@code onParts} list; a sentry needs a known target and either a
  * known source plan item or an if-part condition. Missing
- * process/case/decision references and timer expressions are warnings (the
- * graph can still be saved as a draft), like the BPMN validator's
- * reference warnings. References that are present are checked for
- * existence in the caller's tenant (process/case/decision modeling
- * definitions, decision services and their packaged DMN decisions,
- * form, SLA, case-view page); a process/case/decision
- * reference that exists only as an undeployed draft errors, because the
- * engine resolves it at case start and would fail there (§7.1). A case
- * task referencing this case itself warns about recursion instead of
- * blocking the first deploy. Case-level
+     * missing case references and timer expressions are warnings (the
+     * graph can still be saved as a draft); a missing or ghost process
+     * reference is an error in every tenant (IDREF37 — deploy would
+     * succeed and case start fail), as are form/SLA/decision references
+     * that do not exist and process/case/decision references that exist
+     * only as an undeployed draft, because the engine resolves them at
+     * case start and would fail there (§7.1). References that are
+     * present are checked for existence in the caller's tenant
+     * (process/case/decision modeling definitions, decision services
+     * and their packaged DMN decisions, form, SLA, case-view page);
+     * a case task referencing this case itself warns about recursion
+     * instead of blocking the first deploy. Case-level
  * {@code caseProps} and node-level security/sequence/business-status/
  * case-view keys are format-checked (no security/sequence registry exists
  * yet), the data contract ({@code variables} or a {@code dataContract}
@@ -129,11 +134,41 @@ public class CmmnValidator {
         List<ValidationProblem> deduped = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (ValidationProblem problem : problems) {
-            if (seen.add(problem.id() + "\n" + problem.message())) {
+            if (seen.add(dedupeKey(problem))) {
                 deduped.add(problem);
             }
         }
         return deduped;
+    }
+
+    /**
+     * INT-REV-RUNTIME-5 (carry-over, same root): one ghost
+     * decision service on one node was reported twice — the
+     * graph/XML decision-service check
+     * (CMMN_DECISION_SERVICE_NOT_FOUND) and the sr:reference
+     * check (CMMN_DECISION_SERVICE_REFERENCE_NOT_FOUND) —
+     * because dedupe keyed on id+message. Both families
+     * dedupe on node+key; every other problem keeps
+     * id+message.
+     */
+    private static String dedupeKey(ValidationProblem problem) {
+        if (ProblemIds.CMMN_DECISION_SERVICE_NOT_FOUND
+                .equals(problem.id())
+                || ProblemIds
+                        .CMMN_DECISION_SERVICE_REFERENCE_NOT_FOUND
+                        .equals(problem.id())) {
+            var node = Pattern.compile(
+                    "^(?:Node|Task) '([^']+)'")
+                    .matcher(problem.message());
+            var service = Pattern.compile(
+                    "decision service (?:reference )?'([^']+)'")
+                    .matcher(problem.message());
+            if (node.find() && service.find()) {
+                return "decisionServiceNotFound\n" + node.group(1)
+                        + "\n" + service.group(1);
+            }
+        }
+        return problem.id() + "\n" + problem.message();
     }
 
     private void validateGraph(String tenantId, String key, JsonNode content,
@@ -385,7 +420,7 @@ public class CmmnValidator {
                     if (propsText(node, "decisionServiceKey") != null
                             && propsText(node, "decisionKey") != null) {
                         problems.add(ValidationProblem.error(
-                                ProblemIds.CMMN_DECISION_REFERENCE_MISSING,
+                                ProblemIds.CMMN_DECISION_REFERENCE_CONFLICT,
                                 "Decision task '" + id + "' references both "
                                         + "a decision table and a decision "
                                         + "service; choose one"));
@@ -434,8 +469,11 @@ public class CmmnValidator {
                     }
                 }
                 case "audittask" -> {
+                    // Error, not warning: the shared deploy
+                    // compiler 422s an audit task without
+                    // auditType (W2-BPMN-REV-IDREF15).
                     if (propsText(node, "auditType") == null) {
-                        problems.add(ValidationProblem.warning(
+                        problems.add(ValidationProblem.error(
                                 ProblemIds.CMMN_AUDIT_TYPE_MISSING,
                                 "Audit task '" + id + "' has no audit "
                                         + "type; deploy is blocked until "
@@ -503,6 +541,8 @@ public class CmmnValidator {
                     // no required reference configuration.
                 }
             }
+            validateGraphSrReference(tenantId, id, type, node,
+                    problems);
             checkOptionalReference(tenantId, id, node, "form",
                     new String[]{"formKey", "formRef"},
                     ProblemIds.CMMN_FORM_REFERENCE_NOT_FOUND,
@@ -535,8 +575,24 @@ public class CmmnValidator {
             List<ValidationProblem> problems) {
         String reference = propsText(node, fields);
         if (reference == null) {
-            problems.add(ValidationProblem.warning(missingId,
-                    "Node '" + id + "' has no " + label + " reference"));
+            // MRR-292/303 / IDREF30/37: a processTask without
+            // processRef deploys and only fails at case start
+            // ("no externalRef defined") — a validate error in
+            // every tenant including default (coordinator
+            // decision 2026-12-22, MRR-245 blank=block; the
+            // draft-default warning residual is retired).
+            // MRR-323: a decisionTask without a decision
+            // reference blocks the same way (MRR-253); only the
+            // case reference keeps the draft warning.
+            boolean missingBlocks = ProblemIds
+                    .CMMN_PROCESS_REFERENCE_MISSING.equals(missingId)
+                    || ProblemIds.CMMN_DECISION_REFERENCE_MISSING
+                            .equals(missingId);
+            String message = "Node '" + id + "' has no " + label
+                    + " reference";
+            problems.add(missingBlocks
+                    ? ValidationProblem.error(missingId, message)
+                    : ValidationProblem.warning(missingId, message));
         } else {
             checkExists(tenantId, id, label, reference, notFoundId,
                     notDeployedId, lookup, deployedLookup, ownCaseKey,
@@ -568,11 +624,65 @@ public class CmmnValidator {
         // (tenant isolation, §7.4). A key that cannot even exist (bad
         // format) is the same failure as a missing one. Saving the
         // draft stays allowed; only validate/deploy report the error.
+        // Severity table (merge decision, MRR-247 vs MRR-323):
+        // a present reference whose target does not exist, is not
+        // deployed yet, or is not a valid key blocks deploy for
+        // form/SLA/process/case/decision alike (error) — the task
+        // could never complete/run, valid=true must mean
+        // deployable/startable (§7.1). Only a missing reference
+        // (no key chosen yet, checkReference) keeps the draft
+        // warning, and only for case tasks (MRR-323 note); a ghost
+        // case key is not a draft, it is a dangling reference
+        // (MRR-247 block, wave1b adv-4). Case-view page gaps warn
+        // (validateCaseFields, not here).
+        // IDREF28/37 (security): a processTask whose child
+        // process does not exist in its tenant must block, not
+        // warn, in every tenant including default — with the
+        // editor's fallbackToDefaultTenant shape it would
+        // otherwise run another tenant's process or fail only
+        // at case start (§7.1/§7.4 fail-closed).
+        // MRR-290 / IDREF30: a processRef expression is resolved by
+        // the engine at runtime — graph and XML judge it alike:
+        // exempt from key-format/existence, syntax checked instead
+        // (a malformed expression blocks clearly, a well-formed one
+        // is not a ghost key).
+        if ((ProblemIds.CMMN_PROCESS_REFERENCE_NOT_FOUND
+                        .equals(notFoundId)
+                        || ProblemIds
+                                .CMMN_DECISION_REFERENCE_NOT_FOUND
+                                .equals(notFoundId))
+                && SrReferenceKeySyntax.isExpression(reference)) {
+            SrReferenceKeySyntax.problem(reference).ifPresent(reason ->
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_REFERENCE_KEY_INVALID,
+                            "Node '" + id + "' " + label
+                                    + " reference '" + reference
+                                    + "' is not a valid expression: "
+                                    + reason)));
+            return;
+        }
+        boolean deployBlocking =
+                ProblemIds.CMMN_FORM_REFERENCE_NOT_FOUND.equals(notFoundId)
+                || ProblemIds.CMMN_SLA_REFERENCE_NOT_FOUND.equals(notFoundId)
+                || ProblemIds.CMMN_PROCESS_REFERENCE_NOT_FOUND
+                        .equals(notFoundId)
+                // MRR-323: ghost decision blocks like ghost
+                // process (MRR-253), graph and XML alike.
+                || ProblemIds.CMMN_DECISION_REFERENCE_NOT_FOUND
+                        .equals(notFoundId)
+                // MRR-247: ghost case reference blocks like an
+                // undeployed one (wave1b adv-4); see severity
+                // table above for the MRR-323 reconciliation.
+                || ProblemIds.CMMN_CASE_REFERENCE_NOT_FOUND
+                        .equals(notFoundId);
         if (!KEY_PATTERN.matcher(reference).matches()) {
             String message = "Node '" + id + "' " + label + " reference '"
                     + reference + "' is not a valid key";
-            problems.add(ValidationProblem.error(
-                    ProblemIds.CMMN_REFERENCE_KEY_INVALID, message));
+            problems.add(deployBlocking
+                    ? ValidationProblem.error(
+                            ProblemIds.CMMN_REFERENCE_KEY_INVALID, message)
+                    : ValidationProblem.warning(
+                            ProblemIds.CMMN_REFERENCE_KEY_INVALID, message));
         } else if ("case".equals(label) && reference.equals(ownCaseKey)) {
             // Self-reference (wave1b cmmn-regression-adversarial-4):
             // this deployment itself satisfies the reference — the
@@ -589,9 +699,13 @@ public class CmmnValidator {
         } else if (!lookup.exists(tenantId, reference)) {
             String message = "Node '" + id + "' " + label + " reference '"
                     + reference + "' does not exist in this tenant"
-                    + "; create and deploy it in this tenant or change"
-                    + " the reference — deploy is blocked";
-            problems.add(ValidationProblem.error(notFoundId, message));
+                    + (deployBlocking
+                            ? "; create and deploy it in this tenant or change"
+                                    + " the reference — deploy is blocked"
+                            : "");
+            problems.add(deployBlocking
+                    ? ValidationProblem.error(notFoundId, message)
+                    : ValidationProblem.warning(notFoundId, message));
         } else if (deployedLookup != null
                 && !deployedLookup.exists(tenantId, reference)) {
             // Saved draft, never deployed (wave1b regression-adversarial-1):
@@ -617,6 +731,14 @@ public class CmmnValidator {
      */
     private void checkDecisionService(String tenantId, String id,
             String serviceKey, List<ValidationProblem> problems) {
+        if (SrReferenceKeySyntax.isExpression(serviceKey)) {
+            // Expression key resolves at runtime (IDREF18): exempt
+            // from existence, syntax checked like the sr:reference
+            // XML check so graph + XML dedupe to one line.
+            validateSrExpressionKey("'" + id + "'", "decision service",
+                    serviceKey, problems);
+            return;
+        }
         if (!KEY_PATTERN.matcher(serviceKey).matches()) {
             problems.add(ValidationProblem.error(
                     ProblemIds.CMMN_REFERENCE_KEY_INVALID,
@@ -1061,8 +1183,10 @@ public class CmmnValidator {
                                         + "' is not a node"));
             }
             String edgeEvent = propsText(edge, "standardEvent", "event");
-            if (source != null && edgeEvent != null
-                    && OCCUR_ONLY_TYPES.contains(typesById.get(source))
+            String edgeSourceType = source == null ? null
+                    : typesById.get(source);
+            if (edgeSourceType != null && edgeEvent != null
+                    && OCCUR_ONLY_TYPES.contains(edgeSourceType)
                     && !EVENT_OCCUR.equals(normalizedType(edgeEvent))) {
                 problems.add(ValidationProblem.error(
                         ProblemIds.CMMN_SENTRY_EVENT_INVALID,
@@ -1141,7 +1265,15 @@ public class CmmnValidator {
                             "Sentry '" + label + "' standard event '"
                                     + source.standardEvent() + "' is not a CMMN event"));
                 }
-                if (OCCUR_ONLY_TYPES.contains(typesById.get(source.sourceId()))
+                // Ghost source already errors above as
+                // CMMN_SENTRY_SOURCE_UNKNOWN; its type is unknown,
+                // so the occur-only check must not run (and
+                // Set.of(...).contains(null) would NPE instead of
+                // reporting the dangling source, §7 fail-closed).
+                String sourceType = source.sourceId() == null ? null
+                        : typesById.get(source.sourceId());
+                if (sourceType != null
+                        && OCCUR_ONLY_TYPES.contains(sourceType)
                         && source.standardEvent() != null
                         && !EVENT_OCCUR.equals(normalizedType(
                                 source.standardEvent()))) {
@@ -1229,6 +1361,613 @@ public class CmmnValidator {
     }
 
     /** First non-blank string among {@code fields}, flat on the node or under props. */
+
+    /**
+     * sr:reference task kinds (W2-BPMN-REV-IDREF15): the shared
+     * deploy compiler rejects a task carrying two kinds (audit +
+     * notification/decision, notification + decision, decision
+     * service + decision table), an audit task without auditType
+     * and a blank key with 422, and a ghost notification/decision
+     * fails at case start — so validate names all of them first,
+     * in the editor graph and in the XML alike, mirroring
+     * BpmnValidator (§7.1). Identical graph/XML messages dedupe
+     * to one line in {@link #validate}.
+     */
+    private void validateGraphSrReference(String tenantId,
+            String id, String type, JsonNode node,
+            List<ValidationProblem> problems) {
+        Map<String, String> reference = new HashMap<>();
+        for (String field : List.of("notificationKey",
+                "decisionServiceKey", "decisionKey", "auditType")) {
+            String value = propsText(node, field);
+            if (value != null) {
+                reference.put(field, value);
+            }
+        }
+        if ("audittask".equals(type)
+                || "true".equals(propsText(node, "auditTask"))
+                || propsBoolean(node, "auditTask")) {
+            reference.put("auditTask", "true");
+        }
+        if (DECISION_TASK.equals(type)) {
+            // Decision table + service on a decision task is
+            // already named by the decision reference check
+            // above; do not report it twice.
+            reference.remove("decisionKey");
+        }
+        if (!reference.isEmpty()) {
+            // Graph types the compiler rewrites (editor service/
+            // decision/audit tasks all deploy as cmmn:task or
+            // decisionTask); human/process/case tasks and every
+            // other node type cannot run an sr kind (IDREF22).
+            // A node with no type cannot be shown to run the
+            // reference (IDREF27): only the compiler-rewritten
+            // types are supported, null included in the block.
+            boolean supported = type != null && List.of("task",
+                    "servicetask", "decisiontask", "audittask")
+                    .contains(type);
+            validateSrReference(tenantId, id, type, supported,
+                    reference, List.of(), problems);
+        }
+    }
+
+    private boolean propsBoolean(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        if ((value == null || value.isNull())
+                && node != null && node.hasNonNull("props")) {
+            value = node.get("props").get(field);
+        }
+        return value != null && value.isBoolean()
+                && value.asBoolean();
+    }
+
+    private void validateXmlSrReferences(String tenantId,
+            String xml, List<ValidationProblem> problems) {
+        org.w3c.dom.Document document;
+        try {
+            document = XmlDom.parse(xml);
+        } catch (Exception e) {
+            return; // not well-formed: reported already
+        }
+        for (org.w3c.dom.Element element
+                : XmlDom.allElements(document)) {
+            String localName = element.getLocalName();
+            if (localName == null
+                    || !ModelTypeTaskCompiler
+                            .isModelElement(element)
+                    || ModelTypeTaskCompiler.foreignModelElement(
+                            element, "CMMN")
+                    || ModelTypeTaskCompiler
+                            .hasExtensionAncestor(element)) {
+                continue;
+            }
+            Map<String, String> reference =
+                    ModelTypeTaskCompiler.srReference(element);
+            if (reference.isEmpty()) {
+                continue;
+            }
+            String id = element.getAttribute("id");
+            validateSrReference(tenantId,
+                    id == null || id.isBlank() ? localName : id,
+                    localName,
+                    ModelTypeTaskCompiler.SUPPORTED_ELEMENTS
+                            .contains(localName),
+                    reference,
+                    ModelTypeTaskCompiler.srReferenceConflicts(element),
+                    problems);
+        }
+    }
+
+
+    /**
+     * XML decisionTask check, graph/XML consistent (MRR-309/
+     * 317/323, IDREF43/50 + residual IDREF42): dual-form and
+     * cross-attribute governing conflicts block instead of
+     * DOM-order/precedence wins; a missing or ghost decision
+     * reference is an error (MRR-253), not a draft warning —
+     * deploy succeeded and case start failed; graph
+     * decisionKey must equal the XML governing key because
+     * deploy runs the XML. Vendor-namespace decisionTasks are
+     * metadata (IDREF47/51). Messages match the graph check
+     * so graph + XML dedupe to one line.
+     */
+    private void validateXmlDecisionTasks(String tenantId,
+            JsonNode content, String xml,
+            List<ValidationProblem> problems) {
+        org.w3c.dom.Document document;
+        try {
+            document = XmlDom.parse(xml);
+        } catch (Exception e) {
+            return;
+        }
+        Map<String, String> graphRefs = new HashMap<>();
+        Set<String> graphServiceIds = new HashSet<>();
+        JsonNode nodes = JsonNodes.isObject(content)
+                ? JsonNodes.array(content, "nodes") : null;
+        if (JsonNodes.size(nodes) > 0) {
+            for (JsonNode node : nodes) {
+                String id = JsonNodes.text(node, "id");
+                if (id == null || !DECISION_TASK.equals(
+                        normalizedType(JsonNodes.text(node,
+                                "type")))) {
+                    continue;
+                }
+                String ref = propsText(node, "decisionKey",
+                        "decisionTableKey", "decisionRef",
+                        "decisionTableReferenceKey");
+                graphRefs.put(id, ref == null || ref.isBlank()
+                        ? null : ref.trim());
+                if (propsText(node, "decisionServiceKey") != null) {
+                    graphServiceIds.add(id);
+                }
+            }
+        }
+        for (org.w3c.dom.Element element
+                : XmlDom.elements(document, "decisionTask")) {
+            if (!ModelTypeTaskCompiler.isModelElement(element)
+                    || ModelTypeTaskCompiler.foreignModelElement(
+                            element, "CMMN")
+                    || ModelTypeTaskCompiler
+                            .hasExtensionAncestor(element)) {
+                continue;
+            }
+            String id = element.getAttribute("id");
+            var reference = ModelTypeTaskCompiler
+                    .decisionReference(element);
+            if (reference.conflict()) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_TASK_REFERENCE_CONFLICT,
+                        "Decision task '" + id
+                                + "' carries conflicting decision "
+                                + "reference values (attribute "
+                                + "forms or governing attributes "
+                                + "disagree); keep one decision "
+                                + "value before deploying"));
+                continue;
+            }
+            String governing = reference.governingTableKey();
+            if (graphRefs.containsKey(id)) {
+                String graphRef = graphRefs.get(id);
+                if (graphRef != null
+                        && !graphRef.equals(governing)) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_CONTENT_XML_MISMATCH,
+                            "Node '" + id + "' decision reference "
+                                    + "is '" + graphRef
+                                    + "' in the diagram but '"
+                                    + governing + "' in the XML; "
+                                    + "deploying the XML would run "
+                                    + "a different decision than "
+                                    + "the diagram shows"));
+                } else if (graphServiceIds.contains(id)
+                        && governing != null) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_CONTENT_XML_MISMATCH,
+                            "Node '" + id + "' references a "
+                                    + "decision service in the "
+                                    + "diagram but decision '"
+                                    + governing + "' in the XML; "
+                                    + "deploying the XML would not "
+                                    + "run the decision service"));
+                }
+            }
+            if (governing == null) {
+                if (reference.decisionServiceKey() == null
+                        && !graphServiceIds.contains(id)) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds
+                                    .CMMN_DECISION_REFERENCE_MISSING,
+                            "Node '" + id
+                                    + "' has no decision reference"));
+                }
+                continue;
+            }
+            if (SrReferenceKeySyntax.isExpression(governing)) {
+                SrReferenceKeySyntax.problem(governing)
+                        .ifPresent(reason -> problems.add(
+                                ValidationProblem.error(
+                                        ProblemIds
+                                                .CMMN_REFERENCE_KEY_INVALID,
+                                        "Node '" + id
+                                                + "' decision reference '"
+                                                + governing
+                                                + "' is not a valid "
+                                                + "expression: "
+                                                + reason)));
+                continue;
+            }
+            if (!referenceChecker.decisionExists(tenantId,
+                    governing)) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds
+                                .CMMN_DECISION_REFERENCE_NOT_FOUND,
+                        "Node '" + id + "' decision reference '"
+                                + governing
+                                + "' does not exist in this tenant"
+                                + "; create and deploy it in this tenant"
+                                + " or change the reference"
+                                + " — deploy is blocked"));
+            }
+        }
+    }
+
+    /**
+     * Governing decision shape in the wrong model (MRR-322 /
+     * IDREF52): a CMMN businessRuleTask or serviceTask
+     * type=dmn cannot run in the CMMN engine — block clearly
+     * instead of validate clean + compiler rewriting into a
+     * shape nothing executes. Delegate sr kinds keep their
+     * rewrite (IDREF26).
+     */
+    private void validateXmlWrongModelDecisionTasks(String xml,
+            List<ValidationProblem> problems) {
+        org.w3c.dom.Document document;
+        try {
+            document = XmlDom.parse(xml);
+        } catch (Exception e) {
+            return;
+        }
+        // MRR-327 / IDREF55: an element in the BPMN namespace
+        // outside extension/vendor metadata cannot run in a
+        // CMMN model — block clearly instead of judging it
+        // governing (isModelElement accepted either model ns)
+        // while the CMMN engine never executes it (§7.1).
+        for (org.w3c.dom.Element element
+                : XmlDom.allElements(document)) {
+            if (ModelTypeTaskCompiler.foreignModelElement(
+                    element, "CMMN")) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds
+                                .CMMN_TASK_REFERENCE_UNSUPPORTED_ELEMENT,
+                        "Element '"
+                                + element.getAttribute("id")
+                                + "' (" + element.getLocalName()
+                                + ") is in the BPMN namespace and "
+                                + "cannot run in a CMMN model; use "
+                                + "the CMMN element for this step, "
+                                + "or remove it before deploying"));
+            }
+        }
+        for (String localName : List.of("businessRuleTask",
+                "serviceTask")) {
+            for (org.w3c.dom.Element element
+                    : XmlDom.elements(document, localName)) {
+                if (!ModelTypeTaskCompiler
+                        .isModelElement(element)
+                        || ModelTypeTaskCompiler
+                                .foreignModelElement(element,
+                                        "CMMN")
+                        || ModelTypeTaskCompiler
+                                .hasExtensionAncestor(element)) {
+                    continue;
+                }
+                var reference = ModelTypeTaskCompiler
+                        .decisionReference(element);
+                boolean delegateKind = ModelTypeTaskCompiler
+                        .delegateKind(element);
+                // MRR-332 / IDREF60: delegate wrong-model
+                // shapes keep their rewrite, but their
+                // cross-attribute conflict still blocks —
+                // the compiler throws it, so exempting it
+                // here was validate clean, deploy 422.
+                if (reference.conflict()) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds
+                                    .CMMN_TASK_REFERENCE_CONFLICT,
+                            "Decision task '"
+                                    + element.getAttribute("id")
+                                    + "' carries conflicting "
+                                    + "decision reference values "
+                                    + "(attribute forms or "
+                                    + "governing attributes "
+                                    + "disagree); keep one "
+                                    + "decision value before "
+                                    + "deploying"));
+                } else if (ModelTypeTaskCompiler
+                        .wrongModelDecision("CMMN", reference,
+                                delegateKind)) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds
+                                    .CMMN_TASK_REFERENCE_UNSUPPORTED_ELEMENT,
+                            "Task '" + element.getAttribute("id")
+                                    + "' (" + localName
+                                    + ") carries a decision "
+                                    + "reference that cannot run "
+                                    + "in a CMMN model; use a "
+                                    + "decision task for a "
+                                    + "decision table, or remove "
+                                    + "the reference before "
+                                    + "deploying"));
+                }
+            }
+        }
+    }
+
+    /**
+     * XML processTask check, graph/XML consistent (MRR-285/290/
+     * 291/292/298/299/303, IDREF28/30/34/37): the child process
+     * must exist in the tenant and a missing processRef blocks
+     * in every tenant including default (deploy would succeed
+     * and start fail); every shape the engine/import carries —
+     * processRef attribute in any form and the standard
+     * processRefExpression child — is read through the shared
+     * extractor, so a native child is not judged missing and
+     * conflicting shapes block instead of DOM-order last-wins;
+     * an expression is exempt from existence but syntax-checked,
+     * exactly like the graph; and graph/XML governing processRef
+     * must agree because deploy runs the XML. Same messages as
+     * the graph check so graph + XML dedupe to one line.
+     */
+    private void validateXmlProcessTasks(String tenantId,
+            JsonNode content, String xml,
+            List<ValidationProblem> problems) {
+        org.w3c.dom.Document document;
+        try {
+            document = XmlDom.parse(xml);
+        } catch (Exception e) {
+            return; // not well-formed: reported already
+        }
+        Map<String, String> graphRefs = graphProcessRefs(content);
+        for (org.w3c.dom.Element element
+                : XmlDom.elements(document, "processTask")) {
+            if (!ModelTypeTaskCompiler.isModelElement(element)
+                    || ModelTypeTaskCompiler.foreignModelElement(
+                            element, "CMMN")
+                    || ModelTypeTaskCompiler
+                            .hasExtensionAncestor(element)) {
+                continue;
+            }
+            String id = element.getAttribute("id");
+            var reference =
+                    ModelTypeTaskCompiler.processReference(element);
+            if (reference.conflict()) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_TASK_REFERENCE_CONFLICT,
+                        "Node '" + id + "' carries conflicting "
+                                + "processRef values (attribute "
+                                + "and/or processRefExpression "
+                                + "child); keep one process "
+                                + "reference before deploying"));
+                continue;
+            }
+            String processRef = reference.governing();
+            if (graphRefs.containsKey(id)) {
+                String graphRef = graphRefs.get(id);
+                if (!java.util.Objects.equals(graphRef, processRef)) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_CONTENT_XML_MISMATCH,
+                            "Node '" + id + "' process reference is '"
+                                    + graphRef + "' in the diagram but '"
+                                    + processRef + "' in the XML; "
+                                    + "deploying the XML would run a "
+                                    + "different process than the "
+                                    + "diagram shows"));
+                }
+            }
+            if (processRef == null) {
+                problems.add(ValidationProblem.error(ProblemIds
+                        .CMMN_PROCESS_REFERENCE_MISSING,
+                        "Node '" + id
+                                + "' has no process reference"));
+                continue;
+            }
+            if (SrReferenceKeySyntax.isExpression(processRef)) {
+                String ref = processRef;
+                SrReferenceKeySyntax.problem(ref).ifPresent(reason ->
+                        problems.add(ValidationProblem.error(
+                                ProblemIds.CMMN_REFERENCE_KEY_INVALID,
+                                "Node '" + id + "' process reference '"
+                                        + ref
+                                        + "' is not a valid expression: "
+                                        + reason)));
+                continue;
+            }
+            if (!referenceChecker.processExists(tenantId,
+                    processRef)) {
+                problems.add(ValidationProblem.error(ProblemIds
+                        .CMMN_PROCESS_REFERENCE_NOT_FOUND,
+                        "Node '" + id + "' process reference '"
+                                + processRef
+                                + "' does not exist in this tenant"
+                                + "; create and deploy it in this tenant"
+                                + " or change the reference"
+                                + " — deploy is blocked"));
+            }
+        }
+    }
+
+    /** Graph processTask id -> process reference (null when unset). */
+    private Map<String, String> graphProcessRefs(JsonNode content) {
+        Map<String, String> refs = new HashMap<>();
+        JsonNode nodes = JsonNodes.isObject(content)
+                ? JsonNodes.array(content, "nodes") : null;
+        if (JsonNodes.size(nodes) == 0) {
+            return refs;
+        }
+        for (JsonNode node : nodes) {
+            String id = JsonNodes.text(node, "id");
+            if (id == null || !PROCESS_TASK.equals(
+                    normalizedType(JsonNodes.text(node, "type")))) {
+                continue;
+            }
+            String ref = propsText(node, "processKey",
+                    "processDefinitionKey", "processRef",
+                    "calledElement", "refKey", "referenceKey");
+            refs.put(id, ref == null || ref.isBlank()
+                    ? null : ref.trim());
+        }
+        return refs;
+    }
+
+    private void validateSrReference(String tenantId, String id,
+            String elementType, boolean supported,
+            Map<String, String> reference, List<String> conflicts,
+            List<ValidationProblem> problems) {
+        String label = "'" + id + "'";
+        // MRR-289 / IDREF29: merged references, conflicting
+        // duplicate attribute blocks instead of first-wins.
+        if (!conflicts.isEmpty()) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_TASK_REFERENCE_CONFLICT,
+                    "Task " + label + " carries conflicting "
+                            + "sr:reference values for '"
+                            + String.join("', '", conflicts)
+                            + "'; keep one value per attribute "
+                            + "before deploying"));
+        }
+        String notificationKey = blankToNull(
+                reference.get("notificationKey"));
+        String decisionServiceKey = blankToNull(
+                reference.get("decisionServiceKey"));
+        boolean audit = "true".equals(reference.get("auditTask"));
+        if (!supported) {
+            // IDREF22 silent no-op: name the element instead of
+            // letting deploy succeed with a reference that never
+            // runs. Other sr attributes stay valid metadata.
+            if (notificationKey != null
+                    || decisionServiceKey != null || audit) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds
+                                .CMMN_TASK_REFERENCE_UNSUPPORTED_ELEMENT,
+                        "Task " + label + " ("
+                                + canonicalElementType(elementType)
+                                + ") carries a notification/"
+                                + "decision/audit reference that "
+                                + "cannot run on this element; "
+                                + "move the reference to a "
+                                + "service, send, decision or "
+                                + "audit task, or remove it "
+                                + "before deploying"));
+            }
+            return;
+        }
+        if (reference.containsKey("notificationKey")
+                && notificationKey == null) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_TASK_REFERENCE_KEY_BLANK,
+                    "Task " + label + " has a blank notification "
+                            + "key; set the notification or remove "
+                            + "the reference before deploying"));
+        }
+        if (reference.containsKey("decisionServiceKey")
+                && decisionServiceKey == null) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_TASK_REFERENCE_KEY_BLANK,
+                    "Task " + label + " has a blank decision "
+                            + "service key; set the decision "
+                            + "service or remove the reference "
+                            + "before deploying"));
+        }
+        // IDREF18: ${...} and #{...} alike are exempt from
+        // existence checks (the delegate evaluates them), so
+        // parse them here instead.
+        validateSrExpressionKey(label, "notification",
+                notificationKey, problems);
+        validateSrExpressionKey(label, "decision service",
+                decisionServiceKey, problems);
+        if (audit && blankToNull(reference.get("auditType"))
+                == null) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_AUDIT_TYPE_MISSING,
+                    "Audit task " + label + " has no "
+                            + "audit type; deploy is "
+                            + "blocked until it is set"));
+        }
+        List<String> kinds = new ArrayList<>();
+        if (audit) {
+            kinds.add("an audit task");
+        }
+        if (notificationKey != null) {
+            kinds.add("a notification task");
+        }
+        if (decisionServiceKey != null) {
+            kinds.add("a decision task");
+        }
+        if (kinds.size() > 1) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_TASK_REFERENCE_CONFLICT,
+                    "Task " + label + " is both "
+                            + String.join(" and ", kinds)
+                            + "; choose one"));
+        }
+        if (decisionServiceKey != null && blankToNull(
+                reference.get("decisionKey")) != null) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds.CMMN_DECISION_REFERENCE_CONFLICT,
+                    "Task " + label + " references both "
+                            + "a decision table and a "
+                            + "decision service; choose one"));
+        }
+        if (notificationKey != null
+                && !SrReferenceKeySyntax
+                        .isExpression(notificationKey)
+                && !referenceChecker.notificationResolvable(
+                        tenantId, notificationKey)) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds
+                            .CMMN_NOTIFICATION_REFERENCE_NOT_FOUND,
+                    "Task " + label + " notification '"
+                            + notificationKey + "' does not exist "
+                            + "in this tenant; deploy is blocked "
+                            + "until the notification exists or "
+                            + "the reference is removed"));
+        }
+        if (decisionServiceKey != null
+                && !SrReferenceKeySyntax
+                        .isExpression(decisionServiceKey)
+                && !referenceChecker.decisionServiceResolvable(
+                        tenantId, decisionServiceKey)) {
+            problems.add(ValidationProblem.error(
+                    ProblemIds
+                            .CMMN_DECISION_SERVICE_REFERENCE_NOT_FOUND,
+                    "Task " + label + " decision service '"
+                            + decisionServiceKey + "' does not "
+                            + "exist in this tenant; deploy is "
+                            + "blocked until the decision service "
+                            + "exists or the reference is removed"));
+        }
+    }
+
+    /** Graph type (lowercase) and XML tag name the same element
+     *  identically, so graph + XML problems dedupe to one line. */
+    private static String canonicalElementType(String type) {
+        if (type == null) {
+            return "task";
+        }
+        return switch (type.toLowerCase(java.util.Locale.ROOT)) {
+            case "humantask" -> "humanTask";
+            case "processtask" -> "processTask";
+            case "casetask" -> "caseTask";
+            case "decisiontask" -> "decisionTask";
+            case "servicetask" -> "serviceTask";
+            case "scripttask" -> "scriptTask";
+            case "httptask" -> "httpTask";
+            case "audittask" -> "auditTask";
+            default -> type;
+        };
+    }
+
+    /** Malformed ${...}/#{...} sr key: clear validate error. */
+    private void validateSrExpressionKey(String label, String kind,
+            String key, List<ValidationProblem> problems) {
+        if (key == null) {
+            return;
+        }
+        SrReferenceKeySyntax.problem(key).ifPresent(reason ->
+                problems.add(ValidationProblem.error(
+                        ProblemIds
+                                .CMMN_TASK_REFERENCE_EXPRESSION_INVALID,
+                        "Task " + label + " " + kind + " key '"
+                                + key + "' is not a valid "
+                                + "expression: " + reason
+                                + "; fix the expression or set a "
+                                + "plain key before deploying")));
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
     private String propsText(JsonNode node, String... fields) {
         for (String field : fields) {
             String value = JsonNodes.text(node, field);
@@ -1242,8 +1981,9 @@ public class CmmnValidator {
         return null;
     }
 
-    private void validateXml(String tenantId, String key, JsonNode content,
-            String xml, List<ValidationProblem> problems) {
+    private void validateXml(String tenantId, String key,
+            JsonNode content, String xml,
+            List<ValidationProblem> problems) {
         if (xml == null || xml.isBlank()) {
             return;
         }
@@ -1268,8 +2008,55 @@ public class CmmnValidator {
             }
         }
         validateXmlReferences(tenantId, key, xml, problems);
+        validateXmlSrReferences(tenantId, xml, problems);
+        validateXmlDecisionTasks(tenantId, content, xml, problems);
+        validateXmlWrongModelDecisionTasks(xml, problems);
+        validateXmlProcessTasks(tenantId, content, xml, problems);
         validateContentMatchesXml(content, xml, problems);
         validateXmlSentries(content, xml, problems);
+        validateXmlCaseFileMultiplicity(xml, problems);
+    }
+
+    /**
+     * Multiplicity Unknown in XML only (MRR-362 /
+     * IDREF86): the graph check above reads node props, so
+     * {@code multiplicity="Unknown"} present only in the
+     * XML validated clean while CaseFileCompiler (deploy)
+     * blocked it — validator and deploy must read the
+     * same source. Other out-of-enum values strip to
+     * Unspecified at deploy (MRR-359) and stay allowed.
+     */
+    private void validateXmlCaseFileMultiplicity(String xml,
+            List<ValidationProblem> problems) {
+        org.w3c.dom.Document document;
+        try {
+            document = XmlDom.parse(xml);
+        } catch (Exception e) {
+            return;
+        }
+        for (org.w3c.dom.Element element
+                : XmlDom.elements(document, "caseFileItem")) {
+            if (!ModelTypeTaskCompiler.isModelElement(element)
+                    || !"Unknown".equals(element
+                            .getAttribute("multiplicity"))) {
+                continue;
+            }
+            String id = element.getAttribute("id");
+            boolean already = problems.stream().anyMatch(p ->
+                    ProblemIds.CMMN_CASE_FILE_MULTIPLICITY_INVALID
+                            .equals(p.id())
+                    && p.message() != null
+                    && p.message().contains("'" + id + "'"));
+            if (!already) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_CASE_FILE_MULTIPLICITY_INVALID,
+                        "Case file item '" + id
+                                + "' multiplicity 'Unknown' must "
+                                + "be one of "
+                                + CaseFileCompiler.MULTIPLICITIES
+                                + "; deploy is blocked"));
+            }
+        }
     }
 
     /**
@@ -1282,8 +2069,8 @@ public class CmmnValidator {
      * Existence alone is not enough: the target element type must match
      * what the reference means in CMMN.
      */
-    private void validateXmlReferences(String tenantId, String ownKey, String xml,
-            List<ValidationProblem> problems) {
+    private void validateXmlReferences(String tenantId, String ownKey,
+            String xml, List<ValidationProblem> problems) {
         // External process/case/decision references in the XML itself:
         // the same dangling-reference error as the editor graph check
         // (identical message, so dedup merges the two), covering models
@@ -1291,25 +2078,17 @@ public class CmmnValidator {
         // tenant (wave1b runtime-2).
         var externalRefs = xmlInspector.cmmnExternalReferences(xml);
         // A decision task referencing both a decision table and a
-        // decision service is a deploy 422 (compiler); name it here
-        // with the same message as the graph check so dedup merges.
+        // decision service is reported as a reference conflict by
+        // the graph and sr:reference checks; here the set only
+        // suppresses the plain decision check for that node.
         Set<String> bothDecisionNodes = new HashSet<>();
         for (var ref : externalRefs) {
-            if (!"decisionService".equals(ref.kind())) {
-                continue;
-            }
-            boolean alsoTable = externalRefs.stream().anyMatch(other ->
-                    "decision".equals(other.kind())
+            if ("decisionService".equals(ref.kind())
+                    && externalRefs.stream().anyMatch(other ->
+                            "decision".equals(other.kind())
                             && java.util.Objects.equals(other.nodeId(),
-                                    ref.nodeId()));
-            if (alsoTable && bothDecisionNodes.add(ref.nodeId())) {
-                problems.add(ValidationProblem.error(
-                        ProblemIds.CMMN_DECISION_REFERENCE_MISSING,
-                        "Decision task '"
-                                + (ref.nodeId() == null ? "<no id>"
-                                        : ref.nodeId())
-                                + "' references both a decision table and"
-                                + " a decision service; choose one"));
+                                    ref.nodeId()))) {
+                bothDecisionNodes.add(ref.nodeId());
             }
         }
         for (var ref : externalRefs) {
@@ -1405,7 +2184,7 @@ public class CmmnValidator {
                             + "before deploying"));
         }
         Set<String> sentryIds =
-                xmlInspector.elementIdsByLocalName(xml, "sentry");
+                xmlInspector.elementIdsByLocalNameInModel(xml, "CMMN", "sentry");
         for (var ref : xmlInspector.cmmnCriterionRefs(xml)) {
             String criterion = ref.id() == null ? "<no id>" : ref.id();
             if (ref.sentryRef() == null || ref.sentryRef().isBlank()) {
@@ -1439,8 +2218,10 @@ public class CmmnValidator {
         // A sentry waits on a plan item (or a case file item), not on a
         // definition: sourceRef at the wrong element type deploys no
         // better than a dangling one.
-        Set<String> sourceIds = xmlInspector.elementIdsByLocalName(xml,
-                "planItem", "discretionaryItem", "caseFileItem");
+        Set<String> sourceIds = xmlInspector
+                .elementIdsByLocalNameInModel(xml, "CMMN",
+                        "planItem", "discretionaryItem",
+                        "caseFileItem");
         Map<String, XmlInspector.CmmnDefinition> xmlDefinitions =
                 xmlInspector.cmmnPlanItemDefinitions(xml);
         for (XmlInspector.CmmnSentry sentry : xmlSentries) {

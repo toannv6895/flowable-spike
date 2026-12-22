@@ -125,8 +125,24 @@ public class CaseFileCompiler {
             if (id == null) {
                 throw notCompilable("caseFileItem", "case file item has no id");
             }
-            String multiplicity = XmlDom.attr(element, "multiplicity");
+            // Raw value: MultiplicityEnum preserve, so
+            // " ExactlyOne " must not trim into validity.
+            String multiplicity = element.hasAttribute("multiplicity")
+                    ? element.getAttribute("multiplicity") : null;
             if (multiplicity == null) {
+                multiplicity = "Unspecified";
+            }
+            // MRR-359 / IDREF83: MultiplicityEnum is a
+            // string restriction (whiteSpace preserve), so
+            // Bogus / " ExactlyOne " is XSD-invalid and
+            // strips to the XSD default Unspecified like
+            // the other model enums (MRR-347); this compiler
+            // runs before ModelTypeTaskCompiler, so it reads
+            // the default itself. Unknown is XSD-valid but
+            // the enforcer cannot run it — that own-decision
+            // block stays below.
+            if (!MULTIPLICITIES.contains(multiplicity)
+                    && !"Unknown".equals(multiplicity)) {
                 multiplicity = "Unspecified";
             }
             if (!MULTIPLICITIES.contains(multiplicity)) {

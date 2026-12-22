@@ -36,8 +36,39 @@ public final class ModelingErrorMessages {
      * internals, never user language. */
     private static final Pattern XSD_DETAIL = Pattern.compile(
             "(?i)\\bcvc-[\\w.]+\\b|ID/IDREF binding|\\bIDREF\\b");
+    /** Engine model-validation dump ("Errors while parsing:
+     *  [Validation set: 'flowable-executable-process' | Problem:
+     *  'flowable-dmntask-no-decision-table-key'] ..."): internal
+     *  validation-set/problem codes, never user language. */
+    private static final Pattern ENGINE_VALIDATION_DUMP = Pattern.compile(
+            "(?i)errors while parsing|validation set:|problem:\\s*'"
+                    + "flowable-[\\w-]+'");
+    private static final Pattern DMN_NO_DECISION_TABLE = Pattern.compile(
+            "(?i)flowable-dmntask-no-decision-table-key");
 
     private ModelingErrorMessages() {
+    }
+
+    /**
+     * Plain-language detail for an engine-command failure: our
+     * own delegates' clear messages (an sr:reference expression
+     * key that could not be evaluated or resolved to no key,
+     * W2-BPMN-REV-IDREF18) survive the engine wrapping in the
+     * cause chain and are surfaced as-is; everything else goes
+     * through {@link #clean(String, String)}.
+     */
+    public static String clean(Throwable failure, String fallback) {
+        for (Throwable cause = failure; cause != null;
+                cause = cause.getCause()) {
+            String message = cause.getMessage();
+            if (message != null && message.contains("expression '")
+                    && (message.contains("could not be evaluated")
+                            || message.contains("resolved to"))) {
+                return message;
+            }
+        }
+        return clean(failure == null ? null : failure.getMessage(),
+                fallback);
     }
 
     /** Plain-language version of an engine/parser failure message. */
@@ -45,8 +76,25 @@ public final class ModelingErrorMessages {
         if (message == null || message.isBlank()) {
             return fallback;
         }
+        // Platform delegate without its config (already-deployed
+        // model from before validate blocked it): plain language,
+        // never the config key / extension name.
+        if (message.contains("no auditType")) {
+            return "an audit task has no audit type selected; "
+                    + "set the audit type before starting";
+        }
+        if (message.contains("sr:service")
+                || message.contains("SERVICE_NOT_CONFIGURED")) {
+            return "a service task has no service or operation "
+                    + "selected; choose both before starting";
+        }
+        if (DMN_NO_DECISION_TABLE.matcher(message).find()) {
+            return "a decision task has no decision table or decision "
+                    + "service selected; choose one before deploying";
+        }
         if (INTERNAL_DETAIL.matcher(message).find()
                 || XSD_DETAIL.matcher(message).find()
+                || ENGINE_VALIDATION_DUMP.matcher(message).find()
                 || EXPRESSION_PARSE.matcher(message).find()
                 || UNKNOWN_PROPERTY.matcher(message).find()) {
             // Never echo the raw ${...} expression back to the user.

@@ -298,14 +298,18 @@ public class DiscretionaryItemCompiler {
 
     /** Condition text of a rule element, either nested shape. */
     private String conditionBody(Element rule) {
+        // MRR-356 / IDREF80: condition/expression are
+        // mixed-content; documentation/extensionElements
+        // metadata text is not part of the condition.
         NodeList expressions =
                 rule.getElementsByTagNameNS(CMMN_NS, "expression");
         if (expressions.getLength() > 0) {
-            return expressions.item(0).getTextContent();
+            return XmlDom.directText(
+                    (Element) expressions.item(0));
         }
         List<Element> conditions = childElements(rule, "condition");
-        return conditions.isEmpty() ? rule.getTextContent()
-                : conditions.get(0).getTextContent();
+        return conditions.isEmpty() ? XmlDom.directText(rule)
+                : XmlDom.directText(conditions.get(0));
     }
 
     /** Writes {@code <condition>body</condition>} (converter shape). */

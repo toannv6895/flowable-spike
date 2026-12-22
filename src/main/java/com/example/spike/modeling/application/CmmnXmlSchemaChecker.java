@@ -62,6 +62,18 @@ public class CmmnXmlSchemaChecker {
 
     /** Empty when the XML (as deploy compiles it) passes the schema. */
     public Optional<String> schemaProblem(String xml) {
+        // INT-REV-RUNTIME-3: judge every plain attribute in
+        // the DOM against the compiler's declared/governing
+        // map, not only the first XSD error against a
+        // name-only whitelist — processRef before bogusAttr
+        // used to let bogusAttr through silently (the
+        // compiler strips it), while plain formKey the
+        // compiler converts was blocked. Verdict must not
+        // depend on attribute order.
+        Optional<String> plainProblem = unknownPlainAttribute(xml);
+        if (plainProblem.isPresent()) {
+            return plainProblem;
+        }
         Optional<String> rawProblem = check(xml);
         String compiled;
         try {
@@ -79,8 +91,17 @@ public class CmmnXmlSchemaChecker {
         Optional<String> compiledProblem = check(compiled);
         if (compiledProblem.isEmpty()) {
             // Compiler normalises the stored form: deployable, so
-            // Validate must not block it (no breaking old models).
-            return Optional.empty();
+            // Validate must not block it (no breaking old models) —
+            // unless the stored form carries a plain attribute the
+            // schema does not allow on that element and the compiler
+            // merely stripped it (wave-2 root-fix strip): silently
+            // dropping a modeller's attribute is not normalising a
+            // compilable construct, so the raw schema error stands
+            // (wave1b schema gate). Governing plain forms the
+            // compiler rewrites (processRef, implementation, ...)
+            // stay compilable.
+            return rawProblem.filter(
+                    CmmnXmlSchemaChecker::unknownPlainAttributeMessage);
         }
         if (rawProblem.isEmpty()) {
             return compiledProblem;
@@ -92,6 +113,135 @@ public class CmmnXmlSchemaChecker {
         // would send the modeller to the wrong place).
         return sameQuotedToken(rawProblem.get(), compiledProblem.get())
                 ? rawProblem : compiledProblem;
+    }
+
+    private static final Pattern ATTRIBUTE_NOT_ALLOWED =
+            Pattern.compile("Attribute '([^']+)' is not allowed"
+                    + " to appear in element '([^']+)'");
+
+    /**
+     * Fallback for a raw XSD unknown-attribute error the DOM
+     * scan did not judge (element outside the declared map):
+     * governing forms for that element stay compilable.
+     */
+    private static boolean unknownPlainAttributeMessage(
+            String problem) {
+        Matcher matcher = ATTRIBUTE_NOT_ALLOWED.matcher(problem);
+        return matcher.find()
+                && !ModelTypeTaskCompiler
+                        .cmmnPlainAttributeGoverning(
+                                matcher.group(2), matcher.group(1));
+    }
+
+    /**
+     * First plain attribute on a CMMN model element that is
+     * neither XSD-declared there nor a governing form the
+     * compiler converts on that element
+     * (INT-REV-RUNTIME-3). Vendor/extension metadata is not
+     * judged; unparsable XML is the XSD check's to name.
+     */
+    private static Optional<String> unknownPlainAttribute(
+            String xml) {
+        if (xml == null || xml.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            var document = XmlDom.parse(xml);
+            java.util.Map<String, Integer> occurrence =
+                    new java.util.HashMap<>();
+            for (var element : XmlDom.allElements(document)) {
+                int elementIndex = occurrence.merge(
+                        element.getLocalName(), 1, Integer::sum) - 1;
+                if (!ModelTypeTaskCompiler.isModelElementFor(
+                        element, "CMMN")
+                        || ModelTypeTaskCompiler
+                                .hasExtensionAncestor(element)) {
+                    continue;
+                }
+                var attrs = element.getAttributes();
+                for (int i = 0; i < attrs.getLength(); i++) {
+                    var attr = attrs.item(i);
+                    String ns = attr.getNamespaceURI();
+                    if (ns != null && !ns.isBlank()) {
+                        continue;
+                    }
+                    String local = attr.getLocalName() == null
+                            ? attr.getNodeName()
+                            : attr.getLocalName();
+                    if ("xmlns".equals(local)) {
+                        continue;
+                    }
+                    if (!ModelTypeTaskCompiler
+                            .cmmnPlainAttributeGoverning(
+                                    element.getLocalName(),
+                                    local)) {
+                        return Optional.of(
+                                "CMMN XML does not match the CMMN"
+                                        + " schema"
+                                        + position(xml,
+                                                element.getLocalName(),
+                                                elementIndex, local)
+                                        + ": Attribute '"
+                                        + local
+                                        + "' is not allowed to"
+                                        + " appear in element '"
+                                        + element.getLocalName()
+                                        + "'. Fix the XML before"
+                                        + " deploying.");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Line/column of {@code attribute} on the offending
+     * element occurrence (INT-REV-QA2-1): the first
+     * {@code attr=} in the document pointed at an earlier
+     * same-named attribute on a valid element. Locate the
+     * nth start tag with this local name (DOM document order)
+     * and the attribute inside that tag; fall back to the
+     * first occurrence when the text search cannot align.
+     */
+    private static String position(String xml, String element,
+            int elementIndex, String attribute) {
+        int index = -1;
+        Matcher tags = Pattern.compile(
+                "<(?:[\\w.-]+:)?" + Pattern.quote(element)
+                        + "(?=[\\s/>])").matcher(xml);
+        for (int i = 0; i <= elementIndex && tags.find(); i++) {
+            if (i == elementIndex) {
+                int tagEnd = xml.indexOf('>', tags.start());
+                int attrIndex = xml.indexOf(attribute + "=",
+                        tags.start());
+                if (attrIndex >= 0
+                        && (tagEnd < 0 || attrIndex < tagEnd)) {
+                    index = attrIndex;
+                }
+            }
+        }
+        if (index < 0) {
+            index = xml.indexOf(attribute + "=");
+        }
+        if (index < 0) {
+            index = xml.indexOf(attribute);
+        }
+        if (index < 0) {
+            return "";
+        }
+        int line = 1;
+        int lineStart = 0;
+        for (int i = 0; i < index; i++) {
+            if (xml.charAt(i) == '\n') {
+                line++;
+                lineStart = i + 1;
+            }
+        }
+        return " at line " + line + ", column "
+                + (index - lineStart + 1);
     }
 
     private Optional<String> check(String xml) {

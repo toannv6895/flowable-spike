@@ -38,9 +38,21 @@ public class CmmnDeployCompiler {
                 new ModelTypeTaskCompiler());
     }
 
+    /** Compile for the default tenant (schema dry-run, tests). */
     public String compile(String xml) {
+        return compile(xml, null);
+    }
+
+    /**
+     * Compile for one tenant: the model-type compiler's processTask
+     * fallback injection is tenant-aware (IDREF28) — compiling a
+     * non-default tenant's case as default would inject
+     * fallbackToDefaultTenant=true and let it run another tenant's
+     * process (§7.4 fail-closed).
+     */
+    public String compile(String xml, String tenantId) {
         return modelTypeTaskCompiler.compile(httpTaskCompiler.compile(
                 discretionaryItemCompiler.compile(
-                        caseFileCompiler.compile(xml))));
+                        caseFileCompiler.compile(xml))), tenantId);
     }
 }

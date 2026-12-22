@@ -7,10 +7,15 @@ import com.example.spike.decisionservice.application.DecisionServiceDefinitionSe
 import com.example.spike.decisionservice.domain.DecisionServiceConstants;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
 import com.example.spike.design.infrastructure.persistence.DesignSecurityPolicyRepository;
+import com.example.spike.form.application.FormDefinitionService;
+import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
 import com.example.spike.modeling.domain.ModelingDefaults;
+import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;
 import com.example.spike.modeling.domain.ModelingTypes;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
+import com.example.spike.sla.application.SlaDefinitionService;
+import com.example.spike.sla.domain.SlaDefaults;
 import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.dmn.api.DmnRepositoryService;
@@ -43,6 +48,9 @@ public class CmmnReferenceChecker {
     private final DmnRepositoryService decisionRepositoryService;
     private final DecisionServiceDefinitionRepository decisionServiceRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final NotificationDefinitionRepository notificationRepository;
+    private final FormDefinitionService formService;
+    private final SlaDefinitionService slaService;
 
     @Autowired
     public CmmnReferenceChecker(ModelingDefinitionService definitionService,
@@ -53,7 +61,10 @@ public class CmmnReferenceChecker {
                                 RepositoryService processRepositoryService,
                                 CmmnRepositoryService caseRepositoryService,
                                 DmnRepositoryService decisionRepositoryService,
-                                DecisionServiceDefinitionRepository decisionServiceRepository) {
+                                DecisionServiceDefinitionRepository decisionServiceRepository,
+                                NotificationDefinitionRepository notificationRepository,
+                                FormDefinitionService formService,
+                                SlaDefinitionService slaService) {
         this.definitionService = definitionService;
         this.formRepository = formRepository;
         this.slaRepository = slaRepository;
@@ -63,6 +74,37 @@ public class CmmnReferenceChecker {
         this.caseRepositoryService = caseRepositoryService;
         this.decisionRepositoryService = decisionRepositoryService;
         this.decisionServiceRepository = decisionServiceRepository;
+        this.notificationRepository = notificationRepository;
+        this.formService = formService;
+        this.slaService = slaService;
+    }
+
+    public CmmnReferenceChecker(ModelingDefinitionService definitionService,
+                                FormDefinitionRepository formRepository,
+                                SlaDefinitionRepository slaRepository,
+                                PageDefinitionRepository pageRepository,
+                                DesignSecurityPolicyRepository securityPolicyRepository,
+                                RepositoryService processRepositoryService,
+                                CmmnRepositoryService caseRepositoryService,
+                                DmnRepositoryService decisionRepositoryService,
+                                DecisionServiceDefinitionRepository decisionServiceRepository) {
+        this(definitionService, formRepository, slaRepository,
+                pageRepository, securityPolicyRepository,
+                processRepositoryService, caseRepositoryService,
+                decisionRepositoryService, decisionServiceRepository,
+                null, null, null);
+    }
+
+    public CmmnReferenceChecker(ModelingDefinitionService definitionService,
+                                FormDefinitionRepository formRepository,
+                                SlaDefinitionRepository slaRepository,
+                                PageDefinitionRepository pageRepository,
+                                DecisionServiceDefinitionRepository decisionServiceRepository,
+                                NotificationDefinitionRepository notificationRepository) {
+        this(definitionService, formRepository, slaRepository,
+                pageRepository, null, null, null, null,
+                decisionServiceRepository, notificationRepository,
+                null, null);
     }
 
     public CmmnReferenceChecker(ModelingDefinitionService definitionService,
@@ -72,7 +114,7 @@ public class CmmnReferenceChecker {
                                 DesignSecurityPolicyRepository securityPolicyRepository) {
         this(definitionService, formRepository, slaRepository,
                 pageRepository, securityPolicyRepository, null, null, null,
-                null);
+                null, null, null, null);
     }
 
     /** Convenience for unit tests wiring only some repositories. */
@@ -81,7 +123,8 @@ public class CmmnReferenceChecker {
                                 SlaDefinitionRepository slaRepository,
                                 PageDefinitionRepository pageRepository) {
         this(definitionService, formRepository, slaRepository,
-                pageRepository, null);
+                pageRepository, null, null, null, null, null, null,
+                null, null);
     }
 
     public boolean securityPolicyExists(String tenantId, String key) {
@@ -235,15 +278,46 @@ public class CmmnReferenceChecker {
     }
 
     public boolean formExists(String tenantId, String key) {
+        // EXP-W5-5: seed form materialises lazily per tenant.
+        if (formService != null
+                && FormDefaults.SEED_FORM_KEY.equals(key)) {
+            formService.ensureSeed(tenantId);
+        }
         return formRepository
                 .findFirstByTenantIdAndFormKeyOrderByVersionDesc(tenantId, key)
                 .isPresent();
     }
 
     public boolean slaExists(String tenantId, String key) {
+        if (slaService != null
+                && SlaDefaults.SEED_SLA_KEY.equals(key)) {
+            slaService.ensureSeed(tenantId);
+        }
         return slaRepository
                 .findFirstByTenantIdAndSlaKeyOrderByVersionDesc(tenantId, key)
                 .isPresent();
+    }
+
+    /** sr:reference notification key resolves at runtime in the
+     *  tenant (latest version live, seed semantics included). */
+    public boolean notificationResolvable(String tenantId,
+                                          String key) {
+        return SrReferenceExistence.notificationResolvable(
+                notificationRepository, tenantId, key);
+    }
+
+    /** sr:reference decision service key resolves at runtime in
+     *  the tenant (latest version live, seed only where its DMN
+     *  exists). */
+    public boolean decisionServiceResolvable(String tenantId,
+                                             String key) {
+        Boolean seedDmnPresent = definitionService == null ? null
+                : definitionService.exists(tenantId,
+                        ModelingTypes.DMN,
+                        DecisionServiceConstants.SEED_DMN_KEY);
+        return SrReferenceExistence.decisionServiceResolvable(
+                decisionServiceRepository, tenantId, key,
+                seedDmnPresent);
     }
 
     public boolean pageExists(String tenantId, String key) {

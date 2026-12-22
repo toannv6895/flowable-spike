@@ -71,7 +71,8 @@ public class ChoreographyCompiler {
         }
         boolean hasChoreography = xml.contains("choreography")
                 || xml.contains("Choreography");
-        if (!hasChoreography) {
+        boolean hasCorrelationKey = xml.contains("correlationKey");
+        if (!hasChoreography && !hasCorrelationKey) {
             return xml;
         }
         Document document;
@@ -80,11 +81,26 @@ public class ChoreographyCompiler {
         } catch (Exception e) {
             return xml;
         }
+        // correlationKey is correlation metadata with no engine
+        // runtime: inside a process/subProcess/callActivity the
+        // engine XSD rejects it at deploy, so the deploy copy
+        // drops it there exactly like in choreography containers
+        // (W2-BPMN-REV-IDREF16; stored XML keeps it, and the
+        // standard collaboration/choreography placement deploys
+        // as-is).
+        boolean stripped = stripMisplacedCorrelationKeys(document);
         List<Element> choreographies = XmlDom.elements(document, "choreography");
         boolean hasChoreographyElements = CHOREOGRAPHY.stream()
                 .anyMatch(name -> !XmlDom.elements(document, name).isEmpty());
         if (choreographies.isEmpty() && !hasChoreographyElements) {
-            return xml;
+            if (!stripped) {
+                return xml;
+            }
+            try {
+                return XmlDom.serialize(document);
+            } catch (Exception e) {
+                return xml;
+            }
         }
         Map<String, GraphProps> graph = graphProps(content);
         Set<String> calledIds = new HashSet<>();
@@ -131,6 +147,32 @@ public class ChoreographyCompiler {
         }
     }
 
+    /** Drops correlationKey everywhere except its standard
+     *  collaboration/choreography placement (whitelist,
+     *  W2-BPMN-REV-IDREF21): the earlier container blacklist left
+     *  userTask/gateway/laneSet/serviceTask/lane parents in the
+     *  deploy copy, where the engine XSD rejected them with a
+     *  generic 422 while validate stayed clean. Correlation
+     *  metadata has no engine runtime, so the deploy copy drops
+     *  it and the stored XML keeps it. Returns whether anything
+     *  was dropped. */
+    private boolean stripMisplacedCorrelationKeys(
+            Document document) {
+        boolean stripped = false;
+        for (Element correlationKey
+                : XmlDom.elements(document, "correlationKey")) {
+            org.w3c.dom.Node parent = correlationKey.getParentNode();
+            String parentName = parent == null ? null
+                    : parent.getLocalName();
+            if (parentName == null || !Set.of("collaboration",
+                    "choreography").contains(parentName)) {
+                XmlDom.remove(correlationKey);
+                stripped = true;
+            }
+        }
+        return stripped;
+    }
+
     /** Moves a choreography root's flow elements into {@code process}. */
     private List<Element> moveInto(Document document, Element choreography,
                                    Element process,
@@ -140,11 +182,27 @@ public class ChoreographyCompiler {
             String localName = child.getLocalName();
             if ("participant".equals(localName)
                     || "messageFlow".equals(localName)
-                    || "artifact".equals(localName)) {
+                    || "correlationKey".equals(localName)
+                    || "artifact".equals(localName)
+                    || "association".equals(localName)
+                    || "textAnnotation".equals(localName)
+                    || "group".equals(localName)) {
+                // Correlation keys are non-executable metadata
+                // of the choreography root: moving one into the
+                // process/subprocess/call activity breaks the
+                // element order and fails deploy (REV-IDREF11).
+                // Artifacts are non-executable annotations: they
+                // stay with the choreography root that is removed,
+                // like participants and message flows, instead of
+                // moving into the process as flow elements
+                // (REV-IDREF8: an association in a choreography
+                // blocked deploy as a disconnected element, and
+                // before a moved task broke the process element
+                // order).
                 continue;
             }
             choreography.removeChild(child);
-            process.appendChild(child);
+            insertBeforeTail(process, child);
             moved.add(child);
         }
         for (Element element : new ArrayList<>(moved)) {
@@ -162,7 +220,11 @@ public class ChoreographyCompiler {
         String id = choreography.getAttribute("id");
         List<Element> flowChildren = XmlDom.children(choreography, null).stream()
                 .filter(child -> !"participant".equals(child.getLocalName())
-                        && !"messageFlow".equals(child.getLocalName()))
+                        && !"messageFlow".equals(child.getLocalName())
+                        && !"correlationKey".equals(child.getLocalName())
+                        && !"association".equals(child.getLocalName())
+                        && !"textAnnotation".equals(child.getLocalName())
+                        && !"group".equals(child.getLocalName()))
                 .toList();
         if (flowChildren.isEmpty()) {
             throw notCompilable(id, "called choreography '" + id
@@ -254,8 +316,11 @@ public class ChoreographyCompiler {
         for (Element flow : XmlDom.flows(document, id, null)) {
             flow.setAttribute("sourceRef", receiveId);
         }
-        XmlDom.addFlow(document, container, task,
-                XmlDom.uniqueId(used, id + "_sendReceiveFlow"), id, receiveId, null);
+        Element sendReceiveFlow = XmlDom.addFlow(document, container,
+                task, XmlDom.uniqueId(used, id + "_sendReceiveFlow"),
+                id, receiveId, null);
+        container.removeChild(sendReceiveFlow);
+        insertBeforeTail(container, sendReceiveFlow);
         XmlDom.remove(task);
     }
 
@@ -283,6 +348,9 @@ public class ChoreographyCompiler {
         for (Element child : XmlDom.children(subprocess, "participantRef")) {
             XmlDom.remove(child);
         }
+        for (Element child : XmlDom.children(subprocess, "correlationKey")) {
+            XmlDom.remove(child);
+        }
         subprocess.removeAttribute("participantRef");
         // A subprocess needs inner start/end; choreography children
         // have neither, so synthesise around source/sink children.
@@ -297,7 +365,11 @@ public class ChoreographyCompiler {
                         && !"extensionElements".equals(child.getLocalName())
                         && !"documentation".equals(child.getLocalName())
                         && !"laneSet".equals(child.getLocalName())
-                        && !"boundaryEvent".equals(child.getLocalName()))
+                        && !"boundaryEvent".equals(child.getLocalName())
+                        && !"association".equals(child.getLocalName())
+                        && !"textAnnotation".equals(child.getLocalName())
+                        && !"correlationKey".equals(child.getLocalName())
+                        && !"group".equals(child.getLocalName()))
                 .toList();
         if (nodes.isEmpty()) {
             throw notCompilable(key, "choreography container has no "
@@ -322,26 +394,35 @@ public class ChoreographyCompiler {
             String startId = XmlDom.uniqueId(used, key + "_choreographyStart");
             start.setAttribute("id", startId);
             start.setAttribute("name", "Start");
-            container.appendChild(start);
+            insertBeforeTail(container, start);
             if (sources.size() == 1) {
-                XmlDom.addFlow(document, container, template,
+                Element flow = XmlDom.addFlow(document, container,
+                        template,
                         XmlDom.uniqueId(used, startId + "_flow"), startId,
                         sources.get(0).getAttribute("id"), null);
+                container.removeChild(flow);
+                insertBeforeTail(container, flow);
             } else {
                 Element fork = XmlDom.create(document, template,
                         "parallelGateway");
                 String forkId = XmlDom.uniqueId(used,
                         key + "_choreographyFork");
                 fork.setAttribute("id", forkId);
-                container.appendChild(fork);
-                XmlDom.addFlow(document, container, template,
+                insertBeforeTail(container, fork);
+                Element flow = XmlDom.addFlow(document, container,
+                        template,
                         XmlDom.uniqueId(used, startId + "_flow"), startId,
                         forkId, null);
+                container.removeChild(flow);
+                insertBeforeTail(container, flow);
                 for (Element source : sources) {
-                    XmlDom.addFlow(document, container, template,
+                    Element forkFlow = XmlDom.addFlow(document,
+                            container, template,
                             XmlDom.uniqueId(used, forkId + "_to_"
                                     + source.getAttribute("id")),
                             forkId, source.getAttribute("id"), null);
+                    container.removeChild(forkFlow);
+                    insertBeforeTail(container, forkFlow);
                 }
             }
         }
@@ -362,7 +443,7 @@ public class ChoreographyCompiler {
             String endId = XmlDom.uniqueId(used, key + "_choreographyEnd");
             end.setAttribute("id", endId);
             end.setAttribute("name", "End");
-            container.appendChild(end);
+            insertBeforeTail(container, end);
             for (Element sink : sinks) {
                 XmlDom.addFlow(document, container, template,
                         XmlDom.uniqueId(used,
@@ -410,6 +491,9 @@ public class ChoreographyCompiler {
         for (Element child : XmlDom.children(callActivity, "participantAssociation")) {
             XmlDom.remove(child);
         }
+        for (Element child : XmlDom.children(callActivity, "correlationKey")) {
+            XmlDom.remove(child);
+        }
     }
 
     /**
@@ -421,6 +505,20 @@ public class ChoreographyCompiler {
     private void connect(Document document, Element process,
                          List<Element> moved, boolean processHadFlow,
                          String key) {
+        // A moved sequence flow or artifact alone needs no
+        // connection: the flow runs between its process ends.
+        List<Element> movedNodes = moved.stream()
+                .filter(element -> !"sequenceFlow".equals(
+                        element.getLocalName())
+                        && !"association".equals(element.getLocalName())
+                        && !"textAnnotation".equals(
+                                element.getLocalName())
+                        && !"group".equals(element.getLocalName()))
+                .toList();
+        if (movedNodes.isEmpty()) {
+            return;
+        }
+        moved = movedNodes;
         Set<String> movedIds = new HashSet<>();
         moved.forEach(element -> movedIds.add(element.getAttribute("id")));
         boolean hasStart = XmlDom.children(process, "startEvent").stream()
@@ -445,6 +543,34 @@ public class ChoreographyCompiler {
             }
         }
         synthesizeStartEnd(document, process, key);
+    }
+
+    /**
+     * Inserts {@code element} before the container tail
+     * (artifact/resourceRole/correlationSubscription/supports)
+     * so the compiled process/subprocess keeps the BPMN element
+     * order deploy accepts (REV-IDREF7/8).
+     */
+    private static void insertBeforeTail(Element container,
+            Element element) {
+        boolean process = "process".equals(container.getLocalName());
+        for (Element child : XmlDom.children(container, null)) {
+            String local = child.getLocalName();
+            if ("association".equals(local)
+                    || "textAnnotation".equals(local)
+                    || "group".equals(local)
+                    || "completionCondition".equals(local)
+                    || (process && ("resourceRole".equals(local)
+                            || "performer".equals(local)
+                            || "humanPerformer".equals(local)
+                            || "potentialOwner".equals(local)
+                            || "correlationSubscription".equals(local)
+                            || "supports".equals(local)))) {
+                container.insertBefore(element, child);
+                return;
+            }
+        }
+        container.appendChild(element);
     }
 
     private Element executableProcess(Document document, String key) {

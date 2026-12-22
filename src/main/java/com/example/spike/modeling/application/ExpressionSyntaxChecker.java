@@ -26,8 +26,10 @@ public final class ExpressionSyntaxChecker {
             "eq", "ne", "lt", "gt", "le", "ge", "instanceof");
     private static final Set<String> LITERALS = Set.of(
             "true", "false", "null");
+    // Dotted path segments must each be identifiers: "a..b" and
+    // "a." are not bare variables the engine can resolve.
     private static final java.util.regex.Pattern BARE_VARIABLE =
-            java.util.regex.Pattern.compile("[A-Za-z_][\\w.]*");
+            java.util.regex.Pattern.compile("[A-Za-z_]\\w*(\\.[A-Za-z_]\\w*)*");
 
     private ExpressionSyntaxChecker() {
     }

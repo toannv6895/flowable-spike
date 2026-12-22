@@ -39,6 +39,9 @@ import org.flowable.cmmn.api.history.HistoricCaseInstance;
 import org.flowable.cmmn.model.PlanItemDefinition;
 import org.flowable.common.engine.impl.identity.Authentication;
 import tools.jackson.databind.JsonNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -77,6 +80,9 @@ import org.springframework.stereotype.Service;
 // cmmnRuntimeService bean from CmmnEngineServicesAutoConfiguration.
 @Service("modelingCmmnRuntimeService")
 public class CmmnRuntimeService {
+
+    private static final Logger LOG =
+            LoggerFactory.getLogger(CmmnRuntimeService.class);
 
     public record DeployResult(String deploymentId, String key, int version,
                                List<String> warnings) {
@@ -131,6 +137,7 @@ public class CmmnRuntimeService {
     private final CmmnConditionEvaluator conditionEvaluator;
     private final CaseRoleEnforcer caseRoleEnforcer;
     private final GenericEventListenerRegistrar eventListenerRegistrar;
+    private final ReferencedDecisionDmnEnsurer decisionDmnEnsurer;
     private final ModelingValidationService validationService;
     private final SequenceService sequenceService;
     private final AbacResourceService abacResources;
@@ -140,6 +147,7 @@ public class CmmnRuntimeService {
     private final UnifiedAuditService auditService;
     private final DecisionServiceExecutionService decisionServices;
 
+    @Autowired
     public CmmnRuntimeService(ModelingDefinitionService definitionService,
                               CmmnRepositoryService cmmnRepositoryService,
                               org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService,
@@ -149,6 +157,7 @@ public class CmmnRuntimeService {
                               CmmnConditionEvaluator conditionEvaluator,
                               CaseRoleEnforcer caseRoleEnforcer,
                               GenericEventListenerRegistrar eventListenerRegistrar,
+                              ReferencedDecisionDmnEnsurer decisionDmnEnsurer,
                               ModelingValidationService validationService,
                               SequenceService sequenceService,
                               AbacResourceService abacResources,
@@ -166,6 +175,7 @@ public class CmmnRuntimeService {
         this.conditionEvaluator = conditionEvaluator;
         this.caseRoleEnforcer = caseRoleEnforcer;
         this.eventListenerRegistrar = eventListenerRegistrar;
+        this.decisionDmnEnsurer = decisionDmnEnsurer;
         this.validationService = validationService;
         this.sequenceService = sequenceService;
         this.abacResources = abacResources;
@@ -176,19 +186,70 @@ public class CmmnRuntimeService {
         this.decisionServices = decisionServices;
     }
 
+    /**
+     * Compatibility wiring for unit tests that construct the service
+     * with the individual compilers (wave-2 root-fix tests): the
+     * deploy pipeline is assembled from them, and the audit /
+     * decision-service collaborators stay unwired — the tracked DMN
+     * ensurer still runs, and a decision-service reference then
+     * fails closed in ensureDecisionServicesDeployed instead of
+     * silently skipping. Production wiring uses the @Autowired
+     * constructor above.
+     */
+    public CmmnRuntimeService(ModelingDefinitionService definitionService,
+                              CmmnRepositoryService cmmnRepositoryService,
+                              org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService,
+                              DynamicCmmnService dynamicCmmnService,
+                              DiscretionaryItemCompiler discretionaryItemCompiler,
+                              CaseFileCompiler caseFileCompiler,
+                              SecurityPolicyService securityPolicyService,
+                              CmmnConditionEvaluator conditionEvaluator,
+                              CaseRoleEnforcer caseRoleEnforcer,
+                              GenericEventListenerRegistrar eventListenerRegistrar,
+                              HttpTaskCompiler httpTaskCompiler,
+                              ModelTypeTaskCompiler modelTypeTaskCompiler,
+                              ReferencedDecisionDmnEnsurer decisionDmnEnsurer,
+                              ModelingValidationService validationService,
+                              SequenceService sequenceService,
+                              AbacResourceService abacResources,
+                              HistoryLevelConfigService historyLevels,
+                              CaseDataContractEnforcer dataContractEnforcer,
+                              CmmnHistoryService cmmnHistoryService) {
+        this(definitionService, cmmnRepositoryService, cmmnRuntimeService,
+                dynamicCmmnService,
+                new CmmnDeployCompiler(caseFileCompiler,
+                        discretionaryItemCompiler, httpTaskCompiler,
+                        modelTypeTaskCompiler),
+                securityPolicyService, conditionEvaluator, caseRoleEnforcer,
+                eventListenerRegistrar, decisionDmnEnsurer,
+                validationService, sequenceService, abacResources,
+                historyLevels, dataContractEnforcer, cmmnHistoryService,
+                null, null);
+    }
+
     public DeployResult deploy(String tenantId, String key) {
+        // MRR-330 / IDREF58: deploy+ensure atomic per tenant
+        // against a concurrent start rollback (see ensurer).
+        try (var lock = decisionDmnEnsurer
+                .acquireTenantLock(tenantId)) {
+            return deployInternal(tenantId, key);
+        } catch (ModelingException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ModelingException(ErrorCodes.DEPLOY_FAILED,
+                    422, "CMMN deploy failed for '" + key + "'");
+        }
+    }
+
+    private DeployResult deployInternal(String tenantId,
+                                        String key) {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
         List<String> validationWarnings = validationService
                 .requireDeployable(tenantId, definition);
-        // A decision task referencing a decision service runs the
-        // DMN models that service packages; publish any that only
-        // exist as models (seed service on a fresh stack) now, like
-        // decision-service deploy/evaluate do, so a clean validate
-        // means the deployed case can actually start (§7.1).
-        ensureDecisionServicesDeployed(tenantId, definition,
-                ErrorCodes.DEPLOY_FAILED, "deploy");
         String xml = requireXml(definition);
+        String deploymentId = null;
+        List<String> promoted = new ArrayList<>();
         // OMG case file is not run by the OSS CMMN engine: compile
         // items to case variables + variable-listener sentries +
         // multiplicity enforcer (or block clearly for delete
@@ -198,7 +259,12 @@ public class CmmnRuntimeService {
             // level as the engine historyLevel extension element.
             String compiled = historyLevels.applyToXml(tenantId,
                     HistoryConstants.KIND_CMMN, key,
-                    deployCompiler.compile(xml));
+                    deployCompiler.compile(xml, tenantId));
+            // IDREF19 + MRR-316/IDREF49: the engine deploy runs
+            // first and the referenced DMN is ensured only
+            // after it succeeds — a failed engine deploy
+            // promotes no draft (§7.2). Ensure failure deletes
+            // the deployment just created (below).
             var builder = cmmnRepositoryService.createDeployment()
                     // Marker of the saved definition version this
                     // deployment carries, so start can tell a stale
@@ -211,6 +277,26 @@ public class CmmnRuntimeService {
             // never receive a generic event listener delivery.
             builder.tenantId(effectiveTenant(tenantId));
             CmmnDeployment deployment = builder.deploy();
+            deploymentId = deployment.getId();
+            // MRR-326 / IDREF54: ensure tracked — an error
+            // after ensure (definition query, event listener
+            // registrar) rolls the DMN promotion back too.
+            promoted.addAll(decisionDmnEnsurer
+                    .ensureForXmlTracked(tenantId,
+                            definition.xml()));
+            // A decision task referencing a decision service runs
+            // the DMN models that service packages; publish any
+            // that only exist as models (seed service on a fresh
+            // stack) so a clean validate means the deployed case
+            // can actually start (§7.1). After the engine deploy
+            // and the tracked ensure, so a failed deploy promotes
+            // no draft (§7.2) and a missing service here deletes
+            // the deployment just created (catch below).
+            // INT-REV-RUNTIME-2: packaged-DMN promotion is
+            // tracked too — a failure after it rolls it back.
+            promoted.addAll(ensureDecisionServicesDeployed(
+                    tenantId, definition, Map.of(),
+                    ErrorCodes.DEPLOY_FAILED, "deploy"));
             CaseDefinition deployed = cmmnRepositoryService.createCaseDefinitionQuery()
                     .deploymentId(deployment.getId())
                     .caseDefinitionKey(key)
@@ -225,8 +311,12 @@ public class CmmnRuntimeService {
             return new DeployResult(deployment.getId(), key, version,
                     warnings);
         } catch (ModelingException e) {
+            decisionDmnEnsurer.rollbackPromotions(promoted);
+            deleteDeploymentQuietly(deploymentId);
             throw e;
         } catch (RuntimeException e) {
+            decisionDmnEnsurer.rollbackPromotions(promoted);
+            deleteDeploymentQuietly(deploymentId);
             throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
                     "CMMN deploy failed for '" + key + "': "
                             + ModelingErrorMessages.clean(e.getMessage(),
@@ -277,6 +367,24 @@ public class CmmnRuntimeService {
     private StartResult startInternal(String tenantId, String key,
             Map<String, Object> variables, Set<String> callerGroups,
             String callerUserId) {
+        // MRR-330 / IDREF58: ensure+start+rollback atomic per
+        // tenant against a concurrent rollback (see ensurer).
+        // Business-key lock is always taken before this one.
+        try (var lock = decisionDmnEnsurer
+                .acquireTenantLock(tenantId)) {
+            return startLocked(tenantId, key, variables,
+                    callerGroups, callerUserId);
+        } catch (ModelingException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ModelingException(ErrorCodes.START_FAILED,
+                    422, "Case start failed for '" + key + "'");
+        }
+    }
+
+    private StartResult startLocked(String tenantId, String key,
+            Map<String, Object> variables, Set<String> callerGroups,
+            String callerUserId) {
         // 404 for another tenant's (or a missing) definition before touching the engine.
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.CMMN, key);
@@ -318,18 +426,29 @@ public class CmmnRuntimeService {
         dataContractEnforcer.enforce(governing, variables);
         warnings.addAll(eventListenerRegistrar
                 .ensureRegistered(tenantId, governing));
-        requireDecisionReferences(tenantId, governing);
+        requireDecisionReferences(tenantId, governing, variables);
         // Before the engine start command, not inside it: the
         // decision-service delegate's evaluate cannot deploy its
         // packaged DMN mid-command and then see it, so a case
         // deployed before this ensure existed (or whose packaged
         // DMN was undeployed since) would fail its first start
-        // despite a clean validate. Idempotent when already
-        // deployed; fail-closed when the service/DMN is missing in
-        // this tenant, before any case is created.
-        ensureDecisionServicesDeployed(tenantId, governing,
-                ErrorCodes.START_FAILED, "start");
+        // despite a clean validate. MRR-316/IDREF49: the tracked
+        // ensure promotes the referenced DMN (decision service and
+        // direct decision table alike) and a failed start rolls
+        // back exactly the promotions it created (§7.2); the
+        // fail-closed decision-service ensure inside the try below
+        // then only names a service/DMN missing in this tenant
+        // before any case is created (wave1b adv-3).
+        List<String> promoted = new ArrayList<>(
+                decisionDmnEnsurer.ensureForXmlTracked(tenantId,
+                        governing.xml(),
+                        variables == null ? java.util.Map.of()
+                                : variables));
         try {
+            promoted.addAll(ensureDecisionServicesDeployed(
+                    tenantId, governing,
+                    variables == null ? Map.of() : variables,
+                    ErrorCodes.START_FAILED, "start"));
             Map<String, Object> startVariables = new LinkedHashMap<>(
                     variables == null ? Map.of() : variables);
             // Sentry if-parts are evaluated at case start, before any
@@ -395,11 +514,29 @@ public class CmmnRuntimeService {
                     instance.getCaseDefinitionKey(), warnings,
                     sequenceValue, instance.getBusinessKey());
         } catch (ModelingException e) {
+            decisionDmnEnsurer.rollbackPromotions(promoted);
             throw e;
         } catch (RuntimeException e) {
+            decisionDmnEnsurer.rollbackPromotions(promoted);
             throw new ModelingException(ErrorCodes.START_FAILED, 422,
                     "This case could not be started: "
                             + startFailureMessage(e, governing));
+        }
+    }
+
+    /** Undo a just-created deployment after ensure failure. */
+    private void deleteDeploymentQuietly(String deploymentId) {
+        if (deploymentId == null) {
+            return;
+        }
+        try {
+            cmmnRepositoryService.deleteDeployment(deploymentId,
+                    true);
+        } catch (RuntimeException e) {
+            // Best-effort: never mask the original error, but a
+            // failed rollback must be observable (IDREF54).
+            LOG.warn("CMMN rollback could not delete deployment "
+                    + "{}: {}", deploymentId, e.getMessage());
         }
     }
 
@@ -896,8 +1033,31 @@ public class CmmnRuntimeService {
         }
     }
 
-    /** Decision keys referenced by decision tasks in the model. */
+    /**
+     * Plain decision keys referenced by decision tasks
+     * (INT-REV-RUNTIME-1): an expression reference
+     * (${decVar}) is not a literal key — validate exempts it
+     * from existence and the engine/delegate resolves it, so
+     * the runtime ensure must never look up the literal
+     * text. XML references come from the governing extractor
+     * (XmlInspector.cmmnExternalReferences), not a regex
+     * that also matched vendor metadata.
+     */
     static List<String> decisionReferences(ModelingDefinition definition) {
+        return resolvedReferences(rawDecisionReferences(definition),
+                Map.of());
+    }
+
+    /** As above, resolving expression keys against start variables. */
+    static List<String> decisionReferences(
+            ModelingDefinition definition,
+            Map<String, Object> variables) {
+        return resolvedReferences(rawDecisionReferences(definition),
+                variables);
+    }
+
+    private static List<String> rawDecisionReferences(
+            ModelingDefinition definition) {
         java.util.LinkedHashSet<String> refs =
                 new java.util.LinkedHashSet<>();
         JsonNode content = definition.content();
@@ -923,22 +1083,36 @@ public class CmmnRuntimeService {
                 }
             }
         }
-        String xml = definition.xml();
-        if (xml != null) {
-            var matcher = java.util.regex.Pattern.compile(
-                    "decisionTableReferenceKey\\s*=\\s*\"([^\"]+)\"")
-                    .matcher(xml);
-            while (matcher.find()) {
-                refs.add(matcher.group(1).trim());
+        for (var ref : new XmlInspector()
+                .cmmnExternalReferences(definition.xml())) {
+            if ("decision".equals(ref.kind())) {
+                refs.add(ref.reference());
             }
         }
         return List.copyOf(refs);
     }
 
-    /** Decision service keys referenced by tasks in the model
-     *  (editor props and the sr:reference the deploy compiler turns
-     *  into the decision-service delegate). */
+    /**
+     * Plain decision service keys referenced by tasks (editor
+     * props and the sr:reference the deploy compiler turns
+     * into the decision-service delegate). Expression keys
+     * are not literal keys (INT-REV-RUNTIME-1, as above).
+     */
     static List<String> decisionServiceReferences(
+            ModelingDefinition definition) {
+        return resolvedReferences(
+                rawDecisionServiceReferences(definition), Map.of());
+    }
+
+    /** As above, resolving expression keys against start variables. */
+    static List<String> decisionServiceReferences(
+            ModelingDefinition definition,
+            Map<String, Object> variables) {
+        return resolvedReferences(
+                rawDecisionServiceReferences(definition), variables);
+    }
+
+    private static List<String> rawDecisionServiceReferences(
             ModelingDefinition definition) {
         java.util.LinkedHashSet<String> refs =
                 new java.util.LinkedHashSet<>();
@@ -955,17 +1129,96 @@ public class CmmnRuntimeService {
                 }
             }
         }
-        String xml = definition.xml();
-        if (xml != null) {
-            var matcher = java.util.regex.Pattern.compile(
-                    SrReferenceKeys.DECISION_SERVICE_KEY
-                            + "\\s*=\\s*\"([^\"]+)\"")
-                    .matcher(xml);
-            while (matcher.find()) {
-                refs.add(matcher.group(1).trim());
+        for (var ref : new XmlInspector()
+                .cmmnExternalReferences(definition.xml())) {
+            if ("decisionService".equals(ref.kind())) {
+                refs.add(ref.reference());
             }
         }
         return List.copyOf(refs);
+    }
+
+    /**
+     * Plain keys as-is; expression keys resolved against the
+     * start variables when they are a simple variable (or
+     * template of simple variables / string literals), and
+     * dropped when they cannot be resolved yet — at deploy
+     * time there are no variables, and a complex expression
+     * is the delegate's/engine's to resolve at runtime (the
+     * tracked ensurer already resolves it against the start
+     * variables with the full expression manager). Never
+     * the literal ${...} text as a key.
+     */
+    private static List<String> resolvedReferences(
+            List<String> raw, Map<String, Object> variables) {
+        java.util.LinkedHashSet<String> refs =
+                new java.util.LinkedHashSet<>();
+        for (String key : raw) {
+            String resolved = resolveReferenceKey(key, variables);
+            if (resolved != null && !resolved.isBlank()) {
+                refs.add(resolved.trim());
+            }
+        }
+        return List.copyOf(refs);
+    }
+
+    private static String resolveReferenceKey(String key,
+            Map<String, Object> variables) {
+        if (!SrReferenceKeySyntax.isExpression(key)) {
+            return key;
+        }
+        if (variables == null || variables.isEmpty()) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder();
+        int index = 0;
+        while (index < key.length()) {
+            int dollar = key.indexOf("${", index);
+            int hash = key.indexOf("#{", index);
+            int open = dollar < 0 ? hash
+                    : hash < 0 ? dollar : Math.min(dollar, hash);
+            if (open < 0) {
+                out.append(key.substring(index));
+                break;
+            }
+            int close = key.indexOf('}', open + 2);
+            if (close < 0) {
+                return null;
+            }
+            out.append(key, index, open);
+            String inner = key.substring(open + 2, close).trim();
+            String value = simpleVariableValue(inner, variables);
+            if (value == null) {
+                return null;
+            }
+            out.append(value);
+            index = close + 1;
+        }
+        return out.toString();
+    }
+
+    /** ${var}, ${a.b} or ${'literal'}; null for anything else. */
+    private static String simpleVariableValue(String inner,
+            Map<String, Object> variables) {
+        if (inner.length() >= 2
+                && ((inner.startsWith("'") && inner.endsWith("'"))
+                        || (inner.startsWith("\"")
+                                && inner.endsWith("\"")))) {
+            return inner.substring(1, inner.length() - 1);
+        }
+        if (!inner.matches("[A-Za-z_$][\\w$]*(\\.[A-Za-z_$][\\w$]*)*")) {
+            return null;
+        }
+        Object current = variables;
+        for (String part : inner.split("\\.")) {
+            if (!(current instanceof Map<?, ?> map)
+                    || !map.containsKey(part)) {
+                return null;
+            }
+            current = map.get(part);
+        }
+        return current instanceof String text && !text.isBlank()
+                ? text.trim() : null;
     }
 
     /**
@@ -975,41 +1228,72 @@ public class CmmnRuntimeService {
      * in this tenant fails the action in plain language naming the
      * service (validate already blocks it; this covers a service
      * deleted or a DMN removed after deploy) instead of a raw
-     * engine failure mid-start.
+     * engine failure mid-start. Expression service keys resolve
+     * against the start variables (deploy: skipped, like the
+     * tracked ensurer); a resolved ghost fails naming the
+     * resolved key, never the literal expression
+     * (INT-REV-RUNTIME-1).
+     *
+     * @return DMN deployment ids this ensure created, for the
+     *         caller's rollback (INT-REV-RUNTIME-2)
      */
-    private void ensureDecisionServicesDeployed(String tenantId,
-            ModelingDefinition definition, String errorCode,
+    private List<String> ensureDecisionServicesDeployed(
+            String tenantId, ModelingDefinition definition,
+            Map<String, Object> variables, String errorCode,
             String action) {
-        for (String serviceKey : decisionServiceReferences(definition)) {
-            try {
-                decisionServices.ensurePackagedDeployed(tenantId,
-                        serviceKey);
-            } catch (ModelingException e) {
-                throw e;
-            } catch (RuntimeException e) {
-                throw new ModelingException(errorCode, 422,
-                        "Case cannot " + action + ": decision service '"
-                                + serviceKey + "' cannot run in this "
-                                + "tenant (" + e.getMessage()
-                                + "); create/deploy that decision "
-                                + "service and its decision, or change "
-                                + "the decision task reference");
+        List<String> created = new ArrayList<>();
+        try {
+            for (String serviceKey : decisionServiceReferences(
+                    definition, variables)) {
+                if (decisionServices == null) {
+                    throw new ModelingException(errorCode, 422,
+                            "Case cannot " + action
+                                    + ": decision service '"
+                                    + serviceKey
+                                    + "' cannot run in this tenant;"
+                                    + " create/deploy that decision"
+                                    + " service and its decision, or"
+                                    + " change the decision task"
+                                    + " reference");
+                }
+                try {
+                    created.addAll(decisionServices
+                            .ensurePackagedDeployedTracked(
+                                    tenantId, serviceKey));
+                } catch (ModelingException e) {
+                    throw e;
+                } catch (RuntimeException e) {
+                    throw new ModelingException(errorCode, 422,
+                            "Case cannot " + action
+                                    + ": decision service '"
+                                    + serviceKey
+                                    + "' cannot run in this tenant ("
+                                    + e.getMessage()
+                                    + "); create/deploy that decision"
+                                    + " service and its decision, or"
+                                    + " change the decision task"
+                                    + " reference");
+                }
             }
+        } catch (RuntimeException e) {
+            decisionDmnEnsurer.rollbackPromotions(created);
+            throw e;
         }
+        return created;
     }
 
     /** A dangling decision reference fails start in plain language
-     *  naming the missing key, like a dangling process reference,
-     *  instead of the engine's internal "decisionKey is null". */
+     *  naming the missing (resolved) key, like a dangling process
+     *  reference, instead of the engine's internal
+     *  "decisionKey is null". Tenant-exact, like the validator:
+     *  a DMN only in the default tenant does not satisfy a
+     *  non-default case (INT-REV-RUNTIME-1/6). */
     private void requireDecisionReferences(String tenantId,
-            ModelingDefinition governing) {
-        for (String ref : decisionReferences(governing)) {
-            boolean exists = definitionService.exists(tenantId,
-                    ModelingTypes.DMN, ref)
-                    || definitionService.exists(
-                            ModelingDefaults.DEFAULT_TENANT,
-                            ModelingTypes.DMN, ref);
-            if (!exists) {
+            ModelingDefinition governing,
+            Map<String, Object> variables) {
+        for (String ref : decisionReferences(governing, variables)) {
+            if (!definitionService.exists(tenantId,
+                    ModelingTypes.DMN, ref)) {
                 throw new ModelingException(ErrorCodes.START_FAILED, 422,
                         "Case cannot start: decision '" + ref
                                 + "' does not exist in this tenant; "
